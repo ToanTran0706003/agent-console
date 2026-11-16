@@ -142,7 +142,7 @@ test("renders the product name", () => {
   - `impl Settings { pub fn apply(&mut self, p: SettingsPatch) }`.
   - Note: `u64` exports as `bigint` in ts-rs; annotate `permission_timeout_secs` with `#[ts(type = "number")]`.
 
-- [ ] **Step 1: Write the failing Rust tests** in `model.rs`:
+- [x] **Step 1: Write the failing Rust tests** in `model.rs`:
 
 ```rust
 #[cfg(test)]
@@ -175,10 +175,10 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features model` → FAIL: `cannot find type Settings`.
-- [ ] **Step 3: Implement** the types and `Settings::apply` in `model.rs`; `pub mod model;` in lib.rs.
-- [ ] **Step 4: Generate bindings.** `cargo test -p ac-core --all-features` → passes and writes `ui/src/bindings/Settings.ts`, `AppInfo.ts`, … (ts-rs generates one `export_bindings_*` test per type).
-- [ ] **Step 5: Write the TS compile check** `ui/src/bindings.test.ts`:
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features model` → FAIL: `cannot find type Settings`.
+- [x] **Step 3: Implement** the types and `Settings::apply` in `model.rs`; `pub mod model;` in lib.rs.
+- [x] **Step 4: Generate bindings.** `cargo test -p ac-core --all-features` → passes and writes `ui/src/bindings/Settings.ts`, `AppInfo.ts`, … (ts-rs generates one `export_bindings_*` test per type).
+- [x] **Step 5: Write the TS compile check** `ui/src/bindings.test.ts`:
 
 ```ts
 import { expect, test } from "vitest";
@@ -195,9 +195,13 @@ test("generated Settings binding matches the Rust shape", () => {
 });
 ```
 
-- [ ] **Step 6: Run.** `npm --prefix ui run typecheck && npm --prefix ui test` → pass.
-- [ ] **Step 7:** `npm run check` → pass.
-- [ ] **Step 8: Commit.** `git add crates ui/src/bindings ui/src/bindings.test.ts && git commit -m "feat(M0-T03): ts-rs bindings for settings and app info"`
+- [x] **Step 6: Run.** `npm --prefix ui run typecheck && npm --prefix ui test` → pass.
+- [x] **Step 7:** `npm run check` → pass.
+- [x] **Step 8: Commit.** `git add crates ui/src/bindings ui/src/bindings.test.ts && git commit -m "feat(M0-T03): ts-rs bindings for settings and app info"`
+
+> DEVIATION: `SettingsPatch` is not the bare all-`Option<…>` struct. With plain serde a JSON `null` for `Option<Option<String>>` becomes the outer `None`, so a patch could never clear a path over IPC (RED: `patch_json_absent_keeps_and_null_clears` failed with `null must clear the path; left: None, right: Some(None)`). It now has `#[serde(default)]`, a `nullable` deserializer on the three path fields (absent = keep, `null` = clear), `skip_serializing_if = "Option::is_none"` on every field (a round trip keeps absent keys absent) and `#[ts(optional)]` on every field, so the generated TS type is a partial object (`{ theme: "dark" }` type-checks without a cast). There, `permission_timeout_secs` is `#[ts(optional, type = "number")]`: the bare `#[ts(type = "number")]` from the plan would generate a required `number` and lose the optional/null.
+> DEVIATION: `ts-rs` is declared with features `["serde-compat", "no-serde-warnings"]`. ts-rs 10.1.0 ignores `deserialize_with` and `skip_serializing_if` (correct for the TS output) but prints a "failed to parse serde attribute" warning for each of them on every build.
+> Extras beyond the plan: the field-less enums also derive `Copy` and `Eq`; new tests `patch_json_absent_keeps_and_null_clears` (Rust) and "generated SettingsPatch is a partial update and null clears a path" (`ui/src/bindings.test.ts`). `cargo fmt` reflowed the plan's test lines (whitespace only).
 
 ---
 

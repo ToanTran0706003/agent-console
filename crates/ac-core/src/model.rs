@@ -1,0 +1,296 @@
+use serde::{Deserialize, Deserializer, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AppInfo {
+    pub version: String,
+    pub data_dir: String,
+    pub git_version: Option<String>,
+    pub claude_version: Option<String>,
+    pub codex_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Language {
+    #[default]
+    Vi,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum KeepAwake {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AgentKind {
+    Claude,
+    Codex,
+    Blank,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SessionMode {
+    Chat,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GroupBy {
+    #[default]
+    Project,
+    Status,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SortBy {
+    #[default]
+    Activity,
+    Recent,
+    Name,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CardLayout {
+    #[default]
+    Detailed,
+    Compact,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SidebarPrefs {
+    pub group_by: GroupBy,
+    pub sort_by: SortBy,
+    pub layout: CardLayout,
+    pub show_done: bool,
+    pub collapsed: bool,
+}
+
+impl Default for SidebarPrefs {
+    fn default() -> Self {
+        SidebarPrefs {
+            group_by: GroupBy::Project,
+            sort_by: SortBy::Activity,
+            layout: CardLayout::Detailed,
+            show_done: false,
+            collapsed: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Settings {
+    pub language: Language,
+    pub theme: Theme,
+    pub keep_awake: KeepAwake,
+    #[ts(type = "number")]
+    pub permission_timeout_secs: u64,
+    pub default_agent: AgentKind,
+    pub default_mode: SessionMode,
+    pub notify_permission: bool,
+    pub notify_turn_done: bool,
+    pub claude_path: Option<String>,
+    pub codex_path: Option<String>,
+    pub worktree_root: Option<String>,
+    pub sidebar: SidebarPrefs,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            language: Language::Vi,
+            theme: Theme::System,
+            keep_awake: KeepAwake::Auto,
+            permission_timeout_secs: 600,
+            default_agent: AgentKind::Claude,
+            default_mode: SessionMode::Chat,
+            notify_permission: true,
+            notify_turn_done: true,
+            claude_path: None,
+            codex_path: None,
+            worktree_root: None,
+            sidebar: SidebarPrefs::default(),
+        }
+    }
+}
+
+/// A partial update of [`Settings`]. A key that is absent leaves the setting alone.
+/// The three path settings are `Option<Option<String>>`: `Some(None)` (JSON `null`) clears the path.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub language: Option<Language>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub theme: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub keep_awake: Option<KeepAwake>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub permission_timeout_secs: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_agent: Option<AgentKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_mode: Option<SessionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notify_permission: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notify_turn_done: Option<bool>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string | null")]
+    pub claude_path: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string | null")]
+    pub codex_path: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string | null")]
+    pub worktree_root: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sidebar: Option<SidebarPrefs>,
+}
+
+/// serde's default turns both an absent key and `null` into `None`. With `#[serde(default)]` on the
+/// struct, this makes only an explicit `null` become `Some(None)`.
+fn nullable<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+impl Settings {
+    /// Overwrites every setting the patch names; leaves the others alone.
+    pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.language {
+            self.language = v;
+        }
+        if let Some(v) = p.theme {
+            self.theme = v;
+        }
+        if let Some(v) = p.keep_awake {
+            self.keep_awake = v;
+        }
+        if let Some(v) = p.permission_timeout_secs {
+            self.permission_timeout_secs = v;
+        }
+        if let Some(v) = p.default_agent {
+            self.default_agent = v;
+        }
+        if let Some(v) = p.default_mode {
+            self.default_mode = v;
+        }
+        if let Some(v) = p.notify_permission {
+            self.notify_permission = v;
+        }
+        if let Some(v) = p.notify_turn_done {
+            self.notify_turn_done = v;
+        }
+        if let Some(v) = p.claude_path {
+            self.claude_path = v;
+        }
+        if let Some(v) = p.codex_path {
+            self.codex_path = v;
+        }
+        if let Some(v) = p.worktree_root {
+            self.worktree_root = v;
+        }
+        if let Some(v) = p.sidebar {
+            self.sidebar = v;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn settings_default_values() {
+        let s = Settings::default();
+        assert_eq!(s.language, Language::Vi);
+        assert_eq!(s.theme, Theme::System);
+        assert_eq!(s.permission_timeout_secs, 600);
+        assert_eq!(s.default_agent, AgentKind::Claude);
+        assert_eq!(s.sidebar.layout, CardLayout::Detailed);
+    }
+    #[test]
+    fn enums_serialize_snake_case() {
+        assert_eq!(serde_json::to_string(&Theme::System).unwrap(), "\"system\"");
+        assert_eq!(serde_json::to_string(&KeepAwake::Auto).unwrap(), "\"auto\"");
+    }
+    #[test]
+    fn patch_applies_only_given_fields() {
+        let mut s = Settings::default();
+        s.apply(SettingsPatch {
+            theme: Some(Theme::Dark),
+            claude_path: Some(Some("C:\\x\\claude.exe".into())),
+            ..Default::default()
+        });
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.language, Language::Vi);
+        assert_eq!(s.claude_path.as_deref(), Some("C:\\x\\claude.exe"));
+        s.apply(SettingsPatch {
+            claude_path: Some(None),
+            ..Default::default()
+        });
+        assert_eq!(s.claude_path, None);
+    }
+    #[test]
+    fn patch_json_absent_keeps_and_null_clears() {
+        let p: SettingsPatch = serde_json::from_str(
+            r#"{"theme":"dark","claude_path":null,"codex_path":"D:\\bin\\codex.exe"}"#,
+        )
+        .unwrap();
+        assert_eq!(p.theme, Some(Theme::Dark));
+        assert_eq!(p.claude_path, Some(None), "null must clear the path");
+        assert_eq!(p.codex_path, Some(Some("D:\\bin\\codex.exe".into())));
+        assert_eq!(
+            p.worktree_root, None,
+            "an absent key must leave the setting alone"
+        );
+        assert_eq!(p.language, None);
+        let back: SettingsPatch =
+            serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p, "a patch must survive a JSON round trip");
+    }
+}
