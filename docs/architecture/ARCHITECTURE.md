@@ -411,3 +411,4 @@ These are binding and override anything above that disagrees. They came from wri
 - `renderWithApi(ui, api?)` returns `{ api, user, ...RenderResult }`, resets every store via `state/registry.ts` (M0-T05), and leaves the language at the default `vi`. Tests that assert English call `setLanguage("en")` in `beforeEach`.
 - `FakeApi` test helpers: `readonly seed`, `nextFolder` (M0-T05), `failNext(method, message)` (M2-T05). Seed ids are fixed: projects `a`, `b`, `c` (M1-T03); sessions `s-a1`, `s-a3`, `s-run`, `s-wait`, `s-perm` (pending `req-1`), `s-sleep` (M2-T05); ledger project `l` and session `s-ticket` (M8-T03).
 - `statusVisual(s)` returns `'work' | 'attention' | 'fail' | 'done' | 'idle'` (`ui/src/features/sidebar/status.ts`, M2-T05).
+- Flash toast lives in ONE file `ui/src/ui/flash.tsx` (exports `flash()`, `useFlash`, `Flash`); `flash.ts` + `Flash.tsx` cannot coexist on Windows (case-insensitive paths). Import from `"../ui/flash"`. (M0-T08, 16/11)
