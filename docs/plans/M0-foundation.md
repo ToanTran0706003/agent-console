@@ -316,7 +316,7 @@ fn schema_has_all_tables() {
   - `context.tsx`: `ApiProvider({ api, children })`, `useApi(): Api` (defaults to `index.ts`'s `api` when no provider), plus module-level `setCurrentApi(api: Api): void` and `currentApi(): Api` (defaults to `index.ts`'s `api`). `ApiProvider` calls `setCurrentApi(api)` on render. **Stores never take an api parameter for side effects; they call `currentApi()`.**
   - `test/render.tsx`: `export function renderWithApi(ui: ReactElement, api = new FakeApi()): RenderResult & { api: FakeApi; user: ReturnType<typeof userEvent.setup> }` — calls every store's `reset()`, then `setCurrentApi(api)`, wraps in `ApiProvider`, and returns `user = userEvent.setup()`. It does **not** change the language: the default is Vietnamese (`vi`); tests that assert English text call `setLanguage("en")` in `beforeEach` (stores register themselves in `ui/src/state/registry.ts`: `export const resetters: (() => void)[] = []`).
 
-- [ ] **Step 1: Write the failing tests** `ui/src/ipc/fake.test.ts`:
+- [x] **Step 1: Write the failing tests** `ui/src/ipc/fake.test.ts`:
 
 ```ts
 import { expect, test, vi } from "vitest";
@@ -345,11 +345,15 @@ test("pickFolder returns the configured folder", async () => {
 
 (Cast `as never` is used because `SettingsPatch` fields are all optional but typed `T | null | undefined`; if the binding already allows partial objects, drop the cast.)
 
-- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/ipc/fake.test.ts` → FAIL: `Failed to resolve import "./fake"`.
-- [ ] **Step 3: Implement** the files in Interfaces.
-- [ ] **Step 4: Run.** → 2 passed. `npm --prefix ui run typecheck` → clean.
-- [ ] **Step 5:** `cargo build -p agent-console` (plugin registered) and `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add -A ui/src src-tauri ui/package.json ui/package-lock.json && git commit -m "feat(M0-T05): ui ipc layer with fake api"`
+- [x] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/ipc/fake.test.ts` → FAIL: `Failed to resolve import "./fake"`.
+- [x] **Step 3: Implement** the files in Interfaces.
+- [x] **Step 4: Run.** → 2 passed. `npm --prefix ui run typecheck` → clean.
+- [x] **Step 5:** `cargo build -p agent-console` (plugin registered) and `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add -A ui/src src-tauri ui/package.json ui/package-lock.json && git commit -m "feat(M0-T05): ui ipc layer with fake api"`
+
+> DEVIATION: `FakeApi.on` (and the `emit` test helper) are not appended to `calls`; every other method is. Later plans assert `api.calls.at(-1)` is the last command (M2-T08, M3, M4, M6), and an effect that re-subscribes after a click would make those flaky. `fake.test.ts` drops the `as never` casts because `SettingsPatch` is a partial type since M0-T03.
+> Extras beyond the plan: `FakeApi.settingsSet` follows the Rust patch contract (an absent or `undefined` key keeps the value, `null` clears a path) with test `settingsSet keeps absent keys and clears a path with null, like the Rust side` in `fake.test.ts`; `ui/src/test/render.test.tsx` (3 tests: components and stores get the same api, registered resets run before the render, `rerender` keeps the api) — `renderWithApi` hands the provider to Testing Library as `wrapper` so `rerender` keeps it; `TauriApi.on` ignores events that arrive after the synchronous unsubscribe and unlistens once `listen` resolves.
+> Dependencies added: `@tauri-apps/plugin-dialog` 2.8.4 (npm, `ui/package.json`) and `tauri-plugin-dialog` 2.8.4 (cargo; it pulls `tauri-plugin-fs` 2.7.1 and `rfd` 0.17.2 into `Cargo.lock`). `Cargo.lock` is committed with this task.
 
 ---
 
