@@ -1,0 +1,630 @@
+# M0 — Foundation Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A Tauri 2 desktop window with a Rust core (SQLite, settings, typed IPC) and a React shell (title bar, sidebar, status bar, i18n, theme, menus, modals, hotkeys) that every later milestone builds on.
+
+**Architecture:** Cargo workspace with `crates/ac-core` (all logic, no tauri) and `src-tauri` (thin commands + event bridge). React app in `ui/` talks only to an `Api` interface; a `FakeApi` makes the UI run in a plain browser and in Vitest. Rust types cross IPC through ts-rs generated bindings.
+
+**Tech Stack:** Rust 1.96, Tauri 2, rusqlite (bundled) + rusqlite_migration, ts-rs, thiserror, uuid v7, chrono, tracing; React 19, TypeScript 5 strict, Vite, zustand, Vitest + Testing Library + jsdom.
+
+**Spec:** `docs/product/SPEC.md` (S-GL-1..7, S-SH-1..3), `docs/architecture/ARCHITECTURE.md` (§1–4, §6, §7), `docs/design/DESIGN.md`, visual reference `docs/design/mockup.html`.
+
+## Global Constraints
+
+- `crates/ac-core` has no tauri dependency. `src-tauri/src/commands/*` only convert args and call `Core`.
+- IPC field names stay snake_case exactly as the Rust struct fields (no `rename_all` on structs). Every enum uses `#[serde(rename_all = "snake_case")]`. Tauri command **argument** keys are camelCase on the JS side (`invoke("settings_set", { patch })`, `{ sessionId }`); that conversion lives only in `ui/src/ipc/tauri.ts`.
+- Commands are `async fn … -> Result<T, String>`; the `String` is user-facing (`CoreError::to_string()`).
+- ts-rs exports into `ui/src/bindings/` through `.cargo/config.toml` `[env] TS_RS_EXPORT_DIR = { value = "ui/src/bindings", relative = true }`. Generated files are committed and never hand-edited.
+- No dependency outside ARCHITECTURE.md §1, plus the test-only UI packages `@testing-library/user-event` and `@testing-library/jest-dom` (approved in this plan; add them to §1 in M0-T02's commit).
+- UI never imports `@tauri-apps/*` outside `ui/src/ipc/tauri.ts`.
+- Every user-visible string goes through `t()`; Vietnamese is the default language.
+- App name constant: `APP_NAME = "Agent Console"` in `ui/src/app/constants.ts` and `productName` in `tauri.conf.json`.
+- Tauri: crate `agent-console`, identifier `com.agentconsole.app`, window `decorations: false`, 1280×800, min 960×600.
+- npm only (no pnpm/yarn). UI dev server port 1420, `strictPort: true`.
+- Database file: `<app data dir>/agent-console.db`.
+
+## Review Focus
+
+1. **Corrupt or locked DB at startup** → `Core::open` returns an error that the window shows as a readable message, never a panic. Test: `core_open_reports_unwritable_dir` (M0-T04).
+2. **Unknown/old settings keys in the DB** (a newer build wrote a key, an older build reads it) → ignored, defaults used, no crash. Test: `settings_ignore_unknown_keys` (M0-T04).
+3. **OS theme changes while the app runs with Theme = System** → the UI follows live. Test: `system_theme_follows_media_query` (M0-T06).
+4. **Shortcut pressed while a dialog or menu is open, or while typing in an input** → nothing fires except Esc closing the overlay. Test: `hotkeys_blocked_while_overlay_open`, `hotkeys_ignored_in_inputs` (M0-T08).
+5. **Menu near the window edge** → stays fully inside the viewport. Test: `menu_clamps_to_viewport` (M0-T08).
+
+---
+
+### Task M0-T01: Cargo workspace + `ac-core` crate + root scripts
+
+**Files:**
+- Create: `Cargo.toml`, `rust-toolchain.toml`, `.cargo/config.toml`, `package.json`
+- Create: `crates/ac-core/Cargo.toml`, `crates/ac-core/src/lib.rs`, `crates/ac-core/src/error.rs`, `crates/ac-core/src/ids.rs`
+
+**Interfaces:**
+- Produces:
+  - `pub enum CoreError { Io(#[from] std::io::Error), Db(#[from] rusqlite::Error), Git(String), NotFound(String), Conflict(String), Invalid(String), Process(String) }` with `#[derive(thiserror::Error, Debug)]`. Display texts: `NotFound` → `"not found: {0}"`, `Conflict` → `"{0}"`, `Invalid` → `"{0}"`, `Git` → `"git: {0}"`, `Process` → `"{0}"`.
+  - `pub type Result<T> = std::result::Result<T, CoreError>;`
+  - `pub fn new_id() -> String` (uuid v7, hyphenated lowercase).
+  - `pub fn now_rfc3339() -> String` (in `ids.rs`; UTC, seconds precision, `Z` suffix).
+  - Root `package.json` scripts: `"tauri": "tauri"`, `"check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --all-features && npm --prefix ui run typecheck && npm --prefix ui test"`. devDependency `@tauri-apps/cli@^2`.
+
+- [ ] **Step 1: Create the workspace files.** `Cargo.toml`: `[workspace] resolver = "2"`, `members = ["crates/ac-core"]` (src-tauri joins in T02), `[workspace.package] edition = "2021"`, `version = "0.1.0"`. `rust-toolchain.toml`: `channel = "1.96"`. `.cargo/config.toml` with the `TS_RS_EXPORT_DIR` env from Global Constraints. `crates/ac-core/Cargo.toml` deps: `thiserror`, `uuid = { version = "1", features = ["v7"] }`, `chrono`, `serde = { version = "1", features = ["derive"] }`, `serde_json`, `rusqlite = { version = "0.32", features = ["bundled"] }`, `tracing`; dev-deps: `tempfile = "3"`.
+
+- [ ] **Step 2: Write the failing tests** in `crates/ac-core/src/ids.rs`:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ids_are_unique_and_time_ordered() {
+        let a = new_id();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let b = new_id();
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36);
+        assert!(a < b, "uuid v7 must sort by creation time");
+    }
+    #[test]
+    fn now_is_rfc3339_utc() {
+        let t = now_rfc3339();
+        assert!(t.ends_with('Z'), "{t}");
+        assert!(chrono::DateTime::parse_from_rfc3339(&t).is_ok());
+    }
+}
+```
+
+- [ ] **Step 3: Run and see it fail.** `cargo test -p ac-core --all-features` → FAIL: `cannot find function new_id`.
+- [ ] **Step 4: Implement** `new_id()`, `now_rfc3339()` in `ids.rs`, `CoreError`/`Result` in `error.rs`, `pub mod error; pub mod ids; pub use error::{CoreError, Result};` in `lib.rs`.
+- [ ] **Step 5: Run.** `cargo test -p ac-core --all-features` → 2 passed. `cargo clippy --workspace --all-targets -- -D warnings` → clean. `cargo fmt --all -- --check` → clean.
+- [ ] **Step 6: Commit.** `git add Cargo.toml rust-toolchain.toml .cargo package.json crates && git commit -m "feat(M0-T01): cargo workspace and ac-core crate"`
+
+---
+
+### Task M0-T02: Tauri 2 app + React/Vite UI, frameless window
+
+**Files:**
+- Create: `ui/` via `npm create vite@latest ui -- --template react-ts`, then edit `ui/package.json`, `ui/vite.config.ts`, `ui/tsconfig.json`, `ui/index.html`, `ui/src/main.tsx`, `ui/src/app/App.tsx`, `ui/src/app/constants.ts`, `ui/src/test/setup.ts`, `ui/src/app/App.test.tsx`; delete the template's demo files (`App.css`, `assets/react.svg`, `public/vite.svg`, template `App.tsx` content).
+- Create: `src-tauri/Cargo.toml`, `src-tauri/build.rs`, `src-tauri/src/main.rs`, `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`, `src-tauri/icons/app-icon.svg`, generated `src-tauri/icons/*`
+- Modify: `Cargo.toml` (add `src-tauri` to members), `docs/architecture/ARCHITECTURE.md` §1 (add the two test-only UI packages)
+
+**Interfaces:**
+- Consumes: M0-T01 workspace.
+- Produces: `npm run tauri dev` opens a 1280×800 frameless window showing `App`; `npm --prefix ui test` runs Vitest with jsdom and jest-dom matchers; `export const APP_NAME = "Agent Console"`.
+
+- [ ] **Step 1: UI package.** `ui/package.json` scripts: `"dev": "vite"`, `"build": "tsc --noEmit && vite build"`, `"typecheck": "tsc --noEmit"`, `"test": "vitest run"`. Dependencies: `react@^19`, `react-dom@^19`, `@tauri-apps/api@^2`, `zustand@^5`. devDependencies: `vite`, `@vitejs/plugin-react`, `typescript@^5`, `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event`, `@types/react`, `@types/react-dom`. `vite.config.ts`: react plugin, `server: { port: 1420, strictPort: true }`, `clearScreen: false`, `test: { environment: "jsdom", setupFiles: ["src/test/setup.ts"], globals: false }`. `tsconfig.json`: `"strict": true`, `"noUncheckedIndexedAccess": true`, `"jsx": "react-jsx"`, `"types": ["vitest/globals"]` not used (import from vitest explicitly). `src/test/setup.ts`: `import "@testing-library/jest-dom/vitest";`.
+
+- [ ] **Step 2: Write the failing UI test** `ui/src/app/App.test.tsx`:
+
+```tsx
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import App from "./App";
+import { APP_NAME } from "./constants";
+
+test("renders the product name", () => {
+  render(<App />);
+  expect(screen.getByText(APP_NAME)).toBeInTheDocument();
+});
+```
+
+- [ ] **Step 3: Run and see it fail.** `npm --prefix ui ci && npm --prefix ui test` → FAIL: `Failed to resolve import "./constants"`.
+- [ ] **Step 4: Implement** `constants.ts` and a minimal `App` rendering `<div className="app">{APP_NAME}</div>`; `main.tsx` mounts it into `#root`.
+- [ ] **Step 5: Tauri crate.** `src-tauri/Cargo.toml`: `name = "agent-console"`, `[build-dependencies] tauri-build = "2"`, deps `tauri = { version = "2", features = [] }`, `serde`, `serde_json`, `ac-core = { path = "../crates/ac-core" }`, `tracing`, `tracing-subscriber`. `build.rs`: `fn main() { tauri_build::build() }`. `main.rs`: `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` and a `tauri::Builder::default().run(tauri::generate_context!())`. `tauri.conf.json` (schema v2): `productName "Agent Console"`, `identifier "com.agentconsole.app"`, `build.beforeDevCommand "npm --prefix ui run dev"`, `build.devUrl "http://localhost:1420"`, `build.beforeBuildCommand "npm --prefix ui run build"`, `build.frontendDist "../ui/dist"`, `app.windows[0] = { label: "main", title: "Agent Console", width: 1280, height: 800, minWidth: 960, minHeight: 600, decorations: false }`, `bundle.targets ["nsis"]`, `bundle.icon` the generated list. `capabilities/default.json`: `identifier "default"`, `windows ["main"]`, `permissions ["core:default"]`.
+- [ ] **Step 6: Icon.** Write `src-tauri/icons/app-icon.svg`: 1024×1024, rounded square (radius 220) filled `#1f5eff`, centred white "layers" glyph scaled from the mockup's `layers` icon path (`grep -n "layers:" docs/design/mockup.html`). Run `npx tauri icon src-tauri/icons/app-icon.svg` → generates `icon.ico`, `icon.png`, `32x32.png`, `128x128.png`, `128x128@2x.png`.
+- [ ] **Step 7: Run.** `npm --prefix ui test` → 1 passed. `cargo build -p agent-console` → success. `npm run tauri dev` → a frameless window opens showing "Agent Console" (manual check; close it).
+- [ ] **Step 8: Docs.** In ARCHITECTURE.md §1 change the "Frontend tests" row to `Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom`.
+- [ ] **Step 9: Commit.** `git add -A ui src-tauri Cargo.toml Cargo.lock docs/architecture/ARCHITECTURE.md && git commit -m "feat(M0-T02): tauri app and react ui scaffold"`
+
+---
+
+### Task M0-T03: ts-rs bindings pipeline (`AppInfo`, `Settings`, `SettingsPatch`)
+
+**Files:**
+- Create: `crates/ac-core/src/model.rs`
+- Modify: `crates/ac-core/Cargo.toml` (add `ts-rs = { version = "10", features = ["serde-compat"] }`), `crates/ac-core/src/lib.rs`
+- Generated: `ui/src/bindings/*.ts`
+- Create: `ui/src/bindings.test.ts`
+
+**Interfaces:**
+- Produces (all `#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)] #[ts(export)]`):
+  - `AppInfo { version: String, data_dir: String, git_version: Option<String>, claude_version: Option<String>, codex_version: Option<String> }`
+  - `enum Language { Vi, En }` (default `Vi`), `enum Theme { System, Light, Dark }` (default `System`), `enum KeepAwake { Auto, On, Off }` (default `Auto`)
+  - `enum AgentKind { Claude, Codex, Blank }`, `enum SessionMode { Chat, Terminal }`
+  - `enum GroupBy { Project, Status, None }`, `enum SortBy { Activity, Recent, Name }`, `enum CardLayout { Detailed, Compact }`
+  - `SidebarPrefs { group_by: GroupBy, sort_by: SortBy, layout: CardLayout, show_done: bool, collapsed: bool }` (defaults Project, Activity, Detailed, false, false)
+  - `Settings { language, theme, keep_awake, permission_timeout_secs: u64, default_agent: AgentKind, default_mode: SessionMode, notify_permission: bool, notify_turn_done: bool, claude_path: Option<String>, codex_path: Option<String>, worktree_root: Option<String>, sidebar: SidebarPrefs }` with `impl Default` = (Vi, System, Auto, 600, Claude, Chat, true, true, None, None, None, SidebarPrefs::default()).
+  - `SettingsPatch` = same fields each wrapped in `Option<…>` (the three `Option<String>` paths become `Option<Option<String>>` so a patch can clear them), `#[derive(Default)]`.
+  - `impl Settings { pub fn apply(&mut self, p: SettingsPatch) }`.
+  - Note: `u64` exports as `bigint` in ts-rs; annotate `permission_timeout_secs` with `#[ts(type = "number")]`.
+
+- [ ] **Step 1: Write the failing Rust tests** in `model.rs`:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn settings_default_values() {
+        let s = Settings::default();
+        assert_eq!(s.language, Language::Vi);
+        assert_eq!(s.theme, Theme::System);
+        assert_eq!(s.permission_timeout_secs, 600);
+        assert_eq!(s.default_agent, AgentKind::Claude);
+        assert_eq!(s.sidebar.layout, CardLayout::Detailed);
+    }
+    #[test]
+    fn enums_serialize_snake_case() {
+        assert_eq!(serde_json::to_string(&Theme::System).unwrap(), "\"system\"");
+        assert_eq!(serde_json::to_string(&KeepAwake::Auto).unwrap(), "\"auto\"");
+    }
+    #[test]
+    fn patch_applies_only_given_fields() {
+        let mut s = Settings::default();
+        s.apply(SettingsPatch { theme: Some(Theme::Dark), claude_path: Some(Some("C:\\x\\claude.exe".into())), ..Default::default() });
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.language, Language::Vi);
+        assert_eq!(s.claude_path.as_deref(), Some("C:\\x\\claude.exe"));
+        s.apply(SettingsPatch { claude_path: Some(None), ..Default::default() });
+        assert_eq!(s.claude_path, None);
+    }
+}
+```
+
+- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features model` → FAIL: `cannot find type Settings`.
+- [ ] **Step 3: Implement** the types and `Settings::apply` in `model.rs`; `pub mod model;` in lib.rs.
+- [ ] **Step 4: Generate bindings.** `cargo test -p ac-core --all-features` → passes and writes `ui/src/bindings/Settings.ts`, `AppInfo.ts`, … (ts-rs generates one `export_bindings_*` test per type).
+- [ ] **Step 5: Write the TS compile check** `ui/src/bindings.test.ts`:
+
+```ts
+import { expect, test } from "vitest";
+import type { Settings } from "./bindings/Settings";
+
+test("generated Settings binding matches the Rust shape", () => {
+  const s: Settings = {
+    language: "vi", theme: "system", keep_awake: "auto", permission_timeout_secs: 600,
+    default_agent: "claude", default_mode: "chat", notify_permission: true, notify_turn_done: true,
+    claude_path: null, codex_path: null, worktree_root: null,
+    sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+  };
+  expect(s.sidebar.layout).toBe("detailed");
+});
+```
+
+- [ ] **Step 6: Run.** `npm --prefix ui run typecheck && npm --prefix ui test` → pass.
+- [ ] **Step 7:** `npm run check` → pass.
+- [ ] **Step 8: Commit.** `git add crates ui/src/bindings ui/src/bindings.test.ts && git commit -m "feat(M0-T03): ts-rs bindings for settings and app info"`
+
+---
+
+### Task M0-T04: SQLite + migration 0001 + settings service + first commands
+
+**Files:**
+- Create: `crates/ac-core/src/db/mod.rs`, `crates/ac-core/src/db/migrations/0001_init.sql`, `crates/ac-core/src/settings.rs`, `crates/ac-core/src/events.rs`, `crates/ac-core/src/proc.rs`
+- Modify: `crates/ac-core/src/lib.rs` (Core), `crates/ac-core/Cargo.toml` (`rusqlite_migration = "1"`)
+- Create: `src-tauri/src/state.rs`, `src-tauri/src/bridge.rs`, `src-tauri/src/commands/mod.rs`, `src-tauri/src/commands/app.rs`
+- Modify: `src-tauri/src/main.rs`
+- Test: `crates/ac-core/tests/core_open.rs`
+
+**Interfaces:**
+- Consumes: `Settings`, `SettingsPatch`, `AppInfo` (M0-T03), `CoreError` (M0-T01).
+- Produces:
+  - `#[derive(Clone)] pub struct Db(Arc<Mutex<rusqlite::Connection>>)`; `Db::open(path: &Path) -> Result<Db>` (creates the file, `PRAGMA foreign_keys = ON`, `journal_mode = WAL`, runs migrations); `Db::open_in_memory() -> Result<Db>`; `Db::conn(&self) -> MutexGuard<'_, Connection>`.
+  - `0001_init.sql` = the full schema of ARCHITECTURE.md §3, verbatim.
+  - `events.rs`: `#[derive(Debug, Clone)] pub enum CoreEvent`. The full set is ARCHITECTURE §6.2, but its payload types arrive in later milestones, so each milestone adds its own variants: M0 `SettingsChanged(Settings)`; M1 `ProjectsChanged(Vec<Project>)`; M2 `SessionChanged(Session)`, `SessionRemoved { id: String }`, `TranscriptAppended { session_id, item: TranscriptItem }`; M4 `AssistantDelta { session_id, id, delta }`, `QueueChanged { session_id, items: Vec<QueuedMessage> }`; M7 `UsageChanged(UsageSnapshot)`. `pub fn name(&self) -> &'static str` returns the kebab-case event name (`"settings-changed"`, `"projects-changed"`, `"session-changed"`, `"session-removed"`, `"transcript-appended"`, `"assistant-delta"`, `"queue-changed"`, `"usage-changed"`); `pub fn payload(&self) -> serde_json::Value` returns the JSON the UI receives (the inner value for tuple variants, the object for struct variants). `settings-changed` is an addition to ARCHITECTURE §6.2 (proposed in this plan).
+  - `pub trait EventSink: Send + Sync { fn emit(&self, ev: CoreEvent); }`, `pub struct NullSink;`, `pub struct RecordingSink { events: Mutex<Vec<CoreEvent>> }` with `RecordingSink::new() -> Arc<RecordingSink>` and `events(&self) -> Vec<CoreEvent>` (`CoreEvent: Clone`).
+  - `pub struct SettingsService { db: Arc<Db>, sink: Arc<dyn EventSink> }`: `get(&self) -> Result<Settings>`, `set(&self, patch: SettingsPatch) -> Result<Settings>` (emits `SettingsChanged`). Storage: one row per top-level field name in `settings` (`key` = field name, `value_json` = serde_json of the value); `get` starts from `Settings::default()` and overrides each known key; unknown keys and undecodable values are skipped with a `tracing::warn!`.
+  - `crates/ac-core/src/proc.rs`: `pub fn cmd(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command` — a `Command` with `CREATE_NO_WINDOW` (`0x0800_0000` via `std::os::windows::process::CommandExt::creation_flags`, `#[cfg(windows)]`) and stdin set to null. **Every process the core spawns goes through `proc::cmd`** (git, version probes, agents, editors). `pub fn first_line_of(program: &str, args: &[&str]) -> Option<String>` runs it and returns trimmed first stdout line on success.
+  - `pub struct Core { pub db: Arc<Db>, pub settings: Arc<SettingsService>, pub data_dir: PathBuf }` (every service field of `Core` is an `Arc<…>` so runtimes and other services can hold clones); `Core::open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core>` (creates `data_dir`, opens `agent-console.db`); `Core::app_info(&self) -> AppInfo` (version = `env!("CARGO_PKG_VERSION")`, versions from `git --version`, `claude --version`, `codex --version`, each `None` on failure; first line, trimmed).
+  - Tauri: `pub struct AppState { pub core: Arc<Core> }`; `struct TauriSink(AppHandle)` implementing `EventSink` by `app.emit(ev.name(), payload)` where payload is the variant's inner value; commands `app_info`, `settings_get`, `settings_set(patch: SettingsPatch)`. `main.rs` builds `Core` in `setup` from `app.path().app_data_dir()`; on error shows the message via `tracing::error!` and a native error dialog is **not** used — instead the window loads and `app_info` returns `Err(message)` so the UI shows it (keep a `OnceCell<Result<Arc<Core>, String>>`).
+
+- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/core_open.rs`:
+
+```rust
+use ac_core::{events::RecordingSink, model::*, Core};
+
+#[test]
+fn settings_roundtrip_and_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(dir.path(), sink.clone()).unwrap();
+    assert_eq!(core.settings.get().unwrap(), Settings::default());
+    let s = core.settings.set(SettingsPatch { language: Some(Language::En), ..Default::default() }).unwrap();
+    assert_eq!(s.language, Language::En);
+    let reopened = Core::open(dir.path(), sink.clone()).unwrap();
+    assert_eq!(reopened.settings.get().unwrap().language, Language::En);
+    assert_eq!(sink.events().iter().filter(|e| e.name() == "settings-changed").count(), 1);
+}
+
+#[test]
+fn settings_ignore_unknown_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    core.db.conn().execute("INSERT INTO settings(key, value_json) VALUES ('from_the_future', '42'), ('theme', '\"purple\"')", []).unwrap();
+    let s = core.settings.get().unwrap();
+    assert_eq!(s.theme, Theme::System);
+}
+
+#[test]
+fn core_open_reports_unwritable_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("not-a-dir");
+    std::fs::write(&file, "x").unwrap();
+    let err = Core::open(&file, RecordingSink::new()).err().expect("must fail");
+    assert!(!err.to_string().is_empty());
+}
+
+#[test]
+fn schema_has_all_tables() {
+    let db = ac_core::db::Db::open_in_memory().unwrap();
+    let n: i64 = db.conn().query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN \
+         ('projects','repos','hosts','accounts','worktrees','sessions','transcript','queued_messages','settings','usage_snapshots')",
+        [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 10);
+}
+```
+
+- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test core_open` → FAIL: `unresolved import ac_core::events`.
+- [ ] **Step 3: Implement** `db`, `events`, `settings`, `Core` per Interfaces. Migrations via `rusqlite_migration::Migrations::new(vec![M::up(include_str!("migrations/0001_init.sql"))])`.
+- [ ] **Step 4: Run.** `cargo test -p ac-core --all-features` → all pass.
+- [ ] **Step 5: Wire Tauri.** Add `state.rs`, `bridge.rs`, `commands/app.rs` and register `tauri::generate_handler![commands::app::app_info, commands::app::settings_get, commands::app::settings_set]`. `cargo build -p agent-console` → success.
+- [ ] **Step 6:** `npm run check` → pass.
+- [ ] **Step 7: Commit.** `git commit -am "feat(M0-T04): sqlite, settings service and first commands"` (add new files first).
+
+---
+
+### Task M0-T05: UI IPC layer (`Api`, `TauriApi`, `FakeApi`, context)
+
+**Files:**
+- Create: `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/ipc/seed.ts`, `ui/src/ipc/index.ts`, `ui/src/ipc/context.tsx`, `ui/src/state/registry.ts`, `ui/src/test/render.tsx`, `ui/src/ipc/fake.test.ts`
+- Modify: `ui/package.json` (devDependencies `@testing-library/user-event@^14`, `@testing-library/jest-dom@^6` if T02 did not add them)
+- Modify: `ui/package.json` (add `@tauri-apps/plugin-dialog@^2`), `src-tauri/Cargo.toml` (`tauri-plugin-dialog = "2"`), `src-tauri/src/main.rs` (`.plugin(tauri_plugin_dialog::init())`), `src-tauri/capabilities/default.json` (add `"dialog:default"`)
+
+**Interfaces:**
+- Consumes: bindings `AppInfo`, `Settings`, `SettingsPatch`.
+- Produces:
+  - `api.ts`:
+    ```ts
+    export type EventPayload = { "settings-changed": Settings };   // later milestones add keys
+    export type EventName = keyof EventPayload;
+    export interface Api {
+      appInfo(): Promise<AppInfo>;
+      settingsGet(): Promise<Settings>;
+      settingsSet(patch: SettingsPatch): Promise<Settings>;
+      pickFolder(): Promise<string | null>;
+      on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
+    }
+    ```
+  - `tauri.ts`: `export class TauriApi implements Api` using `invoke` from `@tauri-apps/api/core`, `listen` from `@tauri-apps/api/event` (returns a sync unsubscribe that calls the awaited unlisten), `open({ directory: true })` from `@tauri-apps/plugin-dialog`.
+  - `seed.ts`: `export type Seed = { settings: Settings; appInfo: AppInfo }` (later milestones add `projects`, `hosts`, `sessions`, …); `export function defaultSeed(): Seed`.
+  - `fake.ts`: `export class FakeApi implements Api` — `constructor(seed: Seed = defaultSeed())` storing it as `readonly seed: Seed` (tests read it); `calls: { name: string; args: unknown[] }[]`; `emit<E extends EventName>(event: E, payload: EventPayload[E]): void`; `nextFolder: string | null` (what `pickFolder` returns, default `null`); `settingsSet` merges the patch, emits `settings-changed`, resolves the new settings. Every method pushes to `calls`.
+  - `index.ts`: `export const api: Api = "__TAURI_INTERNALS__" in window ? new TauriApi() : new FakeApi();`
+  - `context.tsx`: `ApiProvider({ api, children })`, `useApi(): Api` (defaults to `index.ts`'s `api` when no provider), plus module-level `setCurrentApi(api: Api): void` and `currentApi(): Api` (defaults to `index.ts`'s `api`). `ApiProvider` calls `setCurrentApi(api)` on render. **Stores never take an api parameter for side effects; they call `currentApi()`.**
+  - `test/render.tsx`: `export function renderWithApi(ui: ReactElement, api = new FakeApi()): RenderResult & { api: FakeApi; user: ReturnType<typeof userEvent.setup> }` — calls every store's `reset()`, then `setCurrentApi(api)`, wraps in `ApiProvider`, and returns `user = userEvent.setup()`. It does **not** change the language: the default is Vietnamese (`vi`); tests that assert English text call `setLanguage("en")` in `beforeEach` (stores register themselves in `ui/src/state/registry.ts`: `export const resetters: (() => void)[] = []`).
+
+- [ ] **Step 1: Write the failing tests** `ui/src/ipc/fake.test.ts`:
+
+```ts
+import { expect, test, vi } from "vitest";
+import { FakeApi } from "./fake";
+
+test("settingsSet merges, logs the call and emits settings-changed", async () => {
+  const api = new FakeApi();
+  const seen = vi.fn();
+  const off = api.on("settings-changed", seen);
+  const s = await api.settingsSet({ theme: "dark" } as never);
+  expect(s.theme).toBe("dark");
+  expect(s.language).toBe("vi");
+  expect(seen).toHaveBeenCalledWith(expect.objectContaining({ theme: "dark" }));
+  expect(api.calls.map(c => c.name)).toContain("settingsSet");
+  off();
+  await api.settingsSet({ theme: "light" } as never);
+  expect(seen).toHaveBeenCalledTimes(1);
+});
+
+test("pickFolder returns the configured folder", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code\\demo";
+  expect(await api.pickFolder()).toBe("C:\\code\\demo");
+});
+```
+
+(Cast `as never` is used because `SettingsPatch` fields are all optional but typed `T | null | undefined`; if the binding already allows partial objects, drop the cast.)
+
+- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/ipc/fake.test.ts` → FAIL: `Failed to resolve import "./fake"`.
+- [ ] **Step 3: Implement** the files in Interfaces.
+- [ ] **Step 4: Run.** → 2 passed. `npm --prefix ui run typecheck` → clean.
+- [ ] **Step 5:** `cargo build -p agent-console` (plugin registered) and `npm run check` → pass.
+- [ ] **Step 6: Commit.** `git add -A ui/src src-tauri ui/package.json ui/package-lock.json && git commit -m "feat(M0-T05): ui ipc layer with fake api"`
+
+---
+
+### Task M0-T06: i18n (VI/EN) + design tokens + theme
+
+**Files:**
+- Create: `ui/src/i18n/index.ts`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`, `ui/src/i18n/i18n.test.ts`
+- Create: `ui/src/styles/tokens.css`, `ui/src/styles/base.css`, `ui/src/app/theme.ts`, `ui/src/app/theme.test.ts`
+- Create: `ui/src/state/ui.ts` (registers its `reset` in `state/registry.ts` from M0-T05)
+- Modify: `ui/src/main.tsx` (import the CSS)
+
+**Interfaces:**
+- Consumes: `Settings`, `Theme`, `Language` bindings; `useApi`.
+- Produces:
+  - `en.ts`: `export const en = { "app.name": "Agent Console", … } as const;` — `vi.ts`: `export const vi: Record<keyof typeof en, string>`.
+  - `index.ts`: `export type Key = keyof typeof en; export function t(key: Key, vars?: Record<string, string | number>): string` (replaces `{name}`; falls back to `en`, then to the key); `export function setLanguage(lang: Language): void`; `export function useT(): typeof t` (re-renders on language change via `useUi`).
+  - `theme.ts`: `export function resolveTheme(theme: Theme, prefersDark: boolean): "light" | "dark"`; `export function applyTheme(theme: Theme): () => void` — sets `document.documentElement.dataset.theme`, and for `system` subscribes to `matchMedia("(prefers-color-scheme: dark)")` change events; returns the unsubscribe.
+  - `state/ui.ts`: `export const useUi = create<UiState>()` with `view: "chat" | "grid" | "settings"`, `currentSessionId: string | null`, `sidebarCollapsed: boolean`, `hostFilter: string | null`, `theme: Theme`, `language: Language`, `paletteOpen: boolean`, `detailsOpen: boolean`, `dialog: null | { kind: "addProject"; returnTo?: "createWorktree" }` (later milestones may add dialog kinds), `createDialog: { open: boolean; name?: string; projectId?: string; parentId?: string }` (default `{ open: false }`), `settingsSection: string | null`, and setters `setView`, `openSession(id)`, `setSidebarCollapsed`, `setHostFilter`, `setTheme`, `setLanguage`, `setPaletteOpen`, `setDetailsOpen`, `openDialog(d)`, `closeDialog()`, `openCreate(prefill?: { name?: string; projectId?: string; parentId?: string })` (sets `createDialog = { open: true, ...prefill }`), `closeCreate()`, `openSettings(section?)` (sets `view = "settings"` and `settingsSection`), `reset()`. Registers `reset` in `state/registry.ts`.
+  - `tokens.css`: CSS variables for `:root, [data-theme="light"]` and `[data-theme="dark"]`, exact values:
+
+| var | light | dark |
+|---|---|---|
+| `--canvas` | `#f2f2f7` | `#000000` |
+| `--surface` (mockup `--solid`/`--bg`) | `#ffffff` | `#1c1c1e` |
+| `--bg2` | `#f2f2f7` | `#0e0e10` |
+| `--bg3` | `#e9e9eb` | `#2c2c2e` |
+| `--line` | `#e5e5ea` | `#2c2c2e` |
+| `--line-strong` | `#d1d1d6` | `#3a3a3c` |
+| `--text` / `--sub` / `--faint` | `#111113` / `#636366` / `#6e6e73` | `#f2f2f7` / `#aeaeb2` / `#98989d` |
+| `--blue` (primary fill) | `#1f5eff` | `#1f5eff` |
+| `--blue-soft` | `#e8efff` | `rgba(76,141,255,.18)` |
+| `--acc` / `--acc-hover` / `--on-acc` | `#1650f0` / `#1243c8` / `#ffffff` | `#4c8dff` / `#6ea2ff` / `#ffffff` |
+| `--bub` (others' bubble) | `#e9e9eb` | `#2c2c2e` |
+| `--ok` / `--ok-soft` | `#1a7f37` / `#e7f4ea` | `#3fb950` / `rgba(63,185,80,.14)` |
+| `--warn` / `--warn-soft` | `#8a5a00` / `#fff5dd` | `#d6a243` / `rgba(214,162,67,.13)` |
+| `--bad` / `--bad-soft` | `#c42b1c` / `#fdeceb` | `#f47067` / `rgba(244,112,103,.13)` |
+| `--org` / `--org-soft` | `#b54708` / `#fff1e6` | `#e8935a` / `rgba(232,147,90,.13)` |
+| `--branch` | `#1f5eff` | `#7fb0ff` |
+| `--term` / `--termtext` | `#0f1720` / `#d8dee9` | `#0a0e14` / `#d4dae3` |
+| `--shadow` | `0 1px 2px rgba(17,17,19,.06)` | `0 1px 2px rgba(0,0,0,.5)` |
+| `--r` | `12px` | `12px` |
+
+  - `base.css`: `font: 14px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif`; monospace `"Cascadia Mono","Cascadia Code",Consolas,monospace` as `--mono`; `:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }`; `@media (prefers-reduced-motion: reduce) { *{animation:none!important;transition:none!important} }`; `color-scheme` per theme.
+
+- [ ] **Step 1: Write the failing tests.** `ui/src/i18n/i18n.test.ts`:
+
+```ts
+import { expect, test } from "vitest";
+import { en } from "./en";
+import { vi as viDict } from "./vi";
+import { t, setLanguage } from "./index";
+
+test("vi and en have identical key sets", () => {
+  expect(Object.keys(viDict).sort()).toEqual(Object.keys(en).sort());
+});
+test("t interpolates and switches language", () => {
+  setLanguage("en");
+  expect(t("app.name")).toBe("Agent Console");
+  setLanguage("vi");
+  expect(t("sidebar.hiddenProjects", { n: 2 })).toBe("Hiện 2 dự án đã ẩn");
+});
+```
+
+`ui/src/app/theme.test.ts`:
+
+```ts
+import { expect, test, vi } from "vitest";
+import { applyTheme, resolveTheme } from "./theme";
+
+test("resolveTheme", () => {
+  expect(resolveTheme("light", true)).toBe("light");
+  expect(resolveTheme("system", true)).toBe("dark");
+  expect(resolveTheme("system", false)).toBe("light");
+});
+test("system_theme_follows_media_query", () => {
+  let listener: ((e: { matches: boolean }) => void) | undefined;
+  const mql = { matches: false, addEventListener: (_: string, l: typeof listener) => { listener = l; }, removeEventListener: vi.fn() };
+  vi.stubGlobal("matchMedia", () => mql);
+  const off = applyTheme("system");
+  expect(document.documentElement.dataset.theme).toBe("light");
+  listener!({ matches: true });
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  off();
+  expect(mql.removeEventListener).toHaveBeenCalled();
+});
+```
+
+- [ ] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/i18n src/app/theme.test.ts` → FAIL: `Failed to resolve import "./en"`.
+- [ ] **Step 3: Implement.** Start the dictionaries with the keys M0 needs (`app.name`, `titlebar.search` = "Tìm phiên, dự án, cài đặt…" / "Search sessions, projects, settings…", `titlebar.minimize`, `titlebar.maximize`, `titlebar.close`, `titlebar.theme`, `sidebar.splitView` = "Xem song song" / "Split view", `sidebar.hosts` = "Máy chủ" / "Hosts", `sidebar.workspaces` = "Workspaces" / "Workspaces", `sidebar.settings` = "Cài đặt" / "Settings", `sidebar.collapse` = "Thu gọn" / "Collapse", `sidebar.expand` = "Mở rộng" / "Expand", `sidebar.hiddenProjects` = "Hiện {n} dự án đã ẩn" / "Show {n} hidden projects", `main.empty` = "Chọn một phiên bên trái hoặc nhấn Ctrl N để tạo mới" / "Pick a session on the left or press Ctrl N to create one", `common.cancel`, `common.save`, `common.close`). Later tasks add keys to both files in the same commit. Wording rules: address the user as "bạn"; keep commit/push/merge/branch/worktree/test/build in English (S-GL-1).
+- [ ] **Step 4: Run.** → pass.
+- [ ] **Step 5:** `npm run check` → pass.
+- [ ] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T06): i18n, tokens and theme"`
+
+---
+
+### Task M0-T07: App shell — title bar, sidebar skeleton, main area, status bar
+
+**Files:**
+- Create: `ui/src/app/TitleBar.tsx`, `ui/src/app/titlebar.css`, `ui/src/features/sidebar/Sidebar.tsx`, `ui/src/features/sidebar/sidebar.css`, `ui/src/app/StatusBar.tsx`, `ui/src/app/statusbar.css`, `ui/src/app/layout.css`, `ui/src/ui/Icon.tsx`, `ui/src/app/Shell.test.tsx`
+- Modify: `ui/src/app/App.tsx`, `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `src-tauri/capabilities/default.json`
+
+**Interfaces:**
+- Consumes: `useUi`, `t`/`useT`, `applyTheme`, `useApi`, `Settings`.
+- Produces:
+  - `Api` additions: `windowMinimize(): Promise<void>`, `windowToggleMaximize(): Promise<void>`, `windowClose(): Promise<void>` (Tauri: `getCurrentWindow()` from `@tauri-apps/api/window`; capability permissions `core:window:allow-minimize`, `core:window:allow-toggle-maximize`, `core:window:allow-close`, `core:window:allow-start-dragging`). Fake: record calls.
+  - `<Icon name: IconName; size?: 12|14|16|20; title?: string />` — inline SVG (24×24 viewBox, stroke `currentColor`, width 1.8, round caps/joins, `aria-hidden` unless `title`). `IconName` union and path strings copied from the mockup's `const ICONS` map (`grep -n "^const ICONS" docs/design/mockup.html`), at least: `grid, gear, chevl, chevr, chevd, plus, dots, sliders, folder, eye, eyeoff, trash, search, moon, sun, monitor, terminal, server, x, min, check, alert, link, branch, pin, file, clip, play, pause, stop, zap, clock, users, activity, chat, diff, info, layers`.
+  - `App` loads settings once (`settingsGet`) into `useUi` (theme, language, sidebarCollapsed from `settings.sidebar.collapsed`), applies the theme, then renders `<TitleBar/>`, a grid `<Sidebar/> <main/>` and `<StatusBar/>`. If `appInfo()` rejects, it renders a full-window error panel with the message and nothing else.
+  - `TitleBar`: `data-tauri-drag-region` on the bar; logo + `APP_NAME`; centred search button (`role="button"`, text `t("titlebar.search")`, kbd "Ctrl K"; click → `useUi.setPaletteOpen(true)`); VI | EN segmented pill (`aria-pressed`); theme button cycling System → Light → Dark (title shows the current theme); three window buttons with `aria-label`s.
+  - Language and theme changes call `api.settingsSet({ language })` / `({ theme })`.
+  - `Sidebar` skeleton (filled by M1/M2): Split view item, "Máy chủ" section slot, "Workspaces" header slot, scrolling middle, bottom pinned Settings item and Collapse button. Collapse toggles `useUi.sidebarCollapsed` and persists `settingsSet({ sidebar: { …current, collapsed } })`. Collapsed width 60 px shows icons only with `title` tooltips; expanded 272 px.
+  - `StatusBar`: 24 px bar with two empty slots `data-slot="left"` / `data-slot="right"` (filled in M7).
+  - Layout CSS: grid `var(--railw) minmax(0,1fr) [details 340px when open]`, title bar 42 px, status bar 24 px, sidebar on `--canvas`, main on `--surface`. Match `docs/design/mockup.html` visually (open it side by side).
+
+- [ ] **Step 1: Write the failing tests** `ui/src/app/Shell.test.tsx`:
+
+```tsx
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import App from "./App";
+import { renderWithApi } from "../test/render";
+
+test("language pill switches strings and persists", async () => {
+  const { api } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  await userEvent.click(screen.getByRole("button", { name: "EN" }));
+  expect(await screen.findByText("Split view")).toBeInTheDocument();
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
+});
+
+test("window buttons call the api", async () => {
+  const { api } = renderWithApi(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Thu nhỏ" }));
+  await userEvent.click(screen.getByRole("button", { name: "Đóng" }));
+  expect(api.calls.map(c => c.name)).toEqual(expect.arrayContaining(["windowMinimize", "windowClose"]));
+});
+
+test("collapse persists sidebar.collapsed", async () => {
+  const { api } = renderWithApi(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Thu gọn" }));
+  await waitFor(() => expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed"));
+  const set = api.calls.filter(c => c.name === "settingsSet").at(-1);
+  expect((set!.args[0] as { sidebar: { collapsed: boolean } }).sidebar.collapsed).toBe(true);
+});
+
+test("app info failure shows the error panel", async () => {
+  const { FakeApi } = await import("../ipc/fake");
+  const api = new FakeApi();
+  api.appInfo = () => Promise.reject("database is locked");
+  renderWithApi(<App />, api);
+  expect(await screen.findByText(/database is locked/)).toBeInTheDocument();
+});
+```
+
+(i18n keys used: `titlebar.minimize` = "Thu nhỏ"/"Minimize", `titlebar.close` = "Đóng"/"Close".)
+
+- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/app/Shell.test.tsx` → FAIL: unable to find text "Xem song song".
+- [ ] **Step 3: Implement** the components and Api additions per Interfaces. Ctrl B is wired in M0-T08 with the hotkey system.
+- [ ] **Step 4: Run.** → 4 passed.
+- [ ] **Step 5: Visual check.** `npm --prefix ui run dev`, open http://localhost:1420 next to `docs/design/mockup.html`; compare title bar height, sidebar width, fonts, colours in light and dark. `npm run tauri dev`: drag the window by the title bar; window buttons work.
+- [ ] **Step 6:** `npm run check` → pass.
+- [ ] **Step 7: Commit.** `git add -A ui/src src-tauri/capabilities && git commit -m "feat(M0-T07): app shell with title bar, sidebar and status bar"`
+
+---
+
+### Task M0-T08: Interaction infrastructure — hotkeys with overlay guard, Menu, Modal, Flash
+
+**Files:**
+- Create: `ui/src/ui/hotkeys.ts`, `ui/src/ui/overlay.ts`, `ui/src/ui/Menu.tsx`, `ui/src/ui/menu.css`, `ui/src/ui/Modal.tsx`, `ui/src/ui/modal.css`, `ui/src/ui/flash.ts`, `ui/src/ui/Flash.tsx`
+- Test: `ui/src/ui/hotkeys.test.tsx`, `ui/src/ui/Menu.test.tsx`, `ui/src/ui/Modal.test.tsx`
+- Modify: `ui/src/app/App.tsx` (mount `<Flash/>`, bind Ctrl B)
+
+**Interfaces:**
+- Produces:
+  - `overlay.ts`: `export const useOverlayStore = create<{ open: Set<string>; openOverlay(id: string): void; closeOverlay(id: string): void; anyOpen(): boolean; reset(): void }>()`. Exported helper aliases `open(id)`, `close(id)`, `anyOpen()` for non-React callers.
+  - `hotkeys.ts`: `export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, opts?: { allowInInput?: boolean; allowWithOverlay?: boolean; enabled?: boolean }): void`. Combo grammar: lowercase, `+`-joined, modifiers `mod` (Ctrl or Meta), `shift`, `alt`, then a key name compared to `e.key.toLowerCase()` (`"mod+k"`, `"mod+n"`, `"mod+b"`, `"mod+enter"`, `"escape"`, `"a"`, `"j"`, `"shift+f10"`). One `window` keydown listener (capture phase) dispatches to registered handlers, last registered first; a matching handler calls `e.preventDefault()`. Guards: skip when `useOverlayStore.anyOpen()` and not `allowWithOverlay`; skip when the event target is `input`, `textarea`, `select` or `[contenteditable]` and not `allowInInput`. Letter keys match regardless of Shift/CapsLock case.
+  - `Menu.tsx`:
+    ```ts
+    export type MenuItem =
+      | { kind: "item"; label: string; icon?: IconName; onSelect: () => void; danger?: boolean; confirmLabel?: string; kbd?: string; checked?: boolean; keepOpen?: boolean }
+      | { kind: "sep" } | { kind: "head"; label: string } | { kind: "custom"; node: ReactNode };
+    export function Menu(props: { items: MenuItem[]; onClose: () => void; anchor?: HTMLElement; point?: { x: number; y: number }; label: string }): JSX.Element
+    ```
+    Renders in a portal, `role="menu"`, `aria-label={label}`; items `role="menuitem"` (or `menuitemradio` with `aria-checked` when `checked !== undefined`). Positions below the anchor (or at the point) and clamps inside the viewport with an 8 px margin. Focus moves to the first item; ↑/↓ cycle; Enter/Space activate; Esc closes and returns focus to `anchor`; pointerdown outside closes; registers itself in the overlay store while mounted. `confirmLabel`: first activation swaps the label to `confirmLabel` and adds `.confirm`; the second calls `onSelect`. After `onSelect`, closes unless `keepOpen`.
+  - `Modal.tsx`: `export function Modal(props: { title: string; onClose: () => void; width?: number; children: ReactNode; footer?: ReactNode }): JSX.Element` — portal, backdrop (click closes), `role="dialog"` `aria-modal="true"` `aria-labelledby`, focuses the first focusable element, Tab/Shift Tab trapped, Esc closes (handled inside the modal, not via `useHotkey`), registers in the overlay store, 22 px radius, default width 512.
+  - `flash.ts`: `export function flash(text: string): void` → `useFlash` store; `Flash.tsx` renders the latest message in a `role="status" aria-live="polite"` pill, bottom centre, auto-hides after 2600 ms.
+  - App binds `useHotkey("mod+b", toggleSidebar)` (same persistence as the Collapse button).
+
+- [ ] **Step 1: Write the failing tests.** `ui/src/ui/hotkeys.test.tsx`:
+
+```tsx
+import { fireEvent, render } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { useHotkey } from "./hotkeys";
+import { useOverlayStore } from "./overlay";
+
+function Probe({ fn, opts }: { fn: () => void; opts?: Parameters<typeof useHotkey>[2] }) {
+  useHotkey("mod+n", fn, opts);
+  useHotkey("j", fn, opts);
+  return <input aria-label="field" />;
+}
+
+test("fires on ctrl and on any letter case", () => {
+  const fn = vi.fn();
+  render(<Probe fn={fn} />);
+  fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "J", shiftKey: true });
+  expect(fn).toHaveBeenCalledTimes(2);
+});
+test("hotkeys_blocked_while_overlay_open", () => {
+  const fn = vi.fn();
+  render(<Probe fn={fn} />);
+  useOverlayStore.getState().openOverlay("dlg");
+  fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+  expect(fn).not.toHaveBeenCalled();
+  useOverlayStore.getState().closeOverlay("dlg");
+  fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+  expect(fn).toHaveBeenCalledTimes(1);
+});
+test("hotkeys_ignored_in_inputs", () => {
+  const fn = vi.fn();
+  const { getByLabelText } = render(<Probe fn={fn} />);
+  fireEvent.keyDown(getByLabelText("field"), { key: "j" });
+  expect(fn).not.toHaveBeenCalled();
+});
+```
+
+`ui/src/ui/Menu.test.tsx`:
+
+```tsx
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { Menu } from "./Menu";
+
+test("keyboard navigation, two-step confirm, escape closes", async () => {
+  const del = vi.fn(); const pin = vi.fn(); const close = vi.fn();
+  render(<Menu label="Session" point={{ x: 10, y: 10 }} onClose={close} items={[
+    { kind: "item", label: "Pin", onSelect: pin },
+    { kind: "sep" },
+    { kind: "item", label: "Delete…", danger: true, confirmLabel: "Click again to delete", onSelect: del },
+  ]} />);
+  expect(screen.getByRole("menuitem", { name: "Pin" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  expect(del).not.toHaveBeenCalled();
+  expect(screen.getByRole("menuitem", { name: "Click again to delete" })).toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
+  expect(del).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalled();
+});
+test("menu_clamps_to_viewport", () => {
+  Object.defineProperty(window, "innerWidth", { value: 800, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { get: () => 200, configurable: true });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { get: () => 100, configurable: true });
+  render(<Menu label="m" point={{ x: 790, y: 590 }} onClose={() => {}} items={[{ kind: "item", label: "A", onSelect: () => {} }]} />);
+  const el = screen.getByRole("menu");
+  expect(el.style.left).toBe("592px");   // min(790, 800 - 200 - 8)
+  expect(el.style.top).toBe("492px");    // min(590, 600 - 100 - 8)
+});
+```
+
+The Menu computes `left = max(8, min(x, innerWidth - offsetWidth - 8))` and the same for `top`, measured after the first render (layout effect).
+
+`ui/src/ui/Modal.test.tsx`:
+
+```tsx
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { Modal } from "./Modal";
+import { useOverlayStore } from "./overlay";
+
+test("focus trap, escape closes, overlay registered", async () => {
+  const close = vi.fn();
+  render(<Modal title="Create worktree" onClose={close}><input aria-label="Name" /><button>Create</button></Modal>);
+  expect(screen.getByRole("dialog", { name: "Create worktree" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Name")).toHaveFocus();
+  expect(useOverlayStore.getState().anyOpen()).toBe(true);
+  await userEvent.tab(); await userEvent.tab();
+  expect(screen.getByLabelText("Name")).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  expect(close).toHaveBeenCalled();
+});
+```
+
+- [ ] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/ui` → FAIL: `Failed to resolve import "./hotkeys"`.
+- [ ] **Step 3: Implement** per Interfaces. Menu/Modal styling: surface background, 1 px `--line-strong` border, `--shadow` plus `0 16px 48px rgba(0,0,0,.18)`, item height 32 px, danger items `--bad`, `.confirm` item background `--bad-soft`.
+- [ ] **Step 4: Run.** → all pass. Add one Shell test: `fireEvent.keyDown(window, { key: "b", ctrlKey: true })` toggles `.sidebar-collapsed`.
+- [ ] **Step 5:** `npm run check` → pass.
+- [ ] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T08): hotkeys with overlay guard, menu, modal, flash"`
