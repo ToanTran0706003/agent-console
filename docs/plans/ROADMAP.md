@@ -36,7 +36,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M0-T03 Xuất kiểu Rust sang TS bằng ts-rs (`AppInfo`, `Settings`, `SettingsPatch`)
 - [x] M0-T04 SQLite + migration 0001 + settings get/set + lệnh `app_info`, `settings_get`, `settings_set`
 - [x] M0-T05 Lớp IPC phía UI: `Api`, `TauriApi`, `FakeApi`, chọn tự động
-- [ ] M0-T06 i18n VI/EN (kiểm trùng khoá) + token màu + theme Sáng/Tối/Theo hệ thống
+- [x] M0-T06 i18n VI/EN (kiểm trùng khoá) + token màu + theme Sáng/Tối/Theo hệ thống
 - [ ] M0-T07 Khung app: thanh tiêu đề (kéo, nút cửa sổ, VI/EN, theme, ô Ctrl K), thanh bên thu gọn (Ctrl B), vùng chính, thanh trạng thái
 - [ ] M0-T08 Hạ tầng tương tác: phím tắt có chặn khi mở hộp thoại, Menu, Modal, Flash
 

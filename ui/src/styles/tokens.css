@@ -1,0 +1,65 @@
+/* Design tokens (docs/design/DESIGN.md). Light is the default; `applyTheme` sets <html data-theme>. */
+:root,
+[data-theme="light"] {
+  --canvas: #f2f2f7;
+  --surface: #ffffff;
+  --shell: #ffffff; /* title bar and sidebar (mockup `--shell`) */
+  --bg2: #f2f2f7;
+  --bg3: #e9e9eb;
+  --line: #e5e5ea;
+  --line-strong: #d1d1d6;
+  --text: #111113;
+  --sub: #636366;
+  --faint: #6e6e73;
+  --blue: #1f5eff;
+  --blue-soft: #e8efff;
+  --acc: #1650f0;
+  --acc-hover: #1243c8;
+  --on-acc: #ffffff;
+  --bub: #e9e9eb;
+  --ok: #1a7f37;
+  --ok-soft: #e7f4ea;
+  --warn: #8a5a00;
+  --warn-soft: #fff5dd;
+  --bad: #c42b1c;
+  --bad-soft: #fdeceb;
+  --org: #b54708;
+  --org-soft: #fff1e6;
+  --branch: #1f5eff;
+  --term: #0f1720;
+  --termtext: #d8dee9;
+  --shadow: 0 1px 2px rgba(17, 17, 19, 0.06);
+  --r: 12px;
+}
+
+[data-theme="dark"] {
+  --canvas: #000000;
+  --surface: #1c1c1e;
+  --shell: #0e0e10;
+  --bg2: #0e0e10;
+  --bg3: #2c2c2e;
+  --line: #2c2c2e;
+  --line-strong: #3a3a3c;
+  --text: #f2f2f7;
+  --sub: #aeaeb2;
+  --faint: #98989d;
+  --blue: #1f5eff;
+  --blue-soft: rgba(76, 141, 255, 0.18);
+  --acc: #4c8dff;
+  --acc-hover: #6ea2ff;
+  --on-acc: #ffffff;
+  --bub: #2c2c2e;
+  --ok: #3fb950;
+  --ok-soft: rgba(63, 185, 80, 0.14);
+  --warn: #d6a243;
+  --warn-soft: rgba(214, 162, 67, 0.13);
+  --bad: #f47067;
+  --bad-soft: rgba(244, 112, 103, 0.13);
+  --org: #e8935a;
+  --org-soft: rgba(232, 147, 90, 0.13);
+  --branch: #7fb0ff;
+  --term: #0a0e14;
+  --termtext: #d4dae3;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --r: 12px;
+}

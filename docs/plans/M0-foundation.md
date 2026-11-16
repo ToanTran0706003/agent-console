@@ -398,7 +398,7 @@ test("pickFolder returns the configured folder", async () => {
 
   - `base.css`: `font: 14px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif`; monospace `"Cascadia Mono","Cascadia Code",Consolas,monospace` as `--mono`; `:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }`; `@media (prefers-reduced-motion: reduce) { *{animation:none!important;transition:none!important} }`; `color-scheme` per theme.
 
-- [ ] **Step 1: Write the failing tests.** `ui/src/i18n/i18n.test.ts`:
+- [x] **Step 1: Write the failing tests.** `ui/src/i18n/i18n.test.ts`:
 
 ```ts
 import { expect, test } from "vitest";
@@ -441,11 +441,15 @@ test("system_theme_follows_media_query", () => {
 });
 ```
 
-- [ ] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/i18n src/app/theme.test.ts` → FAIL: `Failed to resolve import "./en"`.
-- [ ] **Step 3: Implement.** Start the dictionaries with the keys M0 needs (`app.name`, `titlebar.search` = "Tìm phiên, dự án, cài đặt…" / "Search sessions, projects, settings…", `titlebar.minimize`, `titlebar.maximize`, `titlebar.close`, `titlebar.theme`, `sidebar.splitView` = "Xem song song" / "Split view", `sidebar.hosts` = "Máy chủ" / "Hosts", `sidebar.workspaces` = "Workspaces" / "Workspaces", `sidebar.settings` = "Cài đặt" / "Settings", `sidebar.collapse` = "Thu gọn" / "Collapse", `sidebar.expand` = "Mở rộng" / "Expand", `sidebar.hiddenProjects` = "Hiện {n} dự án đã ẩn" / "Show {n} hidden projects", `main.empty` = "Chọn một phiên bên trái hoặc nhấn Ctrl N để tạo mới" / "Pick a session on the left or press Ctrl N to create one", `common.cancel`, `common.save`, `common.close`). Later tasks add keys to both files in the same commit. Wording rules: address the user as "bạn"; keep commit/push/merge/branch/worktree/test/build in English (S-GL-1).
-- [ ] **Step 4: Run.** → pass.
-- [ ] **Step 5:** `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T06): i18n, tokens and theme"`
+- [x] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/i18n src/app/theme.test.ts` → FAIL: `Failed to resolve import "./en"`.
+- [x] **Step 3: Implement.** Start the dictionaries with the keys M0 needs (`app.name`, `titlebar.search` = "Tìm phiên, dự án, cài đặt…" / "Search sessions, projects, settings…", `titlebar.minimize`, `titlebar.maximize`, `titlebar.close`, `titlebar.theme`, `sidebar.splitView` = "Xem song song" / "Split view", `sidebar.hosts` = "Máy chủ" / "Hosts", `sidebar.workspaces` = "Workspaces" / "Workspaces", `sidebar.settings` = "Cài đặt" / "Settings", `sidebar.collapse` = "Thu gọn" / "Collapse", `sidebar.expand` = "Mở rộng" / "Expand", `sidebar.hiddenProjects` = "Hiện {n} dự án đã ẩn" / "Show {n} hidden projects", `main.empty` = "Chọn một phiên bên trái hoặc nhấn Ctrl N để tạo mới" / "Pick a session on the left or press Ctrl N to create one", `common.cancel`, `common.save`, `common.close`). Later tasks add keys to both files in the same commit. Wording rules: address the user as "bạn"; keep commit/push/merge/branch/worktree/test/build in English (S-GL-1).
+- [x] **Step 4: Run.** → pass.
+- [x] **Step 5:** `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T06): i18n, tokens and theme"`
+
+> DEVIATION: `useUi.reset()` keeps `theme` and `language` (the user's saved preferences, not session state). With a full reset `renderWithApi` would undo a `beforeEach(() => setLanguage("en"))`, which the M8/M9 tests rely on. To still start every test in Vietnamese, `ui/src/test/setup.ts` (not in the task's file list) calls `setLanguage("vi")` after each test, and gives jsdom a `matchMedia` stub (jsdom has none and `applyTheme("system")` needs one; a test can still replace it with `vi.stubGlobal`).
+> DEVIATION: `tokens.css` has one token more than the table: `--shell` (light `#ffffff`, dark `#0e0e10`), the title bar and sidebar background in `mockup.html`'s final CSS layer (`--shell`). The plan's "sidebar on `--canvas`" (`#f2f2f7` / `#000000`) would not match the mockup, so M0-T07 uses `--shell` for both.
+> Extras beyond the plan: `useUi.setTheme`, `setLanguage` and `setSidebarCollapsed` also save through `currentApi().settingsSet` (stores call `currentApi()` for side effects; `setSidebarCollapsed` reads `settingsGet` first because `settings.sidebar` is saved whole), while `i18n.setLanguage` only switches the display; `"app.name"` is `APP_NAME` in both dictionaries (S-GL-3: one constant); `base.css` also carries the mockup's scrollbar and `::selection` and starts the font stack with `"Segoe UI Variable Text"` like the mockup; `ui/src/state/ui.test.ts` (6 tests, the `useUi` contract M1/M2 build on).
 
 ---
 
