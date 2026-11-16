@@ -17,6 +17,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 rusqlite_migration = "1"
 tracing = "0.1"
 ts-rs = { version = "10", features = ["serde-compat", "no-serde-warnings"] }
+portable-pty = "0.9"
 
 [dev-dependencies]
 ac-core = { path = ".", features = ["testing"] }

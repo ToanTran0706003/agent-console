@@ -62,7 +62,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M2-T09 UI khung màn chat: đầu phiên (tên, trạng thái, nhánh, tab), mở phiên
 
 ### M3 — Terminal
-- [ ] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
+- [x] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
 - [ ] M3-T02 `TerminalRuntime`: chạy claude/codex/shell, suy trạng thái theo hoạt động, BEL → chưa đọc, thoát → Exited
 - [ ] M3-T03 Lệnh `pty_open` (Channel), `pty_write`, `pty_resize` + FakeApi
 - [ ] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)

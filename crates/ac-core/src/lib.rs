@@ -8,6 +8,7 @@ pub mod model;
 pub mod names;
 pub mod proc;
 pub mod projects;
+pub mod pty;
 pub mod sessions;
 pub mod settings;
 #[cfg(any(test, feature = "testing"))]
