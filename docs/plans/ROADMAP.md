@@ -41,8 +41,8 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M0-T08 Hạ tầng tương tác: phím tắt có chặn khi mở hộp thoại, Menu, Modal, Flash
 
 ### M1 — Dự án & máy chủ
-- [ ] M1-T01 Module git: `run_git`, phiên bản git, nhận repo, nhánh mặc định, user.name
-- [ ] M1-T02 Quét thư mục: Repo / Nhiều repo / Không có Git
+- [x] M1-T01 Module git: `run_git`, phiên bản git, nhận repo, nhánh mặc định, user.name
+- [x] M1-T02 Quét thư mục: Repo / Nhiều repo / Không có Git
 - [ ] M1-T03 Thêm dự án (repo / nhóm / riêng lẻ / thư mục), trùng tên báo lỗi, bảng màu
 - [ ] M1-T04 Clone từ URL, tạo dự án mới (`git init -b main`)
 - [ ] M1-T05 Sửa / ẩn / gỡ dự án + sự kiện `projects-changed`
@@ -51,9 +51,9 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M1-T08 UI hộp thoại Thêm dự án (duyệt thư mục, hỏi gộp nhóm, clone, tạo mới, lỗi)
 
 ### M2 — Worktree & phiên
-- [ ] M2-T01 Tên sinh vật biển, slug (bỏ dấu tiếng Việt), tên nhánh, đường dẫn worktree không trùng
-- [ ] M2-T02 Worktree: tạo (nhánh mới / nhánh có sẵn), xoá, đổi tên nhánh, liệt kê nhánh
-- [ ] M2-T03 Máy trạng thái phiên (hàm thuần + bảng test)
+- [x] M2-T01 Tên sinh vật biển, slug (bỏ dấu tiếng Việt), tên nhánh, đường dẫn worktree không trùng
+- [x] M2-T02 Worktree: tạo (nhánh mới / nhánh có sẵn), xoá, đổi tên nhánh, liệt kê nhánh
+- [x] M2-T03 Máy trạng thái phiên (hàm thuần + bảng test)
 - [ ] M2-T04 `SessionService` + `SessionRuntime`/`NoopRuntime`: tạo, liệt kê, sửa, xoá, mở (đánh dấu đã đọc), đánh dấu chưa đọc
 - [ ] M2-T05 Lệnh IPC phiên + FakeApi + store `useSessions` nối sự kiện
 - [ ] M2-T06 UI hộp thoại Tạo worktree (1:1 Orca, mọi trường có tác dụng)
@@ -62,7 +62,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M2-T09 UI khung màn chat: đầu phiên (tên, trạng thái, nhánh, tab), mở phiên
 
 ### M3 — Terminal
-- [ ] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
+- [x] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
 - [ ] M3-T02 `TerminalRuntime`: chạy claude/codex/shell, suy trạng thái theo hoạt động, BEL → chưa đọc, thoát → Exited
 - [ ] M3-T03 Lệnh `pty_open` (Channel), `pty_write`, `pty_resize` + FakeApi
 - [ ] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)

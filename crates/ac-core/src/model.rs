@@ -1,6 +1,42 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BranchPrefix {
+    None,
+    #[default]
+    GitUsername,
+    Custom(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScanKind {
+    Repo,
+    MultiRepo,
+    NoGit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ScannedRepo {
+    pub name: String,
+    pub path: String,
+    pub default_branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ScanResult {
+    pub kind: ScanKind,
+    pub path: String,
+    pub name: String,
+    pub repos: Vec<ScannedRepo>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AppInfo {
@@ -55,6 +91,30 @@ pub enum AgentKind {
 pub enum SessionMode {
     Chat,
     Terminal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SessionState {
+    Starting,
+    Working,
+    NeedsPermission,
+    WaitingInput,
+    Error,
+    Done,
+    Sleeping,
+    Exited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkStatus {
+    Todo,
+    InProgress,
+    InReview,
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

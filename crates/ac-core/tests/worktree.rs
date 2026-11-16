@@ -1,0 +1,129 @@
+use ac_core::{
+    git::{
+        run_git,
+        worktree::{add_worktree, delete_branch, list_branches, remove_worktree, rename_branch},
+    },
+    testing::TestRepo,
+};
+
+#[test]
+fn add_new_branch_from_develop() {
+    let r = TestRepo::new();
+    let wt = r.dir.path().join("wt1");
+    add_worktree(&r.path, &wt, "me/triton", "develop", true).unwrap();
+    assert!(wt.join("README.md").exists());
+    assert_eq!(
+        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+        "me/triton"
+    );
+}
+
+#[test]
+fn add_existing_branch_checks_it_out() {
+    let r = TestRepo::new();
+    r.branch("feat/x");
+    let wt = r.dir.path().join("wt2");
+    add_worktree(&r.path, &wt, "feat/x", "ignored", false).unwrap();
+    assert_eq!(
+        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+        "feat/x"
+    );
+}
+
+#[test]
+fn add_existing_name_as_new_branch_errors() {
+    let r = TestRepo::new();
+    let wt = r.dir.path().join("wt3");
+    let e = add_worktree(&r.path, &wt, "develop", "main", true).unwrap_err();
+    assert!(e.to_string().contains("already exists"));
+}
+
+#[test]
+fn remove_dirty_without_force_fails_and_keeps_files() {
+    let r = TestRepo::new();
+    let wt = r.dir.path().join("wt4");
+    add_worktree(&r.path, &wt, "b4", "main", true).unwrap();
+    std::fs::write(wt.join("README.md"), "changed").unwrap();
+    assert!(remove_worktree(&r.path, &wt, false).is_err());
+    assert!(wt.join("README.md").exists());
+}
+
+#[test]
+fn rename_and_delete_branch() {
+    let r = TestRepo::new();
+    let wt = r.dir.path().join("wt5");
+    add_worktree(&r.path, &wt, "triton", "main", true).unwrap();
+    rename_branch(&wt, "triton", "fix-total").unwrap();
+    assert!(list_branches(&r.path)
+        .unwrap()
+        .contains(&"fix-total".to_string()));
+    std::fs::write(wt.join("new.txt"), "x").unwrap();
+    run_git(&wt, &["add", "."]).unwrap();
+    run_git(&wt, &["commit", "-m", "x"]).unwrap();
+    remove_worktree(&r.path, &wt, false).unwrap();
+    assert!(!delete_branch(&r.path, "fix-total").unwrap());
+}
+
+#[test]
+fn list_branches_default_first() {
+    let r = TestRepo::new();
+    r.branch("alpha");
+    let b = list_branches(&r.path).unwrap();
+    assert_eq!(b[0], "main");
+    assert!(b.contains(&"develop".into()) && b.contains(&"alpha".into()));
+}
+
+#[test]
+fn list_branches_dedupes_remotes_and_orders_local_branches() {
+    let r = TestRepo::new();
+    r.branch("alpha");
+    r.branch("feature/nested");
+    for name in ["main", "develop", "feature/nested", "beta", "zeta"] {
+        run_git(
+            &r.path,
+            &["update-ref", &format!("refs/remotes/origin/{name}"), "HEAD"],
+        )
+        .unwrap();
+    }
+    run_git(
+        &r.path,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        list_branches(&r.path).unwrap(),
+        [
+            "main",
+            "alpha",
+            "develop",
+            "feature/nested",
+            "origin/beta",
+            "origin/zeta"
+        ]
+    );
+}
+
+#[test]
+fn delete_merged_branch_and_report_other_errors() {
+    let r = TestRepo::new();
+    r.branch("merged");
+    assert!(delete_branch(&r.path, "merged").unwrap());
+    assert!(delete_branch(&r.path, "does-not-exist").is_err());
+    assert!(delete_branch(&r.path, "main").is_err());
+}
+
+#[test]
+fn worktree_path_with_spaces_and_explicit_force() {
+    let r = TestRepo::new();
+    let wt = r.dir.path().join("worktree with spaces");
+    add_worktree(&r.path, &wt, "spaces", "main", true).unwrap();
+    std::fs::write(wt.join("untracked.txt"), "keep unless forced").unwrap();
+    assert!(remove_worktree(&r.path, &wt, false).is_err());
+    assert!(wt.join("untracked.txt").exists());
+    remove_worktree(&r.path, &wt, true).unwrap();
+    assert!(!wt.exists());
+}

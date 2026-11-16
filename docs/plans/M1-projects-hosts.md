@@ -47,7 +47,8 @@
   - `pub fn git_version() -> Option<String>` (e.g. `"2.54.0.windows.1"`), `pub fn is_repo(path: &Path) -> bool` (`path.join(".git").exists()`), `pub fn default_branch(repo: &Path) -> Result<String, GitError>` (1. `symbolic-ref --short refs/remotes/origin/HEAD` minus `origin/`; 2. `main` if `show-ref --verify --quiet refs/heads/main` succeeds; 3. `master` likewise; 4. `rev-parse --abbrev-ref HEAD`), `pub fn user_name(repo: &Path) -> Option<String>` (`config user.name`, `None` when empty/unset).
   - `testing.rs` (`#[cfg(any(test, feature = "testing"))]`): `pub struct TestRepo { pub dir: TempDir, pub path: PathBuf }`; `TestRepo::new() -> TestRepo` (temp dir; the repo lives in `path = dir.path().join("repo")` so sibling folders such as `.worktrees` stay inside the temp dir; `git init -b main`, local `user.name = "Test User"`, `user.email = "test@example.com"`, `commit.gpgsign = false`, README.md committed as "init", then `git branch develop`); `commit_file(&self, rel: &str, content: &str)` (writes, `add`, `commit -m "edit <rel>"`); `branch(&self, name: &str)`; `current_branch(&self) -> String`. `pub fn temp_dir() -> TempDir`.
 
-- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/git_basics.rs`:
+
+- [x] **Step 1: Write the failing tests** `crates/ac-core/tests/git_basics.rs`:
 
 ```rust
 use ac_core::{git, testing::TestRepo};
@@ -82,11 +83,11 @@ fn default_branch_prefers_origin_head() {
 }
 ```
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test git_basics` → FAIL: `unresolved import ac_core::git`.
-- [ ] **Step 3: Implement** `git/mod.rs` and `testing.rs` per Interfaces.
-- [ ] **Step 4: Run.** → 3 passed.
-- [ ] **Step 5:** `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add crates && git commit -m "feat(M1-T01): git module and TestRepo helper"`
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test git_basics` → FAIL: `unresolved import ac_core::git`.
+- [x] **Step 3: Implement** `git/mod.rs` and `testing.rs` per Interfaces.
+- [x] **Step 4: Run.** → 3 passed.
+- [x] **Step 5:** `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add crates && git commit -m "feat(M1-T01): git module and TestRepo helper"`
 
 ---
 
@@ -105,7 +106,8 @@ fn default_branch_prefers_origin_head() {
   - `struct ScanResult { kind: ScanKind, path: String, name: String, repos: Vec<ScannedRepo> }` (`name` = folder name)
   - `pub fn scan_folder(path: &Path) -> Result<ScanResult>` in `projects.rs` (free function; `ProjectService::scan_folder` delegates to it in T03). Rules: folder is a repo → `Repo` with itself; else direct children that are repos (sorted by name, skipping `node_modules` and dot-folders): ≥2 → `MultiRepo`; exactly 1 → `Repo` with that child; 0 → `NoGit` with empty `repos`. Path missing or not a directory → `CoreError::Invalid("Folder does not exist: …")`.
 
-- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/project_scan.rs`:
+
+- [x] **Step 1: Write the failing tests** `crates/ac-core/tests/project_scan.rs`:
 
 ```rust
 use ac_core::{model::ScanKind, projects::scan_folder, testing::{temp_dir, TestRepo}};
@@ -156,15 +158,17 @@ fn scan_handles_unicode_and_spaces() {
 
 (Both temp dirs come from `tempfile` under `%TEMP%`, so `rename` stays on one volume; no extra helper is needed.)
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_scan` → FAIL: `unresolved import ac_core::projects`.
-- [ ] **Step 3: Implement** the types and `scan_folder`.
-- [ ] **Step 4: Run.** → 4 passed. Regenerate bindings (`cargo test -p ac-core --all-features` writes them).
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_scan` → FAIL: `unresolved import ac_core::projects`.
+- [x] **Step 3: Implement** the types and `scan_folder`.
+- [x] **Step 4: Run.** → 4 passed. Regenerate bindings (`cargo test -p ac-core --all-features` writes them).
 - [ ] **Step 5:** `npm run check` → pass.
 - [ ] **Step 6: Commit.** `git add crates ui/src/bindings && git commit -m "feat(M1-T02): folder scan"`
 
 ---
 
 ### Task M1-T03: Add project (repo / group / separate / folder), list, colours + IPC + store
+
+> NOTE (16/11): `enum BranchPrefix` already exists in `model.rs` (added early by M2-T01, same shape and default). Do not add it again.
 
 **Files:**
 - Modify: `crates/ac-core/src/projects.rs`, `crates/ac-core/src/model.rs`, `crates/ac-core/src/events.rs` (add `ProjectsChanged`), `crates/ac-core/src/lib.rs` (`Core.projects`)
@@ -573,7 +577,7 @@ test("host filter toggles and labels the header", async () => {
   - `export function AddProjectDialog(props: { onDone: (projects: Project[]) => void; onClose: () => void }): JSX.Element`. App wires `onDone`: closes, opens the first new project (`openProjects`), and if `returnTo === "createWorktree"` calls `useUi.openCreate({ projectId: projects[0].id })` (used by M2-T06).
   - Internal step state: `"start" | "group" | "nogit" | "clone" | "create"`.
   - **start**: title `t("addProject.title")` "Thêm dự án"; three option buttons with icon, title and one-line description: Browse folder ("Duyệt thư mục" — "Dự án trên máy, repo Git, hoặc thư mục chứa nhiều repo"), Clone from URL ("Clone từ URL"), Create new project ("Tạo dự án mới").
-  - Browse → `pickFolder()`; `null` → stay; else `projectScanFolder(path)`: `Repo` → `projectAdd({ path, mode: "repo" })` → `onDone`; `MultiRepo` → step **group**: text "Tìm thấy {n} repo trong {name}. Gộp thành một nhóm?" listing repo names; buttons "Có, nhập thành nhóm" (`group`), "Không, nhập riêng từng repo" (`separate`), "Mở như thư mục" (`folder`); `NoGit` → step **nogit**: "Thư mục này chưa có Git." + "Mở như thư mục" (`folder`) + "Chọn thư mục khác".
+  - Browse → `pickFolder()`; `null` → stay; else `projectScanFolder(path)`: `Repo` → `projectAdd({ path: scan.repos[0].path, mode: "repo" })` (the folder itself or its only child repo) → `onDone`; `MultiRepo` → step **group**: text "Tìm thấy {n} repo trong {name}. Gộp thành một nhóm?" listing repo names; buttons "Có, nhập thành nhóm" (`group`), "Không, nhập riêng từng repo" (`separate`), "Mở như thư mục" (`folder`); `NoGit` → step **nogit**: "Thư mục này chưa có Git." + "Mở như thư mục" (`folder`) + "Chọn thư mục khác".
   - **clone**: inputs Git URL (placeholder `https://github.com/org/repo.git`, required) and Destination (read-only text + "Chọn thư mục" button → `pickFolder`); "Clone" disabled until both set; while running shows `t("addProject.cloning")` "Đang clone…" and disables inputs.
   - **create**: Name (placeholder `my-project`) + Location (read-only + "Đổi"); "Tạo dự án".
   - Every step except start has a Back button. Any rejected call shows its message in an inline `role="alert"` under the fields; the dialog stays open.

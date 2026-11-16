@@ -96,7 +96,7 @@ Most likely first.
     - `pub struct Utf8Stream { pending: Vec<u8> }` with `push(&mut self, bytes: &[u8]) -> String`. Emits the complete UTF-8 prefix; carries up to 3 trailing bytes over to the next push; invalid sequences become `U+FFFD`.
     - `pub struct Backlog { cap: usize, buf: String }` with `push(&mut self, s: &str)` (drops from the front at a char boundary to stay ≤ `cap`) and `snapshot(&self) -> String`. `BACKLOG_CAP = 256 * 1024`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // unit (pty.rs)
@@ -134,22 +134,28 @@ Most likely first.
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features pty` and `cargo test -p ac-core --all-features --test pty`
 Expected: compile error ``cannot find type `Utf8Stream` ``.
 
-- [ ] **Step 3: Implement `pty.rs`**
+- [x] **Step 3: Implement `pty.rs`**
   - Per-key entry: `{ master, writer, child killer, backlog: Mutex<Backlog>, subscriber: Mutex<Option<Box<dyn Fn(String)+Send>>>, alive: AtomicBool }` in `Mutex<HashMap<String, Arc<Entry>>>`.
   - Reader thread: 8 KiB reads.
   - Tree kill on Windows: `taskkill /T /F /PID <pid>`, spawned with `CREATE_NO_WINDOW`; then `child.kill()` as a fallback.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+> DEVIATION: portable-pty 0.9 enables ConPTY's INHERIT_CURSOR, so open sends the initial cursor-position response before a UI subscribes. A second thread polls the original Child every 10 ms, waits for its exit, and closes the master while the reader drains output; otherwise ConPTY can keep EOF pending. Retaining the original Child also avoids WinChildKiller::kill's inverted success check. Public interfaces are unchanged.
+
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features pty && cargo test -p ac-core --all-features --test pty`
 Expected: 3 + 3 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+Verified: 3 pure tests and 4 Windows process tests passed (including a separate subscribe_returns_backlog). Core clippy with -D warnings and workspace fmt check passed. The full offline core suite is blocked only by git_basics::default_branch_prefers_origin_head: Git sh.exe CreateFileMapping fails with Win32 error 5 in this sandbox. project_scan and worktree suites were run separately and passed.
+
+- [x] **Step 5: `npm run check`, then commit**
+
+> DEVIATION: the worker assignment requires offline core Rust checks only and forbids git writes. npm run check and the commit are left to the CEO; ROADMAP.md is untouched. taskkill /T /F reports Access denied in this sandbox, so the passing kill test exercises the child-handle fallback; process-tree termination still needs verification outside the sandbox.
 
 ```bash
 git add crates/ac-core

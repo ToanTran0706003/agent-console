@@ -1,0 +1,139 @@
+use crate::agents::event::AgentEvent;
+use crate::model::SessionState;
+
+#[derive(Debug)]
+pub enum StateInput<'a> {
+    Spawned,
+    Agent(&'a AgentEvent),
+    UserSent,
+    UserStopped,
+    Slept,
+    Woke,
+    ProcessExited { code: Option<i32>, terminal: bool },
+    MarkedDone,
+}
+
+pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
+    use SessionState::*;
+    match (current, ev) {
+        (_, StateInput::Spawned) => Starting,
+        (_, StateInput::Slept) => Sleeping,
+        (_, StateInput::MarkedDone) => Done,
+        (Starting | WaitingInput | Done, StateInput::UserSent) => Working,
+        (Starting, StateInput::Agent(AgentEvent::SessionStarted { .. })) => WaitingInput,
+        (Working, StateInput::Agent(AgentEvent::PermissionRequested { .. })) => NeedsPermission,
+        (NeedsPermission, StateInput::Agent(AgentEvent::PermissionResolved { .. })) => Working,
+        (Working | NeedsPermission, StateInput::Agent(AgentEvent::TurnCompleted { .. })) => {
+            WaitingInput
+        }
+        (Working | NeedsPermission, StateInput::UserStopped) => WaitingInput,
+        (state, StateInput::Agent(AgentEvent::Error { .. })) if state != Exited => Error,
+        (Error, StateInput::UserSent) => Working,
+        (Sleeping, StateInput::Woke) => Starting,
+        (state, StateInput::ProcessExited { code, terminal }) if state != Sleeping => {
+            if *code == Some(0) && *terminal {
+                Exited
+            } else {
+                Error
+            }
+        }
+        _ => current,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_state;
+    use super::StateInput;
+    use crate::agents::event::{AgentEvent, PermissionDecision};
+    use crate::model::SessionState;
+    use crate::model::SessionState::{
+        Done, Error, Exited, NeedsPermission, Sleeping, Starting, WaitingInput, Working,
+    };
+
+    #[test]
+    fn transition_table() {
+        let started = AgentEvent::SessionStarted {
+            agent_ref: "r".into(),
+            model: None,
+        };
+        let perm = AgentEvent::PermissionRequested {
+            request_id: "1".into(),
+            tool: "Bash".into(),
+            input: serde_json::json!({}),
+            reason: None,
+            deadline: "t".into(),
+        };
+        let resolved = AgentEvent::PermissionResolved {
+            request_id: "1".into(),
+            decision: PermissionDecision::Allow,
+            auto: false,
+        };
+        let done = AgentEvent::TurnCompleted {
+            duration_ms: None,
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+        };
+        let err = AgentEvent::Error {
+            message: "x".into(),
+        };
+        let cases: Vec<(SessionState, StateInput, SessionState)> = vec![
+            (Done, StateInput::Spawned, Starting),
+            (Starting, StateInput::UserSent, Working),
+            (WaitingInput, StateInput::UserSent, Working),
+            (Done, StateInput::UserSent, Working),
+            (Starting, StateInput::Agent(&started), WaitingInput),
+            (Working, StateInput::Agent(&perm), NeedsPermission),
+            (NeedsPermission, StateInput::Agent(&resolved), Working),
+            (Working, StateInput::Agent(&done), WaitingInput),
+            (NeedsPermission, StateInput::Agent(&done), WaitingInput),
+            (Working, StateInput::UserStopped, WaitingInput),
+            (NeedsPermission, StateInput::UserStopped, WaitingInput),
+            (Working, StateInput::Agent(&err), Error),
+            (Exited, StateInput::Agent(&err), Exited),
+            (Error, StateInput::UserSent, Working),
+            (Working, StateInput::Slept, Sleeping),
+            (Sleeping, StateInput::Woke, Starting),
+            (
+                Working,
+                StateInput::ProcessExited {
+                    code: Some(0),
+                    terminal: true,
+                },
+                Exited,
+            ),
+            (
+                Working,
+                StateInput::ProcessExited {
+                    code: Some(0),
+                    terminal: false,
+                },
+                Error,
+            ),
+            (
+                Working,
+                StateInput::ProcessExited {
+                    code: Some(1),
+                    terminal: true,
+                },
+                Error,
+            ),
+            (
+                Sleeping,
+                StateInput::ProcessExited {
+                    code: None,
+                    terminal: false,
+                },
+                Sleeping,
+            ),
+            (Working, StateInput::MarkedDone, Done),
+            (WaitingInput, StateInput::Agent(&done), WaitingInput),
+            (Starting, StateInput::Woke, Starting),
+            (Done, StateInput::UserStopped, Done),
+        ];
+        for (from, input, to) in cases {
+            assert_eq!(next_state(from, &input), to, "from {from:?}");
+        }
+    }
+}

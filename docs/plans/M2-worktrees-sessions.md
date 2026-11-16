@@ -78,7 +78,7 @@ Most likely first. Each item names the test that pins it.
   - `pub fn branch_name(prefix: &BranchPrefix, git_user: Option<&str>, slug: &str) -> String`
   - `pub fn unique_worktree_path(root: &Path, repo_name: &str, slug: &str) -> PathBuf`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn slugify_vietnamese() {
@@ -110,12 +110,12 @@ Most likely first. Each item names the test that pins it.
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features names::`
 Expected: compile error ``cannot find function `slugify` in this scope``.
 
-- [ ] **Step 3: Implement the six items in `names.rs`**
+- [x] **Step 3: Implement the six items in `names.rs`**
   - `slugify`:
     - NFD-free approach: map each char through a fixed table of Vietnamese letters (`à á ả ã ạ ă ằ … đ` and uppercase) to ASCII.
     - Then lowercase. Map any non-`[a-z0-9]` to `-`. Collapse runs of `-`. Trim `-` from both ends.
@@ -124,7 +124,7 @@ Expected: compile error ``cannot find function `slugify` in this scope``.
   - `pick_creature`: from the free names in `CREATURES`, pick index `rng_seed % free.len()`. If none are free, try suffix `-2`, `-3`, … with the same rule.
   - `unique_worktree_path`: `root/repo_name/slug`, then `slug-2`, `slug-3`, … until the path does not exist.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features names::`
 Expected: 7 passed.
@@ -159,7 +159,7 @@ git commit -m "feat(M2-T01): creature names, slugs, branch names, unique worktre
     - Drop `*/HEAD`. Dedupe remote names whose local branch exists (`origin/x` when `x` exists).
     - The default branch comes first, then local branches alphabetically, then remote-only branches.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn add_new_branch_from_develop() {
@@ -202,14 +202,14 @@ git commit -m "feat(M2-T01): creature names, slugs, branch names, unique worktre
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features --test worktree`
 Expected: compile error ``unresolved import `ac_core::git::worktree` ``.
 
-- [ ] **Step 3: Implement the five functions in `git/worktree.rs` as specified in Interfaces.** `delete_branch` detects "not fully merged" by matching that substring in the error's stderr.
+- [x] **Step 3: Implement the five functions in `git/worktree.rs` as specified in Interfaces.** `delete_branch` detects "not fully merged" by matching that substring in the error's stderr.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features --test worktree`
 Expected: 6 passed.
@@ -238,7 +238,7 @@ git commit -m "feat(M2-T02): worktree add/remove, branch rename/delete/list"
   - `pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState`
   - Note: `ProcessExited` carries `terminal` (the session's mode) so the function stays pure.
 
-- [ ] **Step 1: Write the failing table test.** It contains one row per line of ARCHITECTURE §4.1, plus "unchanged" rows.
+- [x] **Step 1: Write the failing table test.** It contains one row per line of ARCHITECTURE §4.1, plus "unchanged" rows.
 
 ```rust
 #[test] fn transition_table() {
@@ -271,14 +271,14 @@ git commit -m "feat(M2-T02): worktree add/remove, branch rename/delete/list"
 }
 ```
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 Run: `cargo test -p ac-core --all-features sessions::state`
 Expected: compile error ``cannot find function `next_state` ``.
 
-- [ ] **Step 3: Implement `next_state`** as one `match (current, ev)` in table order. The `Spawned`, `Slept` and `MarkedDone` arms come first (they apply from any state). The final arm `_ => current`.
+- [x] **Step 3: Implement `next_state`** as one `match (current, ev)` in table order. The `Spawned`, `Slept` and `MarkedDone` arms come first (they apply from any state). The final arm `_ => current`.
 
-- [ ] **Step 4: Run the test and confirm it passes**
+- [x] **Step 4: Run the test and confirm it passes**
 
 Run: `cargo test -p ac-core --all-features sessions::state`
 Expected: 1 passed.

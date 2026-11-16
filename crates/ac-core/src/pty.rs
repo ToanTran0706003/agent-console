@@ -1,0 +1,374 @@
+use crate::{CoreError, Result};
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub const BACKLOG_CAP: usize = 256 * 1024;
+
+pub struct PtySpec {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+type BytesHook = Box<dyn Fn(&[u8]) + Send>;
+type Subscriber = Box<dyn Fn(String) + Send>;
+
+pub struct PtyHooks {
+    pub on_bytes: BytesHook,
+    pub on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
+}
+
+impl PtyHooks {
+    pub fn none() -> Self {
+        Self {
+            on_bytes: Box::new(|_| {}),
+            on_exit: Box::new(|_| {}),
+        }
+    }
+}
+
+/// Retains an incomplete trailing UTF-8 character until the next read.
+#[derive(Default)]
+pub struct Utf8Stream {
+    pending: Vec<u8>,
+}
+
+impl Utf8Stream {
+    pub fn push(&mut self, bytes: &[u8]) -> String {
+        self.pending.extend_from_slice(bytes);
+        let mut output = String::new();
+        let mut consumed = 0;
+        while consumed < self.pending.len() {
+            match std::str::from_utf8(&self.pending[consumed..]) {
+                Ok(valid) => {
+                    output.push_str(valid);
+                    consumed = self.pending.len();
+                }
+                Err(error) => {
+                    let valid_end = consumed + error.valid_up_to();
+                    output
+                        .push_str(std::str::from_utf8(&self.pending[consumed..valid_end]).unwrap());
+                    consumed = valid_end;
+                    match error.error_len() {
+                        Some(len) => {
+                            output.push('\u{fffd}');
+                            consumed += len;
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+        self.pending.drain(..consumed);
+        output
+    }
+
+    fn finish(&mut self) -> String {
+        let tail = String::from_utf8_lossy(&self.pending).into_owned();
+        self.pending.clear();
+        tail
+    }
+}
+
+pub struct Backlog {
+    cap: usize,
+    buf: String,
+}
+
+impl Backlog {
+    pub fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            buf: String::new(),
+        }
+    }
+
+    pub fn push(&mut self, s: &str) {
+        self.buf.push_str(s);
+        if self.buf.len() > self.cap {
+            let mut start = self.buf.len() - self.cap;
+            while !self.buf.is_char_boundary(start) {
+                start += 1;
+            }
+            self.buf.drain(..start);
+        }
+    }
+
+    pub fn snapshot(&self) -> String {
+        self.buf.clone()
+    }
+}
+
+struct Entry {
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    killer: Mutex<Box<dyn Child + Send + Sync>>,
+    #[cfg(windows)]
+    pid: Option<u32>,
+    backlog: Mutex<Backlog>,
+    subscriber: Mutex<Option<Subscriber>>,
+    alive: AtomicBool,
+}
+
+impl Entry {
+    fn publish(&self, data: String) {
+        if data.is_empty() {
+            return;
+        }
+        // Same lock order as subscribe: the snapshot and subscriber swap are atomic
+        // with respect to publishing, so attachment neither loses nor repeats bytes.
+        let mut backlog = self.backlog.lock().unwrap();
+        backlog.push(&data);
+        let subscriber = self.subscriber.lock().unwrap();
+        drop(backlog);
+        if let Some(subscriber) = subscriber.as_ref() {
+            subscriber(data);
+        }
+    }
+
+    fn kill(&self) -> Result<()> {
+        if !self.alive.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        if let Some(pid) = self.pid {
+            let tree_killed = crate::proc::cmd("taskkill")
+                .args(["/T", "/F", "/PID", &pid.to_string()])
+                .output()
+                .is_ok_and(|output| output.status.success());
+            // The child can already have exited after taskkill succeeds.
+            let fallback = self.killer.lock().unwrap().kill();
+            if tree_killed {
+                return Ok(());
+            }
+            return fallback.map_err(CoreError::from);
+        }
+        self.killer.lock().unwrap().kill()?;
+        Ok(())
+    }
+}
+
+pub struct PtyManager {
+    entries: Mutex<HashMap<String, Arc<Entry>>>,
+}
+
+impl PtyManager {
+    pub fn new() -> Arc<PtyManager> {
+        Arc::new(Self {
+            entries: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
+        let mut entries = self.entries.lock().unwrap();
+        if entries
+            .get(key)
+            .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
+        {
+            return Err(CoreError::Conflict(format!("PTY already alive: {key}")));
+        }
+        let pair = native_pty_system()
+            .openpty(size(spec.cols, spec.rows))
+            .map_err(pty_error)?;
+        let mut reader = pair.master.try_clone_reader().map_err(pty_error)?;
+        let writer = pair.master.take_writer().map_err(pty_error)?;
+        // portable-pty enables INHERIT_CURSOR: ConPTY requests the initial cursor
+        // position (CSI 6 n) even when no UI is attached yet.
+        #[cfg(windows)]
+        let writer = {
+            let mut writer = writer;
+            writer.write_all(b"\x1b[1;1R")?;
+            writer
+        };
+        let mut command = CommandBuilder::new(&spec.program);
+        command.args(&spec.args);
+        command.cwd(&spec.cwd);
+        for (name, value) in &spec.env {
+            command.env(name, value);
+        }
+        command.env("TERM", "xterm-256color");
+        let child = pair.slave.spawn_command(command).map_err(pty_error)?;
+        drop(pair.slave);
+        let entry = Arc::new(Entry {
+            master: Mutex::new(Some(pair.master)),
+            writer: Mutex::new(Some(writer)),
+            #[cfg(windows)]
+            pid: child.process_id(),
+            killer: Mutex::new(child),
+            backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
+            subscriber: Mutex::new(None),
+            alive: AtomicBool::new(true),
+        });
+        entries.insert(key.to_owned(), entry.clone());
+        // ConPTY may keep the output pipe open until ClosePseudoConsole. Wait
+        // separately so closing the master can run while the reader drains output.
+        let waiting = entry.clone();
+        let waiter = std::thread::spawn(move || {
+            // Keep access to the original Child for the kill fallback. In 0.9,
+            // WinChildKiller::kill incorrectly reports successful termination as
+            // an error; the original WinChild::kill avoids that cloned-killer bug.
+            let status = loop {
+                let mut child = waiting.killer.lock().unwrap();
+                match child.try_wait() {
+                    Ok(Some(_)) => break child.wait(),
+                    Err(error) => break Err(error),
+                    Ok(None) => {}
+                }
+                drop(child);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            };
+            let master = waiting.master.lock().unwrap().take();
+            drop(master);
+            waiting.writer.lock().unwrap().take();
+            status
+        });
+        std::thread::spawn(move || {
+            let mut utf8 = Utf8Stream::default();
+            let mut buffer = [0; 8 * 1024];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(len) => {
+                        (hooks.on_bytes)(&buffer[..len]);
+                        entry.publish(utf8.push(&buffer[..len]));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            entry.publish(utf8.finish());
+            let code = waiter
+                .join()
+                .ok()
+                .and_then(std::result::Result::ok)
+                .map(|status| status.exit_code() as i32);
+            entry.alive.store(false, Ordering::Release);
+            (hooks.on_exit)(code);
+        });
+        Ok(())
+    }
+
+    pub fn subscribe(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<String> {
+        let entry = self.entry(key)?;
+        let backlog = entry.backlog.lock().unwrap();
+        *entry.subscriber.lock().unwrap() = Some(on_data);
+        Ok(backlog.snapshot())
+    }
+
+    pub fn write(&self, key: &str, data: &str) -> Result<()> {
+        let entry = self.entry(key)?;
+        let mut writer = entry.writer.lock().unwrap();
+        let writer = writer
+            .as_mut()
+            .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
+        writer.write_all(data.as_bytes())?;
+        writer.flush()?;
+        Ok(())
+    }
+
+    pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
+        let entry = self.entry(key)?;
+        let master = entry.master.lock().unwrap();
+        master
+            .as_ref()
+            .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?
+            .resize(size(cols, rows))
+            .map_err(pty_error)
+    }
+
+    pub fn kill(&self, key: &str) -> Result<()> {
+        self.entry(key)?.kill()
+    }
+
+    pub fn is_alive(&self, key: &str) -> bool {
+        self.entries
+            .lock()
+            .unwrap()
+            .get(key)
+            .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
+    }
+
+    pub fn kill_all(&self) {
+        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        for entry in entries {
+            let _ = entry.kill();
+        }
+    }
+
+    fn entry(&self, key: &str) -> Result<Arc<Entry>> {
+        self.entries
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound(format!("PTY: {key}")))
+    }
+}
+
+impl Drop for PtyManager {
+    fn drop(&mut self) {
+        self.kill_all();
+    }
+}
+
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+fn pty_error(error: impl std::fmt::Display) -> CoreError {
+    CoreError::Process(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf8_stream_joins_split_char() {
+        let mut u = Utf8Stream::default();
+        let b = "xđy".as_bytes();
+        assert_eq!(u.push(&b[..2]), "x");
+        assert_eq!(u.push(&b[2..]), "đy");
+        for text in ["ữ", "🙂", "xđữ🙂y"] {
+            for split in 0..=text.len() {
+                let mut u = Utf8Stream::default();
+                let first = u.push(&text.as_bytes()[..split]);
+                assert_eq!(first + &u.push(&text.as_bytes()[split..]), text);
+            }
+        }
+    }
+
+    #[test]
+    fn utf8_stream_replaces_invalid() {
+        let mut u = Utf8Stream::default();
+        assert_eq!(u.push(&[0x61, 0xff, 0x62]), "a\u{fffd}b");
+        assert_eq!(u.push(&[0xe1]), "");
+        assert_eq!(u.push(&[0x80, b'a']), "\u{fffd}a");
+    }
+
+    #[test]
+    fn backlog_caps_at_char_boundary() {
+        let mut b = Backlog::new(10);
+        b.push("đđđđđđ");
+        let s = b.snapshot();
+        assert!(s.len() <= 10 && s.chars().all(|c| c == 'đ'));
+        assert_eq!(s, "đđđđđ");
+        b.push("🙂x");
+        assert_eq!(b.snapshot(), "đđ🙂x");
+        let mut b = Backlog::new(0);
+        b.push("ữ🙂");
+        assert_eq!(b.snapshot(), "");
+    }
+}

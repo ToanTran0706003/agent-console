@@ -1,10 +1,18 @@
+pub mod agents;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod git;
 pub mod ids;
 pub mod model;
+pub mod names;
 pub mod proc;
+pub mod projects;
+pub mod pty;
+pub mod sessions;
 pub mod settings;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
