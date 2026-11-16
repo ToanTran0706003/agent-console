@@ -68,7 +68,7 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
 **Interfaces:**
 - Produces: CLI `node tools/record-fixture.mjs --agent claude|codex --scenario permission|deny|interrupt|steer|image|partial --out fixtures/protocol/<name>.jsonl [--model <m>]`. Output line format is identical to the existing fixtures: `{"_dir":"host->cli"|"cli->host","msg":{…}}`.
 
-- [ ] **Step 1: Write the script.** Generalise the two drive scripts used on 2026-11-16 (Node `child_process.spawn` without `shell: true`; line-buffered stdout parsing).
+- [x] **Step 1: Write the script.** Generalise the two drive scripts used on 2026-11-16 (Node `child_process.spawn` without `shell: true`; line-buffered stdout parsing).
   - It creates a temp git repo (`git init -b main` + one commit), runs the agent with cwd = that repo, and drives the scenario:
 
   | Scenario | Claude | Codex |
@@ -90,12 +90,12 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
     - replace emails with `<redacted-email>`;
     - truncate base64 image data to its first 16 chars + `…`.
 
-- [ ] **Step 2: Record all eight files.**
+- [x] **Step 2: Record all eight files.**
 
   Run: `node tools/record-fixture.mjs --agent claude --scenario deny --out fixtures/protocol/claude-deny.jsonl` (and the other seven).
   Expected: each file ends with a `result` line (Claude) or a `turn/completed` line (Codex).
 
-- [ ] **Step 3: Verify the recorded content.**
+- [x] **Step 3: Verify the recorded content.**
 
   Run, from Git Bash:
   ```bash
@@ -112,7 +112,7 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
   grep -ci "$(basename "$HOME")\|@gmail\|@outlook" fixtures/protocol/*.jsonl  # 0 for every file
   ```
 
-- [ ] **Step 4: Update PROTOCOLS.md.** For each "verify in the M4 spike" note, write what the fixtures show:
+- [x] **Step 4: Update PROTOCOLS.md.** For each "verify in the M4 spike" note, write what the fixtures show:
   - the interrupt reply and the `result.subtype` after an interrupt;
   - whether a mid-turn `user` line was taken by the running turn (`queued_turn_count`);
   - the exact image block accepted;
@@ -202,6 +202,8 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
 ---
 
 ### Task M4-T03: `claude.rs` — pure parse/encode, fixture replay tests
+
+> NOTE (M4-T01 recordings, 16/11): read the new fixtures before writing tests. (1) `claude-interrupt.jsonl`: the interrupt `result` has `subtype:"error_during_execution"`, `is_error:true` and no `result` text — map it to `TurnCompleted` only (no `Error` event) when the turn was interrupted by us / `subtype=="error_during_execution"` without text, so "ends with TurnCompleted" holds. (2) `system/init` repeats on every turn: emit `SessionStarted` only the first time (or make it idempotent downstream). (3) The Windows shell tool is named `PowerShell`, not only `Bash`.
 
 **Files:**
 - Modify: `crates/ac-core/src/agents/mod.rs` (from M2-T03; add `Inbound`, `Attachment`, `ts_to_rfc3339`)
@@ -492,6 +494,8 @@ Lifecycle:
 ---
 
 ### Task M4-T06: Send / queue / steer / stop + rename on first message
+
+> NOTE (M4-T01 recordings, 16/11): `fake-agent` replaying `claude-steer.jsonl` blocks on the fixture's second `host->cli` `user` row; the fake must consume host rows it is waiting for (or skip host rows) so the queue/steer test can finish. In the real CLI a mid-turn `user` line is absorbed by the running turn (one `result`, `queued_turn_count` 0).
 
 **Files:**
 - Modify: `crates/ac-core/src/sessions/runtime_chat.rs`, `crates/ac-core/src/model.rs` (`SendOutcome`), `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/{api.ts,tauri.ts,fake.ts}`

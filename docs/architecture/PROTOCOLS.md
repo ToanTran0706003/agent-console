@@ -1,6 +1,6 @@
 # Agent protocols
 
-Measured on 2026-11-16 against `claude 2.1.325` and `codex-cli 0.166.0` on Windows 11. The recorded traffic is in `fixtures/protocol/` (each line is `{"_dir": "host->cli" | "cli->host", "msg": {...}}`, private paths replaced with `C:\work`). Adapter unit tests replay these files; when a CLI update changes the protocol, record a new fixture with `tools/record-fixture.mjs` (M4 task) and fix the parser until the replay test passes.
+Measured on 2026-11-16 against `claude 2.1.325` and `codex-cli 0.166.0` on Windows 11. The recorded traffic is in `fixtures/protocol/` (each line is `{"_dir": "host->cli" | "cli->host", "msg": {...}}`, private paths replaced with `C:\work`). Adapter unit tests replay these files; when a CLI update changes the protocol, record a new fixture with `node tools/record-fixture.mjs` (usage in its header; it sanitises the traffic and refuses to write a file that still holds a private word) and fix the parser until the replay test passes.
 
 ## 1. Claude Code (chat mode)
 
@@ -24,17 +24,17 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 | user message / start a turn | `{"type":"user","message":{"role":"user","content":"<text>"}}` |
 | answer a permission: allow | `{"type":"control_response","response":{"subtype":"success","request_id":"<cli request_id>","response":{"behavior":"allow","updatedInput":<the request's input, unchanged>}}}` |
 | answer a permission: deny | same, with `"response":{"behavior":"deny","message":"<reason or 'Denied by user'>"}` |
-| stop the running turn | `{"type":"control_request","request_id":"<id>","request":{"subtype":"interrupt"}}` (verify in the M4 spike; record `claude-interrupt.jsonl`) |
+| stop the running turn | `{"type":"control_request","request_id":"<id>","request":{"subtype":"interrupt"}}` (verified, see "Observed in the M4 spike" below; `claude-interrupt.jsonl`) |
 
-Attachments: images go as content blocks (`[{"type":"text","text":...},{"type":"image","source":{"type":"base64","media_type":"image/png","data":...}}]`); other files are referenced by absolute path inside the text (`@C:\path\file.md`). Verify in the M4 spike.
+Attachments: images go as content blocks (`[{"type":"text","text":...},{"type":"image","source":{"type":"base64","media_type":"image/png","data":...}}]`, verified in `claude-image.jsonl`); other files are referenced by absolute path inside the text (`@C:\path\file.md`, not covered by any fixture).
 
-Steer vs queue: writing a `user` line while a turn runs makes the CLI take it at its next step (the `result` line carries `queued_turn_count`). **Steer** = write it immediately. **Queue** = the app keeps it in `queued_messages` and writes it after the next `result`. The M4 spike records `claude-steer.jsonl` to confirm.
+Steer vs queue: a `user` line written while a turn runs is taken by the running turn at its next step (verified in `claude-steer.jsonl`: one `result`, `queued_turn_count` 0). **Steer** = write it immediately. **Queue** = the app keeps it in `queued_messages` and writes it after the next `result`.
 
 ### CLI → host (lines the adapter must handle; everything else is ignored)
 
 | Line | Maps to |
 |---|---|
-| `{"type":"system","subtype":"init","session_id":…,"model":…}` | `SessionStarted { agent_ref: session_id, model }` |
+| `{"type":"system","subtype":"init","session_id":…,"model":…}` | `SessionStarted { agent_ref: session_id, model }` (the CLI repeats it every turn, see below) |
 | `{"type":"assistant","message":{"id":…,"content":[{"type":"text","text":…}]}}` | `AssistantText { id: message.id + ":" + index, text }` |
 | content block `{"type":"thinking",…}` | `Thinking { id, summary: None }` (thinking text is often empty; never show the signature) |
 | content block `{"type":"tool_use","id","name","input"}` | `ToolStarted { id, name, input }` |
@@ -43,9 +43,21 @@ Steer vs queue: writing a `user` line while a turn runs makes the CLI take it at
 | `{"type":"control_response",…}` | ignored (ack of our requests) |
 | `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day","utilization":0.82,"resetsAt":1794942000,…}}` | `RateLimit { window: rateLimitType, used_percent: utilization*100, resets_at: RFC 3339 of resetsAt (unix seconds) }` |
 | `{"type":"stream_event",…}` (only with `--include-partial-messages`) | `AssistantDelta` for `content_block_delta` / `text_delta` |
-| `{"type":"result","duration_ms",…,"total_cost_usd"?,"usage"?, "is_error"?}` | `TurnCompleted { … }`; if `is_error` also `Error { message: result text }` |
+| `{"type":"result","duration_ms",…,"total_cost_usd"?,"usage"?, "is_error"?}` | `TurnCompleted { … }`; if `is_error` also `Error { message: result text }` (an interrupted turn is `is_error:true` with no `result` text, see below) |
 | `{"type":"system","subtype":"hook_*"}`, `thinking_tokens`, others | ignored |
 | process exit | `Exited { code }` |
+
+### Observed in the M4 spike (claude 2.1.325, 2026-11-16)
+
+All Claude fixtures except `claude-stream-json-permission.jsonl` were recorded with `--include-partial-messages --model haiku --safe-mode --setting-sources project` (so the developer's hooks, MCP servers and plugins stay out of the traffic).
+
+- **Interrupt** (`claude-interrupt.jsonl`, sent 3 s after the tool was allowed). The CLI replies at once `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{"still_queued":[]}}}`, cancels the running tool and emits: `system/task_notification` (`status:"stopped"`), a `tool_result` with `is_error:true` ("The user doesn't want to proceed with this tool use…"), a `user` text block `[Request interrupted by user for tool use]`, then `result` with `subtype:"error_during_execution"`, `is_error:true`, `terminal_reason:"aborted_tools"`, `stop_reason:"tool_use"` and **no `result` text** (`errors` holds one diagnostic string). The process stays alive and takes the next `user` line (checked with an extra run that is not a fixture).
+- **Steer** (`claude-steer.jsonl`). A `user` line written right after the first `tool_use` (before the `can_use_tool` request had even arrived) was taken by the running turn after the tool result: the model also created `bye.txt`, one `result` followed, `queued_turn_count` was 0. The CLI echoes nothing for the injected line. A non-zero `queued_turn_count` was never seen.
+- **Deny** (`claude-deny.jsonl`). `{"behavior":"deny","message":"not now"}` reaches the model as a `tool_result` with `is_error:true` and `content:"not now"`. The model retried the same Write once, so this file holds two permission rounds; `result.permission_denials` lists both calls.
+- **Image** (`claude-image.jsonl`). The array `[{"type":"text",…},{"type":"image","source":{"type":"base64","media_type":"image/png","data":…}}]` is accepted as is (8×8 red PNG, answer "Red"). The fixture cuts `data` to 16 characters + `…`.
+- **Partial messages** (`claude-partial.jsonl`). `stream_event` lines have `event.type` `message_start` (`event.message.id` is the id of the `assistant` message that follows), `content_block_start`, `content_block_delta` (`delta.type`: `text_delta` {text}, `thinking_delta` {thinking, estimated_tokens}, `signature_delta`, `input_json_delta` {partial_json}), `content_block_stop`, `message_delta`, `message_stop`; each carries `api_message_id`. Per content block the order is start, deltas, the complete `assistant` line of that block, stop. A `can_use_tool` request can arrive before the `message_delta`/`message_stop` of the message that made the call.
+- **`system/init` is repeated at the start of every turn** with the same `session_id` (checked with an extra two-turn run, not a fixture), so `SessionStarted` must be emitted once per process.
+- Seen and ignored: `system/status`, `system/task_started`, `system/task_notification`, `system/thinking_tokens`. On Windows the shell tool can be called `PowerShell` instead of `Bash`.
 
 ## 2. Codex (chat mode)
 
@@ -65,8 +77,8 @@ codex app-server
 2. ← `{"id":1,"result":{...}}` then → `{"jsonrpc":"2.0","method":"initialized"}`
 3. → `thread/start` `{"cwd":"<worktree>","approvalPolicy":"untrusted","sandbox":"workspace-write"}` (resume: `thread/resume` `{"threadId": agent_ref}`) ← `{"result":{"thread":{"id":…}}}` → `SessionStarted { agent_ref: thread.id }`
 4. → `turn/start` `{"threadId","input":[{"type":"text","text":…,"text_elements":[]}]}` (images: `{"type":"localImage","path":…}`) ← `{"result":{"turn":{"id":…}}}`; remember `turn.id` as the active turn.
-5. steer → `turn/steer` `{"threadId","input":[…],"expectedTurnId":<active turn id>}`
-6. stop → `turn/interrupt` `{"threadId","turnId":<active turn id>}`
+5. steer → `turn/steer` `{"threadId","input":[…],"expectedTurnId":<active turn id>}` ← `{"result":{"turnId":<same id>}}`
+6. stop → `turn/interrupt` `{"threadId","turnId":<active turn id>}` ← `{"result":{}}`, then `turn/completed` with `status:"interrupted"`
 
 ### Server → host
 
@@ -76,7 +88,7 @@ codex app-server
 | `item/agentMessage/delta` | `AssistantDelta` |
 | `item.type == "reasoning"` (completed) | `Thinking { id, summary: first summary text if any }` |
 | `item.type == "commandExecution"` started / completed | `ToolStarted { name: "Bash", input: {command} }` / `ToolFinished` |
-| `item.type == "fileChange"` completed | one `FileChanged { path, kind: change.kind.type, diff }` per change |
+| `item.type == "fileChange"` completed with `item.status == "completed"` | one `FileChanged { path, kind: change.kind.type, diff }` per change (a declined item still lists its `changes`: no `FileChanged` for it) |
 | server **request** (has `id` and `method`) `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` | `Inbound::PermissionAsk { request_id: id as string, tool: method, input: params }` |
 | reply to an approval | → `{"id":<same id>,"result":{"decision":"accept"}}` or `"decline"`. Codex has no reason field: on Deny with a reason, also call `turn/steer` with `"Denied: <reason>"`. |
 | `turn/completed` | `TurnCompleted { duration_ms: turn.durationMs }` |
@@ -86,6 +98,16 @@ codex app-server
 | `mcpServer/*`, `hook/*`, `remoteControl/*`, `account/updated`, `thread/status/changed` | ignored |
 
 Startup usage: after `initialized`, call `account/rateLimits/read` once and map the result like `account/rateLimits/updated`.
+
+### Observed in the M4 spike (codex-cli 0.166.0, 2026-11-16)
+
+- **Steer** (`codex-steer.jsonl`). `turn/steer` sent right after `turn/started` is accepted (reply `{"turnId":<the turn id>}`, no error). The steer text appears as a second `userMessage` item (`item/started` + `item/completed`) in the same turn, and one `turn/completed` (`completed`) ends it.
+- **Interrupt** (`codex-interrupt.jsonl`, sent 3 s after `turn/started`, before the model used a tool). Reply `{}`, `thread/status/changed` → `idle`, then `turn/completed` with `status:"interrupted"`, `error:null`. What happens to a pending approval or a running command was not recorded.
+- **Deny** (`codex-deny.jsonl`). `{"decision":"decline"}` → `serverRequest/resolved` → `item/completed` of the `fileChange` item with `status:"declined"` and its `changes` still listed → the model reports the refusal → `turn/completed` (`completed`). One approval round only.
+- **Commands** (`codex-steer.jsonl`). A failed command completes as `commandExecution` `status:"failed"`, `exitCode:-1` (the first `pwsh` try here); the model retried with another command and a new approval request. Approval request ids run 0, 1, 2 in order.
+- **Image** (checked with an extra run that is not a fixture). `{"type":"localImage","path":…}` next to the text item is accepted; the `userMessage` item echoes it as `{"type":"localImage","detail":null,"path":…}`; the model answered "Red".
+- **Sandbox hang.** With `CODEX_HOME` pointing at a separately created account home, no sandboxed command ever returned (`codex sandbox cmd /c echo hello` timed out after 40 s; in a turn the command item stayed `inProgress` for 108 s, until the recorder gave up, with no error notification). With the default `~/.codex` the same commands finish in about 2 s. Cause not determined (probably the per-`CODEX_HOME` sandbox setup); it matters for accounts with a `config_dir` (M4-T02).
+- On this machine `codex` on PATH is an npm shim (`codex.cmd`): Node's `spawn("codex")` without a shell fails with `ENOENT` (the recorder runs the shim's `codex.js` with `node`). Check how the Rust spawn resolves it.
 
 ## 3. Terminal mode (both agents and Blank Terminal)
 
