@@ -32,7 +32,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 ### M0 — Nền móng
 - [x] M0-T01 Workspace Cargo + crate `ac-core` (error, ids) + script gốc `npm run check`
-- [ ] M0-T02 App Tauri 2 + UI React/Vite, cửa sổ không viền, chạy được `npm run tauri dev`
+- [x] M0-T02 App Tauri 2 + UI React/Vite, cửa sổ không viền, chạy được `npm run tauri dev`
 - [ ] M0-T03 Xuất kiểu Rust sang TS bằng ts-rs (`AppInfo`, `Settings`, `SettingsPatch`)
 - [ ] M0-T04 SQLite + migration 0001 + settings get/set + lệnh `app_info`, `settings_get`, `settings_set`
 - [ ] M0-T05 Lớp IPC phía UI: `Api`, `TauriApi`, `FakeApi`, chọn tự động

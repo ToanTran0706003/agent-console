@@ -1,0 +1,15 @@
+[package]
+name = "agent-console"
+edition.workspace = true
+version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ac-core = { path = "../crates/ac-core" }
+tracing = "0.1"
+tracing-subscriber = "0.3"
