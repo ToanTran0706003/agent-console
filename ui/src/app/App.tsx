@@ -3,6 +3,8 @@ import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { useUi } from "../state/ui";
+import { Flash } from "../ui/flash";
+import { useHotkey } from "../ui/hotkeys";
 import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
@@ -25,6 +27,16 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
+
+  // Ctrl B, same as the Collapse button
+  useHotkey(
+    "mod+b",
+    () => {
+      const ui = useUi.getState();
+      ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+    },
+    { enabled: phase.name === "ready" },
+  );
 
   useEffect(() => {
     let live = true;
@@ -53,6 +65,7 @@ export default function App() {
       <main className="main">{view === "chat" && <div className="main-empty">{t("main.empty")}</div>}</main>
       {detailsOpen && <aside className="details" />}
       <StatusBar />
+      <Flash />
     </div>
   );
 }

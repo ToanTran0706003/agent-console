@@ -1,0 +1,22 @@
+.flash {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  z-index: 80;
+  max-width: 560px;
+  padding: 9px 14px;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  pointer-events: none;
+  animation: flash-in 0.18s ease-out;
+}
+
+@keyframes flash-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}

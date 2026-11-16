@@ -552,7 +552,7 @@ test("app info failure shows the error panel", async () => {
   - `flash.ts`: `export function flash(text: string): void` → `useFlash` store; `Flash.tsx` renders the latest message in a `role="status" aria-live="polite"` pill, bottom centre, auto-hides after 2600 ms.
   - App binds `useHotkey("mod+b", toggleSidebar)` (same persistence as the Collapse button).
 
-- [ ] **Step 1: Write the failing tests.** `ui/src/ui/hotkeys.test.tsx`:
+- [x] **Step 1: Write the failing tests.** `ui/src/ui/hotkeys.test.tsx`:
 
 ```tsx
 import { fireEvent, render } from "@testing-library/react";
@@ -650,8 +650,13 @@ test("focus trap, escape closes, overlay registered", async () => {
 });
 ```
 
-- [ ] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/ui` → FAIL: `Failed to resolve import "./hotkeys"`.
-- [ ] **Step 3: Implement** per Interfaces. Menu/Modal styling: surface background, 1 px `--line-strong` border, `--shadow` plus `0 16px 48px rgba(0,0,0,.18)`, item height 32 px, danger items `--bad`, `.confirm` item background `--bad-soft`.
-- [ ] **Step 4: Run.** → all pass. Add one Shell test: `fireEvent.keyDown(window, { key: "b", ctrlKey: true })` toggles `.sidebar-collapsed`.
-- [ ] **Step 5:** `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T08): hotkeys with overlay guard, menu, modal, flash"`
+- [x] **Step 2: Run and see them fail.** `npm --prefix ui test -- src/ui` → FAIL: `Failed to resolve import "./hotkeys"`.
+- [x] **Step 3: Implement** per Interfaces. Menu/Modal styling: surface background, 1 px `--line-strong` border, `--shadow` plus `0 16px 48px rgba(0,0,0,.18)`, item height 32 px, danger items `--bad`, `.confirm` item background `--bad-soft`.
+- [x] **Step 4: Run.** → all pass. Add one Shell test: `fireEvent.keyDown(window, { key: "b", ctrlKey: true })` toggles `.sidebar-collapsed`.
+- [x] **Step 5:** `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add ui/src && git commit -m "feat(M0-T08): hotkeys with overlay guard, menu, modal, flash"`
+
+> DEVIATION: `flash.ts` and `Flash.tsx` (names that differ only in case) cannot both exist: on Windows the resolver reads `ui/Flash` and `ui/flash` as one path and picks `flash.ts`, so `<Flash />` was `undefined` (RED: "Element type is invalid … got: undefined"), and TypeScript refuses it too (TS1261 "differs … only in casing"). They are one file, `ui/src/ui/flash.tsx`, exporting `flash`, `useFlash` and `Flash`. **Always import it as `"../ui/flash"`** (never `"../ui/Flash"`), for the function and for the component. The styles are in `ui/src/ui/flash.css` (a file the task does not list).
+> DEVIATION: `useHotkey` hands a key to one handler: the one registered last that matches the combo and passes the guards. The plan only says "last registered first"; stopping at the first match means nested components cannot both act on Esc. `Modal` and `Menu` handle Esc themselves (a document capture listener) and act only when they are the newest overlay (`isTopOverlay(id)`, an export beyond the plan in `overlay.ts`), so a menu opened from a dialog takes the first Esc.
+> Extras beyond the plan: `useHotkey` ignores keys that belong to an IME composition (`isComposing`; Vietnamese typing) and matches a plain letter in either case but `mod+n` and `mod+shift+n` are different combos; `Menu` closes when focus leaves it (Tab out) and leaves a press on its anchor to the anchor's own click handler, so the same button opens and closes it; `Modal` gives focus back to where it was and ignores a press that starts inside the dialog and ends on the backdrop (it closes on `mousedown` on the backdrop); the `.menu`, `.modal` and `.flash` CSS ports the mockup's `.pmenu`/`.pmi`, `.modal` and `.flash` rules onto tokens. Tests: 15 more across `hotkeys.test.tsx`, `Menu.test.tsx`, `Modal.test.tsx` and a new `flash.test.tsx`, plus the Ctrl B test in `Shell.test.tsx`.
+> Verified in the running desktop app (`npm run tauri dev`, WebView2 debugging port, real key events through `Input.dispatchKeyEvent`): Ctrl B collapses and expands the sidebar and each change reaches `settings_get`. `Menu`, `Modal` and `Flash` have no screen yet, so their look was checked on a throw-away page (deleted, not committed) in light and dark, including the confirm state of a danger item.

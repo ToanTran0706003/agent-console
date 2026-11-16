@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import App from "./App";
@@ -78,4 +78,14 @@ test("a failing settings_get shows the error panel, and its Close button closes 
   expect(await screen.findByText(/unable to open database file/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Đóng" }));
   expect(api.calls.map(c => c.name)).toContain("windowClose");
+});
+
+test("ctrl+b toggles the sidebar and saves it", async () => {
+  const { api } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+  await waitFor(() => expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed"));
+  fireEvent.keyDown(window, { key: "B", ctrlKey: true });
+  await waitFor(() => expect(document.querySelector(".app")).not.toHaveClass("sidebar-collapsed"));
+  await waitFor(() => expect(api.calls.filter(c => c.name === "settingsSet")).toHaveLength(2));
 });

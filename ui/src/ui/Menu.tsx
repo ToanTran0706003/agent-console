@@ -1,0 +1,155 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Icon, type IconName } from "./Icon";
+import { isTopOverlay, useOverlayStore } from "./overlay";
+import "./menu.css";
+
+export type MenuItem =
+  | {
+      kind: "item";
+      label: string;
+      icon?: IconName;
+      onSelect: () => void;
+      danger?: boolean;
+      /** Two-step: the first activation shows this text, the second runs `onSelect`. */
+      confirmLabel?: string;
+      kbd?: string;
+      /** Present (true or false) makes this a radio item with a check mark. */
+      checked?: boolean;
+      /** Stay open after `onSelect`. */
+      keepOpen?: boolean;
+    }
+  | { kind: "sep" }
+  | { kind: "head"; label: string }
+  | { kind: "custom"; node: ReactNode };
+
+const MARGIN = 8;
+const ITEMS = '[role^="menuitem"]';
+
+/**
+ * A popup menu at a point (right click) or under an anchor (a ⋯ button): clamped inside the window,
+ * arrow keys move, Enter or Space activates, Esc and a press outside close it, and focus goes back to
+ * the anchor. It is an overlay: shortcuts stay silent while it is open.
+ */
+export function Menu(props: { items: MenuItem[]; onClose: () => void; anchor?: HTMLElement; point?: { x: number; y: number }; label: string }) {
+  const { items, label } = props;
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  // the newest props for the document listeners below
+  const latest = useRef(props);
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
+
+  // Placed under the anchor or at the point, then pulled back inside the window. Runs after every
+  // render: the confirm text can make the menu wider.
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const rect = props.anchor?.getBoundingClientRect();
+    const at = props.point ?? (rect ? { x: rect.left, y: rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
+    el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
+    el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+  });
+
+  useEffect(() => {
+    useOverlayStore.getState().openOverlay(id);
+    return () => useOverlayStore.getState().closeOverlay(id);
+  }, [id]);
+
+  useEffect(() => {
+    const el = root.current!;
+    (el.querySelector<HTMLElement>(ITEMS) ?? el).focus();
+  }, []);
+
+  function close(giveFocusBack = true) {
+    latest.current.onClose();
+    const anchor = latest.current.anchor;
+    if (giveFocusBack && anchor?.isConnected) anchor.focus();
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || !isTopOverlay(id)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    // A press on the anchor is left to the anchor's own click handler, so the same button can open and close the menu.
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (root.current?.contains(target) || latest.current.anchor?.contains(target)) return;
+      close(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [id]);
+
+  function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const all = [...root.current!.querySelectorAll<HTMLElement>(ITEMS)];
+    if (all.length === 0) return;
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    let next: number | null = null;
+    if (e.key === "ArrowDown") next = (at + 1) % all.length;
+    else if (e.key === "ArrowUp") next = at < 0 ? all.length - 1 : (at - 1 + all.length) % all.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = all.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    all[next]!.focus();
+  }
+
+  function activate(index: number, item: Extract<MenuItem, { kind: "item" }>) {
+    if (item.confirmLabel && confirming !== index) {
+      setConfirming(index);
+      return;
+    }
+    item.onSelect();
+    if (!item.keepOpen) close();
+  }
+
+  return createPortal(
+    <div
+      ref={root}
+      className="menu"
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      // Tabbing or clicking out of the menu closes it; clicks on its own non-focusable parts land on this
+      // element, and focus going to the anchor is that button's business (it toggles the menu itself).
+      onBlur={e => {
+        const to = e.relatedTarget as Node | null;
+        if (!root.current?.contains(to) && !latest.current.anchor?.contains(to)) close(false);
+      }}
+    >
+      {items.map((item, i) => {
+        if (item.kind === "sep") return <div key={i} className="menu-sep" role="separator" />;
+        if (item.kind === "head") return <div key={i} className="menu-head">{item.label}</div>;
+        if (item.kind === "custom") return <div key={i} className="menu-custom">{item.node}</div>;
+        const radio = item.checked !== undefined;
+        const asking = confirming === i && item.confirmLabel !== undefined;
+        return (
+          <button
+            key={i}
+            type="button"
+            role={radio ? "menuitemradio" : "menuitem"}
+            aria-checked={radio ? item.checked : undefined}
+            tabIndex={-1}
+            className={`menu-item${item.danger ? " danger" : ""}${asking ? " confirm" : ""}`}
+            onClick={() => activate(i, item)}
+          >
+            {radio ? <span className="ck">{item.checked ? <Icon name="check" size={14} /> : null}</span> : item.icon ? <Icon name={item.icon} /> : null}
+            <span className="menu-label">{asking ? item.confirmLabel : item.label}</span>
+            {item.kbd ? <kbd aria-hidden="true">{item.kbd}</kbd> : null}
+          </button>
+        );
+      })}
+    </div>,
+    document.body,
+  );
+}
