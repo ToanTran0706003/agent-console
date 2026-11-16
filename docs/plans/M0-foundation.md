@@ -48,9 +48,9 @@
   - `pub fn now_rfc3339() -> String` (in `ids.rs`; UTC, seconds precision, `Z` suffix).
   - Root `package.json` scripts: `"tauri": "tauri"`, `"check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --all-features && npm --prefix ui run typecheck && npm --prefix ui test"`. devDependency `@tauri-apps/cli@^2`.
 
-- [ ] **Step 1: Create the workspace files.** `Cargo.toml`: `[workspace] resolver = "2"`, `members = ["crates/ac-core"]` (src-tauri joins in T02), `[workspace.package] edition = "2021"`, `version = "0.1.0"`. `rust-toolchain.toml`: `channel = "1.96"`. `.cargo/config.toml` with the `TS_RS_EXPORT_DIR` env from Global Constraints. `crates/ac-core/Cargo.toml` deps: `thiserror`, `uuid = { version = "1", features = ["v7"] }`, `chrono`, `serde = { version = "1", features = ["derive"] }`, `serde_json`, `rusqlite = { version = "0.32", features = ["bundled"] }`, `tracing`; dev-deps: `tempfile = "3"`.
+- [x] **Step 1: Create the workspace files.** `Cargo.toml`: `[workspace] resolver = "2"`, `members = ["crates/ac-core"]` (src-tauri joins in T02), `[workspace.package] edition = "2021"`, `version = "0.1.0"`. `rust-toolchain.toml`: `channel = "1.96"`. `.cargo/config.toml` with the `TS_RS_EXPORT_DIR` env from Global Constraints. `crates/ac-core/Cargo.toml` deps: `thiserror`, `uuid = { version = "1", features = ["v7"] }`, `chrono`, `serde = { version = "1", features = ["derive"] }`, `serde_json`, `rusqlite = { version = "0.32", features = ["bundled"] }`, `tracing`; dev-deps: `tempfile = "3"`.
 
-- [ ] **Step 2: Write the failing tests** in `crates/ac-core/src/ids.rs`:
+- [x] **Step 2: Write the failing tests** in `crates/ac-core/src/ids.rs`:
 
 ```rust
 #[cfg(test)]
@@ -74,10 +74,10 @@ mod tests {
 }
 ```
 
-- [ ] **Step 3: Run and see it fail.** `cargo test -p ac-core --all-features` → FAIL: `cannot find function new_id`.
-- [ ] **Step 4: Implement** `new_id()`, `now_rfc3339()` in `ids.rs`, `CoreError`/`Result` in `error.rs`, `pub mod error; pub mod ids; pub use error::{CoreError, Result};` in `lib.rs`.
-- [ ] **Step 5: Run.** `cargo test -p ac-core --all-features` → 2 passed. `cargo clippy --workspace --all-targets -- -D warnings` → clean. `cargo fmt --all -- --check` → clean.
-- [ ] **Step 6: Commit.** `git add Cargo.toml rust-toolchain.toml .cargo package.json crates && git commit -m "feat(M0-T01): cargo workspace and ac-core crate"`
+- [x] **Step 3: Run and see it fail.** `cargo test -p ac-core --all-features` → FAIL: `cannot find function new_id`.
+- [x] **Step 4: Implement** `new_id()`, `now_rfc3339()` in `ids.rs`, `CoreError`/`Result` in `error.rs`, `pub mod error; pub mod ids; pub use error::{CoreError, Result};` in `lib.rs`.
+- [x] **Step 5: Run.** `cargo test -p ac-core --all-features` → 2 passed. `cargo clippy --workspace --all-targets -- -D warnings` → clean. `cargo fmt --all -- --check` → clean.
+- [x] **Step 6: Commit.** `git add Cargo.toml rust-toolchain.toml .cargo package.json crates && git commit -m "feat(M0-T01): cargo workspace and ac-core crate"`
 
 ---
 
