@@ -226,7 +226,7 @@ test("generated Settings binding matches the Rust shape", () => {
   - `pub struct Core { pub db: Arc<Db>, pub settings: Arc<SettingsService>, pub data_dir: PathBuf }` (every service field of `Core` is an `Arc<…>` so runtimes and other services can hold clones); `Core::open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core>` (creates `data_dir`, opens `agent-console.db`); `Core::app_info(&self) -> AppInfo` (version = `env!("CARGO_PKG_VERSION")`, versions from `git --version`, `claude --version`, `codex --version`, each `None` on failure; first line, trimmed).
   - Tauri: `pub struct AppState { pub core: Arc<Core> }`; `struct TauriSink(AppHandle)` implementing `EventSink` by `app.emit(ev.name(), payload)` where payload is the variant's inner value; commands `app_info`, `settings_get`, `settings_set(patch: SettingsPatch)`. `main.rs` builds `Core` in `setup` from `app.path().app_data_dir()`; on error shows the message via `tracing::error!` and a native error dialog is **not** used — instead the window loads and `app_info` returns `Err(message)` so the UI shows it (keep a `OnceCell<Result<Arc<Core>, String>>`).
 
-- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/core_open.rs`:
+- [x] **Step 1: Write the failing tests** `crates/ac-core/tests/core_open.rs`:
 
 ```rust
 use ac_core::{events::RecordingSink, model::*, Core};
@@ -273,12 +273,17 @@ fn schema_has_all_tables() {
 }
 ```
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test core_open` → FAIL: `unresolved import ac_core::events`.
-- [ ] **Step 3: Implement** `db`, `events`, `settings`, `Core` per Interfaces. Migrations via `rusqlite_migration::Migrations::new(vec![M::up(include_str!("migrations/0001_init.sql"))])`.
-- [ ] **Step 4: Run.** `cargo test -p ac-core --all-features` → all pass.
-- [ ] **Step 5: Wire Tauri.** Add `state.rs`, `bridge.rs`, `commands/app.rs` and register `tauri::generate_handler![commands::app::app_info, commands::app::settings_get, commands::app::settings_set]`. `cargo build -p agent-console` → success.
-- [ ] **Step 6:** `npm run check` → pass.
-- [ ] **Step 7: Commit.** `git commit -am "feat(M0-T04): sqlite, settings service and first commands"` (add new files first).
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test core_open` → FAIL: `unresolved import ac_core::events`.
+- [x] **Step 3: Implement** `db`, `events`, `settings`, `Core` per Interfaces. Migrations via `rusqlite_migration::Migrations::new(vec![M::up(include_str!("migrations/0001_init.sql"))])`.
+- [x] **Step 4: Run.** `cargo test -p ac-core --all-features` → all pass.
+- [x] **Step 5: Wire Tauri.** Add `state.rs`, `bridge.rs`, `commands/app.rs` and register `tauri::generate_handler![commands::app::app_info, commands::app::settings_get, commands::app::settings_set]`. `cargo build -p agent-console` → success.
+- [x] **Step 6:** `npm run check` → pass.
+- [x] **Step 7: Commit.** `git commit -am "feat(M0-T04): sqlite, settings service and first commands"` (add new files first).
+
+> DEVIATION: the startup result is not kept in a static `OnceCell<Result<Arc<Core>, String>>`. `main.rs` manages `AppState { core }` when `Core::open` succeeds and `StartupError(String)` when it fails (logged with `tracing::error!`); `state::core(&AppHandle) -> Result<Arc<Core>, String>` turns either into the `Ok`/`Err(message)` the three commands return, so the window still loads and `app_info` returns the message. Same behaviour, one mechanism for later commands (`State<'_, AppState>`), and `AppState.core` is read (a static would have left it dead code, which `clippy -D warnings` rejects). Commands therefore take `app: AppHandle`.
+> DEVIATION: `rusqlite_migration::Error` has no conversion into `CoreError`; `Db::open` maps its `RusqliteError` to `CoreError::Db` and every other migration error (for example a database newer than this build) to `CoreError::Invalid("database migration failed: …")`.
+> Extras beyond the plan: `app_info` runs `Core::app_info` in `spawn_blocking` (it starts three processes); `main` installs a plain `tracing_subscriber::fmt()` (M9 replaces it with file logging); extra tests `core_open_reports_corrupt_db` (error text: `database: file is not a database`), `settings::tests::{set_stores_only_the_keys_the_patch_names, set_with_null_clears_a_stored_path, get_skips_a_bad_value_but_keeps_the_good_ones}` and `proc::tests::{first_line_of_reads_the_version_line, first_line_of_is_none_for_a_missing_program, first_line_of_is_none_when_the_program_fails}`.
+> Verified end to end with `npm run tauri dev` (WebView2 remote-debugging port, commands called through `__TAURI_INTERNALS__`): `app_info` returns the version, data dir and `git version 2.54.0.windows.1`; `settings_set({ claude_path: null })` clears the path and keeps `theme: "dark"`; `settings_set({ theme: "purple" })` is rejected with `unknown variant`; three `settings-changed` events arrive. The test app data and WebView2 profile folders were deleted afterwards.
 
 ---
 

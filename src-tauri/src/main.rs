@@ -1,7 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bridge;
+mod commands;
+mod state;
+
+use std::sync::Arc;
+
+use ac_core::Core;
+use tauri::{AppHandle, Manager};
+
 fn main() {
+    tracing_subscriber::fmt().init();
     tauri::Builder::default()
+        .setup(|app| {
+            match open_core(app.handle()) {
+                Ok(core) => {
+                    app.manage(state::AppState { core });
+                }
+                // The window still loads; `app_info` returns this message and the UI shows it.
+                Err(message) => {
+                    tracing::error!("could not open the app data: {message}");
+                    app.manage(state::StartupError(message));
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app::app_info,
+            commands::app::settings_get,
+            commands::app::settings_set
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");
+}
+
+fn open_core(app: &AppHandle) -> Result<Arc<Core>, String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let sink = Arc::new(bridge::TauriSink(app.clone()));
+    Core::open(&data_dir, sink)
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
 }

@@ -1,5 +1,51 @@
+pub mod db;
 pub mod error;
+pub mod events;
 pub mod ids;
 pub mod model;
+pub mod proc;
+pub mod settings;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub use error::{CoreError, Result};
+
+use db::Db;
+use events::EventSink;
+use model::AppInfo;
+use settings::SettingsService;
+
+/// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
+/// and other services can hold clones of the ones they need.
+pub struct Core {
+    pub db: Arc<Db>,
+    pub settings: Arc<SettingsService>,
+    pub data_dir: PathBuf,
+}
+
+impl Core {
+    /// Opens the app data: creates `data_dir` and `agent-console.db` inside it, migrates the
+    /// schema. Fails with a readable error (never a panic) when the folder or database is unusable.
+    pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
+        std::fs::create_dir_all(data_dir)?;
+        let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
+        let settings = Arc::new(SettingsService::new(db.clone(), sink));
+        Ok(Core {
+            db,
+            settings,
+            data_dir: data_dir.to_path_buf(),
+        })
+    }
+
+    /// App and tool versions for the About page; a tool that is missing or fails is `None`.
+    pub fn app_info(&self) -> AppInfo {
+        AppInfo {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            data_dir: self.data_dir.to_string_lossy().into_owned(),
+            git_version: proc::first_line_of("git", &["--version"]),
+            claude_version: proc::first_line_of("claude", &["--version"]),
+            codex_version: proc::first_line_of("codex", &["--version"]),
+        }
+    }
+}
