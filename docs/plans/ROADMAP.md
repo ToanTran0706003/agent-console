@@ -68,7 +68,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)
 
 ### M4 — Chat với Claude
-- [ ] M4-T01 Spike: script ghi lại giao thức (`tools/record-fixture.mjs`), ghi thêm mẫu interrupt / steer / deny / ảnh
+- [x] M4-T01 Spike: script ghi lại giao thức (`tools/record-fixture.mjs`), ghi thêm mẫu interrupt / steer / deny / ảnh
 - [ ] M4-T02 Tài khoản (Claude/Codex + thư mục cấu hình → biến môi trường)
 - [ ] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
 - [ ] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)

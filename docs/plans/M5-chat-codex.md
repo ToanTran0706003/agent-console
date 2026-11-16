@@ -46,6 +46,8 @@
 
 ### Task M5-T01: `codex.rs` — pure JSON-RPC parse/encode, fixture replay tests
 
+> NOTE (M4-T01 recordings, 16/11): emit `FileChanged` only when the `fileChange` item has `status=="completed"`; `codex-deny.jsonl` shows a declined item that still lists its changes. Interrupt reply is `{}` then `turn/completed` with status `interrupted`; steer reply is `{turnId}`. `codex` on Windows is a `.cmd` shim (spawn via `cmd /c` or resolve the .cmd), and a non-default empty `CODEX_HOME` hangs commands.
+
 **Files:**
 - Create: `crates/ac-core/src/agents/codex.rs` (pure part only)
 - Modify: `crates/ac-core/src/agents/mod.rs` (`pub mod codex;`)
