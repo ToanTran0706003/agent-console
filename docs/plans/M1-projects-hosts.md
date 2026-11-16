@@ -168,6 +168,8 @@ fn scan_handles_unicode_and_spaces() {
 
 ### Task M1-T03: Add project (repo / group / separate / folder), list, colours + IPC + store
 
+> NOTE (16/11): `enum BranchPrefix` already exists in `model.rs` (added early by M2-T01, same shape and default). Do not add it again.
+
 **Files:**
 - Modify: `crates/ac-core/src/projects.rs`, `crates/ac-core/src/model.rs`, `crates/ac-core/src/events.rs` (add `ProjectsChanged`), `crates/ac-core/src/lib.rs` (`Core.projects`)
 - Create: `src-tauri/src/commands/projects.rs`; Modify: `src-tauri/src/main.rs`

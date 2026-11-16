@@ -1,6 +1,16 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BranchPrefix {
+    None,
+    #[default]
+    GitUsername,
+    Custom(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -81,6 +91,30 @@ pub enum AgentKind {
 pub enum SessionMode {
     Chat,
     Terminal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SessionState {
+    Starting,
+    Working,
+    NeedsPermission,
+    WaitingInput,
+    Error,
+    Done,
+    Sleeping,
+    Exited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkStatus {
+    Todo,
+    InProgress,
+    InReview,
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
