@@ -1,0 +1,133 @@
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::Stdio;
+
+use crate::{proc, CoreError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("git is not installed or not on PATH")]
+    Missing,
+    #[error("{stderr}")]
+    Failed { args: String, stderr: String },
+    #[error("{0}")]
+    Invalid(String),
+}
+
+impl From<GitError> for CoreError {
+    fn from(error: GitError) -> Self {
+        Self::Git(error.to_string())
+    }
+}
+
+fn io_error(args: &[&str], error: io::Error) -> GitError {
+    GitError::Failed {
+        args: args.join(" "),
+        stderr: error.to_string(),
+    }
+}
+
+fn run(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String, GitError> {
+    let mut command = proc::cmd("git");
+    command
+        .current_dir(cwd)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    let mut child = command.spawn().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound && cwd.is_dir() {
+            GitError::Missing
+        } else {
+            io_error(args, error)
+        }
+    })?;
+    let (output, written) = if let Some(input) = input {
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        // Drain stdout/stderr while writing so large input cannot deadlock on full pipes.
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(move || stdin.write_all(input.as_bytes()));
+            let output = child.wait_with_output();
+            (output, writer.join().expect("stdin writer panicked"))
+        })
+    } else {
+        (child.wait_with_output(), Ok(()))
+    };
+    let output = output.map_err(|error| io_error(args, error))?;
+    if !output.status.success() {
+        return Err(GitError::Failed {
+            args: args.join(" "),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    written.map_err(|error| io_error(args, error))?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+pub fn run_git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
+    run(cwd, args, None)
+}
+
+pub fn run_git_stdin(cwd: &Path, args: &[&str], stdin: &str) -> Result<String, GitError> {
+    run(cwd, args, Some(stdin))
+}
+
+pub fn git_version() -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    let version = run_git(&cwd, &["--version"]).ok()?;
+    version.strip_prefix("git version ").map(str::to_string)
+}
+
+pub fn is_repo(path: &Path) -> bool {
+    path.join(".git").exists()
+}
+
+pub fn default_branch(repo: &Path) -> Result<String, GitError> {
+    if let Ok(head) = run_git(
+        repo,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    ) {
+        if let Some(branch) = head.strip_prefix("origin/") {
+            return Ok(branch.to_string());
+        }
+    }
+    for branch in ["main", "master"] {
+        let reference = format!("refs/heads/{branch}");
+        if run_git(repo, &["show-ref", "--verify", "--quiet", &reference]).is_ok() {
+            return Ok(branch.to_string());
+        }
+    }
+    run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+pub fn user_name(repo: &Path) -> Option<String> {
+    run_git(repo, &["config", "user.name"])
+        .ok()
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_git_stdin_passes_input() {
+        let dir = crate::testing::temp_dir();
+        assert_eq!(
+            run_git_stdin(dir.path(), &["hash-object", "--stdin"], "hi\n").unwrap(),
+            "45b983be36b73c0788dc9cbcb76cbb80fc7bb057"
+        );
+    }
+
+    #[test]
+    fn run_git_stdin_reports_git_failure() {
+        let dir = crate::testing::temp_dir();
+        let err = run_git_stdin(dir.path(), &["no-such-subcommand"], "hi\n").unwrap_err();
+        assert!(
+            matches!(err, GitError::Failed { ref stderr, .. } if stderr.contains("no-such-subcommand"))
+        );
+    }
+}

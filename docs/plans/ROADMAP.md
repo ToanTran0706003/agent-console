@@ -41,8 +41,8 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M0-T08 Hạ tầng tương tác: phím tắt có chặn khi mở hộp thoại, Menu, Modal, Flash
 
 ### M1 — Dự án & máy chủ
-- [ ] M1-T01 Module git: `run_git`, phiên bản git, nhận repo, nhánh mặc định, user.name
-- [ ] M1-T02 Quét thư mục: Repo / Nhiều repo / Không có Git
+- [x] M1-T01 Module git: `run_git`, phiên bản git, nhận repo, nhánh mặc định, user.name
+- [x] M1-T02 Quét thư mục: Repo / Nhiều repo / Không có Git
 - [ ] M1-T03 Thêm dự án (repo / nhóm / riêng lẻ / thư mục), trùng tên báo lỗi, bảng màu
 - [ ] M1-T04 Clone từ URL, tạo dự án mới (`git init -b main`)
 - [ ] M1-T05 Sửa / ẩn / gỡ dự án + sự kiện `projects-changed`
