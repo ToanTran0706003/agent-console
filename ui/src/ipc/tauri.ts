@@ -2,6 +2,7 @@
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { Settings } from "../bindings/Settings";
@@ -23,6 +24,18 @@ export class TauriApi implements Api {
 
   pickFolder(): Promise<string | null> {
     return open({ directory: true });
+  }
+
+  windowMinimize(): Promise<void> {
+    return getCurrentWindow().minimize();
+  }
+
+  windowToggleMaximize(): Promise<void> {
+    return getCurrentWindow().toggleMaximize();
+  }
+
+  windowClose(): Promise<void> {
+    return getCurrentWindow().close();
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {

@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import App from "./App";
 import { APP_NAME } from "./constants";
+import { renderWithApi } from "../test/render";
 
-test("renders the product name", () => {
-  render(<App />);
-  expect(screen.getByText(APP_NAME)).toBeInTheDocument();
+test("renders the product name", async () => {
+  renderWithApi(<App />);
+  // the shell appears once the settings have loaded
+  expect(await screen.findByText(APP_NAME)).toBeInTheDocument();
 });

@@ -13,6 +13,10 @@ export interface Api {
   settingsSet(patch: SettingsPatch): Promise<Settings>;
   /** The native folder picker; `null` when the user cancels. */
   pickFolder(): Promise<string | null>;
+  /** Title-bar buttons: the window has no native frame. */
+  windowMinimize(): Promise<void>;
+  windowToggleMaximize(): Promise<void>;
+  windowClose(): Promise<void>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

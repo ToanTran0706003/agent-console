@@ -471,7 +471,7 @@ test("system_theme_follows_media_query", () => {
   - `StatusBar`: 24 px bar with two empty slots `data-slot="left"` / `data-slot="right"` (filled in M7).
   - Layout CSS: grid `var(--railw) minmax(0,1fr) [details 340px when open]`, title bar 42 px, status bar 24 px, sidebar on `--canvas`, main on `--surface`. Match `docs/design/mockup.html` visually (open it side by side).
 
-- [ ] **Step 1: Write the failing tests** `ui/src/app/Shell.test.tsx`:
+- [x] **Step 1: Write the failing tests** `ui/src/app/Shell.test.tsx`:
 
 ```tsx
 import { screen, waitFor } from "@testing-library/react";
@@ -514,12 +514,18 @@ test("app info failure shows the error panel", async () => {
 
 (i18n keys used: `titlebar.minimize` = "Thu nhỏ"/"Minimize", `titlebar.close` = "Đóng"/"Close".)
 
-- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/app/Shell.test.tsx` → FAIL: unable to find text "Xem song song".
-- [ ] **Step 3: Implement** the components and Api additions per Interfaces. Ctrl B is wired in M0-T08 with the hotkey system.
-- [ ] **Step 4: Run.** → 4 passed.
-- [ ] **Step 5: Visual check.** `npm --prefix ui run dev`, open http://localhost:1420 next to `docs/design/mockup.html`; compare title bar height, sidebar width, fonts, colours in light and dark. `npm run tauri dev`: drag the window by the title bar; window buttons work.
-- [ ] **Step 6:** `npm run check` → pass.
-- [ ] **Step 7: Commit.** `git add -A ui/src src-tauri/capabilities && git commit -m "feat(M0-T07): app shell with title bar, sidebar and status bar"`
+- [x] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/app/Shell.test.tsx` → FAIL: unable to find text "Xem song song".
+- [x] **Step 3: Implement** the components and Api additions per Interfaces. Ctrl B is wired in M0-T08 with the hotkey system.
+- [x] **Step 4: Run.** → 4 passed.
+- [x] **Step 5: Visual check.** `npm --prefix ui run dev`, open http://localhost:1420 next to `docs/design/mockup.html`; compare title bar height, sidebar width, fonts, colours in light and dark. `npm run tauri dev`: drag the window by the title bar; window buttons work.
+- [x] **Step 6:** `npm run check` → pass.
+- [x] **Step 7: Commit.** `git add -A ui/src src-tauri/capabilities && git commit -m "feat(M0-T07): app shell with title bar, sidebar and status bar"`
+
+> DEVIATION: `App` renders nothing until `settingsGet` resolves, so the M0-T02 test `App.test.tsx` is now async (`renderWithApi` + `findByText`). `appInfo()` runs at the same time but the shell does not wait for it (`app_info` starts three version probes and would delay the first paint by their slowest); if it rejects the shell is replaced by the error panel. A rejected `settingsGet` shows the same panel (when the core cannot open, all three commands return that message).
+> DEVIATION: the error panel is the message plus a heading and a Close button (`windowClose`): the window has no frame, so without the button Alt+F4 would be the only way out. Its background is a drag region.
+> DEVIATION: the title bar is a three-column grid (`1fr minmax(0,520px) 1fr`) so the search pill is exactly centred on the window (the mockup's flex row leaves it 29 px left of centre), and minimize / maximize / close are 46 × 42 px buttons (the mockup draws bare 14 px icons that are not controls). The bar uses `data-tauri-drag-region="deep"`: Tauri 2.12's drag script then treats everything in the bar as a handle except buttons. Sidebar and title bar use `--shell`, hovered rows `--hover` (two tokens beyond the M0-T06 table, both from the mockup's final CSS layer).
+> Extras beyond the plan: `Icon` draws 39 icons (the plan's list plus `max`) with its path strings generated from the mockup's `ICONS` map; i18n keys `app.startupError`, `titlebar.language`, `theme.system|light|dark`, `sidebar.label`, `statusbar.label`; `Shell.test.tsx` has 4 more tests (saved settings apply on start; theme button cycles and saves; search pill, Split view and Settings items; a rejected `settings_get` shows the panel and Close calls `windowClose`).
+> Visual check, done twice. (1) `npm --prefix ui run dev` with headless Edge over the DevTools protocol: screenshots in light, dark, collapsed and English, and every computed style of the title bar, brand, search pill, language pill, theme button, sidebar, nav items, section label and status bar (heights, paddings, radii, fonts, colours) compared with `mockup.html` in both themes: all equal except the deliberate differences above. `system` followed the emulated OS scheme live (light, dark, light). (2) `npm run tauri dev` with the WebView2 debugging port: the shell renders from the real `settings_get` (`app_info` returns git and Claude versions); the EN pill, theme button and collapse button reach `settings_get` (the other sidebar options are kept); maximize toggles (false, true, false), minimize works, the Close button ends the app; no script error. Tauri's own `isDragRegion` (copied from `tauri-2.12.6/src/window/scripts/drag.js`) applied to the live DOM: the bar, brand, gaps and the language pill background are handles, every button is not. Not exercised: a real mouse drag of the window (no OS-level input from here). The test app data and WebView2 profile folders were deleted afterwards.
 
 ---
 

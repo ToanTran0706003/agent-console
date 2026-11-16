@@ -46,6 +46,18 @@ export class FakeApi implements Api {
     return this.nextFolder;
   }
 
+  async windowMinimize(): Promise<void> {
+    this.log("windowMinimize");
+  }
+
+  async windowToggleMaximize(): Promise<void> {
+    this.log("windowToggleMaximize");
+  }
+
+  async windowClose(): Promise<void> {
+    this.log("windowClose");
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);

@@ -1,0 +1,111 @@
+.sidebar {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 10px;
+  background: var(--shell);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+
+/* the middle scrolls; Settings and Collapse stay pinned under it */
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.side-bottom {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 6px;
+  box-shadow: 0 -1px 0 var(--line);
+}
+
+.nv {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.nv .i {
+  width: 22px;
+  height: 22px;
+}
+.nv:hover {
+  background: var(--hover);
+}
+.nv.on {
+  background: var(--blue-soft);
+  color: var(--acc);
+  font-weight: 600;
+}
+.nv .nl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* section label ("Máy chủ") and the Workspaces header */
+.nsec {
+  padding: 18px 12px 6px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.wsh {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  margin: 14px 2px 2px 12px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.wsh .nl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* collapsed to a 60 px icon rail: labels go, tooltips (title) stay */
+.sidebar-collapsed .nv {
+  justify-content: center;
+  padding: 0;
+}
+.sidebar-collapsed .nv .nl,
+.sidebar-collapsed .wsh .nl {
+  display: none;
+}
+.sidebar-collapsed .nsec {
+  height: 1px;
+  margin: 12px 8px;
+  padding: 0;
+  background: var(--line);
+  font-size: 0;
+}
+.sidebar-collapsed .wsh {
+  justify-content: center;
+  margin: 8px 0 2px;
+}

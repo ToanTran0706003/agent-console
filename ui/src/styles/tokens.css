@@ -4,6 +4,7 @@
   --canvas: #f2f2f7;
   --surface: #ffffff;
   --shell: #ffffff; /* title bar and sidebar (mockup `--shell`) */
+  --hover: #f2f2f7; /* hovered row, pill background (mockup `--hover`) */
   --bg2: #f2f2f7;
   --bg3: #e9e9eb;
   --line: #e5e5ea;
@@ -36,6 +37,7 @@
   --canvas: #000000;
   --surface: #1c1c1e;
   --shell: #0e0e10;
+  --hover: #2c2c2e;
   --bg2: #0e0e10;
   --bg3: #2c2c2e;
   --line: #2c2c2e;
