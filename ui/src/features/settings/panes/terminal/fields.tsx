@@ -1,0 +1,56 @@
+import { useEffect, useRef, useState } from "react";
+import type { Settings } from "../../../../bindings/Settings";
+import { errorText } from "../../../../ipc/errorText";
+import { useSettings } from "../../../../state/settings";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { useSettingsBlock } from "../../useSettingsBlock";
+
+/** Only the changed block is sent; read the latest snapshot so adjacent row commits retain one another. */
+export function useBlockEditor<K extends "terminal" | "network" | "agents_launch">(key: K) {
+  const [value, replace] = useSettingsBlock(key);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [revision, setRevision] = useState(0);
+  const queue = useRef(Promise.resolve());
+  const save = (id: string, patch: Partial<Settings[K]> | ((current: Settings[K]) => Partial<Settings[K]>)) => {
+    const write = async () => {
+      try {
+        const latest = useSettings.getState().settings?.[key] ?? value;
+        await replace({ ...latest, ...(typeof patch === "function" ? patch(latest) : patch) });
+        setErrors(old => ({ ...old, [id]: "" }));
+        return true;
+      } catch (e) {
+        setErrors(old => ({ ...old, [id]: errorText(e) }));
+        setRevision(old => old + 1);
+        return false;
+      }
+    };
+    const result = queue.current.then(write);
+    queue.current = result.then(() => {});
+    return result;
+  };
+  return { value, save, errors, revision };
+}
+
+/** Commit on blur/Enter, retaining the persisted value after a validation error. Shift+Enter adds an env line. */
+export function TextRow({ id, label, description, value, error, multiline = false, onCommit, disabled }: {
+  id: string; label: string; description?: string; value: string; error?: string; multiline?: boolean;
+  onCommit: (text: string) => Promise<boolean>; disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [pending, setPending] = useState(false);
+  useEffect(() => setDraft(value), [value]);
+  const commit = async () => {
+    if (pending || draft === value) return;
+    setPending(true);
+    try { if (!await onCommit(draft)) setDraft(value); }
+    finally { setPending(false); }
+  };
+  const props = { id, value: draft, disabled: disabled || pending, "aria-label": label,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+    onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" && !e.nativeEvent.isComposing && !(multiline && e.shiftKey)) { e.preventDefault(); void commit(); }
+    } };
+  return <SettingsRow id={id} label={label} description={description} error={error}>
+    {multiline ? <textarea className="textarea" rows={3} {...props} /> : <input className="input" {...props} />}
+  </SettingsRow>;
+}

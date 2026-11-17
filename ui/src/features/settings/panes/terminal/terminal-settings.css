@@ -1,0 +1,17 @@
+/* @scale-checked */
+.terminal-settings .settings-control, .terminal-launch .settings-control, .terminal-network .settings-control {
+  width: 280px;
+  max-width: 100%;
+  min-width: 0;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.terminal-settings .settings-segmented { width: 280px; }
+.terminal-processes { overflow-x: auto; padding-block: var(--space-3); }
+.terminal-processes table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.terminal-processes th, .terminal-processes td { padding: var(--space-2) var(--space-1); text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.terminal-processes th { font-weight: 500; color: var(--muted-foreground); }
+.terminal-process-title { display: block; max-width: 144px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1000px) {
+  .terminal-settings .settings-field, .terminal-launch .settings-field, .terminal-network .settings-field { flex-wrap: wrap; }
+}

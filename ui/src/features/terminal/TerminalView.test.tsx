@@ -1,10 +1,12 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Session } from "../../bindings/Session";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useTranscript } from "../../state/transcript";
+import { useSettings } from "../../state/settings";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
@@ -23,6 +25,10 @@ const term = vi.hoisted(() => ({
   attachCustomKeyEventHandler: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  paste: vi.fn(),
+  options: {},
+  parser: { registerOscHandler: vi.fn((_id: number, _handler: (data: string) => boolean) => ({ dispose: vi.fn() })) },
+  onBell: vi.fn((_handler: () => void) => ({ dispose: vi.fn() })),
   cols: 80,
   rows: 24,
 }));
@@ -47,6 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   term.cols = 80;
   term.rows = 24;
+  term.options = {};
   fitted = { cols: 120, rows: 30 };
   fit.fit.mockImplementation(() => Object.assign(term, fitted));
   resized = () => {};
@@ -82,17 +89,27 @@ test("mount opens pty with fitted size and writes output", async () => {
 
 // S-TM-1
 test("the terminal has 10 000 lines of scrollback, the app's monospace font and the theme tokens", async () => {
-  document.documentElement.style.setProperty("--term", "#112233");
-  document.documentElement.style.setProperty("--termtext", "#aabbcc");
+  document.documentElement.style.setProperty("--terminal-bg", "#112233");
+  document.documentElement.style.setProperty("--terminal-fg", "#aabbcc");
   const { Terminal } = await import("@xterm/xterm");
   renderWithApi(<TerminalView session={terminalSession()} />);
-  document.documentElement.style.removeProperty("--term");
-  document.documentElement.style.removeProperty("--termtext");
+  document.documentElement.style.removeProperty("--terminal-bg");
+  document.documentElement.style.removeProperty("--terminal-fg");
   expect(Terminal).toHaveBeenCalledWith(
     expect.objectContaining({
       scrollback: 10000,
+      fontSize: 13,
+      fontWeight: 400,
+      fontWeightBold: 700,
+      lineHeight: 1,
+      cursorStyle: "block",
+      cursorBlink: false,
+      scrollSensitivity: 1,
+      fastScrollSensitivity: 5,
+      scrollOnUserInput: true,
+      minimumContrastRatio: 1,
       fontFamily: "Cascadia Mono, Consolas, monospace",
-      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc" }),
+      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
     }),
   );
 });
@@ -250,4 +267,86 @@ test("a write or a resize to a pty that has exited is not an error to show", asy
   // an unhandled rejection would fail the run; give it a moment to surface
   await new Promise(r => setTimeout(r, 20));
   expect(useFlash.getState().text).toBeNull();
+});
+
+// S-SE-3
+test("settings map to xterm and update the live instance without reopening the pty", async () => {
+  const { Terminal } = await import("@xterm/xterm");
+  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  await waitFor(() => expect(api.calls.some(c => c.name === "ptyOpen")).toBe(true));
+  const block = { ...SETTINGS_BLOCK_DEFAULTS.terminal, font_size: 18, font_family: "Consolas", font_weight: 500, font_weight_bold: 600,
+    line_height: 1.5, cursor_style: "bar" as const, cursor_blink: true, scrollback: 25000, scroll_sensitivity: 2,
+    fast_scroll_sensitivity: 8, scroll_on_input: false, word_separator: "/", min_contrast: 7,
+    color_overrides: { background: "#123456" }, padding_x: 8, padding_y: 4 };
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: block }));
+  await waitFor(() => expect(term.options).toMatchObject({ fontSize: 18, fontFamily: "Consolas", fontWeight: 500, fontWeightBold: 600,
+    lineHeight: 1.5, cursorStyle: "bar", cursorBlink: true, scrollback: 25000, scrollSensitivity: 2, fastScrollSensitivity: 8,
+    scrollOnUserInput: false, wordSeparator: "/", minimumContrastRatio: 7, theme: expect.objectContaining({ background: "#123456" }) }));
+  expect(Terminal).toHaveBeenCalledTimes(1);
+  expect(api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(1);
+  expect(container.querySelector(".term-host")).toHaveStyle({ margin: "4px 8px" });
+});
+
+// S-SE-3
+test("copy-on-select off is live and prevents clipboard writes", async () => {
+  const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, copy_on_select: false } }));
+  term.onSelectionChange.mock.calls[0]![0]();
+  expect(write).not.toHaveBeenCalled();
+});
+
+// S-SE-3
+test("pointer paste and OSC 52 follow live flags; Ctrl V remains browser-owned", async () => {
+  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("paste me");
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  const host = container.querySelector(".term-host")!;
+  fireEvent.contextMenu(host);
+  await waitFor(() => expect(term.paste).toHaveBeenCalledWith("paste me"));
+  term.paste.mockClear();
+  read.mockClear();
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, right_click_paste: false, middle_click_paste: false, allow_osc52: false } }));
+  fireEvent.contextMenu(host);
+  fireEvent(host, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  expect(read).not.toHaveBeenCalled();
+  const osc = term.parser.registerOscHandler.mock.calls[0]![1] as (text: string) => boolean;
+  expect(osc("c;aGVsbG8=")).toBe(true);
+  expect(write).not.toHaveBeenCalled();
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, middle_click_paste: true } }));
+  fireEvent(host, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  await waitFor(() => expect(term.paste).toHaveBeenCalledWith("paste me"));
+  expect(osc("c;aGVsbG8=")).toBe(true);
+  expect(write).toHaveBeenCalledWith("hello");
+  write.mockClear();
+  expect(osc("c;?")).toBe(true);
+  expect(osc("c;not base64!")).toBe(true);
+  expect(write).not.toHaveBeenCalled();
+});
+
+// S-SE-3
+test("bell notifies only when enabled and highlights until the pane is focused", async () => {
+  const notify = vi.fn(function () {});
+  Object.assign(notify, { permission: "granted" });
+  vi.stubGlobal("Notification", notify);
+  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const bell = term.onBell.mock.calls[0]![0] as () => void;
+  act(() => bell());
+  expect(notify).not.toHaveBeenCalled();
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, bell_notify: true, attention_highlight: true } }));
+  act(() => bell());
+  expect(notify).toHaveBeenCalledWith("Terminal bell", { body: terminalSession().title });
+  expect(container.querySelector(".term")).toHaveClass("term-attention");
+  fireEvent.focusIn(container.querySelector(".term-host")!);
+  expect(container.querySelector(".term")).not.toHaveClass("term-attention");
+});
+
+// S-SE-3
+test("terminal completion highlights an unfocused pane without replaying old completions", () => {
+  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, attention_highlight: true } }));
+  act(() => api.emit("transcript-appended", { session_id: "s1", item: { seq: 1, at: "t", event: { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null } } }));
+  expect(container.querySelector(".term")).toHaveClass("term-attention");
+  fireEvent.focusIn(container.querySelector(".term-host")!);
+  expect(container.querySelector(".term")).not.toHaveClass("term-attention");
 });
