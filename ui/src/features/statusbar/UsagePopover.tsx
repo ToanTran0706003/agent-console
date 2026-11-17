@@ -5,6 +5,7 @@ import { errorText } from "../../ipc/errorText";
 import { accountDisplayLabel, statusKey, useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
+import { useSettings } from "../../state/settings";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Icon } from "../../ui/Icon";
 import { chipLevel, resetLine } from "./chips";
@@ -14,6 +15,7 @@ const WINDOWS: Record<string, Key> = { five_hour: "status.window.five_hour", sev
 export function UsagePopover({ provider, anchor, onClose }: { provider: Provider; anchor: HTMLElement; onClose: () => void }) {
   const t = useT();
   const language = useUi(s => s.language);
+  const remaining = useSettings(s => s.settings?.statusbar.usage_display === "remaining");
   const byKey = useUsage(s => s.byKey);
   const accounts = useAccounts(s => s.list).filter(a => a.provider === provider);
   const statuses = useAccounts(s => s.status);
@@ -56,14 +58,15 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
       {groups.map(group => <section className="usage-account" key={group.id}>
         <div className="usage-account-heading"><span className="usage-account-name">{group.label}</span>{group.plan && <span className="badge badge-outline">{group.plan}</span>}</div>
         {group.windows.map(s => {
-          const percent = Math.max(0, Math.round(s.used_percent));
-          const level = chipLevel(percent);
+          const used = Math.max(0, Math.round(s.used_percent));
+          const percent = remaining ? 100 - used : used;
+          const level = chipLevel(used);
           const windowLabel = WINDOWS[s.window] ? t(WINDOWS[s.window]!) : s.window;
           const reset = resetLine(s.resets_at, new Date(), language);
           return <div className="ur" key={s.window}>
             <span className="usage-window">{windowLabel}</span><span className="usage-percent">{percent}%</span>
-            <i className="ub" role="progressbar" aria-label={t("status.p8.windowAria", { account: group.label, window: windowLabel, percent, level: t(`status.p8.level.${level}`) })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percent)}>
-              <i className={level} style={{ width: `${Math.min(100, Math.max(0, s.used_percent))}%` }} />
+            <i className="ub" role="progressbar" aria-label={t("status.p8.windowAria", { account: group.label, window: windowLabel, percent, level: t(`status.p8.level.${level}`) })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, percent))}>
+              <i className={level} style={{ width: `${Math.min(100, Math.max(0, remaining ? 100 - s.used_percent : s.used_percent))}%` }} />
             </i>
             {reset && <small>{reset}</small>}
           </div>;
