@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
 use crate::agents::event::{AgentEvent, AskQuestion, PermissionDecision};
-use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
+use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
@@ -28,6 +28,8 @@ struct AgentState {
     generation: String,
     active: bool,
     usage_account: Option<String>,
+    // Outer None means never bound; Some(None) means the CLI's System default.
+    launch_account: Option<Option<String>>,
 }
 
 #[derive(Default)]
@@ -345,6 +347,15 @@ impl ChatRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .get(id)
             .cloned()
+    }
+
+    pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
+        self.existing_agent(id)?
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .launch_account
+            .clone()
     }
 
     /// Release a deleted session's memory, never a running agent.
@@ -1004,6 +1015,7 @@ impl ChatRuntime {
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
+        let _launch = self.accounts.launch_guard();
         if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
         }
@@ -1040,11 +1052,11 @@ impl ChatRuntime {
                     }
                 )
             });
-            agent
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .usage_account = Some(usage_account);
+            {
+                let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.usage_account = Some(usage_account);
+                state.launch_account = Some(account.as_ref().map(|a| a.id.clone()));
+            }
             sessions.bind_launch_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
             let opts = SpawnOptions {
                 session_id: session.id.clone(),
@@ -1055,12 +1067,12 @@ impl ChatRuntime {
                 effort: session.effort.clone(),
                 permission_mode: session.permission_mode,
                 program: match session.agent {
-                    AgentKind::Claude => settings.claude_path,
-                    AgentKind::Codex => settings.codex_path,
+                    AgentKind::Claude => settings.claude_path.clone(),
+                    AgentKind::Codex => settings.codex_path.clone(),
                     AgentKind::Blank => None,
                 }
                 .map(PathBuf::from),
-                extra_env: Vec::new(),
+                extra_env: super::hooks::spawn::launch_env(&settings, session.agent),
             };
             #[cfg(any(test, feature = "testing"))]
             let opts = {
@@ -1081,7 +1093,8 @@ impl ChatRuntime {
             let id = session.id.clone();
             let callback_generation = generation.clone();
             let callback_agent = Arc::downgrade(&agent);
-            spawn_agent(
+            super::hooks::spawn::chat_agent(
+                &settings,
                 session.agent,
                 opts,
                 Arc::new(move |inbound| {
@@ -1472,7 +1485,17 @@ mod lifecycle_tests {
         let id = session.id.clone();
         let deleting = std::thread::spawn(move || sessions.delete(&id, false));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while agent.state.lock().unwrap().active {
+        // Never block on `state` here: this thread holds `focused`, and the agent's exit callback holds `state`
+        // while it waits for `focused` (append_event) — a blocking lock deadlocked the suite under load.
+        loop {
+            let stopped = match agent.state.try_lock() {
+                Ok(state) => !state.active,
+                Err(std::sync::TryLockError::WouldBlock) => true,
+                Err(std::sync::TryLockError::Poisoned(e)) => panic!("{e}"),
+            };
+            if stopped && agent.operation.try_lock().is_err() {
+                break;
+            }
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }

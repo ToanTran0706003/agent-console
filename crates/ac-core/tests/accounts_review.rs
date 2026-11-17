@@ -420,3 +420,119 @@ async fn removing_an_account_stops_pinned_and_default_agents_before_deleting_the
         "login folder was not removed after stopping its agents"
     );
 }
+
+#[derive(Default)]
+struct PauseAccountRemoval(Mutex<Option<Pause>>);
+
+impl EventSink for PauseAccountRemoval {
+    fn emit(&self, event: CoreEvent) {
+        if let CoreEvent::SessionChanged(session) = event {
+            let pause = {
+                let mut slot = self.0.lock().unwrap();
+                if session.state == SessionState::Sleeping
+                    && slot.as_ref().is_some_and(|p| p.0 == session.id)
+                {
+                    slot.take()
+                } else {
+                    None
+                }
+            };
+            if let Some((_, entered, release)) = pause {
+                entered.send(()).unwrap();
+                release.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        }
+    }
+}
+
+// S-AC-9
+#[test]
+fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
+    let data = tempfile::tempdir().unwrap();
+    let sink = Arc::new(PauseAccountRemoval::default());
+    let core = Arc::new(
+        Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap(),
+    );
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(
+                data.path().join("missing-cli.exe").to_string_lossy().into(),
+            )),
+            ..Default::default()
+        })
+        .unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: data.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    let account = core
+        .accounts
+        .add_isolated(Provider::Claude, "removing", &data.path().join("accounts"))
+        .unwrap();
+    core.accounts.set_default(&account.id).unwrap();
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/protocol/claude-steer.jsonl"
+            )
+            .into(),
+        )],
+    );
+    let mut sessions = Vec::new();
+    for name in ["first", "second"] {
+        let session = core
+            .create_session(CreateSessionInput {
+                project_id: project.id.clone(),
+                name: Some(name.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        core.chat.send(&session.id, "first", vec![], false).unwrap();
+        sessions.push(session);
+    }
+    let terminal = core
+        .create_session(CreateSessionInput {
+            project_id: project.id,
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        })
+        .unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *sink.0.lock().unwrap() = Some((sessions[1].id.clone(), entered_tx, release_rx));
+    let removing_core = core.clone();
+    let account_id = account.id.clone();
+    let removing = std::thread::spawn(move || removing_core.remove_account(&account_id));
+    entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    // The first session's sleep has released its operation lock; the second keeps removal paused.
+    let wake = core.chat.wake(&sessions[0].id);
+    let send = core
+        .chat
+        .send(&sessions[0].id, "racing send", vec![], false);
+    let terminal_launch = core.wake_session(&terminal.id);
+    release_tx.send(()).unwrap();
+    let removed = removing.join().unwrap();
+    core.shutdown();
+    assert!(
+        matches!(&wake, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        "wake must reject the leaving account: {wake:?}"
+    );
+    assert!(
+        matches!(&send, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        "send must reject the leaving account: {send:?}"
+    );
+    assert!(
+        matches!(&terminal_launch, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        "terminal launch must reject the leaving account: {terminal_launch:?}"
+    );
+    removed.unwrap();
+    assert!(core.accounts.get(&account.id).is_err());
+}

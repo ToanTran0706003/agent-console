@@ -1,13 +1,271 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CursorStyle {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Gpu {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "path", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ShellChoice {
+    #[default]
+    Auto,
+    WindowsPowerShell,
+    PowerShell7,
+    Cmd,
+    GitBash,
+    Custom(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]
-pub struct TerminalSettings {}
+pub struct TerminalSettings {
+    pub font_size: u8,
+    pub font_family: String,
+    pub font_weight: u16,
+    pub font_weight_bold: u16,
+    pub line_height: f32,
+    pub cursor_style: CursorStyle,
+    pub cursor_blink: bool,
+    pub scrollback: u32,
+    pub scroll_sensitivity: f32,
+    pub fast_scroll_sensitivity: f32,
+    pub scroll_on_input: bool,
+    pub copy_on_select: bool,
+    pub copy_trims_gutter: bool,
+    pub right_click_paste: bool,
+    pub allow_osc52: bool,
+    pub word_separator: Option<String>,
+    pub min_contrast: Option<f32>,
+    // Stored only until the WebGL addon is approved.
+    pub gpu: Gpu,
+    // Empty means the current application token theme, preserving existing colours.
+    pub theme_dark: String,
+    pub theme_light: String,
+    pub use_separate_light: bool,
+    pub color_overrides: BTreeMap<String, String>,
+    pub padding_x: Option<u8>,
+    pub padding_y: Option<u8>,
+    pub middle_click_paste: bool,
+    pub bell_notify: bool,
+    pub attention_highlight: bool,
+    pub max_terminals: u16,
+    pub shell: ShellChoice,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font_size: 13,
+            font_family: "Cascadia Mono, Consolas, monospace".into(),
+            font_weight: 400,
+            font_weight_bold: 700,
+            line_height: 1.0,
+            cursor_style: CursorStyle::Block,
+            cursor_blink: false,
+            scrollback: 10_000,
+            scroll_sensitivity: 1.0,
+            fast_scroll_sensitivity: 5.0,
+            scroll_on_input: true,
+            copy_on_select: true,
+            copy_trims_gutter: true,
+            right_click_paste: true,
+            allow_osc52: true,
+            word_separator: None,
+            min_contrast: None,
+            gpu: Gpu::Auto,
+            theme_dark: String::new(),
+            theme_light: String::new(),
+            use_separate_light: true,
+            color_overrides: BTreeMap::new(),
+            padding_x: None,
+            padding_y: None,
+            middle_click_paste: false,
+            bell_notify: false,
+            attention_highlight: false,
+            max_terminals: 256,
+            shell: ShellChoice::Auto,
+        }
+    }
+}
 
 impl TerminalSettings {
     pub fn validate(&self) -> crate::Result<()> {
+        let invalid = |message: &str| crate::CoreError::Invalid(message.into());
+        if !(10..=24).contains(&self.font_size) {
+            return Err(invalid("terminal.font_size must be 10..=24"));
+        }
+        if !(1.0..=3.0).contains(&self.line_height) {
+            return Err(invalid("terminal.line_height must be 1.0..=3.0"));
+        }
+        if self.scrollback > 1_000_000 {
+            return Err(invalid("terminal.scrollback must be 0..=1000000"));
+        }
+        for (name, value) in [
+            ("scroll_sensitivity", self.scroll_sensitivity),
+            ("fast_scroll_sensitivity", self.fast_scroll_sensitivity),
+        ] {
+            if !value.is_finite() || value <= 0.0 || value > 100.0 {
+                return Err(crate::CoreError::Invalid(format!(
+                    "terminal.{name} must be > 0 and <= 100"
+                )));
+            }
+        }
+        if self
+            .min_contrast
+            .is_some_and(|v| !(1.0..=21.0).contains(&v))
+        {
+            return Err(invalid("terminal.min_contrast must be 1.0..=21.0"));
+        }
+        if self.color_overrides.values().any(|value| {
+            !value.strip_prefix('#').is_some_and(|hex| {
+                matches!(hex.len(), 3 | 6) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        }) {
+            return Err(invalid("terminal.color_overrides must use #rgb or #rrggbb"));
+        }
+        if !(1..=1024).contains(&self.max_terminals) {
+            return Err(invalid("terminal.max_terminals must be 1..=1024"));
+        }
+        if matches!(&self.shell, ShellChoice::Custom(path) if path.trim().is_empty()) {
+            return Err(invalid("terminal.shell custom path must not be empty"));
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    // S-SE-3
+    #[test]
+    fn terminal_defaults_and_serde_contract() {
+        let expected = json!({
+            "font_size":13,"font_family":"Cascadia Mono, Consolas, monospace",
+            "font_weight":400,"font_weight_bold":700,"line_height":1.0,
+            "cursor_style":"block","cursor_blink":false,"scrollback":10000,
+            "scroll_sensitivity":1.0,"fast_scroll_sensitivity":5.0,"scroll_on_input":true,
+            "copy_on_select":true,"copy_trims_gutter":true,"right_click_paste":true,
+            "allow_osc52":true,"word_separator":null,"min_contrast":null,"gpu":"auto",
+            "theme_dark":"","theme_light":"","use_separate_light":true,"color_overrides":{},
+            "padding_x":null,"padding_y":null,"middle_click_paste":false,"bell_notify":false,
+            "attention_highlight":false,"max_terminals":256,"shell":{"kind":"auto"}
+        });
+        let defaults = TerminalSettings::default();
+        defaults.validate().unwrap();
+        assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_value::<TerminalSettings>(json!({})).unwrap(),
+            defaults
+        );
+        assert_eq!(
+            serde_json::from_value::<TerminalSettings>(expected).unwrap(),
+            defaults
+        );
+        for shell in [
+            json!({"kind":"auto"}),
+            json!({"kind":"windows_power_shell"}),
+            json!({"kind":"power_shell7"}),
+            json!({"kind":"cmd"}),
+            json!({"kind":"git_bash"}),
+            json!({"kind":"custom","path":"C:\\shell.exe"}),
+        ] {
+            let settings: TerminalSettings =
+                serde_json::from_value(json!({"shell":shell})).unwrap();
+            settings.validate().unwrap();
+            assert_eq!(serde_json::to_value(settings).unwrap()["shell"], shell);
+        }
+    }
+
+    // S-SE-3
+    #[test]
+    fn terminal_validate_bounds() {
+        for (key, invalid, valid) in [
+            (
+                "font_size",
+                vec![json!(9), json!(25)],
+                vec![json!(10), json!(24)],
+            ),
+            (
+                "line_height",
+                vec![json!(0.99), json!(3.01)],
+                vec![json!(1.0), json!(3.0)],
+            ),
+            (
+                "scrollback",
+                vec![json!(1_000_001)],
+                vec![json!(0), json!(1_000_000)],
+            ),
+            (
+                "scroll_sensitivity",
+                vec![json!(0), json!(-1), json!(100.1)],
+                vec![json!(0.01), json!(100)],
+            ),
+            (
+                "fast_scroll_sensitivity",
+                vec![json!(0), json!(-1), json!(100.1)],
+                vec![json!(0.01), json!(100)],
+            ),
+            (
+                "min_contrast",
+                vec![json!(0.9), json!(21.1)],
+                vec![Value::Null, json!(1), json!(21)],
+            ),
+            (
+                "max_terminals",
+                vec![json!(0), json!(1025)],
+                vec![json!(1), json!(1024)],
+            ),
+            (
+                "color_overrides",
+                vec![
+                    json!({"red":"red"}),
+                    json!({"red":"#abcd"}),
+                    json!({"red":"#ggg"}),
+                    json!({"red":"#12345678"}),
+                ],
+                vec![json!({"red":"#aBc","blue":"#A012ef"})],
+            ),
+            (
+                "shell",
+                vec![
+                    json!({"kind":"custom","path":""}),
+                    json!({"kind":"custom","path":"  "}),
+                ],
+                vec![json!({"kind":"custom","path":"C:\\shell.exe"})],
+            ),
+        ] {
+            for value in invalid {
+                let settings: TerminalSettings =
+                    serde_json::from_value(json!({key:value})).unwrap();
+                assert!(settings.validate().is_err(), "accepted {key}={value}");
+            }
+            for value in valid {
+                let settings: TerminalSettings =
+                    serde_json::from_value(json!({key:value})).unwrap();
+                assert!(settings.validate().is_ok(), "rejected {key}={value}");
+            }
+        }
     }
 }

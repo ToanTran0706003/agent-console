@@ -55,29 +55,32 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   }, [api, initialSection]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
+      if (e.defaultPrevented || e.isComposing || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault(); search.current?.focus(); search.current?.select();
       } else if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         if (query) { setQuery(""); setActiveResult(-1); search.current?.focus(); }
         else close();
       }
     };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
+    // Handle Escape before a focused control's tooltip can consume it.
+    window.addEventListener("keydown", keydown, true);
+    return () => window.removeEventListener("keydown", keydown, true);
   }, [query]);
 
   useEffect(() => {
     const root = content.current;
     if (!jump || !root || !settings || pane?.id !== (jump.pane === "projects" ? resolved : jump.pane)) return;
+    if (!jump.sectionId) { root.scrollTo?.({ top: 0 }); return; }
     let highlighted: HTMLElement | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let frame: number | undefined;
     const find = () => {
-      const id = jump.sectionId ?? pane.id;
-      const nodes = [...root.querySelectorAll<HTMLElement>("[data-settings-section], [data-settings-search-title], [id]")];
-      const el = nodes.find(node => id.startsWith("settings-title:") ? node.dataset.settingsSearchTitle === id.slice(15) : node.dataset.settingsSection === id || node.id === id);
+      const id = jump.sectionId!;
+      const nodes = [...root.querySelectorAll<HTMLElement>("[data-settings-section]")];
+      const el = nodes.find(node => id.startsWith("settings-title:") ? node.dataset.settingsSearchTitle === id.slice(15) : node.dataset.settingsSection === id);
       if (!el) return false;
       el.dispatchEvent(new CustomEvent("settings-target-reveal", { bubbles: true, detail: jump }));
       highlighted = el;
@@ -133,7 +136,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
         {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : <kbd className="kbd">Ctrl F</kbd>}
       </div>
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
-        {results.map((result, i) => <button type="button" className="btn btn-ghost settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b><small>{result.kind === "pane" ? t(`settings.group.${panes.find(p => p.id === result.pane)?.group}`) : panes.find(p => p.id === result.pane)?.title ?? t(panes.find(p => p.id === result.pane)!.titleKey)}</small></span></button>)}
+        {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b><small>{panes.find(p => p.id === result.pane)?.title ?? t(panes.find(p => p.id === result.pane)!.titleKey)}</small></span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
       </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} />}
     </aside>
@@ -143,7 +146,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
         <div className="settings-column">
           {loadError && <p role="alert" className="settings-error">{loadError}</p>}
           {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
-          {pane && Component && pref && <section data-settings-section={pane.id} aria-labelledby={`settings-${pane.id}`}>
+          {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
             <Component key={pane.id} {...pref} />
             {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}><contribution.Rows {...pref} /></SettingsGroup>)}

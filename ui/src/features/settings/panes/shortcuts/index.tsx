@@ -10,7 +10,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
 }
 
 export const pane = {
-  id: "shortcuts", group: "interface", icon: "code", order: 4,
+  id: "shortcuts", group: "interface", icon: "keyboard", order: 4,
   titleKey: "settings.section.shortcuts", descKey: "settings.pane.shortcuts.description",
   entries: [
     ...SHORTCUTS.map((s, i) => ({ id: `shortcut.${i}`, titleKey: s.labelKey, keywords: [s.combo] })),

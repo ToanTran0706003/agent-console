@@ -460,6 +460,14 @@ impl ClaudeHandle {
     }
 
     pub fn spawn(opts: SpawnOptions, on_inbound: super::InboundFn) -> Result<ClaudeHandle> {
+        Self::spawn_with_args(opts, on_inbound, Vec::new())
+    }
+
+    pub(crate) fn spawn_with_args(
+        opts: SpawnOptions,
+        on_inbound: super::InboundFn,
+        extra_args: Vec<String>,
+    ) -> Result<ClaudeHandle> {
         use std::sync::{Arc, Mutex};
         let pending = Arc::new(Mutex::new(HashMap::new()));
         let reader_pending = pending.clone();
@@ -471,7 +479,8 @@ impl ClaudeHandle {
         let reader_initialized = initialized.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
-        let args = spawn_args(&opts);
+        let mut args = spawn_args(&opts);
+        args.extend(extra_args);
         let mut env = opts
             .account
             .as_ref()

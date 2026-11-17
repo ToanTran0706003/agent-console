@@ -14,7 +14,7 @@ export default {
   "settings.language": "Ngôn ngữ",
   "settings.language.vi": "Tiếng Việt",
   "settings.language.en": "English",
-  "settings.theme": "Giao diện",
+  "settings.theme": "Chủ đề",
   "settings.uiScale": "Tỉ lệ giao diện",
   "settings.awake": "Giữ máy thức",
   "settings.awake.auto": "Tự động",

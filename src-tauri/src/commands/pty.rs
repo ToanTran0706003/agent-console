@@ -1,9 +1,22 @@
 use ac_core::model::PtyChunk;
+use ac_core::pty::PtyInfo;
 use tauri::ipc::Channel;
 use tauri::AppHandle;
 
 use super::blocking;
 use crate::state;
+
+#[tauri::command]
+pub async fn pty_list(app: AppHandle) -> Result<Vec<PtyInfo>, String> {
+    let core = state::core(&app)?;
+    blocking(move || Ok(core.pty.list())).await
+}
+
+#[tauri::command]
+pub async fn pty_kill(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.pty.kill(&id)).await
+}
 
 /// Attaches the Terminal tab to the session's PTY, starting it when none runs (this is also "Restart"). The
 /// backlog and then the live output arrive through `on_data`; a send that fails means the UI is gone and is ignored.
