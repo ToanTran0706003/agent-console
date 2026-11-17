@@ -304,6 +304,8 @@ git commit -m "feat(M6-T02): diff, stage, unstage, discard and commit in a workt
 
 ### Task M6-T03: Changes tab UI
 
+> NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="changes-slot" />` only while the Changes tab is selected: put `<ChangesView sessionId />` inside it. `useUi.chatTab` is `'chat' | 'terminal' | 'changes'`.
+
 **Files:**
 - Create: `ui/src/features/changes/ChangesView.tsx`, `FileList.tsx`, `DiffView.tsx`, `CommitBox.tsx`, `diff.ts`, `changes.css`
 - Modify: the chat view's tab body from M2-T09, so that `tab === 'changes'` renders `<ChangesView sessionId={…} />`

@@ -147,7 +147,6 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       if (Object.keys(patch).length > 0) api.settingsSet(patch).catch(e => console.error("could not save the defaults", patch, e));
       const ui = useUi.getState();
       ui.closeCreate();
-      useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(session.project_id) }));
       ui.openSession(session.id);
     } catch (e) {
       setError(errorText(e));
@@ -167,9 +166,9 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const placeholder = { smart: t("create.phSmart"), branch: t("create.phBranch"), name: t("create.phName") }[active];
   const agents: { key: AgentKind; label: string }[] = [
-    { key: "claude", label: t("create.agentClaude") },
-    { key: "codex", label: t("create.agentCodex") },
-    { key: "blank", label: t("create.agentBlank") },
+    { key: "claude", label: t("agent.claude") },
+    { key: "codex", label: t("agent.codex") },
+    { key: "blank", label: t("agent.blank") },
   ];
 
   const footer = (

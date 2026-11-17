@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
+import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Sidebar } from "../features/sidebar/Sidebar";
@@ -23,7 +24,6 @@ type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message
 
 export default function App() {
   const api = useApi();
-  const t = useT();
   const theme = useUi(s => s.theme);
   const collapsed = useUi(s => s.sidebarCollapsed);
   const detailsOpen = useUi(s => s.detailsOpen);
@@ -84,7 +84,7 @@ export default function App() {
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${detailsOpen ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
-      <main className="main">{view === "chat" && <div className="main-empty">{t("main.empty")}</div>}</main>
+      <main className="main">{view === "chat" && <ChatView />}</main>
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />

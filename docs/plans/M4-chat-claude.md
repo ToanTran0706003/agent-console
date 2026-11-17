@@ -659,6 +659,8 @@ FakeApi:
 
 ### Task M4-T08: UI transcript
 
+> NOTE (M2-T09, 17/11): the chat tab is `<div class="chat-body" data-testid="chat-body"><p class="chat-empty">…</p></div>` in `ChatView`; replace the `<p>` with the transcript (and put the composer under it, M4-T09): `.chat-body` is a flex column with `min-height: 0`. `ChatHeader` has no Stop or Sleep yet; M4-T09 adds them next to the Details toggle (`.ch-details`). `useTranscript.append` ignores a `seq` it already has.
+
 > NOTE (M2-T05, 17/11): `FakeApi.seed.transcripts` (`ipc/seed.ts`) holds only `s-perm`'s transcript: `session_started`, `user_message`, `assistant_text`, then `permission_requested` `req-1` (tool `Bash`, input `{"command":"git push"}`) whose `deadline` is 10 minutes after the seed was built. `FakeApi.sessionOpen(id)` returns `seed.transcripts[id] ?? []`; this task adds transcripts for the other seeded sessions.
 
 **Files:**

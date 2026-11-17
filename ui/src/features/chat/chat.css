@@ -1,0 +1,188 @@
+/* The chat view: the header of the mockup's "conversation header" layer (`.ch`, `.brpill`, `.seg`, `.dbtn`) on tokens */
+
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+
+.ch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.cav {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+.chi {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+}
+.ct {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.th {
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the state: its colour and its word (S-GL-7) */
+.cchip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cchip.work {
+  color: var(--warn);
+}
+.cchip.attention {
+  color: var(--org);
+}
+.cchip.fail {
+  color: var(--bad);
+}
+.cchip.done {
+  color: var(--ok);
+}
+
+.cst {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.brpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font: 12px var(--mono);
+  text-overflow: ellipsis;
+}
+.brpill .i {
+  flex: none;
+  color: var(--sub);
+}
+.agpill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg3);
+  color: var(--sub);
+  font-size: 11.5px;
+}
+
+/* Chat · Terminal · Changes */
+.ch-tabs {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg2);
+}
+.ch-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--sub);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ch-tabs button:hover {
+  color: var(--text);
+}
+.ch-tabs button.on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+.ch-details {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ch-details:hover {
+  background: var(--bg3);
+}
+.ch-details.on {
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+
+/* the body of the selected tab */
+.chat-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.chat-body,
+.chat-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.chat-empty {
+  margin: auto;
+  color: var(--sub);
+}

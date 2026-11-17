@@ -988,6 +988,12 @@ Expected: all tests pass.
 
 ### Task M2-T09: Chat view skeleton: header, tabs, opening a session
 
+> DEVIATION: `openSession` also picks the tab and expands the session's project when the session reaches `useSessions` after the call (a `useSessions.subscribe` that removes itself): the plan's first test calls it right after `renderWithApi(<App />)`, before `App` has loaded the sessions, and the start-up restore of M9-T04 will do the same. Expanding the project (DESIGN "Opening a session expands its project") lives here now, so the Create dialog no longer does it. `setView` and `openSettings` tell the core the chat is off screen only when a session is open, and `setView("chat")` focuses it again.
+
+> DEVIATION: `subscribeTranscript` is defined in `state/transcript.ts` and called from `wireStores` (the plan says `wire.ts` adds it, which it does); `append` ignores a `seq` the session already has, because an event can reach the UI after the `sessionOpen` call that already returned its item. `ChatView` itself shows the `main.empty` message when there is no session, so `App` renders `<ChatView />` for the whole chat view. The agent labels are `agent.claude|codex|blank`, shared with the Create dialog (it had its own).
+
+> NOTE (M2-T09, 17/11): the slots are `<div class="chat-body" data-testid="chat-body">` (with a `<p class="chat-empty">` to replace), `<div class="chat-slot" data-testid="terminal-slot">` and `<div class="chat-slot" data-testid="changes-slot">`, each a flex column with `min-height: 0` and rendered only while its tab is selected (`useUi.chatTab`). `ChatView` reads the session from `useSessions`: a test that renders it alone loads the store first (`await useSessions.getState().load(api)`), unlike the sketches in M4, which assume it is there.
+
 **Files:**
 - Create:
   - `ui/src/features/chat/ChatView.tsx`, `ui/src/features/chat/ChatHeader.tsx`, `ui/src/features/chat/chat.css`
@@ -1023,7 +1029,7 @@ Expected: all tests pass.
     - Details toggle (sets `useUi.detailsOpen`).
     - Stop and Sleep buttons come in M4.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 test('opening a session loads transcript, marks read, picks tab by mode', async () => {
@@ -1050,19 +1056,19 @@ test('transcript-appended appends to the store', async () => { const api = new F
   expect(useTranscript.getState().bySession.x).toHaveLength(1); off(); });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/chat`
 Expected: `Failed to resolve import "./ChatView"`.
 
-- [ ] **Step 3: Implement** the store, `openSession`/`setView`, `ChatView` and `ChatHeader`, porting the header styles from the mockup's `.ch`/`.brpill` rules.
+- [x] **Step 3: Implement** the store, `openSession`/`setView`, `ChatView` and `ChatHeader`, porting the header styles from the mockup's `.ch`/`.brpill` rules.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/chat`
 Expected: 5 passed.
 
-- [ ] **Step 5: `npm run check`, then commit** with `feat(M2-T09): chat view skeleton, header, tabs, open session`.
+- [x] **Step 5: `npm run check`, then commit** with `feat(M2-T09): chat view skeleton, header, tabs, open session`.
 
 ---
 

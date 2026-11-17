@@ -366,6 +366,8 @@ Expected: Rust 5 passed in `terminal_runtime`; UI 1 passed.
 
 ### Task M3-T04: `TerminalView` (xterm, fit, paste, exited → Restart)
 
+> NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="terminal-slot" />` (a flex column, `min-height: 0`) only while the Terminal tab is selected, so mounting `<TerminalView />` inside it gives the mount-while-selected behaviour. A terminal session opens on that tab (`openSession` picks it by `session.mode`); `ChatView` reads the session from `useSessions`, so tests load that store first.
+
 **Files:**
 - Create: `ui/src/features/terminal/TerminalView.tsx`, `ui/src/features/terminal/terminal.css`, `ui/src/features/terminal/TerminalView.test.tsx`
 - Modify:

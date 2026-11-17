@@ -1,11 +1,18 @@
 import { create } from "zustand";
 import type { Language } from "../bindings/Language";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import type { Session } from "../bindings/Session";
 import type { Theme } from "../bindings/Theme";
 import { currentApi } from "../ipc/context";
+import { errorText } from "../ipc/errorText";
+import { flash } from "../ui/flash";
 import { resetters } from "./registry";
+import { useSessions } from "./sessions";
+import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
+/** The tab of the open session's view: the conversation, its terminal, or its git changes. */
+export type ChatTab = "chat" | "terminal" | "changes";
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
 export type Dialog = { kind: "addProject"; returnTo?: "createWorktree" };
 export type CreatePrefill = { name?: string; projectId?: string; parentId?: string };
@@ -14,6 +21,7 @@ export type CreateDialog = { open: boolean } & CreatePrefill;
 type UiData = {
   view: View;
   currentSessionId: string | null;
+  chatTab: ChatTab;
   sidebarCollapsed: boolean;
   hostFilter: string | null;
   theme: Theme;
@@ -30,8 +38,11 @@ type UiData = {
 };
 
 type UiState = UiData & {
+  /** Switch the view. The session whose chat is on screen is the one the core keeps read: leaving the chat tells it so. */
   setView(view: View): void;
+  /** Show a session's chat view: pick its tab by mode, expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
+  setChatTab(tab: ChatTab): void;
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
   setHostFilter(hostId: string | null): void;
@@ -54,6 +65,7 @@ type UiState = UiData & {
 const initial = (): UiData => ({
   view: "chat",
   currentSessionId: null,
+  chatTab: "chat",
   sidebarCollapsed: false,
   hostFilter: null,
   theme: "system",
@@ -80,10 +92,39 @@ function save(patch: SettingsPatch): void {
     .catch(e => console.error("could not save the setting", patch, e));
 }
 
-export const useUi = create<UiState>()((set) => ({
+export const useUi = create<UiState>()((set, get) => ({
   ...initial(),
-  setView: view => set({ view }),
-  openSession: id => set({ currentSessionId: id, view: "chat" }),
+  setView: view => {
+    const { view: from, currentSessionId } = get();
+    set({ view });
+    if (currentSessionId === null || (from === "chat") === (view === "chat")) return;
+    currentApi()
+      .sessionFocus(view === "chat" ? currentSessionId : null)
+      .catch(e => console.error("could not tell the core which chat is on screen", e));
+  },
+  openSession: id => {
+    const reveal = (s: Session) => ({
+      chatTab: s.mode === "terminal" ? ("terminal" as const) : ("chat" as const),
+      openProjects: new Set(get().openProjects).add(s.project_id),
+    });
+    const known = useSessions.getState().byId[id];
+    set({ currentSessionId: id, view: "chat", ...(known ? reveal(known) : {}) });
+    if (!known) {
+      // the sessions have not arrived yet (the app has only just started): settle the tab and the sidebar when this one does
+      const off = useSessions.subscribe(state => {
+        if (get().currentSessionId !== id) return off(); // the user went elsewhere: nothing to settle
+        const found = state.byId[id];
+        if (!found) return;
+        off();
+        set(reveal(found));
+      });
+    }
+    useTranscript
+      .getState()
+      .fetch(currentApi(), id)
+      .catch(e => flash(errorText(e)));
+  },
+  setChatTab: chatTab => set({ chatTab }),
   setSidebarCollapsed: collapsed => {
     set({ sidebarCollapsed: collapsed });
     // `settings.sidebar` is saved whole, so start from what is stored now: it also holds the M2 list options.
@@ -108,7 +149,10 @@ export const useUi = create<UiState>()((set) => ({
   closeDialog: () => set({ dialog: null }),
   openCreate: prefill => set({ createDialog: { open: true, ...prefill } }),
   closeCreate: () => set({ createDialog: { open: false } }),
-  openSettings: section => set({ view: "settings", settingsSection: section ?? null }),
+  openSettings: section => {
+    get().setView("settings");
+    set({ settingsSection: section ?? null });
+  },
   toggleProject: id => set(s => ({ openProjects: toggled(s.openProjects, id) })),
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
