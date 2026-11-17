@@ -3,6 +3,7 @@ import type { Language } from "../bindings/Language";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Session } from "../bindings/Session";
 import type { Theme } from "../bindings/Theme";
+import type { Selection } from "../features/changes/diff";
 import { currentApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
 import { flash } from "../ui/flash";
@@ -13,8 +14,14 @@ import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
 export type SettingsSection = "general" | "agents" | "accounts" | "notifications" | "git" | "projects" | "hosts" | "shortcuts" | "about";
-/** The tab of the open session's view: the conversation, its terminal, or its git changes. */
-export type ChatTab = "chat" | "terminal" | "changes";
+/** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
+export type DetailsTab = "details" | "changes" | "files";
+/**
+ * What the main area shows in place of the session's chat or terminal (user decision 17/11/2026): one file's diff, opened
+ * from the Details pane's Changes tab, or one file of the session's folder, opened from its Files tab. It belongs to one
+ * session and closes when any session is opened.
+ */
+export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string };
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
 export type Dialog = { kind: "addProject"; returnTo?: "createWorktree" };
 export type CreatePrefill = { name?: string; projectId?: string; parentId?: string };
@@ -23,13 +30,14 @@ export type CreateDialog = { open: boolean } & CreatePrefill;
 type UiData = {
   view: View;
   currentSessionId: string | null;
-  chatTab: ChatTab;
+  viewer: Viewer | null;
   sidebarCollapsed: boolean;
   hostFilter: string | null;
   theme: Theme;
   language: Language;
   paletteOpen: boolean;
   detailsOpen: boolean;
+  detailsTab: DetailsTab;
   dialog: Dialog | null;
   createDialog: CreateDialog;
   settingsSection: SettingsSection | null;
@@ -42,9 +50,11 @@ type UiData = {
 type UiState = UiData & {
   /** Switch the view. The session whose chat is on screen is the one the core keeps read: leaving the chat tells it so. */
   setView(view: View): void;
-  /** Show a session's chat view: pick its tab by mode, expand its project, load its transcript (which marks it read). */
+  /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
-  setChatTab(tab: ChatTab): void;
+  /** Put a viewer in the main area, in place of the chat or terminal. */
+  openViewer(viewer: Viewer): void;
+  closeViewer(): void;
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
   setHostFilter(hostId: string | null): void;
@@ -54,6 +64,10 @@ type UiState = UiData & {
   setLanguage(language: Language): void;
   setPaletteOpen(open: boolean): void;
   setDetailsOpen(open: boolean): void;
+  /** Pick a tab of the Details pane; whether the pane is open stays as it is. */
+  setDetailsTab(tab: DetailsTab): void;
+  /** Open the Details pane on `tab` (Ctrl Shift G: Changes). */
+  openDetails(tab: DetailsTab): void;
   openDialog(dialog: Dialog): void;
   closeDialog(): void;
   openCreate(prefill?: CreatePrefill): void;
@@ -67,13 +81,14 @@ type UiState = UiData & {
 const initial = (): UiData => ({
   view: "chat",
   currentSessionId: null,
-  chatTab: "chat",
+  viewer: null,
   sidebarCollapsed: false,
   hostFilter: null,
   theme: "system",
   language: "vi",
   paletteOpen: false,
   detailsOpen: false,
+  detailsTab: "details",
   dialog: null,
   createDialog: { open: false },
   settingsSection: null,
@@ -105,14 +120,11 @@ export const useUi = create<UiState>()((set, get) => ({
       .catch(e => console.error("could not tell the core which chat is on screen", e));
   },
   openSession: id => {
-    const reveal = (s: Session) => ({
-      chatTab: s.mode === "terminal" ? ("terminal" as const) : ("chat" as const),
-      openProjects: new Set(get().openProjects).add(s.project_id),
-    });
+    const reveal = (s: Session) => ({ openProjects: new Set(get().openProjects).add(s.project_id) });
     const known = useSessions.getState().byId[id];
-    set({ currentSessionId: id, view: "chat", ...(known ? reveal(known) : {}) });
+    set({ currentSessionId: id, view: "chat", viewer: null, ...(known ? reveal(known) : {}) });
     if (!known) {
-      // the sessions have not arrived yet (the app has only just started): settle the tab and the sidebar when this one does
+      // the sessions have not arrived yet (the app has only just started): expand the sidebar's project when this one does
       const off = useSessions.subscribe(state => {
         if (get().currentSessionId !== id) return off(); // the user went elsewhere: nothing to settle
         const found = state.byId[id];
@@ -126,7 +138,8 @@ export const useUi = create<UiState>()((set, get) => ({
       .fetch(currentApi(), id)
       .catch(e => flash(errorText(e)));
   },
-  setChatTab: chatTab => set({ chatTab }),
+  openViewer: viewer => set({ viewer }),
+  closeViewer: () => set({ viewer: null }),
   setSidebarCollapsed: collapsed => {
     set({ sidebarCollapsed: collapsed });
     // `settings.sidebar` is saved whole, so start from what is stored now: it also holds the M2 list options.
@@ -147,6 +160,8 @@ export const useUi = create<UiState>()((set, get) => ({
   },
   setPaletteOpen: paletteOpen => { if (!paletteOpen || !anyOpen()) set({ paletteOpen }); },
   setDetailsOpen: detailsOpen => set({ detailsOpen }),
+  setDetailsTab: detailsTab => set({ detailsTab }),
+  openDetails: detailsTab => set({ detailsOpen: true, detailsTab }),
   openDialog: dialog => set({ dialog }),
   closeDialog: () => set({ dialog: null }),
   openCreate: prefill => set({ createDialog: { open: true, ...prefill } }),

@@ -115,36 +115,6 @@
   font-size: 11.5px;
 }
 
-/* Chat · Terminal · Changes */
-.ch-tabs {
-  display: flex;
-  flex: none;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--bg2);
-}
-.ch-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--sub);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ch-tabs button:hover {
-  color: var(--text);
-}
-.ch-tabs button.on {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-}
 .ch-details {
   display: inline-flex;
   flex: none;
@@ -168,7 +138,7 @@
   color: var(--acc);
 }
 
-/* the body of the selected tab */
+/* the body: the chat, the terminal, or a viewer */
 .chat-panel {
   display: flex;
   flex: 1;

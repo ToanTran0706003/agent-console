@@ -83,6 +83,12 @@ function AppBody() {
     { enabled: phase.name === "ready", allowInInput: true },
   );
 
+  // Ctrl Shift G (Orca's Source Control key): the Details pane on its Changes tab, for the open session. A chord, so it works while typing too.
+  useHotkey("mod+shift+g", () => useUi.getState().openDetails("changes"), {
+    enabled: phase.name === "ready" && view === "chat" && openSession !== undefined,
+    allowInInput: true,
+  });
+
   // Ctrl B, same as the Collapse button
   useHotkey(
     "mod+b",

@@ -122,16 +122,13 @@ describe("the split view", () => {
 // S-GL-6
 describe("the chat view with a session open", () => {
   it.each([
-    ["s-perm", "chat", "a permission card"],
-    ["s-run", "chat", "a working session"],
-    ["s-run", "terminal", "its terminal"],
-    ["s-run", "changes", "its changes"],
-    ["s-a1", "chat", "a parent with children"],
-    ["s-sleep", "terminal", "a sleeping terminal session"],
-  ] as const)("%s on the %s tab (%s) is accessible", async (id, tab, _what) => {
+    ["s-perm", "a permission card"],
+    ["s-run", "a working session"],
+    ["s-a1", "a parent with children"],
+    ["s-sleep", "a sleeping terminal session"],
+  ] as const)("%s (%s) is accessible", async (id, _what) => {
     await ready();
     await act(async () => useUi.getState().openSession(id));
-    act(() => useUi.getState().setChatTab(tab));
     await settle();
     expect(audit()).toEqual([]);
   });
@@ -142,6 +139,46 @@ describe("the chat view with a session open", () => {
     act(() => useUi.getState().setDetailsOpen(true));
     await settle();
     expect(screen.getByRole("complementary")).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+  });
+
+  // S-DT-2, S-DT-3
+  it("with the Details pane on its Changes tab, and with a file's diff open in the main area", async () => {
+    await ready();
+    await act(async () => useUi.getState().openSession("s-run"));
+    act(() => useUi.getState().openDetails("changes"));
+    await screen.findByRole("group", { name: "Đã stage" });
+    await settle();
+    expect(screen.getByRole("tablist", { name: "Mục của bảng chi tiết" })).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "diff", sessionId: "s-run", group: "changes", path: "src/queries/report.sql" }));
+    await screen.findByRole("region", { name: "Diff của src/queries/report.sql" });
+    await settle();
+    expect(screen.getByRole("button", { name: "Quay lại chat" })).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+  });
+
+  // S-DT-4, S-DT-6, S-DT-7
+  it("with the Details pane on its Files tab (a tree, a folder open), and with a file open in the main area", async () => {
+    await ready();
+    await act(async () => useUi.getState().openSession("s-run"));
+    act(() => useUi.getState().openDetails("files"));
+    fireEvent.click(await screen.findByRole("treeitem", { name: "src" }));
+    await screen.findByRole("treeitem", { name: "queries" });
+    await settle();
+    expect(screen.getByRole("tree", { name: "Tệp của phiên" })).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "src/queries/orders.sql" }));
+    await screen.findByRole("region", { name: "Nội dung của orders.sql" });
+    await settle();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "assets/logo.png" }));
+    await screen.findByText(/tệp nhị phân/);
+    await settle();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "README.md" }));
+    await screen.findByRole("region", { name: "Nội dung của README.md" });
+    await settle();
     expect(audit()).toEqual([]);
   });
 

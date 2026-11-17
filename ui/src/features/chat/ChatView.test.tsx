@@ -17,14 +17,17 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 
 // S-CH-9, S-TM-2
-test("opening a session loads transcript, marks read, picks tab by mode", async () => {
+test("opening a session loads its transcript and marks it read; it shows what the session was made as: a terminal session its terminal, a chat session its chat", async () => {
   const api = new FakeApi(defaultSeed());
   const term = api.sessions.find(s => s.mode === "terminal")!;
   renderWithApi(<App />, api);
   await act(() => useUi.getState().openSession(term.id));
   expect(api.calls.some(c => c.name === "sessionOpen" && c.args[0] === term.id)).toBe(true);
-  expect(useUi.getState().chatTab).toBe("terminal");
-  expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
+  expect(screen.queryByTestId("chat-body")).toBeNull();
+  await act(() => useUi.getState().openSession("s-run"));
+  expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
+  expect(screen.queryByTestId("terminal-slot")).toBeNull();
 });
 
 // S-CH-1
@@ -71,20 +74,23 @@ async function renderChat(ui: ReactElement, api = new FakeApi()) {
   return r;
 }
 
-test("the open session fills the view: header, the chat tab with its empty state, the other tabs' slots one at a time", async () => {
-  const { user } = await renderChat(<ChatView />);
+// S-CH-1, S-TM-2
+test("the open session fills the view: the header, then only what it was made as, with no tab strip", async () => {
+  const { api } = await renderChat(<ChatView />);
   act(() => useUi.getState().openSession("s-start")); // a session that has not started: nothing to read yet
   expect(await screen.findByRole("heading", { name: "oarfish" })).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByTestId("chat-body")).toHaveTextContent("Chưa có tin nhắn");
+  expect(screen.getByRole("textbox", { name: /nhắn/i })).toBeInTheDocument(); // the message box
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByTestId("terminal-slot")).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
-  expect(useUi.getState().chatTab).toBe("terminal");
-  expect(screen.getByTestId("terminal-slot")).toBeInTheDocument();
+  act(() => useUi.getState().openSession("s-sleep")); // a terminal session
+  expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
   expect(screen.queryByTestId("chat-body")).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "Thay đổi" }));
-  expect(screen.getByTestId("changes-slot")).toBeInTheDocument();
-  expect(screen.getByRole("tabpanel")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull(); // nobody to message: the agent runs in the terminal
+  expect(screen.queryByRole("tablist")).toBeNull();
+  // a chat session never gets a terminal of its own: the plain shell it used to have on a tab is gone from the UI
+  expect(api.calls.filter(c => c.name === "ptyOpen").map(c => c.args[0])).toEqual(["s-sleep"]);
 });
 
 test("a sessionId prop wins over the open session; an unknown or no session shows the empty message", async () => {
@@ -111,10 +117,12 @@ test("Details toggles the details pane and says whether it is on", async () => {
   expect(details).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the header's tabs are a tablist; a worktree-less session shows its folder instead of a branch", () => {
-  renderWithApi(<ChatHeader session={mkSession({ cwd: "C:\\notes\\ideas", worktree: null })} />);
-  expect(screen.getByRole("tablist")).toBeInTheDocument();
-  expect(screen.getAllByRole("tab").map(t => t.textContent)).toEqual(["Chat", "Terminal", "Thay đổi"]);
+// S-CH-1
+test("the header has no tabs and still offers Sleep and Details; a worktree-less session shows its folder instead of a branch", () => {
+  renderWithApi(<ChatHeader session={mkSession({ cwd: "C:\\notes\\ideas", worktree: null, state: "working" })} />);
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ", "Chi tiết"]);
   expect(screen.getByText("ideas").closest("[title]")).toHaveAttribute("title", "C:\\notes\\ideas");
 });
 
@@ -156,7 +164,7 @@ test("opening a session loads its transcript into the store, expands its project
   await act(async () => useUi.getState().openSession("s-perm"));
   expect(useTranscript.getState().bySession["s-perm"]?.at(-1)?.event).toMatchObject({ type: "permission_requested", request_id: "req-1" });
   expect(useUi.getState().openProjects.has("b")).toBe(true);
-  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-perm", chatTab: "chat" });
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-perm" });
 });
 
 test("a failed open is flashed and leaves the view on the session", async () => {

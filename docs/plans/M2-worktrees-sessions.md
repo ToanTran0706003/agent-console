@@ -333,6 +333,8 @@ Expected: 1 passed.
     - Otherwise `rename_branch(cwd, old, old.replace(creature, slug))`, append `Notice { text: "Renamed branch {old} → {new}" }`, set `auto_named = false`.
     - Returns `(old, new)` branch names.
 
+> DEVIATION (17/11/2026, user decision "Không tự đổi tên nhánh"): `rename_from_first_message(&self, id, text) -> Result<()>` renames the **title** only. It never runs `rename_branch`, never touches `worktrees.branch`, appends no "Renamed branch" Notice, and a first message with no words (an attachment alone) changes nothing, so the next message names the session. `worktree::rename_branch` stays as a git helper that nothing in the app calls. M4-T06 still calls it on every send; it is a no-op once `auto_named` is false.
+
 `create` algorithm:
 1. Resolve the project and repo: `input.repo_id`, else the first repo. Folder projects have no repo: no worktree, and `cwd = root_path`.
 2. Host: `input.host_id`, else the local host.
@@ -354,6 +356,8 @@ Expected: 1 passed.
 10. Return the session.
 
 On a git error in step 7, nothing is inserted and the git error is returned. Its message reaches the dialog.
+
+> DEVIATION (17/11/2026, user decision "Branch for this worktree", S-CW-10): step 4 names the folder after the **name** first (`slugify(name)`), then `input.branch`, then the creature, so a typed name keeps its own folder when the branch is an existing one (`feat/x` no longer nests the worktree under `feat/`). Step 6 is unchanged: an existing branch is checked out, a taken *new* branch is still refused with git's message and nothing is created; the Create dialog never sends one, it asks `SessionService::branch_plan(&input) -> Result<Option<BranchPlan>>` first (`BranchPlan { branch, exists, checked_out_at, free_name }`, `model.rs`; `None` for a folder project, or when there is neither a name with letters nor a branch). `worktree::checked_out_at(repo, branch)` reads `git worktree list --porcelain`.
 
 `delete`:
 1. `runtime.stop`.
@@ -993,6 +997,7 @@ Expected: all tests pass.
 > DEVIATION: `subscribeTranscript` is defined in `state/transcript.ts` and called from `wireStores` (the plan says `wire.ts` adds it, which it does); `append` ignores a `seq` the session already has, because an event can reach the UI after the `sessionOpen` call that already returned its item. `ChatView` itself shows the `main.empty` message when there is no session, so `App` renders `<ChatView />` for the whole chat view. The agent labels are `agent.claude|codex|blank`, shared with the Create dialog (it had its own).
 
 > NOTE (M2-T09, 17/11): the slots are `<div class="chat-body" data-testid="chat-body">` (with a `<p class="chat-empty">` to replace), `<div class="chat-slot" data-testid="terminal-slot">` and `<div class="chat-slot" data-testid="changes-slot">`, each a flex column with `min-height: 0` and rendered only while its tab is selected (`useUi.chatTab`). `ChatView` reads the session from `useSessions`: a test that renders it alone loads the store first (`await useSessions.getState().load(api)`), unlike the sketches in M4, which assume it is there.
+> DEVIATION (17/11/2026, user decision): the tab strip and `useUi.chatTab` of this task are gone. The header has no tabs; `ChatView` shows what the session was created as, `data-testid="chat-body"` for a chat session or `"terminal-slot"` for a terminal one, and a diff viewer (`useUi.viewer`, `DiffPage`) in their place when a file is picked in the Details pane. `"changes-slot"` no longer exists: Changes is the Details pane's tab (S-DT-2). See ARCHITECTURE §9.
 
 **Files:**
 - Create:

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentKind } from "../../bindings/AgentKind";
+import type { BranchPlan } from "../../bindings/BranchPlan";
 import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
 import type { SessionMode } from "../../bindings/SessionMode";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
@@ -18,6 +19,11 @@ import { defaultBase, resolveSmart } from "./smart";
 import "./create.css";
 
 type Source = "smart" | "branch" | "name";
+/** When the branch is taken (S-CW-10): make another one beside it, or work on that one. */
+type BranchChoice = "new" | "existing";
+
+/** After the last keystroke, how long before the core is asked about the branch (it reads git). */
+const PLAN_DELAY_MS = 250;
 
 /** The "Add a new project…" entry at the end of the Project picker. */
 const ADD_PROJECT = "__add";
@@ -57,6 +63,9 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [planned, setPlanned] = useState<{ key: string; plan: BranchPlan | null } | null>(null);
+  const [choicePick, setChoicePick] = useState<{ branch: string; choice: BranchChoice } | null>(null);
+  const [newName, setNewName] = useState("");
 
   // "Add a project" brings the user back here with the new project picked
   useEffect(() => {
@@ -115,15 +124,54 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   ];
   const active = tabs.some(tab => tab.key === source) ? source : "smart";
 
+  // What the form leads to: a name for the workspace, and/or a branch the user named (typed as a branch, or in Advanced).
+  const typed = text.trim();
+  const smart = active === "smart" ? resolveSmart(text, branches, project?.config.ticket_pattern ?? null) : active === "branch" ? { branch: typed } : { name: typed };
+  const named = smart.name || undefined;
+  const asked = branchName.trim() || smart.branch || undefined;
+
+  // S-CW-10: while there is something to name, the core says what that branch is, whether it exists and where it is checked out.
+  const planKey = project && repo && (named || asked) ? JSON.stringify([project.id, repo.id, named ?? "", asked ?? ""]) : null;
+  const planFor = () =>
+    api.sessionBranchPlan({
+      project_id: project!.id,
+      ...(repo ? { repo_id: repo.id } : {}),
+      ...(named ? { name: named } : {}),
+      ...(asked ? { branch: asked } : {}),
+      agent,
+      mode,
+    } as CreateSessionInput);
+  useEffect(() => {
+    if (planKey === null) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      planFor().then(
+        plan => live && setPlanned({ key: planKey, plan }),
+        () => live && setPlanned({ key: planKey, plan: null }), // no advice: Create goes ahead and git answers
+      );
+    }, PLAN_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // the key holds everything the request is made of
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, planKey]);
+  const plan = planned !== null && planned.key === planKey ? planned.plan : null;
+  // A taken branch asks for a choice. A branch the user named defaults to itself; a name that happens to collide, to a new branch.
+  const taken = plan?.exists ? plan : null;
+  const choice: BranchChoice = taken === null ? "new" : choicePick?.branch === taken.branch ? choicePick.choice : asked !== undefined ? "existing" : "new";
+  const busyAt = taken !== null && choice === "existing" ? taken.checked_out_at : null; // git does not add a second worktree on it
+  const newTaken = taken !== null && choice === "new" && newName.trim() !== "" && branches.includes(newName.trim());
+  const blocked = busyAt !== null || newTaken;
+
   function input(): CreateSessionInput {
-    const typed = text.trim();
-    const smart = active === "smart" ? resolveSmart(text, branches, project?.config.ticket_pattern ?? null) : active === "branch" ? { branch: typed } : { name: typed };
-    const branch = branchName.trim() || smart.branch;
+    const branch = taken === null ? asked : choice === "existing" ? taken.branch : newName.trim() || taken.free_name;
     return {
       project_id: project!.id,
       ...(repo ? { repo_id: repo.id } : {}),
       ...(hostId ? { host_id: hostId } : {}),
-      ...(smart.name ? { name: smart.name } : {}),
+      ...(named ? { name: named } : {}),
       ...(from ? { base_ref: from } : {}),
       ...(branch ? { branch } : {}),
       agent,
@@ -134,11 +182,18 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   }
 
   async function submit() {
-    if (inFlight.current || !project) return;
+    if (inFlight.current || !project || blocked) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
+      // The plan may still be on its way (the user was quick): ask now. A taken branch lets them choose first, unless it is
+      // the branch they named and it is free to use: that is what Create did before there was a choice.
+      if (planKey !== null && planned?.key !== planKey) {
+        const fresh = await planFor().catch(() => null);
+        setPlanned({ key: planKey, plan: fresh });
+        if (fresh?.exists && (asked === undefined || fresh.checked_out_at !== null)) return;
+      }
       const session = await api.sessionCreate(input());
       useSessions.getState().upsert(session);
       // remember the form, and the agent when asked to; a failure here must not undo the session
@@ -179,7 +234,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           {error}
         </div>
       ) : null}
-      <button type="button" className="cw-primary" disabled={busy || !project} onClick={() => void submit()}>
+      <button type="button" className="cw-primary" disabled={busy || !project || blocked} onClick={() => void submit()}>
         {busy ? t("create.creating") : t("create.submit")}
         <kbd aria-hidden="true">Ctrl ↵</kbd>
       </button>
@@ -245,7 +300,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               <label htmlFor={`${uid}-name`}>
                 {t("create.from")} <i>{t("create.optional")}</i>
               </label>
-              {repo && active !== "branch" ? (
+              {repo && (active !== "branch" || (taken !== null && choice === "new")) ? (
                 <label className="cw-chip" title={t("create.branchFromTip")}>
                   <Icon name="branch" size={14} />
                   <span>{t("create.branchFrom")}</span>
@@ -300,6 +355,76 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               ))}
             </datalist>
           </div>
+
+          {taken ? (
+            <fieldset className="cw-bf" aria-describedby={`${uid}-bf-why`}>
+              <legend>{t("create.branchFor")}</legend>
+              <p className="cw-help" id={`${uid}-bf-why`}>
+                {t("create.branchTaken", { branch: taken.branch })}
+              </p>
+              <div className={`cw-opt${choice === "new" ? " on" : ""}`}>
+                <input
+                  type="radio"
+                  id={`${uid}-bf-new`}
+                  name={`${uid}-bf`}
+                  checked={choice === "new"}
+                  aria-describedby={newTaken ? `${uid}-bf-new-d ${uid}-bf-new-bad` : `${uid}-bf-new-d`}
+                  onChange={() => setChoicePick({ branch: taken.branch, choice: "new" })}
+                />
+                <div className="cw-opt-body">
+                  <label className="cw-opt-t" htmlFor={`${uid}-bf-new`}>
+                    {t("create.branchNew")}
+                  </label>
+                  <div className="cw-opt-d" id={`${uid}-bf-new-d`}>
+                    {t("create.branchNewHelp")}
+                  </div>
+                  {choice === "new" ? (
+                    <div className="cw-opt-sub">
+                      <label htmlFor={`${uid}-bf-name`}>{t("create.newBranchName")}</label>
+                      <input
+                        id={`${uid}-bf-name`}
+                        className="cw-in"
+                        value={newName}
+                        placeholder={t("create.newBranchNamePh")}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-invalid={newTaken}
+                        onChange={e => setNewName(e.target.value)}
+                      />
+                      {newTaken ? (
+                        <div className="cw-bad" id={`${uid}-bf-new-bad`} role="status">
+                          {t("create.newBranchTaken", { branch: newName.trim() })}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <div className={`cw-opt${choice === "existing" ? " on" : ""}`}>
+                <input
+                  type="radio"
+                  id={`${uid}-bf-ex`}
+                  name={`${uid}-bf`}
+                  checked={choice === "existing"}
+                  aria-describedby={busyAt !== null ? `${uid}-bf-ex-d ${uid}-bf-ex-bad` : `${uid}-bf-ex-d`}
+                  onChange={() => setChoicePick({ branch: taken.branch, choice: "existing" })}
+                />
+                <div className="cw-opt-body">
+                  <label className="cw-opt-t" htmlFor={`${uid}-bf-ex`}>
+                    {t("create.branchExisting")}
+                  </label>
+                  <div className="cw-opt-d" id={`${uid}-bf-ex-d`}>
+                    {t("create.branchExistingHelp")}
+                  </div>
+                  {busyAt !== null ? (
+                    <div className="cw-bad" id={`${uid}-bf-ex-bad`} role="status">
+                      {t("create.branchBusy", { branch: taken.branch, path: busyAt })}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </fieldset>
+          ) : null}
 
           {project ? <PriorAttemptsPanel projectId={project.id} text={text} /> : null}
 

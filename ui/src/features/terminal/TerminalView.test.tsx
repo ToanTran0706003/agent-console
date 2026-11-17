@@ -180,8 +180,8 @@ test("no banner for an exited session that has no exit item", () => {
   expect(screen.queryByText(/Process exited/)).toBeNull();
 });
 
-// S-TM-2
-test("a chat session's Terminal tab never shows the agent's exit as the shell's", () => {
+// S-TM-2 (no UI shows a chat session's shell since 17/11/2026; the core still opens one, and its end is never the agent's)
+test("a chat session's plain shell never shows the agent's exit as the shell's", () => {
   renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "chat", state: "error" })} />);
   act(() => useTranscript.getState().load("s1", [exitItem(1, 3)]));
   expect(screen.queryByText(/Process exited/)).toBeNull();

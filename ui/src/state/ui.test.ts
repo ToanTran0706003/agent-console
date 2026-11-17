@@ -59,3 +59,41 @@ test("setSidebarCollapsed saves collapsed without losing the other sidebar optio
   await vi.waitFor(() => expect(api.calls.some(c => c.name === "settingsSet")).toBe(true));
   expect(api.seed.settings.sidebar).toEqual({ group_by: "status", sort_by: "name", layout: "compact", show_done: true, collapsed: true });
 });
+
+// S-DT-2
+test("the Details pane opens on a tab of its own choosing, and the tab is kept while the pane is closed", () => {
+  expect(useUi.getState()).toMatchObject({ detailsOpen: false, detailsTab: "details" });
+  useUi.getState().openDetails("changes");
+  expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
+  useUi.getState().setDetailsOpen(false);
+  expect(useUi.getState().detailsTab).toBe("changes");
+  useUi.getState().setDetailsTab("details");
+  expect(useUi.getState()).toMatchObject({ detailsOpen: false, detailsTab: "details" }); // picking a tab does not open the pane
+  useUi.getState().openDetails("changes");
+  useUi.getState().openDetails("changes"); // pressing the shortcut again keeps it open
+  expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
+});
+
+// S-DT-3
+test("a viewer takes the main area for one file's diff; any session opened, or a reset, closes it", () => {
+  const diff = { kind: "diff", sessionId: "s-a1", group: "changes", path: "a.txt" } as const;
+  expect(useUi.getState().viewer).toBeNull();
+  useUi.getState().openViewer(diff);
+  expect(useUi.getState().viewer).toEqual(diff);
+  useUi.getState().closeViewer();
+  expect(useUi.getState().viewer).toBeNull();
+  useUi.getState().openViewer(diff);
+  useUi.getState().openSession("s-a1"); // the same session: the sidebar click means "show me the chat"
+  expect(useUi.getState().viewer).toBeNull();
+  useUi.getState().openViewer(diff);
+  useUi.getState().openSession("s-run");
+  expect(useUi.getState().viewer).toBeNull();
+  useUi.getState().openViewer(diff);
+  useUi.getState().reset();
+  expect(useUi.getState().viewer).toBeNull();
+});
+
+test("the store has no chat tab any more: what a session shows follows its mode", () => {
+  expect(useUi.getState()).not.toHaveProperty("chatTab");
+  expect(useUi.getState()).not.toHaveProperty("setChatTab");
+});

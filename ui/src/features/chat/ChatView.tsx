@@ -7,7 +7,8 @@ import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useUnsent } from "../../state/unsent";
-import { ChangesView } from "../changes/ChangesView";
+import { DiffPage } from "../changes/DiffPage";
+import { FilePage } from "../files/FilePage";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
@@ -21,15 +22,15 @@ import "./chat.css";
 const GRACE_MS = 600;
 
 /**
- * One session's view: the header and the body of the selected tab. Chat, Terminal and Changes each have a slot: the
- * Chat one holds the transcript with the message box under it, the Terminal one the terminal; the Changes one waits for
- * M6. The split view (M7) passes `sessionId`; otherwise it shows the open session. With none (or one that is
- * gone) it shows the empty message.
+ * One session's view: the header, then what the session was created as: a chat session its conversation with the message
+ * box under it, a terminal session its terminal. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
+ * or one file of the folder opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
+ * otherwise it shows the open session. With none (or one that is gone) it shows the empty message.
  */
 export function ChatView(props: { sessionId?: string }) {
   const t = useT();
   const open = useUi(s => s.currentSessionId);
-  const tab = useUi(s => s.chatTab);
+  const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
   const session = useSessions(s => (id ? s.byId[id] : undefined));
   const api = useApi();
@@ -60,7 +61,8 @@ export function ChatView(props: { sessionId?: string }) {
   }, [id, pending]);
 
   // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
-  // dialog open, and on the other tabs: the Terminal tab is the shell's.
+  // dialog open, and while the chat is not on screen (a terminal session's keys are the shell's; a diff has hidden the card).
+  const shownViewer = viewer !== null && viewer.sessionId === id ? viewer : null;
   const answer = (decision: PermissionDecision) => {
     if (!id || !pending || answering.current || Date.now() < armedAt.current) return;
     answering.current = true;
@@ -71,7 +73,7 @@ export function ChatView(props: { sessionId?: string }) {
         answering.current = false;
       });
   };
-  const keys = { enabled: pending !== undefined && tab === "chat" };
+  const keys = { enabled: pending !== undefined && session?.mode === "chat" && shownViewer === null };
   useHotkey("a", () => answer({ type: "allow" }), keys);
   useHotkey("d", () => answer({ type: "deny", reason: null }), keys);
 
@@ -80,24 +82,22 @@ export function ChatView(props: { sessionId?: string }) {
   return (
     <section className="chat" aria-label={session.title}>
       <ChatHeader session={session} />
-      <div className="chat-panel" role="tabpanel" id={`panel-${session.id}`} aria-labelledby={`tab-${session.id}-${tab}`}>
-        {tab === "chat" ? (
-          <div className="chat-body" data-testid="chat-body">
-            <Transcript key={`transcript-${session.id}`} sessionId={session.id} />
-            {/* a terminal session runs the agent in its PTY and a blank one has none: there is nobody to message */}
-            {session.mode === "chat" && session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} /> : null}
-          </div>
-        ) : null}
-        {tab === "terminal" ? (
+      <div className="chat-panel">
+        {shownViewer?.kind === "diff" ? (
+          <DiffPage key={`diff-${session.id}`} session={session} viewer={shownViewer} />
+        ) : shownViewer?.kind === "file" ? (
+          <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
+        ) : session.mode === "terminal" ? (
           <div className="chat-slot" data-testid="terminal-slot">
             <TerminalView key={session.id} session={session} />
           </div>
-        ) : null}
-        {tab === "changes" ? (
-          <div className="chat-slot" data-testid="changes-slot">
-            <ChangesView key={session.id} sessionId={session.id} />
+        ) : (
+          <div className="chat-body" data-testid="chat-body">
+            <Transcript key={`transcript-${session.id}`} sessionId={session.id} />
+            {/* a blank session has no agent: there is nobody to message */}
+            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} /> : null}
           </div>
-        ) : null}
+        )}
       </div>
     </section>
   );

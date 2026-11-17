@@ -451,6 +451,21 @@ impl Default for CreateSessionInput {
     }
 }
 
+/// What creating a session from an input does about its branch (S-CW-10). The Create dialog asks while the user types, to
+/// offer "New branch" or "Existing branch" when the branch is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BranchPlan {
+    /// The branch the session would work on: the one asked for, or `<prefix>/<slug>` of the name.
+    pub branch: String,
+    /// It already exists (a local branch, or a remote-only name as `repo_branches` lists them).
+    pub exists: bool,
+    /// The worktree that has it checked out, as an OS path: git does not add a second worktree on it.
+    pub checked_out_at: Option<String>,
+    /// The first of `branch`, `branch-2`, `branch-3`… that does not exist: what "New branch" takes when no name is typed.
+    pub free_name: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]
@@ -819,6 +834,56 @@ impl PermissionMode {
 #[ts(export)]
 pub struct AgentDefaults {
     pub permission_mode: PermissionMode,
+}
+
+/// Folder or file, in the Files tab (S-DT-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FileKind {
+    Dir,
+    File,
+}
+
+/// One entry of a folder in the Files tab: `path` is relative to the session's folder and always uses `/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: FileKind,
+}
+
+/// What the file viewer can show of a file: its text, or why it shows none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum FileBody {
+    Text {
+        text: String,
+    },
+    /// It has NUL bytes: git's own test for "not text".
+    Binary,
+    /// More than 1 MB: not read at all.
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileRead {
+    pub path: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub body: FileBody,
+}
+
+/// Files whose path contains what the Files tab's filter box holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileMatches {
+    pub paths: Vec<String>,
+    /// There were more than the limit: only the first ones are here.
+    pub truncated: bool,
 }
 
 #[cfg(test)]

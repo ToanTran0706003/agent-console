@@ -2,14 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import { FakeApi } from "../../ipc/fake";
-import { useProjects } from "../../state/projects";
-import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
-import { ChatView } from "../chat/ChatView";
 import { ChangesView } from "./ChangesView";
-import { DIFF_RENDER_LIMIT } from "./diff";
 
 const SID = "s-run";
 
@@ -23,21 +19,22 @@ function fakeWithStatus(files: GitFileStatus[] = [file("a.txt", "M", "M"), file(
 }
 
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
-const rows = (container: HTMLElement) => container.querySelectorAll(".dl");
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-// S-CG-1
-test("partially_staged_file_listed_in_both_groups_with_matching_diff", async () => {
+// S-CG-1, S-CG-2
+test("a row of the list opens the diff of its own side: a partly staged file is in both groups", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const staged = await screen.findByRole("group", { name: /staged|đã stage/i });
   await user.click(within(staged).getByText("a.txt"));
-  expect(api.calls.at(-1)).toEqual({ name: "gitDiff", args: [SID, "a.txt", true] });
+  expect(useUi.getState().viewer).toEqual({ kind: "diff", sessionId: SID, group: "staged", path: "a.txt" });
   const changes = screen.getByRole("group", { name: /^(changes|thay đổi)/i });
   await user.click(within(changes).getByText("a.txt"));
-  expect(api.calls.at(-1)).toEqual({ name: "gitDiff", args: [SID, "a.txt", false] });
+  expect(useUi.getState().viewer).toEqual({ kind: "diff", sessionId: SID, group: "changes", path: "a.txt" });
+  // the diff itself is the main area's (DiffPage.test.tsx): this view only lists
+  expect(calls(api, "gitDiff")).toHaveLength(0);
 });
 
 // S-CG-1
@@ -302,87 +299,6 @@ test("unmounting cancels the pending refresh and the subscription", async () => 
   expect(calls(api, "gitStatus")).toHaveLength(before);
 });
 
-// S-CG-2
-test("clicking a file shows its diff with line numbers and colours by kind", async () => {
-  const { container, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
-  expect(await screen.findByText("Chọn một file để xem diff")).toBeInTheDocument();
-  await user.click(within(screen.getByRole("group", { name: /^thay đổi/i })).getByText("b.txt"));
-  await waitFor(() => expect(rows(container).length).toBeGreaterThan(5));
-  const added = container.querySelector(".dl.add")!;
-  expect(added).toHaveTextContent("second line (edited)");
-  expect(container.querySelector(".dl.del")).toHaveTextContent("second line");
-  expect(container.querySelector(".dl.hunk")).toHaveTextContent("@@ -1,3 +1,4 @@");
-  expect(container.querySelector(".dl.ctx .no")).toHaveTextContent("1");
-});
-
-test("the selected row is marked, and its diff follows a stage: the file moves to Staged and the staged side is shown", async () => {
-  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus([file("b.txt", ".", "M")]));
-  const row = (await screen.findByText("b.txt")).closest("button")!;
-  expect(row).not.toHaveAttribute("aria-current");
-  await user.click(row);
-  expect(row).toHaveAttribute("aria-current", "true");
-  await user.click(screen.getByRole("button", { name: "Stage b.txt" }));
-  await waitFor(() => expect(api.calls.filter(c => c.name === "gitDiff").at(-1)?.args).toEqual([SID, "b.txt", true]));
-  const moved = within(await screen.findByRole("group", { name: /staged|đã stage/i })).getByText("b.txt").closest("button")!;
-  expect(moved).toHaveAttribute("aria-current", "true");
-});
-
-test("a selected file that is gone after a refresh clears the diff", async () => {
-  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
-  await user.click(within(await screen.findByRole("group", { name: /chưa theo dõi/i })).getByText("n.txt"));
-  await screen.findByText(/new file mode/);
-  await user.click(screen.getByRole("button", { name: "Bỏ n.txt" }));
-  await user.click(screen.getByRole("button", { name: /bấm lần nữa để bỏ n\.txt/i }));
-  await waitFor(() => expect(screen.queryByText(/new file mode/)).toBeNull());
-  expect(calls(api, "gitDiscard")).toHaveLength(1);
-  expect(await screen.findByText("Chọn một file để xem diff")).toBeInTheDocument();
-});
-
-test("a diff that fails to load says so in the diff pane", async () => {
-  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
-  await screen.findByRole("group", { name: /staged|đã stage/i });
-  api.failNext("gitDiff", "fatal: bad revision");
-  await user.click(within(screen.getByRole("group", { name: /^thay đổi/i })).getByText("b.txt"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("fatal: bad revision");
-});
-
-test("a file with nothing to show (a mode change, a binary) says so", async () => {
-  const api = fakeWithStatus();
-  vi.spyOn(api, "gitDiff").mockResolvedValue("");
-  const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
-  await user.click(within(await screen.findByRole("group", { name: /^thay đổi/i })).getByText("b.txt"));
-  expect(await screen.findByText("Không có nội dung diff để hiện")).toBeInTheDocument();
-});
-
-// S-CG-2
-test("diff_view_truncates_after_3000_lines", async () => {
-  const api = fakeWithStatus();
-  const big = "@@ -1,4000 +1,4000 @@\n" + Array.from({ length: 4000 }, () => "+x").join("\n");
-  vi.spyOn(api, "gitDiff").mockResolvedValue(big);
-  const { container, user } = renderWithApi(<ChangesView sessionId={SID} />, api);
-  await user.click(within(await screen.findByRole("group", { name: /^thay đổi/i })).getByText("b.txt"));
-  await waitFor(() => expect(rows(container)).toHaveLength(DIFF_RENDER_LIMIT));
-  expect(DIFF_RENDER_LIMIT).toBe(3000);
-  expect(screen.getByText("Còn 1001 dòng chưa hiện")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Hiện tất cả" }));
-  expect(rows(container)).toHaveLength(4001);
-  expect(screen.queryByRole("button", { name: "Hiện tất cả" })).toBeNull();
-}, 20000);
-
-test("Show all is for the file it was pressed on: the next file starts truncated again", async () => {
-  const api = fakeWithStatus();
-  const big = "@@ -1,3500 +1,3500 @@\n" + Array.from({ length: 3500 }, () => "+x").join("\n");
-  vi.spyOn(api, "gitDiff").mockResolvedValue(big);
-  const { container, user } = renderWithApi(<ChangesView sessionId={SID} />, api);
-  const changes = await screen.findByRole("group", { name: /^thay đổi/i });
-  await user.click(within(changes).getByText("b.txt"));
-  await user.click(await screen.findByRole("button", { name: "Hiện tất cả" }));
-  expect(rows(container)).toHaveLength(3501);
-  await user.click(within(changes).getByText("a.txt"));
-  await waitFor(() => expect(rows(container)).toHaveLength(DIFF_RENDER_LIMIT));
-  expect(screen.getByRole("button", { name: "Hiện tất cả" })).toBeInTheDocument();
-}, 20000);
-
 test("English labels", async () => {
   const { setLanguage } = await import("../../i18n");
   setLanguage("en");
@@ -394,20 +310,4 @@ test("English labels", async () => {
   expect(screen.getByRole("button", { name: "Discard b.txt" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Commit message" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy git command" })).toBeInTheDocument();
-  expect(screen.getByText("Select a file to see its diff")).toBeInTheDocument();
-});
-
-test("the chat view's Changes tab shows the open session's changes", async () => {
-  const api = fakeWithStatus();
-  renderWithApi(<ChatView />, api);
-  await act(async () => {
-    await Promise.all([useProjects.getState().load(api), useSessions.getState().load(api)]);
-  });
-  act(() => {
-    useUi.getState().openSession(SID);
-    useUi.getState().setChatTab("changes");
-  });
-  expect(await screen.findByRole("group", { name: /staged|đã stage/i })).toBeInTheDocument();
-  expect(screen.getByTestId("changes-slot")).toContainElement(screen.getByRole("group", { name: /staged|đã stage/i }));
-  expect(api.calls.some(c => c.name === "gitStatus" && c.args[0] === SID)).toBe(true);
 });

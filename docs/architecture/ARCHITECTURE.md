@@ -253,7 +253,7 @@ pub enum AgentEvent {
   PermissionResolved { request_id: String, decision: PermissionDecision, auto: bool },
   TurnCompleted { duration_ms: Option<u64>, input_tokens: Option<u64>, output_tokens: Option<u64>, cost_usd: Option<f64> },
   RateLimit { window: String, used_percent: f64, resets_at: Option<String> },
-  Notice { text: String },                                    // system lines: branch renamed, ledger hints…
+  Notice { text: String },                                    // system lines: steered, stopped, compacted, ledger hints… (not "branch renamed": the branch keeps its name, S-CW-9)
   Error { message: String },
   Exited { code: Option<i32> },
 }
@@ -307,6 +307,7 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
 | `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
+| `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
 | `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
@@ -329,6 +330,9 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `git_diff` | `session_id, path, staged: bool` | `String` (unified diff) | M6 |
 | `git_stage` / `git_unstage` / `git_discard` | `session_id, paths: Vec<String>` | `GitStatus` | M6 |
 | `git_commit` | `session_id, message` | `GitStatus` | M6 |
+| `files_list` | `session_id, dir` ("" is the folder itself) | `Vec<FileEntry { name, path, kind: dir\|file }>`: folders first, then files by name ignoring case, without `.git` and what git ignores | Files tab (S-DT-4) |
+| `files_read` | `session_id, path` | `FileRead { path, size, body: text { text } \| binary \| too_large }` (over 1 MB: not read; a NUL byte in the first 8 KB: binary) | Files tab (S-DT-7) |
+| `files_find` | `session_id, query` | `FileMatches { paths, truncated }`: paths containing the query, ignoring case, 300 at most | Files tab (S-DT-5) |
 | `usage_list` | – | `Vec<UsageSnapshot>` | M7 |
 | `open_in_editor` | `path` | `()` (runs `code <path>`) | M2 |
 | `ledger_*` | see M8 plan | | M8 |
@@ -433,7 +437,9 @@ These are binding and override anything above that disagrees. They came from wri
 - `context.tsx` exports `setCurrentApi` / `currentApi()`; stores call `currentApi()` for side effects. `ui/src/state/wire.ts` `wireStores(api)` (M2-T05) is the single place where stores subscribe to events.
 - `renderWithApi(ui, api?)` returns `{ api, user, ...RenderResult }`, resets every store via `state/registry.ts` (M0-T05), and leaves the language at the default `vi`. Tests that assert English call `setLanguage("en")` in `beforeEach`.
 - `FakeApi` test helpers: `readonly seed`, `nextFolder` (M0-T05), `failNext(method, message)` (M2-T05). Seed ids are fixed: projects `a`, `b`, `c` (M1-T03); sessions `s-a1`, `s-a3`, `s-run`, `s-wait`, `s-perm` (pending `req-1`), `s-sleep` (M2-T05); ledger project `l` and session `s-ticket` (M8-T03).
-- `useUi.chatTab` (`'chat' | 'terminal' | 'changes'`) and `useUi.openSession(id)` (M2-T09): `openSession` shows the chat view, picks the tab by `session.mode`, expands the session's project and loads its transcript through `useTranscript` (`ui/src/state/transcript.ts`: `bySession`, `load`, `fetch`, `append`; `subscribeTranscript` feeds it from `transcript-appended`). Leaving the chat view calls `sessionFocus(null)`; showing it again focuses the open session.
+- `useUi.openSession(id)` (M2-T09): shows the chat view, closes any viewer, expands the session's project and loads its transcript through `useTranscript` (`ui/src/state/transcript.ts`: `bySession`, `load`, `fetch`, `append`; `subscribeTranscript` feeds it from `transcript-appended`). Leaving the chat view calls `sessionFocus(null)`; showing it again focuses the open session.
+  > DEVIATION (17/11/2026, user decision): `useUi.chatTab` (`'chat' | 'terminal' | 'changes'`) and `setChatTab` are gone. A session shows only what it was created as (`session.mode`: the conversation with its message box, or its terminal). In their place: `useUi.viewer` (`{ kind: 'diff'; sessionId; group; path } | null`, `openViewer` / `closeViewer`), what takes the main area from the chat or terminal, and `useUi.detailsTab` (`'details' | 'changes'`, `setDetailsTab`, `openDetails(tab)`) for the Details pane. The git status the Changes tab, its count badge and the diff share lives in `useChanges` (`ui/src/state/changes.ts`: per session `{ status, error, loading, busy }`; `watchChanges(api, id)` keeps it fresh with one request and one 1 s `file_changed` timer however many views watch it). The plain shell a chat session had on its Terminal tab (core key `<id>:shell`, `sessions/terminal.rs`) is still supported by the core and no longer reachable from the UI.
+  > DEVIATION (17/11/2026, user decision): the Details pane has a third tab, Files (`DetailsTab` = `'details' | 'changes' | 'files'`), and `Viewer` has a second kind, `{ kind: 'file'; sessionId; path }`, shown by `FilePage` (`features/files/`). What the tab knows of a session's folder (`dirs` read so far by path, `open` folders, `error`) lives in `useFiles` (`ui/src/state/files.ts`), so changing tab or session keeps the open folders. The core side is `ac_core::files` (`list_dir`, `read_file`, `find_files`; `crates/ac-core/src/files.rs`): it works on `Session.cwd` (the worktree, or the project's folder), asks git which entries are ignored with one `git check-ignore -z --stdin` per listing (it answers nothing outside a repository, and then nothing is hidden), takes the filter's candidates from one `git ls-files -z --cached --others --exclude-standard` (a walk of at most 50 000 files outside a repository), and checks every path with `git::diff::ensure_inside` plus a canonical-path check, so a symlink or junction cannot lead out of the folder. Nothing is cached in the core.
 - `useSettings` (`ui/src/state/settings.ts`, M2-T06): `settings: Settings | null`, filled by `App` and kept by `settings-changed` (`wireStores`). Read settings from it; change them through `Api.settingsSet`.
 - `statusVisual(s)` returns `'work' | 'attention' | 'fail' | 'done' | 'idle'` (`ui/src/features/sidebar/status.ts`, M2-T05).
 - Flash toast lives in ONE file `ui/src/ui/flash.tsx` (exports `flash()`, `useFlash`, `Flash`); `flash.ts` + `Flash.tsx` cannot coexist on Windows (case-insensitive paths). Import from `"../ui/flash"`. (M0-T08, 16/11)

@@ -2,6 +2,7 @@ import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
@@ -9,6 +10,7 @@ import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
+import type { Repo } from "../bindings/Repo";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
@@ -29,6 +31,9 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { FileEntry } from "../bindings/FileEntry";
+import type { FileMatches } from "../bindings/FileMatches";
+import type { FileRead } from "../bindings/FileRead";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
@@ -73,6 +78,9 @@ function validProjectName(name: string): boolean {
  * Each command is appended to `calls`; subscriptions (`on`) and the `emit` helper are not commands, so
  * `calls.at(-1)` always names the last thing a component asked for.
  */
+/** Name order of the core's listing (`files.rs`): ignoring case, then as written. */
+const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
+
 export class FakeApi implements Api {
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
@@ -85,6 +93,8 @@ export class FakeApi implements Api {
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
+  /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
+  private kept = new Set<string>();
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
@@ -238,7 +248,8 @@ export class FakeApi implements Api {
   /**
    * Follows the core's `SessionService::create`: a creature name no live session of the project has, a worktree
    * at `<repo parent>\.worktrees\<repo name>\<slug>` (`-2`, `-3` on a clash), the branch from the project's prefix
-   * (or the one asked for: an existing one is checked out), state `starting`. A branch that is taken fails like git.
+   * (or the one asked for: an existing one is checked out), state `starting`. A branch that is taken fails like git. With a
+   * name and a branch the folder is named after the name.
    */
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
@@ -248,17 +259,17 @@ export class FakeApi implements Api {
     for (let n = 1; !creature; n++) {
       creature = FAKE_CREATURES.map(c => (n === 1 ? c : `${c}-${n}`)).find(c => !taken.has(c)) ?? "";
     }
-    const slug = input.branch ?? (slugify(input.name ?? "") || creature);
+    const slug = slugify(input.name ?? "") || input.branch || creature;
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
     let cwd = project.root_path;
     let worktree: Session["worktree"] = null;
     if (repo) {
       const base = input.base_ref ?? repo.default_branch;
-      const existing = input.branch != null && this.branchesOf(repo.id).includes(input.branch);
+      const existing = input.branch != null && this.branchExists(repo, input.branch);
       const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
-      const holder = this.seed.sessions.find(s => s.worktree?.branch === branch);
-      if (holder && !existing) throw new Error(`fatal: a branch named '${branch}' already exists`);
-      if (holder) throw new Error(`fatal: '${branch}' is already checked out at '${holder.cwd}'`);
+      if (!existing && this.branchExists(repo, branch)) throw new Error(`fatal: a branch named '${branch}' already exists`);
+      const busy = existing ? this.checkedOutAt(repo, branch) : null;
+      if (busy) throw new Error(`fatal: '${branch}' is already used by worktree at '${busy}'`);
       const folder = `${repo.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
       cwd = folder;
       for (let n = 2; this.seed.sessions.some(s => s.cwd === cwd); n++) cwd = `${folder}-${n}`;
@@ -324,6 +335,7 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
+    if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
     this.emit("session-removed", { id });
     return deleteBranch && session.worktree !== null;
   }
@@ -368,6 +380,19 @@ export class FakeApi implements Api {
   async repoBranches(repoId: string): Promise<string[]> {
     this.log("repoBranches", repoId);
     return this.branchesOf(repoId);
+  }
+
+  /** The core's `branch_plan`: `<prefix>/<slug>` of the name (or the branch asked for), whether it exists, where it is checked out, the first free name. */
+  async sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {
+    this.log("sessionBranchPlan", input);
+    const project = this.projectById(input.project_id);
+    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
+    const slug = slugify(input.name ?? "");
+    const branch = input.branch ?? (slug ? branchName(project.config.branch_prefix, slug) : null);
+    if (!repo || !branch) return null;
+    let free = branch;
+    for (let n = 2; this.branchExists(repo, free); n++) free = `${branch}-${n}`;
+    return { branch, exists: this.branchExists(repo, branch), checked_out_at: this.checkedOutAt(repo, branch), free_name: free };
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
@@ -479,6 +504,21 @@ export class FakeApi implements Api {
     const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
     if (!repo) throw new Error(`not found: repository ${repoId}`);
     return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch)];
+  }
+
+  /** A branch of the repo: the demo's own, one a session works on, or one that outlived its session. */
+  private branchExists(repo: Repo, branch: string): boolean {
+    return (
+      this.branchesOf(repo.id).includes(branch) ||
+      this.kept.has(`${repo.id}:${branch}`) ||
+      this.seed.sessions.some(s => s.worktree?.repo_id === repo.id && s.worktree.branch === branch)
+    );
+  }
+
+  /** The folder that has the branch checked out: the repo itself for its default branch, else the session working on it. */
+  private checkedOutAt(repo: Repo, branch: string): string | null {
+    if (branch === repo.default_branch) return repo.path;
+    return this.seed.sessions.find(s => s.worktree?.repo_id === repo.id && s.worktree.branch === branch)?.cwd ?? null;
   }
 
   private accountById(id: string): Account {
@@ -909,6 +949,19 @@ export class FakeApi implements Api {
   }
 
   /**
+   * The core's `rename_from_first_message` (S-CW-9): a session that still has its creature name is titled by the first four
+   * words of the message. Never the branch or the worktree (user decision 17/11/2026); a message with no words names nothing.
+   */
+  private nameFromFirstMessage(session: Session, text: string): void {
+    const title = text.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+    if (!session.auto_named || title === "") return;
+    session.title = title;
+    session.auto_named = false;
+    session.updated_at = new Date().toISOString();
+    this.emit("session-changed", structuredClone(session));
+  }
+
+  /**
    * The core's `ChatRuntime::send`. A busy agent queues the message unless `steer` injects it into the turn (a notice says
    * so while it works); an idle one (a sleeping one is woken) logs it, starts working and answers "Received: <text>" 800 ms later.
    */
@@ -916,6 +969,7 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     if (text.trim() === "" && attachments.length === 0) throw new Error("empty message");
     if (session.agent === "blank") throw new Error("blank sessions have no agent");
+    this.nameFromFirstMessage(session, text);
     const busy = this.busy(session);
     if (busy && !steer) {
       const queue = this.queues.get(id) ?? [];
@@ -1117,5 +1171,59 @@ export class FakeApi implements Api {
   setCommands(id: string, commands: AgentCommand[]): void {
     this.commandLists.set(id, structuredClone(commands));
     this.emit("commands-changed", { session_id: id, commands: structuredClone(commands) });
+  }
+
+  // ---- Files tab (S-DT-4..7) ----
+  /** The core's `files::list_dir`: the entries directly inside `dir`, folders first, then files, each by name ignoring case. */
+  async filesList(sessionId: string, dir: string): Promise<FileEntry[]> {
+    this.log("filesList", sessionId, dir);
+    this.sessionById(sessionId);
+    const folder = this.inside(dir.replace(/\/$/, ""));
+    const files = this.folderFiles(sessionId);
+    const prefix = folder === "" ? "" : `${folder}/`;
+    const found = new Map<string, FileEntry>();
+    for (const path of Object.keys(files)) {
+      if (!path.startsWith(prefix)) continue;
+      const [name = "", ...rest] = path.slice(prefix.length).split("/");
+      found.set(name, { name, path: prefix + name, kind: rest.length > 0 ? "dir" : "file" });
+    }
+    if (folder !== "" && found.size === 0) throw new Error(folder in files ? `${folder} is not a folder` : `not found: ${folder}`);
+    return [...found.values()].sort((a, b) => Number(a.kind === "file") - Number(b.kind === "file") || byName(a.name, b.name));
+  }
+
+  /** The core's `files::read_file`: a text file whole, a binary one or one over 1 MB as a refusal that still has its size. */
+  async filesRead(sessionId: string, path: string): Promise<FileRead> {
+    this.log("filesRead", sessionId, path);
+    this.sessionById(sessionId);
+    this.inside(path);
+    const files = this.folderFiles(sessionId);
+    const file = files[path];
+    if (file === undefined) {
+      throw new Error(Object.keys(files).some(p => p.startsWith(`${path}/`)) ? `${path} is not a file` : `not found: ${path}`);
+    }
+    if (typeof file === "string") return { path, size: new TextEncoder().encode(file).length, body: { type: "text", text: file } };
+    return { path, size: file.size, body: { type: file.refuse } };
+  }
+
+  /** The core's `files::find_files`: paths containing the query, ignoring case, in path order, 300 at most. */
+  async filesFind(sessionId: string, query: string): Promise<FileMatches> {
+    this.log("filesFind", sessionId, query);
+    this.sessionById(sessionId);
+    const needle = query.trim().toLowerCase();
+    if (needle === "") return { paths: [], truncated: false };
+    const paths = Object.keys(this.folderFiles(sessionId))
+      .filter(p => p.toLowerCase().includes(needle))
+      .sort(byName);
+    return { paths: paths.slice(0, 300), truncated: paths.length > 300 };
+  }
+
+  private folderFiles(sessionId: string) {
+    return (this.seed.filesBySession[sessionId] ??= {});
+  }
+
+  /** `rel` if it stays inside the session's folder, as the core checks it: no `..`, no drive, no leading slash. */
+  private inside(rel: string): string {
+    if (rel.split(/[\\/]/).includes("..") || /^([a-zA-Z]:|[\\/])/.test(rel)) throw new Error("Path must stay inside the worktree");
+    return rel;
   }
 }

@@ -36,7 +36,7 @@
   grid-column: 3;
   grid-row: 2;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden; /* its panels scroll */
   background: var(--surface);
   border-left: 1px solid var(--line);
 }

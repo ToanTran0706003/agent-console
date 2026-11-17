@@ -35,7 +35,15 @@ export type Seed = {
   usage: UsageSnapshot[];
   /** Configured ledger file contents by project id (the fake has no filesystem). */
   ledgerFiles?: Record<string, string>;
+  /**
+   * The files of a session's folder, for the Files tab (S-DT-4): path (with `/`) to its text, or to a stand-in the viewer
+   * refuses (binary, or over 1 MB) with the size it claims. A session that is not here has an empty folder. Seeded: `s-run`.
+   */
+  filesBySession: Record<string, Record<string, FakeFile>>;
 };
+
+/** A file of the fake's folders: its text, or a stand-in the viewer refuses. */
+export type FakeFile = string | { refuse: "binary" | "too_large"; size: number };
 
 const DEFAULT_LEDGER_TEMPLATE = `## {ticket} — {title}
 
@@ -306,6 +314,18 @@ export function defaultSeed(): Seed {
           { path: "src/queries/report.sql", index: ".", worktree: "M", renamed_from: null },
           { path: "docs/ghi chú truy vấn.md", index: "?", worktree: "?", renamed_from: null },
         ],
+      },
+    },
+    filesBySession: {
+      "s-run": {
+        "README.md": "# Tối ưu truy vấn\n\nDanh sách đơn hàng tải chậm vì quét cả bảng.\n\n- thêm chỉ mục theo ngày giao\n- đo lại bằng `EXPLAIN`\n\n```sql\nCREATE INDEX ix_orders_delivery_date ON orders (delivery_date DESC);\n```\n",
+        ".gitignore": "target/\n*.log\n",
+        "package.json": '{\n  "name": "demo-toi-uu-truy-van",\n  "private": true\n}\n',
+        "src/queries/orders.sql": "SELECT id, total, delivery_date\nFROM orders\nWHERE delivery_date > now() - interval '30 days'\nORDER BY delivery_date DESC;\n",
+        "src/queries/report.sql": "SELECT customer_id, sum(total) AS revenue\nFROM orders\nGROUP BY customer_id;\n",
+        "docs/ghi chú truy vấn.md": "# Ghi chú truy vấn\n\nChỉ mục theo ngày giao giúp `ORDER BY` không phải sắp xếp lại.\n",
+        "assets/logo.png": { refuse: "binary", size: 4096 },
+        "data/dump.sql": { refuse: "too_large", size: 5 * 1024 * 1024 },
       },
     },
     usage: [

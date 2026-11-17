@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { groupFiles, parseUnifiedDiff } from "./diff";
+import { groupFiles, parseUnifiedDiff, reconcile } from "./diff";
 
 // S-CG-2
 test("parse_unified_diff_numbers_lines", () => {
@@ -82,4 +82,18 @@ test("group_files keeps order, shows a rename once as staged, and puts an unmerg
   expect(g.changes.map(f => f.path)).toEqual(["gone.txt", "conflict.txt"]);
   expect(g.untracked).toEqual([]);
   expect(groupFiles({ ...status, files: [] })).toEqual({ staged: [], changes: [], untracked: [] });
+});
+
+// S-DT-3
+test("reconcile keeps a picked file where it is, follows it to the list it moved to, and lets go of it once it is not changed", () => {
+  const status = (files: GitStatus["files"]): GitStatus => ({ branch: "main", upstream: null, ahead: 0, behind: 0, files });
+  const f = (path: string, index: string, worktree: string) => ({ path, index, worktree, renamed_from: null });
+  const changes = { group: "changes", path: "b" } as const;
+  expect(reconcile(null, status([f("b", ".", "M")]))).toBeNull();
+  expect(reconcile(changes, status([f("b", ".", "M")]))).toBe(changes); // untouched: the same object, nothing to re-render
+  expect(reconcile(changes, status([f("b", "M", ".")]))).toEqual({ group: "staged", path: "b" }); // staged: it moved
+  expect(reconcile({ group: "staged", path: "b" }, status([f("b", "M", "M")]))).toEqual({ group: "staged", path: "b" }); // a partly staged file stays on its side
+  expect(reconcile({ group: "untracked", path: "n" }, status([f("n", "A", ".")]))).toEqual({ group: "staged", path: "n" });
+  expect(reconcile(changes, status([f("other", ".", "M")]))).toBeNull(); // committed or discarded
+  expect(reconcile(changes, status([]))).toBeNull();
 });

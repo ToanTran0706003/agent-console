@@ -163,3 +163,53 @@ test("failNext fails only the next call of that method, still logs it, and leave
   expect(api.calls.at(-1)).toEqual({ name: "sessionOpen", args: ["s-run"] });
   await expect(api.sessionOpen("s-run")).resolves.toBeDefined();
 });
+
+// S-CW-10: the fake answers `sessionBranchPlan` as the core's `branch_plan` does
+test("branch plan: a free name is free, a taken one offers the next free name, a checked-out branch says where", async () => {
+  const api = new FakeApi();
+  const plan = (input: Partial<CreateSessionInput>) => api.sessionBranchPlan({ project_id: "a", agent: "claude", mode: "chat", ...input } as CreateSessionInput);
+  expect(await plan({ name: "Sửa tổng tiền" })).toEqual({ branch: "demo/sua-tong-tien", exists: false, checked_out_at: null, free_name: "demo/sua-tong-tien" });
+  // s-a1 works on demo/sua-loi-don-hang in its worktree
+  expect(await plan({ name: "Sửa lỗi đơn hàng" })).toEqual({
+    branch: "demo/sua-loi-don-hang",
+    exists: true,
+    checked_out_at: "C:\\code\\project-a\\.worktrees\\api\\sua-loi-don-hang",
+    free_name: "demo/sua-loi-don-hang-2",
+  });
+  // the repo's own checkout has its default branch; feat/login exists and is checked out nowhere
+  expect(await plan({ branch: "main" })).toMatchObject({ exists: true, checked_out_at: "C:\\code\\project-a\\api" });
+  expect(await plan({ branch: "feat/login" })).toEqual({ branch: "feat/login", exists: true, checked_out_at: null, free_name: "feat/login-2" });
+  // nothing to decide: no name and no branch, a name with no letters, a folder project
+  expect(await plan({})).toBeNull();
+  expect(await plan({ name: "🙂" })).toBeNull();
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
+  expect(await plan({ project_id: "f", name: "notes" })).toBeNull();
+  await expect(plan({ project_id: "nope", name: "x" })).rejects.toThrow("not found: project nope");
+});
+
+// S-CW-10
+test("create: a name on the branch a deleted session left behind, and on the free name beside a taken one, both work", async () => {
+  const api = new FakeApi();
+  const first = await api.sessionCreate({ project_id: "a", name: "same", agent: "claude", mode: "chat" } as CreateSessionInput);
+  expect(await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput)).toMatchObject({ exists: true, checked_out_at: first.cwd, free_name: "demo/same-2" });
+  await api.sessionDelete(first.id, false); // the branch stays, checked out nowhere
+  const plan = (await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput))!;
+  expect(plan).toEqual({ branch: "demo/same", exists: true, checked_out_at: null, free_name: "demo/same-2" });
+  const again = await api.sessionCreate({ project_id: "a", name: "same", branch: plan.branch } as CreateSessionInput);
+  expect(again).toMatchObject({ title: "same", auto_named: false });
+  expect(again.worktree?.branch).toBe("demo/same");
+  expect(again.cwd.endsWith("\\.worktrees\\api\\same")).toBe(true); // the folder follows the name, not the branch
+  const beside = await api.sessionCreate({ project_id: "a", name: "same", branch: "demo/same-2" } as CreateSessionInput);
+  expect(beside.worktree?.branch).toBe("demo/same-2");
+  expect((await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput))?.free_name).toBe("demo/same-3");
+});
+
+// S-CW-10
+test("create: a branch checked out elsewhere is refused with git's reason, and a taken new branch with git's other message", async () => {
+  const api = new FakeApi();
+  const count = api.sessions.length;
+  await expect(api.sessionCreate({ project_id: "a", branch: "main" } as CreateSessionInput)).rejects.toThrow("'main' is already used by worktree at 'C:\\code\\project-a\\api'");
+  await expect(api.sessionCreate({ project_id: "a", branch: "demo/sua-loi-don-hang" } as CreateSessionInput)).rejects.toThrow("already used by worktree at 'C:\\code\\project-a\\.worktrees\\api\\sua-loi-don-hang'");
+  await expect(api.sessionCreate({ project_id: "a", name: "Sửa lỗi đơn hàng" } as CreateSessionInput)).rejects.toThrow("a branch named 'demo/sua-loi-don-hang' already exists");
+  expect(api.sessions).toHaveLength(count);
+});

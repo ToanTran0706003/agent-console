@@ -303,12 +303,13 @@ test("a terminal session, and a blank one, have no message box: the agent is not
   expect(box()).toBeInTheDocument();
 });
 
-test("what is typed stays when the Terminal tab is opened and closed again, and belongs to its session", async () => {
-  const { user, rerender } = await renderChat("s-wait");
+test("what is typed stays when a diff takes the main area and the chat comes back, and belongs to its session", async () => {
+  const { api, user, rerender } = await renderChat("s-wait");
+  api.seed.gitStatusBySession["s-wait"] = { branch: "x", upstream: null, ahead: 0, behind: 0, files: [{ path: "b.txt", index: ".", worktree: "M", renamed_from: null }] };
   await user.type(box(), "half a thought");
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  act(() => useUi.getState().openViewer({ kind: "diff", sessionId: "s-wait", group: "changes", path: "b.txt" }));
   expect(screen.queryByRole("textbox", { name: /nhắn/i })).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "Chat" }));
+  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
   expect(box()).toHaveValue("half a thought");
   rerender(<ChatView sessionId="s-run" />);
   expect(box()).toHaveValue("");

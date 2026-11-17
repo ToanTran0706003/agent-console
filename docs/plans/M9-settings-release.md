@@ -430,7 +430,7 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
 > 1. Start menu entry opens the app: pass (window titled "Agent Console", Edg/157).
 > 2. Add a project with Browse: pass. The native "Select Folder" dialog opened; a path typed into its Folder box and OK added `demo-repo` at once (single repo).
 > 3. Ctrl N, empty name, Create: pass. Session `nautilus`, branch `smoke/nautilus` (git user.name prefix), worktree `.worktrees/demo-repo/nautilus`, mode chat, Claude, state Starting.
-> 4. Message to Claude: pass, ONE turn on haiku (`ANTHROPIC_MODEL=haiku` in the app's environment): "Use the Write tool to create smoke.txt containing hi. Then reply with just: done". Reply "done"; the first message renamed the branch to `smoke/use-the-write-tool` with the notice (S-CW-9).
+> 4. Message to Claude: pass, ONE turn on haiku (`ANTHROPIC_MODEL=haiku` in the app's environment): "Use the Write tool to create smoke.txt containing hi. Then reply with just: done". Reply "done"; the first message renamed the branch to `smoke/use-the-write-tool` with the notice (S-CW-9). (Superseded 17/11/2026, user decision "Không tự đổi tên nhánh": the first message now renames only the title; the branch stays `smoke/nautilus` and no notice is written. `docs/RELEASE.md` step 4 says so.)
 > 5. Permission prompt: pass. The card "Claude Code cần quyền chạy Write" showed the file path; a real click on Allow resolved it ("Bạn đã cho phép · Write"), the turn finished, state Waiting for you.
 > 6. Changes tab: pass. `smoke.txt` under "Chưa theo dõi", the same as `git status --short` (`?? smoke.txt`), content `hi`.
 > 7. Quit, reopen: pass, with a correction to the checklist. After the close button the process exited and its `claude.exe` child was gone. A session created and left in Starting came back Sleeping; the session that had finished its turn came back Waiting for you, because M9-T04's table leaves WaitingInput alone (`recover_marks_running_chat_sessions_sleeping` asserts it). RELEASE.md step 7 now says so. S-SH-3: the window moved to 140,90 and 1100x720, quit, reopened: the same rectangle, in all 5 later starts that had it saved (exe, Start menu, Explorer). Two earlier starts (the very first one and one reopen) came up maximized; not reproduced, cause unknown. A start with no saved state is a normal 1296x809 window.
@@ -498,7 +498,7 @@ Manual smoke test (also listed in `docs/RELEASE.md`), on the installed app:
 3. Ctrl N, then create with an empty name → a creature-named session opens.
 4. Send a message to Claude → a reply arrives.
 5. A permission prompt → Allow works.
-6. The Changes tab lists the agent's file.
+6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat. Its Files tab shows the session's folder without what `.gitignore` hides; clicking a file opens it read-only in the main area (a binary or over-1-MB file says so), and ← Back returns to the chat.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you.
 8. Uninstall from Settings › Apps.
 
