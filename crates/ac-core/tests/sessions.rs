@@ -976,6 +976,29 @@ fn r8_delete_survives_branch_delete_failure() {
     assert!(list_branches(&repo.path).unwrap().contains(&w.branch));
 }
 
+// S-SE-5: a worktree folder the user deleted by hand must not make the session undeletable.
+#[test]
+fn delete_succeeds_when_the_worktree_folder_is_gone() {
+    let repo = TestRepo::new();
+    let (svc, _, project) = core_with(&repo);
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap();
+    std::fs::remove_dir_all(&session.cwd).unwrap();
+    svc.delete(&session.id, false).unwrap();
+    assert!(svc.get(&session.id).is_err());
+    let list = std::process::Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(&repo.path)
+        .output()
+        .unwrap();
+    let list = String::from_utf8_lossy(&list.stdout);
+    assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+}
+
 // S-SE-5 / S-SE-13: manual and cleanup deletion preserve the source behind an ignored junction.
 #[cfg(windows)]
 #[test]
