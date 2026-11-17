@@ -20,6 +20,13 @@ pub trait RuntimeReporter: Send + Sync {
 pub trait SessionRuntime: Send + Sync {
     fn start(&self, session: &Session) -> Result<()>;
     fn stop(&self, session_id: &str) -> Result<()>;
+    /// Lifecycle checks again immediately before sleep. Stateful runtimes serialize this with sends.
+    fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        if prepare()? {
+            self.stop(session_id)?;
+        }
+        Ok(())
+    }
     fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         self.stop(session_id)?;
         change()

@@ -9,7 +9,8 @@ pub mod terminal;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agents::event::AgentEvent;
@@ -41,6 +42,8 @@ pub struct SessionService {
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     worktrees: Mutex<()>,
     first_message_prefixes: Mutex<HashMap<String, String>>,
+    weak_self: Weak<SessionService>,
+    lifecycle_stopped: AtomicBool,
 }
 
 /// The repo a session is made in: the one asked for, else the project's first. A folder project has none.
@@ -123,7 +126,7 @@ impl SessionService {
         settings: Arc<SettingsService>,
         projects: Arc<ProjectService>,
     ) -> Arc<SessionService> {
-        Arc::new(Self {
+        let service = Arc::new_cyclic(|weak| Self {
             db,
             sink,
             runtime,
@@ -132,7 +135,11 @@ impl SessionService {
             focused: Mutex::new(None),
             worktrees: Mutex::new(()),
             first_message_prefixes: Mutex::new(HashMap::new()),
-        })
+            weak_self: weak.clone(),
+            lifecycle_stopped: AtomicBool::new(false),
+        });
+        hooks::lifecycle::start(&service);
+        service
     }
 
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
@@ -141,6 +148,9 @@ impl SessionService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let project = self.projects.get(&input.project_id)?;
+        project.config.workflow.validate()?;
+        let settings = self.settings.get()?;
+        settings.worktree.validate()?;
         let repo = pick_repo(&project, input.repo_id.as_deref())?;
         let host_id = input.host_id.unwrap_or_else(|| "local".into());
         // Reject missing foreign keys before creating anything on disk.
@@ -199,10 +209,14 @@ impl SessionService {
         let mut cwd = project.root_path.clone();
         let worktree = if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
-            let base_ref = match input.base_ref {
+            let base_ref = match input
+                .base_ref
+                .or_else(|| project.config.workflow.base_ref.clone())
+            {
                 Some(base) => base,
                 None => git::default_branch(repo_path)?,
             };
+            hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
             let existing = match &input.branch {
                 Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
                 None => false,
@@ -214,8 +228,8 @@ impl SessionService {
                     &slug,
                 )
             });
-            let root = hooks::worktree::root(&self.settings, repo_path)?;
-            let path = unique_worktree_path(&root, &repo.name, &slug);
+            let root = hooks::worktree::root(&settings, &project, repo_path);
+            let path = unique_worktree_path(&root, "", &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -248,7 +262,7 @@ impl SessionService {
         let now = now_rfc3339();
         let session = Session {
             id: new_id(),
-            project_id: project.id,
+            project_id: project.id.clone(),
             worktree,
             cwd,
             host_id,
@@ -267,8 +281,8 @@ impl SessionService {
             unread: false,
             created_at: now.clone(),
             updated_at: now,
-            model: None,
-            effort: None,
+            model: settings.worktree.default_model.for_agent(input.agent),
+            effort: settings.worktree.default_effort.for_agent(input.agent),
             context_usage: None,
             cost_usd: None,
             // only a chat session has an agent to ask less of
@@ -285,6 +299,23 @@ impl SessionService {
         queries::insert(&mut self.db.conn(), &session)?;
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        if let Some(repo) = repo {
+            if let Err(error) = hooks::worktree::after_create(
+                self,
+                &project,
+                Path::new(&repo.path),
+                &session,
+                input.run_setup,
+            ) {
+                self.append_event(
+                    &session.id,
+                    AgentEvent::Error {
+                        message: error.to_string(),
+                    },
+                )?;
+                return Err(error);
+            }
+        }
         if let Err(error) = self.runtime.start(&session) {
             // ChatRuntime reports its own translated spawn error. Terminal and
             // other runtimes may only report Exited or return an error.
@@ -342,10 +373,35 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
-        hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())
+        let (mut changed, resume) =
+            hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())?;
+        if self.settings.get()?.worktree.auto_resume_on_restart {
+            for id in resume {
+                let session = self.set_state_input(&id, StateInput::Woke)?;
+                if let Err(error) = self.runtime.start(&session) {
+                    self.append_event(
+                        &id,
+                        AgentEvent::Error {
+                            message: error.to_string(),
+                        },
+                    )?;
+                    tracing::warn!(%id, %error, "cannot resume session after restart");
+                }
+                if let Some(session) = changed.iter_mut().find(|s| s.id == id) {
+                    *session = self.get(&id)?;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// S-SE-5: explicit clock for deterministic idle-sleep checks.
+    pub fn tick(&self, now: chrono::DateTime<chrono::Utc>) -> Result<Vec<String>> {
+        hooks::lifecycle::tick(self, now)
     }
 
     pub(crate) fn stop_running(&self) {
+        self.lifecycle_stopped.store(true, Ordering::Release);
         match self.list() {
             Ok(sessions) => {
                 for session in sessions {
@@ -597,6 +653,7 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                hooks::worktree::before_remove(&project, Path::new(&repo.path), &session);
                 worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
                 if delete_branch {
                     branch_deleted = worktree::delete_branch(Path::new(&repo.path), &w.branch)?;

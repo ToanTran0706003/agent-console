@@ -14,6 +14,29 @@ use crate::model::{
 };
 use crate::{CoreError, Result};
 
+/// S-SE-5: same feedback for stored prefixes and the live settings preview.
+pub fn branch_prefix_check(prefix: &str) -> Option<String> {
+    if prefix.is_empty() {
+        Some("Enter a prefix or choose another option".into())
+    } else if prefix
+        .chars()
+        .any(|c| c <= '\u{20}' || c == '\u{7f}' || "~^:?*[\\".contains(c))
+    {
+        Some("Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\".into())
+    } else {
+        None
+    }
+}
+
+pub(crate) fn validate_branch_prefix(prefix: &crate::model::BranchPrefix) -> Result<()> {
+    if let crate::model::BranchPrefix::Custom(prefix) = prefix {
+        if let Some(issue) = branch_prefix_check(prefix) {
+            return Err(CoreError::Invalid(issue));
+        }
+    }
+    Ok(())
+}
+
 fn folder_name(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -90,6 +113,29 @@ impl ProjectService {
             .into_iter()
             .find(|p| p.id == id)
             .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
+    }
+
+    pub fn branch_name_preview(&self, project_id: Option<&str>) -> Result<String> {
+        let project = project_id.map(|id| self.get(id)).transpose()?;
+        let prefix = match &project {
+            Some(project) => project.config.branch_prefix.clone(),
+            None => {
+                crate::settings::SettingsService::new(self.db.clone(), self.sink.clone())
+                    .get()?
+                    .default_branch_prefix
+            }
+        };
+        let user = git::user_name(
+            project
+                .as_ref()
+                .and_then(|p| p.repos.first())
+                .map_or(Path::new("."), |r| Path::new(&r.path)),
+        );
+        Ok(crate::names::branch_name(
+            &prefix,
+            user.as_deref(),
+            "triton",
+        ))
     }
 
     /// The branches of one repo for the Create dialog: the default branch first, then the other local
@@ -169,6 +215,8 @@ impl ProjectService {
                 )?;
             }
             if let Some(config) = &patch.config {
+                config.workflow.validate()?;
+                validate_branch_prefix(&config.branch_prefix)?;
                 if let Some(pattern) = &config.ticket_pattern {
                     crate::ledger::ticket::validate_ticket_pattern(pattern)?;
                 }
@@ -284,6 +332,7 @@ impl ProjectService {
     fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
         let settings =
             crate::settings::SettingsService::new(self.db.clone(), self.sink.clone()).get()?;
+        validate_branch_prefix(&settings.default_branch_prefix)?;
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let (count, max_sort): (i64, i64) = tx.query_row(

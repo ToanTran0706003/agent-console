@@ -6,6 +6,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -39,14 +40,26 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
   quick_commands: { items: [] },
   shortcuts: { bindings: {}, terminal_policy: "app_first" },
-  source_control: {}, worktree: {},
+  worktree: {
+    nest_by_project: true, refresh_local_base: false,
+    default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
+    auto_resume_on_restart: false, idle_sleep_minutes: null,
+  },
+  source_control: {}, usage: {},
   cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
-  usage: {},
 };
 
 
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
+
+export function defaultProjectWorkflow(): ProjectWorkflow {
+  return {
+    icon: null, base_ref: null, worktree_root: null, setup_script: "",
+    setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
+    linked_paths: [], trust_workspace: null,
+  };
+}
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
@@ -114,7 +127,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: {} },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
   };
 }
 
@@ -202,7 +215,7 @@ export function defaultSeed(): Seed {
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
     branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
-    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: {},
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: defaultProjectWorkflow(),
   };
   return {
     settings: {

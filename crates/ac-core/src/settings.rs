@@ -134,12 +134,8 @@ impl SettingsService {
                 ));
             }
         }
-        if let Some(crate::model::BranchPrefix::Custom(text)) = &patch.default_branch_prefix {
-            if text.trim().is_empty() {
-                return Err(CoreError::Invalid(
-                    "Enter a prefix or choose another option".into(),
-                ));
-            }
+        if let Some(prefix) = &patch.default_branch_prefix {
+            crate::projects::validate_branch_prefix(prefix)?;
         }
         for (agent, defaults) in [
             (AgentKind::Claude, &patch.claude_defaults),

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use ac_core::agents::event::AgentEvent;
@@ -788,4 +789,271 @@ fn core_open_wires_noop_sessions() {
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     assert!(core.sessions.list().unwrap().is_empty());
     assert!(!NoopRuntime.is_running("missing"));
+}
+
+fn g2_workflow(core: &Core, project: &Project, value: serde_json::Value) {
+    let mut config = project.config.clone();
+    config.workflow = serde_json::from_value(value).unwrap();
+    core.projects
+        .update(
+            &project.id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
+fn g2_core(repo: &TestRepo) -> (Core, Project) {
+    let core = Core::open_with_runtime(
+        &repo.dir.path().join("data"),
+        RecordingSink::new(),
+        Arc::new(NoopRuntime),
+    )
+    .unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    (core, project)
+}
+
+// S-SE-5
+#[test]
+fn g2_root_base_defaults_and_overrides() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    let global = r.dir.path().join("global");
+    let local = r.dir.path().join("local");
+    for (i, root, nest, base) in [
+        (0, None, true, "main"),
+        (1, None, false, "main"),
+        (2, Some(&local), true, "develop"),
+        (3, Some(&local), false, "main"),
+    ] {
+        core.settings
+            .set(
+                serde_json::from_value(
+                    serde_json::json!({"worktree_root":global,"worktree":{"nest_by_project":nest}}),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        g2_workflow(
+            &core,
+            &p,
+            serde_json::json!({"worktree_root":root,"base_ref":"develop"}),
+        );
+        let s = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: p.id.clone(),
+                name: Some(format!("case{i}")),
+                base_ref: if i == 2 { None } else { Some("main".into()) },
+                ..Default::default()
+            })
+            .unwrap();
+        let parent = root.unwrap_or(&global);
+        let parent = if nest {
+            parent.join("repo")
+        } else {
+            parent.clone()
+        };
+        assert_eq!(Path::new(&s.cwd), parent.join(format!("case{i}")));
+        assert_eq!(s.worktree.unwrap().base_ref, base);
+    }
+    g2_workflow(&core, &p, serde_json::json!({"base_ref":"missing-g2"}));
+    let error = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert!(matches!(error, CoreError::Invalid(message) if message.contains("missing-g2")));
+}
+
+// S-SE-5
+#[test]
+fn g2_model_and_effort_defaults_are_saved_per_agent() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{
+        "default_model":{"claude":"claude-choice","codex":"codex-choice"},
+        "default_effort":{"claude":"high","codex":"low"}}}))
+            .unwrap(),
+        )
+        .unwrap();
+    for (agent, model, effort) in [
+        (AgentKind::Claude, Some("claude-choice"), Some("high")),
+        (AgentKind::Codex, Some("codex-choice"), Some("low")),
+        (AgentKind::Blank, None, None),
+    ] {
+        let s = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: p.id.clone(),
+                agent,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(s.model.as_deref(), model);
+        assert_eq!(s.effort.as_deref(), effort);
+        assert_eq!(core.sessions.get(&s.id).unwrap().model, s.model);
+    }
+}
+
+// S-SE-5
+#[cfg(windows)]
+#[test]
+fn g2_setup_policy_env_wait_and_background_notice() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    let script = "[IO.File]::WriteAllLines((Join-Path $env:AC_WORKTREE_PATH 'env.txt'), @($env:AC_ROOT_PATH, $env:AC_WORKTREE_PATH, $env:AC_WORKSPACE_NAME)); exit 0";
+    for (i, policy, run, expected) in [
+        (0, "run_by_default", None, true),
+        (1, "skip_by_default", None, false),
+        (2, "ask", None, false),
+        (3, "ask", Some(true), true),
+        (4, "run_by_default", Some(false), false),
+        (5, "skip_by_default", Some(true), true),
+        (6, "ask", Some(false), false),
+        (7, "run_by_default", Some(true), true),
+        (8, "skip_by_default", Some(false), false),
+    ] {
+        g2_workflow(
+            &core,
+            &p,
+            serde_json::json!({"setup_script":script,"setup_policy":policy,"wait_for_setup":true}),
+        );
+        let mut input = serde_json::to_value(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some(format!("setup{i}")),
+            ..Default::default()
+        })
+        .unwrap();
+        input["run_setup"] = serde_json::json!(run);
+        let s = core
+            .sessions
+            .create(serde_json::from_value(input).unwrap())
+            .unwrap();
+        let file = Path::new(&s.cwd).join("env.txt");
+        assert_eq!(file.exists(), expected, "{policy} {run:?}");
+        if expected {
+            assert_eq!(
+                std::fs::read_to_string(file)
+                    .unwrap()
+                    .lines()
+                    .collect::<Vec<_>>(),
+                [r.path.to_str().unwrap(), s.cwd.as_str(), s.title.as_str()]
+            );
+        }
+    }
+    g2_workflow(
+        &core,
+        &p,
+        serde_json::json!({"setup_script":"exit 7","wait_for_setup":true}),
+    );
+    let error = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("fail-wait".into()),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("setup"));
+    assert!(r.dir.path().join(".worktrees/repo/fail-wait/.git").exists());
+    for (name, script, notice) in [
+        ("bg-fail", "exit 7", "notice.setup_failed"),
+        ("bg-ok", "exit 0", "notice.setup_done"),
+    ] {
+        g2_workflow(&core, &p, serde_json::json!({"setup_script":script}));
+        let s = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: p.id.clone(),
+                name: Some(name.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            if core
+                .sessions
+                .transcript_tail(&s.id, 100)
+                .unwrap()
+                .iter()
+                .any(|i| matches!(&i.event, AgentEvent::Notice {text} if text == notice))
+            {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "missing {notice}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+// S-SE-5
+#[cfg(windows)]
+#[test]
+fn g2_linked_paths_and_archive_before_remove() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    std::fs::create_dir(r.path.join("shared")).unwrap();
+    std::fs::write(r.path.join("shared/value"), "one").unwrap();
+    std::fs::write(r.path.join(".env"), "original").unwrap();
+    g2_workflow(
+        &core,
+        &p,
+        serde_json::json!({"linked_paths":["shared",".env","missing"],
+        "archive_script":"if (!(Test-Path $env:AC_WORKTREE_PATH)) { exit 9 }; [IO.File]::WriteAllText((Join-Path $env:AC_ROOT_PATH 'archived'), $env:AC_WORKSPACE_NAME); [IO.Directory]::Delete((Join-Path $env:AC_WORKTREE_PATH 'shared')); [IO.File]::Delete((Join-Path $env:AC_WORKTREE_PATH '.env'))"}),
+    );
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("linked".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = Path::new(&s.cwd);
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("shared/value")).unwrap(),
+        "one"
+    );
+    std::fs::write(r.path.join("shared/value"), "two").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("shared/value")).unwrap(),
+        "two"
+    );
+    std::fs::write(r.path.join(".env"), "new").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(cwd.join(".env")).unwrap(),
+        "original"
+    );
+    core.sessions.delete(&s.id, false).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(r.path.join("archived")).unwrap(),
+        "linked"
+    );
+    assert!(r.path.join("shared/value").exists());
+    g2_workflow(&core, &p, serde_json::json!({"archive_script":"exit 3"}));
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id,
+            name: Some("archive-fail".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    core.sessions.delete(&s.id, false).unwrap();
+    assert!(!Path::new(&s.cwd).exists());
 }

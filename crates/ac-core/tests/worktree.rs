@@ -133,3 +133,96 @@ fn worktree_path_with_spaces_and_explicit_force() {
     remove_worktree(&r.path, &wt, true).unwrap();
     assert!(!wt.exists());
 }
+
+// S-SE-5: all remotes and pushes in this fixture stay inside its TempDir.
+#[test]
+fn g2_refresh_local_base_ff_non_ff_and_checked_out() {
+    g2_refresh_fixture(false);
+}
+
+// S-SE-5: bundle transport exercises the same real git fetch without MSYS sh (sandbox-safe).
+#[test]
+fn g2_refresh_bundle_remote_ff_non_ff_and_checked_out() {
+    g2_refresh_fixture(true);
+}
+
+fn g2_refresh_fixture(bundle: bool) {
+    use ac_core::git::worktree::{checked_out_at, refresh_local_base};
+    let source = TestRepo::new();
+    let remote = source.dir.path().join(if bundle {
+        "remote.bundle"
+    } else {
+        "remote.git"
+    });
+    if !bundle {
+        run_git(
+            source.dir.path(),
+            &["init", "--bare", remote.to_str().unwrap()],
+        )
+        .unwrap();
+    }
+    run_git(
+        &source.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    let publish = || {
+        let args = if bundle {
+            vec!["bundle", "create", remote.to_str().unwrap(), "main"]
+        } else {
+            vec!["push", "origin", "main"]
+        };
+        run_git(&source.path, &args).unwrap();
+    };
+    publish();
+    let local = source.dir.path().join("local");
+    std::fs::create_dir(&local).unwrap();
+    run_git(&local, &["init", "-b", "scratch"]).unwrap();
+    run_git(&local, &["config", "user.name", "Test User"]).unwrap();
+    run_git(&local, &["config", "user.email", "test@example.com"]).unwrap();
+    run_git(&local, &["config", "commit.gpgsign", "false"]).unwrap();
+    run_git(
+        &local,
+        &["remote", "add", "upstream", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    run_git(&local, &["fetch", "upstream", "main:main"]).unwrap();
+    run_git(&local, &["config", "branch.main.remote", "upstream"]).unwrap();
+    run_git(&local, &["config", "branch.main.merge", "refs/heads/main"]).unwrap();
+    run_git(&local, &["checkout", "--detach", "main"]).unwrap();
+    let hash =
+        |repo: &std::path::Path, reference: &str| run_git(repo, &["rev-parse", reference]).unwrap();
+    source.commit_file("remote.txt", "new remote content");
+    publish();
+    refresh_local_base(&local, "main").unwrap();
+    assert_eq!(hash(&local, "main"), hash(&source.path, "main"));
+
+    // Diverge locally, leaving main unoccupied: a plain fetch refspec must refuse the update.
+    std::fs::write(local.join("local.txt"), "local").unwrap();
+    run_git(&local, &["add", "local.txt"]).unwrap();
+    run_git(&local, &["commit", "-m", "local-only fixture"]).unwrap();
+    run_git(&local, &["update-ref", "refs/heads/main", "HEAD"]).unwrap();
+    let diverged = hash(&local, "main");
+    assert!(refresh_local_base(&local, "main").is_err());
+    assert_eq!(hash(&local, "main"), diverged);
+
+    // A branch checked out in another worktree must never move, even when FF is possible.
+    run_git(
+        &local,
+        &[
+            "update-ref",
+            "refs/heads/main",
+            "refs/remotes/upstream/main",
+        ],
+    )
+    .unwrap();
+    let other = source.dir.path().join("occupied");
+    add_worktree(&local, &other, "main", "main", false).unwrap();
+    assert!(checked_out_at(&local, "main").unwrap().is_some());
+    let occupied = hash(&local, "main");
+    source.commit_file("remote.txt", "another remote update");
+    publish();
+    refresh_local_base(&local, "main").unwrap();
+    assert_eq!(hash(&local, "main"), occupied);
+    assert_ne!(hash(&local, "main"), hash(&source.path, "main"));
+}
