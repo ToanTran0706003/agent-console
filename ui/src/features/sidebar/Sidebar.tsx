@@ -71,6 +71,7 @@ export function Sidebar() {
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
   const byId = useSessions(s => s.byId);
   const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
+  const repeatPinned = useSettings(s => s.settings?.appearance.show_pinned_in_groups ?? false);
   const hidden = projects.filter(p => p.hidden);
   const all = useMemo(() => Object.values(byId), [byId]);
   // the session whose menu is open, and where
@@ -108,13 +109,14 @@ export function Sidebar() {
 
   /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
   function projectRow(p: Project) {
-    const list = visibleSessions(
+    const projectSessions = visibleSessions(
       all.filter(s => s.project_id === p.id),
       { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
       hostFilter,
     );
+    const list = projectSessions.filter(s => !s.pinned || repeatPinned);
     return (
-      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(list)} sessionCount={list.length}>
+      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
         {list.length > 0 ? cards(list, false) : null}
       </ProjectRow>
     );
@@ -124,7 +126,7 @@ export function Sidebar() {
   function flat() {
     const shown = new Set(projects.filter(p => !p.hidden).map(p => p.id));
     const list = visibleSessions(
-      all.filter(s => shown.has(s.project_id)),
+      all.filter(s => shown.has(s.project_id) && (!s.pinned || repeatPinned)),
       prefs,
       hostFilter,
     );
@@ -144,6 +146,12 @@ export function Sidebar() {
     });
   }
 
+  const shownProjects = new Set(projects.filter(p => !p.hidden).map(p => p.id));
+  const pinned = visibleSessions(
+    all.filter(s => s.pinned && shownProjects.has(s.project_id) && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
+    { ...prefs, show_done: true }, hostFilter,
+  );
+
   return (
     <nav className="sidebar" aria-label={t("sidebar.label")}>
       <div className="side-scroll">
@@ -158,6 +166,10 @@ export function Sidebar() {
         <HostsSection />
         <WorkspacesHeader hostName={host?.name} />
         <div className="ngrp">
+          {pinned.length > 0 && <section aria-label={t("settings.u.pinnedHeading")}>
+            <div className="wgh">{t("settings.u.pinnedHeading")}</div>
+            <div className="nss flat">{cards(pinned, true)}</div>
+          </section>}
           {prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat()}
           {hidden.length > 0 ? (
             <button

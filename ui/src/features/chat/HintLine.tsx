@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useTranscript } from "../../state/transcript";
 import { noticeText } from "./group";
 import "./composer.css";
@@ -31,7 +33,8 @@ export function HintLine(props: { sessionId: string }) {
   const t = useT();
   const state = useSessions(s => s.byId[props.sessionId]?.state);
   const items = useTranscript(s => s.bySession[props.sessionId]);
-  if (state === "working") return <Hint tone="work">{t("hint.working")}</Hint>;
+  const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
+  if (state === "working") return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
     const message = lastError(items);

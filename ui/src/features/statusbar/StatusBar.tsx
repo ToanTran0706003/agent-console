@@ -3,6 +3,7 @@ import type { KeepAwake } from "../../bindings/KeepAwake";
 import type { Provider } from "../../bindings/Provider";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -29,7 +30,12 @@ export function StatusBar() {
   const byKey = useUsage(s => s.byKey);
   const byId = useSessions(s => s.byId);
   const mode = useSettings(s => s.settings?.keep_awake) ?? "auto";
+  const statusbar = useSettings(s => s.settings?.statusbar) ?? SETTINGS_BLOCK_DEFAULTS.statusbar;
   const [open, setOpen] = useState<{ provider: Provider; anchor: HTMLElement } | null>(null);
+  const shown = (provider: Provider) => provider === "claude" ? statusbar.show_claude : statusbar.show_codex;
+  useEffect(() => {
+    if (open && !(open.provider === "claude" ? statusbar.show_claude : statusbar.show_codex)) setOpen(null);
+  }, [open, statusbar.show_claude, statusbar.show_codex]);
 
   useEffect(() => {
     useUsage.getState().load().catch(e => console.error("could not read the usage", e));
@@ -53,10 +59,11 @@ export function StatusBar() {
   return (
     <footer className="statusbar" role="contentinfo" aria-label={t("statusbar.label")}>
       <div className="slot" data-slot="left">
-        {(["claude", "codex"] as const).map(provider => {
+        {(["claude", "codex"] as const).filter(shown).map(provider => {
           const chip = chips.find(chip => chip.provider === provider);
+          const percent = chip && (statusbar.usage_display === "remaining" ? 100 - chip.percent : chip.percent);
           const label = t("accounts.chipAria", { provider: t(`status.provider.${provider}`) });
-          const description = chip ? `${label}, ${chip.percent}%, ${t(`status.p8.level.${chip.level}`)}` : label;
+          const description = chip ? `${label}, ${percent}%, ${t(`status.p8.level.${chip.level}`)}` : label;
           return (
             <Tooltip key={provider} content={description} side="top">
               <button
@@ -72,7 +79,7 @@ export function StatusBar() {
               >
                 <Icon name="activity" size={12} />
                 {t(`status.provider.${provider}`)}
-                {chip && <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{chip.percent}%</span></>}
+                {chip && <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{percent}%</span></>}
               </button>
             </Tooltip>
           );
@@ -88,7 +95,7 @@ export function StatusBar() {
         </Tooltip>
         {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
       </div>
-      {open ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
+      {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>
   );
 }

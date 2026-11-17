@@ -1,6 +1,8 @@
 import type { Provider } from "../../bindings/Provider";
 import { useT } from "../../i18n";
 import { statusKey, useAccounts } from "../../state/accounts";
+import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import "./accounts.css";
 
 /** "max" → "Max": the plan as the CLI names it, for a person to read. */
@@ -41,5 +43,13 @@ export function AccountStatus(props: { provider: Provider; configDir: string | n
           ? t("accounts.status.loggedInAs", { who: [entry.email, entry.plan && plan(entry.plan)].filter(Boolean).join(" · ") })
           : t("accounts.status.loggedIn");
   }
-  return <span className={`acc-status ${tone}`}>{text}</span>;
+  const variant = { muted: "secondary", bad: "destructive", warn: "warning", ok: "success" }[tone];
+  return (
+    <Tooltip content={text}>
+      <span role="status" aria-label={text} className={`acc-status ${tone} badge badge-${variant}`}>
+        <Icon name={tone === "ok" ? "check" : tone === "bad" || tone === "warn" ? "alert" : "info"} size={12} />
+        <span className="acc-status-text">{text}</span>
+      </span>
+    </Tooltip>
+  );
 }

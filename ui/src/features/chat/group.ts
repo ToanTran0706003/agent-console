@@ -6,8 +6,22 @@ type Translate = (key: Key, vars?: Record<string, string | number>) => string;
 export type ToolsBlock = { kind: "tools"; items: TranscriptItem[]; commands: number; edits: number; other: number; failed: number };
 export type PermissionBlock = { kind: "permission"; request: TranscriptItem; resolved?: TranscriptItem };
 export type QuestionBlock = { kind: "question"; request: TranscriptItem; resolved?: TranscriptItem };
+export type TurnDiffBlock = { kind: "turn-diff"; item: TranscriptItem; files: { path: string; added: number | null; removed: number | null }[] };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock;
+
+/** Count hunk lines only: headers are not edits, and a hunk's `+++text` is still an added line. */
+function lineCounts(diff: string | null): { added: number | null; removed: number | null } {
+  if (!diff) return { added: null, removed: null };
+  let added = 0, removed = 0, hunk = false, known = false;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith("@@ ")) { hunk = true; known = true; }
+    else if (line.startsWith("diff ")) hunk = false;
+    else if (hunk && line.startsWith("+")) added++;
+    else if (hunk && line.startsWith("-")) removed++;
+  }
+  return known ? { added, removed } : { added: null, removed: null };
+}
 
 /** Shell tools run commands. On Windows Claude calls its shell `PowerShell` (PROTOCOLS §1); Codex's commands arrive as `Bash`. */
 const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
@@ -19,12 +33,13 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
  * limits and deltas show nothing (a turn end only closes the run of tools).
  */
-export function groupTranscript(items: TranscriptItem[]): Block[] {
+export function groupTranscript(items: TranscriptItem[], turnDiffs = false): Block[] {
   const blocks: Block[] = [];
   const asked = new Map<string, PermissionBlock>();
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
+  const changes = new Map<string, TurnDiffBlock["files"][number]>();
 
   const push = (block: Block) => {
     blocks.push(block);
@@ -76,6 +91,14 @@ export function groupTranscript(items: TranscriptItem[]): Block[] {
         const block = owner ?? current();
         block.items.push(item);
         if (!owner) block.edits++;
+        if (turnDiffs) {
+          const counts = lineCounts(e.diff);
+          const previous = changes.get(e.path);
+          changes.set(e.path, { path: e.path,
+            added: previous ? previous.added === null || counts.added === null ? null : previous.added + counts.added : counts.added,
+            removed: previous ? previous.removed === null || counts.removed === null ? null : previous.removed + counts.removed : counts.removed,
+          });
+        }
         break;
       }
       case "permission_requested": {
@@ -101,7 +124,13 @@ export function groupTranscript(items: TranscriptItem[]): Block[] {
         break;
       }
       case "turn_completed":
+        if (changes.size) push({ kind: "turn-diff", item, files: [...changes.values()] });
+        changes.clear();
+        startedIn.clear();
         run = null;
+        break;
+      case "session_started":
+        changes.clear();
         break;
       // session_started, rate_limit and assistant_delta are not shown
     }
