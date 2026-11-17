@@ -98,14 +98,11 @@ export function CleanupSection({ visible }: PreferenceProps) {
 
   return <>
     {/* One group, rows like every other pane: status and the review action, then the rule-change notice (UI review G1 02:06). */}
+    {/* One row: the status, or while rules await review the notice with a single primary action (UI review 02:21). */}
     {(visible("cleanup.status") || needsConfirmation) && <SettingsGroup>
-      {visible("cleanup.status") && <SettingsRow id="cleanup.status" label={t(!enabled ? "settings.wc.off" : needsConfirmation ? "settings.wc.paused" : "settings.wc.on")} description={[busy ? t("settings.wc.checking") : preview ? t("settings.wc.count", { count: preview.remove.length }) : "", lastRun ? t("settings.wc.lastRun", { when: new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(lastRun.at)) }) : t("settings.wc.never")].filter(Boolean).join(" · ")}>
-        <button type="button" className="btn btn-outline btn-sm" disabled={disabled} onClick={openReview}>{t("settings.wc.review")}</button>
-      </SettingsRow>}
-      {needsConfirmation && <div className="cleanup-notice" role="status" aria-label={t("settings.wc.noticeLabel")}>
-        <p className="settings-description">{t("settings.wc.notice")}</p>
-        <button type="button" className="btn btn-default btn-sm" disabled={disabled} onClick={openReview}>{t("settings.wc.reviewNotice")}</button>
-      </div>}
+      <SettingsRow id="cleanup.status" label={t(!enabled ? "settings.wc.off" : needsConfirmation ? "settings.wc.paused" : "settings.wc.on")} description={needsConfirmation ? t("settings.wc.notice") : [busy ? t("settings.wc.checking") : preview ? (preview.remove.length ? t("settings.wc.count", { count: preview.remove.length }) : t("settings.wc.none")) : "", lastRun ? t("settings.wc.lastRun", { when: new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(lastRun.at)) }) : t("settings.wc.never")].filter(Boolean).join(" · ")}>
+        <button type="button" className={`btn btn-sm ${needsConfirmation ? "btn-default" : "btn-outline"}`} disabled={disabled} onClick={openReview}>{t("settings.wc.review")}</button>
+      </SettingsRow>
     </SettingsGroup>}
     {error && !review && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
     <SettingsGroup title={t("settings.wc.rules")} description={t("settings.wc.branchNote")}>

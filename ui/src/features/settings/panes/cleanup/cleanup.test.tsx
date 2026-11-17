@@ -86,12 +86,13 @@ it("S-SE-13 rule-change notice reviews then confirms through the dedicated comma
   const toggle = await screen.findByRole("switch", { name: "Delete unchanged worktrees" });
   await waitFor(() => expect(toggle).toBeEnabled());
   await user.click(toggle);
-  const notice = await screen.findByRole("status", { name: "Rule review required" });
-  expect(notice).toHaveTextContent("Rules changed — review before automatic cleanup resumes.");
-  await user.click(within(notice).getByRole("button", { name: "Review" }));
+  // One status row: the notice becomes its description and its single action turns primary (UI review 02:21).
+  expect(await screen.findByText("Rules changed — review before automatic cleanup resumes.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review worktrees" })).toHaveClass("btn-default"));
+  await user.click(screen.getByRole("button", { name: "Review worktrees" }));
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm rules" }));
   await waitFor(() => expect(cleanupConfirmRules).toHaveBeenCalledOnce());
-  await waitFor(() => expect(screen.queryByRole("status", { name: "Rule review required" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText("Rules changed — review before automatic cleanup resumes.")).not.toBeInTheDocument());
   expect(cleanupRun).not.toHaveBeenCalled();
 });
 
