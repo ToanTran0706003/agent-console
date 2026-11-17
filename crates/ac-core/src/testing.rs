@@ -38,7 +38,10 @@ impl TestRepo {
     }
 
     pub fn current_branch(&self) -> String {
-        run_git(&self.path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap()
+        run_git(&self.path, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .unwrap()
+            .trim()
+            .to_string()
     }
 }
 

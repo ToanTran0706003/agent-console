@@ -148,7 +148,8 @@ fn create_with_existing_branch_checks_it_out() {
             std::path::Path::new(&s.cwd),
             &["rev-parse", "--abbrev-ref", "HEAD"]
         )
-        .unwrap(),
+        .unwrap()
+        .trim(),
         "feat/x"
     );
 }
@@ -363,7 +364,8 @@ fn create_on_the_existing_branch_of_a_name_keeps_the_name_as_its_title() {
             std::path::Path::new(&again.cwd),
             &["rev-parse", "--abbrev-ref", "HEAD"]
         )
-        .unwrap(),
+        .unwrap()
+        .trim(),
         planned.branch
     );
 }
@@ -601,7 +603,8 @@ fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
             std::path::Path::new(&s.cwd),
             &["rev-parse", "--abbrev-ref", "HEAD"]
         )
-        .unwrap(),
+        .unwrap()
+        .trim(),
         branch
     );
     assert!(!list_branches(&r.path)

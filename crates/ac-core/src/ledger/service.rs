@@ -270,8 +270,9 @@ impl LedgerService {
             .as_ref()
             .and_then(|w| run_git(cwd, &["diff", &w.base_ref]).ok())
             .unwrap_or_default();
-        let mut commit =
-            run_git(cwd, &["rev-parse", "--short", "HEAD"]).unwrap_or_else(|_| "n/a".into());
+        let mut commit = run_git(cwd, &["rev-parse", "--short", "HEAD"])
+            .map(|hash| hash.trim().to_string())
+            .unwrap_or_else(|_| "n/a".into());
         if run_git(cwd, &["status", "--porcelain"]).is_ok_and(|s| !s.trim().is_empty()) {
             commit.push_str(" + uncommitted changes");
         }
