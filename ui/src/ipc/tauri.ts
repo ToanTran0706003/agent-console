@@ -36,6 +36,7 @@ import type { AgentCommand } from "../bindings/AgentCommand";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
+import type { AuthStatus } from "../bindings/AuthStatus";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -187,6 +188,40 @@ export class TauriApi implements Api {
 
   accountSetDefault(id: string): Promise<Account[]> {
     return invoke<Account[]>("account_set_default", { id });
+  }
+
+  accountRename(id: string, label: string): Promise<Account[]> {
+    return invoke<Account[]>("account_rename", { id, label });
+  }
+
+  accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
+    return invoke<Account[]>("account_add_isolated", { provider, label });
+  }
+
+  authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus> {
+    return invoke<AuthStatus>("auth_status", { provider, configDir });
+  }
+
+  loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke<string>("login_open", { provider, configDir, cols, rows, onData: channel });
+  }
+
+  loginWrite(id: string, data: string): Promise<void> {
+    return invoke<void>("login_write", { id, data });
+  }
+
+  loginResize(id: string, cols: number, rows: number): Promise<void> {
+    return invoke<void>("login_resize", { id, cols, rows });
+  }
+
+  loginClose(id: string): Promise<void> {
+    return invoke<void>("login_close", { id });
+  }
+
+  sessionSetAccount(sessionId: string, accountId: string): Promise<Session> {
+    return invoke<Session>("session_set_account", { sessionId, accountId });
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {

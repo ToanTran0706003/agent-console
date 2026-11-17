@@ -34,10 +34,11 @@ import type { AgentCommand } from "../bindings/AgentCommand";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
+import type { AuthStatus } from "../bindings/AuthStatus";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultSeed, type Seed } from "./seed";
+import { defaultSeed, statusKey, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -95,6 +96,9 @@ export class FakeApi implements Api {
   private nextAccountId = 1;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
+  /** The sign-ins that are open: where their output goes, and which login folder they are for. */
+  private logins = new Map<string, { provider: Provider; configDir: string | null; onData: (data: string) => void }>();
+  private nextLoginId = 1;
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
@@ -421,8 +425,8 @@ export class FakeApi implements Api {
   }
 
   /** The core's `AccountService::add` without its folder check (the fake has no disk): the label is trimmed, unique per provider, and the provider's first account is its default. */
-  async accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]> {
-    this.log("accountAdd", provider, label, configDir);
+  async accountAdd(provider: Provider, label: string, configDir: string | null, log = true): Promise<Account[]> {
+    if (log) this.log("accountAdd", provider, label, configDir);
     const clean = label.trim();
     if (clean === "") throw new Error("account label is empty");
     if (this.seed.accounts.some(a => a.provider === provider && a.label === clean)) throw new Error("account label already exists");
@@ -444,11 +448,99 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.accounts);
   }
 
+  /** As the core: a session that followed the old default stays on it by name (S-AC-9), without an event. */
   async accountSetDefault(id: string): Promise<Account[]> {
     this.log("accountSetDefault", id);
     const account = this.accountById(id);
+    const old = this.seed.accounts.find(a => a.provider === account.provider && a.is_default);
+    if (old && old.id !== id) for (const s of this.seed.sessions) if (s.account_id === null && s.agent === account.provider) s.account_id = old.id;
     for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === id;
     return structuredClone(this.seed.accounts);
+  }
+
+  /** The core's `AccountService::rename`: trimmed, not empty, unique within the provider (its own name is not a clash). */
+  async accountRename(id: string, label: string): Promise<Account[]> {
+    this.log("accountRename", id, label);
+    const account = this.accountById(id);
+    const clean = label.trim();
+    if (clean === "") throw new Error("account label is empty");
+    if (this.seed.accounts.some(a => a.id !== id && a.provider === account.provider && a.label === clean)) throw new Error("account label already exists");
+    account.label = clean;
+    return structuredClone(this.seed.accounts);
+  }
+
+  /** As `accountAdd` on a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
+  async accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
+    this.log("accountAddIsolated", provider, label);
+    return this.accountAdd(provider, label, `C:\\fake\\accounts\\${provider}-${this.nextAccountId}`, false);
+  }
+
+  /** The seed's reading for the login folder; a folder it does not know has nobody logged in. */
+  async authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus> {
+    this.log("authStatus", provider, configDir);
+    return structuredClone(this.seed.auth[statusKey(provider, configDir)] ?? { state: "logged_out", method: null, email: null, plan: null });
+  }
+
+  /** A sign-in that prints a link and a prompt and waits: a test ends it with `finishLogin`. */
+  async loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    this.log("loginOpen", provider, configDir, cols, rows);
+    const id = `login-${this.nextLoginId++}`;
+    this.logins.set(id, { provider, configDir, onData });
+    onData(`fake sign-in for ${provider}\r\nOpen https://example.com/sign-in/${id} to continue\r\n> `);
+    return id;
+  }
+
+  async loginWrite(id: string, data: string): Promise<void> {
+    this.log("loginWrite", id, data);
+    const login = this.logins.get(id);
+    if (!login) throw new Error(`PTY exited: login:${id}`);
+    login.onData(data.replace(/\r/g, "\r\n> "));
+  }
+
+  async loginResize(id: string, cols: number, rows: number): Promise<void> {
+    this.log("loginResize", id, cols, rows);
+  }
+
+  /** Like the core: closing kills the sign-in, and its end is announced (`code: null`); closing one that is over is fine. */
+  async loginClose(id: string): Promise<void> {
+    this.log("loginClose", id);
+    if (this.logins.delete(id)) this.emit("login-ended", { login_id: id, code: null });
+  }
+
+  /**
+   * Test helper, not a command: the sign-in (the last one opened, or `id`) ends with `code`. With `as`, its login folder is
+   * from then on logged in as that person, which is what a sign-in that worked leaves behind.
+   */
+  finishLogin(options: { id?: string; code?: number; as?: AuthStatus } = {}): void {
+    const id = options.id ?? [...this.logins.keys()].at(-1);
+    const login = id === undefined ? undefined : this.logins.get(id);
+    if (id === undefined || !login) throw new Error("no sign-in is open");
+    this.logins.delete(id);
+    if (options.as) this.seed.auth[statusKey(login.provider, login.configDir)] = options.as;
+    this.emit("login-ended", { login_id: id, code: options.code ?? 0 });
+  }
+
+  /**
+   * The core's `switch_session_account`: chat sessions with an agent only, an account of the session's provider; the agent
+   * ends (the session sleeps), and the session says the next message starts a new conversation. The same account is no change.
+   */
+  async sessionSetAccount(sessionId: string, accountId: string): Promise<Session> {
+    this.log("sessionSetAccount", sessionId, accountId);
+    const session = this.sessionById(sessionId);
+    const account = this.accountById(accountId);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("only a chat session with an agent has an account");
+    if (account.provider !== session.agent) throw new Error("the account belongs to another agent");
+    const current = session.account_id ?? this.seed.accounts.find(a => a.provider === account.provider && a.is_default)?.id ?? null;
+    if (current === accountId) return structuredClone(session);
+    if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state)) session.state = "sleeping";
+    session.account_id = accountId;
+    session.updated_at = new Date().toISOString();
+    const items = (this.seed.transcripts[sessionId] ??= []);
+    const item: TranscriptItem = { seq: (items.at(-1)?.seq ?? 0) + 1, at: session.updated_at, event: { type: "notice", text: "notice.account_switched" } };
+    items.push(item);
+    this.emit("transcript-appended", { session_id: sessionId, item: structuredClone(item) });
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {

@@ -623,6 +623,8 @@ pub struct Settings {
     pub codex_path: Option<String>,
     pub worktree_root: Option<String>,
     pub sidebar: SidebarPrefs,
+    /// The welcome flow (sign in to the agents) has been finished or skipped (S-OB-1).
+    pub onboarding_done: bool,
 }
 
 impl Default for Settings {
@@ -642,6 +644,7 @@ impl Default for Settings {
             codex_path: None,
             worktree_root: None,
             sidebar: SidebarPrefs::default(),
+            onboarding_done: false,
         }
     }
 }
@@ -698,6 +701,9 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sidebar: Option<SidebarPrefs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub onboarding_done: Option<bool>,
 }
 
 /// serde's default turns both an absent key and `null` into `None`. With `#[serde(default)]` on the
@@ -754,6 +760,9 @@ impl Settings {
         }
         if let Some(v) = p.sidebar {
             self.sidebar = v;
+        }
+        if let Some(v) = p.onboarding_done {
+            self.onboarding_done = v;
         }
     }
 }

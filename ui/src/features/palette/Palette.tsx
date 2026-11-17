@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
+import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi, type SettingsSection } from "../../state/ui";
@@ -22,6 +23,7 @@ function OpenPalette() {
   const t = useT();
   const byId = useSessions(s => s.byId);
   const projects = useProjects(s => s.projects);
+  const accounts = useAccounts(s => s.list);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -52,6 +54,11 @@ function OpenPalette() {
       const ui = useUi.getState();
       ui.setSidebarCollapsed(!ui.sidebarCollapsed);
     }, "Ctrl+B"),
+    // a provider with a single account has nothing to switch to (S-AC-11)
+    ...(["claude", "codex"] as const)
+      .filter(p => accounts.filter(a => a.provider === p).length > 1)
+      .map(p => action(`switch-${p}`, t("palette.switchAccount", { provider: t(`status.provider.${p}`) }), "users", () => useAccounts.getState().openDialog({ kind: "pick", provider: p }))),
+    action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
     ...SECTIONS.map(section => ({
       id: `settings-${section}`,
       title: t("palette.settingsSection", { section: t(`settings.section.${section}`) }),

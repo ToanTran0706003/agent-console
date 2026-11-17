@@ -180,3 +180,33 @@ State in terminal mode: `Working` while bytes arrive within the last 2 s, `Waiti
 - Rate-limit windows are named by length so they line up with Claude's: `window_name(10080) = "seven_day"`, `window_name(300) = "five_hour"`, any other length → `"<n>m"`.
 - `TurnCompleted` token counts sum the per-message `last` usage of the turn, not the thread total. On the fixture this gives 49651 in and 49 out.
 - `thread/start` does **not** send `ephemeral: true`; sessions must stay resumable. The fixture was recorded with `ephemeral` and is still valid input.
+
+## 5. Account login and status (claude 2.1.326, codex-cli 0.166.0, 2026-11-17)
+
+Measured on Windows 11 with throw-away login folders under `%TEMP%` (deleted afterwards). Nothing was logged out, the developer's own `~/.claude` and `~/.codex` were only asked for their status, and no model was called. Sanitised samples of every output below are the fixtures of the tests in `crates/ac-core/src/auth.rs`.
+
+**Which folder.** Both CLIs honour their variable and write into the folder on first use: `CLAUDE_CONFIG_DIR=<dir>`, `CODEX_HOME=<dir>`. Claude creates a missing folder; Codex refuses it (`CODEX_HOME points to "…", but that path does not exist`, exit 1), so the app only signs in to a folder that exists and creates the ones it makes itself.
+
+**Claude**
+
+| Command | What it does |
+|---|---|
+| `claude auth status` | JSON on **stdout**, exit 0 when logged in and 1 when not. Keys: `loggedIn`, `authMethod` (`claude.ai`, `api_key`, `none`), `apiProvider`, `email`, `orgId`, `orgName`, `subscriptionType` (`max`, …), `planTier` (`max_20x`), `loginExpiresAt`, `configDirectory`, `projectsDirectory`, `apiKeySource` (the *name* of the variable, never the key). With `ANTHROPIC_API_KEY` in the environment it says `loggedIn: true, authMethod: "api_key"` even for an empty folder: a key in the environment beats a login, for the agent as well. |
+| `claude auth login` | Prints an OSC 8 hyperlink with the sign-in URL and `Paste code here if prompted >`, opens the default browser and waits on a local callback. It ends by itself when the browser comes back; the prompt is the fallback for a code. Exit 0 when signed in. |
+
+**Codex**
+
+| Command | What it does |
+|---|---|
+| `codex login status` | One line on **stderr**: `Logged in using ChatGPT` (exit 0), `Not logged in` (exit 1), or a line about an API key that **shows the key masked** (`API key configured - sk-…***…`). No e-mail. The text is read and not kept. |
+| `codex app-server`: `initialize`, `initialized`, `account/read {"refreshToken":false}` | `result.account` is `{"type":"chatgpt","email":…,"planType":"pro","workspaceName":null}`, `{"type":"apiKey"}` or `null`, beside `requiresOpenaiAuth` and a `workspaceRouting` object that is ignored. 0.3 to 1.8 s. This is the first choice (it names the person and the plan); `login status` is the fallback. |
+| `codex login` | Starts a local server on port 1455, prints the sign-in URL on stderr and opens the browser. **One at a time**: the port. |
+| `codex login --device-auth` | Prints `https://auth.openai.com/codex/device` and a one-time code and opens nothing: for a machine without a browser. The app does not offer it yet. |
+
+**Windows.** Codex from npm is `codex.cmd`, which `CreateProcess("codex")` does not find. Version checks, status checks and the sign-in go through `cmd.exe /D /C codex …` (`proc::cli_argv`); a path from Settings is started as it is. Killing `cmd.exe` alone leaves `codex.exe` running and holding port 1455: every stop ends the tree (`taskkill /T /F`: `proc::kill_tree`, `PtyManager::kill`). Before this the About page and the first-run check reported Codex as missing on a machine that had it.
+
+**No resume across login folders.** A conversation made under account A, resumed under account B: Claude `--resume <id>` answers `No conversation found with session ID: …`, Codex `thread/resume` answers `no rollout found for thread id …`. So a session cannot change account and keep its conversation: S-AC-8 clears the session's `agent_ref`, and the UI says "starts a new conversation" before it does.
+
+**A session that follows the default.** `sessions.account_id` is `NULL` for a session that follows the provider's default. When the default moves, such a session would resume its conversation from a folder that does not have it, so `AccountService::set_default` first pins them to the old default (S-AC-9). Removing an account clears `agent_ref` of the sessions on it (the foreign key already sets their `account_id` to `NULL`).
+
+**Codex sandbox and a separate `CODEX_HOME`, measured again.** §2 records commands that never returned under a separate `CODEX_HOME`. On 2026-11-17 `codex sandbox cmd /c echo hi` failed with the default `~/.codex` (`windows sandbox failed: orchestrator_helper_exit_nonzero`), printed in 1 s with `CODEX_HOME` under `AppData\Roaming`, and ran with a warning under `%TEMP%` (helper binaries are not created under a temp folder). So the hang is not a property of a separate `CODEX_HOME`: it follows the machine's sandbox set-up. Accounts the app makes live under its data folder (`accounts\codex-<id>`).

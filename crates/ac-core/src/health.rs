@@ -53,7 +53,7 @@ pub fn detect(
 
 pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> HealthReport {
     detect(
-        |exe| version_of_command(crate::proc::cmd(exe), Duration::from_secs(5)),
+        |exe| version_of_command(crate::proc::cli(exe, &[]), Duration::from_secs(5)),
         claude_path,
         codex_path,
     )
@@ -93,8 +93,7 @@ fn version_of_command(mut command: Command, timeout: Duration) -> Option<String>
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                crate::proc::kill_tree(&mut child);
                 return None;
             }
         }
@@ -133,6 +132,19 @@ mod tests {
             vec![HealthIssue::GitMissing, HealthIssue::NoAgentCli]
         );
         assert!(r.webview.is_none());
+    }
+
+    // S-AC-6: on Windows the npm-installed Codex is `codex.cmd`; the version check has to find it, as the agent does.
+    #[cfg(windows)]
+    #[test]
+    fn detect_system_finds_a_cmd_shim_by_its_bare_name() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("fakeagent.cmd"), "@echo fakeagent 9.8.7\n").unwrap();
+        let old = std::env::var("PATH").unwrap();
+        std::env::set_var("PATH", format!("{};{old}", dir.path().display()));
+        let report = detect_system(None, Some("fakeagent"));
+        std::env::set_var("PATH", old);
+        assert_eq!(report.codex.as_deref(), Some("fakeagent 9.8.7"));
     }
 
     #[test]

@@ -18,6 +18,11 @@ fn matches(expected: &Value, actual: &Value) -> bool {
 }
 
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
+    // which login folder the app pointed this agent at (S-AC-8)
+    if let Ok(path) = std::env::var("AC_FAKE_ENV_LOG") {
+        let folder = std::env::var("CLAUDE_CONFIG_DIR").or_else(|_| std::env::var("CODEX_HOME"));
+        fs::write(path, folder.unwrap_or_default())?;
+    }
     if let Ok(path) = std::env::var("AC_FAKE_ARGS_LOG") {
         fs::write(
             path,

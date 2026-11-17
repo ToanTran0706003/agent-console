@@ -28,6 +28,7 @@ import type { AgentCommand } from "../bindings/AgentCommand";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
+import type { AuthStatus } from "../bindings/AuthStatus";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -46,6 +47,8 @@ export type EventPayload = {
   // slash commands (S-CH-10)
   /** The agent of a session reported the commands it offers: sent each time its process starts. */
   "commands-changed": { session_id: string; commands: AgentCommand[] };
+  /** A sign-in terminal ended (S-AC-7): `code` is the CLI's exit code, `null` when it was cancelled or killed. */
+  "login-ended": { login_id: string; code: number | null };
 };
 export type EventName = keyof EventPayload;
 
@@ -127,6 +130,27 @@ export interface Api {
   accountRemove(id: string): Promise<Account[]>;
   /** Makes the account its provider's default (exactly one per provider) and resolves with the list. */
   accountSetDefault(id: string): Promise<Account[]>;
+  /** Renames an account (trimmed, unique within its provider) and resolves with the list. */
+  accountRename(id: string, label: string): Promise<Account[]>;
+  /** A second login of a provider on a login folder of its own, made under the app data (S-AC-3); resolves with the list, the new account being the provider's one with this label. */
+  accountAddIsolated(provider: Provider, label: string): Promise<Account[]>;
+  /** Who is logged in under this login folder (`null`: the provider's own default folder), without calling a model. The CLI is started, so it takes up to a couple of seconds (S-AC-5). */
+  authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus>;
+  /**
+   * Starts the CLI's own sign-in in a terminal of its own and attaches `onData` to it (the output so far, then the rest).
+   * Resolves with the sign-in's id; its end arrives as the `login-ended` event. Rejects for a folder that does not exist (S-AC-7).
+   */
+  loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
+  /** Keystrokes and pastes for the sign-in. Rejects when it is over. */
+  loginWrite(id: string, data: string): Promise<void>;
+  loginResize(id: string, cols: number, rows: number): Promise<void>;
+  /** Cancels a sign-in and what it started; one that is already over is not an error. */
+  loginClose(id: string): Promise<void>;
+  /**
+   * Moves a chat session to another account of its provider (S-AC-8): its agent ends now when it runs, and the next message
+   * starts a new conversation on the account, because neither CLI can resume one across login folders. Resolves with the session.
+   */
+  sessionSetAccount(sessionId: string, accountId: string): Promise<Session>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 

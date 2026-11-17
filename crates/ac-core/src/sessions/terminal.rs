@@ -215,17 +215,7 @@ impl TerminalRuntime {
             }
         }
         self.pty.resize(&key, cols, rows)?;
-        // The subscriber takes the same lock, so output that arrives while the backlog is still being sent waits for it.
-        let sink = Arc::new(Mutex::new(on_data));
-        let backlog_turn = sink.lock().unwrap();
-        let live = sink.clone();
-        let backlog = self
-            .pty
-            .subscribe(&key, Box::new(move |data| (live.lock().unwrap())(data)))?;
-        if !backlog.is_empty() {
-            backlog_turn(backlog);
-        }
-        Ok(())
+        self.pty.watch(&key, on_data)
     }
 
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
