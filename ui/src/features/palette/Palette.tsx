@@ -10,6 +10,7 @@ import "../../ui/primitives.css";
 import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
+import { useSessionSearchSource } from "../usage/useSessionSearchSource";
 import { buildResults, type PaletteItem } from "./search";
 import "./palette.css";
 
@@ -23,6 +24,7 @@ function OpenPalette() {
   const byId = useSessions(s => s.byId);
   const projects = useProjects(s => s.projects);
   const [query, setQuery] = useState("");
+  const searchError = useSessionSearchSource(query);
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -84,6 +86,7 @@ function OpenPalette() {
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
             placeholder={t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
+        {searchError && <p role="alert" className="settings-error">{searchError}</p>}
         <div id={listId} role="listbox" aria-label={t("palette.title")} className="palette-list">
           {groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>
@@ -97,7 +100,7 @@ function OpenPalette() {
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
                     {item.status ? <span aria-hidden="true" className={`palette-status ${session ? statusVisual(session) : "idle"}`} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
-                    {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : t("palette.action")}</span>}
+                    {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : t("palette.action")}</span>}
                   </div>
                 );
               })}
