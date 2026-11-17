@@ -86,6 +86,7 @@ mod tests {
             tool: "Bash".into(),
             input,
             reason: None,
+            choices: None,
             deadline: "2026-11-16T10:05:00Z".into(),
         }
     }
@@ -115,6 +116,7 @@ mod tests {
                     tool: "Bash".into(),
                     input: json!({"command":"git push"}),
                     reason: None,
+                    choices: None,
                     deadline: "2026-11-16T10:00:00Z".into(),
                 },
             ),
@@ -133,6 +135,7 @@ mod tests {
                     tool: "Write".into(),
                     input: json!({"file_path":"C:\\w\\a.txt"}),
                     reason: None,
+                    choices: None,
                     deadline: "2026-11-16T10:05:00Z".into(),
                 },
             ),

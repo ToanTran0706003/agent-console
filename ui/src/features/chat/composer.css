@@ -127,7 +127,7 @@
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 10px 16px 16px;
+  padding: 10px 16px 6px;
 }
 .compose textarea {
   flex: 1;

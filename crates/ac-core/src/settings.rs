@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::db::Db;
 use crate::events::{CoreEvent, EventSink};
-use crate::model::{Settings, SettingsPatch};
+use crate::model::{AgentKind, Settings, SettingsPatch};
 use crate::{CoreError, Result};
 
 /// Reads and writes [`Settings`]. Storage is one row per top-level field of `Settings` in the
@@ -59,6 +59,19 @@ impl SettingsService {
                 return Err(CoreError::Invalid(
                     "Enter a prefix or choose another option".into(),
                 ));
+            }
+        }
+        for (agent, defaults) in [
+            (AgentKind::Claude, &patch.claude_defaults),
+            (AgentKind::Codex, &patch.codex_defaults),
+        ] {
+            if let Some(defaults) = defaults {
+                if !defaults.permission_mode.supported_by(agent) {
+                    return Err(CoreError::Invalid(format!(
+                        "{agent:?} sessions cannot start in {} mode",
+                        defaults.permission_mode.name()
+                    )));
+                }
             }
         }
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).

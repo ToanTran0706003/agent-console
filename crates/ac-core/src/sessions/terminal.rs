@@ -388,6 +388,11 @@ mod tests {
             unread: false,
             created_at: String::new(),
             updated_at: String::new(),
+            permission_mode: Default::default(),
+            model: None,
+            effort: None,
+            context_usage: None,
+            cost_usd: None,
         }
     }
 

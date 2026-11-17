@@ -1,0 +1,88 @@
+/* the question card (S-CH-11): a `.permcard` with a blue border, the options as toggles */
+.askcard {
+  border-color: var(--blue);
+}
+.askcard .ph {
+  color: var(--blue);
+}
+.ask-q {
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+.ask-q legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.ask-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ask-text {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ask-hint {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.ask-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ask-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.ask-opt:hover:not(:disabled) {
+  background: var(--bg2);
+}
+.ask-opt[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.ask-opt b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ask-opt span {
+  color: var(--sub);
+  font-size: 12px;
+}
+.ask-other {
+  width: 100%;
+  height: 32px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+.ask-other:focus {
+  border-color: var(--blue);
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--blue-soft);
+}

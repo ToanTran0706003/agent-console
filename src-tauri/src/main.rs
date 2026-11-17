@@ -130,6 +130,11 @@ fn main() {
             commands::app::health_check,
             commands::app::logs_dir,
             commands::sessions::session_commands,
+            commands::sessions::session_answer_question,
+            commands::sessions::session_set_permission_mode,
+            commands::sessions::session_models,
+            commands::sessions::session_set_model_settings,
+            commands::sessions::session_compact,
             commands::files::files_list,
             commands::files::files_read,
             commands::files::files_find

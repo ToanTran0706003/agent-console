@@ -29,6 +29,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
         account: None,
         resume_ref: None,
         model: None,
+        effort: None,
         program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
         extra_env: vec![
             (
@@ -37,6 +38,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
             ),
             ("AC_FAKE_LOG".into(), log.to_string_lossy().into_owned()),
         ],
+        permission_mode: Default::default(),
     }
 }
 
@@ -146,11 +148,13 @@ fn replays_codex_turn_end_to_end() {
         json!({"cwd":std::env::temp_dir(),"approvalPolicy":"untrusted","sandbox":"workspace-write"})
     );
     assert_eq!(sent[4]["id"], 4);
-    assert_eq!(sent[4]["method"], "turn/start");
-    assert_eq!(sent[4]["params"]["threadId"], THREAD_ID);
-    assert_eq!(sent[4]["params"]["input"][0]["text_elements"], json!([]));
+    assert_eq!(sent[4]["method"], "model/list");
+    assert_eq!(sent[5]["id"], 5);
+    assert_eq!(sent[5]["method"], "turn/start");
+    assert_eq!(sent[5]["params"]["threadId"], THREAD_ID);
+    assert_eq!(sent[5]["params"]["input"][0]["text_elements"], json!([]));
     assert_eq!(
-        sent[5],
+        sent[6],
         json!({"jsonrpc":"2.0","id":0,"result":{"decision":"accept"}})
     );
     let argv: Vec<String> =
@@ -189,7 +193,7 @@ fn resume_uses_thread_resume() {
         sent[2]["params"],
         json!({"threadId":"t-1","cwd":std::env::temp_dir(),"approvalPolicy":"untrusted","sandbox":"workspace-write","model":"selected-model"})
     );
-    assert_eq!(sent[4]["params"]["model"], "selected-model");
+    assert_eq!(sent[5]["params"]["model"], "selected-model");
 }
 
 #[test]
@@ -337,8 +341,8 @@ fn steer_without_active_turn_starts_a_turn() {
     h.steer("x", &[]).unwrap();
     finish_permission_turn(&mut h, &rx);
     let sent = read_lines(log.path());
-    assert_eq!(sent[4]["method"], "turn/start");
-    assert_eq!(sent[4]["params"]["input"][0]["text"], "x");
+    assert_eq!(sent[5]["method"], "turn/start");
+    assert_eq!(sent[5]["params"]["input"][0]["text"], "x");
     assert!(!sent
         .iter()
         .any(|m| m["method"] == "turn/steer" || m["method"] == "turn/interrupt"));

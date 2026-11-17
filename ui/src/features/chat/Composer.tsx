@@ -10,6 +10,7 @@ import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { ComposerToolbar } from "./ComposerToolbar";
 import { HintLine } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { QueueCards } from "./QueueCards";
@@ -193,6 +194,7 @@ export function Composer(props: { sessionId: string }) {
           <Icon name={stop ? "stop" : "send"} size={stop ? 16 : 20} />
         </button>
       </div>
+      <ComposerToolbar sessionId={id} />
     </div>
   );
 }

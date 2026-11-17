@@ -28,6 +28,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
         account: None,
         resume_ref: None,
         model: None,
+        effort: None,
         program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
         extra_env: vec![
             (
@@ -36,6 +37,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
             ),
             ("AC_FAKE_LOG".into(), log.to_string_lossy().into_owned()),
         ],
+        permission_mode: Default::default(),
     }
 }
 
@@ -287,6 +289,7 @@ fn spawn_options_and_interrupt_reach_the_process() {
             "--verbose",
             "--permission-mode",
             "manual",
+            "--allow-dangerously-skip-permissions",
             "--permission-prompt-tool",
             "stdio",
             "--include-partial-messages",

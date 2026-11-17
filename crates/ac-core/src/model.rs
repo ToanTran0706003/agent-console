@@ -390,7 +390,7 @@ pub struct Worktree {
     pub base_ref: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Session {
     pub id: String,
@@ -413,6 +413,35 @@ pub struct Session {
     pub unread: bool,
     pub created_at: String,
     pub updated_at: String,
+    /// How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
+    pub permission_mode: PermissionMode,
+    // NULL follows the CLI default (S-MD-1); retained across Sleep/Wake.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub context_usage: Option<ContextUsage>,
+    // Session total, when the provider reports a cost (S-CX-1).
+    pub cost_usd: Option<f64>,
+}
+
+/// The agent's catalog, never a hard-coded list (S-MD-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgentModel {
+    pub value: String,
+    pub display_name: String,
+    pub supported_efforts: Vec<String>,
+    pub default_effort: Option<String>,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ContextUsage {
+    #[ts(type = "number")]
+    pub used_tokens: u64,
+    #[ts(type = "number")]
+    pub max_tokens: u64,
+    pub percent: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -625,6 +654,11 @@ pub struct Settings {
     pub sidebar: SidebarPrefs,
     /// The welcome flow (sign in to the agents) has been finished or skipped (S-OB-1).
     pub onboarding_done: bool,
+    /// What a new Claude / Codex session starts with (S-PM-3).
+    #[serde(default)]
+    pub claude_defaults: AgentDefaults,
+    #[serde(default)]
+    pub codex_defaults: AgentDefaults,
 }
 
 impl Default for Settings {
@@ -645,6 +679,8 @@ impl Default for Settings {
             worktree_root: None,
             sidebar: SidebarPrefs::default(),
             onboarding_done: false,
+            claude_defaults: AgentDefaults::default(),
+            codex_defaults: AgentDefaults::default(),
         }
     }
 }
@@ -704,6 +740,13 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub onboarding_done: Option<bool>,
+    /// Replaces the whole block of that agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub claude_defaults: Option<AgentDefaults>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub codex_defaults: Option<AgentDefaults>,
 }
 
 /// serde's default turns both an absent key and `null` into `None`. With `#[serde(default)]` on the
@@ -764,7 +807,69 @@ impl Settings {
         if let Some(v) = p.onboarding_done {
             self.onboarding_done = v;
         }
+        if let Some(v) = p.claude_defaults {
+            self.claude_defaults = v;
+        }
+        if let Some(v) = p.codex_defaults {
+            self.codex_defaults = v;
+        }
     }
+
+    /// What a new session of `agent` starts with.
+    pub fn defaults_for(&self, agent: AgentKind) -> AgentDefaults {
+        match agent {
+            AgentKind::Claude => self.claude_defaults.clone(),
+            AgentKind::Codex => self.codex_defaults.clone(),
+            AgentKind::Blank => AgentDefaults::default(),
+        }
+    }
+}
+
+/// How freely an agent may act without asking the user (S-PM-1). Each agent adapter turns it into what its CLI
+/// understands: Claude `--permission-mode` / `set_permission_mode`, Codex `approvalPolicy` + sandbox.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PermissionMode {
+    /// Asks before edits and commands (the default).
+    #[default]
+    Ask,
+    /// Edits (Claude) or edits and commands inside the project sandbox (Codex) go through without asking.
+    AcceptEdits,
+    /// The agent plans first and asks for approval of the plan (Claude only).
+    Plan,
+    /// Never asks: every permission check is off. The only mode that is dangerous, so the UI confirms it twice.
+    Bypass,
+}
+
+impl PermissionMode {
+    /// The modes an agent can be put in: all four for Claude; Codex has no plan mode in the protocol the app uses;
+    /// a blank terminal has none.
+    pub fn supported_by(self, agent: AgentKind) -> bool {
+        match agent {
+            AgentKind::Claude => true,
+            AgentKind::Codex => self != PermissionMode::Plan,
+            AgentKind::Blank => false,
+        }
+    }
+
+    /// The snake_case name the UI and the transcript notice keys use.
+    pub fn name(self) -> &'static str {
+        match self {
+            PermissionMode::Ask => "ask",
+            PermissionMode::AcceptEdits => "accept_edits",
+            PermissionMode::Plan => "plan",
+            PermissionMode::Bypass => "bypass",
+        }
+    }
+}
+
+/// What a new session of one agent starts with (S-PM-3), set in Settings > Agents.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct AgentDefaults {
+    pub permission_mode: PermissionMode,
 }
 
 /// Folder or file, in the Files tab (S-DT-4).
@@ -829,6 +934,50 @@ mod tests {
         assert_eq!(s.permission_timeout_secs, 600);
         assert_eq!(s.default_agent, AgentKind::Claude);
         assert_eq!(s.sidebar.layout, CardLayout::Detailed);
+    }
+    // S-PM-1
+    #[test]
+    fn permission_mode_is_named_in_snake_case_and_ask_is_the_default() {
+        for (mode, name) in [
+            (PermissionMode::Ask, "ask"),
+            (PermissionMode::AcceptEdits, "accept_edits"),
+            (PermissionMode::Plan, "plan"),
+            (PermissionMode::Bypass, "bypass"),
+        ] {
+            assert_eq!(serde_json::to_string(&mode).unwrap(), format!("\"{name}\""));
+            assert_eq!(mode.name(), name);
+        }
+        assert_eq!(PermissionMode::default(), PermissionMode::Ask);
+        let s = Settings::default();
+        assert_eq!(s.claude_defaults.permission_mode, PermissionMode::Ask);
+        assert_eq!(s.codex_defaults.permission_mode, PermissionMode::Ask);
+    }
+    // S-PM-1
+    #[test]
+    fn codex_has_no_plan_mode_and_a_blank_session_has_no_mode_at_all() {
+        for mode in [
+            PermissionMode::Ask,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Plan,
+            PermissionMode::Bypass,
+        ] {
+            assert!(mode.supported_by(AgentKind::Claude), "{mode:?}");
+            assert_eq!(
+                mode.supported_by(AgentKind::Codex),
+                mode != PermissionMode::Plan,
+                "{mode:?}"
+            );
+            assert!(!mode.supported_by(AgentKind::Blank), "{mode:?}");
+        }
+    }
+    // S-PM-3
+    #[test]
+    fn settings_saved_before_the_defaults_existed_load_with_ask() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        json.as_object_mut().unwrap().remove("claude_defaults");
+        json.as_object_mut().unwrap().remove("codex_defaults");
+        let s: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(s.codex_defaults.permission_mode, PermissionMode::Ask);
     }
     #[test]
     fn enums_serialize_snake_case() {

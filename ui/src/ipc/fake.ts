@@ -31,6 +31,7 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -83,6 +84,32 @@ function validProjectName(name: string): boolean {
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 export class FakeApi implements Api {
+  async sessionModels(id: string): Promise<AgentModel[]> {
+    this.log("sessionModels", id);
+    this.sessionById(id);
+    return structuredClone(this.seed.modelsBySession?.[id] ?? []);
+  }
+
+  async sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
+    this.log("sessionSetModelSettings", id, model, effort);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("This session has no model controls");
+    const models = this.seed.modelsBySession?.[id] ?? [];
+    const selected = models.find(m => model === null ? m.is_default : m.value === model);
+    if (model?.trim() === "" || effort?.trim() === "") throw new Error("Model and effort must not be empty");
+    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("This model or effort was not offered by the agent");
+    session.model = model;
+    session.effort = effort;
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async sessionCompact(id: string): Promise<void> {
+    this.log("sessionCompact", id);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank" || session.state !== "waiting_input") throw new Error("Context can only be compacted in an idle running chat");
+    this.appendItem(id, { type: "notice", text: "notice.compacted" });
+  }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
   /** What `pickFolder` resolves with. Stays set until a test changes it. */
@@ -301,6 +328,11 @@ export class FakeApi implements Api {
       unread: false,
       created_at: now,
       updated_at: now,
+      permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
+      model: null,
+      effort: null,
+      context_usage: null,
+      cost_usd: null,
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
@@ -1018,12 +1050,14 @@ export class FakeApi implements Api {
     this.log("sessionPermission", id, requestId, decision);
     this.sessionById(id);
     if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
+    const request = this.seed.transcripts[id]?.map(i => i.event).find(e => e.type === "permission_requested" && e.request_id === requestId);
+    if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("This permission decision was not offered");
     this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(
       id,
-      setTimeout(() => this.finishTurn(id, decision.type === "allow" ? "Done." : "Understood, I will not run it."), 800),
+      setTimeout(() => this.finishTurn(id, decision.type !== "deny" ? "Done." : "Understood, I will not run it."), 800),
     );
   }
 
@@ -1080,12 +1114,43 @@ export class FakeApi implements Api {
     if (!busy) {
       this.moveTo(id, "working");
       this.cancelTurn(id);
-      this.turns.set(
-        id,
-        setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
-      );
+      if (text.trim().toLowerCase() === "ask me") {
+        // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
+        this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
+      } else {
+        this.turns.set(
+          id,
+          setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
+        );
+      }
     }
     return { type: "sent" };
+  }
+
+  /** The agent asks one question with three options and waits (the session needs an answer); a stopped turn asks nothing. */
+  private askQuestion(id: string): void {
+    this.turns.delete(id);
+    if (this.seed.sessions.find(s => s.id === id)?.state !== "working") return;
+    this.appendItem(id, {
+      type: "question_asked",
+      request_id: `fake-q-${this.nextMessageId++}`,
+      questions: [
+        {
+          header: "Colour",
+          question: "Which colour do you prefer?",
+          options: [
+            { label: "Red", description: "Choose red" },
+            { label: "Green", description: "Choose green" },
+            { label: "Blue", description: "Choose blue" },
+          ],
+          multi_select: false,
+          allow_other: true,
+          secret: false,
+        },
+      ],
+      deadline: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    });
+    this.moveTo(id, "needs_permission");
   }
 
   /** The agent is done with `reply`, unless the turn was stopped, the session put to sleep or removed meanwhile. */
@@ -1180,6 +1245,51 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     const own = this.commandLists.get(id);
     return structuredClone(own ?? (session.agent === "claude" && session.mode === "chat" ? FAKE_COMMANDS : []));
+  }
+
+  // ---- agent questions (S-CH-11) ----
+  /**
+   * The core's `ChatRuntime::answer_question`: an answer that misses a question is refused and leaves it open; a late or
+   * unknown one is "already answered"; otherwise it goes on the transcript and the agent carries on (800 ms later).
+   */
+  async sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void> {
+    this.log("sessionAnswerQuestion", id, requestId, answers);
+    this.sessionById(id);
+    const asked = (this.seed.transcripts[id] ?? []).flatMap(i => (i.event.type === "question_asked" && i.event.request_id === requestId ? [i.event] : []));
+    const resolved = (this.seed.transcripts[id] ?? []).some(i => i.event.type === "question_resolved" && i.event.request_id === requestId);
+    if (asked.length === 0 || resolved) throw new Error("This request was already answered");
+    const questions = asked[0]!.questions;
+    if (answers && (answers.length !== questions.length || answers.some(a => a.length === 0 || a.some(text => text.trim() === "")))) {
+      throw new Error("every question needs an answer");
+    }
+    const kept = answers && answers.map((a, i) => (questions[i]!.secret ? ["••••••"] : a));
+    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false });
+    this.moveTo(id, "working");
+    this.cancelTurn(id);
+    this.turns.set(
+      id,
+      setTimeout(() => this.finishTurn(id, answers ? `Got it: ${answers.map(a => a.join(", ")).join("; ")}.` : "Understood, I will go on without an answer."), 800),
+    );
+  }
+
+  /** What a new session starts in: the default of its agent in Settings (S-PM-3); a terminal has no such control. */
+  private startingMode(agent: Session["agent"], mode: Session["mode"]): Session["permission_mode"] {
+    const defaults = agent === "claude" ? this.seed.settings.claude_defaults : agent === "codex" ? this.seed.settings.codex_defaults : undefined;
+    return mode === "chat" && defaults ? defaults.permission_mode : "ask";
+  }
+
+  /** A mode the session cannot have is refused, as the core does; otherwise it is kept, noted on the transcript and announced at once (the real Claude confirms a few milliseconds later). */
+  async sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session> {
+    this.log("sessionSetPermissionMode", id, mode);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank" || (mode === "plan" && session.agent !== "claude")) {
+      throw new Error(`This session cannot be put in ${mode} mode`);
+    }
+    if (session.permission_mode === mode) return structuredClone(session);
+    session.permission_mode = mode;
+    this.appendItem(id, { type: "notice", text: `notice.mode.${mode}` });
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
   }
 
   /** Test and dev helper: the agent of `id` reports `commands` (as a new process does) and the session is told with `commands-changed`. Not a command, so not in `calls`. */

@@ -8,7 +8,8 @@ Measured on 2026-11-16 against `claude 2.1.325` and `codex-cli 0.166.0` on Windo
 
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose
-       --permission-mode manual --permission-prompt-tool stdio
+       --permission-mode <manual|acceptEdits|plan|bypassPermissions> --allow-dangerously-skip-permissions
+       --permission-prompt-tool stdio
        [--include-partial-messages] [--model <model>] [--resume <agent_ref>]
 ```
 
@@ -63,6 +64,16 @@ All Claude fixtures except `claude-stream-json-permission.jsonl` were recorded w
 - Seen and ignored: `system/status`, `system/task_started`, `system/task_notification`, `system/thinking_tokens`. On Windows the shell tool can be called `PowerShell` instead of `Bash`.
 - **Verified with** `claude 2.1.326` on 2026-11-17 (`live_claude_permission_turn`, `AC_LIVE=1`, see AGENTS.md): `--model haiku` answered as `claude-haiku-5-5`; the prompt "Create a file named live.txt containing the word ok" gave one `Write` permission, Allow, `live.txt` = `ok`, and the events `session_started … turn_completed` (7 without the deltas) with no `Error`. No field changed since the fixtures (2.1.325).
 
+### Permission mode (claude 2.1.326, 2026-11-17, `claude-mode.jsonl`, `claude-plan.jsonl`)
+
+Recorded with `node tools/record-fixture.mjs --agent claude --scenario mode` (haiku, a throwaway repo).
+
+- **Switch.** `{"type":"control_request","request_id":"<id>","request":{"subtype":"set_permission_mode","mode":"<mode>"}}` while the process runs. Accepted names: `default` (also `manual`), `acceptEdits`, `plan`, `bypassPermissions`, and `auto` / `dontAsk`, which the app does not offer. The answer is `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{"mode":"<mode>"}}}`: that, not the request, is when the mode is in force, and the app records it then.
+- **Refusal.** `bypassPermissions` on a process started without `--allow-dangerously-skip-permissions` is `{"subtype":"error","request_id":"<id>","error":"Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions","error_code":"bypass_not_launched"}`. The flag only makes bypass possible; the mode is still `--permission-mode`. The app always passes it, so the error only comes back when something else forbids bypass (for example a managed policy), and is shown as a Notice. The ids of the app's requests are `mode-<n>`, which is how that error reply is told from the others.
+- **Reports.** The CLI also says its mode in `{"type":"system","subtype":"init","permissionMode":"<mode>"}` (every turn) and in `{"type":"system","subtype":"status","status":null,"permissionMode":"<mode>"}`, which comes a request or a turn **late**: after `set_permission_mode default` the next status still said `acceptEdits`. They never run ahead of an answer, so the app takes all three (answer, status, init) as the mode and ignores the repeats; they are also how the app learns of a change the CLI makes itself: allowing `ExitPlanMode` leaves plan mode (`status` `permissionMode:"default"`, in `claude-plan.jsonl`).
+- **Effect.** Under `bypassPermissions` a `Write` ran with no `can_use_tool` at all (`claude-mode.jsonl`). Whether `AskUserQuestion` still asks under bypass was not recorded.
+- The reply to `initialize` carries `models` and `current_permission_mode` too (the models are used by the model picker).
+
 ### Slash commands (claude 2.1.326, 2026-11-17, `claude-commands.jsonl`)
 
 Recorded with `node tools/record-fixture.mjs --agent claude --scenario commands …` (43 lines: initialize, a plain message, `/model haiku`, the project command `/greet world`, `/compact`, `/clear`). It runs without `--safe-mode` (safe mode switches custom commands and skills off) but with `--setting-sources project`, so the list holds the CLI's own entries and the throwaway repo's `.claude/commands/greet.md`, `.claude/commands/team/ping.md` and `.claude/skills/shout/SKILL.md`, nothing of the developer's. The recorder keeps only `commands` of the initialize reply: the rest holds the account (email, organisation), the model list, paths and the process id. The `/compact` summary that is fed back to the model is replaced by `<summary removed>`.
@@ -91,6 +102,20 @@ Recorded with `node tools/record-fixture.mjs --agent claude --scenario commands 
 | A name nobody knows | `/nonexistent foo` | sent to the model as plain text; it answers that the command does not exist and lists the ones that do |
 
 `/model <name>`, `/effort`, `/color` and `/rename` answer "… (this session only)" / "for this session only": they change the running process, so after Sleep and Wake (a new process with `--resume`) they are not known to apply again; not checked. `/rename` also emits `system/session_title_changed`, which the app ignores: its own title is the session's title. `/mcp` and `/config` without arguments print a one-line summary / usage instead of opening the picker. `/doctor` ran tools and ended with an `AskUserQuestion` permission ask, which arrives as the usual `can_use_tool` request.
+
+### Questions and plan approval (claude 2.1.326, 2026-11-17, `claude-question.jsonl`, `claude-plan.jsonl`)
+
+Recorded with `node tools/record-fixture.mjs --agent claude --scenario question` and `--scenario plan` (haiku; the recorder answers the first option). Both are ordinary `can_use_tool` control requests with `"requires_user_interaction":true`, so they arrive on the same path as a permission; the CLI gives no sign of giving up (the recordings answer at once), so the core arms its own deadline, as it does for permissions.
+
+**`AskUserQuestion`** (`tool_name:"AskUserQuestion"`). `input.questions` is a list of `{question, header, multiSelect, options:[{label, description}]}`. The CLI's own prompt also lets the user type an answer of their own; the input has no field for that, so the adapter offers "Other" on every question. Reply: allow, `updatedInput` = the input **unchanged plus** `answers`, an object from the question text to the answer string:
+
+```
+{"type":"control_response","response":{"subtype":"success","request_id":"<cli request_id>","response":{"behavior":"allow","updatedInput":{"questions":[…as asked…],"answers":{"Which colour do you prefer?":"Red"}}}}}
+```
+
+Several picks of a multi-select question are joined with `, ` (`"Red, Blue"`); typed text goes in as it is. The model then reads `Your questions have been answered: "Which colour do you prefer?"="Red". You can now continue with these answers in mind.` and the `user` line that carries the `tool_result` also holds `tool_use_result.answers`. To refuse, `{"behavior":"deny","message":"The user declined to answer."}` (a deny, as for any tool: the model sees the message as an error result). The adapter answers a question whose input holds no readable question by showing it as a permission request, which can be denied.
+
+**`ExitPlanMode`** (plan mode: `set_permission_mode` `plan`, or `--permission-mode plan`). The model writes its plan to a file (a `Write` permission ask for `~/.claude/plans/<name>.md`, with suggestions `setMode acceptEdits` and `addDirectories`), loads the tool with `ToolSearch` (`select:ExitPlanMode`, deferred tools), then calls it: `can_use_tool` with `input {plan:"<markdown>", planFilePath:"<path>"}` and no suggestions. Allow with `updatedInput` = the input unchanged: the CLI leaves plan mode (`system/status` `permissionMode:"default"`) and the model carries out the plan, asking for each write as usual. A deny is how the user asks for changes (the user's words as `message`); it was not recorded, and it is expected to keep plan mode and hand the message to the model, as for any denied tool. The app shows it as a permission card that prints `plan` whole, with "Approve plan" and "Revise the plan" on the two buttons.
 
 ## 2. Codex (chat mode)
 
@@ -157,6 +182,38 @@ The things the TUI's commands stand for exist as separate requests; none is wire
 | `review/start`, `thread/goal/{set,get,clear}`, `thread/name/set`, `thread/fork`, `thread/shellCommand`, `model/list` | not tried |
 
 Wiring them would mean turning the leading `/name` of a message into one of these requests (and `$name` / skill items for skills): a design of its own, since the text could no longer go through unchanged.
+
+### Permission mode (codex-cli 0.166.0, 2026-11-17, `codex-mode.jsonl`)
+
+Recorded with `node tools/record-fixture.mjs --agent codex --scenario mode`. Codex has no "switch" request: how freely it acts is `approvalPolicy` plus the sandbox, given on `thread/start` (`sandbox` is a kebab-case string) and on `turn/start` (`sandboxPolicy` is an object, `{"type":"workspaceWrite"}` or `{"type":"dangerFullAccess"}`). A `turn/start` override **stays in force for the following turns**, so the app states the policy on every turn rather than only when it changes.
+
+| Mode | `approvalPolicy` | sandbox | Evidence |
+|---|---|---|---|
+| Ask before changes | `untrusted` | `workspace-write` | asks for every command and edit (`codex-mode.jsonl`, turn 2: `requestApproval` answered `accept`) |
+| Accept edits | `on-request` | `workspace-write` | Codex's own "Auto" preset: the model asks only when it wants to leave the sandbox. No approval was asked in the probe; on the recording machine the Windows sandbox helper then failed, so commands failed (environment, not protocol) |
+| Bypass | `never` | `danger-full-access` | `codex-mode.jsonl`, turn 1: the command ran with no approval request |
+| Plan first | not available | | `item/tool/requestUserInput` needs `experimentalApi` and the plan collaboration mode, which the app does not use; the mode is refused for Codex |
+
+The thread reports what it took in the `thread/start` result (`approvalPolicy`, `sandbox`), but nothing confirms a `turn/start` override, so the app counts a Codex mode as in force as soon as it is stored. It reaches the agent with the next `turn/start`: a turn already running keeps the policy it started with.
+
+### Questions (codex-cli 0.166.0, 2026-11-17, `codex-question.jsonl`)
+
+- **`item/tool/requestUserInput`** (server request; the id is a number and can be `0`). `params {threadId, turnId, itemId, questions:[{id, header, question, isOther, isSecret, options:[{label, description}] | null}], isBlocking, autoResolutionMs}`. Reply `{"id":<same id>,"result":{"answers":{"<question id>":{"answers":["<label or typed text>"]}}}}`. A question with `isSecret` is a password box; `isOther` means the user may type instead of picking.
+- **When it can arrive.** Only when `initialize` sent `capabilities.experimentalApi:true` **and** the turn runs in the `plan` collaboration mode (`turn/start` `collaborationMode:{"mode":"plan","settings":{"model":…,"reasoning_effort":…,"developer_instructions":null}}`). In the default mode the model answers that it has no such tool. The app starts neither (`experimentalApi:false`, no collaboration mode), so today this request cannot reach it; the adapter handles it for the day the app opts in, and its tests replay the recording.
+- **Refusing.** An empty `answers` object does not end the wait: the model keeps waiting. A JSON-RPC **error** reply (`{"id":…,"error":{"code":-32000,"message":"…"}}`) does; that is what a skipped or timed-out question sends.
+- **`mcpServer/elicitation/request`** (an MCP server asks the user something; a form or a URL). It can only be refused for now: the reply is `{"id":…,"result":{"action":"decline","content":null,"_meta":null}}` and the transcript gets the notice `notice.codex_elicitation_declined`. Without a reply the turn hangs, so an unknown kind must never be left unanswered.
+- The adapter's own approval requests under `untrusted` are not questions; see `item/*/requestApproval` above.
+
+### Session controls (S-MD-1, S-PM-4, S-CX-1..2)
+
+Implemented and tested offline against the schemas in `docs/research/feature-gaps-claude-codex.md`; synthetic exchanges are inline in `crates/ac-core/tests/agent_controls.rs`, not presented as new live recordings.
+
+- **Models/effort:** Claude's initialize reply supplies `models[{value,displayName,supportedEffortLevels}]` (`claude-mode.jsonl` includes the catalog). Send `control_request` with `request:{subtype:"set_model",model}` or `{subtype:"apply_flag_settings",settings:{effortLevel}}`; keep each selection only on its matching successful reply. Spawn with the saved `--model`, reapply effort after initialize and before the first message. Codex calls `model/list` after initialize and uses `result.data[{model,displayName,supportedReasoningEfforts:[{reasoningEffort}],defaultReasoningEffort,isDefault}]`; model/effort go on each following `turn/start`, never `turn/steer`. Session model/effort are nullable; an unset choice starts with the CLI default.
+- **Additional approvals:** Claude returns `permission_suggestions` unchanged as `updatedPermissions` alongside `behavior:"allow"` and the original `updatedInput`. Codex returns the supplied string `"acceptForSession"` or the complete supplied `{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":[…]}}` as `result.decision`. These are offered only for the request that supplied them; an unavailable choice leaves it unanswered. `claude-deny.jsonl` and `codex-steer.jsonl` contain the real suggestion shapes.
+- **Context:** after each Claude `result`, a worker sends `{subtype:"get_context_usage"}` (never a blocking write from the stdout reader); the nested control response supplies `totalTokens`, `maxTokens`, `percentage`. Codex notifications supply `tokenUsage.total.totalTokens` and `tokenUsage.modelContextWindow`; a missing or zero window yields no percentage. Both become `AgentEvent::ContextUsage`, persisted with the session. Compact is Claude user text `/compact` or Codex `thread/compact/start {threadId}`, allowed only in an idle running chat.
+- **Cost:** `claude-commands.jsonl` proves `total_cost_usd` is cumulative: `/model` repeats the previous cost and `/clear` resets it. Store the last agent counter and add only its increase (or the new counter after a reset); retain the session total across Wake. Codex reports no cost in this protocol, so the UI shows unknown, not zero.
+
+Not live-verified here: clearing a running model/effort override by sending JSON `null` (as used by the Default menu item). Non-null changes and all context replies are covered by offline synthetic exchanges based on the recorded research. No real CLI was run for these changes.
 
 ## 3. Terminal mode (both agents and Blank Terminal)
 

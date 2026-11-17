@@ -11,6 +11,7 @@ test("generated Settings binding matches the Rust shape", () => {
     claude_path: null, codex_path: null, worktree_root: null,
     sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
     onboarding_done: false,
+    claude_defaults: { permission_mode: "ask" }, codex_defaults: { permission_mode: "ask" },
   };
   expect(s.sidebar.layout).toBe("detailed");
 });

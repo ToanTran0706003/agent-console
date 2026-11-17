@@ -5,8 +5,9 @@ type Translate = (key: Key, vars?: Record<string, string | number>) => string;
 
 export type ToolsBlock = { kind: "tools"; items: TranscriptItem[]; commands: number; edits: number; other: number; failed: number };
 export type PermissionBlock = { kind: "permission"; request: TranscriptItem; resolved?: TranscriptItem };
+export type QuestionBlock = { kind: "question"; request: TranscriptItem; resolved?: TranscriptItem };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock;
 
 /** Shell tools run commands. On Windows Claude calls its shell `PowerShell` (PROTOCOLS §1); Codex's commands arrive as `Bash`. */
 const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
@@ -15,12 +16,13 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 /**
  * Turns the persisted events into what the chat shows. Tool starts, ends and file changes that follow each other are one
  * `tools` block (counted for its summary); a permission request and its answer are one `permission` block at the request's
- * place; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
+ * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
  * limits and deltas show nothing (a turn end only closes the run of tools).
  */
 export function groupTranscript(items: TranscriptItem[]): Block[] {
   const blocks: Block[] = [];
   const asked = new Map<string, PermissionBlock>();
+  const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
 
@@ -84,6 +86,17 @@ export function groupTranscript(items: TranscriptItem[]): Block[] {
       }
       case "permission_resolved": {
         const block = asked.get(e.request_id);
+        if (block) block.resolved = item;
+        break;
+      }
+      case "question_asked": {
+        const block: QuestionBlock = { kind: "question", request: item };
+        questions.set(e.request_id, block);
+        push(block);
+        break;
+      }
+      case "question_resolved": {
+        const block = questions.get(e.request_id);
         if (block) block.resolved = item;
         break;
       }

@@ -34,6 +34,11 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
     match inbound {
         Inbound::PermissionAsk { .. } => "permission_ask",
         Inbound::Commands(_) => "commands",
+        Inbound::QuestionAsk { .. } => "question_ask",
+        Inbound::Mode(_) => "mode",
+        Inbound::Models(_) => "models",
+        Inbound::ModelChanged(_) => "model_changed",
+        Inbound::EffortChanged(_) => "effort_changed",
         Inbound::Event(event) => match event {
             AgentEvent::SessionStarted { .. } => "session_started",
             AgentEvent::UserMessage { .. } => "user_message",
@@ -45,7 +50,10 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
             AgentEvent::FileChanged { .. } => "file_changed",
             AgentEvent::PermissionRequested { .. } => "permission_requested",
             AgentEvent::PermissionResolved { .. } => "permission_resolved",
+            AgentEvent::QuestionAsked { .. } => "question_asked",
+            AgentEvent::QuestionResolved { .. } => "question_resolved",
             AgentEvent::TurnCompleted { .. } => "turn_completed",
+            AgentEvent::ContextUsage { .. } => "context_usage",
             AgentEvent::RateLimit { .. } => "rate_limit",
             AgentEvent::Notice { .. } => "notice",
             AgentEvent::Error { .. } => "error",

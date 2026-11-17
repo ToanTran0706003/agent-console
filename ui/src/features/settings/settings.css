@@ -39,3 +39,8 @@
 .settings-shortcuts td { text-align: right; }
 .settings-shortcuts kbd { background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
 @media (max-width: 850px) { .settings-page { grid-template-columns: 150px minmax(0, 1fr); } .settings-field { grid-template-columns: minmax(0, 1fr); gap: 8px; } .settings-content { padding-right: 16px; } }
+
+/* a question asked in the page before something risky is saved (S-PM-2): the answer sits next to it */
+.settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }
+.settings-confirm > span { flex: 1 1 240px; font-weight: 600; }
+.settings-confirm button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }

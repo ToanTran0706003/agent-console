@@ -25,6 +25,7 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -49,6 +50,7 @@ export type EventPayload = {
   "commands-changed": { session_id: string; commands: AgentCommand[] };
   /** A sign-in terminal ended (S-AC-7): `code` is the CLI's exit code, `null` when it was cancelled or killed. */
   "login-ended": { login_id: string; code: number | null };
+  "models-changed": { session_id: string; models: AgentModel[] };
 };
 export type EventName = keyof EventPayload;
 
@@ -215,6 +217,19 @@ export interface Api {
   // ---- slash commands (S-CH-10) ----
   /** The commands the session's agent offers, in its order: `[]` for an agent that has none (Codex) and until its process has told the app. `commands-changed` brings every later list. */
   sessionCommands(id: string): Promise<AgentCommand[]>;
+
+  // ---- agent questions (S-CH-11) ----
+  /** The user's answer to a question of the agent: per question what was picked or typed, `null` to skip. Rejects with "This request was already answered" when it is gone, and with "every question needs an answer" when one has none. */
+  sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void>;
+
+  // ---- permission mode (S-PM-1) ----
+  /** Puts the session's agent in a permission mode; `bypass` never asks. A running Claude is asked and the session changes when it confirms (`session-changed`). Rejects for a mode the agent lacks (Codex has no `plan`). */
+  sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session>;
+  /** S-MD-1: catalog reported by the agent, empty before startup. */
+  sessionModels(id: string): Promise<AgentModel[]>;
+  sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
+  /** S-CX-2: compact an idle running chat using its native protocol. */
+  sessionCompact(id: string): Promise<void>;
 
   // ---- Files tab (S-DT-4..7) ----
   /**

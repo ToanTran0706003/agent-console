@@ -1,12 +1,36 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, BranchPlan, CreateSessionInput, QueuedMessage, SendOutcome, Session,
-    SessionPatch, SessionPeek, TranscriptItem,
+    AgentCommand, AgentModel, BranchPlan, CreateSessionInput, PermissionMode, QueuedMessage,
+    SendOutcome, Session, SessionPatch, SessionPeek, TranscriptItem,
 };
 use tauri::AppHandle;
 
 use super::blocking;
 use crate::state;
+
+/// S-MD-1: the catalog last sent by the session's agent.
+#[tauri::command]
+pub async fn session_models(app: AppHandle, id: String) -> Result<Vec<AgentModel>, String> {
+    Ok(state::core(&app)?.chat.models(&id))
+}
+
+#[tauri::command]
+pub async fn session_set_model_settings(
+    app: AppHandle,
+    id: String,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.set_model_settings(&id, model, effort)).await
+}
+
+/// S-CX-2: the provider-specific compact operation.
+#[tauri::command]
+pub async fn session_compact(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.compact(&id)).await
+}
 
 #[tauri::command]
 pub async fn sessions_list(app: AppHandle) -> Result<Vec<Session>, String> {
@@ -193,4 +217,31 @@ pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionP
 #[tauri::command]
 pub async fn session_commands(app: AppHandle, id: String) -> Result<Vec<AgentCommand>, String> {
     Ok(state::core(&app)?.chat.commands(&id))
+}
+
+/// The user's answer to a question of the agent (S-CH-11): per question what was picked or typed, `null` to skip.
+/// Rejects with "This request was already answered" when the question is gone (answered, or declined at its deadline)
+/// and with "every question needs an answer" for an answer that misses one.
+#[tauri::command]
+pub async fn session_answer_question(
+    app: AppHandle,
+    id: String,
+    request_id: String,
+    answers: Option<Vec<Vec<String>>>,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.answer_question(&id, &request_id, answers)).await
+}
+
+/// Puts the session's agent in a permission mode (S-PM-1); `bypass` never asks. A running Claude is asked and the
+/// session changes when it confirms (`session-changed`); rejects with "cannot be put in <mode> mode" for a mode its
+/// agent lacks.
+#[tauri::command]
+pub async fn session_set_permission_mode(
+    app: AppHandle,
+    id: String,
+    mode: PermissionMode,
+) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.set_permission_mode(&id, mode)).await
 }

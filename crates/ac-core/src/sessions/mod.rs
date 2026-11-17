@@ -17,8 +17,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    BranchPlan, CreateSessionInput, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch,
-    SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
+    BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
+    SessionMode, SessionPatch, SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -94,6 +94,18 @@ impl RuntimeReporter for SessionService {
                 terminal: true,
             },
         );
+    }
+}
+
+/// A chat session can be put in the modes its agent has; a terminal has no such control (S-PM-1).
+pub(crate) fn check_permission_mode(session: &Session, mode: PermissionMode) -> Result<()> {
+    if session.mode == SessionMode::Chat && mode.supported_by(session.agent) {
+        Ok(())
+    } else {
+        Err(CoreError::Invalid(format!(
+            "This session cannot be put in {} mode",
+            mode.name()
+        )))
     }
 }
 
@@ -254,6 +266,20 @@ impl SessionService {
             unread: false,
             created_at: now.clone(),
             updated_at: now,
+            model: None,
+            effort: None,
+            context_usage: None,
+            cost_usd: None,
+            // only a chat session has an agent to ask less of
+            permission_mode: match input.mode {
+                SessionMode::Chat => {
+                    self.settings
+                        .get()?
+                        .defaults_for(input.agent)
+                        .permission_mode
+                }
+                SessionMode::Terminal => PermissionMode::Ask,
+            },
         };
         queries::insert(&mut self.db.conn(), &session)?;
         drop(reservation);
@@ -428,7 +454,7 @@ impl SessionService {
 
     pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {
         let changed = self.db.conn().execute(
-            "UPDATE sessions SET agent_ref = ?2 WHERE id = ?1",
+            "UPDATE sessions SET agent_cost_usd = CASE WHEN agent_ref = ?2 THEN agent_cost_usd ELSE 0 END, agent_ref = ?2 WHERE id = ?1",
             rusqlite::params![id, agent_ref],
         )?;
         if changed == 0 {
@@ -488,6 +514,51 @@ impl SessionService {
             s.updated_at = now_rfc3339();
             queries::save(&conn, &s)?;
             s
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    /// Keeps the permission mode of a chat session (S-PM-1) and announces it. It does not reach the agent: that is
+    /// `ChatRuntime::set_permission_mode`, which calls this once the agent has the mode.
+    pub fn set_permission_mode(&self, id: &str, mode: PermissionMode) -> Result<Session> {
+        let session = {
+            let conn = self.db.conn();
+            let session = queries::get(&conn, id)?;
+            check_permission_mode(&session, mode)?;
+            if session.permission_mode == mode {
+                return Ok(session);
+            }
+            queries::set_permission_mode(&conn, id, mode)?;
+            Session {
+                permission_mode: mode,
+                ..session
+            }
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    /// Kept separately from title/note updates so only the runtime can confirm a live change (S-MD-1).
+    pub fn set_model_settings(
+        &self,
+        id: &str,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<Session> {
+        let session = {
+            let conn = self.db.conn();
+            let mut session = queries::get(&conn, id)?;
+            if session.mode != SessionMode::Chat || session.agent == crate::model::AgentKind::Blank
+            {
+                return Err(CoreError::Invalid(
+                    "This session has no model controls".into(),
+                ));
+            }
+            session.model = model;
+            session.effort = effort;
+            queries::save(&conn, &session)?;
+            session
         };
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         Ok(session)
@@ -576,6 +647,41 @@ impl SessionService {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
             let mut session = queries::get(&tx, id)?;
+            match &ev {
+                AgentEvent::ContextUsage {
+                    used_tokens,
+                    max_tokens,
+                    percent,
+                } => {
+                    session.context_usage = Some(crate::model::ContextUsage {
+                        used_tokens: *used_tokens,
+                        max_tokens: *max_tokens,
+                        percent: *percent,
+                    });
+                }
+                AgentEvent::TurnCompleted {
+                    cost_usd: Some(cost),
+                    ..
+                } if cost.is_finite() && *cost >= 0.0 => {
+                    let previous: f64 = tx.query_row(
+                        "SELECT agent_cost_usd FROM sessions WHERE id = ?1",
+                        [id],
+                        |r| r.get(0),
+                    )?;
+                    // A restarted CLI may reset its counter; otherwise only its increase is new cost.
+                    let added = if *cost >= previous {
+                        cost - previous
+                    } else {
+                        *cost
+                    };
+                    session.cost_usd = Some(session.cost_usd.unwrap_or(0.0) + added);
+                    tx.execute(
+                        "UPDATE sessions SET agent_cost_usd = ?2 WHERE id = ?1",
+                        rusqlite::params![id, cost],
+                    )?;
+                }
+                _ => {}
+            }
             if let (None, Some(pattern), AgentEvent::UserMessage { text, .. }) =
                 (&session.ticket, ticket_pattern.as_deref(), &ev)
             {

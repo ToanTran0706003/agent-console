@@ -1,9 +1,10 @@
 use super::{
-    event::{AgentEvent, PermissionDecision},
+    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview,
     process::LineProcess,
-    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, SpawnOptions,
+    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions,
 };
+use crate::model::{AgentModel, PermissionMode};
 use crate::{CoreError, Result};
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +27,11 @@ pub struct CodexParseState {
     turn_in: u64,
     turn_out: u64,
     pub reject_now: Vec<String>,
+    /// Requests to answer with a refusal that is a result (an MCP elicitation), not an error.
+    pub decline_now: Vec<String>,
+    /// The ids of the questions of each `item/tool/requestUserInput` not answered yet: the answer is keyed by them.
+    questions: HashMap<String, Vec<String>>,
+    permissions: HashMap<String, Value>,
 }
 
 pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -44,6 +50,30 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             let tool = match method {
                 "item/fileChange/requestApproval" => "Edit",
                 "item/commandExecution/requestApproval" => "Bash",
+                "item/tool/requestUserInput" => {
+                    let asked = user_input_questions(params);
+                    if asked.is_empty() {
+                        // nothing to show means nothing to answer: refuse it rather than wait for ever
+                        st.reject_now.push(request_id);
+                        return vec![];
+                    }
+                    st.questions.insert(
+                        request_id.clone(),
+                        asked.iter().map(|(id, _)| id.clone()).collect(),
+                    );
+                    return vec![Inbound::QuestionAsk {
+                        request_id,
+                        questions: asked.into_iter().map(|(_, q)| q).collect(),
+                    }];
+                }
+                // Codex also asks its own MCP tool approvals this way, but the answer of a form is not something the app can
+                // collect yet: decline at once (not an error: the tool call fails cleanly) and say so.
+                "mcpServer/elicitation/request" => {
+                    st.decline_now.push(request_id);
+                    return vec![Inbound::Event(AgentEvent::Notice {
+                        text: "notice.codex_elicitation_declined".into(),
+                    })];
+                }
                 _ => {
                     st.reject_now.push(request_id);
                     return if method == "item/permissions/requestApproval" {
@@ -67,10 +97,40 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                 })
                 .unwrap_or_else(|| params.clone());
             return vec![Inbound::PermissionAsk {
-                request_id,
+                choices: permission_choices(params),
+                request_id: {
+                    st.permissions.insert(request_id.clone(), params.clone());
+                    request_id
+                },
                 tool: tool.into(),
                 input,
             }];
+        }
+        if let Some(list) = v["result"]["data"]
+            .as_array()
+            .filter(|list| list.iter().all(|m| m["model"].is_string()))
+        {
+            return vec![Inbound::Models(
+                list.iter()
+                    .filter_map(|m| {
+                        Some(AgentModel {
+                            value: m["model"].as_str()?.into(),
+                            display_name: m["displayName"].as_str()?.into(),
+                            supported_efforts: m["supportedReasoningEfforts"]
+                                .as_array()
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(|e| e["reasoningEffort"].as_str())
+                                        .map(Into::into)
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            default_effort: m["defaultReasoningEffort"].as_str().map(Into::into),
+                            is_default: m["isDefault"].as_bool().unwrap_or(false),
+                        })
+                    })
+                    .collect(),
+            )];
         }
         if let Some(message) = v["error"]["message"].as_str() {
             out.push(AgentEvent::Error {
@@ -169,6 +229,18 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             }
         }
         "thread/tokenUsage/updated" => {
+            if let (Some(used_tokens), Some(max_tokens)) = (
+                p["tokenUsage"]["total"]["totalTokens"].as_u64(),
+                p["tokenUsage"]["modelContextWindow"].as_u64(),
+            ) {
+                if max_tokens > 0 {
+                    out.push(AgentEvent::ContextUsage {
+                        used_tokens,
+                        max_tokens,
+                        percent: used_tokens as f64 / max_tokens as f64 * 100.0,
+                    });
+                }
+            }
             st.turn_in = st
                 .turn_in
                 .saturating_add(p["tokenUsage"]["last"]["inputTokens"].as_u64().unwrap_or(0));
@@ -218,6 +290,46 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
     out.into_iter().map(Inbound::Event).collect()
 }
 
+/// The questions of an `item/tool/requestUserInput` with their ids (the answers are keyed by id) (S-CH-11).
+fn user_input_questions(params: &Value) -> Vec<(String, AskQuestion)> {
+    params["questions"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|q| {
+                    Some((
+                        q["id"].as_str()?.to_owned(),
+                        AskQuestion {
+                            header: q["header"].as_str().unwrap_or_default().into(),
+                            question: q["question"].as_str()?.into(),
+                            options: q["options"]
+                                .as_array()
+                                .map(|options| {
+                                    options
+                                        .iter()
+                                        .filter_map(|o| {
+                                            Some(AskOption {
+                                                label: o["label"].as_str()?.into(),
+                                                description: o["description"]
+                                                    .as_str()
+                                                    .unwrap_or_default()
+                                                    .into(),
+                                            })
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            multi_select: false,
+                            allow_other: q["isOther"].as_bool().unwrap_or(false),
+                            secret: q["isSecret"].as_bool().unwrap_or(false),
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn rate_limit_events(limits: &Value) -> Vec<AgentEvent> {
     ["primary", "secondary"]
         .into_iter()
@@ -263,6 +375,114 @@ pub fn encode_error(id: &str, code: i64, message: &str) -> String {
     json!({"jsonrpc":"2.0","id":rpc_id(id),"error":{"code":code,"message":message}}).to_string()
 }
 
+/// Additional decisions come only from availableDecisions (S-PM-4), including the amendment verbatim.
+fn permission_choices(params: &Value) -> Vec<PermissionDecision> {
+    let mut choices = Vec::new();
+    for value in params["availableDecisions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let choice = if value == "acceptForSession" {
+            Some(PermissionDecision::AllowForSession)
+        } else if value.get("acceptWithExecpolicyAmendment").is_some() {
+            Some(PermissionDecision::AllowWithExecpolicy)
+        } else {
+            None
+        };
+        if let Some(choice) = choice {
+            if !choices.contains(&choice) {
+                choices.push(choice);
+            }
+        }
+    }
+    choices
+}
+
+pub fn encode_permission(
+    id: &str,
+    decision: &PermissionDecision,
+    params: &Value,
+) -> Result<String> {
+    let answer = match decision {
+        PermissionDecision::Allow => json!("accept"),
+        PermissionDecision::Deny { .. } => json!("decline"),
+        extra => {
+            if !permission_choices(params).contains(extra) {
+                return Err(CoreError::Invalid(
+                    "This permission decision was not offered".into(),
+                ));
+            }
+            match extra {
+                PermissionDecision::AllowForSession => json!("acceptForSession"),
+                PermissionDecision::AllowWithExecpolicy => params["availableDecisions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v.get("acceptWithExecpolicyAmendment").is_some())
+                    .unwrap()
+                    .clone(),
+                _ => {
+                    return Err(CoreError::Invalid(
+                        "This permission decision was not offered".into(),
+                    ))
+                }
+            }
+        }
+    };
+    Ok(encode_response(id, json!({"decision":answer})))
+}
+
+/// The answer to an `item/tool/requestUserInput` (S-CH-11): the answers per question id; a refusal is an error reply,
+/// which the turn takes as "cancelled" and goes on (an empty `answers` leaves it waiting).
+pub fn encode_question_answer(
+    request_id: &str,
+    question_ids: &[String],
+    answers: Option<&[Vec<String>]>,
+) -> String {
+    match answers {
+        Some(answers) => {
+            let given: serde_json::Map<String, Value> = question_ids
+                .iter()
+                .zip(answers)
+                .map(|(id, a)| (id.clone(), json!({"answers":a})))
+                .collect();
+            encode_response(request_id, json!({"answers":given}))
+        }
+        None => encode_error(request_id, -32000, "The user declined to answer."),
+    }
+}
+
+/// The refusal of an MCP elicitation, which the app cannot show yet (S-CH-11).
+pub fn encode_elicitation_decline(request_id: &str) -> String {
+    encode_response(
+        request_id,
+        json!({"action":"decline","content":null,"_meta":null}),
+    )
+}
+
+/// What a mode comes to for Codex when a thread starts (S-PM-1): when it asks, and how far it can reach. `on-request` with a
+/// workspace sandbox is Codex's own "Auto" preset; `never` with full access is its "Full Access". Codex has no plan mode here,
+/// so that one asks as much as `Ask` does rather than ever something looser.
+fn thread_policy(mode: PermissionMode) -> Value {
+    let (approval, sandbox) = match mode {
+        PermissionMode::Ask | PermissionMode::Plan => ("untrusted", "workspace-write"),
+        PermissionMode::AcceptEdits => ("on-request", "workspace-write"),
+        PermissionMode::Bypass => ("never", "danger-full-access"),
+    };
+    json!({"approvalPolicy":approval,"sandbox":sandbox})
+}
+
+/// The same for `turn/start`, whose override stays in force for the next turns too: so every turn says it.
+fn turn_policy(mode: PermissionMode) -> Value {
+    let (approval, sandbox) = match mode {
+        PermissionMode::Ask | PermissionMode::Plan => ("untrusted", "workspaceWrite"),
+        PermissionMode::AcceptEdits => ("on-request", "workspaceWrite"),
+        PermissionMode::Bypass => ("never", "dangerFullAccess"),
+    };
+    json!({"approvalPolicy":approval,"sandboxPolicy":{"type":sandbox}})
+}
+
 pub fn user_input(text: &str, attachments: &[Attachment]) -> Value {
     let mut text = text.to_owned();
     for a in attachments {
@@ -284,6 +504,9 @@ pub struct CodexHandle {
     state: Arc<Mutex<CodexParseState>>,
     next_id: AtomicU64,
     model: Option<String>,
+    effort: Option<String>,
+    /// What each new turn is started with (S-PM-1).
+    mode: PermissionMode,
 }
 
 impl CodexHandle {
@@ -332,11 +555,30 @@ impl CodexHandle {
             &opts.cwd,
             &env,
             Box::new(move |line| {
-                let (inbound, rejects) = {
+                let (inbound, rejects, declines) = {
                     let mut state = reader_state.lock().unwrap();
                     let inbound = parse_line(&line, &mut state);
-                    (inbound, std::mem::take(&mut state.reject_now))
+                    (
+                        inbound,
+                        std::mem::take(&mut state.reject_now),
+                        std::mem::take(&mut state.decline_now),
+                    )
                 };
+                for id in declines {
+                    if let Some(process) = reader_process.upgrade() {
+                        let result = process
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .expect("spawned process")
+                            .write_line(&encode_elicitation_decline(&id));
+                        if let Err(error) = result {
+                            reader_inbound(Inbound::Event(AgentEvent::Error {
+                                message: error.to_string(),
+                            }));
+                        }
+                    }
+                }
                 let unsupported_profile = inbound.iter().any(|i| matches!(i,
                     Inbound::Event(AgentEvent::Notice { text }) if text == "notice.codex_permissions_unsupported"));
                 for id in rejects {
@@ -372,14 +614,16 @@ impl CodexHandle {
             state,
             next_id: AtomicU64::new(1),
             model: opts.model,
+            effort: opts.effort,
+            mode: opts.permission_mode,
         };
         handle.request("initialize", json!({
             "clientInfo":{"name":"agent-console","title":null,"version":env!("CARGO_PKG_VERSION")},
             "capabilities":{"experimentalApi":false}
         }))?;
         handle.write_line(&encode_notification("initialized"))?;
-        let mut params =
-            json!({"cwd":opts.cwd,"approvalPolicy":"untrusted","sandbox":"workspace-write"});
+        let mut params = thread_policy(handle.mode);
+        params["cwd"] = json!(opts.cwd);
         if let Some(model) = &handle.model {
             params["model"] = json!(model);
         }
@@ -391,6 +635,7 @@ impl CodexHandle {
         };
         handle.request(method, params)?;
         handle.request("account/rateLimits/read", Value::Null)?;
+        handle.request("model/list", json!({}))?;
         Ok(handle)
     }
 
@@ -443,8 +688,14 @@ impl CodexHandle {
             params["expectedTurnId"] = json!(turn);
             "turn/steer"
         } else {
-            if let Some(model) = &self.model {
-                params["model"] = json!(model);
+            // Null clears a sticky override and follows the CLI's default on the next turn.
+            params["model"] = json!(self.model);
+            params["effort"] = json!(self.effort);
+            if let Value::Object(policy) = turn_policy(self.mode) {
+                params
+                    .as_object_mut()
+                    .expect("params is an object")
+                    .extend(policy);
             }
             "turn/start"
         };
@@ -472,11 +723,16 @@ impl AgentHandle for CodexHandle {
     }
 
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
-        let answer = match decision {
-            PermissionDecision::Allow => "accept",
-            PermissionDecision::Deny { .. } => "decline",
-        };
-        self.write_line(&encode_response(request_id, json!({"decision":answer})))?;
+        let params = self
+            .state
+            .lock()
+            .unwrap()
+            .permissions
+            .get(request_id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
+        self.write_line(&encode_permission(request_id, decision, &params)?)?;
+        self.state.lock().unwrap().permissions.remove(request_id);
         if let PermissionDecision::Deny {
             reason: Some(reason),
         } = decision
@@ -484,6 +740,40 @@ impl AgentHandle for CodexHandle {
             self.steer(&format!("Denied: {reason}"), &[])?;
         }
         Ok(())
+    }
+
+    fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()> {
+        let ids = self
+            .state
+            .lock()
+            .unwrap()
+            .questions
+            .remove(request_id)
+            .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
+        self.write_line(&encode_question_answer(request_id, &ids, answers))
+    }
+
+    /// Nothing to ask: the policy goes with the next `turn/start`, so the change is the session's at once.
+    fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange> {
+        self.mode = mode;
+        Ok(ModeChange::Applied)
+    }
+
+    fn set_model_settings(
+        &mut self,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<ModeChange> {
+        self.model = model;
+        self.effort = effort;
+        Ok(ModeChange::Applied)
+    }
+
+    fn compact(&mut self) -> Result<()> {
+        self.request(
+            "thread/compact/start",
+            json!({"threadId":self.thread_id()?}),
+        )
     }
 
     fn shutdown(&mut self) {
@@ -612,7 +902,8 @@ mod tests {
             vec![Inbound::PermissionAsk {
                 request_id: "request-x".into(),
                 tool: "Edit".into(),
-                input: json!({"itemId":"missing","reason":"why"})
+                input: json!({"itemId":"missing","reason":"why"}),
+                choices: vec![]
             }]
         );
     }
@@ -680,7 +971,9 @@ mod tests {
                 "thinking",
                 "permission_ask",
                 "file_changed",
+                "context_usage",
                 "rate_limit",
+                "context_usage",
                 "rate_limit",
                 "turn_completed"
             ]
@@ -700,6 +993,7 @@ mod tests {
                 request_id,
                 tool,
                 input,
+                ..
             } => {
                 assert_eq!(request_id, "0");
                 assert_eq!(tool, "Edit");
@@ -717,7 +1011,7 @@ mod tests {
             })
         );
         assert_eq!(
-            all[4],
+            all[5],
             Inbound::Event(AgentEvent::RateLimit {
                 window: "seven_day".into(),
                 used_percent: 16.0,
@@ -896,5 +1190,179 @@ mod tests {
         assert_eq!(window_name(300), "five_hour");
         assert_eq!(window_name(10080), "seven_day");
         assert_eq!(window_name(60), "60m");
+    }
+
+    fn colour_question() -> AskQuestion {
+        AskQuestion {
+            header: "Colour".into(),
+            question: "Which colour?".into(),
+            options: vec![
+                crate::agents::event::AskOption {
+                    label: "Red".into(),
+                    description: "Choose Red.".into(),
+                },
+                crate::agents::event::AskOption {
+                    label: "Blue".into(),
+                    description: "Choose Blue.".into(),
+                },
+            ],
+            multi_select: false,
+            allow_other: true,
+            secret: false,
+        }
+    }
+    // S-CH-11
+    #[test]
+    fn request_user_input_becomes_a_question() {
+        let mut st = CodexParseState::default();
+        let all = replay("codex-question.jsonl", &mut st);
+        let asked: Vec<_> = all
+            .iter()
+            .filter_map(|i| match i {
+                Inbound::QuestionAsk {
+                    request_id,
+                    questions,
+                } => Some((request_id.as_str(), questions)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked.len(), 1, "{all:?}");
+        assert_eq!(asked[0].0, "0", "the request id is the JSON-RPC id");
+        assert_eq!(asked[0].1, &vec![colour_question()]);
+        assert!(st.reject_now.is_empty(), "it is not rejected any more");
+    }
+    // S-CH-11
+    #[test]
+    fn the_answer_is_what_the_recording_sent() {
+        let sent = host_to_cli("codex-question.jsonl")
+            .into_iter()
+            .find(|v| v["result"]["answers"].is_object())
+            .expect("the recording holds the answer");
+        let encoded =
+            encode_question_answer("0", &["colour".to_string()], Some(&[vec!["Red".into()]]));
+        assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), sent);
+    }
+    // S-CH-11
+    #[test]
+    fn a_picked_label_and_a_typed_text_both_go_in_the_answers_of_that_question() {
+        let sent: Value = serde_json::from_str(&encode_question_answer(
+            "9",
+            &["a".to_string(), "b".to_string()],
+            Some(&[vec!["Red".into(), "my own".into()], vec!["x".into()]]),
+        ))
+        .unwrap();
+        assert_eq!(sent["id"], json!(9));
+        assert_eq!(
+            sent["result"],
+            json!({"answers":{"a":{"answers":["Red","my own"]},"b":{"answers":["x"]}}})
+        );
+    }
+    // S-CH-11
+    #[test]
+    fn refusing_a_question_is_an_error_reply_not_an_empty_answer() {
+        let sent: Value =
+            serde_json::from_str(&encode_question_answer("0", &["colour".to_string()], None))
+                .unwrap();
+        assert_eq!(sent["id"], json!(0));
+        assert!(sent.get("result").is_none(), "{sent}");
+        assert_eq!(sent["error"]["message"], "The user declined to answer.");
+    }
+    // S-CH-11
+    #[test]
+    fn an_mcp_elicitation_is_declined_and_noticed_instead_of_left_hanging() {
+        // Shape from the generated schema (McpServerElicitationRequestParams, mode "form"): not recorded, no MCP server asks on its own.
+        let line = json!({"jsonrpc":"2.0","id":7,"method":"mcpServer/elicitation/request","params":{
+            "threadId":"t","turnId":null,"serverName":"docs","mode":"form","_meta":null,
+            "message":"Which workspace?","requestedSchema":{"type":"object","properties":{"ws":{"type":"string"}}}}})
+        .to_string();
+        let mut st = CodexParseState::default();
+        assert_eq!(
+            parse_line(&line, &mut st),
+            vec![Inbound::Event(AgentEvent::Notice {
+                text: "notice.codex_elicitation_declined".into()
+            })]
+        );
+        assert_eq!(st.decline_now, vec!["7".to_string()]);
+        assert!(st.reject_now.is_empty());
+        let reply: Value = serde_json::from_str(&encode_elicitation_decline("7")).unwrap();
+        assert_eq!(reply["id"], json!(7));
+        assert_eq!(
+            reply["result"],
+            json!({"action":"decline","content":null,"_meta":null})
+        );
+    }
+    // S-PM-1
+    #[test]
+    fn each_mode_is_an_approval_policy_and_a_sandbox() {
+        assert_eq!(
+            thread_policy(PermissionMode::Ask),
+            json!({"approvalPolicy":"untrusted","sandbox":"workspace-write"})
+        );
+        assert_eq!(
+            thread_policy(PermissionMode::AcceptEdits),
+            json!({"approvalPolicy":"on-request","sandbox":"workspace-write"})
+        );
+        assert_eq!(
+            thread_policy(PermissionMode::Bypass),
+            json!({"approvalPolicy":"never","sandbox":"danger-full-access"})
+        );
+        assert_eq!(
+            turn_policy(PermissionMode::Bypass),
+            json!({"approvalPolicy":"never","sandboxPolicy":{"type":"dangerFullAccess"}})
+        );
+        // Codex has no plan mode here: the mode falls back to what asks the most, never to something looser
+        assert_eq!(
+            thread_policy(PermissionMode::Plan),
+            thread_policy(PermissionMode::Ask)
+        );
+        assert_eq!(
+            turn_policy(PermissionMode::Plan),
+            turn_policy(PermissionMode::Ask)
+        );
+    }
+    // S-PM-1
+    #[test]
+    fn the_thread_and_the_turns_carry_the_policy_as_the_recording_did() {
+        let rows = host_to_cli("codex-mode.jsonl");
+        let thread = rows.iter().find(|m| m["method"] == "thread/start").unwrap();
+        for (key, value) in thread_policy(PermissionMode::Ask).as_object().unwrap() {
+            assert_eq!(&thread["params"][key], value, "thread/start {key}");
+        }
+        let turns: Vec<&Value> = rows
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .collect();
+        assert_eq!(turns.len(), 2);
+        for (turn, mode) in turns
+            .iter()
+            .zip([PermissionMode::Bypass, PermissionMode::Ask])
+        {
+            for (key, value) in turn_policy(mode).as_object().unwrap() {
+                assert_eq!(
+                    &turn["params"][key], value,
+                    "turn/start {key} under {mode:?}"
+                );
+            }
+        }
+    }
+    // S-PM-1
+    #[test]
+    fn nothing_is_asked_under_never_and_the_next_turn_asks_again() {
+        let all = replay("codex-mode.jsonl", &mut Default::default());
+        let at = |f: fn(&Inbound) -> bool| -> Vec<usize> {
+            all.iter()
+                .enumerate()
+                .filter(|(_, i)| f(i))
+                .map(|(n, _)| n)
+                .collect()
+        };
+        let asks = at(|i| matches!(i, Inbound::PermissionAsk { .. }));
+        let done = at(|i| matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. })));
+        assert_eq!(done.len(), 2);
+        assert_eq!(asks.len(), 1, "one approval in the whole run");
+        assert!(
+            done[0] < asks[0] && asks[0] < done[1],
+            "it belongs to the second turn"
+        );
     }
 }

@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::model::{
-    AgentCommand, LedgerBadge, Project, QueuedMessage, Session, Settings, TranscriptItem,
-    UsageSnapshot,
+    AgentCommand, AgentModel, LedgerBadge, Project, QueuedMessage, Session, Settings,
+    TranscriptItem, UsageSnapshot,
 };
 
 /// Something the core tells the UI about. Each milestone adds its own variants
@@ -41,6 +41,10 @@ pub enum CoreEvent {
         login_id: String,
         code: Option<i32>,
     },
+    ModelsChanged {
+        session_id: String,
+        models: Vec<AgentModel>,
+    },
 }
 
 impl CoreEvent {
@@ -58,6 +62,7 @@ impl CoreEvent {
             CoreEvent::QueueChanged { .. } => "queue-changed",
             CoreEvent::CommandsChanged { .. } => "commands-changed",
             CoreEvent::LoginEnded { .. } => "login-ended",
+            CoreEvent::ModelsChanged { .. } => "models-changed",
         }
     }
 
@@ -89,6 +94,9 @@ impl CoreEvent {
             } => serde_json::json!({ "session_id": session_id, "commands": commands }),
             CoreEvent::LoginEnded { login_id, code } => {
                 serde_json::json!({ "login_id": login_id, "code": code })
+            }
+            CoreEvent::ModelsChanged { session_id, models } => {
+                serde_json::json!({ "session_id": session_id, "models": models })
             }
         }
     }

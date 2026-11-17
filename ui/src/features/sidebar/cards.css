@@ -297,3 +297,16 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* a session whose agent never asks (S-PM-2): red on every card, in both layouts */
+.wbp {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-transform: uppercase;
+}

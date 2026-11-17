@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Record real Claude Code / Codex traffic as a sanitised replay fixture (task M4-T01).
 //
-//   node tools/record-fixture.mjs --agent claude|codex --scenario permission|deny|interrupt|steer|image|partial|commands \
+//   node tools/record-fixture.mjs --agent claude|codex --scenario permission|deny|interrupt|steer|image|partial|commands|question|plan|mode \
 //        --out fixtures/protocol/<name>.jsonl [--model <m>] [--forbid word,word] [--drop-env PREFIX,PREFIX]
 //        [--raw <file>] [--from-raw <file>]
 //
@@ -9,6 +9,17 @@
 // each for a plain message, `/model haiku`, a project command (`/greet world`), `/compact` and `/clear`. It is the one
 // scenario that keeps the initialize reply (reduced to `commands`) and that runs without `--safe-mode`, because safe mode
 // switches custom commands and skills off.
+//
+// Scenario `question` is the agent putting a question to the user: Claude's AskUserQuestion tool, answered with the
+// first option of each question; for Codex it is item/tool/requestUserInput, which Codex only sends under
+// `experimentalApi` in a `plan` collaboration mode (the app's own spawn line has neither, see PROTOCOLS.md).
+// Scenario `plan` (claude only) switches to plan mode first, so the run ends with ExitPlanMode, which is approved.
+//
+// Scenario `mode` is the permission mode changed from outside (S-PM-1). Claude: spawned with
+// --allow-dangerously-skip-permissions (which the app always passes), then set_permission_mode acceptEdits, default and
+// bypassPermissions, each acknowledged, then one Write turn that no permission request interrupts; the initialize reply
+// is reduced to the model list and the current mode. Codex: one turn with approvalPolicy never + dangerFullAccess (no
+// approval), then one with untrusted + workspaceWrite (asks again).
 //
 // Needs Node >= 22, git and the real CLI, logged in. A run costs a few cents (Claude defaults to `--model haiku`).
 // Output: one `{"_dir": "host->cli" | "cli->host", "msg": {...}}` per line, the layout of the first two fixtures.
@@ -40,7 +51,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 
-const SCENARIOS = ['permission', 'deny', 'interrupt', 'steer', 'image', 'partial', 'commands'];
+const SCENARIOS = ['permission', 'deny', 'interrupt', 'steer', 'image', 'partial', 'commands', 'question', 'plan', 'mode'];
 // One turn per entry of the `commands` scenario; each must end in its own `result` before the next line goes out.
 const COMMAND_STEPS = ['Reply with the single word hi.', '/model haiku', '/greet world', '/compact', '/clear'];
 const PROMPT = {
@@ -49,6 +60,12 @@ const PROMPT = {
   steer: 'Run `ping -n 8 127.0.0.1`, then say done.',
   image: 'What colour is this image? One word.',
   partial: 'Say hello in five words.',
+  mode: 'Create a file named mode.txt containing the word ok. Use the Write tool. Do nothing else.',
+  plan: 'Plan how to create a file named plan.txt containing the word ok, then present the plan for approval. Keep the plan to one line. After approval, create the file.',
+};
+const QUESTION = {
+  claude: 'Use the AskUserQuestion tool to ask me which colour I prefer: red, green or blue (single choice, header "Colour"). After I answer, reply with only my answer in one word.',
+  codex: 'Use the request_user_input tool to ask me ONE question: "Which colour?" with options Red and Blue. After my answer, reply with just the colour.',
 };
 PROMPT.deny = PROMPT.permission;
 const STEER_TEXT = 'Also create bye.txt containing bye.';
@@ -66,7 +83,7 @@ function parseArgs(argv) {
   if (!a['from-raw']) {
     if (!['claude', 'codex'].includes(a.agent)) die('--agent must be claude or codex');
     if (!SCENARIOS.includes(a.scenario)) die(`--scenario must be one of ${SCENARIOS.join('|')}`);
-    if (['partial', 'commands'].includes(a.scenario) && a.agent !== 'claude') die(`scenario ${a.scenario} is claude only`);
+    if (['partial', 'commands', 'plan'].includes(a.scenario) && a.agent !== 'claude') die(`scenario ${a.scenario} is claude only`);
   }
   return a;
 }
@@ -187,7 +204,8 @@ const endIndex = (rows, agent) => lastIndex(rows, agent === 'claude' ? isResult 
 function claudePlan(a) {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--include-partial-messages',
-    '--model', a.model ?? 'haiku', ...(a.scenario === 'commands' ? [] : ['--safe-mode']), '--setting-sources', 'project'];
+    '--model', a.model ?? 'haiku', ...(a.scenario === 'commands' ? [] : ['--safe-mode']), '--setting-sources', 'project',
+    ...(a.scenario === 'mode' ? ['--allow-dangerously-skip-permissions'] : [])];
   return { cmd: 'claude', args, run: (p) => runClaude(p, a.scenario) };
 }
 
@@ -210,18 +228,40 @@ async function runClaudeCommands(p) {
   }
 }
 
+// The permission mode changed from outside: three set_permission_mode requests, each acknowledged, then a Write turn.
+async function runClaudeMode(p) {
+  p.on((m) => { // a Write in bypass mode must not ask; answer anything that does, so a failure shows as a result
+    if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') p.send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { behavior: 'allow', updatedInput: m.request.input } } });
+    else if (m.type === 'control_request') p.send({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'not supported by the recorder' } });
+  });
+  p.send({ type: 'control_request', request_id: 'init1', request: { subtype: 'initialize' } });
+  for (const [i, mode] of ['acceptEdits', 'default', 'bypassPermissions'].entries()) {
+    const id = `mode${i + 1}`;
+    p.send({ type: 'control_request', request_id: id, request: { subtype: 'set_permission_mode', mode } });
+    await p.until((log) => log.find((r) => fromCli(r) && r.msg.type === 'control_response' && r.msg.response?.request_id === id), 30_000, `the reply to ${id}`);
+  }
+  p.send({ type: 'user', message: { role: 'user', content: PROMPT.mode } });
+  await p.until((log) => log.some(isResult), SAFETY_MS, 'result');
+}
+
 async function runClaude(p, s) {
   if (s === 'commands') return runClaudeCommands(p);
+  if (s === 'mode') return runClaudeMode(p);
   const results = () => p.log.filter(isResult).length;
   let users = 0, steered = false, interrupted = false, timer;
   const user = (content) => { users++; p.send({ type: 'user', message: { role: 'user', content } }); };
   p.send({ type: 'control_request', request_id: 'init1', request: { subtype: 'initialize' } });
+  if (s === 'plan') p.send({ type: 'control_request', request_id: 'mode1', request: { subtype: 'set_permission_mode', mode: 'plan' } });
   user(s === 'image'
     ? [{ type: 'text', text: PROMPT.image }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: redPng().toString('base64') } }]
-    : PROMPT[s]);
+    : s === 'question' ? QUESTION.claude : PROMPT[s]);
   p.on((m) => {
     if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') {
-      const response = s === 'deny' ? { behavior: 'deny', message: 'not now' } : { behavior: 'allow', updatedInput: m.request.input };
+      let response = s === 'deny' ? { behavior: 'deny', message: 'not now' } : { behavior: 'allow', updatedInput: m.request.input };
+      if (m.request.tool_name === 'AskUserQuestion') { // the first option of every question
+        const questions = m.request.input.questions;
+        response = { behavior: 'allow', updatedInput: { ...m.request.input, answers: Object.fromEntries(questions.map((q) => [q.question, q.options[0].label])) } };
+      }
       p.send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } });
       if (s === 'interrupt' && !timer) {
         timer = setTimeout(() => { interrupted = true; p.send({ type: 'control_request', request_id: 'int1', request: { subtype: 'interrupt' } }); }, 3000);
@@ -264,7 +304,9 @@ async function runCodex(p, a, repo) {
     return r.result;
   };
   p.on((m) => {
-    if (m.id !== undefined && m.method) { // server request: approvals are the only ones we know
+    if (m.id !== undefined && m.method === 'item/tool/requestUserInput') { // the first option of every question
+      p.send({ jsonrpc: '2.0', id: m.id, result: { answers: Object.fromEntries(m.params.questions.map((q) => [q.id, { answers: [q.options?.[0]?.label ?? 'ok'] }])) } });
+    } else if (m.id !== undefined && m.method) { // server request: approvals are the only other ones we know
       const known = /^item\/(commandExecution|fileChange)\/requestApproval$/.test(m.method);
       p.send(known
         ? { jsonrpc: '2.0', id: m.id, result: { decision: s === 'deny' ? 'decline' : 'accept' } }
@@ -281,17 +323,31 @@ async function runCodex(p, a, repo) {
     }
   });
   try {
-    await call('initialize', { clientInfo: { name: 'agent-console', title: null, version: '0.1.0' }, capabilities: { experimentalApi: false } });
+    await call('initialize', { clientInfo: { name: 'agent-console', title: null, version: '0.1.0' }, capabilities: { experimentalApi: s === 'question' } });
     p.send({ jsonrpc: '2.0', method: 'initialized' });
     const { thread } = await call('thread/start', { cwd: repo, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(a.model && { model: a.model }) });
     threadId = thread.id;
-    const input = [{ type: 'text', text: PROMPT[s], text_elements: [] }];
+    const input = [{ type: 'text', text: s === 'question' ? QUESTION.codex : PROMPT[s], text_elements: [] }];
     if (s === 'image') {
       const png = path.join(repo, 'red.png');
       fs.writeFileSync(png, redPng());
       input.push({ type: 'localImage', path: png });
     }
-    await call('turn/start', { threadId, input });
+    // request_user_input exists in the plan collaboration mode only (default mode: "I can't use request_user_input")
+    const mode = s === 'question' ? { collaborationMode: { mode: 'plan', settings: { model: a.model ?? 'gpt-6-luna', reasoning_effort: 'low', developer_instructions: null } } } : {};
+    if (s === 'mode') {
+      // two turns: nothing is asked under never + dangerFullAccess; the same thread asks again under untrusted + workspaceWrite
+      const turns = [
+        ['Run exactly this PowerShell command and nothing else: Set-Content -Path mode.txt -Value ok', { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } }],
+        ['Run exactly this PowerShell command and nothing else: Write-Output mode-ask', { approvalPolicy: 'untrusted', sandboxPolicy: { type: 'workspaceWrite' } }],
+      ];
+      for (const [i, [text, policy]] of turns.entries()) {
+        await call('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }], effort: 'low', ...policy });
+        await p.until((log) => log.filter(isTurnDone).length > i, SAFETY_MS, 'turn/completed');
+      }
+      return;
+    }
+    await call('turn/start', { threadId, input, ...(s === 'question' && { effort: 'low' }), ...mode });
     await p.until((log) => log.some(isTurnDone), SAFETY_MS, 'turn/completed');
   } finally {
     clearTimeout(timer);
@@ -337,10 +393,19 @@ const root = (sub) => (m) => {
   return sub ? base + sep + sub : base;
 };
 
+// The CLI also prints a path under the home folder as `~\x` (the "description" of a permission request).
+function tildeRule(home, p, sub) {
+  const rel = path.relative(home, p).split(/[\\/]+/).filter(Boolean);
+  if (!rel.length || rel[0] === '..') return null;
+  return [new RegExp(`~[\\\\/]+${rel.map(esc).join('[\\\\/]+')}(?![\\w~-])`, 'gi'), (m) => `~${m[1]}${sub}`];
+}
+
 function makeScrub(meta, forbid) {
+  const tilde = [[meta.claudeDir, '.claude'], [meta.codexHome, '.codex']].filter(([p]) => p).map(([p, sub]) => tildeRule(meta.home, p, sub)).filter(Boolean);
   const rules = [[meta.repo, ''], [meta.claudeDir, '.claude'], [meta.codexHome, '.codex'], [meta.home, '']]
     .filter(([p]) => p)
     .map(([p, sub]) => [spellings(p), root(sub)]);
+  rules.unshift(...tilde); // before the home rule: `~\AppData\...` is not an absolute path
   rules.push([/(?:\\\\\?\\)?(?:[A-Za-z]:|\/[A-Za-z])[\\/]+Users[\\/]+[^\\/\s"'<>|:]+/gi, root('')]); // any other profile, 8.3 names included
   rules.push([/[\w.+%-]+@[\w-]+(?:\.[\w-]+)+/g, '<redacted-email>'], [/@[\w-]+(?:\.[\w-]+)+/g, '@redacted.invalid']);
   rules.push([new RegExp(esc(meta.user), 'gi'), 'user'], [new RegExp(`\\b${esc(meta.host)}\\b`, 'gi'), 'host']);
@@ -397,9 +462,12 @@ function sanitise(rows, meta, forbid) {
       if (m.type === 'system' && String(m.subtype).startsWith('hook_')) continue;
       if (_dir === 'cli->host' && m.type === 'control_response' && m.response?.request_id === 'init1') {
         // the rest of the reply holds the account (email, organisation), models, paths and the process id
+        const reply = m.response.response ?? {};
         m.response.response = meta.scenario === 'commands'
-          ? { _note: 'initialize payload reduced to commands', commands: m.response.response?.commands ?? [] }
-          : { _note: 'initialize payload removed' };
+          ? { _note: 'initialize payload reduced to commands', commands: reply.commands ?? [] }
+          : meta.scenario === 'mode'
+            ? { _note: 'initialize payload reduced to the models and the mode', models: reply.models ?? [], current_permission_mode: reply.current_permission_mode }
+            : { _note: 'initialize payload removed' };
       }
       if (m.type === 'system' && m.subtype === 'init') m = pick(m, INIT_KEYS);
       // /compact feeds the model a summary of the conversation (and of the user's own instructions): the adapter ignores it

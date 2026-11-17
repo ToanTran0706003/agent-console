@@ -1,13 +1,14 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::model::{Session, TranscriptItem, Worktree};
+use crate::model::{PermissionMode, Session, TranscriptItem, Worktree};
 use crate::{CoreError, Result};
 
 const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
-    w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path) \
+    w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
+    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
     LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
@@ -60,6 +61,18 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         updated_at: row.get(17)?,
         worktree,
         cwd: row.get(23)?,
+        permission_mode: decode(row, 24)?,
+        model: row.get(25)?,
+        effort: row.get(26)?,
+        context_usage: row
+            .get::<_, Option<String>>(27)?
+            .map(|text| {
+                serde_json::from_str(&text).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(27, Type::Text, Box::new(e))
+                })
+            })
+            .transpose()?,
+        cost_usd: row.get(28)?,
     })
 }
 
@@ -86,14 +99,27 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
     }
     tx.execute(
         "INSERT INTO sessions(id, project_id, worktree_id, host_id, account_id, parent_id, \
-         title, creature, auto_named, agent, mode, state, work_status, note, pinned, ticket, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+         title, creature, auto_named, agent, mode, state, work_status, note, pinned, ticket, created_at, updated_at, \
+         permission_mode) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![s.id, s.project_id, s.worktree.as_ref().map(|w| &w.id), s.host_id,
             s.account_id, s.parent_id, s.title, s.creature, s.auto_named,
             encode(&s.agent)?, encode(&s.mode)?, encode(&s.state)?, encode(&s.work_status)?,
-            s.note, s.pinned, s.ticket, s.created_at, s.updated_at],
+            s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?],
     )?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Stores the permission mode (S-PM-1) and nothing else of the session.
+pub(crate) fn set_permission_mode(conn: &Connection, id: &str, mode: PermissionMode) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE sessions SET permission_mode = ?2 WHERE id = ?1",
+        params![id, encode(&mode)?],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("session {id}")));
+    }
     Ok(())
 }
 
@@ -101,7 +127,7 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
 pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
     conn.execute(
         "UPDATE sessions SET title = ?2, auto_named = ?3, state = ?4, work_status = ?5, \
-         note = ?6, pinned = ?7, updated_at = ?8 WHERE id = ?1",
+         note = ?6, pinned = ?7, updated_at = ?8, model = ?9, effort = ?10, context_usage = ?11, cost_usd = ?12 WHERE id = ?1",
         params![
             s.id,
             s.title,
@@ -110,7 +136,11 @@ pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
             encode(&s.work_status)?,
             s.note,
             s.pinned,
-            s.updated_at
+            s.updated_at,
+            s.model,
+            s.effort,
+            s.context_usage.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
+            s.cost_usd
         ],
     )?;
     Ok(())

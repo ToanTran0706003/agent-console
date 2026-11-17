@@ -1,5 +1,6 @@
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -23,6 +24,7 @@ export const statusKey = (provider: Provider, configDir: string | null) => `${pr
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  modelsBySession?: Record<string, AgentModel[]>;
   settings: Settings;
   appInfo: AppInfo;
   projects: Project[];
@@ -102,6 +104,10 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     cwd: path,
     host_id: "local",
     account_id: null,
+    model: null,
+    effort: null,
+    context_usage: null,
+    cost_usd: null,
     parent_id: null,
     title,
     creature: slug,
@@ -116,6 +122,7 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     unread: false,
     created_at: at(8),
     updated_at: at(8),
+    permission_mode: "ask",
     ...rest,
   };
 }
@@ -185,6 +192,8 @@ export function defaultSeed(): Seed {
       sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
       // the demo is an install that has been used: the welcome flow does not open over it (a test turns it off)
       onboarding_done: true,
+      claude_defaults: { permission_mode: "ask" },
+      codex_defaults: { permission_mode: "ask" },
     },
     appInfo: {
       version: "0.1.0",

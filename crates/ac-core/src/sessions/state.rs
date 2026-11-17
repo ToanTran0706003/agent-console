@@ -21,8 +21,18 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
         (_, StateInput::MarkedDone) => Done,
         (Starting | WaitingInput | Done, StateInput::UserSent) => Working,
         (Starting, StateInput::Agent(AgentEvent::SessionStarted { .. })) => WaitingInput,
-        (Working, StateInput::Agent(AgentEvent::PermissionRequested { .. })) => NeedsPermission,
-        (NeedsPermission, StateInput::Agent(AgentEvent::PermissionResolved { .. })) => Working,
+        (
+            Working,
+            StateInput::Agent(
+                AgentEvent::PermissionRequested { .. } | AgentEvent::QuestionAsked { .. },
+            ),
+        ) => NeedsPermission,
+        (
+            NeedsPermission,
+            StateInput::Agent(
+                AgentEvent::PermissionResolved { .. } | AgentEvent::QuestionResolved { .. },
+            ),
+        ) => Working,
         (Working | NeedsPermission, StateInput::Agent(AgentEvent::TurnCompleted { .. })) => {
             WaitingInput
         }
@@ -62,6 +72,7 @@ mod tests {
             tool: "Bash".into(),
             input: serde_json::json!({}),
             reason: None,
+            choices: None,
             deadline: "t".into(),
         };
         let resolved = AgentEvent::PermissionResolved {
