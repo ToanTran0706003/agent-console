@@ -317,4 +317,9 @@ export class TauriApi implements Api {
   sessionCommands(id: string): Promise<AgentCommand[]> {
     return invoke<AgentCommand[]>("session_commands", { id });
   }
+
+  // ---- agent questions (S-CH-11) ----
+  sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void> {
+    return invoke<void>("session_answer_question", { id, requestId, answers });
+  }
 }

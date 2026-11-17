@@ -6,6 +6,7 @@ import { Icon } from "../../ui/Icon";
 import { groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
+import { QuestionCard } from "./QuestionCard";
 import { ToolRunGroup } from "./ToolRunGroup";
 import "./chat.css";
 
@@ -67,10 +68,12 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
       return <ToolRunGroup block={block} />;
     case "permission":
       return <PermissionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
+    case "question":
+      return <QuestionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
   }
 }
 
-const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" ? b.request.seq : b.item.seq);
+const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
 
 /**
  * The conversation of one session: the persisted items grouped into bubbles, tool runs, thinking lines, notices and cards

@@ -1,5 +1,5 @@
 use super::{
-    event::{AgentEvent, PermissionDecision},
+    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview,
     process::LineProcess,
     ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, SpawnOptions,
@@ -26,6 +26,10 @@ pub struct CodexParseState {
     turn_in: u64,
     turn_out: u64,
     pub reject_now: Vec<String>,
+    /// Requests to answer with a refusal that is a result (an MCP elicitation), not an error.
+    pub decline_now: Vec<String>,
+    /// The ids of the questions of each `item/tool/requestUserInput` not answered yet: the answer is keyed by them.
+    questions: HashMap<String, Vec<String>>,
 }
 
 pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -44,6 +48,30 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             let tool = match method {
                 "item/fileChange/requestApproval" => "Edit",
                 "item/commandExecution/requestApproval" => "Bash",
+                "item/tool/requestUserInput" => {
+                    let asked = user_input_questions(params);
+                    if asked.is_empty() {
+                        // nothing to show means nothing to answer: refuse it rather than wait for ever
+                        st.reject_now.push(request_id);
+                        return vec![];
+                    }
+                    st.questions.insert(
+                        request_id.clone(),
+                        asked.iter().map(|(id, _)| id.clone()).collect(),
+                    );
+                    return vec![Inbound::QuestionAsk {
+                        request_id,
+                        questions: asked.into_iter().map(|(_, q)| q).collect(),
+                    }];
+                }
+                // Codex also asks its own MCP tool approvals this way, but the answer of a form is not something the app can
+                // collect yet: decline at once (not an error: the tool call fails cleanly) and say so.
+                "mcpServer/elicitation/request" => {
+                    st.decline_now.push(request_id);
+                    return vec![Inbound::Event(AgentEvent::Notice {
+                        text: "notice.codex_elicitation_declined".into(),
+                    })];
+                }
                 _ => {
                     st.reject_now.push(request_id);
                     return if method == "item/permissions/requestApproval" {
@@ -218,6 +246,46 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
     out.into_iter().map(Inbound::Event).collect()
 }
 
+/// The questions of an `item/tool/requestUserInput` with their ids (the answers are keyed by id) (S-CH-11).
+fn user_input_questions(params: &Value) -> Vec<(String, AskQuestion)> {
+    params["questions"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|q| {
+                    Some((
+                        q["id"].as_str()?.to_owned(),
+                        AskQuestion {
+                            header: q["header"].as_str().unwrap_or_default().into(),
+                            question: q["question"].as_str()?.into(),
+                            options: q["options"]
+                                .as_array()
+                                .map(|options| {
+                                    options
+                                        .iter()
+                                        .filter_map(|o| {
+                                            Some(AskOption {
+                                                label: o["label"].as_str()?.into(),
+                                                description: o["description"]
+                                                    .as_str()
+                                                    .unwrap_or_default()
+                                                    .into(),
+                                            })
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            multi_select: false,
+                            allow_other: q["isOther"].as_bool().unwrap_or(false),
+                            secret: q["isSecret"].as_bool().unwrap_or(false),
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn rate_limit_events(limits: &Value) -> Vec<AgentEvent> {
     ["primary", "secondary"]
         .into_iter()
@@ -261,6 +329,34 @@ pub fn encode_response(id: &str, result: Value) -> String {
 
 pub fn encode_error(id: &str, code: i64, message: &str) -> String {
     json!({"jsonrpc":"2.0","id":rpc_id(id),"error":{"code":code,"message":message}}).to_string()
+}
+
+/// The answer to an `item/tool/requestUserInput` (S-CH-11): the answers per question id; a refusal is an error reply,
+/// which the turn takes as "cancelled" and goes on (an empty `answers` leaves it waiting).
+pub fn encode_question_answer(
+    request_id: &str,
+    question_ids: &[String],
+    answers: Option<&[Vec<String>]>,
+) -> String {
+    match answers {
+        Some(answers) => {
+            let given: serde_json::Map<String, Value> = question_ids
+                .iter()
+                .zip(answers)
+                .map(|(id, a)| (id.clone(), json!({"answers":a})))
+                .collect();
+            encode_response(request_id, json!({"answers":given}))
+        }
+        None => encode_error(request_id, -32000, "The user declined to answer."),
+    }
+}
+
+/// The refusal of an MCP elicitation, which the app cannot show yet (S-CH-11).
+pub fn encode_elicitation_decline(request_id: &str) -> String {
+    encode_response(
+        request_id,
+        json!({"action":"decline","content":null,"_meta":null}),
+    )
 }
 
 pub fn user_input(text: &str, attachments: &[Attachment]) -> Value {
@@ -332,11 +428,30 @@ impl CodexHandle {
             &opts.cwd,
             &env,
             Box::new(move |line| {
-                let (inbound, rejects) = {
+                let (inbound, rejects, declines) = {
                     let mut state = reader_state.lock().unwrap();
                     let inbound = parse_line(&line, &mut state);
-                    (inbound, std::mem::take(&mut state.reject_now))
+                    (
+                        inbound,
+                        std::mem::take(&mut state.reject_now),
+                        std::mem::take(&mut state.decline_now),
+                    )
                 };
+                for id in declines {
+                    if let Some(process) = reader_process.upgrade() {
+                        let result = process
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .expect("spawned process")
+                            .write_line(&encode_elicitation_decline(&id));
+                        if let Err(error) = result {
+                            reader_inbound(Inbound::Event(AgentEvent::Error {
+                                message: error.to_string(),
+                            }));
+                        }
+                    }
+                }
                 let unsupported_profile = inbound.iter().any(|i| matches!(i,
                     Inbound::Event(AgentEvent::Notice { text }) if text == "notice.codex_permissions_unsupported"));
                 for id in rejects {
@@ -484,6 +599,17 @@ impl AgentHandle for CodexHandle {
             self.steer(&format!("Denied: {reason}"), &[])?;
         }
         Ok(())
+    }
+
+    fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()> {
+        let ids = self
+            .state
+            .lock()
+            .unwrap()
+            .questions
+            .remove(request_id)
+            .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
+        self.write_line(&encode_question_answer(request_id, &ids, answers))
     }
 
     fn shutdown(&mut self) {
@@ -896,5 +1022,105 @@ mod tests {
         assert_eq!(window_name(300), "five_hour");
         assert_eq!(window_name(10080), "seven_day");
         assert_eq!(window_name(60), "60m");
+    }
+
+    fn colour_question() -> AskQuestion {
+        AskQuestion {
+            header: "Colour".into(),
+            question: "Which colour?".into(),
+            options: vec![
+                crate::agents::event::AskOption {
+                    label: "Red".into(),
+                    description: "Choose Red.".into(),
+                },
+                crate::agents::event::AskOption {
+                    label: "Blue".into(),
+                    description: "Choose Blue.".into(),
+                },
+            ],
+            multi_select: false,
+            allow_other: true,
+            secret: false,
+        }
+    }
+    // S-CH-11
+    #[test]
+    fn request_user_input_becomes_a_question() {
+        let mut st = CodexParseState::default();
+        let all = replay("codex-question.jsonl", &mut st);
+        let asked: Vec<_> = all
+            .iter()
+            .filter_map(|i| match i {
+                Inbound::QuestionAsk {
+                    request_id,
+                    questions,
+                } => Some((request_id.as_str(), questions)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked.len(), 1, "{all:?}");
+        assert_eq!(asked[0].0, "0", "the request id is the JSON-RPC id");
+        assert_eq!(asked[0].1, &vec![colour_question()]);
+        assert!(st.reject_now.is_empty(), "it is not rejected any more");
+    }
+    // S-CH-11
+    #[test]
+    fn the_answer_is_what_the_recording_sent() {
+        let sent = host_to_cli("codex-question.jsonl")
+            .into_iter()
+            .find(|v| v["result"]["answers"].is_object())
+            .expect("the recording holds the answer");
+        let encoded =
+            encode_question_answer("0", &["colour".to_string()], Some(&[vec!["Red".into()]]));
+        assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), sent);
+    }
+    // S-CH-11
+    #[test]
+    fn a_picked_label_and_a_typed_text_both_go_in_the_answers_of_that_question() {
+        let sent: Value = serde_json::from_str(&encode_question_answer(
+            "9",
+            &["a".to_string(), "b".to_string()],
+            Some(&[vec!["Red".into(), "my own".into()], vec!["x".into()]]),
+        ))
+        .unwrap();
+        assert_eq!(sent["id"], json!(9));
+        assert_eq!(
+            sent["result"],
+            json!({"answers":{"a":{"answers":["Red","my own"]},"b":{"answers":["x"]}}})
+        );
+    }
+    // S-CH-11
+    #[test]
+    fn refusing_a_question_is_an_error_reply_not_an_empty_answer() {
+        let sent: Value =
+            serde_json::from_str(&encode_question_answer("0", &["colour".to_string()], None))
+                .unwrap();
+        assert_eq!(sent["id"], json!(0));
+        assert!(sent.get("result").is_none(), "{sent}");
+        assert_eq!(sent["error"]["message"], "The user declined to answer.");
+    }
+    // S-CH-11
+    #[test]
+    fn an_mcp_elicitation_is_declined_and_noticed_instead_of_left_hanging() {
+        // Shape from the generated schema (McpServerElicitationRequestParams, mode "form"): not recorded, no MCP server asks on its own.
+        let line = json!({"jsonrpc":"2.0","id":7,"method":"mcpServer/elicitation/request","params":{
+            "threadId":"t","turnId":null,"serverName":"docs","mode":"form","_meta":null,
+            "message":"Which workspace?","requestedSchema":{"type":"object","properties":{"ws":{"type":"string"}}}}})
+        .to_string();
+        let mut st = CodexParseState::default();
+        assert_eq!(
+            parse_line(&line, &mut st),
+            vec![Inbound::Event(AgentEvent::Notice {
+                text: "notice.codex_elicitation_declined".into()
+            })]
+        );
+        assert_eq!(st.decline_now, vec!["7".to_string()]);
+        assert!(st.reject_now.is_empty());
+        let reply: Value = serde_json::from_str(&encode_elicitation_decline("7")).unwrap();
+        assert_eq!(reply["id"], json!(7));
+        assert_eq!(
+            reply["result"],
+            json!({"action":"decline","content":null,"_meta":null})
+        );
     }
 }

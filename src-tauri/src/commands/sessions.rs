@@ -183,3 +183,17 @@ pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionP
 pub async fn session_commands(app: AppHandle, id: String) -> Result<Vec<AgentCommand>, String> {
     Ok(state::core(&app)?.chat.commands(&id))
 }
+
+/// The user's answer to a question of the agent (S-CH-11): per question what was picked or typed, `null` to skip.
+/// Rejects with "This request was already answered" when the question is gone (answered, or declined at its deadline)
+/// and with "every question needs an answer" for an answer that misses one.
+#[tauri::command]
+pub async fn session_answer_question(
+    app: AppHandle,
+    id: String,
+    request_id: String,
+    answers: Option<Vec<Vec<String>>>,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.answer_question(&id, &request_id, answers)).await
+}

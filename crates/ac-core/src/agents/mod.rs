@@ -8,8 +8,7 @@ pub mod process;
 
 use crate::model::{Account, AgentCommand, AgentKind};
 use crate::{CoreError, Result};
-use event::AgentEvent;
-use event::PermissionDecision;
+use event::{AgentEvent, AskQuestion, PermissionDecision};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,6 +20,9 @@ pub trait AgentHandle: Send {
     fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()>;
     fn interrupt(&mut self) -> Result<()>;
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()>;
+    /// Answers a question the agent asked (`Inbound::QuestionAsk`): per question the labels picked or the text typed,
+    /// `None` to refuse (S-CH-11).
+    fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()>;
     fn shutdown(&mut self);
 }
 
@@ -56,6 +58,11 @@ pub enum Inbound {
     },
     /// The slash commands the agent offers (S-CH-10); an adapter whose agent has none never sends it.
     Commands(Vec<AgentCommand>),
+    /// The agent stopped to ask the user something (S-CH-11); answered with `AgentHandle::answer_question`.
+    QuestionAsk {
+        request_id: String,
+        questions: Vec<AskQuestion>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

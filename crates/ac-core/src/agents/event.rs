@@ -9,6 +9,31 @@ pub enum PermissionDecision {
     Deny { reason: Option<String> },
 }
 
+/// One choice offered with a question (S-CH-11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AskOption {
+    pub label: String,
+    pub description: String,
+}
+
+/// One question an agent put to the user (S-CH-11): Claude's `AskUserQuestion`, Codex's `item/tool/requestUserInput`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AskQuestion {
+    /// The short chip above the question ("Colour").
+    pub header: String,
+    pub question: String,
+    /// What the agent suggests; empty when the question is free text only.
+    pub options: Vec<AskOption>,
+    /// More than one option may be picked.
+    pub multi_select: bool,
+    /// The user may type an answer of their own besides the options.
+    pub allow_other: bool,
+    /// The answer is a secret: it is shown masked and never kept in the transcript.
+    pub secret: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
@@ -62,6 +87,18 @@ pub enum AgentEvent {
     PermissionResolved {
         request_id: String,
         decision: PermissionDecision,
+        auto: bool,
+    },
+    /// The agent waits for the user's answer to these questions (S-CH-11); it is also what puts the session in `needs_permission`.
+    QuestionAsked {
+        request_id: String,
+        questions: Vec<AskQuestion>,
+        deadline: String,
+    },
+    /// `answers` holds, per question, what was picked or typed; `null` is a refusal to answer (the user's, the deadline's, a stop).
+    QuestionResolved {
+        request_id: String,
+        answers: Option<Vec<Vec<String>>>,
         auto: bool,
     },
     TurnCompleted {

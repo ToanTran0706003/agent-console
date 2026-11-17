@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
-use crate::agents::event::{AgentEvent, PermissionDecision};
+use crate::agents::event::{AgentEvent, AskQuestion, PermissionDecision};
 use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
@@ -38,9 +38,9 @@ struct RunningAgent {
 }
 
 struct PendingAsk {
-    original_input: Value,
-    deadline: DateTime<Utc>,
     token: String,
+    /// The questions of a question (S-CH-11); `None` for a permission request.
+    questions: Option<Vec<AskQuestion>>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -372,6 +372,98 @@ impl ChatRuntime {
         self.resolve(id, request_id, decision, false, None)
     }
 
+    /// Answers a question of the agent (S-CH-11): per question what was picked or typed, `None` to refuse.
+    pub fn answer_question(
+        &self,
+        id: &str,
+        request_id: &str,
+        answers: Option<Vec<Vec<String>>>,
+    ) -> Result<()> {
+        self.resolve_question(id, request_id, answers, false, None)
+    }
+
+    /// Takes the pending ask of that kind (a late answer, or the wrong kind, finds nothing); `check` can refuse it and leave it open.
+    fn take_pending(
+        &self,
+        id: &str,
+        request_id: &str,
+        token: Option<&str>,
+        question: bool,
+        check: impl FnOnce(&PendingAsk) -> Result<()>,
+    ) -> Result<PendingAsk> {
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (id.into(), request_id.into());
+        let Some(ask) = pending.get(&key).filter(|ask| {
+            ask.questions.is_some() == question && token.is_none_or(|token| ask.token == token)
+        }) else {
+            return Err(CoreError::Invalid(
+                "This request was already answered".into(),
+            ));
+        };
+        check(ask)?;
+        Ok(pending.remove(&key).expect("checked pending request"))
+    }
+
+    fn resolve_question(
+        &self,
+        id: &str,
+        request_id: &str,
+        answers: Option<Vec<Vec<String>>>,
+        auto: bool,
+        token: Option<&str>,
+    ) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let ask = self.take_pending(id, request_id, token, true, |ask| {
+                let asked = ask.questions.as_deref().unwrap_or_default();
+                match &answers {
+                    Some(given)
+                        if given.len() != asked.len()
+                            || given.iter().any(|a| {
+                                a.is_empty() || a.iter().any(|text| text.trim().is_empty())
+                            }) =>
+                    {
+                        Err(CoreError::Invalid("every question needs an answer".into()))
+                    }
+                    _ => Ok(()),
+                }
+            })?;
+            // A secret goes to the agent and never into the transcript.
+            let kept = answers.as_ref().map(|given| {
+                ask.questions
+                    .iter()
+                    .flatten()
+                    .zip(given)
+                    .map(|(q, a)| {
+                        if q.secret {
+                            vec!["••••••".to_string()]
+                        } else {
+                            a.clone()
+                        }
+                    })
+                    .collect()
+            });
+            self.sessions()?.append_event(
+                id,
+                AgentEvent::QuestionResolved {
+                    request_id: request_id.into(),
+                    answers: kept,
+                    auto,
+                },
+            )?;
+        }
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        handle
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+            .answer_question(request_id, answers.as_deref())
+    }
+
     fn resolve(
         &self,
         id: &str,
@@ -387,25 +479,8 @@ impl ChatRuntime {
             .unwrap_or_else(PoisonError::into_inner);
         {
             let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let ask = {
-                let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-                let key = (id.into(), request_id.into());
-                if pending
-                    .get(&key)
-                    .is_none_or(|ask| token.is_some_and(|token| ask.token != token))
-                {
-                    return Err(CoreError::Invalid(
-                        "This request was already answered".into(),
-                    ));
-                }
-                pending.remove(&key).expect("checked pending request")
-            };
-            // The adapter keeps the same original input for the protocol answer.
-            let PendingAsk {
-                original_input: _original_input,
-                deadline: _deadline,
-                ..
-            } = ask;
+            // The adapter keeps the original input for the protocol answer.
+            self.take_pending(id, request_id, token, false, |_| Ok(()))?;
             // Persist before stdin: a fast tool result must follow its resolution
             // in the transcript without blocking the reader on the writer lock.
             self.sessions()?.append_event(
@@ -428,39 +503,49 @@ impl ChatRuntime {
     fn cancel_pending(&self, id: &str) -> Result<()> {
         let requests = {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-            let requests = pending
+            let keys = pending
                 .keys()
                 .filter(|(session, _)| session == id)
                 .cloned()
                 .collect::<Vec<_>>();
-            for key in &requests {
-                pending.remove(key);
-            }
-            requests
+            keys.into_iter()
+                .map(|key| {
+                    let ask = pending.remove(&key).expect("listed pending request");
+                    (key.1, ask.questions.is_some())
+                })
+                .collect::<Vec<_>>()
         };
         let sessions = self.sessions()?;
-        for (_, request_id) in requests {
+        for (request_id, question) in requests {
             sessions.append_event(
                 id,
-                AgentEvent::PermissionResolved {
-                    request_id,
-                    decision: PermissionDecision::Deny {
-                        reason: Some("stopped".into()),
-                    },
-                    auto: true,
+                if question {
+                    AgentEvent::QuestionResolved {
+                        request_id,
+                        answers: None,
+                        auto: true,
+                    }
+                } else {
+                    AgentEvent::PermissionResolved {
+                        request_id,
+                        decision: PermissionDecision::Deny {
+                            reason: Some("stopped".into()),
+                        },
+                        auto: true,
+                    }
                 },
             )?;
         }
         Ok(())
     }
 
-    fn permission_ask(
-        self: &Arc<Self>,
+    /// Notes an ask nobody has answered: returns its token, its deadline and when the timer runs out.
+    fn register(
+        &self,
         id: &str,
-        request_id: String,
-        tool: String,
-        input: Value,
-    ) -> Result<()> {
+        request_id: &str,
+        questions: Option<Vec<AskQuestion>>,
+    ) -> Result<(String, DateTime<Utc>, tokio::time::Instant)> {
         let seconds = self.settings.get()?.permission_timeout_secs;
         let invalid_timeout = || CoreError::Invalid("permission timeout is out of range".into());
         let duration = i64::try_from(seconds)
@@ -478,13 +563,60 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(
-                (id.into(), request_id.clone()),
+                (id.into(), request_id.into()),
                 PendingAsk {
-                    original_input: input.clone(),
-                    deadline,
                     token: token.clone(),
+                    questions,
                 },
             );
+        Ok((token, deadline, timer))
+    }
+
+    /// Refuses the ask when nobody has answered by the deadline: a permission is denied, a question declined.
+    fn arm(
+        self: &Arc<Self>,
+        id: &str,
+        request_id: String,
+        token: String,
+        timer: tokio::time::Instant,
+    ) {
+        let runtime = Arc::downgrade(self);
+        let id = id.to_owned();
+        self.rt.spawn(async move {
+            tokio::time::sleep_until(timer).await;
+            if let Some(runtime) = runtime.upgrade() {
+                // Process writes are blocking; keep both runtime timer workers free.
+                tokio::task::spawn_blocking(move || {
+                    let question = runtime
+                        .pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .get(&(id.clone(), request_id.clone()))
+                        .map(|ask| ask.questions.is_some());
+                    let result = if question == Some(true) {
+                        runtime.resolve_question(&id, &request_id, None, true, Some(&token))
+                    } else {
+                        let decision = PermissionDecision::Deny {
+                            reason: Some("auto-denied: no answer before deadline".into()),
+                        };
+                        runtime.resolve(&id, &request_id, decision, true, Some(&token))
+                    };
+                    if let Err(error) = result {
+                        tracing::debug!(%id, %request_id, %error, "ask deadline already resolved");
+                    }
+                });
+            }
+        });
+    }
+
+    fn permission_ask(
+        self: &Arc<Self>,
+        id: &str,
+        request_id: String,
+        tool: String,
+        input: Value,
+    ) -> Result<()> {
+        let (token, deadline, timer) = self.register(id, &request_id, None)?;
         self.sessions()?.append_event(
             id,
             AgentEvent::PermissionRequested {
@@ -495,20 +627,26 @@ impl ChatRuntime {
                 deadline: deadline.to_rfc3339(),
             },
         )?;
-        let runtime = Arc::downgrade(self);
-        let id = id.to_owned();
-        self.rt.spawn(async move {
-            tokio::time::sleep_until(timer).await;
-            if let Some(runtime) = runtime.upgrade() {
-                // Process writes are blocking; keep both runtime timer workers free.
-                tokio::task::spawn_blocking(move || {
-                    let decision = PermissionDecision::Deny { reason: Some("auto-denied: no answer before deadline".into()) };
-                    if let Err(error) = runtime.resolve(&id, &request_id, decision, true, Some(&token)) {
-                        tracing::debug!(%id, %request_id, %error, "permission deadline already resolved");
-                    }
-                });
-            }
-        });
+        self.arm(id, request_id, token, timer);
+        Ok(())
+    }
+
+    fn question_ask(
+        self: &Arc<Self>,
+        id: &str,
+        request_id: String,
+        questions: Vec<AskQuestion>,
+    ) -> Result<()> {
+        let (token, deadline, timer) = self.register(id, &request_id, Some(questions.clone()))?;
+        self.sessions()?.append_event(
+            id,
+            AgentEvent::QuestionAsked {
+                request_id: request_id.clone(),
+                questions,
+                deadline: deadline.to_rfc3339(),
+            },
+        )?;
+        self.arm(id, request_id, token, timer);
         Ok(())
     }
 
@@ -824,6 +962,12 @@ impl ChatRuntime {
                     input,
                 } => {
                     self.permission_ask(session_id, request_id, tool, input)?;
+                }
+                Inbound::QuestionAsk {
+                    request_id,
+                    questions,
+                } => {
+                    self.question_ask(session_id, request_id, questions)?;
                 }
                 Inbound::Commands(commands) => {
                     self.commands

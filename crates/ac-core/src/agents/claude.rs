@@ -1,6 +1,6 @@
 use super::{
     b64::b64_encode,
-    event::{AgentEvent, PermissionDecision},
+    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview, ts_to_rfc3339, Attachment, Inbound,
 };
 use crate::model::AgentCommand;
@@ -124,6 +124,16 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
             if let (Some(id), Some(tool)) =
                 (v["request_id"].as_str(), v["request"]["tool_name"].as_str())
             {
+                if tool == "AskUserQuestion" {
+                    let questions = ask_questions(&v["request"]["input"]);
+                    // nothing to show means nothing to answer: leave it to the permission card, which can refuse it
+                    if !questions.is_empty() {
+                        return vec![Inbound::QuestionAsk {
+                            request_id: id.into(),
+                            questions,
+                        }];
+                    }
+                }
                 return vec![Inbound::PermissionAsk {
                     request_id: id.into(),
                     tool: tool.into(),
@@ -211,6 +221,67 @@ pub fn encode_permission(
     json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":response}}).to_string()
 }
 
+/// The questions of an `AskUserQuestion` input (S-CH-11). The CLI lets the user type an answer of their own to each.
+fn ask_questions(input: &Value) -> Vec<AskQuestion> {
+    let Some(list) = input["questions"].as_array() else {
+        return vec![];
+    };
+    list.iter()
+        .filter_map(|q| {
+            Some(AskQuestion {
+                header: q["header"].as_str().unwrap_or_default().into(),
+                question: q["question"].as_str()?.into(),
+                options: q["options"]
+                    .as_array()
+                    .map(|options| {
+                        options
+                            .iter()
+                            .filter_map(|o| {
+                                Some(AskOption {
+                                    label: o["label"].as_str()?.into(),
+                                    description: o["description"]
+                                        .as_str()
+                                        .unwrap_or_default()
+                                        .into(),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                multi_select: q["multiSelect"].as_bool().unwrap_or(false),
+                allow_other: true,
+                secret: false,
+            })
+        })
+        .collect()
+}
+
+/// The answer to an `AskUserQuestion`: allowed with the questions plus `answers` (question text -> the labels picked or the
+/// text typed, joined by ", " as the CLI's own prompt does), or denied when the user declined (S-CH-11).
+pub fn encode_question_answer(
+    request_id: &str,
+    questions: &[AskQuestion],
+    answers: Option<&[Vec<String>]>,
+) -> String {
+    let response = match answers {
+        None => json!({"behavior":"deny","message":"The user declined to answer."}),
+        Some(answers) => {
+            let asked: Vec<Value> = questions
+                .iter()
+                .map(|q| json!({"question":q.question,"header":q.header,"multiSelect":q.multi_select,
+                    "options":q.options.iter().map(|o| json!({"label":o.label,"description":o.description})).collect::<Vec<_>>()}))
+                .collect();
+            let given: serde_json::Map<String, Value> = questions
+                .iter()
+                .zip(answers)
+                .map(|(q, a)| (q.question.clone(), json!(a.join(", "))))
+                .collect();
+            json!({"behavior":"allow","updatedInput":{"questions":asked,"answers":given}})
+        }
+    };
+    json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":response}}).to_string()
+}
+
 pub fn encode_user(text: &str, attachments: &[Attachment]) -> Result<String> {
     let content = if attachments.is_empty() {
         json!(text)
@@ -235,6 +306,8 @@ pub fn encode_user(text: &str, attachments: &[Attachment]) -> Result<String> {
 pub struct ClaudeHandle {
     process: super::process::LineProcess,
     pending: std::sync::Arc<std::sync::Mutex<HashMap<String, Value>>>,
+    /// The questions not answered yet, by request id: the answers are keyed by their text.
+    asked: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<AskQuestion>>>>,
     next_interrupt: u64,
 }
 
@@ -243,6 +316,8 @@ impl ClaudeHandle {
         use std::sync::{Arc, Mutex};
         let pending = Arc::new(Mutex::new(HashMap::new()));
         let reader_pending = pending.clone();
+        let asked = Arc::new(Mutex::new(HashMap::new()));
+        let reader_asked = asked.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
         let mut args: Vec<String> = [
@@ -282,14 +357,25 @@ impl ClaudeHandle {
             &env,
             Box::new(move |line| {
                 for inbound in parse_line(&line, &mut state) {
-                    if let Inbound::PermissionAsk {
-                        request_id, input, ..
-                    } = &inbound
-                    {
-                        reader_pending
-                            .lock()
-                            .unwrap()
-                            .insert(request_id.clone(), input.clone());
+                    match &inbound {
+                        Inbound::PermissionAsk {
+                            request_id, input, ..
+                        } => {
+                            reader_pending
+                                .lock()
+                                .unwrap()
+                                .insert(request_id.clone(), input.clone());
+                        }
+                        Inbound::QuestionAsk {
+                            request_id,
+                            questions,
+                        } => {
+                            reader_asked
+                                .lock()
+                                .unwrap()
+                                .insert(request_id.clone(), questions.clone());
+                        }
+                        _ => {}
                     }
                     reader_inbound(inbound);
                 }
@@ -300,6 +386,7 @@ impl ClaudeHandle {
         Ok(Self {
             process,
             pending,
+            asked,
             next_interrupt: 0,
         })
     }
@@ -332,6 +419,17 @@ impl super::AgentHandle for ClaudeHandle {
         self.process
             .write_line(&encode_permission(request_id, decision, input))?;
         pending.remove(request_id);
+        Ok(())
+    }
+
+    fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()> {
+        let mut asked = self.asked.lock().unwrap();
+        let questions = asked
+            .get(request_id)
+            .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
+        self.process
+            .write_line(&encode_question_answer(request_id, questions, answers))?;
+        asked.remove(request_id);
         Ok(())
     }
 
@@ -498,7 +596,7 @@ mod tests {
     }
     use super::*;
     use crate::agents::{
-        event::{AgentEvent, PermissionDecision},
+        event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
         fixtures::{cli_to_host, host_to_cli, kind_name},
         Attachment, Inbound,
     };
@@ -705,5 +803,118 @@ mod tests {
             json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw=="}})
         );
         assert!(Attachment::from_path("C:/missing.png").is_err());
+    }
+
+    fn colour_question() -> Vec<AskQuestion> {
+        let option = |label: &str, description: &str| AskOption {
+            label: label.into(),
+            description: description.into(),
+        };
+        vec![AskQuestion {
+            header: "Colour".into(),
+            question: "Which colour do you prefer?".into(),
+            options: vec![
+                option("Red", "Choose red"),
+                option("Green", "Choose green"),
+                option("Blue", "Choose blue"),
+            ],
+            multi_select: false,
+            allow_other: true,
+            secret: false,
+        }]
+    }
+    // S-CH-11
+    #[test]
+    fn ask_user_question_becomes_a_question_and_not_a_permission() {
+        let all = replay("claude-question.jsonl");
+        assert!(
+            all.iter()
+                .all(|i| !matches!(i, Inbound::PermissionAsk { .. })),
+            "the question must not also be a permission card: {all:?}"
+        );
+        let asked: Vec<_> = all
+            .iter()
+            .filter_map(|i| match i {
+                Inbound::QuestionAsk {
+                    request_id,
+                    questions,
+                } => Some((request_id.as_str(), questions)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked.len(), 1, "{all:?}");
+        assert!(!asked[0].0.is_empty());
+        assert_eq!(asked[0].1, &colour_question());
+    }
+    // S-CH-11
+    #[test]
+    fn the_answer_is_what_the_recording_sent() {
+        let ask: Value = cli_to_host("claude-question.jsonl")
+            .iter()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|v| v["request"]["tool_name"] == "AskUserQuestion")
+            .expect("the recording holds the request");
+        let sent = host_to_cli("claude-question.jsonl")
+            .into_iter()
+            .find(|v| v["type"] == "control_response")
+            .expect("and the answer");
+        let encoded = encode_question_answer(
+            ask["request_id"].as_str().unwrap(),
+            &ask_questions(&ask["request"]["input"]),
+            Some(&[vec!["Red".into()]]),
+        );
+        assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), sent);
+    }
+    // S-CH-11
+    #[test]
+    fn several_questions_and_picks_are_joined_as_the_cli_reads_them() {
+        let input = json!({"questions":[
+            {"question":"Which toppings?","header":"Toppings","multiSelect":true,"options":[{"label":"Cheese","description":"c"},{"label":"Ham","description":"h"}]},
+            {"question":"Which size?","header":"Size","multiSelect":false,"options":[{"label":"Small","description":"s"}]}]});
+        let questions = ask_questions(&input);
+        assert_eq!(questions.len(), 2);
+        assert!(questions[0].multi_select && !questions[1].multi_select);
+        let answers = vec![
+            vec!["Cheese".to_string(), "Ham".to_string()],
+            vec!["Purple, typed by the user".to_string()],
+        ];
+        let sent: Value =
+            serde_json::from_str(&encode_question_answer("r1", &questions, Some(&answers)))
+                .unwrap();
+        assert_eq!(sent["response"]["request_id"], "r1");
+        let reply = &sent["response"]["response"];
+        assert_eq!(reply["behavior"], "allow");
+        assert_eq!(reply["updatedInput"]["questions"], input["questions"]);
+        assert_eq!(
+            reply["updatedInput"]["answers"],
+            json!({"Which toppings?":"Cheese, Ham","Which size?":"Purple, typed by the user"})
+        );
+    }
+    // S-CH-11
+    #[test]
+    fn refusing_a_question_is_a_deny_the_agent_can_read() {
+        let sent: Value =
+            serde_json::from_str(&encode_question_answer("r1", &colour_question(), None)).unwrap();
+        assert_eq!(
+            sent["response"]["response"],
+            json!({"behavior":"deny","message":"The user declined to answer."})
+        );
+    }
+    // S-CH-11
+    #[test]
+    fn exit_plan_mode_asks_with_the_plan_in_its_input() {
+        let plan = replay("claude-plan.jsonl")
+            .into_iter()
+            .find_map(|i| match i {
+                Inbound::PermissionAsk { tool, input, .. } if tool == "ExitPlanMode" => Some(input),
+                _ => None,
+            })
+            .expect("the plan is put to the user as a permission");
+        assert_eq!(
+            plan["plan"],
+            "Create plan.txt in the working directory with the content \"ok\" using the Write tool.
+"
+        );
+        assert!(plan["planFilePath"].as_str().unwrap().ends_with(".md"));
     }
 }

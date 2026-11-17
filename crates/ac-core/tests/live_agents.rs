@@ -90,6 +90,12 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
                     .answer_permission(&request_id, &PermissionDecision::Allow)
                     .expect("the answer is written");
             }
+            // the prompt asks for no question; if the model asks one anyway, decline it so the turn can end
+            Ok(Inbound::QuestionAsk { request_id, .. }) => {
+                agent
+                    .answer_question(&request_id, None)
+                    .expect("the refusal is written");
+            }
             // the commands of the agent are not part of what a turn does
             Ok(Inbound::Commands(_)) | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
             Ok(Inbound::Event(event)) => {

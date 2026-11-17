@@ -25,6 +25,13 @@ function inputText(input: unknown): string {
 type Asked = Extract<AgentEvent, { type: "permission_requested" }>;
 type Answer = Extract<AgentEvent, { type: "permission_resolved" }>;
 
+/** Claude's `ExitPlanMode` asks for approval of a plan: the card shows the plan whole and says so in its own words (S-CH-11). */
+const PLAN_TOOL = "ExitPlanMode";
+function planOf(tool: string, input: unknown): string | null {
+  const plan = tool === PLAN_TOOL && typeof input === "object" && input !== null ? (input as { plan?: unknown }).plan : undefined;
+  return typeof plan === "string" ? plan : null;
+}
+
 /** The reason a decision carries (a deny can; the protocol gives an allow none, but a transcript may hold one). */
 function reasonOf(decision: PermissionDecision): string | null {
   const reason = (decision as { reason?: unknown }).reason;
@@ -37,8 +44,9 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
   const { request, resolved } = props;
   const reason = reasonOf(resolved.decision);
   // an answer the core gave itself says why in its own words: the deadline passed, or the turn was stopped
+  const plan = planOf(request.tool, request.input) !== null;
   const label = !resolved.auto
-    ? t(resolved.decision.type === "allow" ? "perm.allowed" : "perm.denied")
+    ? t(resolved.decision.type === "allow" ? (plan ? "plan.approved" : "perm.allowed") : plan ? "plan.revised" : "perm.denied")
     : reason === "stopped"
       ? t("perm.stopped")
       : t("perm.auto_denied", { min: Math.round((Date.parse(request.deadline) - Date.parse(props.asked)) / 60_000) });
@@ -80,6 +88,8 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   if (ask.type !== "permission_requested") return null;
   if (resolved) return resolved.event.type === "permission_resolved" ? <Answered request={ask} asked={request.at} resolved={resolved.event} /> : null;
 
+  const plan = planOf(ask.tool, ask.input);
+  const agentName = t(`agent.${agent ?? "claude"}`);
   const answer = (decision: PermissionDecision) => {
     setBusy(true);
     api
@@ -88,20 +98,20 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
       .finally(() => setBusy(false));
   };
   return (
-    <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={t("perm.needs", { agent: t(`agent.${agent ?? "claude"}`), tool: ask.tool })}>
+    <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}>
       <div className="ph">
         <Icon name="alert" size={16} />
-        <b>{t("perm.needs", { agent: t(`agent.${agent ?? "claude"}`), tool: ask.tool })}</b>
+        <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}</b>
       </div>
-      <pre>{inputText(ask.input)}</pre>
-      <input className="preason" aria-label={t("perm.reason")} placeholder={t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
+      <pre className={plan !== null ? "plan" : undefined}>{plan ?? inputText(ask.input)}</pre>
+      <input className="preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
       <div className="acts">
         <button type="button" className="btn-s ok" disabled={busy} onClick={() => answer({ type: "allow" })}>
-          {t("perm.allow")}
+          {plan !== null ? t("plan.approve") : t("perm.allow")}
           <kbd>A</kbd>
         </button>
         <button type="button" className="btn-s no" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
-          {t("perm.deny")}
+          {plan !== null ? t("plan.revise") : t("perm.deny")}
           <kbd>D</kbd>
         </button>
         <span className="pcd" role="timer">

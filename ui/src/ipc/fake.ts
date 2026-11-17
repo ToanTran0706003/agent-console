@@ -934,12 +934,43 @@ export class FakeApi implements Api {
     if (!busy) {
       this.moveTo(id, "working");
       this.cancelTurn(id);
-      this.turns.set(
-        id,
-        setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
-      );
+      if (text.trim().toLowerCase() === "ask me") {
+        // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
+        this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
+      } else {
+        this.turns.set(
+          id,
+          setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
+        );
+      }
     }
     return { type: "sent" };
+  }
+
+  /** The agent asks one question with three options and waits (the session needs an answer); a stopped turn asks nothing. */
+  private askQuestion(id: string): void {
+    this.turns.delete(id);
+    if (this.seed.sessions.find(s => s.id === id)?.state !== "working") return;
+    this.appendItem(id, {
+      type: "question_asked",
+      request_id: `fake-q-${this.nextMessageId++}`,
+      questions: [
+        {
+          header: "Colour",
+          question: "Which colour do you prefer?",
+          options: [
+            { label: "Red", description: "Choose red" },
+            { label: "Green", description: "Choose green" },
+            { label: "Blue", description: "Choose blue" },
+          ],
+          multi_select: false,
+          allow_other: true,
+          secret: false,
+        },
+      ],
+      deadline: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    });
+    this.moveTo(id, "needs_permission");
   }
 
   /** The agent is done with `reply`, unless the turn was stopped, the session put to sleep or removed meanwhile. */
@@ -1034,6 +1065,31 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     const own = this.commandLists.get(id);
     return structuredClone(own ?? (session.agent === "claude" && session.mode === "chat" ? FAKE_COMMANDS : []));
+  }
+
+  // ---- agent questions (S-CH-11) ----
+  /**
+   * The core's `ChatRuntime::answer_question`: an answer that misses a question is refused and leaves it open; a late or
+   * unknown one is "already answered"; otherwise it goes on the transcript and the agent carries on (800 ms later).
+   */
+  async sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void> {
+    this.log("sessionAnswerQuestion", id, requestId, answers);
+    this.sessionById(id);
+    const asked = (this.seed.transcripts[id] ?? []).flatMap(i => (i.event.type === "question_asked" && i.event.request_id === requestId ? [i.event] : []));
+    const resolved = (this.seed.transcripts[id] ?? []).some(i => i.event.type === "question_resolved" && i.event.request_id === requestId);
+    if (asked.length === 0 || resolved) throw new Error("This request was already answered");
+    const questions = asked[0]!.questions;
+    if (answers && (answers.length !== questions.length || answers.some(a => a.length === 0 || a.some(text => text.trim() === "")))) {
+      throw new Error("every question needs an answer");
+    }
+    const kept = answers && answers.map((a, i) => (questions[i]!.secret ? ["••••••"] : a));
+    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false });
+    this.moveTo(id, "working");
+    this.cancelTurn(id);
+    this.turns.set(
+      id,
+      setTimeout(() => this.finishTurn(id, answers ? `Got it: ${answers.map(a => a.join(", ")).join("; ")}.` : "Understood, I will go on without an answer."), 800),
+    );
   }
 
   /** Test and dev helper: the agent of `id` reports `commands` (as a new process does) and the session is told with `commands-changed`. Not a command, so not in `calls`. */

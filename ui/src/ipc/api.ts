@@ -181,4 +181,8 @@ export interface Api {
   // ---- slash commands (S-CH-10) ----
   /** The commands the session's agent offers, in its order: `[]` for an agent that has none (Codex) and until its process has told the app. `commands-changed` brings every later list. */
   sessionCommands(id: string): Promise<AgentCommand[]>;
+
+  // ---- agent questions (S-CH-11) ----
+  /** The user's answer to a question of the agent: per question what was picked or typed, `null` to skip. Rejects with "This request was already answered" when it is gone, and with "every question needs an answer" when one has none. */
+  sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void>;
 }
