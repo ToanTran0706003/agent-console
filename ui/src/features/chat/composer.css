@@ -199,6 +199,7 @@
   left: 16px;
   max-height: min(320px, 45vh);
   padding: 6px;
+  overflow-x: hidden; /* a long name or hint is cut with an ellipsis, nothing scrolls sideways */
   overflow-y: auto;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
@@ -220,17 +221,26 @@
 }
 .slash-name {
   flex: none;
+  max-width: 60%;
+  overflow: hidden;
   font-family: var(--mono);
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .slash-item.on .slash-name {
   color: var(--acc);
 }
 .slash-arg {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
   color: var(--faint);
   font-family: var(--mono);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .slash-desc {
   flex: 1;
