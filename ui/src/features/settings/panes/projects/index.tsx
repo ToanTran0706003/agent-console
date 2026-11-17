@@ -1,9 +1,10 @@
 import type { SettingsPane } from "../../registry";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../../../bindings/Project";
 import type { ProjectPatch } from "../../../../bindings/ProjectPatch";
 import type { ProjectConfig } from "../../../../bindings/ProjectConfig";
+import type { ProjectWorkflow } from "../../../../bindings/ProjectWorkflow";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
@@ -12,11 +13,13 @@ import { PROJECT_COLORS } from "../../../sidebar/colors";
 import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
-import { PrefixControl, TextControl, type SectionProps } from "../../controls";
+import { TextControl, type SectionProps } from "../../controls";
+import { WorkflowFields } from "./workflow";
+import { entry } from "./contrib";
+import "./projects.css";
 
 export function ProjectsSection({ visible, projectId }: SectionProps) {
   const api = useApi();
-  const t = useT();
   const projects = useProjects(s => s.projects);
   const [template, setTemplate] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -29,7 +32,7 @@ export function ProjectsSection({ visible, projectId }: SectionProps) {
   const project = projects.find(p => p.id === projectId) ?? projects[0];
   return <>
     {error && <p role="alert">{error}</p>}
-    {project && <div id="settings-project-panel"><ProjectFields key={project.id} project={project} template={template} visible={visible} /></div>}
+    {project && <div id="settings-project-panel" className="g2-settings"><ProjectFields key={project.id} project={project} template={template} visible={visible} /></div>}
   </>;
 }
 
@@ -37,29 +40,54 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
   const api = useApi();
   const t = useT();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const save = async (id: string, patch: ProjectPatch) => {
-    try {
-      const updated = await api.projectUpdate(p.id, patch);
-      // The normal event wire also updates this store; retain other projects if this is mounted alone.
-      useProjects.getState().setAll(useProjects.getState().projects.map(project => project.id === updated.id ? updated : project));
-      setErrors(e => ({ ...e, [id]: "" })); return true;
-    } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
+  const queue = useRef(Promise.resolve());
+  const [customPrefix, setCustomPrefix] = useState(typeof p.config.branch_prefix === "object");
+  const prefixRevision = useRef(0);
+  const save = (id: string, patch: ProjectPatch | ((latest: Project) => ProjectPatch)) => {
+    const result = queue.current.then(async () => {
+      try {
+        const latest = useProjects.getState().projects.find(project => project.id === p.id) ?? p;
+        const updated = await api.projectUpdate(p.id, typeof patch === "function" ? patch(latest) : patch);
+        useProjects.getState().setAll(useProjects.getState().projects.map(project => project.id === updated.id ? updated : project));
+        setErrors(e => ({ ...e, [id]: "" })); return true;
+      } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
+    });
+    queue.current = result.then(() => {});
+    return result;
   };
   const config = (id: string, patch: Partial<ProjectConfig>) => {
-    const current = useProjects.getState().projects.find(project => project.id === p.id)?.config ?? p.config;
-    return save(id, { config: { ...current, ...patch } });
+    return save(id, latest => ({ config: { ...latest.config, ...patch } }));
   };
+  const workflow = (id: string, patch: Partial<ProjectWorkflow> | ((latest: ProjectWorkflow) => Partial<ProjectWorkflow>)) => save(id, latest => ({ config: { ...latest.config,
+    workflow: { ...latest.config.workflow, ...(typeof patch === "function" ? patch(latest.config.workflow) : patch) },
+  } }));
   const ledger = p.config.ledger;
   return <>
-    {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
-    {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLORS.map((color, i) => <Tooltip key={color} content={t("project.color", { n: i + 1 })}><button type="button" className="btn btn-outline btn-icon-xs settings-swatch" aria-label={t("project.color", { n: i + 1 })} aria-pressed={p.color === color} style={{ backgroundColor: color }} onClick={() => void save("projects.color", { color })} /></Tooltip>)}</div></Field>}
-    {visible("projects.prefix") && <PrefixControl id="projects.prefix" labelKey="settings.projects.prefix" value={p.config.branch_prefix} save={prefix => config("projects.prefix", { branch_prefix: prefix })} error={errors["projects.prefix"]} />}
-    {visible("projects.ticket") && <Field id="projects.ticket" label={t("settings.projects.ticket")} error={errors["projects.ticket"]}><TextControl id="projects.ticket" value={p.config.ticket_pattern ?? ""} placeholder={t("settings.projects.ticketPlaceholder")} save={text => config("projects.ticket", { ticket_pattern: text || null })} /></Field>}
-    {visible("projects.ledger") && <Field id="projects.ledger" label={t("settings.projects.ledger")} error={errors["projects.ledger"]}><Switch id="projects.ledger" checked={ledger !== null} disabled={template === null} onCheckedChange={checked => void config("projects.ledger", { ledger: checked ? { path: "docs/LEDGER.md", template: template! } : null })} /></Field>}
+    <SettingsGroup title={t("settings.g2.identity")}>
+    {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
+    {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLORS.map((color, i) => <Tooltip key={color} content={t("project.color", { n: i + 1 })}><button type="button" className="btn btn-outline btn-icon-xs settings-swatch" aria-label={t("project.color", { n: i + 1 })} aria-pressed={p.color === color} style={{ backgroundColor: color }} onClick={() => void save("projects.color", { color })} /></Tooltip>)}</div></Field>}
+    {visible("projects.prefix") && <Field id="projects.prefix" label={t("settings.projects.prefix")} description={t("settings.g2.projectPrefixDescription")} error={errors["projects.prefix"]}>
+      <select id="projects.prefix" className="select" value={customPrefix ? "custom" : typeof p.config.branch_prefix === "string" ? p.config.branch_prefix : "custom"} onChange={e => { prefixRevision.current++; const next = e.target.value; setCustomPrefix(next === "custom"); if (next !== "custom") void config("projects.prefix", { branch_prefix: next as "none" | "git_username" }); }}>
+        <option value="git_username">{t("settings.g2.username")}</option><option value="custom">{t("settings.g2.custom")}</option><option value="none">{t("settings.g2.none")}</option>
+      </select>
+      {customPrefix && <TextControl id="projects.prefix-custom" label={t("settings.g2.customPrefix")} value={typeof p.config.branch_prefix === "object" ? p.config.branch_prefix.custom : ""} save={async custom => {
+        const revision = prefixRevision.current;
+        try { if (await api.branchPrefixCheck(custom)) { setErrors(old => ({ ...old, "projects.prefix": t("settings.g2.prefixInvalid") })); return false; } }
+        catch (error) { setErrors(old => ({ ...old, "projects.prefix": errorText(error) })); return false; }
+        if (revision !== prefixRevision.current) return false;
+        return config("projects.prefix", { branch_prefix: { custom } });
+      }} />}
+    </Field>}
+    {visible("projects.ticket") && <Field id="projects.ticket" label={t("settings.projects.ticket")} description={t("settings.g2.ticketDescription")} error={errors["projects.ticket"]}><TextControl id="projects.ticket" value={p.config.ticket_pattern ?? ""} placeholder={t("settings.projects.ticketPlaceholder")} save={text => config("projects.ticket", { ticket_pattern: text || null })} /></Field>}
+    </SettingsGroup>
+    <WorkflowFields project={p} errors={errors} save={workflow} />
+    <SettingsGroup>
+    {visible("projects.ledger") && <Field id="projects.ledger" label={t("settings.projects.ledger")} description={t("settings.g2.ledgerDescription")} error={errors["projects.ledger"]}><Switch id="projects.ledger" checked={ledger !== null} disabled={template === null} onCheckedChange={checked => void config("projects.ledger", { ledger: checked ? { path: "docs/LEDGER.md", template: template! } : null })} /></Field>}
     {ledger && <>
-      {visible("projects.path") && <Field id="projects.path" label={t("settings.projects.path")} error={errors["projects.path"]}><TextControl id="projects.path" value={ledger.path} placeholder={t("settings.projects.pathPlaceholder")} save={path => config("projects.path", { ledger: { ...(useProjects.getState().projects.find(project => project.id === p.id)?.config.ledger ?? ledger), path } })} /></Field>}
+      {visible("projects.path") && <Field id="projects.path" label={t("settings.projects.path")} description={t("settings.g2.ledgerPathDescription")} error={errors["projects.path"]}><TextControl id="projects.path" value={ledger.path} placeholder={t("settings.projects.pathPlaceholder")} save={path => config("projects.path", { ledger: { ...(useProjects.getState().projects.find(project => project.id === p.id)?.config.ledger ?? ledger), path } })} /></Field>}
       {visible("projects.template") && <Field id="projects.template" label={t("settings.projects.template")} description={t("settings.projects.templateHelp")} error={errors["projects.template"]}><TextControl id="projects.template" multiline value={ledger.template} save={text => config("projects.template", { ledger: { ...(useProjects.getState().projects.find(project => project.id === p.id)?.config.ledger ?? ledger), template: text } })} /><button type="button" className="btn btn-outline" disabled={template === null} onClick={() => void config("projects.template", { ledger: { ...ledger, template: template! } })}>{t("settings.projects.resetTemplate")}</button></Field>}
     </>}
+    </SettingsGroup>
   </>;
 }
 
@@ -67,13 +95,22 @@ export const pane = {
   id: "projects", group: "repositories", icon: "folder", order: 0,
   titleKey: "settings.section.projects", descKey: "settings.pane.projects.description",
   entries: [
-    { id: "projects.name", titleKey: "settings.projects.name" },
-    { id: "projects.color", titleKey: "settings.projects.color" },
-    { id: "projects.prefix", titleKey: "settings.projects.prefix", keywords: ["branch"] },
-    { id: "projects.ticket", titleKey: "settings.projects.ticket" },
-    { id: "projects.ledger", titleKey: "settings.projects.ledger", keywords: ["path", "template"] },
-    { id: "projects.path", titleKey: "settings.projects.path", keywords: ["ledger"] },
-    { id: "projects.template", titleKey: "settings.projects.template", keywords: ["ledger", "reset"] },
+    { id: "projects.name", titleKey: "settings.projects.name", descKey: "settings.g2.nameDescription", keywords: ["name", "tên dự án"] },
+    { id: "projects.color", titleKey: "settings.projects.color", descKey: "settings.g2.colorDescription", keywords: ["color", "màu sắc"] },
+    { id: "projects.prefix", titleKey: "settings.projects.prefix", descKey: "settings.g2.projectPrefixDescription", keywords: ["branch prefix", "tiền tố nhánh"] },
+    { id: "projects.ticket", titleKey: "settings.projects.ticket", descKey: "settings.g2.ticketDescription", keywords: ["ticket pattern", "mã công việc"] },
+    { id: "projects.ledger", titleKey: "settings.projects.ledger", descKey: "settings.g2.ledgerDescription", keywords: ["ledger", "lịch sử"] },
+    { id: "projects.path", titleKey: "settings.projects.path", descKey: "settings.g2.ledgerPathDescription", keywords: ["ledger path", "đường dẫn"] },
+    { id: "projects.template", titleKey: "settings.projects.template", descKey: "settings.projects.templateHelp", keywords: ["ledger template", "mẫu lịch sử"] },
+    entry("projects.icon", "icon", "iconDescription", ["project icon", "biểu tượng dự án"]),
+    entry("projects.base", "base", "baseDescription", ["base branch", "nhánh gốc"]),
+    entry("projects.worktreeRoot", "projectRoot", "projectRootDescription", ["worktree location", "thư mục riêng"]),
+    entry("projects.setup", "setup", "setupDescription", ["setup script", "script thiết lập"]),
+    entry("projects.policy", "policy", "policyDescription", ["setup policy", "hỏi trước khi chạy"]),
+    entry("projects.wait", "wait", "waitDescription", ["wait for setup", "chờ thiết lập"]),
+    entry("projects.archive", "archive", "archiveDescription", ["archive script", "script trước khi xóa"]),
+    entry("projects.paths", "paths", "pathsDescription", ["shared paths", "đường dẫn dùng chung"]),
+    entry("projects.trust", "trust", "trustDescription", ["workspace trust", "độ tin cậy"]),
   ],
-  Component: props => <SettingsGroup><ProjectsSection {...props} /></SettingsGroup>,
+  Component: ProjectsSection,
 } satisfies SettingsPane;
