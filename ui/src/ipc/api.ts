@@ -1,6 +1,7 @@
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -95,6 +96,12 @@ export interface Api {
   sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string): Promise<string[]>;
+  /**
+   * What `sessionCreate` would do about the branch of this input (only `project_id`, `repo_id`, `name` and `branch` count):
+   * the branch it uses, whether that exists, where it is checked out, and the first free name beside it. `null` when there is
+   * nothing to decide (a folder project, or neither a name nor a branch). The Create dialog asks while the user types.
+   */
+  sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
   /**

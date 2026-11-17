@@ -1,7 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch,
-    SessionPeek, TranscriptItem,
+    AgentCommand, BranchPlan, CreateSessionInput, QueuedMessage, SendOutcome, Session,
+    SessionPatch, SessionPeek, TranscriptItem,
 };
 use tauri::AppHandle;
 
@@ -89,6 +89,17 @@ pub async fn session_sleep(app: AppHandle, id: String) -> Result<Session, String
 pub async fn session_wake(app: AppHandle, id: String) -> Result<Session, String> {
     let core = state::core(&app)?;
     blocking(move || core.wake_session(&id)).await
+}
+
+/// What `session_create` would do about the branch of this input, for the Create dialog's "Branch for this worktree" choice.
+/// Reads git (`for-each-ref`, `worktree list`): off the async workers.
+#[tauri::command]
+pub async fn session_branch_plan(
+    app: AppHandle,
+    input: CreateSessionInput,
+) -> Result<Option<BranchPlan>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.branch_plan(&input)).await
 }
 
 #[tauri::command]

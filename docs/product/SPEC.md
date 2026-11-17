@@ -51,7 +51,8 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-CW-6** Nothing is required. Empty name → random marine-creature name (lowercase) used as title and branch slug. Branch = `<prefix>/<slug>` where prefix comes from project config (default: git `user.name` slugified).
 - **S-CW-7** Create: `git worktree add -b <branch> <path> <base>` at `<repo parent>/.worktrees/<repo name>/<slug>` (collision → append `-2`, `-3`). Then the session opens immediately in Starting state and the agent spawns. Errors (dirty base, branch exists, git missing) show inline in the dialog, the dialog stays open.
 - **S-CW-8** Keys: Enter in the name → focus Agent; Enter on Agent → Create; Ctrl Enter anywhere → Create; Esc closes.
-- **S-CW-9** First message rename: while `auto_named`, the first user message renames the session to its first ≤4 words and renames the branch (`git branch -m`) from the creature slug to the new slug; a Notice line records "Renamed branch a → b".
+- **S-CW-9** First message rename: while `auto_named`, the first user message renames the **session** to its first ≤4 words. The branch and the worktree are never renamed. A first message with no words (an attachment alone) names nothing; the next one does.
+  - *User decision 17/11/2026 ("Không tự đổi tên nhánh"):* until then the branch was renamed too (`git branch -m`, from the creature slug to the new slug) and a Notice line recorded "Renamed branch a → b". Transcripts written before still hold that line; the app shows it as any Notice.
 
 ## 5. Add project (1:1 with Orca, see DESIGN.md "Add a project")
 

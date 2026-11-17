@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{default_branch, run_git, GitError};
 
@@ -44,6 +44,24 @@ pub fn delete_branch(repo: &Path, branch: &str) -> Result<bool, GitError> {
         Err(GitError::Failed { stderr, .. }) if stderr.contains("not fully merged") => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// The worktree (the main one included) that has `branch` checked out, as an OS path: git refuses a second one on it.
+pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitError> {
+    let list = run_git(repo, &["worktree", "list", "--porcelain"])?;
+    let wanted = format!("branch refs/heads/{branch}");
+    // one block per worktree, `worktree <path>` first; git writes the path with `/`
+    let found = list
+        .split("\n\n")
+        .filter(|block| block.lines().any(|line| line == wanted))
+        .find_map(|block| block.lines().find_map(|line| line.strip_prefix("worktree ")));
+    Ok(found.map(|path| {
+        Path::new(path)
+            .components()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned()
+    }))
 }
 
 pub fn list_branches(repo: &Path) -> Result<Vec<String>, GitError> {

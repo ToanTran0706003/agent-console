@@ -253,7 +253,7 @@ pub enum AgentEvent {
   PermissionResolved { request_id: String, decision: PermissionDecision, auto: bool },
   TurnCompleted { duration_ms: Option<u64>, input_tokens: Option<u64>, output_tokens: Option<u64>, cost_usd: Option<f64> },
   RateLimit { window: String, used_percent: f64, resets_at: Option<String> },
-  Notice { text: String },                                    // system lines: branch renamed, ledger hints…
+  Notice { text: String },                                    // system lines: steered, stopped, compacted, ledger hints… (not "branch renamed": the branch keeps its name, S-CW-9)
   Error { message: String },
   Exited { code: Option<i32> },
 }

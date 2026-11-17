@@ -264,7 +264,7 @@ async fn send_to_sleeping_session_wakes_it() {
 }
 
 #[tokio::test]
-async fn first_message_renames_auto_named_session() {
+async fn first_message_renames_an_auto_named_session_but_never_its_branch() {
     let t = setup("claude-steer.jsonl", true, false);
     let old = t.session.worktree.as_ref().unwrap().branch.clone();
     t.core
@@ -278,7 +278,7 @@ async fn first_message_renames_auto_named_session() {
         .unwrap();
     let renamed = t.core.sessions.get(&t.session.id).unwrap();
     assert_eq!(renamed.title, "Fix rounding in order");
-    assert_ne!(renamed.worktree.as_ref().unwrap().branch, old);
+    assert_eq!(renamed.worktree.as_ref().unwrap().branch, old);
     assert!(!renamed.auto_named);
     t.core
         .chat

@@ -38,7 +38,7 @@ User decision 16/11/2026: replicate Orca's composer. Source of truth: Orca's own
 
 - Modal, 512px. Title "Tạo worktree / Create worktree". Opens from a project's + ("Tạo worktree mới cho {project}") or Ctrl N.
 - Order: **Project** (small + = Add project) | **Run on** (two columns) → **Create From [Optional]** with a compact "Branch from" chip on the label row, underline tabs Smart · {ticket source} · Branch · Name, one input (native datalist suggestions) → **Agent [Optional]** (Agent team / Claude Code / Codex / Blank Terminal, "Set as default", gear → settings) → **Advanced** toggle (Branch name `feature/my-branch`, Parent worktree, Note) → footer with only **Create  Ctrl ↵**.
-- Nothing is required. An empty name gets a random marine-creature name (Orca's pool, lowercase, never shown as a placeholder); the first message you send renames the session and branch from its first ≤4 words.
+- Nothing is required. An empty name gets a random marine-creature name (Orca's pool, lowercase, never shown as a placeholder); the first message you send renames the session (not its branch) from its first ≤4 words (user decision 17/11/2026: the branch keeps the name it was created with).
 - No prompt box: the agent opens and waits; you type the first message in the chat, as in Orca.
 - Keys: Enter in the name → Agent picker; Enter on the Agent picker → Create; Ctrl+Enter anywhere → Create; Esc closes.
 - Our only addition: the session form (Messages / Terminal) as a small segmented control on the Agent label row, remembered (`ac-nsmode`); hidden for Blank Terminal.

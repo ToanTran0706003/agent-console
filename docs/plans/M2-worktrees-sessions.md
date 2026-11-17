@@ -333,6 +333,8 @@ Expected: 1 passed.
     - Otherwise `rename_branch(cwd, old, old.replace(creature, slug))`, append `Notice { text: "Renamed branch {old} → {new}" }`, set `auto_named = false`.
     - Returns `(old, new)` branch names.
 
+> DEVIATION (17/11/2026, user decision "Không tự đổi tên nhánh"): `rename_from_first_message(&self, id, text) -> Result<()>` renames the **title** only. It never runs `rename_branch`, never touches `worktrees.branch`, appends no "Renamed branch" Notice, and a first message with no words (an attachment alone) changes nothing, so the next message names the session. `worktree::rename_branch` stays as a git helper that nothing in the app calls. M4-T06 still calls it on every send; it is a no-op once `auto_named` is false.
+
 `create` algorithm:
 1. Resolve the project and repo: `input.repo_id`, else the first repo. Folder projects have no repo: no worktree, and `cwd = root_path`.
 2. Host: `input.host_id`, else the local host.

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use ac_core::agents::event::AgentEvent;
 use ac_core::db::Db;
 use ac_core::events::{CoreEvent, RecordingSink};
+use ac_core::git::{run_git, worktree::list_branches};
 use ac_core::hosts::HostService;
 use ac_core::model::*;
 use ac_core::names::CREATURES;
@@ -173,6 +174,8 @@ fn two_creates_get_distinct_paths() {
     assert_eq!(svc.list().unwrap().len(), 2);
 }
 
+// S-CW-10: the core still refuses a NEW branch that collides (git's own message, nothing created). The Create dialog never
+// sends one: it asks `branch_plan` first and sends the branch it chose ("Existing branch", or a free name).
 #[test]
 fn same_explicit_name_twice_fails_cleanly() {
     let r = TestRepo::new();
@@ -192,6 +195,14 @@ fn same_explicit_name_twice_fails_cleanly() {
         .unwrap_err();
     assert!(e.to_string().contains("already exists"));
     assert_eq!(svc.list().unwrap().len(), 1);
+    assert_eq!(
+        list_branches(&r.path)
+            .unwrap()
+            .iter()
+            .filter(|b| b.contains("same"))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -204,6 +215,241 @@ fn git_error_inserts_nothing() {
         ..Default::default()
     });
     assert!(e.is_err());
+    assert!(svc.list().unwrap().is_empty());
+}
+
+/// `branch_plan` of an input with only these fields.
+fn plan(
+    svc: &SessionService,
+    project: &Project,
+    name: Option<&str>,
+    branch: Option<&str>,
+) -> Option<BranchPlan> {
+    svc.branch_plan(&CreateSessionInput {
+        project_id: project.id.clone(),
+        name: name.map(Into::into),
+        branch: branch.map(Into::into),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+/// Two spellings of one folder (git prints `C:/a/b`, the core builds `C:\a\b`).
+fn same_dir(a: &str, b: &str) -> bool {
+    std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap()
+}
+
+// S-CW-10
+#[test]
+fn branch_plan_of_a_new_name_is_free_and_is_the_branch_create_makes() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let planned = plan(&svc, &p, Some("Sửa tổng tiền"), None).unwrap();
+    assert_eq!(
+        planned,
+        BranchPlan {
+            branch: "test-user/sua-tong-tien".into(),
+            exists: false,
+            checked_out_at: None,
+            free_name: "test-user/sua-tong-tien".into(),
+        }
+    );
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("Sửa tổng tiền".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(s.worktree.unwrap().branch, planned.branch);
+}
+
+// S-CW-10
+#[test]
+fn branch_plan_of_a_name_whose_branch_was_left_behind_offers_a_free_name() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("same".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    // while the session lives its worktree has the branch
+    let busy = plan(&svc, &p, Some("same"), None).unwrap();
+    assert!(busy.exists && same_dir(busy.checked_out_at.as_deref().unwrap(), &s.cwd));
+    // after it is deleted the branch stays, checked out nowhere
+    svc.delete(&s.id, false).unwrap();
+    assert_eq!(
+        plan(&svc, &p, Some("same"), None),
+        Some(BranchPlan {
+            branch: "test-user/same".into(),
+            exists: true,
+            checked_out_at: None,
+            free_name: "test-user/same-2".into(),
+        })
+    );
+}
+
+// S-CW-10
+#[test]
+fn branch_plan_of_a_given_branch_says_where_it_is_checked_out() {
+    let r = TestRepo::new();
+    r.branch("feat/x");
+    r.branch("feat/x-2");
+    let (svc, _, p) = core_with(&r);
+    let main = plan(&svc, &p, None, Some("main")).unwrap();
+    assert!(
+        main.exists
+            && same_dir(
+                main.checked_out_at.as_deref().unwrap(),
+                &r.path.to_string_lossy()
+            )
+    );
+    let feat = plan(&svc, &p, None, Some("feat/x")).unwrap();
+    assert_eq!(
+        (feat.exists, feat.checked_out_at, feat.free_name.as_str()),
+        (true, None, "feat/x-3")
+    );
+    let new = plan(&svc, &p, None, Some("feat/new")).unwrap();
+    assert!(!new.exists && new.free_name == "feat/new");
+}
+
+// S-CW-10: nothing to decide: an automatic creature name is always free, an emoji has no slug, a folder has no branch
+#[test]
+fn branch_plan_is_none_when_the_branch_is_not_chosen_yet() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    assert_eq!(plan(&svc, &p, None, None), None);
+    assert_eq!(plan(&svc, &p, Some("🙂"), None), None);
+    let (_dir, folder_svc, _, folder, _) = folder_with(Arc::new(NoopRuntime));
+    assert_eq!(plan(&folder_svc, &folder, Some("notes"), None), None);
+    assert!(svc
+        .branch_plan(&CreateSessionInput {
+            project_id: "missing".into(),
+            name: Some("x".into()),
+            ..Default::default()
+        })
+        .is_err());
+}
+
+// S-CW-10: "Existing branch": the name stays the title, the work goes on the branch that was left behind
+#[test]
+fn create_on_the_existing_branch_of_a_name_keeps_the_name_as_its_title() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let first = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("same".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    svc.delete(&first.id, false).unwrap();
+    let planned = plan(&svc, &p, Some("same"), None).unwrap();
+    let again = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("same".into()),
+            branch: Some(planned.branch.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((again.title.as_str(), again.auto_named), ("same", false));
+    assert_eq!(again.worktree.as_ref().unwrap().branch, planned.branch);
+    assert_eq!(
+        run_git(
+            std::path::Path::new(&again.cwd),
+            &["rev-parse", "--abbrev-ref", "HEAD"]
+        )
+        .unwrap(),
+        planned.branch
+    );
+}
+
+// S-CW-10: "New branch" with no name typed: the free name beside the taken one; the taken branch is not touched
+#[test]
+fn create_on_the_free_name_beside_a_taken_branch_leaves_that_branch_alone() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let first = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("same".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let planned = plan(&svc, &p, Some("same"), None).unwrap();
+    assert_eq!(planned.free_name, "test-user/same-2");
+    let second = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("same".into()),
+            branch: Some(planned.free_name.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(second.title, "same");
+    assert_eq!(second.worktree.unwrap().branch, "test-user/same-2");
+    assert_eq!(
+        svc.get(&first.id).unwrap().worktree.unwrap().branch,
+        "test-user/same"
+    );
+    // and the plan moves on to the next free name
+    assert_eq!(
+        plan(&svc, &p, Some("same"), None).unwrap().free_name,
+        "test-user/same-3"
+    );
+}
+
+// S-CW-7, S-CW-10: with a name and a branch the folder is named after the name, not nested under the branch's prefix
+#[test]
+fn create_with_a_name_and_a_branch_puts_the_worktree_in_the_names_folder() {
+    let r = TestRepo::new();
+    r.branch("feat/x");
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            name: Some("Sửa tổng tiền".into()),
+            branch: Some("feat/x".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let dir = std::path::Path::new(&s.cwd);
+    assert_eq!(dir.file_name().unwrap(), "sua-tong-tien");
+    assert_eq!(dir.parent().unwrap().file_name().unwrap(), "repo");
+    assert_eq!(s.worktree.unwrap().branch, "feat/x");
+    // a branch alone still names its folder after the branch, as before
+    let b = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            branch: Some("feat/x-2".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(std::path::Path::new(&b.cwd).ends_with("feat/x-2"));
+}
+
+// S-CW-10: git refuses a second worktree on a branch that is checked out: its reason comes back, nothing is created
+#[test]
+fn create_on_a_branch_checked_out_elsewhere_fails_with_gits_reason_and_inserts_nothing() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let e = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            branch: Some("main".into()),
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("main"), "{e}");
+    assert!(
+        e.contains("already checked out") || e.contains("already used by worktree"),
+        "{e}"
+    );
     assert!(svc.list().unwrap().is_empty());
 }
 
@@ -331,9 +577,9 @@ fn update_title_clears_auto_named_and_patches() {
     );
 }
 
-// S-CW-9
+// S-CW-9: the first message names the session; the branch is never renamed (user decision 17/11/2026).
 #[test]
-fn rename_from_first_message_renames_branch_once() {
+fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
     let r = TestRepo::new();
     let (svc, _, p) = core_with(&r);
     let s = svc
@@ -342,26 +588,35 @@ fn rename_from_first_message_renames_branch_once() {
             ..Default::default()
         })
         .unwrap();
-    let (old, new) = svc
-        .rename_from_first_message(&s.id, "Fix the total rounding bug please")
-        .unwrap()
+    let branch = s.worktree.clone().unwrap().branch;
+    svc.rename_from_first_message(&s.id, "Fix the total rounding bug please")
         .unwrap();
-    assert_eq!(new, old.replace(&s.creature, "fix-the-total-rounding"));
     let g = svc.get(&s.id).unwrap();
     assert_eq!(g.title, "Fix the total rounding");
     assert!(!g.auto_named);
-    assert_eq!(svc.rename_from_first_message(&s.id, "again").unwrap(), None);
-    let transcript = svc.open(&s.id).unwrap();
+    // the branch is what it was: in the database, in git, and no notice says otherwise
+    assert_eq!(g.worktree.unwrap().branch, branch);
     assert_eq!(
-        transcript[0].event,
-        AgentEvent::Notice {
-            text: format!("Renamed branch {old} → {new}")
-        }
+        run_git(
+            std::path::Path::new(&s.cwd),
+            &["rev-parse", "--abbrev-ref", "HEAD"]
+        )
+        .unwrap(),
+        branch
     );
+    assert!(!list_branches(&r.path)
+        .unwrap()
+        .iter()
+        .any(|b| b.contains("fix-the-total")));
+    assert!(svc.open(&s.id).unwrap().is_empty());
+    // a second message names nothing again
+    svc.rename_from_first_message(&s.id, "again").unwrap();
+    assert_eq!(svc.get(&s.id).unwrap().title, "Fix the total rounding");
 }
 
+// S-CW-9
 #[test]
-fn rename_from_unsluggable_message_keeps_branch() {
+fn first_message_names_the_session_whatever_its_characters_are() {
     let r = TestRepo::new();
     let (svc, _, p) = core_with(&r);
     let s = svc
@@ -370,11 +625,30 @@ fn rename_from_unsluggable_message_keeps_branch() {
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(svc.rename_from_first_message(&s.id, "🙂🙂").unwrap(), None);
+    svc.rename_from_first_message(&s.id, "🙂🙂").unwrap();
     let saved = svc.get(&s.id).unwrap();
     assert!(saved.worktree.unwrap().branch.ends_with(&s.creature));
     assert_eq!(saved.title, "🙂🙂");
     assert!(!saved.auto_named);
+}
+
+// S-CW-9: a first message with no words (only an attachment) must not blank the title
+#[test]
+fn a_first_message_without_words_keeps_the_creature_title_and_waits_for_the_next() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    svc.rename_from_first_message(&s.id, "  \n ").unwrap();
+    let kept = svc.get(&s.id).unwrap();
+    assert_eq!(kept.title, s.creature);
+    assert!(kept.auto_named);
+    svc.rename_from_first_message(&s.id, "now with words").unwrap();
+    assert_eq!(svc.get(&s.id).unwrap().title, "now with words");
 }
 
 #[test]
@@ -405,11 +679,8 @@ fn folder_session_preserves_directory_and_input_fields() {
     assert_eq!(s.host_id, "host");
     assert_eq!(s.account_id.as_deref(), Some("account"));
     assert_eq!(svc.get(&s.id).unwrap(), s);
-    assert_eq!(
-        svc.rename_from_first_message(&s.id, "A folder session title here")
-            .unwrap(),
-        None
-    );
+    svc.rename_from_first_message(&s.id, "A folder session title here")
+        .unwrap();
     assert_eq!(svc.get(&s.id).unwrap().title, "A folder session title");
     assert!(!svc.delete(&s.id, true).unwrap());
     assert!(dir.path().exists());

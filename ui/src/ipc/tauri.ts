@@ -8,6 +8,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -145,6 +146,10 @@ export class TauriApi implements Api {
 
   repoBranches(repoId: string): Promise<string[]> {
     return invoke<string[]>("repo_branches", { repoId });
+  }
+
+  sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {
+    return invoke<BranchPlan | null>("session_branch_plan", { input });
   }
 
   openInEditor(path: string): Promise<void> {

@@ -449,6 +449,21 @@ impl Default for CreateSessionInput {
     }
 }
 
+/// What creating a session from an input does about its branch (S-CW-10). The Create dialog asks while the user types, to
+/// offer "New branch" or "Existing branch" when the branch is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BranchPlan {
+    /// The branch the session would work on: the one asked for, or `<prefix>/<slug>` of the name.
+    pub branch: String,
+    /// It already exists (a local branch, or a remote-only name as `repo_branches` lists them).
+    pub exists: bool,
+    /// The worktree that has it checked out, as an OS path: git does not add a second worktree on it.
+    pub checked_out_at: Option<String>,
+    /// The first of `branch`, `branch-2`, `branch-3`… that does not exist: what "New branch" takes when no name is typed.
+    pub free_name: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]
