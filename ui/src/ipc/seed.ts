@@ -6,6 +6,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -17,6 +18,14 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
+
+export function defaultProjectWorkflow(): ProjectWorkflow {
+  return {
+    icon: null, base_ref: null, worktree_root: null, setup_script: "",
+    setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
+    linked_paths: [], trust_workspace: null,
+  };
+}
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
@@ -84,7 +93,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: {} },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
   };
 }
 
@@ -172,7 +181,7 @@ export function defaultSeed(): Seed {
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
     branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
-    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: {},
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: defaultProjectWorkflow(),
   };
   return {
     settings: {
@@ -196,7 +205,13 @@ export function defaultSeed(): Seed {
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
       // settings blocks (S-SE-2): each package fills its own; empty until then
-      terminal: {}, network: {}, agents_launch: {}, chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {}, worktree: {}, cleanup: {}, usage: {}, shortcuts: {},
+      terminal: {}, network: {}, agents_launch: {}, chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {},
+      worktree: {
+        nest_by_project: true, refresh_local_base: false,
+        default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
+        auto_resume_on_restart: false, idle_sleep_minutes: null,
+      },
+      cleanup: {}, usage: {}, shortcuts: {},
     },
     appInfo: {
       version: "0.1.0",

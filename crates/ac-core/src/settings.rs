@@ -103,12 +103,8 @@ impl SettingsService {
                 ));
             }
         }
-        if let Some(crate::model::BranchPrefix::Custom(text)) = &patch.default_branch_prefix {
-            if text.trim().is_empty() {
-                return Err(CoreError::Invalid(
-                    "Enter a prefix or choose another option".into(),
-                ));
-            }
+        if let Some(prefix) = &patch.default_branch_prefix {
+            crate::projects::validate_branch_prefix(prefix)?;
         }
         for (agent, defaults) in [
             (AgentKind::Claude, &patch.claude_defaults),
@@ -218,7 +214,12 @@ mod tests {
     fn assert_default_blocks(settings: &Settings) {
         let value = serde_json::to_value(settings).unwrap();
         for key in BLOCKS {
-            assert_eq!(value.get(key), Some(&serde_json::json!({})), "{key}");
+            let expected = if key == "worktree" {
+                serde_json::to_value(crate::settings_blocks::WorktreeSettings::default()).unwrap()
+            } else {
+                serde_json::json!({})
+            };
+            assert_eq!(value.get(key), Some(&expected), "{key}");
         }
     }
 
@@ -317,7 +318,9 @@ mod tests {
         config.workflow.validate().unwrap();
         assert_eq!(
             serde_json::to_value(config).unwrap().get("workflow"),
-            Some(&serde_json::json!({}))
+            Some(
+                &serde_json::to_value(crate::settings_blocks::ProjectWorkflow::default()).unwrap()
+            )
         );
     }
 

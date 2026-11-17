@@ -40,7 +40,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultSeed, statusKey, type Seed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, statusKey, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -751,7 +751,7 @@ export class FakeApi implements Api {
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
-        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null, workflow: {} },
+        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
       };
     });
     this.seed.projects.push(...made);

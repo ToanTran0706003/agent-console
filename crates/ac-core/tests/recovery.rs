@@ -18,6 +18,7 @@ struct FakeRuntime {
     running: Mutex<HashSet<String>>,
     stopped: Mutex<Vec<String>>,
     fail: Option<String>,
+    started: Mutex<Vec<String>>,
 }
 
 impl FakeRuntime {
@@ -34,7 +35,8 @@ impl FakeRuntime {
 }
 
 impl SessionRuntime for FakeRuntime {
-    fn start(&self, _: &Session) -> Result<()> {
+    fn start(&self, session: &Session) -> Result<()> {
+        self.started.lock().unwrap().push(session.id.clone());
         Ok(())
     }
     fn stop(&self, id: &str) -> Result<()> {
@@ -386,4 +388,153 @@ fn clean_shutdown_keeps_running_chat_recoverable_as_sleeping() {
         core.sessions.get(&s.id).unwrap().state,
         SessionState::Sleeping
     );
+}
+
+// S-SE-5
+#[test]
+fn g2_recovery_wakes_only_chats_that_were_working() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, _dir, _) = core_with_runtime(rt.clone());
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"auto_resume_on_restart":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    for (id, mode, state) in [
+        ("working", "chat", "working"),
+        ("permission", "chat", "needs_permission"),
+        ("starting", "chat", "starting"),
+        ("sleeping", "chat", "sleeping"),
+        ("waiting", "chat", "waiting_input"),
+        ("terminal", "terminal", "working"),
+    ] {
+        insert(&core, id, mode, state);
+    }
+    core.sessions.recover_after_restart().unwrap();
+    assert_eq!(*rt.started.lock().unwrap(), ["working"]);
+    assert_eq!(
+        core.sessions.get("working").unwrap().state,
+        SessionState::Starting
+    );
+    assert_eq!(
+        core.sessions.get("permission").unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(core
+        .sessions
+        .recover_after_restart()
+        .unwrap()
+        .iter()
+        .all(|s| s.id != "working" || s.state == SessionState::Sleeping));
+    assert_eq!(*rt.started.lock().unwrap(), ["working"]);
+}
+
+// S-SE-5
+#[test]
+fn g2_idle_tick_checks_clock_state_pending_asks_and_disabled_setting() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, _dir, _) = core_with_runtime(rt.clone());
+    let now = chrono::DateTime::parse_from_rfc3339("2026-11-17T12:00:00Z")
+        .unwrap()
+        .to_utc();
+    for (id, mode, state, at) in [
+        ("idle", "chat", "waiting_input", "2026-11-17T11:55:00Z"),
+        ("recent", "chat", "waiting_input", "2026-11-17T11:55:01Z"),
+        ("working", "chat", "working", "2026-11-17T11:00:00Z"),
+        ("starting", "chat", "starting", "2026-11-17T11:00:00Z"),
+        (
+            "permission",
+            "chat",
+            "needs_permission",
+            "2026-11-17T11:00:00Z",
+        ),
+        (
+            "terminal",
+            "terminal",
+            "waiting_input",
+            "2026-11-17T11:00:00Z",
+        ),
+        ("sleeping", "chat", "sleeping", "2026-11-17T11:00:00Z"),
+        (
+            "pending-question",
+            "chat",
+            "waiting_input",
+            "2026-11-17T11:00:00Z",
+        ),
+        (
+            "pending-permission",
+            "chat",
+            "waiting_input",
+            "2026-11-17T11:00:00Z",
+        ),
+        ("resolved", "chat", "waiting_input", "2026-11-17T11:00:00Z"),
+    ] {
+        insert(&core, id, mode, state);
+        if id.starts_with("pending") || id == "resolved" {
+            let event = if id == "pending-permission" {
+                serde_json::json!({"type":"permission_requested","request_id":"ask","tool":"Bash","input":{},"reason":null,"choices":null,"deadline":"later"})
+            } else {
+                serde_json::json!({"type":"question_asked","request_id":"ask","questions":[],"deadline":"later"})
+            };
+            core.sessions
+                .append_event(id, serde_json::from_value(event).unwrap())
+                .unwrap();
+            if id == "resolved" {
+                core.sessions
+                    .append_event(
+                        id,
+                        AgentEvent::QuestionResolved {
+                            request_id: "ask".into(),
+                            answers: None,
+                            auto: false,
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        core.db
+            .conn()
+            .execute("UPDATE sessions SET updated_at=?2 WHERE id=?1", [id, at])
+            .unwrap();
+    }
+    assert!(core.sessions.tick(now).unwrap().is_empty());
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"idle_sleep_minutes":5}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let slept = core.sessions.tick(now).unwrap();
+    assert_eq!(
+        slept.into_iter().collect::<HashSet<_>>(),
+        HashSet::from([
+            "idle".to_string(),
+            "resolved".to_string(),
+            "starting".to_string()
+        ])
+    );
+    assert_eq!(
+        rt.stopped().into_iter().collect::<HashSet<_>>(),
+        HashSet::from([
+            "idle".to_string(),
+            "resolved".to_string(),
+            "starting".to_string()
+        ])
+    );
+    assert!(core.sessions.tick(now).unwrap().is_empty());
+    for id in [
+        "recent",
+        "working",
+        "permission",
+        "terminal",
+        "pending-question",
+        "pending-permission",
+    ] {
+        assert_ne!(
+            core.sessions.get(id).unwrap().state,
+            SessionState::Sleeping,
+            "{id}"
+        );
+    }
 }

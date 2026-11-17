@@ -1333,6 +1333,22 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        let agent = self.agent(session_id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !prepare()? {
+                return Ok(());
+            }
+            state.active = false;
+        }
+        self.stop_locked(session_id)
+    }
+
     fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         let agent = self.agent(session_id);
         let _operation = agent
