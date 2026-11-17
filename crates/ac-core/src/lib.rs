@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod agents;
+pub mod auth;
 pub mod db;
 pub mod error;
 pub mod events;
@@ -8,6 +9,7 @@ pub mod health;
 pub mod hosts;
 pub mod ids;
 pub mod ledger;
+pub mod login;
 pub mod model;
 pub mod names;
 pub mod notify_rules;
@@ -32,6 +34,7 @@ use db::Db;
 use events::EventSink;
 use hosts::HostService;
 use ledger::service::LedgerService;
+use login::LoginService;
 use model::{AppInfo, Session, SessionMode};
 use power::{KeepAwakeGuard, PowerSink};
 use projects::ProjectService;
@@ -62,6 +65,7 @@ pub struct Core {
     pub queue: Arc<QueueStore>,
     pub usage: Arc<UsageTracker>,
     pub ledger: Arc<LedgerService>,
+    pub login: Arc<LoginService>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
@@ -137,6 +141,12 @@ impl Core {
         );
         chat.set_usage(usage.clone());
         router.set_chat(chat.clone());
+        let login = Arc::new(LoginService::new(
+            pty.clone(),
+            settings.clone(),
+            sink.clone(),
+            data_dir.to_path_buf(),
+        ));
         let ledger = Arc::new(LedgerService::new(
             db.clone(),
             Arc::clone(&projects),
@@ -146,6 +156,15 @@ impl Core {
             sink,
         ));
         sessions.recover_after_restart()?;
+        // An install that already holds a project or an account is not on its first run (S-OB-2): the welcome flow is not for it.
+        if !settings.get()?.onboarding_done
+            && (!projects.list()?.is_empty() || !accounts.list()?.is_empty())
+        {
+            settings.set(model::SettingsPatch {
+                onboarding_done: Some(true),
+                ..Default::default()
+            })?;
+        }
         Ok(Core {
             db,
             accounts,
@@ -159,10 +178,50 @@ impl Core {
             queue,
             usage,
             ledger,
+            login,
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
         })
+    }
+
+    /// Moves a chat session to another account of its provider (S-AC-8). The agent ends now when it runs; the next message
+    /// starts it again on the new account, as a new conversation: neither CLI can resume across login folders.
+    pub fn switch_session_account(&self, id: &str, account_id: &str) -> Result<Session> {
+        let session = self.sessions.get(id)?;
+        let provider = match (session.mode, session.agent) {
+            (SessionMode::Chat, model::AgentKind::Claude) => model::Provider::Claude,
+            (SessionMode::Chat, model::AgentKind::Codex) => model::Provider::Codex,
+            _ => {
+                return Err(CoreError::Invalid(
+                    "only a chat session with an agent has an account".into(),
+                ))
+            }
+        };
+        let account = self.accounts.get(account_id)?;
+        if account.provider != provider {
+            return Err(CoreError::Invalid(
+                "the account belongs to another agent".into(),
+            ));
+        }
+        let current = match &session.account_id {
+            Some(current) => Some(current.clone()),
+            None => self.accounts.default_for(provider)?.map(|a| a.id),
+        };
+        if current.as_deref() == Some(account_id) {
+            return Ok(session);
+        }
+        if self.chat.is_running(id) {
+            self.chat.sleep(id)?;
+        }
+        self.sessions.set_account(id, account_id)?;
+        self.sessions.append_event(
+            id,
+            agents::event::AgentEvent::Notice {
+                text: "notice.account_switched".into(),
+            },
+        )?;
+        self.sessions.get(id)
     }
 
     /// Ends a session's process and keeps its worktree and transcript: a chat session's agent (`ChatRuntime::sleep`),

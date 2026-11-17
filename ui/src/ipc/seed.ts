@@ -1,9 +1,11 @@
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
@@ -11,6 +13,9 @@ import type { Settings } from "../bindings/Settings";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
+
+/** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
+export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
@@ -26,6 +31,8 @@ export type Seed = {
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
+  /** What `authStatus` returns per login folder (`statusKey`): who is logged in. A folder with no entry has nobody. */
+  auth: Record<string, AuthStatus>;
   /**
    * What `gitStatus` returns per session id (the Changes tab). A session with a worktree and no entry here is clean.
    * Seeded: `s-run` has one staged, one modified and one untracked file. The git commands change these entries.
@@ -168,6 +175,8 @@ export function defaultSeed(): Seed {
       codex_path: null,
       worktree_root: null,
       sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+      // the demo is an install that has been used: the welcome flow does not open over it (a test turns it off)
+      onboarding_done: true,
     },
     appInfo: {
       version: "0.1.0",
@@ -192,6 +201,11 @@ export function defaultSeed(): Seed {
       { id: "acc-claude", provider: "claude", label: "Claude", config_dir: null, is_default: true },
       { id: "acc-codex", provider: "codex", label: "Codex", config_dir: null, is_default: true },
     ],
+    // both default logins are signed in, as on the machine of someone who has used the CLIs
+    auth: {
+      "claude|": { state: "logged_in", method: "account", email: "ada@example.com", plan: "max" },
+      "codex|": { state: "logged_in", method: "account", email: "ada@example.com", plan: "pro" },
+    },
     // Every chat session has something to read; `s-start` has not started and the two terminal sessions keep their
     // exits in the transcript, so they begin empty. `s-run` has exactly one fenced code block and no inline code (a
     // test finds it by role); `s-wait` has a table, inline code, a failed tool, a diff and a notice.

@@ -10,6 +10,7 @@ test("generated Settings binding matches the Rust shape", () => {
     default_agent: "claude", default_mode: "chat", notify_permission: true, notify_turn_done: true,
     claude_path: null, codex_path: null, worktree_root: null,
     sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+    onboarding_done: false,
   };
   expect(s.sidebar.layout).toBe("detailed");
 });

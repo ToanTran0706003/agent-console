@@ -414,6 +414,24 @@ impl SessionService {
             .ok_or_else(|| CoreError::NotFound(id.into()))
     }
 
+    /// Puts the session on another account. Its conversation is in the old account's folder and cannot be resumed from
+    /// the new one, so the resume reference goes with the old account (S-AC-8).
+    pub fn set_account(&self, id: &str, account_id: &str) -> Result<Session> {
+        let session = {
+            let conn = self.db.conn();
+            let changed = conn.execute(
+                "UPDATE sessions SET account_id = ?2, agent_ref = NULL, updated_at = ?3 WHERE id = ?1",
+                rusqlite::params![id, account_id, now_rfc3339()],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(id.into()));
+            }
+            queries::get(&conn, id)?
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
     pub fn update(&self, id: &str, patch: SessionPatch) -> Result<Session> {
         let session = {
             let conn = self.db.conn();

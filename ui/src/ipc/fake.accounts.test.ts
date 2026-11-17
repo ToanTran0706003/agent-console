@@ -83,3 +83,98 @@ test("the lists come back as copies", async () => {
   list[0]!.label = "changed";
   expect((await api.accountsList())[0]!.label).toBe("Claude");
 });
+
+test("rename trims the label and keeps it unique within the provider; its own name is not a clash", async () => {
+  const api = new FakeApi();
+  const list = await api.accountAdd("claude", "b", null);
+  const b = list.find(a => a.label === "b")!;
+  expect((await api.accountRename(b.id, "  work ")).find(a => a.id === b.id)!.label).toBe("work");
+  await api.accountRename(b.id, "work");
+  await expect(api.accountRename(b.id, "Claude")).rejects.toThrow("account label already exists");
+  await expect(api.accountRename(b.id, "  ")).rejects.toThrow("account label is empty");
+  await expect(api.accountRename("nope", "x")).rejects.toThrow("not found: account nope");
+  // the other provider may use the name
+  await expect(api.accountRename(b.id, "Codex")).resolves.toBeTruthy();
+});
+
+test("a separate login gets a folder of its own, and a second one another", async () => {
+  const api = new FakeApi();
+  const one = (await api.accountAddIsolated("codex", "work")).find(a => a.label === "work")!;
+  const two = (await api.accountAddIsolated("codex", "home")).find(a => a.label === "home")!;
+  expect(one.config_dir).toMatch(/^C:\\fake\\accounts\\codex-/);
+  expect(one.config_dir).not.toBe(two.config_dir);
+  expect(one.is_default).toBe(false);
+  await expect(api.accountAddIsolated("codex", "work")).rejects.toThrow("account label already exists");
+  expect(api.calls.filter(c => c.name === "accountAdd")).toHaveLength(0);
+});
+
+test("setDefault keeps the sessions that followed the default on the account they had", async () => {
+  const api = new FakeApi();
+  const b = (await api.accountAdd("claude", "b", null)).find(a => a.label === "b")!;
+  const follows = api.sessions.find(s => s.agent === "claude" && s.account_id === null)!;
+  const codex = api.sessions.find(s => s.agent === "codex" && s.account_id === null);
+  await api.accountSetDefault(b.id);
+  expect(follows.account_id).toBe("acc-claude");
+  if (codex) expect(codex.account_id).toBeNull();
+});
+
+test("the seed has both default logins signed in, and a folder it does not know has nobody", async () => {
+  const api = new FakeApi();
+  expect(await api.authStatus("claude", null)).toEqual({ state: "logged_in", method: "account", email: "ada@example.com", plan: "max" });
+  expect((await api.authStatus("codex", "D:\\elsewhere")).state).toBe("logged_out");
+});
+
+test("a sign-in prints, takes typing, and ends: a good end leaves the folder logged in", async () => {
+  const api = new FakeApi();
+  const ended: unknown[] = [];
+  api.on("login-ended", e => ended.push(e));
+  let out = "";
+  const id = await api.loginOpen("claude", "D:\\cfg", 80, 24, data => (out += data));
+  expect(out).toContain("fake sign-in for claude");
+  await api.loginWrite(id, "abc\r");
+  expect(out).toContain("abc\r\n> ");
+  api.finishLogin({ as: { state: "logged_in", method: "account", email: "bob@example.com", plan: null } });
+  expect(ended).toEqual([{ login_id: id, code: 0 }]);
+  expect((await api.authStatus("claude", "D:\\cfg")).email).toBe("bob@example.com");
+  await expect(api.loginWrite(id, "x")).rejects.toThrow("PTY exited");
+  await api.loginClose(id); // over already: no error, no second event
+  expect(ended).toHaveLength(1);
+});
+
+test("closing a sign-in that runs ends it, with no code", async () => {
+  const api = new FakeApi();
+  const ended: unknown[] = [];
+  api.on("login-ended", e => ended.push(e));
+  const id = await api.loginOpen("codex", null, 80, 24, () => {});
+  await api.loginClose(id);
+  expect(ended).toEqual([{ login_id: id, code: null }]);
+  expect(() => api.finishLogin()).toThrow("no sign-in is open");
+});
+
+test("a session moves to another account of its provider: it sleeps, says so, and the same account is no change", async () => {
+  const api = new FakeApi();
+  const b = (await api.accountAdd("claude", "b", null)).find(a => a.label === "b")!;
+  const events: string[] = [];
+  api.on("session-changed", s => events.push(`${s.id}:${s.state}`));
+  api.on("transcript-appended", e => events.push(`notice:${e.item.event.type}`));
+  const running = api.sessions.find(s => s.agent === "claude" && s.mode === "chat" && s.state === "waiting_input")!;
+  const moved = await api.sessionSetAccount(running.id, b.id);
+  expect(moved).toMatchObject({ account_id: b.id, state: "sleeping" });
+  expect(events).toEqual(["notice:notice", `${running.id}:sleeping`]);
+  expect(api.seed.transcripts[running.id]!.at(-1)!.event).toEqual({ type: "notice", text: "notice.account_switched" });
+  await api.sessionSetAccount(running.id, b.id);
+  expect(events).toHaveLength(2);
+  // the default it followed is a choice too: no change
+  const follower = api.sessions.find(s => s.agent === "claude" && s.mode === "chat" && s.account_id === null)!;
+  await api.sessionSetAccount(follower.id, "acc-claude");
+  expect(follower.account_id).toBeNull();
+});
+
+test("a session only takes an account of its own provider, and only a chat session has one", async () => {
+  const api = new FakeApi();
+  const chat = api.sessions.find(s => s.agent === "claude" && s.mode === "chat")!;
+  await expect(api.sessionSetAccount(chat.id, "acc-codex")).rejects.toThrow("the account belongs to another agent");
+  const terminal = api.sessions.find(s => s.mode === "terminal")!;
+  await expect(api.sessionSetAccount(terminal.id, "acc-claude")).rejects.toThrow("only a chat session");
+  await expect(api.sessionSetAccount(chat.id, "nope")).rejects.toThrow("not found: account nope");
+});

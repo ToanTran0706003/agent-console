@@ -127,3 +127,17 @@ Purpose: never lose what a session learned, never retry an approach already prov
 - **S-LG-4** "Write to ledger" inserts the entry into the ledger file: replaces the existing section whose heading starts with `## <ticket>` or appends at the end. It never commits. The session gets a "logged" chip; until then a Done session with a ticket shows an orange "not logged" chip.
 - **S-LG-5** Creating a session whose name/ticket matches an existing ledger section shows, in the dialog and as the first Notice in the new session: last retest line, and the "Tried, rejected" items with their evidence. The same text is prepended (as context) to the first message sent to the agent.
 - **S-LG-6** Cards show "tried N" when the ticket's ledger section lists N rejected approaches.
+
+## 16. Accounts, sign-in and first run
+
+An *account* is one login of Claude Code or Codex: a label, the provider and a login folder (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`; none means the CLI's own default folder). The app never sees a password, a code or a token: signing in is the CLI's own command in a terminal, and who is logged in is asked of the CLI. The measured behaviour of the CLIs is in PROTOCOLS "Account login and status".
+
+- **S-AC-3** "Sign in with another account" makes a login folder of its own under the app data (`accounts/<provider>-<id>`) for the new account, so a second login never shares files with the first. Removing such an account deletes that folder (it holds the login); a folder the person chose is never deleted.
+- **S-AC-4** An account can be renamed; labels stay unique within a provider.
+- **S-AC-5** Who is logged in under a login folder is asked of the CLI without calling a model: Claude `claude auth status` (JSON), Codex `account/read` of `codex app-server` (e-mail and plan) with `codex login status` as the fallback. The answer is logged in (with the e-mail and the plan when the CLI says them, or "API key"), not logged in, or unknown. A key or a token is never shown or kept.
+- **S-AC-6** A CLI installed with npm on Windows is a `.cmd` file: the version check, the status check and the sign-in find it by its bare name (`codex`), as the agent does.
+- **S-AC-7** The sign-in is the CLI's own command (`claude auth login`, `codex login`) in a terminal of its own with the account's login folder in its environment. Typing and pasting reach it, its end is announced (`login-ended` with the exit code), and cancelling ends it and everything it started.
+- **S-AC-8** A chat session can be moved to another account of its agent. Its agent ends, the session says (a notice) that the next message starts a **new conversation**, because neither CLI can resume a conversation from another login folder, and the next message starts the agent on the new account. A terminal session, a blank one, an account of the other provider and the account the session is already on are refused or change nothing.
+- **S-AC-9** Moving the default account or removing an account never strands a conversation: a session that followed the default stays on the account it had, and removing an account clears the resume reference of the sessions that lived in it, so their next message starts fresh instead of failing.
+- **S-OB-1** Settings has `onboarding_done`, off on a new install. The welcome flow is for installs where it is off; finishing or skipping it turns it on.
+- **S-OB-2** An install that already has a project or an account is not on its first run: the flag is turned on when the app opens.

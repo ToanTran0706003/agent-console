@@ -284,6 +284,19 @@ impl PtyManager {
         Ok(backlog.snapshot())
     }
 
+    /// Gives `on_data` the backlog and then the live output, in that order, with no gap and no repeat: output that
+    /// arrives while the backlog is being handed over waits for it.
+    pub fn watch(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<()> {
+        let sink = Arc::new(Mutex::new(on_data));
+        let backlog_turn = sink.lock().unwrap();
+        let live = sink.clone();
+        let backlog = self.subscribe(key, Box::new(move |data| (live.lock().unwrap())(data)))?;
+        if !backlog.is_empty() {
+            backlog_turn(backlog);
+        }
+        Ok(())
+    }
+
     pub fn write(&self, key: &str, data: &str) -> Result<()> {
         let entry = self.entry(key)?;
         let mut writer = entry.writer.lock().unwrap();

@@ -11,4 +11,4 @@ import type { Theme } from "./Theme";
  * A partial update of [`Settings`]. A key that is absent leaves the setting alone.
  * The three path settings are `Option<Option<String>>`: `Some(None)` (JSON `null`) clears the path.
  */
-export type SettingsPatch = { default_branch_prefix?: BranchPrefix, language?: Language, theme?: Theme, ui_scale?: number, keep_awake?: KeepAwake, permission_timeout_secs?: number, default_agent?: AgentKind, default_mode?: SessionMode, notify_permission?: boolean, notify_turn_done?: boolean, claude_path?: string | null, codex_path?: string | null, worktree_root?: string | null, sidebar?: SidebarPrefs, };
+export type SettingsPatch = { default_branch_prefix?: BranchPrefix, language?: Language, theme?: Theme, ui_scale?: number, keep_awake?: KeepAwake, permission_timeout_secs?: number, default_agent?: AgentKind, default_mode?: SessionMode, notify_permission?: boolean, notify_turn_done?: boolean, claude_path?: string | null, codex_path?: string | null, worktree_root?: string | null, sidebar?: SidebarPrefs, onboarding_done?: boolean, };

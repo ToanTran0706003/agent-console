@@ -310,6 +310,11 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
 | `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
+| `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
+| `auth_status` | `provider, config_dir: Option<String>` | `AuthStatus { state, method, email, plan }` (S-AC-5; starts the CLI, off the async workers) | M10 |
+| `login_open` | `provider, config_dir, cols, rows, on_data: Channel<PtyChunk>` | `String` (the sign-in's id; its end is the event `login-ended`) | M10 |
+| `login_write` / `login_resize` / `login_close` | `id, …` | `()` (`login_close` ends the whole tree; one that is over is not an error) | M10 |
+| `session_set_account` | `session_id, account_id` | `Session` (S-AC-8) | M10 |
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
@@ -346,6 +351,7 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `queue-changed` | `{ session_id, items: Vec<QueuedMessage> }` | queue edited or drained |
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
+| `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
 
 PTY output does **not** go through events; it uses the `Channel<PtyChunk>` given to `pty_open` (`PtyChunk { data: String }`, UTF-8 lossy).
 
@@ -462,3 +468,11 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 - `Api.sessionCommands(id)`, `EventPayload["commands-changed"]`, a `FakeApi` that lists commands for Claude sessions and none for Codex ones.
 - `useCommands` (`ui/src/state/commands.ts`): `bySession`, `set(id, list)`, `load(api, id)`; `wireStores` feeds it from `commands-changed`; the Composer loads it when it mounts.
 - The Composer opens the list (`SlashMenu`, `role="listbox"`) while the text is `/` followed by letters and nothing else, so only the first word of the message can be a command. The textarea stays a `textbox` and says what it controls with `aria-controls`, `aria-activedescendant` and `aria-autocomplete="list"` while the list is open. The list is not an overlay of `overlay.ts`: the keys it takes (↑ ↓ Tab Enter Esc) are handled by the textarea itself, and every other shortcut works as before.
+
+## 11. Accounts, sign-in and first run (S-AC-*, S-OB-*, decided 2026-11-17)
+
+- **The app does not log anyone in.** `LoginService` runs the CLI's own sign-in in a PTY (key `login:<id>`, the shared `PtyManager`, so app exit kills it) with the account's variable in the environment, and says when it ends. `auth::check` then asks who is logged in (`claude auth status`; Codex `account/read` with `login status` as the fallback). The UI re-reads a login's status on opening Settings › Accounts, after `login-ended`, and when the welcome flow opens; it never polls.
+- **One resolver for the CLIs.** `proc::cli_argv` / `proc::cli` start a bare `claude` / `codex` the way the agent does (through `cmd.exe /D /C` on Windows); `health::detect_system`, `auth` and `login` use it. `proc::kill_tree` ends a child with what it started.
+- **Switching has two meanings.** Switching the *default* (status bar, palette, Settings) only changes which account new sessions use, and pins the sessions that followed the default (S-AC-9). Switching a *session* (`Core::switch_session_account`) ends its agent, clears its `agent_ref` and appends `notice.account_switched`; the agent starts again with the next message.
+- **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.
+- **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root.
