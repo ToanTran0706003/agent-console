@@ -19,7 +19,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
     "general.theme", "general.language", "general.scale", "appearance.font",
-    "appearance.pinned", "appearance.ignored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
+    "appearance.pinned", "statusbar.usage", "statusbar.claude", "statusbar.codex",
     "appearance.cache", "appearance.ttl",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
@@ -37,11 +37,10 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   await user.click(cache);
   await user.click(screen.getByRole("radio", { name: "1 hour" }));
   await user.click(screen.getByRole("switch", { name: "Also show pinned sessions in groups" }));
-  await user.click(screen.getByRole("switch", { name: "Show Git-ignored files" }));
   const font = screen.getByLabelText("Interface font");
   await user.type(font, "Consolas");
   await user.tab();
-  expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: false, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600 });
+  expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: true, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600 });
   await user.click(screen.getByRole("radio", { name: "Remaining" }));
   await user.click(screen.getByRole("switch", { name: "Show Claude chip" }));
   await user.click(screen.getByRole("switch", { name: "Show Codex chip" }));
@@ -78,15 +77,15 @@ it("preserves two edits to the same block while the first save is still pending"
     finish = () => { void original(patch).then(resolve); };
   }));
   await user.click(screen.getByRole("switch", { name: "Also show pinned sessions in groups" }));
-  await user.click(screen.getByRole("switch", { name: "Show Git-ignored files" }));
+  await user.click(screen.getByRole("switch", { name: "Cache timer" }));
   await act(async () => finish());
-  await waitFor(() => expect(api.seed.settings.appearance).toMatchObject({ show_pinned_in_groups: true, show_git_ignored: false }));
+  await waitFor(() => expect(api.seed.settings.appearance).toMatchObject({ show_pinned_in_groups: true, cache_timer: true }));
 });
 
 // S-SE-8
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(11);
+  expect(pane.entries).toHaveLength(10);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);

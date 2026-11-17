@@ -9,8 +9,6 @@ export default {
   "settings.u.sidebar": "Sidebar",
   "settings.u.pinned": "Also show pinned sessions in groups",
   "settings.u.pinnedDescription": "Keep pinned sessions in both Pinned and their original lists.",
-  "settings.u.ignored": "Show Git-ignored files",
-  "settings.u.ignoredDescription": "Show files matched by .gitignore in the file explorer.",
   "settings.u.statusbar": "Status bar",
   "settings.u.usage": "Usage percentages",
   "settings.u.usageDescription": "Show the percentage used or remaining for each account.",

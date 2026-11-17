@@ -113,3 +113,13 @@ it("Agents: the default agent and form save, a path saves when the box is left, 
   await user.click(screen.getByRole("button", { name: "Detect again" }));
   expect(api.calls.filter(c => c.name === "healthCheck").length).toBe(before + 1);
 });
+// S-SE-1 (CEO 00:22): a result shows its pane name only when it differs from the row title
+it("search results never repeat the title as the pane name", async () => {
+  const { user, container } = renderWithApi(<SettingsPage />);
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "Terminal");
+  await screen.findAllByRole("option");
+  for (const option of container.querySelectorAll(".settings-search-result")) {
+    const small = option.querySelector("small");
+    if (small) expect(small.textContent).not.toBe(option.querySelector("b")!.textContent);
+  }
+});

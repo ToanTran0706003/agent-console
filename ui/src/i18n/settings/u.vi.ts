@@ -9,8 +9,6 @@ export default {
   "settings.u.sidebar": "Thanh bên",
   "settings.u.pinned": "Hiện phiên đã ghim cả trong nhóm",
   "settings.u.pinnedDescription": "Giữ phiên trong mục Đã ghim và cả danh sách ban đầu.",
-  "settings.u.ignored": "Hiện tệp bị Git bỏ qua",
-  "settings.u.ignoredDescription": "Hiện tệp khớp với .gitignore trong cây thư mục.",
   "settings.u.statusbar": "Thanh trạng thái",
   "settings.u.usage": "Phần trăm hạn mức",
   "settings.u.usageDescription": "Hiện phần trăm đã dùng hoặc còn lại của từng tài khoản.",
