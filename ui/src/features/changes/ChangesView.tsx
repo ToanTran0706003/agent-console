@@ -5,6 +5,7 @@ import { errorText } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { CommitBox } from "./CommitBox";
 import { FileList } from "./FileList";
 import { groupFiles, reconcile } from "./diff";
@@ -39,28 +40,33 @@ export function ChangesView(props: { sessionId: string }) {
       <header className="chg-head">
         {status ? (
           <>
-            <span className="chg-branch" title={status.upstream ?? undefined}>
+            <Tooltip content={status.upstream ? `${status.branch} → ${status.upstream}` : status.branch}>
+            <span className="chg-branch" tabIndex={0} aria-label={status.branch}>
               <Icon name="branch" size={12} />
               <span className="bn">{status.branch}</span>
             </span>
+            </Tooltip>
             {status.ahead > 0 || status.behind > 0 ? (
               <span className="chg-ab">
-                <span title={t("changes.ahead", { n: status.ahead })}>↑{status.ahead}</span>
-                <span title={t("changes.behind", { n: status.behind })}>↓{status.behind}</span>
+                <Tooltip content={t("changes.ahead", { n: status.ahead })}><span aria-label={t("changes.ahead", { n: status.ahead })}>↑{status.ahead}</span></Tooltip>
+                <Tooltip content={t("changes.behind", { n: status.behind })}><span aria-label={t("changes.behind", { n: status.behind })}>↓{status.behind}</span></Tooltip>
               </span>
             ) : null}
           </>
         ) : null}
         <span className="sp" />
+        <Tooltip content={t("changes.refresh")}>
         <button
           type="button"
-          className={`chg-refresh${loading ? " spin" : ""}`}
+          className="btn btn-ghost btn-icon-xs"
           aria-label={t("changes.refresh")}
-          title={t("changes.refresh")}
+          aria-busy={loading}
+          disabled={loading}
           onClick={() => void useChanges.getState().load(api, sessionId)}
         >
           <Icon name="refresh" size={14} />
         </button>
+        </Tooltip>
       </header>
       {error !== null ? (
         <p className="chg-error" role="alert">
@@ -68,7 +74,11 @@ export function ChangesView(props: { sessionId: string }) {
         </p>
       ) : null}
       <div className="chg-list">
-        {clean ? <p className="chg-clean">{t("changes.clean")}</p> : null}
+        {clean ? <div className="chg-clean">
+          <Icon name="check" size={32} strokeWidth={1.5} />
+          <h3>{t("changes.clean")}</h3>
+          <p>{t("changes.cleanDescription")}</p>
+        </div> : null}
         <FileList
           groups={groups}
           selected={selected}
@@ -79,7 +89,7 @@ export function ChangesView(props: { sessionId: string }) {
           onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
         />
       </div>
-      <CommitBox hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))} />
+      {status && status.files.length > 0 ? <CommitBox hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))} /> : null}
     </section>
   );
 }

@@ -9,7 +9,7 @@ import "./viewer.css";
 export function ViewerBar(props: { backLabel: string; onBack(): void; children: ReactNode }) {
   return (
     <header className="vw-bar">
-      <button type="button" className="vw-back" onClick={props.onBack}>
+      <button type="button" className="btn btn-ghost btn-sm vw-back" onClick={props.onBack}>
         <Icon name="chevl" size={16} />
         {props.backLabel}
       </button>

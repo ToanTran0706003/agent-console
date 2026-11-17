@@ -5,6 +5,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useUi, type Viewer } from "../../state/ui";
 import { ViewerBar } from "../../ui/ViewerBar";
+import { Tooltip } from "../../ui/Tooltip";
 import { DiffView } from "./DiffView";
 import { LETTERS } from "./FileList";
 import { reconcile } from "./diff";
@@ -57,14 +58,16 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
     <div className="vw">
       <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().closeViewer()}>
         {look ? (
-          <span className={`chg-st ${look.look}`} role="img" aria-label={t(look.word)} title={t(look.word)}>
-            {letter}
+          <span className={`chg-st ${look.look}`} role="img" aria-label={t(look.word)}>
+            <span aria-hidden="true">{letter}</span><span className="sr-only">{t(look.word)}</span>
           </span>
         ) : null}
-        <span className="chg-path" title={path}>
+        <Tooltip content={path}>
+        <span className="chg-path" tabIndex={0} aria-label={path}>
           {slash > 0 ? <span className="dir">{path.slice(0, slash)}</span> : null}
           <span className="name">{path.slice(slash)}</span>
         </span>
+        </Tooltip>
       </ViewerBar>
       <DiffView path={path} text={current && "text" in current ? current.text : null} error={current && "error" in current ? current.error : null} />
     </div>

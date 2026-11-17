@@ -10,6 +10,7 @@ import { useUi, type Viewer } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { ViewerBar } from "../../ui/ViewerBar";
+import { Tooltip } from "../../ui/Tooltip";
 import { components } from "../chat/MessageBubble";
 import { useSessionChanges } from "../changes/useSessionChanges";
 import { absolutePath, formatSize, isMarkdown } from "./tree";
@@ -95,8 +96,8 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
     return (
       <div className="fv-refuse">
         <p>{t(body.type === "binary" ? "files.binary" : "files.tooLarge", { size: formatSize(size, language) })}</p>
-        <button type="button" onClick={openInEditor}>
-          <Icon name="file" size={14} />
+        <button type="button" className="btn btn-ghost btn-sm" onClick={openInEditor}>
+          <Icon name="code" size={14} />
           {t("details.openCode")}
         </button>
       </div>
@@ -106,10 +107,12 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   return (
     <div className="vw">
       <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().closeViewer()}>
-        <span className="fv-path" title={path}>
+        <Tooltip content={path}>
+        <span className="fv-path" tabIndex={0} aria-label={path}>
           {slash > 0 ? <span className="dir">{path.slice(0, slash)}</span> : null}
           <span className="name">{name}</span>
         </span>
+        </Tooltip>
       </ViewerBar>
       {body()}
     </div>

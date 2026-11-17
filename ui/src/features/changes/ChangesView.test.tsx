@@ -88,6 +88,22 @@ test("shows_clean_state", async () => {
   renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus([]));
   expect(await screen.findByText("Không có thay đổi")).toBeInTheDocument();
   expect(screen.queryAllByRole("group")).toHaveLength(0);
+  expect(screen.getByText("Các tệp trong worktree đều đã được lưu vào git.")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Commit" })).toBeNull();
+});
+
+// S-CG-1, S-CG-3: use shared primitives and retain accessible state/action names.
+test("P5 changes uses primitives and screen-reader status text", async () => {
+  const { container } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
+  await screen.findByRole("group", { name: /^thay đổi/i });
+  expect(screen.getByRole("button", { name: "Làm mới" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
+  expect(screen.getByRole("button", { name: "Stage b.txt" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
+  expect(screen.getByRole("button", { name: "Commit" })).toHaveClass("btn", "btn-default", "btn-sm");
+  expect(screen.getByRole("textbox", { name: "Nội dung commit" })).toHaveClass("textarea");
+  expect(container.querySelector(".chg-st .sr-only")).toHaveTextContent("Đã sửa");
+  expect(container.querySelector("[title]")).toBeNull();
+  for (const count of screen.getAllByTestId("group-count")) expect(count).toHaveClass("chip-count");
 });
 
 // S-CG-4
@@ -173,7 +189,7 @@ test("commit_disabled_until_staged_and_message", async () => {
   expect(commit).toBeEnabled();
   await user.click(commit);
   expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SID, "msg"] });
-  await waitFor(() => expect(box).toHaveValue(""));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull()); // clean worktree hides the box
   expect(useFlash.getState().text).toBe("Đã commit");
   expect(screen.queryByRole("group", { name: /staged|đã stage/i })).toBeNull(); // the commit took what was staged
 });

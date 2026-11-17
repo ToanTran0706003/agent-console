@@ -646,4 +646,8 @@ export const en = {
   "p4.empty.create": "New session",
   "p4.empty.commands": "Find a command",
   "p4.empty.shortcut": "Ctrl N",
+  // --- P5 details, changes, files ---
+  "details.none": "None",
+  "details.loading": "Loading…",
+  "changes.cleanDescription": "All files in this worktree are saved in git.",
 } as const;

@@ -647,4 +647,8 @@ export const vi: Record<keyof typeof en, string> = {
   "p4.empty.create": "Tạo phiên mới",
   "p4.empty.commands": "Tìm lệnh",
   "p4.empty.shortcut": "Ctrl N",
+  // --- P5 details, changes, files ---
+  "details.none": "Chưa có",
+  "details.loading": "Đang tải…",
+  "changes.cleanDescription": "Các tệp trong worktree đều đã được lưu vào git.",
 };
