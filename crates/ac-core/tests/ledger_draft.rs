@@ -220,17 +220,18 @@ async fn cancelling_draft_ends_descendants() {
         ac_core::ledger::draft::run_draft("draft", None, exe.to_str(), &cwd).await
     });
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !dir.path().join("descendant.pid").exists() {
+    // the file appears before its content: wait for a whole pid, not for the file
+    let pid: u32 = loop {
+        let text = std::fs::read_to_string(dir.path().join("descendant.pid")).unwrap_or_default();
+        if let Ok(pid) = text.trim().parse() {
+            break pid;
+        }
         assert!(
             Instant::now() < deadline && !task.is_finished(),
             "draft fixture did not start"
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let pid = std::fs::read_to_string(dir.path().join("descendant.pid"))
-        .unwrap()
-        .parse()
-        .unwrap();
+    };
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     assert!(!handle.is_null());
     let is_running = || {
