@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
+import { Tooltip } from "../../ui/Tooltip";
 
 /**
  * The list of slash commands above the message box (S-CH-10). The box keeps the cursor and the keys (it names the active
@@ -25,13 +26,12 @@ export function SlashMenu(props: { id: string; commands: AgentCommand[]; active:
           aria-selected={i === active}
           ref={i === active ? row : undefined}
           className={`slash-item${i === active ? " on" : ""}`}
-          title={command.description}
           onMouseMove={() => i !== active && props.onActive(i)}
           onClick={() => props.onPick(command)}
         >
           <span className="slash-name">/{command.name}</span>
           {command.argument_hint ? <span className="slash-arg">{command.argument_hint}</span> : null}
-          <span className="slash-desc">{command.description}</span>
+          <Tooltip content={command.description}><span className="slash-desc">{command.description}</span></Tooltip>
         </div>
       ))}
     </div>

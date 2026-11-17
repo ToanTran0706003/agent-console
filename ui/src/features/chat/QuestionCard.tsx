@@ -46,20 +46,20 @@ function Ask(props: { question: AskQuestion; draft: Draft; busy: boolean; onChan
         <div className="ask-opts">
           {q.options.map(o => (
             <button key={o.label} type="button" className="ask-opt" aria-pressed={draft.picked.includes(o.label)} onClick={() => pick(o.label)}>
-              <b>{o.label}</b>
+              <b><Icon name="check" size={14} />{o.label}</b>
               {o.description ? <span>{o.description}</span> : null}
             </button>
           ))}
           {q.allow_other ? (
             <button type="button" className="ask-opt" aria-pressed={draft.otherOn} onClick={toggleOther}>
-              <b>{t("ask.other")}</b>
+              <b><Icon name="check" size={14} />{t("ask.other")}</b>
             </button>
           ) : null}
         </div>
       ) : null}
       {typing ? (
         <input
-          className="ask-other"
+          className="input input-compact ask-other"
           type={q.secret ? "password" : "text"}
           autoComplete="off"
           aria-label={t("ask.otherLabel")}
@@ -136,10 +136,10 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
         <Ask key={i} question={q} draft={draftAt(i)} busy={busy} onChange={d => setDrafts(ds => ask.questions.map((_, j) => (j === i ? d : (ds[j] ?? EMPTY))))} />
       ))}
       <div className="acts">
-        <button type="button" className="btn-s ok" disabled={busy || !complete} onClick={() => send(answers)}>
+        <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={() => send(answers)}>
           {t("ask.submit")}
         </button>
-        <button type="button" className="btn-s no" disabled={busy} onClick={() => send(null)}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => send(null)}>
           {t("ask.skip")}
         </button>
         <span className="pcd" role="timer">

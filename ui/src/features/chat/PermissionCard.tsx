@@ -104,18 +104,18 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
         <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}</b>
       </div>
       <pre className={plan !== null ? "plan" : undefined}>{plan ?? inputText(ask.input)}</pre>
-      <input className="preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
+      <input className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
       <div className="acts">
-        <button type="button" className="btn-s ok" disabled={busy} onClick={() => answer({ type: "allow" })}>
+        <button type="button" className="btn btn-default btn-sm" disabled={busy} onClick={() => answer({ type: "allow" })}>
           {plan !== null ? t("plan.approve") : t("perm.allow")}
-          <kbd>A</kbd>
+          <kbd className="kbd">A</kbd>
         </button>
         {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
-          <button key={d.type} type="button" className="btn-s ok" disabled={busy} onClick={() => answer(d)}>{t(`perm.${d.type}`)}</button>
+          <button key={d.type} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => answer(d)}>{t(`perm.${d.type}`)}</button>
         ))}
-        <button type="button" className="btn-s no" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
           {plan !== null ? t("plan.revise") : t("perm.deny")}
-          <kbd>D</kbd>
+          <kbd className="kbd">D</kbd>
         </button>
         <span className="pcd" role="timer">
           {t("perm.countdown", { mmss: formatCountdown(Date.parse(ask.deadline) - now) })}

@@ -35,7 +35,8 @@ const menu = () => screen.getByRole("menu", { name: "Permission mode" });
 test("the chip in the toolbar of the box says the mode of the session, and its tooltip what that lets the agent do", async () => {
   setLanguage("en");
   await renderChat("s-wait");
-  expect(chip("Ask before changes")).toHaveAttribute("title", "Asks before it edits files or runs commands");
+  act(() => chip("Ask before changes").focus());
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Asks before it edits files or runs commands");
 });
 
 // S-PM-1
@@ -57,7 +58,9 @@ test("Codex has no plan mode, and says what accept edits means for it", async ()
   await user.click(chip("Ask before changes"));
   expect(within(menu()).getAllByRole("menuitemradio").map(i => i.textContent)).toEqual(["Ask before changes", "Accept edits", "Bypass all permissions"]);
   await user.click(within(menu()).getByRole("menuitemradio", { name: "Accept edits" }));
-  expect(await screen.findByRole("button", { name: "Permission mode: Accept edits" })).toHaveAttribute("title", expect.stringContaining("project sandbox"));
+  const changed = await screen.findByRole("button", { name: "Permission mode: Accept edits" });
+  act(() => { changed.blur(); changed.focus(); });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("project sandbox");
 });
 
 // S-PM-1

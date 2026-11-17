@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
+import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
@@ -27,8 +28,8 @@ function Thinking(props: { summary: string | null }) {
   }
   return (
     <div className="tr-think">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={open ? "chevd" : "chevr"} size={14} />
+      <button type="button" className="btn btn-ghost btn-xs think-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chevr" size={12} />
         {t("thinking.label")}
       </button>
       {open ? <p>{props.summary}</p> : null}
@@ -75,6 +76,27 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
 
 const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
 
+/** Shared empty-state content for the chat and the shell's no-session slot (P3 owns the slot). */
+export function ChatEmptyState({ transcript = false }: { transcript?: boolean }) {
+  const t = useT();
+  const openCreate = useUi(s => s.openCreate);
+  const setPaletteOpen = useUi(s => s.setPaletteOpen);
+  return <div className="chat-empty">
+    <Icon name="chat" size={32} strokeWidth={1.5} />
+    <h2>{t(transcript ? "chat.empty" : "p4.empty.title")}</h2>
+    <p>{t(transcript ? "p4.empty.description" : "main.empty")}</p>
+    <div className="chat-empty-actions">
+      <button type="button" className="btn btn-default btn-sm" onClick={event => {
+        const textarea = event.currentTarget.closest(".chat-body")?.querySelector<HTMLTextAreaElement>(".compose textarea");
+        if (transcript && textarea) textarea.focus();
+        else openCreate();
+      }}>{t(transcript ? "p4.empty.write" : "p4.empty.create")}</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => transcript ? openCreate() : setPaletteOpen(true)}>{t(transcript ? "p4.empty.create" : "p4.empty.commands")}</button>
+    </div>
+    <kbd className="kbd">{t("p4.empty.shortcut")}</kbd>
+  </div>;
+}
+
 /**
  * The conversation of one session: the persisted items grouped into bubbles, tool runs, thinking lines, notices and cards
  * (`groupTranscript`), then the agent's draft while it is still writing. It follows the end of the conversation while the
@@ -116,14 +138,14 @@ export function Transcript(props: { sessionId: string }) {
   return (
     <div className="tr" data-testid="transcript">
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
-        {blocks.length === 0 && !draft ? <p className="chat-empty">{t("chat.empty")}</p> : null}
+        {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
         {blocks.map((block, i) => (
           <BlockView key={keyOf(block)} sessionId={props.sessionId} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>
       {behind ? (
-        <button type="button" className="tr-jump" onClick={jump}>
+        <button type="button" className="btn btn-default btn-sm tr-jump" onClick={jump}>
           {t("transcript.jump")}
         </button>
       ) : null}
