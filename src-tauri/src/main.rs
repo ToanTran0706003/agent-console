@@ -128,6 +128,7 @@ fn main() {
             commands::git::git_unstage,
             commands::git::git_discard,
             commands::git::git_commit,
+            commands::git::commit_message_suggest,
             commands::usage::usage_list,
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,

@@ -107,6 +107,12 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
             encode(&s.agent)?, encode(&s.mode)?, encode(&s.state)?, encode(&s.work_status)?,
             s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?, s.model, s.effort],
     )?;
+    if s.auto_named {
+        tx.execute(
+            "UPDATE sessions SET auto_branch = ?2 WHERE id = ?1",
+            params![s.id, s.worktree.as_ref().map(|w| &w.branch)],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
