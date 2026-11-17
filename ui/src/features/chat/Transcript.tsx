@@ -5,6 +5,7 @@ import { useTranscript } from "../../state/transcript";
 import { Icon } from "../../ui/Icon";
 import { groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
+import { PermissionCard } from "./PermissionCard";
 import { ToolRunGroup } from "./ToolRunGroup";
 import "./chat.css";
 
@@ -43,9 +44,9 @@ function Line(props: { text: string; bad?: boolean }) {
   );
 }
 
-function BlockView(props: { block: Block; first: boolean; last: boolean }) {
+function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean }) {
   const t = useT();
-  const { block, first, last } = props;
+  const { sessionId, block, first, last } = props;
   switch (block.kind) {
     case "user":
       return block.item.event.type === "user_message" ? (
@@ -65,7 +66,7 @@ function BlockView(props: { block: Block; first: boolean; last: boolean }) {
     case "tools":
       return <ToolRunGroup block={block} />;
     case "permission":
-      return null; // M4-T10 draws the permission card here
+      return <PermissionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
   }
 }
 
@@ -114,7 +115,7 @@ export function Transcript(props: { sessionId: string }) {
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.tabChat")} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <p className="chat-empty">{t("chat.empty")}</p> : null}
         {blocks.map((block, i) => (
-          <BlockView key={keyOf(block)} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />
+          <BlockView key={keyOf(block)} sessionId={props.sessionId} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>

@@ -924,6 +924,11 @@ i18n keys (vi / en):
 
 ### Task M4-T10: UI permission card
 
+> DEVIATION (17/11): the reason is sent with a Deny only. The protocol has no field for an Allow's (PROTOCOLS §1: `behavior: allow` carries the input, `deny` carries `message`), so a reason typed before Allow is dropped; the resolved line shows a reason for any decision that has one (a deny always, an allow only if some transcript holds one).
+> DEVIATION (17/11): one key beyond the table, `perm.stopped` ("Đã dừng trước khi trả lời" / "Stopped before an answer"). Stop, Sleep and an exit make the core resolve every open request as `Deny { reason: "stopped" }, auto: true`; `perm.auto_denied` would say "Auto-denied after 10 min" for a request the user stopped after five seconds. An auto answer never repeats its own reason after the label. `min` is the deadline minus the time of the request, rounded, as the plan says; the countdown rounds up, so a started second still shows (`5:00` for the first second, never `4:59` at once).
+> DEVIATION (17/11): the card's buttons are disabled while their answer is on its way, and so are the keys (a ref in `ChatView`), so a double click or a double key press cannot answer twice and flash "already answered". The keys are enabled only on the Chat tab (the Terminal tab is the shell's, and an `a` on the Changes tab must not allow anything); `pendingRequestId` (in `group.ts`) finds the newest request nobody answered. The countdown is a `role="timer"`. Allow is `--ok` green as DESIGN.md says ("green stays the colour of allow"), with dark text on the lighter dark-theme green for contrast.
+> DEVIATION (17/11): `PermissionCard.test.tsx` has 20 cases, the plan's six plus the card's content (command as is, other input as JSON), a deny with no or blank reason, a failed answer, buttons waiting for their answer, the latest of several requests, the Terminal and Changes tabs, Esc in the reason box, the card collapsing when the core resolves it, and the resolved variants including `stopped` and the reason of an allow.
+
 **Files:**
 - Create: `ui/src/features/chat/PermissionCard.tsx`, `ui/src/features/chat/permission.css`
 - Modify: `ui/src/features/chat/Transcript.tsx` (renders `permission` blocks), `ui/src/features/chat/ChatView.tsx` (A/D hotkeys), `ui/src/i18n/{vi.ts,en.ts}`
@@ -963,7 +968,7 @@ i18n keys (vi / en):
 
 Look: mockup `.permcard` (1.5 px warn border, 14 px radius, `pre` on `--bg2`), `.preason`, `.pcd`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```ts
   test('formatCountdown', () => { expect(formatCountdown(299_000)).toBe('4:59'); expect(formatCountdown(-5)).toBe('0:00'); expect(formatCountdown(600_000)).toBe('10:00'); });
@@ -983,11 +988,11 @@ Look: mockup `.permcard` (1.5 px warn border, 14 px radius, `pre` on `--bg2`), `
   test('resolved variants', () => { /* allow with reason → 'Bạn đã cho phép · Bash · “ok”'; auto → 'Tự từ chối sau 10 phút không trả lời · Bash' */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/PermissionCard.test.tsx` → FAIL.
-- [ ] **Step 3: Implement** the component, hotkeys, CSS and i18n keys.
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. In the dev UI, check the card in both themes.
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T10): permission card with reason, countdown, A/D and answered states"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/PermissionCard.test.tsx` → FAIL.
+- [x] **Step 3: Implement** the component, hotkeys, CSS and i18n keys.
+- [x] **Step 4: Run to verify they pass** — same command → PASS. In the dev UI, check the card in both themes.
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T10): permission card with reason, countdown, A/D and answered states"`
 
 ---
 

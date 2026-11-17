@@ -108,6 +108,17 @@ export function toolSummary(b: ToolsBlock, t: Translate): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The id of the newest permission request that has no answer yet (A and D answer it), or `undefined`. */
+export function pendingRequestId(items: TranscriptItem[] | undefined): string | undefined {
+  const answered = new Set<string>();
+  for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
+    const e = items![i]!.event;
+    if (e.type === "permission_resolved") answered.add(e.request_id);
+    else if (e.type === "permission_requested" && !answered.has(e.request_id)) return e.request_id;
+  }
+  return undefined;
+}
+
 /** A `Notice` or `Error` text that starts with `notice.` is an i18n key (the core cannot know the language); any other text is shown as it is. */
 export function noticeText(text: string, t: Translate): string {
   return text.startsWith("notice.") ? t(text as Key) : text;

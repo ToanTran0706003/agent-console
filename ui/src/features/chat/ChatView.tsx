@@ -1,9 +1,17 @@
+import { useRef } from "react";
+import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
+import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
+import { flash } from "../../ui/flash";
+import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
+import { pendingRequestId } from "./group";
 import { Transcript } from "./Transcript";
 import "./chat.css";
 
@@ -19,6 +27,26 @@ export function ChatView(props: { sessionId?: string }) {
   const tab = useUi(s => s.chatTab);
   const id = props.sessionId ?? open;
   const session = useSessions(s => (id ? s.byId[id] : undefined));
+  const api = useApi();
+  const pending = pendingRequestId(useTranscript(s => (id ? s.bySession[id] : undefined)));
+  const answering = useRef(false);
+
+  // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
+  // dialog open, and on the other tabs: the Terminal tab is the shell's.
+  const answer = (decision: PermissionDecision) => {
+    if (!id || !pending || answering.current) return;
+    answering.current = true;
+    api
+      .sessionPermission(id, pending, decision)
+      .catch(e => flash(errorText(e)))
+      .finally(() => {
+        answering.current = false;
+      });
+  };
+  const keys = { enabled: pending !== undefined && tab === "chat" };
+  useHotkey("a", () => answer({ type: "allow" }), keys);
+  useHotkey("d", () => answer({ type: "deny", reason: null }), keys);
+
   if (!session) return <div className="main-empty">{t("main.empty")}</div>;
 
   return (
