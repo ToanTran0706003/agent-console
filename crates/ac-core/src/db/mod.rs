@@ -23,7 +23,9 @@ impl Db {
     }
 
     fn init(mut conn: Connection) -> Result<Db> {
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+        )?;
         migrations().to_latest(&mut conn).map_err(|e| match e {
             rusqlite_migration::Error::RusqliteError { err, .. } => CoreError::Db(err),
             other => CoreError::Invalid(format!("database migration failed: {other}")),
@@ -49,10 +51,8 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0002_ledger.sql")),
         M::up(include_str!("migrations/0003_permission_mode.sql")),
         M::up(include_str!("migrations/0004_agent_controls.sql")),
-        M::up("ALTER TABLE accounts ADD COLUMN organization TEXT; ALTER TABLE accounts ADD COLUMN last_authenticated_at TEXT;"),
-        M::up("CREATE TABLE usage_snapshots_virtual (account_id TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('claude','codex')), window TEXT NOT NULL, used_percent REAL NOT NULL, resets_at TEXT, observed_at TEXT NOT NULL, PRIMARY KEY(account_id, window));
-            INSERT OR REPLACE INTO usage_snapshots_virtual SELECT CASE WHEN a.config_dir IS NULL THEN 'system:' || a.provider ELSE a.id END, a.provider, u.window, u.used_percent, u.resets_at, u.observed_at FROM usage_snapshots u JOIN accounts a ON a.id = u.account_id;
-            DROP TABLE usage_snapshots; ALTER TABLE usage_snapshots_virtual RENAME TO usage_snapshots;"),
+        M::up(include_str!("migrations/0005_account_identity.sql")),
+        M::up(include_str!("migrations/0006_virtual_usage_snapshots.sql")),
         M::up(include_str!("migrations/0007_orca_import.sql")),
     ])
 }

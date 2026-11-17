@@ -28,6 +28,8 @@ struct AgentState {
     generation: String,
     active: bool,
     usage_account: Option<String>,
+    // Outer None means never bound; Some(None) means the CLI's System default.
+    launch_account: Option<Option<String>>,
 }
 
 #[derive(Default)]
@@ -345,6 +347,15 @@ impl ChatRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .get(id)
             .cloned()
+    }
+
+    pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
+        self.existing_agent(id)?
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .launch_account
+            .clone()
     }
 
     /// Release a deleted session's memory, never a running agent.
@@ -1004,6 +1015,7 @@ impl ChatRuntime {
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
+        let _launch = self.accounts.launch_guard();
         if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
         }
@@ -1040,11 +1052,11 @@ impl ChatRuntime {
                     }
                 )
             });
-            agent
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .usage_account = Some(usage_account);
+            {
+                let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.usage_account = Some(usage_account);
+                state.launch_account = Some(account.as_ref().map(|a| a.id.clone()));
+            }
             sessions.bind_launch_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
             let opts = SpawnOptions {
                 session_id: session.id.clone(),
