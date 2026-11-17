@@ -38,9 +38,10 @@ describe("S-SE-7 Chat settings", () => {
     const api = new FakeApi();
     api.seed.settings.chat = { ...SETTINGS_BLOCK_DEFAULTS.chat, contrast: 125, font_family: "Consolas", font_size: 18, code_font_size: 16, width: "full", turn_diffs: false, enter_queues: false, scroll_on_send: false, mark_new: false };
     const { user } = renderWithApi(<SettingsPage initialSection="chat" />, api);
-    const mark = await screen.findByRole("switch", { name: "Mark new messages" });
-    await user.click(mark);
-    await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ chat: { ...api.seed.settings.chat, mark_new: true } }] }));
+    const diffs = await screen.findByRole("switch", { name: "Per-turn change summary" });
+    await user.click(diffs);
+    await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ chat: { ...api.seed.settings.chat, turn_diffs: true } }] }));
+    expect(screen.queryByRole("switch", { name: "Mark new messages" })).toBeNull();
     const before = useSettings.getState().settings!.chat;
     const reset = screen.getByRole("button", { name: "Reset" });
     expect(reset).toHaveClass("btn", "btn-ghost");
@@ -80,8 +81,8 @@ describe("S-SE-7 Chat settings", () => {
 
   it("translates the pane and all switches into Vietnamese", async () => {
     const { container } = renderWithApi(<SettingsPage initialSection="chat" />);
-    await screen.findByRole("heading", { name: "Giao diện trò chuyện", level: 2 });
-    expect(screen.getByRole("switch", { name: "Đánh dấu tin nhắn mới" })).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Trò chuyện", level: 2 });
+    expect(screen.getByRole("switch", { name: "Enter xếp tin nhắn vào hàng chờ" })).toBeInTheDocument();
     expect(container).not.toHaveTextContent("Orca");
     for (const group of container.querySelectorAll("[data-settings-group-card]")) {
       expect(within(group as HTMLElement).queryByText(/^Default$/)).toBeNull();

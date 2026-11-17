@@ -43,7 +43,7 @@ export function ChatSection({ visible }: PreferenceProps) {
   return <>
     <SettingsGroup title={t("settings.c.appearance")} action={changed && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void write(appearance(defaults))}>{t("settings.c.reset")}</button>}>
       {visible("chat.contrast") && <SettingsRow id="chat.contrast" label={t("settings.c.contrast")} description={t("settings.c.contrastDescription")} error={error}>
-        <input id="chat.contrast" className="input chat-contrast-slider" type="range" min={50} max={150} step={1} value={contrast} onChange={e => setContrast(Number(e.target.value))} onPointerUp={commitContrast} onKeyUp={commitContrast} onBlur={commitContrast} />
+        <input id="chat.contrast" className="chat-contrast-slider" type="range" min={50} max={150} step={1} value={contrast} onChange={e => setContrast(Number(e.target.value))} onPointerUp={commitContrast} onKeyUp={commitContrast} onBlur={commitContrast} />
         <output className="chat-contrast-value" htmlFor="chat.contrast">{contrast}%</output>
       </SettingsRow>}
       {visible("chat.font") && <SettingsRow id="chat.font" label={t("settings.c.font")} description={t("settings.c.fontDescription")}>
@@ -61,7 +61,8 @@ export function ChatSection({ visible }: PreferenceProps) {
       </SettingsRow>)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.c.transcript")}>
-      {(["mark_new", "turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
+      {/* ponytail: chat.mark_new is stored but there is no last-seen seq to draw the divider yet (REQUEST→RUST 01:41), so no switch */}
+      {(["turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
         <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
       </SettingsRow>)}
     </SettingsGroup>
@@ -79,7 +80,6 @@ export const pane = {
     { id: "chat.width", titleKey: "settings.c.width", descKey: "settings.c.widthDescription", keywords: ["width", "comfortable wide full", "chiều rộng"] },
     { id: "chat.enter_queues", titleKey: "settings.c.enter_queues", descKey: "settings.c.enter_queuesDescription", keywords: ["enter queue steer", "xếp hàng", "chen vào lượt"] },
     { id: "chat.scroll_on_send", titleKey: "settings.c.scroll_on_send", descKey: "settings.c.scroll_on_sendDescription", keywords: ["scroll send latest", "cuộn khi gửi"] },
-    { id: "chat.mark_new", titleKey: "settings.c.mark_new", descKey: "settings.c.mark_newDescription", keywords: ["mark new unread", "đánh dấu mới", "chưa đọc"] },
     { id: "chat.turn_diffs", titleKey: "settings.c.turn_diffs", descKey: "settings.c.turn_diffsDescription", keywords: ["turn diff summary", "tóm tắt thay đổi"] },
   ],
   Component: ChatSection,

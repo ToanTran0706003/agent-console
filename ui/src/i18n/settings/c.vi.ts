@@ -1,6 +1,6 @@
 // --- C chat ---
 export default {
-  "settings.c.title": "Giao diện trò chuyện",
+  "settings.c.title": "Trò chuyện",
   "settings.c.description": "Điều chỉnh giao diện và cách hoạt động của cuộc trò chuyện.",
   "settings.c.appearance": "Giao diện",
   "settings.c.sending": "Gửi tin nhắn",
@@ -25,8 +25,6 @@ export default {
   "settings.c.enter_queuesDescription": "Khi agent đang làm, Enter xếp hàng, Ctrl+Enter gửi vào lượt đang chạy. Tắt để hoán đổi hai phím này.",
   "settings.c.scroll_on_send": "Cuộn đến tin mới nhất khi gửi",
   "settings.c.scroll_on_sendDescription": "Khi đang đọc tin cũ, gửi tin sẽ cuộn xuống cuối và theo dõi câu trả lời. Tắt để giữ vị trí đang đọc.",
-  "settings.c.mark_new": "Đánh dấu tin nhắn mới",
-  "settings.c.mark_newDescription": "Khi quay lại cuộc trò chuyện, đánh dấu tin sau vị trí đã đọc gần nhất nếu có dữ liệu vị trí đó.",
   "settings.c.turn_diffs": "Tóm tắt thay đổi theo lượt",
   "settings.c.turn_diffsDescription": "Hiện các tệp đã thay đổi dưới câu trả lời sau mỗi lượt, kèm số dòng nếu có dữ liệu.",
   "hint.working.steer": "Enter chen vào lượt · Ctrl+Enter xếp hàng · Esc để dừng",
