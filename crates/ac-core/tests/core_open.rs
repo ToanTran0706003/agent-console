@@ -113,7 +113,13 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
+        // S-SE-12: upgrade legacy databases once, with naming provenance absent.
+        let columns: i64 = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('sessions') WHERE name IN ('auto_branch','first_prompt_named')",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(columns, 2);
         let identity: (String, String) = conn
             .query_row(
                 "SELECT organization,last_authenticated_at FROM accounts WHERE id='a'",

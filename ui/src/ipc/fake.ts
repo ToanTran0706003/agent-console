@@ -534,6 +534,11 @@ export class FakeApi implements Api {
     this.log("openLoginUrl", url);
   }
 
+  async openDocsUrl(url: string): Promise<void> {
+    this.log("openDocsUrl", url);
+    if (url !== "https://docs.anthropic.com/en/docs/claude-code/setup" && url !== "https://github.com/openai/codex") throw new Error("this link is not allowed");
+  }
+
   /** As `accountAdd` on a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
   async accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
     this.log("accountAddIsolated", provider, label);

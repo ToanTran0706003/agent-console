@@ -1,31 +1,55 @@
-import type { SettingsPane } from "../../registry";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { useState } from "react";
+import type { NotificationsSettings } from "../../../../bindings/NotificationsSettings";
+import { APP_NAME } from "../../../../app/constants";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
-import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import type { PreferenceProps } from "../../controls";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../registry";
+import { useSettingsBlock } from "../../useSettingsBlock";
 
 /** What the last press of "Send test notification" came to: nothing yet, a toast went out, or Windows refused it. */
 type TestResult = { kind: "none" } | { kind: "sent" } | { kind: "refused"; text: string };
 
+/** S-SE-9: a master switch over the per-kind toggles; the test button works regardless, to check Windows' side. */
 export function NotificationsSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
   const api = useApi();
+  const [block, setBlock] = useSettingsBlock("notifications");
+  const [blockError, setBlockError] = useState("");
   const [result, setResult] = useState<TestResult>({ kind: "none" });
+  const write = (next: NotificationsSettings) => { setBlockError(""); setBlock(next).catch(e => setBlockError(errorText(e))); };
   const sendTest = () => {
     setResult({ kind: "none" });
     api.notifyTest().then(() => setResult({ kind: "sent" }), e => setResult({ kind: "refused", text: errorText(e) }));
   };
+  const off = !block.enabled;
   return <>
-    {visible("notify.permission") && <Field id="notify.permission" label={t("settings.notify.permission")} error={errors["notify.permission"]}><Switch id="notify.permission" checked={s.notify_permission} onCheckedChange={checked => void save("notify.permission", { notify_permission: checked })} /></Field>}
-    {visible("notify.done") && <Field id="notify.done" label={t("settings.notify.done")} error={errors["notify.done"]}><Switch id="notify.done" checked={s.notify_turn_done} onCheckedChange={checked => void save("notify.done", { notify_turn_done: checked })} /></Field>}
-    {visible("notify.test") && <Field id="notify.test" label={t("settings.notify.test")} error={result.kind === "refused" ? result.text : undefined}>
-      <button id="notify.test" className="btn btn-outline" type="button" onClick={sendTest}>{t("settings.notify.test")}</button>
-      {result.kind === "sent" && <p role="status" className="settings-description">{t("settings.notify.sent")}</p>}
-    </Field>}
+    <SettingsGroup>
+      {visible("notify.enabled") && <SettingsRow id="notify.enabled" label={t("settings.n.enabled")} description={t("settings.n.enabledDescription", { app: APP_NAME })} error={blockError}>
+        <Switch id="notify.enabled" checked={block.enabled} onCheckedChange={enabled => write({ ...block, enabled })} />
+      </SettingsRow>}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.n.when")}>
+      {visible("notify.permission") && <SettingsRow id="notify.permission" label={t("settings.notify.permission")} description={t("settings.n.permissionDescription")} error={errors["notify.permission"]}>
+        <Switch id="notify.permission" disabled={off} checked={s.notify_permission} onCheckedChange={checked => void save("notify.permission", { notify_permission: checked })} />
+      </SettingsRow>}
+      {visible("notify.done") && <SettingsRow id="notify.done" label={t("settings.notify.done")} description={t("settings.n.doneDescription")} error={errors["notify.done"]}>
+        <Switch id="notify.done" disabled={off} checked={s.notify_turn_done} onCheckedChange={checked => void save("notify.done", { notify_turn_done: checked })} />
+      </SettingsRow>}
+      {visible("notify.focused") && <SettingsRow id="notify.focused" label={t("settings.n.focused")} description={t("settings.n.focusedDescription")}>
+        <Switch id="notify.focused" disabled={off} checked={block.suppress_when_focused} onCheckedChange={suppress_when_focused => write({ ...block, suppress_when_focused })} />
+      </SettingsRow>}
+    </SettingsGroup>
+    <SettingsGroup>
+      {visible("notify.test") && <SettingsRow id="notify.test" label={t("settings.notify.test")} description={t("settings.n.testDescription")} error={result.kind === "refused" ? result.text : undefined}>
+        <button id="notify.test" className="btn btn-outline" type="button" onClick={sendTest}>{t("settings.notify.test")}</button>
+        {result.kind === "sent" && <p role="status" className="settings-description">{t("settings.notify.sent")}</p>}
+      </SettingsRow>}
+    </SettingsGroup>
   </>;
 }
 
@@ -33,9 +57,11 @@ export const pane = {
   id: "notifications", group: "interface", icon: "bell", order: 3,
   titleKey: "settings.section.notifications", descKey: "settings.pane.notifications.description",
   entries: [
-    { id: "notify.permission", titleKey: "settings.notify.permission", keywords: ["notification"] },
-    { id: "notify.done", titleKey: "settings.notify.done", keywords: ["notification"] },
-    { id: "notify.test", titleKey: "settings.notify.test" },
+    { id: "notify.enabled", titleKey: "settings.n.enabled", descKey: "settings.n.enabledDescription", keywords: ["notifications", "toast", "thông báo", "bật tắt"] },
+    { id: "notify.permission", titleKey: "settings.notify.permission", descKey: "settings.n.permissionDescription", keywords: ["notification", "permission", "thông báo", "cấp quyền"] },
+    { id: "notify.done", titleKey: "settings.notify.done", descKey: "settings.n.doneDescription", keywords: ["notification", "turn done", "thông báo", "xong lượt"] },
+    { id: "notify.focused", titleKey: "settings.n.focused", descKey: "settings.n.focusedDescription", keywords: ["focused", "quiet", "đang xem", "im lặng"] },
+    { id: "notify.test", titleKey: "settings.notify.test", descKey: "settings.n.testDescription", keywords: ["test", "toast", "thử"] },
   ],
-  Component: props => <SettingsGroup><NotificationsSection {...props} /></SettingsGroup>,
+  Component: NotificationsSection,
 } satisfies SettingsPane;

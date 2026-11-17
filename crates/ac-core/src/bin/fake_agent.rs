@@ -1,6 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
-    io::{self, BufRead, Write},
+    io::{self, BufRead, Read, Write},
     sync::mpsc,
     thread,
 };
@@ -21,6 +21,22 @@ fn matches(expected: &Value, actual: &Value) -> bool {
 }
 
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
+    // S-SE-12: chat also uses -p, but its output format is stream-json.
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args
+        .windows(2)
+        .any(|pair| pair == ["--output-format", "json"])
+    {
+        let mut prompt = String::new();
+        io::stdin().read_to_string(&mut prompt)?;
+        fs::write("source-control-prompt.txt", prompt)?;
+        fs::write(
+            "source-control-args.json",
+            serde_json::to_vec(&std::env::args().skip(1).collect::<Vec<_>>())?,
+        )?;
+        print!("{}", fs::read_to_string("source-control-response.json")?);
+        return Ok(0);
+    }
     // which login folder the app pointed this agent at (S-AC-8)
     if let Ok(path) = std::env::var("AC_FAKE_ENV_LOG") {
         let folder = std::env::var("CLAUDE_CONFIG_DIR").or_else(|_| std::env::var("CODEX_HOME"));

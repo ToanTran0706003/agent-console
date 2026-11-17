@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { anyOpen } from "./overlay";
+import { useSettings } from "../state/settings";
+import { comboIdentity, shortcutActions } from "../features/settings/panes/shortcuts/actions";
 
 export type HotkeyOptions = {
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
@@ -10,22 +12,43 @@ export type HotkeyOptions = {
   enabled?: boolean;
 };
 
-type Combo = { mod: boolean; shift: boolean; alt: boolean; key: string };
-type Entry = { combo: Combo; latest: { current: { handler: (e: KeyboardEvent) => void; opts: HotkeyOptions } } };
+type Combo = { mod: boolean; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean; key: string };
+type Entry = { combo: string; latest: { current: { handler: (e: KeyboardEvent) => void; opts: HotkeyOptions } } };
 
 /** "mod+k", "shift+f10", "escape", "j": lowercase, `+`-joined, modifiers first. `mod` is Ctrl or Meta. */
 function parse(combo: string): Combo {
   const parts = combo.toLowerCase().split("+");
-  const key = parts.pop() ?? "";
-  return { mod: parts.includes("mod"), shift: parts.includes("shift"), alt: parts.includes("alt"), key };
+  const rawKey = parts.pop() ?? "";
+  const key = rawKey === "esc" ? "escape" : rawKey === "space" ? " " : rawKey;
+  return { mod: parts.includes("mod"), ctrl: parts.includes("ctrl"), meta: parts.includes("meta"), shift: parts.includes("shift"), alt: parts.includes("alt"), key };
+}
+
+/** Missing override = default; [] = disabled. Read on keydown so mounted consumers follow changes immediately. */
+export function resolveCombo(combo: string): string[] | null {
+  const identity = comboIdentity(combo);
+  const actions = shortcutActions.filter(action => action.defaults.some(value => comboIdentity(value) === identity));
+  // Contextual Enter handlers cannot be identified by their default alone (send, reply, palette selection).
+  // Preserve them until their owners can supply an action identity; never reroute an unrelated handler.
+  if (actions.length > 1) return [combo];
+  const action = actions[0];
+  const override = action && useSettings.getState().settings?.shortcuts.bindings[action.id];
+  if (!override) return [combo];
+  if (!override.length) return null;
+  // A/D and J/K run different handlers: keep the binding slots rather than invoking the last handler for both.
+  if (action.defaults.length > 1) {
+    const index = action.defaults.findIndex(value => comboIdentity(value) === identity);
+    return override[index] ? [override[index]!] : null;
+  }
+  return override;
 }
 
 function matches(c: Combo, e: KeyboardEvent): boolean {
   if (e.key.toLowerCase() !== c.key) return false;
-  if ((e.ctrlKey || e.metaKey) !== c.mod || e.altKey !== c.alt) return false;
+  if (c.mod ? !(e.ctrlKey || e.metaKey) : e.ctrlKey !== c.ctrl || e.metaKey !== c.meta) return false;
+  if (e.altKey !== c.alt) return false;
   if (c.shift) return e.shiftKey;
   // A plain letter matches in either case (Shift and Caps Lock only change it); anything else must not carry Shift.
-  return (/^[a-z]$/.test(c.key) && !c.mod && !c.alt) || !e.shiftKey;
+  return (/^[a-z]$/.test(c.key) && !c.mod && !c.ctrl && !c.meta && !c.alt) || !e.shiftKey;
 }
 
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -33,17 +56,20 @@ const entries: Entry[] = [];
 
 // One listener for the whole app, on the capture phase so no component can swallow a shortcut first.
 function onKeyDown(e: KeyboardEvent) {
-  if (e.isComposing) return; // an IME (Telex, VNI) is still composing this key
+  if (e.isComposing || e.defaultPrevented || document.querySelector('[data-settings-key-recorder="armed"]')) return;
   const overlay = anyOpen();
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
+  const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;
+  if (terminal && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
   // The handler registered last gets the key first, and the first one that takes it ends the search.
   for (const { combo, latest } of [...entries].reverse()) {
     const { handler, opts } = latest.current;
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
-    if (typing && !opts.allowInInput) continue;
-    if (!matches(combo, e)) continue;
+    if (typing && !terminal && !opts.allowInInput) continue;
+    if (!resolveCombo(combo)?.some(value => matches(parse(value), e))) continue;
     e.preventDefault();
+    if (terminal) e.stopImmediatePropagation();
     handler(e);
     return;
   }
@@ -58,14 +84,13 @@ export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, op
   useLayoutEffect(() => {
     latest.current = { handler, opts }; // the newest closure runs, without re-registering on every render
   });
-  const parsed = useMemo(() => parse(combo), [combo]);
   useEffect(() => {
-    const entry: Entry = { combo: parsed, latest };
+    const entry: Entry = { combo, latest };
     entries.push(entry);
     if (entries.length === 1) window.addEventListener("keydown", onKeyDown, true);
     return () => {
       entries.splice(entries.indexOf(entry), 1);
       if (entries.length === 0) window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [parsed]);
+  }, [combo]);
 }

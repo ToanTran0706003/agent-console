@@ -241,7 +241,7 @@ export const vi: Record<keyof typeof en, string> = {
   "transcript.jump": "Tới mới nhất",
   "notice.steered": "Chen vào lượt đang chạy, không ngắt agent",
   "notice.stopped": "Đã dừng lượt đang chạy",
-  "notice.cli_missing": "Không tìm thấy CLI của agent. Cài đặt rồi chọn đường dẫn trong Cài đặt › Agents.",
+  "notice.cli_missing": "Không tìm thấy CLI của agent. Cài đặt rồi chọn đường dẫn trong Cài đặt › Agent.",
   "notice.codex_permissions_unsupported": "Codex xin một hồ sơ quyền mà bản này chưa hỗ trợ. Yêu cầu đã bị từ chối.",
   "composer.placeholder": "Nhắn cho {agent}…",
   "composer.send": "Gửi",
@@ -557,4 +557,7 @@ export const vi: Record<keyof typeof en, string> = {
   // --- model defaults (CEO review 22:55) ---
   "controls.modelDefault": "Model mặc định",
   "controls.effortDefault": "Suy luận mặc định",
+  // --- G2 setup notices (Rust contract 00:21) ---
+  "notice.setup_done": "Đã chạy xong script thiết lập worktree",
+  "notice.setup_failed": "Script thiết lập worktree bị lỗi; agent vẫn khởi động bình thường",
 };

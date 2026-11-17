@@ -580,9 +580,9 @@ fn update_title_clears_auto_named_and_patches() {
     );
 }
 
-// S-CW-9: the first message names the session; the branch is never renamed (user decision 17/11/2026).
+// S-CW-9, S-SE-12: title and generated branch are renamed once; the live cwd stays put.
 #[test]
-fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
+fn rename_from_first_message_renames_the_title_and_branch_once() {
     let r = TestRepo::new();
     let (svc, _, p) = core_with(&r);
     let s = svc
@@ -591,13 +591,13 @@ fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
             ..Default::default()
         })
         .unwrap();
-    let branch = s.worktree.clone().unwrap().branch;
+    let branch = "test-user/fix-the-total-rounding-bug-please";
     svc.rename_from_first_message(&s.id, "Fix the total rounding bug please")
         .unwrap();
     let g = svc.get(&s.id).unwrap();
     assert_eq!(g.title, "Fix the total rounding");
     assert!(!g.auto_named);
-    // the branch is what it was: in the database, in git, and no notice says otherwise
+    assert_eq!(g.cwd, s.cwd);
     assert_eq!(g.worktree.unwrap().branch, branch);
     assert_eq!(
         run_git(
@@ -608,7 +608,7 @@ fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
         .trim(),
         branch
     );
-    assert!(!list_branches(&r.path)
+    assert!(list_branches(&r.path)
         .unwrap()
         .iter()
         .any(|b| b.contains("fix-the-total")));
@@ -616,6 +616,7 @@ fn rename_from_first_message_renames_the_title_once_and_keeps_the_branch() {
     // a second message names nothing again
     svc.rename_from_first_message(&s.id, "again").unwrap();
     assert_eq!(svc.get(&s.id).unwrap().title, "Fix the total rounding");
+    assert_eq!(svc.get(&s.id).unwrap().worktree.unwrap().branch, branch);
 }
 
 // S-CW-9

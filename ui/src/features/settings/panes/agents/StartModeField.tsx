@@ -3,7 +3,8 @@ import type { PermissionMode } from "../../../../bindings/PermissionMode";
 import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
 import { useT } from "../../../../i18n";
 import { modesOf } from "../../../chat/ModeChip";
-import { Field } from "../../Field";
+import { Icon } from "../../../../ui/Icon";
+import { SettingsRow } from "../../primitives/SettingsRow";
 import type { PreferenceProps } from "../../controls";
 
 /**
@@ -18,8 +19,9 @@ export function StartModeField({ agent, settings: s, save, errors }: Pick<Prefer
   const patch = (mode: PermissionMode): SettingsPatch => (agent === "claude" ? { claude_defaults: { permission_mode: mode } } : { codex_defaults: { permission_mode: mode } });
   const current = s[`${agent}_defaults`].permission_mode;
   return (
-    <Field id={id} label={t(agent === "claude" ? "settings.startMode.claude" : "settings.startMode.codex")} error={errors[id]}>
+    <SettingsRow id={id} label={t(agent === "claude" ? "settings.startMode.claude" : "settings.startMode.codex")} description={t(`settings.a.${agent}.permissionDescription`)} error={errors[id]}>
       <select
+        className="select"
         id={id}
         value={current}
         onChange={e => {
@@ -36,22 +38,22 @@ export function StartModeField({ agent, settings: s, save, errors }: Pick<Prefer
       </select>
       {asking ? (
         <div className="settings-confirm" role="alert">
-          <span>{t("settings.startMode.bypassConfirm", { agent: name })}</span>
+          <span><Icon name="alert" size={12} />{t("settings.startMode.bypassConfirm", { agent: name })}</span>
           <button
             type="button"
-            className="btn btn-destructive"
+            className="btn btn-destructive btn-sm"
             onClick={() => {
               setAsking(false);
               void save(id, patch("bypass"));
             }}
           >
-            {t("settings.startMode.confirm")}
+            <Icon name="alert" />{t("settings.startMode.confirm")}
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => setAsking(false)}>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setAsking(false)}>
             {t("settings.startMode.cancel")}
           </button>
         </div>
       ) : null}
-    </Field>
+    </SettingsRow>
   );
 }
