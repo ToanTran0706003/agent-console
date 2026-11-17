@@ -3,6 +3,7 @@ import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
+import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -32,6 +33,7 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
+  useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
   useHotkey(
@@ -88,6 +90,7 @@ export default function App() {
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />
+      <Palette />
       <CreateWorktreeDialog />
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />

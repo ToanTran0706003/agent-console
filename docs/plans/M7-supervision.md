@@ -311,7 +311,7 @@ git commit -m "feat(M7-T01): split view with in-place answers and grid shortcuts
 - Footer: `↑ ↓ {t('palette.move')}  Enter {t('palette.open')}  Esc {t('palette.close')}`.
 - When there are no results, show `t('palette.empty')`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('fold_matches_composed_decomposed_and_d_bar', () => {
@@ -351,23 +351,23 @@ test('arrow_keys_wrap', async () => { /* ArrowUp from index 0 selects the last o
 test('esc_closes_and_ctrl_n_blocked_while_open', async () => { /* while open, Ctrl+N does not open the create dialog; Esc closes */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/palette`
 Expected: FAIL, `Cannot find module './search'`.
 
-- [ ] **Step 3: Implement `search.ts`, `Palette.tsx`, `palette.css`, the `useUi` additions, the App wiring and the i18n keys**
+- [x] **Step 3: Implement `search.ts`, `Palette.tsx`, `palette.css`, the `useUi` additions, the App wiring and the i18n keys**
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/palette`
 Expected: every test passes.
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add ui/src/features/palette ui/src/state/ui.ts ui/src/app/App.tsx ui/src/i18n
