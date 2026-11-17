@@ -242,3 +242,12 @@ test("the start step offers three cards: Browse folder, Clone from URL, Create n
     expect(screen.getByRole("button", { name })).toHaveTextContent(help);
   }
 });
+
+// S-AP-1, S-AP-3: P7 keeps native form controls while using the shared primitives.
+test("P7 form uses a stable 480px dialog and primitive controls", async () => {
+  const { user } = renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  expect(screen.getByRole("dialog")).toHaveStyle({ width: "480px" });
+  await user.click(screen.getByRole("button", { name: /Clone từ URL/ }));
+  expect(screen.getByLabelText("Git URL")).toHaveClass("input");
+  expect(screen.getByRole("button", { name: "Clone" })).toHaveClass("btn", "btn-default");
+});

@@ -1,94 +1,46 @@
+/* @scale-checked */
 .menu {
   position: fixed;
-  z-index: 60;
-  min-width: 236px;
+  z-index: var(--z-menu);
+  min-width: 176px;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
-  padding: 6px;
   overflow-y: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow), 0 16px 48px rgba(0, 0, 0, 0.18);
   outline: none;
 }
-
 .menu-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   width: 100%;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 26px;
+  height: 26px;
+  /* §7.5 specifies 5px vertical padding, expressed using the spacing token. */
+  padding: calc(var(--space-2h) / 2) var(--space-2h);
   border: 0;
-  border-radius: 9px;
-  background: none;
-  color: var(--text);
-  font-size: 13.5px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  font: 400 13px/16px var(--font-sans);
   text-align: left;
   cursor: pointer;
+  transition: color var(--dur-base), background-color var(--dur-base), box-shadow var(--dur-base);
 }
-.menu-item .i {
-  color: var(--sub);
-}
-.menu-item:hover,
-.menu-item:focus-visible {
-  background: var(--bg3);
-}
-.menu-item:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--acc);
-}
-.menu-item .menu-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-item .ck {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 16px;
-  color: var(--acc);
-}
-.menu-item kbd {
-  margin-left: auto;
-  color: var(--faint);
-  font: 500 10.5px "Segoe UI", system-ui, sans-serif;
-}
-
-.menu-item.danger,
-.menu-item.danger .i {
-  color: var(--bad);
-}
-/* the second step of a two-step action: the label becomes the warning, wrapped on as many lines as it needs */
-.menu-item.confirm {
-  padding: 6px 10px;
-  background: var(--bad-soft);
-  font-weight: 600;
-  line-height: 1.35;
-}
-.menu-item.confirm .menu-label {
-  overflow: visible;
-  white-space: normal;
-}
-
-.menu-sep {
-  height: 1px;
-  margin: 5px 4px;
-  background: var(--line);
-}
-.menu-head {
-  padding: 6px 10px 4px;
-  overflow: hidden;
-  color: var(--sub);
-  font-size: 11.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-custom {
-  padding: 4px 10px;
-}
+.menu-item .i { width: 15px; height: 15px; color: var(--muted-foreground); stroke-width: 1.5; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--focus-fill-menu); }
+.menu-item:active { background: var(--active-fill); }
+.menu-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.menu-item:disabled { opacity: .4; pointer-events: none; cursor: default; }
+.menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-label small { display: block; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.menu-item .ck { display: inline-grid; place-items: center; flex: none; width: 15px; }
+.menu-item kbd { margin-left: auto; }
+.menu-item.danger, .menu-item.danger .i { color: color-mix(in srgb, var(--destructive) 78%, black); }
+.menu-item.danger:hover, .menu-item.danger:focus-visible, .menu-item.confirm { background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+[data-theme="dark"] .menu-item.danger, [data-theme="dark"] .menu-item.danger .i { color: var(--destructive); }
+[data-theme="dark"] .menu-item.danger:hover, [data-theme="dark"] .menu-item.danger:focus-visible, [data-theme="dark"] .menu-item.confirm { background: color-mix(in srgb, var(--destructive) 20%, transparent); }
+.menu-item.confirm .menu-label { white-space: normal; }
+.menu-item:has(small), .menu-item.confirm { height: auto; }
+.menu-sep { height: 1px; margin: var(--space-1) 0; background: var(--border); }
+.menu-head { padding: var(--space-1h) var(--space-2h) 2px; overflow: hidden; color: var(--muted-foreground); font: 500 11px/16px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.menu-custom { padding: var(--space-1) var(--space-2h); }

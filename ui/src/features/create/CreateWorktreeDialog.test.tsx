@@ -12,6 +12,7 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useOverlayStore } from "../../ui/overlay";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
+import css from "./create.css?raw";
 
 type User = ReturnType<typeof renderWithApi>["user"];
 
@@ -32,7 +33,7 @@ async function openDialog(prefill: Parameters<ReturnType<typeof useUi.getState>[
     useSettings.getState().set(await api.settingsGet());
     useUi.getState().openCreate(prefill);
   });
-  await screen.findByRole("option", { name: /develop/ });
+  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
   return r;
 }
 
@@ -48,7 +49,8 @@ test("empty form creates with defaults (all optional)", async () => {
 // S-CW-3
 test("field: Branch from → base_ref", async () => {
   const { api, user } = await openDialog();
-  await user.selectOptions(screen.getByLabelText(/Từ nhánh|Branch from/), "main");
+  await user.click(screen.getByRole("button", { name: /Từ nhánh|Branch from/ }));
+  await user.selectOptions(screen.getByRole("combobox", { name: /Từ nhánh|Branch from/ }), "main");
   await submit(user);
   expect(lastCreate(api).base_ref).toBe("main");
 });
@@ -78,7 +80,7 @@ test("field: Agent → agent", async () => {
 // S-CW-4
 test("field: Mode → mode", async () => {
   const { api, user } = await openDialog();
-  await user.click(screen.getByRole("radio", { name: "Terminal" }));
+  await user.click(screen.getByRole("tab", { name: "Terminal" }));
   await submit(user);
   expect(lastCreate(api).mode).toBe("terminal");
 });
@@ -86,7 +88,7 @@ test("field: Mode → mode", async () => {
 test("field: Blank Terminal forces terminal and hides mode", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText("Agent"), "blank");
-  expect(screen.queryByRole("radio", { name: "Terminal" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "Terminal" })).toBeNull();
   await submit(user);
   expect(lastCreate(api)).toMatchObject({ agent: "blank", mode: "terminal" });
 });
@@ -177,7 +179,7 @@ test("the form follows the settings: default agent and form, and the project tha
   api.seed.settings.default_mode = "terminal";
   await openDialog({ projectId: "c" }, api);
   expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex");
-  expect(screen.getByRole("radio", { name: "Terminal" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
   expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("c");
   // the default agent is not offered as "Set as default" again
   expect(screen.queryByLabelText(/Đặt làm mặc định/)).toBeNull();
@@ -186,7 +188,7 @@ test("the form follows the settings: default agent and form, and the project tha
 // S-CW-7
 test("success: the session is stored, opened, its project expanded, the dialog closed, and the mode remembered", async () => {
   const { api, user } = await openDialog({ projectId: "b" });
-  await user.click(screen.getByRole("radio", { name: "Terminal" }));
+  await user.click(screen.getByRole("tab", { name: "Terminal" }));
   await submit(user);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const created = Object.values(useSessions.getState().byId).find(s => s.id.startsWith("new-s-"))!;
@@ -278,7 +280,7 @@ test("while a host is picked in the sidebar the session starts on it", async () 
     useUi.setState({ hostFilter: "wsl:Debian" });
     useUi.getState().openCreate({ projectId: "a" });
   });
-  await screen.findByRole("option", { name: /develop/ });
+  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
   const host = screen.getByLabelText(/Chạy trên/) as HTMLSelectElement;
   expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Debian"]); // the disabled WSL host is not offered
   expect(host.value).toBe("wsl:Debian");
@@ -315,7 +317,7 @@ test("English: the same fields, labelled in English", async () => {
   const { user } = await openDialog();
   expect(screen.getByRole("dialog", { name: "Create worktree" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Smart" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("radio", { name: "Messages" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Messages" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Advanced/ }));
   expect(screen.getByLabelText("Parent worktree")).toBeInTheDocument();
   expect(screen.getByPlaceholderText("feature/my-branch")).toBeInTheDocument();
@@ -342,8 +344,39 @@ test("while the session is being made Create shows it and a second Ctrl+Enter do
   expect(started).toBe(1);
 });
 
-// S-CW-1: "512 px modal"
-test("the dialog is a 512 px modal", async () => {
+// S-CW-1: P7 updates the form width to the shared 480px size.
+test("the dialog is a 480 px form modal", async () => {
   await openDialog();
-  expect(screen.getByRole("dialog")).toHaveStyle({ width: "512px" });
+  expect(screen.getByRole("dialog")).toHaveStyle({ width: "480px" });
+});
+
+// S-CW-3, S-CW-4: both mode pickers share the segmented tab pattern and roving focus.
+test("P7 uses segmented tabs and primitive native fields", async () => {
+  const { user } = await openDialog();
+  const lists = screen.getAllByRole("tablist");
+  expect(lists).toHaveLength(2);
+  for (const list of lists) expect(list).toHaveClass("tabs", "tabs-sm");
+  expect(screen.getByLabelText(/^Dự án/)).toHaveClass("select");
+  expect(nameInput()).toHaveClass("input");
+  const smart = screen.getByRole("tab", { name: "Thông minh" });
+  smart.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Nhánh" })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "Nhánh" })).toHaveAttribute("aria-selected", "true");
+});
+
+// S-CW-3, S-GL-4: source control stays native inside the shared menu, above its dialog.
+test("P7 branch menu closes first on Esc and returns focus without closing the dialog", async () => {
+  const { user } = await openDialog();
+  const trigger = screen.getByRole("button", { name: /Từ nhánh/ });
+  await user.click(trigger);
+  expect(screen.getByRole("menu")).toHaveClass("menu-surface");
+  expect(screen.getByRole("combobox", { name: "Từ nhánh" }).tagName).toBe("SELECT");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(css).toMatch(/\.cw-source\s*\{\s*width:\s*160px/);
+  expect(css).toMatch(/\.cw-submit\s*\{\s*width:\s*224px/);
+  expect(css).toContain("text-overflow: ellipsis");
 });

@@ -651,4 +651,7 @@ export const vi: Record<keyof typeof en, string> = {
   "details.none": "Chưa có",
   "details.loading": "Đang tải…",
   "changes.cleanDescription": "Các tệp trong worktree đều đã được lưu vào git.",
+  // --- P7 dialogs, menus, palette ---
+  "p7.optional": "(không bắt buộc)",
+  "p7.namingMode": "Chế độ đặt tên",
 };

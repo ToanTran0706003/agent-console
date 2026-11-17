@@ -81,8 +81,8 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       }),
     ),
     { kind: "sep" },
-    { kind: "item", label: t("session.openInCode"), icon: "file", onSelect: () => void api.openInEditor(session.cwd).catch(fail) },
-    { kind: "item", label: t("session.copyPath"), icon: "clip", onSelect: () => copy(session.cwd) },
+    { kind: "item", label: t("session.openInCode"), icon: "external-link", onSelect: () => void api.openInEditor(session.cwd).catch(fail) },
+    { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copy(session.cwd) },
     ...(branch ? [{ kind: "item", label: t("session.copyBranch"), icon: "branch", onSelect: () => copy(branch) } satisfies MenuItem] : []),
     {
       kind: "item",
@@ -92,7 +92,7 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     },
     { kind: "sep" },
     ...(CAN_SLEEP.includes(session.state)
-      ? [{ kind: "item", label: t("menu.sleep"), icon: "pause", onSelect: () => void api.sessionSleep(session.id).catch(fail) } satisfies MenuItem]
+      ? [{ kind: "item", label: t("menu.sleep"), icon: "moon", onSelect: () => void api.sessionSleep(session.id).catch(fail) } satisfies MenuItem]
       : CAN_WAKE.includes(session.state)
         ? [{ kind: "item", label: t("menu.wake"), icon: "play", onSelect: () => void api.sessionWake(session.id).catch(fail) } satisfies MenuItem]
         : []),

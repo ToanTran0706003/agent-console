@@ -14,6 +14,9 @@ import { useSettings } from "../../state/settings";
 import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
+import { Menu } from "../../ui/Menu";
+import { Tabs } from "../../ui/Tabs";
+import { Tooltip } from "../../ui/Tooltip";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
 import { defaultBase, resolveSmart } from "./smart";
 import "./create.css";
@@ -45,6 +48,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const filtered = useUi(s => s.hostFilter);
   const agentSelect = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
+  const [branchAnchor, setBranchAnchor] = useState<HTMLButtonElement | null>(null);
 
   // A choice the user has made is kept here; until then the form shows what the settings and the data say,
   // so settings or lists that arrive late still apply.
@@ -230,30 +234,31 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const footer = (
     <div className="cw-foot">
       {error ? (
-        <div className="cw-err" role="alert">
-          {error}
+        <div className="modal-error" role="alert">
+          <Icon name="alert" size={16} />{error}
         </div>
       ) : null}
-      <button type="button" className="cw-primary" disabled={busy || !project || blocked} onClick={() => void submit()}>
+      <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked} onClick={() => void submit()}>
+        <Icon name="plus" size={16} />
         {busy ? t("create.creating") : t("create.submit")}
-        <kbd aria-hidden="true">Ctrl ↵</kbd>
+        <kbd className="kbd" aria-hidden="true">Ctrl Enter</kbd>
       </button>
     </div>
   );
 
   return (
     <div className="cw-root" onKeyDown={onKeyDown}>
-      <Modal title={t("create.title")} onClose={() => useUi.getState().closeCreate()} closeLabel={t("common.close")} footer={footer}>
+      <Modal size="form" title={t("create.title")} onClose={() => useUi.getState().closeCreate()} closeLabel={t("common.close")} footer={footer}>
         <div className="cw-body">
           <div className="cw-top">
             <div className="cw-field">
               <div className="cw-lab">
                 <label htmlFor={`${uid}-project`}>{t("create.project")}</label>
-                <button type="button" className="cw-ic" title={t("create.addProject")} aria-label={t("create.addProject")} onClick={() => changeProject(ADD_PROJECT)}>
+                <Tooltip content={t("create.addProject")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("create.addProject")} onClick={() => changeProject(ADD_PROJECT)}>
                   <Icon name="plus" size={16} />
-                </button>
+                </button></Tooltip>
               </div>
-              <select id={`${uid}-project`} className="cw-sel" value={project?.id ?? ""} onChange={e => changeProject(e.target.value)}>
+              <span className="select-wrap"><select id={`${uid}-project`} className="select" value={project?.id ?? ""} onChange={e => changeProject(e.target.value)}>
                 {choices.map(p => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -261,11 +266,11 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 ))}
                 <option disabled>──────────</option>
                 <option value={ADD_PROJECT}>{t("create.addProjectOption")}</option>
-              </select>
+              </select></span>
               {choices.length === 0 ? <div className="cw-help">{t("create.noProjects")}</div> : null}
               {repos.length > 1 ? (
-                <select
-                  className="cw-sel cw-repo"
+                <span className="select-wrap"><select
+                  className="select cw-repo"
                   aria-label={t("create.repo")}
                   value={repo?.id ?? ""}
                   onChange={e => {
@@ -278,62 +283,51 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                       {t("create.repoOption", { name: r.name })}
                     </option>
                   ))}
-                </select>
+                </select></span>
               ) : null}
             </div>
             <div className="cw-field">
               <div className="cw-lab">
                 <label htmlFor={`${uid}-host`}>{t("create.runOn")}</label>
               </div>
-              <select id={`${uid}-host`} className="cw-sel" value={hostId} onChange={e => setHostPick(e.target.value)}>
+              <span className="select-wrap"><select id={`${uid}-host`} className="select" value={hostId} onChange={e => setHostPick(e.target.value)}>
                 {enabledHosts.map(h => (
                   <option key={h.id} value={h.id}>
                     {h.kind === "local" ? t("host.local") : h.name}
                   </option>
                 ))}
-              </select>
+              </select></span>
             </div>
           </div>
 
           <div className="cw-field">
             <div className="cw-lab">
               <label htmlFor={`${uid}-name`}>
-                {t("create.from")} <i>{t("create.optional")}</i>
+                {t("create.from")} <i>{t("p7.optional")}</i>
               </label>
               {repo && (active !== "branch" || (taken !== null && choice === "new")) ? (
-                <label className="cw-chip" title={t("create.branchFromTip")}>
-                  <Icon name="branch" size={14} />
-                  <span>{t("create.branchFrom")}</span>
-                  <select aria-label={t("create.branchFrom")} value={from} onChange={e => setFromPick(e.target.value)}>
-                    {branches.map(b => (
-                      <option key={b} value={b}>
-                        {b}
-                        {b === repo.default_branch ? t("create.defaultSuffix") : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <Icon name="chevd" size={14} />
-                </label>
+                <>
+                  <Tooltip content={`${t("create.branchFrom")}: ${from || t("create.branchFromTip")}`}>
+                    <button type="button" className="btn btn-outline btn-sm cw-source" aria-label={`${t("create.branchFrom")}: ${from}`} aria-haspopup="menu" aria-expanded={branchAnchor !== null}
+                      onClick={event => setBranchAnchor(branchAnchor ? null : event.currentTarget)}>
+                      <Icon name="branch" size={16} /><span>{from || t("create.branchFrom")}</span><Icon name="chevd" size={16} />
+                    </button>
+                  </Tooltip>
+                  {branchAnchor ? <Menu label={t("create.branchFrom")} anchor={branchAnchor} onClose={() => setBranchAnchor(null)}
+                    items={[{ kind: "head", label: t("create.branchFrom") }, { kind: "custom", node:
+                      <span className="select-wrap"><select className="select" aria-label={t("create.branchFrom")} value={from}
+                        onChange={event => { setFromPick(event.target.value); setBranchAnchor(null); branchAnchor.focus(); }}>
+                        {branches.map(branch => <option key={branch} value={branch}>{branch}{branch === repo.default_branch ? t("create.defaultSuffix") : ""}</option>)}
+                      </select></span>
+                    }]} /> : null}
+                </>
               ) : null}
             </div>
-            <div className="cw-tabs" role="tablist">
-              {tabs.map(tab => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active === tab.key}
-                  className={active === tab.key ? "on" : ""}
-                  onClick={() => setSource(tab.key)}
-                >
-                  <Icon name={tab.icon} size={14} />
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <Tabs<Source> className="cw-tabs" label={t("p7.namingMode")} value={active} onChange={setSource}
+              items={tabs.map(tab => ({ value: tab.key, label: <><Icon name={tab.icon} size={14} />{tab.label}</> }))} />
             <input
               id={`${uid}-name`}
-              className="cw-in"
+              className="input cw-in"
               list={active === "name" ? undefined : `${uid}-list`}
               value={text}
               placeholder={placeholder}
@@ -383,7 +377,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                       <label htmlFor={`${uid}-bf-name`}>{t("create.newBranchName")}</label>
                       <input
                         id={`${uid}-bf-name`}
-                        className="cw-in"
+                        className="input cw-in"
                         value={newName}
                         placeholder={t("create.newBranchNamePh")}
                         autoComplete="off"
@@ -392,8 +386,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                         onChange={e => setNewName(e.target.value)}
                       />
                       {newTaken ? (
-                        <div className="cw-bad" id={`${uid}-bf-new-bad`} role="status">
-                          {t("create.newBranchTaken", { branch: newName.trim() })}
+                        <div className="modal-error" id={`${uid}-bf-new-bad`} role="status">
+                          <Icon name="alert" size={16} />{t("create.newBranchTaken", { branch: newName.trim() })}
                         </div>
                       ) : null}
                     </div>
@@ -417,8 +411,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                     {t("create.branchExistingHelp")}
                   </div>
                   {busyAt !== null ? (
-                    <div className="cw-bad" id={`${uid}-bf-ex-bad`} role="status">
-                      {t("create.branchBusy", { branch: taken.branch, path: busyAt })}
+                    <div className="modal-error" id={`${uid}-bf-ex-bad`} role="status">
+                      <Icon name="alert" size={16} />{t("create.branchBusy", { branch: taken.branch, path: busyAt })}
                     </div>
                   ) : null}
                 </div>
@@ -431,39 +425,33 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           <div className="cw-field">
             <div className="cw-lab">
               <span>
-                {t("create.agent")} <i>{t("create.optional")}</i>
+                {t("create.agent")} <i>{t("p7.optional")}</i>
               </span>
               <span className="cw-lr">
                 {blank ? null : (
-                  <span className="cw-seg" role="radiogroup" aria-label={t("create.mode")}>
-                    <button type="button" role="radio" aria-checked={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => setModePick("chat")}>
-                      <Icon name="chat" size={14} />
-                      <span>{t("create.modeMessages")}</span>
-                    </button>
-                    <button type="button" role="radio" aria-checked={mode === "terminal"} className={mode === "terminal" ? "on" : ""} onClick={() => setModePick("terminal")}>
-                      <Icon name="terminal" size={14} />
-                      <span>{t("create.modeTerminal")}</span>
-                    </button>
-                  </span>
+                  <Tabs<SessionMode> className="cw-seg" label={t("create.mode")} value={mode} onChange={setModePick}
+                    items={[
+                      { value: "chat", label: <><Icon name="chat" size={14} />{t("create.modeMessages")}</> },
+                      { value: "terminal", label: <><Icon name="terminal" size={14} />{t("create.modeTerminal")}</> },
+                    ]} />
                 )}
-                <button
+                <Tooltip content={t("create.agentSettingsTip")}><button
                   type="button"
-                  className="cw-ic"
-                  title={t("create.agentSettingsTip")}
+                  className="btn btn-ghost btn-icon-sm"
                   aria-label={t("create.agentSettings")}
                   onClick={() => {
                     useUi.getState().closeCreate();
                     useUi.getState().openSettings("agents");
                   }}
                 >
-                  <Icon name="gear" size={14} />
-                </button>
+                  <Icon name="gear" size={16} />
+                </button></Tooltip>
               </span>
             </div>
             <div className="cw-agrow">
-              <select
+              <span className="select-wrap"><select
                 ref={agentSelect}
-                className="cw-sel"
+                className="select"
                 aria-label={t("create.agent")}
                 value={agent}
                 onChange={e => {
@@ -484,17 +472,17 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                     {a.key === defaultAgent ? t("create.agentDefault") : ""}
                   </option>
                 ))}
-              </select>
+              </select></span>
               {agent !== defaultAgent ? (
                 <label className="cw-def">
-                  <input type="checkbox" checked={setDefault} onChange={e => setSetDefault(e.target.checked)} />
+                  <input type="checkbox" className="checkbox" checked={setDefault} onChange={e => setSetDefault(e.target.checked)} />
                   {t("create.setDefault")}
                 </label>
               ) : null}
             </div>
           </div>
 
-          <button type="button" className="cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>
+          <button type="button" className="btn btn-ghost btn-sm cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>
             {t("create.advanced")}
             <Icon name="chevd" size={16} />
           </button>
@@ -507,7 +495,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                   </div>
                   <input
                     id={`${uid}-branch`}
-                    className="cw-in"
+                    className="input cw-in"
                     value={branchName}
                     placeholder={t("create.branchNamePh")}
                     autoComplete="off"
@@ -520,14 +508,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 <div className="cw-lab">
                   <label htmlFor={`${uid}-parent`}>{t("create.parent")}</label>
                 </div>
-                <select id={`${uid}-parent`} className="cw-sel" value={parentId} onChange={e => setParentPick(e.target.value)}>
+                <span className="select-wrap"><select id={`${uid}-parent`} className="select" value={parentId} onChange={e => setParentPick(e.target.value)}>
                   <option value="">{t("create.noParent")}</option>
                   {siblings.map(s => (
                     <option key={s.id} value={s.id}>
                       {s.worktree ? `${s.title} · ${s.worktree.branch}` : s.title}
                     </option>
                   ))}
-                </select>
+                </select></span>
                 <div className="cw-help">{t("create.parentHelp")}</div>
               </div>
               <div className="cw-field">
@@ -536,7 +524,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 </div>
                 <textarea
                   id={`${uid}-note`}
-                  className="cw-in cw-ta"
+                  className="textarea cw-ta"
                   rows={2}
                   value={note}
                   placeholder={t("create.notePh")}

@@ -5,6 +5,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Modal } from "../../ui/Modal";
+import { Icon } from "../../ui/Icon";
 
 /**
  * The second step of deleting a session: the worktree folder that goes, and a box to delete its branch too (git only
@@ -28,7 +29,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
       flash(wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
       onClose();
     } catch (e) {
-      flash(errorText(e));
+      flash(errorText(e), { kind: "error", persistent: true });
     } finally {
       setBusy(false);
     }
@@ -38,21 +39,23 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
     <Modal
       title={worktree ? t("session.deleteTitle") : t("session.removeTitle")}
       onClose={onClose}
-      width={440}
+      size="confirm"
+      closeLabel={t("common.close")}
+      description={worktree ? t("session.deleteText", { path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
       footer={
         <>
-          <button type="button" className="btn btn-outline btn-sm" autoFocus onClick={onClose}>
+          <button type="button" className="btn btn-outline" autoFocus onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="btn btn-destructive btn-sm" disabled={busy} onClick={() => void remove()}>
+          <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
+            <Icon name="trash" />
             {t("session.deleteConfirm")}
           </button>
         </>
       }
     >
-      <p className="sd-text">{worktree ? t("session.deleteText", { path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}</p>
       {worktree ? (
-        <label className="sd-check">
+        <label className="modal-check">
           <input type="checkbox" className="checkbox" checked={alsoBranch} onChange={e => setAlsoBranch(e.target.checked)} />
           {t("session.deleteBranch", { branch: worktree.branch })}
         </label>
