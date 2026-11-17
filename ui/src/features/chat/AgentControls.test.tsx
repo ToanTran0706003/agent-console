@@ -58,7 +58,7 @@ test("toolbar values keep fixed boxes, use primitives and show only translated v
     expect(toolbarCss).toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width:\\s*${width}px`));
   }
   expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*64px/);
-  expect(toolbarCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
+  expect(primitivesCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.

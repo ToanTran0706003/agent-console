@@ -27,10 +27,21 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         fs::write(path, folder.unwrap_or_default())?;
     }
     if let Ok(path) = std::env::var("AC_FAKE_ARGS_LOG") {
+        // write then rename: a test polling for the file never reads it half-written
+        let partial = format!("{path}.partial");
         fs::write(
-            path,
+            &partial,
             serde_json::to_vec(&std::env::args().skip(1).collect::<Vec<_>>())?,
         )?;
+        fs::rename(partial, path)?;
+    }
+    // A test-controlled agent that does not read stdin until explicitly released.
+    if let Ok(path) = std::env::var("AC_FAKE_STDIN_GATE") {
+        let path = std::path::PathBuf::from(path);
+        fs::write(&path, b"ready")?;
+        while !path.with_extension("release").exists() {
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
     let fixture = fs::read_to_string(std::env::var("AC_FAKE_FIXTURE")?)?;
     let log = std::env::var("AC_FAKE_LOG")

@@ -8,7 +8,9 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUsage } from "../../state/usage";
 import { flash } from "../../ui/flash";
+import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
 import "./statusbar.css";
@@ -35,6 +37,8 @@ export function StatusBar() {
 
   const chips = useMemo(() => providerChip(Object.values(byKey)), [byKey]);
   const counts = useMemo(() => sessionCounts(Object.values(byId)), [byId]);
+  const awakeValue = t(`status.p8.awake.${mode}`);
+  const awakeLabel = t("status.p8.awakeLabel", { value: awakeValue });
 
   async function cycleAwake() {
     const current = useSettings.getState().settings?.keep_awake ?? "auto";
@@ -51,31 +55,38 @@ export function StatusBar() {
       <div className="slot" data-slot="left">
         {(["claude", "codex"] as const).map(provider => {
           const chip = chips.find(chip => chip.provider === provider);
+          const label = t("accounts.chipAria", { provider: t(`status.provider.${provider}`) });
+          const description = chip ? `${label}, ${chip.percent}%, ${t(`status.p8.level.${chip.level}`)}` : label;
           return (
-          <button
-            key={provider}
-            type="button"
-            className={`sbi ${chip?.level ?? ""}`}
-            title={t("status.chipTip")}
-            aria-haspopup="menu"
-            aria-expanded={open?.provider === provider}
-            aria-label={t("accounts.chipAria", { provider: t(`status.provider.${provider}`) })}
-            onClick={e => {
-              const anchor = e.currentTarget;
-              setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
-            }}
-          >
-            {t(`status.provider.${provider}`)} {chip && <b>{chip.percent}%</b>}
-          </button>
-        ); })}
+            <Tooltip key={provider} content={description} side="top">
+              <button
+                type="button"
+                className={`btn btn-ghost btn-xs sbi sbi-provider ${chip?.level ?? "no-data"}`}
+                aria-haspopup="menu"
+                aria-expanded={open?.provider === provider}
+                aria-label={description}
+                onClick={e => {
+                  const anchor = e.currentTarget;
+                  setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
+                }}
+              >
+                <Icon name="activity" size={12} />
+                {t(`status.provider.${provider}`)}
+                {chip && <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{chip.percent}%</span></>}
+              </button>
+            </Tooltip>
+          );
+        })}
       </div>
       <div className="sp" />
       <div className="slot" data-slot="right">
-        <button type="button" className="sbi" title={t("status.awakeTip")} onClick={() => void cycleAwake()}>
-          <Icon name="zap" size={12} />
-          {t(`status.awake.${mode}`)}
-        </button>
-        {counts.working + counts.needYou > 0 ? <span className="sbi static">{t("status.counts", counts)}</span> : null}
+        <Tooltip content={awakeLabel} side="top">
+          <button type="button" className="btn btn-ghost btn-xs sbi sbi-awake" aria-label={awakeLabel} onClick={() => void cycleAwake()}>
+            <Icon name="zap" size={12} />
+            <ChipLabel value={awakeValue} options={(["auto", "on", "off"] as const).map(value => t(`status.p8.awake.${value}`))} />
+          </button>
+        </Tooltip>
+        {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
       </div>
       {open ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>
