@@ -1,0 +1,217 @@
+use ac_core::{
+    agents::event::AgentEvent, events::RecordingSink, ledger::DEFAULT_LEDGER_TEMPLATE, model::*,
+    testing::TestRepo, Core,
+};
+
+fn setup(configured: bool, ticket: bool) -> (Core, tempfile::TempDir, TestRepo, Session) {
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let repo = TestRepo::new();
+    let p = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    core.projects
+        .update(
+            &p.id,
+            ProjectPatch {
+                config: Some(ProjectConfig {
+                    ticket_pattern: Some(r"TICKET-\d+".into()),
+                    ledger: configured.then(|| LedgerConfig {
+                        path: "docs/LEDGER.md".into(),
+                        template: DEFAULT_LEDGER_TEMPLATE.into(),
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id,
+            name: Some(if ticket { "TICKET-12 gift" } else { "gift" }.into()),
+            agent: AgentKind::Blank,
+            mode: SessionMode::Chat,
+            ..Default::default()
+        })
+        .unwrap();
+    (core, data, repo, s)
+}
+
+#[tokio::test]
+async fn draft_falls_back_to_template_when_agent_fails() {
+    let (core, _data, repo, s) = setup(true, true);
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("does-not-exist-claude.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let r = core.ledger.draft(&s.id).await.unwrap();
+    assert_eq!(r.source, DraftSource::Template);
+    assert!(r
+        .note
+        .unwrap()
+        .starts_with("Drafted from the template only:"));
+    assert!(r.draft.body_md.starts_with("## TICKET-12 — "));
+    assert_eq!(r.draft.status, DraftStatus::Draft);
+    let saved: String = core
+        .db
+        .conn()
+        .query_row(
+            "SELECT body_md FROM ledger_drafts WHERE id = ?1",
+            [&r.draft.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved, r.draft.body_md);
+    assert!(!repo.path.join("docs/LEDGER.md").exists());
+}
+
+#[tokio::test]
+async fn draft_requires_ticket_and_config() {
+    let (core, _data, _repo, s) = setup(true, false);
+    assert_eq!(
+        core.ledger.draft(&s.id).await.unwrap_err().to_string(),
+        "Session has no ticket"
+    );
+    let (core2, _data2, _repo2, s2) = setup(false, true);
+    assert_eq!(
+        core2.ledger.draft(&s2.id).await.unwrap_err().to_string(),
+        "Ledger is not configured for this project"
+    );
+}
+
+#[test]
+fn transcript_tail_is_bounded_and_does_not_mark_seen() {
+    let (core, _data, _repo, s) = setup(true, true);
+    for i in 0..5 {
+        core.sessions
+            .append_event(
+                &s.id,
+                AgentEvent::Notice {
+                    text: i.to_string(),
+                },
+            )
+            .unwrap();
+    }
+    let items = core.sessions.transcript_tail(&s.id, 2).unwrap();
+    // The last seq depends on what session creation already wrote; the tail is the last two, in order.
+    let last = items.last().unwrap().seq;
+    assert_eq!(
+        items.iter().map(|i| i.seq).collect::<Vec<_>>(),
+        [last - 1, last]
+    );
+    assert!(core.sessions.get(&s.id).unwrap().unread);
+    assert!(core.sessions.transcript_tail(&s.id, 0).unwrap().is_empty());
+}
+
+// A tiny standalone fake, compiled into the test's temporary directory. Never invokes Claude.
+fn fake_program(dir: &std::path::Path) -> std::path::PathBuf {
+    let src = dir.join("fake_draft.rs");
+    let exe = dir.join(if cfg!(windows) {
+        "fake_draft.exe"
+    } else {
+        "fake_draft"
+    });
+    std::fs::write(
+        &src,
+        r#"
+use std::{fs, io::{self, Read}};
+fn main() {
+    let mut prompt = String::new();
+    io::stdin().read_to_string(&mut prompt).unwrap();
+    fs::write("prompt.txt", prompt).unwrap();
+    fs::write("args.txt", std::env::args().skip(1).collect::<Vec<_>>().join("\n")).unwrap();
+    fs::write("account.txt", std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default()).unwrap();
+    print!("{}", fs::read_to_string("response.json").unwrap());
+}
+"#,
+    )
+    .unwrap();
+    let output = ac_core::proc::cmd("rustc")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    exe
+}
+
+#[tokio::test]
+async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
+    let (core, data, _repo, s) = setup(true, true);
+    let exe = fake_program(data.path());
+    core.accounts
+        .add(
+            Provider::Claude,
+            "default",
+            Some(data.path().to_str().unwrap()),
+        )
+        .unwrap();
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(exe.to_string_lossy().into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = std::path::Path::new(&s.cwd);
+    std::fs::write(
+        cwd.join("response.json"),
+        serde_json::json!({"is_error":false,"result":"- **Fix**: confirmed"}).to_string(),
+    )
+    .unwrap();
+    core.sessions
+        .append_event(
+            &s.id,
+            AgentEvent::UserMessage {
+                text: "fix gift".into(),
+                attachments: vec![],
+                steered: false,
+            },
+        )
+        .unwrap();
+    let r = core.ledger.draft(&s.id).await.unwrap();
+    assert_eq!(r.source, DraftSource::Agent);
+    assert_eq!(r.note, None);
+    assert_eq!(
+        r.draft.body_md,
+        "## TICKET-12 — TICKET-12 gift\n\n- **Fix**: confirmed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("args.txt")).unwrap(),
+        "-p\n--output-format\njson"
+    );
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("account.txt")).unwrap(),
+        data.path().to_str().unwrap()
+    );
+    let prompt = std::fs::read_to_string(cwd.join("prompt.txt")).unwrap();
+    assert!(prompt.contains("[user] fix gift"));
+    assert!(prompt.contains("## TICKET-12 — TICKET-12 gift"));
+    assert!(prompt.contains(" + uncommitted changes"));
+    std::fs::write(
+        cwd.join("response.json"),
+        r#"{"is_error":true,"result":"draft denied"}"#,
+    )
+    .unwrap();
+    let failed = core.ledger.draft(&s.id).await.unwrap();
+    assert_eq!(failed.source, DraftSource::Template);
+    assert!(failed.note.unwrap().contains("draft denied"));
+    std::fs::write(cwd.join("response.json"), "not json").unwrap();
+    assert_eq!(
+        core.ledger.draft(&s.id).await.unwrap().source,
+        DraftSource::Template
+    );
+}

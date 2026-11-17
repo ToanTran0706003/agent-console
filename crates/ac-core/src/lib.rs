@@ -6,6 +6,7 @@ pub mod events;
 pub mod git;
 pub mod hosts;
 pub mod ids;
+pub mod ledger;
 pub mod model;
 pub mod names;
 pub mod notify_rules;
@@ -28,6 +29,7 @@ use accounts::AccountService;
 use db::Db;
 use events::EventSink;
 use hosts::HostService;
+use ledger::service::LedgerService;
 use model::AppInfo;
 use power::{KeepAwakeGuard, PowerSink};
 use projects::ProjectService;
@@ -53,6 +55,7 @@ pub struct Core {
     pub chat: Arc<ChatRuntime>,
     pub queue: Arc<QueueStore>,
     pub usage: Arc<UsageTracker>,
+    pub ledger: Arc<LedgerService>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
@@ -105,6 +108,13 @@ impl Core {
         );
         chat.set_usage(usage.clone());
         router.set_chat(chat.clone());
+        let ledger = Arc::new(LedgerService::new(
+            db.clone(),
+            Arc::clone(&projects),
+            sessions.clone(),
+            accounts.clone(),
+            settings.clone(),
+        ));
         Ok(Core {
             db,
             accounts,
@@ -117,6 +127,7 @@ impl Core {
             chat,
             queue,
             usage,
+            ledger,
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
@@ -131,6 +142,7 @@ impl Core {
             git_version: proc::first_line_of("git", &["--version"]),
             claude_version: proc::first_line_of("claude", &["--version"]),
             codex_version: proc::first_line_of("codex", &["--version"]),
+            default_ledger_template: ledger::DEFAULT_LEDGER_TEMPLATE.into(),
         }
     }
 }

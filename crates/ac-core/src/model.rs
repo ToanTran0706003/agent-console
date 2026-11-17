@@ -97,6 +97,85 @@ pub struct Repo {
 pub struct ProjectConfig {
     pub branch_prefix: BranchPrefix,
     pub ticket_pattern: Option<String>,
+    #[serde(default)]
+    pub ledger: Option<LedgerConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerConfig {
+    pub path: String,
+    pub template: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerSection {
+    pub ticket: String,
+    pub heading: String,
+    pub body: String,
+    pub rejected: Vec<Rejected>,
+    pub last_retest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Rejected {
+    pub approach: String,
+    pub evidence: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftFields {
+    pub ticket: String,
+    pub title: String,
+    pub date: String,
+    pub commit: String,
+    pub symptom: String,
+    pub root_cause: String,
+    pub fix: String,
+    pub tests: String,
+    pub rejected: Vec<Rejected>,
+    pub risks: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DraftStatus {
+    Draft,
+    Written,
+    Discarded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerDraft {
+    pub id: String,
+    pub session_id: String,
+    pub project_id: String,
+    pub ticket: String,
+    pub body_md: String,
+    pub status: DraftStatus,
+    pub created_at: String,
+    pub written_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DraftSource {
+    Agent,
+    Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftResult {
+    pub draft: LedgerDraft,
+    pub source: DraftSource,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -183,6 +262,7 @@ pub struct AppInfo {
     pub git_version: Option<String>,
     pub claude_version: Option<String>,
     pub codex_version: Option<String>,
+    pub default_ledger_template: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

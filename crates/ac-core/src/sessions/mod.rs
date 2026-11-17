@@ -200,6 +200,19 @@ impl SessionService {
             None
         };
         let auto_named = input.name.is_none() && input.branch.is_none();
+        let title = input.name.unwrap_or_else(|| creature.clone());
+        let ticket = project
+            .config
+            .ticket_pattern
+            .as_deref()
+            .and_then(|pattern| {
+                crate::ledger::ticket::detect_ticket(
+                    pattern,
+                    &title,
+                    worktree.as_ref().map_or("", |w| &w.branch),
+                    None,
+                )
+            });
         let now = now_rfc3339();
         let session = Session {
             id: new_id(),
@@ -209,7 +222,7 @@ impl SessionService {
             host_id,
             account_id: input.account_id,
             parent_id: input.parent_id,
-            title: input.name.unwrap_or_else(|| creature.clone()),
+            title,
             creature,
             auto_named,
             agent: input.agent,
@@ -218,7 +231,7 @@ impl SessionService {
             work_status: WorkStatus::InProgress,
             note: input.note.unwrap_or_default(),
             pinned: false,
-            ticket: None,
+            ticket,
             unread: false,
             created_at: now.clone(),
             updated_at: now,
@@ -250,6 +263,36 @@ impl SessionService {
 
     pub fn get(&self, id: &str) -> Result<Session> {
         queries::get(&self.db.conn(), id)
+    }
+
+    /// Read only the newest items in chronological order, without marking the session read.
+    pub fn transcript_tail(&self, id: &str, limit: usize) -> Result<Vec<TranscriptItem>> {
+        let conn = self.db.conn();
+        queries::get(&conn, id)?;
+        let mut stmt = conn.prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
+        let mut items = stmt
+            .query_map(
+                rusqlite::params![id, i64::try_from(limit).unwrap_or(i64::MAX)],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )?
+            .map(|row| {
+                let (seq, at, json) = row?;
+                Ok(TranscriptItem {
+                    seq,
+                    at,
+                    event: serde_json::from_str(&json)
+                        .map_err(|e| CoreError::Invalid(format!("session data: {e}")))?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        items.reverse();
+        Ok(items)
     }
 
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
@@ -377,11 +420,38 @@ impl SessionService {
     }
 
     pub fn append_event(&self, id: &str, ev: AgentEvent) -> Result<TranscriptItem> {
+        let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
+            let session = self.get(id)?;
+            self.projects
+                .get(&session.project_id)?
+                .config
+                .ticket_pattern
+        } else {
+            None
+        };
         let (item, session) = {
             let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
             let mut session = queries::get(&tx, id)?;
+            if let (None, Some(pattern), AgentEvent::UserMessage { text, .. }) =
+                (&session.ticket, ticket_pattern.as_deref(), &ev)
+            {
+                let has_user: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1 AND json_extract(event_json, '$.type') = 'user_message')", [id], |r| r.get(0))?;
+                if !has_user {
+                    session.ticket = crate::ledger::ticket::detect_ticket(
+                        pattern,
+                        &session.title,
+                        session.worktree.as_ref().map_or("", |w| &w.branch),
+                        Some(text),
+                    );
+                    tx.execute(
+                        "UPDATE sessions SET ticket = ?2 WHERE id = ?1",
+                        rusqlite::params![id, session.ticket],
+                    )?;
+                }
+            }
             let last_seq: i64 =
                 tx.query_row("SELECT last_seq FROM sessions WHERE id = ?1", [id], |r| {
                     r.get(0)
