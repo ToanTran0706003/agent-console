@@ -88,9 +88,9 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
         </div>
       </SettingsRow>
       <SettingsRow id="projects.trust" label={t("settings.g2.trust")} description={t("settings.g2.trustDescription")} error={errors["projects.trust"]}>
-        <Tooltip content={t(workflow.trust_workspace === null ? "settings.g2.inherit" : workflow.trust_workspace ? "settings.g2.trusted" : "settings.g2.untrusted")}><Segmented label={t("settings.g2.trust")} value={workflow.trust_workspace === null ? "inherit" : workflow.trust_workspace ? "trust" : "untrusted"} options={[
-          { value: "inherit", label: t("settings.g2.inherit") }, { value: "trust", label: t("settings.g2.trusted") }, { value: "untrusted", label: t("settings.g2.untrusted") },
-        ]} onChange={next => void save("projects.trust", { trust_workspace: next === "inherit" ? null : next === "trust" })} /></Tooltip>
+        <select id="projects.trust" className="select" aria-label={t("settings.g2.trust")} value={workflow.trust_workspace === null ? "inherit" : workflow.trust_workspace ? "trust" : "untrusted"} onChange={e => void save("projects.trust", { trust_workspace: e.target.value === "inherit" ? null : e.target.value === "trust" })}>
+          <option value="inherit">{t("settings.g2.inherit")}</option><option value="trust">{t("settings.g2.trusted")}</option><option value="untrusted">{t("settings.g2.untrusted")}</option>
+        </select>
       </SettingsRow>
     </SettingsGroup>
   </>;

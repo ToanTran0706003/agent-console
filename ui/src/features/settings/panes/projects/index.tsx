@@ -108,7 +108,7 @@ export const pane = {
     entry("projects.setup", "setup", "setupDescription", ["setup script", "script thiết lập"]),
     entry("projects.policy", "policy", "policyDescription", ["setup policy", "hỏi trước khi chạy"]),
     entry("projects.wait", "wait", "waitDescription", ["wait for setup", "chờ thiết lập"]),
-    entry("projects.archive", "archive", "archiveDescription", ["archive script", "script trước khi xóa"]),
+    entry("projects.archive", "archive", "archiveDescription", ["archive script", "script trước khi xoá"]),
     entry("projects.paths", "paths", "pathsDescription", ["shared paths", "đường dẫn dùng chung"]),
     entry("projects.trust", "trust", "trustDescription", ["workspace trust", "độ tin cậy"]),
   ],

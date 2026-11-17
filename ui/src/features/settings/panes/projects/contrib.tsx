@@ -53,11 +53,11 @@ function BranchRows({ settings, save: saveSettings, errors: settingsErrors }: Pr
   };
   return <div className="g2-settings">
     <SettingsRow id="worktree.prefix" label={t("settings.g2.prefix")} description={t("settings.g2.prefixDescription")} error={issue || settingsErrors["worktree.prefix"]}>
-      <Tooltip content={t(mode === "git_username" ? "settings.g2.username" : mode === "custom" ? "settings.g2.custom" : "settings.g2.none")}><Segmented label={t("settings.g2.prefix")} value={mode} options={[
+      <Segmented label={t("settings.g2.prefix")} value={mode} options={[
         { value: "git_username", label: t("settings.g2.username") }, { value: "custom", label: t("settings.g2.custom") }, { value: "none", label: t("settings.g2.none") },
-      ]} onChange={next => { prefixRevision.current++; setMode(next); setIssue(""); if (next !== "custom") void persist(next as BranchPrefix); }} /></Tooltip>
+      ]} onChange={next => { prefixRevision.current++; setMode(next); setIssue(""); if (next !== "custom") void persist(next as BranchPrefix); }} />
       {mode === "custom" && <input className="input" aria-label={t("settings.g2.customPrefix")} aria-invalid={!!issue} value={draft} onChange={e => { prefixRevision.current++; setDraft(e.target.value); }} onBlur={() => void persist({ custom: draft })} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void persist({ custom: draft }); } }} />}
-      {preview && <Tooltip content={t("settings.g2.preview", { example: preview })}><span role="status" className="settings-description g2-preview" aria-label={t("settings.g2.preview", { example: preview })}>{t("settings.g2.preview", { example: preview })}</span></Tooltip>}
+      {preview && <span role="status" className="settings-description g2-preview">{t("settings.g2.preview", { example: preview })}</span>}
     </SettingsRow>
     <SettingsRow id="worktree.refresh" label={t("settings.g2.refresh")} description={t("settings.g2.refreshDescription")} error={errors["worktree.refresh"]}>
       <Switch id="worktree.refresh" checked={value.refresh_local_base} onCheckedChange={refresh_local_base => void save("worktree.refresh", { refresh_local_base })} />

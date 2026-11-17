@@ -188,7 +188,7 @@ describe("S-SE-5 worktree and project settings", () => {
     await user.click(await screen.findByRole("button", { name: "Code" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Archive script" }), { target: { value: "echo archive" } });
     fireEvent.blur(screen.getByRole("textbox", { name: "Archive script" }));
-    await user.click(screen.getByRole("radio", { name: "Don't trust" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Workspace trust" }), "untrusted");
     await act(async () => release());
     await waitFor(() => expect(api.seed.projects[0]!.config).toEqual({ ...before, workflow: { ...before.workflow, icon: "code", archive_script: "echo archive", trust_workspace: false } }));
   });
