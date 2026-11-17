@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
-import { settingsRegistry, settingsPanes } from "./registry";
+import { paneEntries, settingsRegistry, settingsPanes } from "./registry";
 import { useProjects } from "../../state/projects";
 import { SHORTCUTS } from "./shortcuts";
 
@@ -77,7 +77,7 @@ it("no placeholder rows", async () => {
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => p.entries.map(e => e.id)))].sort());
+  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].sort());
 });
 // S-SE-1
 it("search finds the provider accounts card", async () => {
