@@ -18,9 +18,9 @@ test("detailed card shows title, branch, chips, tooltip label", () => {
     />,
   );
   const b = screen.getByRole("button", { name: /UAT-95/ });
-  expect(b).toHaveTextContent("fix/total");
-  expect(b).toHaveAttribute("title", expect.stringMatching(/UAT-95 · /));
-  expect(within(b).getByTitle("n")).toBeInTheDocument();
+  expect(b).toHaveTextContent("total");
+  expect(b).toHaveAttribute("aria-label", expect.stringMatching(/UAT-95 · /));
+  expect(within(b).getByLabelText("n")).toBeInTheDocument();
 });
 
 test("unread card is bold and announces Unread", () => {
@@ -32,14 +32,14 @@ test("unread card is bold and announces Unread", () => {
 
 test("compact hides line 2", () => {
   renderWithApi(<SessionCard session={mkSession({ worktree: mkWorktree({ branch: "fix/total" }) })} layout="compact" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
-  expect(screen.getByRole("button")).not.toHaveTextContent("fix/total");
+  expect(screen.getByRole("button")).not.toHaveTextContent("total");
 });
 
 // S-GL-7
 test("working status renders spinner class with a text label", () => {
   renderWithApi(<SessionCard session={mkSession({ state: "working", title: "T" })} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
   expect(document.querySelector(".wst.work")).not.toBeNull();
-  expect(screen.getByRole("button")).toHaveAttribute("title", expect.stringMatching(/Đang làm|Working/));
+  expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(/Đang làm|Working/));
 });
 
 test("cardTree nests children after parents and keeps orphans", () => {
@@ -83,7 +83,7 @@ test("every state gets its status look and a state label in the tooltip", () => 
   for (const [partial, look, label] of looks) {
     const { unmount } = renderWithApi(<SessionCard session={mkSession(partial)} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
     expect(document.querySelector(`.wst.${look}`), JSON.stringify(partial)).not.toBeNull();
-    expect(screen.getByRole("button")).toHaveAttribute("title", expect.stringMatching(label));
+    expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(label));
     unmount();
   }
 });
@@ -142,5 +142,5 @@ test("in English the unread prefix and the state label are English", () => {
   renderWithApi(<SessionCard session={mkSession({ title: "T", unread: true, state: "needs_permission" })} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
   const b = screen.getByRole("button");
   expect(b).toHaveTextContent("Unread:");
-  expect(b).toHaveAttribute("title", "T · Needs permission");
+  expect(b).toHaveAttribute("aria-label", "Unread: T · Needs permission");
 });

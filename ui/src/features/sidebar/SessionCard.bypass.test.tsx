@@ -12,7 +12,7 @@ const card = (permission_mode: "ask" | "accept_edits" | "plan" | "bypass", layou
 test.each(["detailed", "compact"] as const)("a session in bypass carries a danger badge on its card in the %s layout", layout => {
   setLanguage("en");
   card("bypass", layout);
-  const badge = screen.getByTitle("Permissions are off for this session: the agent never asks");
+  const badge = screen.getByLabelText("Permissions are off for this session: the agent never asks");
   expect(badge).toHaveTextContent("Bypass");
   expect(badge).toHaveClass("wbp");
 });
@@ -21,5 +21,5 @@ test.each(["detailed", "compact"] as const)("a session in bypass carries a dange
 test.each(["ask", "accept_edits", "plan"] as const)("a session in %s mode has no badge", mode => {
   setLanguage("en");
   card(mode, "detailed");
-  expect(screen.queryByTitle("Permissions are off for this session: the agent never asks")).toBeNull();
+  expect(screen.queryByLabelText("Permissions are off for this session: the agent never asks")).toBeNull();
 });

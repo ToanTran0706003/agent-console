@@ -78,9 +78,9 @@ test("clicking a card opens it", async () => {
 test("project_badge_counts_needs_you", async () => {
   await renderSidebar();
   // a: the failed child; b: the permission request and the unread finished turn; c: nothing waits
-  expect(screen.getByTitle("1 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project A");
-  expect(screen.getByTitle("2 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project B");
-  expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByTitle(/đang chờ bạn/)).toBeNull();
+  expect(screen.getByLabelText("1 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project A");
+  expect(screen.getByLabelText("2 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project B");
+  expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByLabelText(/đang chờ bạn/)).toBeNull();
 });
 
 // S-SB-2
@@ -89,7 +89,7 @@ test("host_count_excludes_done", async () => {
   const host = screen.getByRole("button", { name: /Máy này/ });
   // nine sessions on this computer, one of them done
   expect(host.querySelector(".hc")).toHaveTextContent("8");
-  expect(host).toHaveAttribute("title", expect.stringContaining("8"));
+  expect(host).toHaveAttribute("aria-label", expect.stringContaining("8"));
 });
 
 // S-SB-8
@@ -139,9 +139,9 @@ test("Show finished brings the done session back under its parent; compact cards
   await user.click(screen.getByRole("menuitemradio", { name: "Hiện phiên đã xong" }));
   await waitFor(() => expect(cardIds().slice(0, 4)).toEqual(["s-a1", "s-a2", "s-a3", "s-run"]));
   expect(document.querySelector('[data-session-id="s-a3"]')?.className).toMatch(/child/);
-  expect(document.querySelector('[data-session-id="s-a1"]')).toHaveTextContent("demo/sua-loi-don-hang");
+  expect(document.querySelector('[data-session-id="s-a1"]')).toHaveTextContent("sua-loi-don-hang");
   await user.click(screen.getByRole("menuitemradio", { name: /Gọn/ }));
-  await waitFor(() => expect(document.querySelector('[data-session-id="s-a1"]')).not.toHaveTextContent("demo/sua-loi-don-hang"));
+  await waitFor(() => expect(document.querySelector('[data-session-id="s-a1"]')).not.toHaveTextContent("sua-loi-don-hang"));
 });
 
 test("sort by name uses the Vietnamese order, recent goes by creation", async () => {

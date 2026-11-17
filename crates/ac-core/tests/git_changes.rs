@@ -142,3 +142,118 @@ fn discard_validates_all_paths_before_mutating() {
     assert!(discard(&r.path, &["keep.txt".into(), "../outside.txt".into()]).is_err());
     assert!(r.path.join("keep.txt").exists());
 }
+
+fn modified_pathspec_pair() -> TestRepo {
+    let r = TestRepo::new();
+    // Add the whole directory so setup does not itself interpret the bracketed name.
+    for path in ["a1.txt", "a[1].txt"] {
+        std::fs::write(r.path.join(path), "old\n").unwrap();
+    }
+    run_git(&r.path, &["add", "--", "."]).unwrap();
+    commit(&r.path, "pathspec pair").unwrap();
+    for path in ["a1.txt", "a[1].txt"] {
+        std::fs::write(r.path.join(path), "edited\n").unwrap();
+    }
+    r
+}
+
+// S-CG-2
+#[test]
+fn safety_discard_treats_picked_path_as_literal() {
+    let r = modified_pathspec_pair();
+    discard(&r.path, &["a[1].txt".into()]).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(r.path.join("a1.txt")).unwrap(),
+        "edited\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(r.path.join("a[1].txt"))
+            .unwrap()
+            .trim(),
+        "old"
+    );
+}
+
+// S-CG-2
+#[test]
+fn safety_stage_treats_picked_path_as_literal() {
+    let r = modified_pathspec_pair();
+    stage(&r.path, &["a[1].txt".into()]).unwrap();
+    let s = status(&r.path).unwrap();
+    assert_eq!(
+        s.files.iter().find(|f| f.path == "a1.txt").unwrap().index,
+        '.'
+    );
+    assert_eq!(
+        s.files.iter().find(|f| f.path == "a[1].txt").unwrap().index,
+        'M'
+    );
+}
+
+// S-CG-2
+#[test]
+fn safety_unstage_treats_picked_path_as_literal() {
+    let r = modified_pathspec_pair();
+    stage(&r.path, &[".".into()]).unwrap();
+    unstage(&r.path, &["a[1].txt".into()]).unwrap();
+    let s = status(&r.path).unwrap();
+    assert_eq!(
+        s.files.iter().find(|f| f.path == "a1.txt").unwrap().index,
+        'M'
+    );
+    assert_eq!(
+        s.files.iter().find(|f| f.path == "a[1].txt").unwrap().index,
+        '.'
+    );
+}
+
+#[cfg(any(windows, unix))]
+fn link_outside(r: &TestRepo, outside: &std::path::Path) -> bool {
+    let link = r.path.join("link");
+    #[cfg(windows)]
+    let made = ac_core::proc::cmd("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(outside)
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(outside, link).is_ok();
+    if !made {
+        eprintln!("skipping: cannot create directory link");
+    }
+    made
+}
+
+// S-CG-2
+#[cfg(any(windows, unix))]
+#[test]
+fn safety_discard_refuses_untracked_path_through_outside_parent() {
+    let r = TestRepo::new();
+    let outside = ac_core::testing::temp_dir();
+    let keep = outside.path().join("keep.txt");
+    std::fs::write(&keep, "keep").unwrap();
+    if !link_outside(&r, outside.path()) {
+        return;
+    }
+    let result = discard(&r.path, &["link/keep.txt".into()]);
+    assert!(keep.exists(), "discard deleted the outside file");
+    assert!(matches!(result, Err(GitError::Invalid(message)) if message.contains("inside")));
+}
+
+// S-CG-2
+#[cfg(any(windows, unix))]
+#[test]
+fn safety_discard_removes_directory_link_without_touching_target() {
+    let r = TestRepo::new();
+    let outside = ac_core::testing::temp_dir();
+    let keep = outside.path().join("keep.txt");
+    std::fs::write(&keep, "keep").unwrap();
+    if !link_outside(&r, outside.path()) {
+        return;
+    }
+    discard(&r.path, &["link".into()]).unwrap();
+    assert!(std::fs::symlink_metadata(r.path.join("link")).is_err());
+    assert_eq!(std::fs::read_to_string(keep).unwrap(), "keep");
+}

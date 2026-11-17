@@ -3,6 +3,7 @@ import { useT, type Key } from "../i18n";
 import { useApi } from "../ipc/context";
 import { useUi } from "../state/ui";
 import { Icon, type IconName } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
 import "./titlebar.css";
 
 const NEXT_THEME: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
@@ -16,9 +17,7 @@ const THEME_NAME: Record<Theme, Key> = { system: "theme.system", light: "theme.l
 export function TitleBar() {
   const api = useApi();
   const t = useT();
-  const language = useUi(s => s.language);
   const theme = useUi(s => s.theme);
-  const setLanguage = useUi(s => s.setLanguage);
   const setTheme = useUi(s => s.setTheme);
   const setPaletteOpen = useUi(s => s.setPaletteOpen);
   const themeLabel = `${t("titlebar.theme")}: ${t(THEME_NAME[theme])}`;
@@ -27,7 +26,7 @@ export function TitleBar() {
     <header className="titlebar" data-tauri-drag-region="deep">
       <div className="brand">
         <span className="logo">
-          <Icon name="layers" />
+          <Icon name="layers" size={20} />
         </span>
         <span>{t("app.name")}</span>
       </div>
@@ -39,29 +38,20 @@ export function TitleBar() {
       </button>
 
       <div className="tb-right">
-        <div className="langsw" role="group" aria-label={t("titlebar.language")}>
-          <button type="button" aria-pressed={language === "vi"} onClick={() => setLanguage("vi")}>
-            VI
-          </button>
-          <button type="button" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>
-            EN
-          </button>
-        </div>
-
-        <button type="button" className="tbtn" title={themeLabel} aria-label={themeLabel} onClick={() => setTheme(NEXT_THEME[theme])}>
+        <Tooltip content={themeLabel} side="bottom"><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={themeLabel} onClick={() => setTheme(NEXT_THEME[theme])}>
           <Icon name={THEME_ICON[theme]} />
-        </button>
+        </button></Tooltip>
 
         <div className="winctl">
-          <button type="button" className="winbtn" title={t("titlebar.minimize")} aria-label={t("titlebar.minimize")} onClick={() => void api.windowMinimize()}>
+          <Tooltip content={t("titlebar.minimize")} side="bottom"><button type="button" className="winbtn" aria-label={t("titlebar.minimize")} onClick={() => void api.windowMinimize()}>
             <Icon name="min" size={14} />
-          </button>
-          <button type="button" className="winbtn" title={t("titlebar.maximize")} aria-label={t("titlebar.maximize")} onClick={() => void api.windowToggleMaximize()}>
+          </button></Tooltip>
+          <Tooltip content={t("titlebar.maximize")} side="bottom"><button type="button" className="winbtn" aria-label={t("titlebar.maximize")} onClick={() => void api.windowToggleMaximize()}>
             <Icon name="max" size={14} />
-          </button>
-          <button type="button" className="winbtn close" title={t("titlebar.close")} aria-label={t("titlebar.close")} onClick={() => void api.windowClose()}>
+          </button></Tooltip>
+          <Tooltip content={t("titlebar.close")} side="bottom"><button type="button" className="winbtn close" aria-label={t("titlebar.close")} onClick={() => void api.windowClose()}>
             <Icon name="x" size={14} />
-          </button>
+          </button></Tooltip>
         </div>
       </div>
     </header>

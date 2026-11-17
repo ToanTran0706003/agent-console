@@ -42,6 +42,7 @@ fn run(
         .current_dir(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if input.is_some() {
@@ -77,7 +78,7 @@ fn run(
         });
     }
     written.map_err(|error| io_error(args, error))?;
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 pub fn run_git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
@@ -109,7 +110,10 @@ pub fn run_git_stdin_allow_codes(
 pub fn git_version() -> Option<String> {
     let cwd = std::env::current_dir().ok()?;
     let version = run_git(&cwd, &["--version"]).ok()?;
-    version.strip_prefix("git version ").map(str::to_string)
+    version
+        .trim()
+        .strip_prefix("git version ")
+        .map(str::to_string)
 }
 
 pub fn is_repo(path: &Path) -> bool {
@@ -121,7 +125,7 @@ pub fn default_branch(repo: &Path) -> Result<String, GitError> {
         repo,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
     ) {
-        if let Some(branch) = head.strip_prefix("origin/") {
+        if let Some(branch) = head.trim().strip_prefix("origin/") {
             return Ok(branch.to_string());
         }
     }
@@ -131,12 +135,13 @@ pub fn default_branch(repo: &Path) -> Result<String, GitError> {
             return Ok(branch.to_string());
         }
     }
-    run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])
+    run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|branch| branch.trim().to_string())
 }
 
 pub fn user_name(repo: &Path) -> Option<String> {
     run_git(repo, &["config", "user.name"])
         .ok()
+        .map(|name| name.trim().to_string())
         .filter(|name| !name.is_empty())
 }
 
@@ -148,7 +153,9 @@ mod tests {
     fn run_git_stdin_passes_input() {
         let dir = crate::testing::temp_dir();
         assert_eq!(
-            run_git_stdin(dir.path(), &["hash-object", "--stdin"], "hi\n").unwrap(),
+            run_git_stdin(dir.path(), &["hash-object", "--stdin"], "hi\n")
+                .unwrap()
+                .trim(),
             "45b983be36b73c0788dc9cbcb76cbb80fc7bb057"
         );
     }

@@ -26,8 +26,8 @@ function ErrorPanel({ error, componentStack }: { error: Error; componentStack: s
     <h1>{t("error.title")}</h1>
     <p>{error.message}</p>
     <div>
-      <button type="button" onClick={() => location.reload()}>{t("error.reload")}</button>
-      <button type="button" onClick={() => {
+      <button type="button" className="btn btn-default btn-sm" onClick={() => location.reload()}>{t("error.reload")}</button>
+      <button type="button" className="btn btn-outline btn-sm" onClick={() => {
         void navigator.clipboard.writeText(`${error.stack ?? error.toString()}\n${componentStack}`)
           .catch(e => console.error("Could not copy error details", e));
       }}>{t("error.copy")}</button>

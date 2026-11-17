@@ -377,7 +377,6 @@ export const en = {
   "palette.createGroup": "Create",
   "palette.create": "Create worktree “{name}”",
   "palette.toggleTheme": "Toggle light / dark theme",
-  "palette.switchLanguage": "Switch language (VI / EN)",
   "palette.toggleSidebar": "Toggle sidebar",
   "palette.settingsSection": "Settings › {section}",
   "palette.move": "Move",
@@ -626,4 +625,9 @@ export const en = {
   "files.contents": "Contents of {name}",
   "files.binary": "This is a binary file ({size}); it cannot be shown here.",
   "files.tooLarge": "This file is larger than 1 MB ({size}), so it is not opened here.",
+  // --- P3 shell ---
+  "palette.switchLanguage": "Switch to Vietnamese",
+  "shell.emptyTitle": "Ready for your next session",
+  "shell.newSession": "New session",
+  "shell.sessionCount": "{n} sessions",
 } as const;

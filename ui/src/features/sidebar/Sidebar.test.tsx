@@ -77,7 +77,9 @@ test("the + opens Create worktree for its project; Add host and Project settings
   const { user } = renderWithApi(<App />);
   await user.click(await screen.findByRole("button", { name: "Tạo worktree mới cho Project B" }));
   expect(useUi.getState().createDialog).toEqual({ open: true, projectId: "b" });
-  await user.click(screen.getByRole("button", { name: "Thêm máy chủ" }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Tuỳ chọn workspace" }));
+  await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
   expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "hosts" });
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project A" }));
   await user.click(screen.getByRole("menuitem", { name: "Cài đặt dự án" }));
@@ -124,9 +126,9 @@ test("the row badge shows the needs-you count, nothing at 0, and the monogram is
   const [first] = defaultSeed().projects;
   const project = { ...first!, name: "đồ án" };
   const { rerender } = renderWithApi(<ProjectRow project={project} needsYou={2} />);
-  expect(screen.getByTitle("2 đang chờ bạn")).toHaveTextContent("2");
+  expect(screen.getByLabelText("2 đang chờ bạn")).toHaveTextContent("2");
   expect(screen.getByText("Đ")).toBeInTheDocument();
   rerender(<ProjectRow project={{ ...project, name: "###" }} />);
-  expect(screen.queryByTitle(/đang chờ bạn/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/đang chờ bạn/)).not.toBeInTheDocument();
   expect(screen.getByText("P")).toBeInTheDocument();
 });

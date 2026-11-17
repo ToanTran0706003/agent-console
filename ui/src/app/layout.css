@@ -1,20 +1,17 @@
-/* Window grid: title bar over everything, sidebar | main [| details], status bar under everything. */
+/* @scale-checked */
+/* S-SH-2: fixed shell dimensions; responsive Details floats above the main pane. */
 .app {
   --railw: 272px;
+  position: relative;
   display: grid;
   grid-template-columns: var(--railw) minmax(0, 1fr);
   grid-template-rows: 42px minmax(0, 1fr) 24px;
   height: 100%;
-  background: var(--canvas);
-  color: var(--text);
+  background: var(--background);
+  color: var(--foreground);
 }
-.app.sidebar-collapsed {
-  --railw: 60px;
-}
-.app.details-open {
-  grid-template-columns: var(--railw) minmax(0, 1fr) 340px;
-}
-
+.app.sidebar-collapsed { --railw: 60px; }
+.app.details-open { grid-template-columns: var(--railw) minmax(0, 1fr) 340px; }
 .main {
   grid-column: 2;
   grid-row: 2;
@@ -23,29 +20,45 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--background);
 }
 .main-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(calc(100% - 48px), 360px);
   margin: auto;
-  padding: 24px;
-  color: var(--sub);
+  padding: 24px 0;
+  color: var(--muted-foreground);
   text-align: center;
 }
-
+.main-empty h1 { margin: 0; color: var(--foreground); font-size: 15px; line-height: 20px; font-weight: 600; }
+.main-empty p { margin: 0; font-size: 13px; line-height: 18px; }
 .details {
   grid-column: 3;
   grid-row: 2;
   min-height: 0;
-  overflow: hidden; /* its panels scroll */
-  background: var(--surface);
-  border-left: 1px solid var(--line);
+  overflow: hidden;
+  background: var(--card);
+  border-left: 1px solid var(--border);
 }
-
-/* icons never shrink inside a flex row */
-.i {
-  flex: none;
+@media (max-width: 1099px) {
+  .app.details-open { grid-template-columns: var(--railw) minmax(0, 1fr); }
+  .details {
+    position: absolute;
+    grid-column: auto;
+    grid-row: auto;
+    top: 90px; /* title bar 42 + chat header 48 (P4): the header's Details toggle stays visible to close it */
+    right: 0;
+    bottom: 24px;
+    width: 340px;
+    border-top: 1px solid var(--border);
+    z-index: var(--z-popover);
+    box-shadow: var(--shadow-floating);
+  }
 }
-
+.i { flex: none; }
 .startup-failure {
   display: flex;
   flex-direction: column;
@@ -54,30 +67,9 @@
   gap: 12px;
   height: 100%;
   padding: 24px;
-  background: var(--surface);
-  color: var(--text);
+  background: var(--background);
+  color: var(--foreground);
   text-align: center;
 }
-.startup-failure h1 {
-  margin: 0;
-  font-size: 18px;
-}
-.startup-failure p {
-  max-width: 640px;
-  margin: 0;
-  color: var(--bad);
-  font-family: var(--mono);
-  font-size: 13px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.startup-failure button {
-  height: 34px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--blue);
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-}
+.startup-failure h1 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
+.startup-failure p { max-width: 640px; margin: 0; color: var(--destructive); font-family: var(--font-mono); font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }

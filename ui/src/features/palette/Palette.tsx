@@ -4,7 +4,7 @@ import { useT } from "../../i18n";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
-import { useUi, type SettingsSection } from "../../state/ui";
+import { sidebarIsCollapsed, useUi, type SettingsSection } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
@@ -51,7 +51,7 @@ function OpenPalette() {
     }),
     action("sidebar", t("palette.toggleSidebar"), "chevl", () => {
       const ui = useUi.getState();
-      ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+      ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
     ...SECTIONS.map(section => ({
