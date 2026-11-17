@@ -425,7 +425,7 @@ export const vi: Record<keyof typeof en, string> = {
   "settings.health.issues": "{n} vấn đề hệ thống",
   // slash commands (S-CH-10)
   "composer.commands.label": "Lệnh của agent",
-  "composer.commands.none": "Agent này chưa có danh sách lệnh. Bạn gõ gì, gửi nguyên văn.",
+  "composer.commands.none": "Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.",
   "notice.compacted": "Đã nén cuộc trò chuyện: agent đã tóm tắt các tin cũ",
   "notice.cleared": "Đã xóa cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống",
 };

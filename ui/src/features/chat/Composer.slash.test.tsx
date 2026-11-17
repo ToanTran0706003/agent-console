@@ -246,7 +246,7 @@ test("an agent with no command list gets one line of hint, and what is typed is 
   await user.click(box());
   await user.keyboard("/");
   expect(screen.queryByRole("listbox")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Agent này chưa có danh sách lệnh. Bạn gõ gì, gửi nguyên văn.");
+  expect(screen.getByRole("status")).toHaveTextContent("Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.");
   await user.keyboard("compact");
   expect(screen.getByRole("status")).toBeInTheDocument();
   await user.keyboard("{Escape}");
