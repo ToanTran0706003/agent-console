@@ -1,4 +1,4 @@
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -15,6 +15,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
+import { SessionMenu } from "./SessionMenu";
 import { workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import "./cards.css";
@@ -67,6 +68,9 @@ export function Sidebar() {
   const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
   const hidden = projects.filter(p => p.hidden);
   const all = useMemo(() => Object.values(byId), [byId]);
+  // the session whose menu is open, and where
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const menuSession = menu ? byId[menu.id] : undefined;
 
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
   function cards(list: Session[], showProject: boolean): ReactNode {
@@ -79,9 +83,7 @@ export function Sidebar() {
         childCount={list.filter(s => s.parent_id === session.id).length}
         layout={prefs.layout}
         onOpen={id => useUi.getState().openSession(id)}
-        onContextMenu={() => {
-          // M2-T08 opens the session menu here
-        }}
+        onContextMenu={(id, x, y) => setMenu({ id, x, y })}
       />
     ));
   }
@@ -152,6 +154,7 @@ export function Sidebar() {
           ) : null}
         </div>
       </div>
+      {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
       <div className="side-bottom">
         <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} onClick={() => openSettings()} />
         <NavButton

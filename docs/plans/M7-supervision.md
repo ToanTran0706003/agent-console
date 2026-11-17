@@ -688,6 +688,8 @@ git commit -m "feat(M7-T05): Windows notifications for permission requests and f
 
 ### Task M7-T06: Details pane + Open in VS Code / Open folder
 
+> NOTE (M2-T08, 17/11): `crates/ac-core/src/open.rs` and `src-tauri/src/commands/system.rs` already exist, with `open_in_editor` (`code.cmd <path>`, spawn without waiting) and the private `open_with(program, path)`, and `Api.openInEditor` is wired end to end. This task edits those files (the `code.cmd` call becomes `editor_command` + `interpret_editor_exit`, and it adds `open_folder`) instead of creating them; its `lib.rs` line `pub mod open;` is already there.
+
 **Files:**
 - Create: `crates/ac-core/src/open.rs`
 - Modify: `src-tauri/src/commands/system.rs` (created by M2-T08 with `open_in_editor`): make `open_in_editor` delegate to `ac_core::open::open_in_editor`, add `open_folder`; Modify: `src-tauri/src/main.rs` (register `open_folder`)

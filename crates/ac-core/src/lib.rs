@@ -7,6 +7,7 @@ pub mod hosts;
 pub mod ids;
 pub mod model;
 pub mod names;
+pub mod open;
 pub mod proc;
 pub mod projects;
 pub mod pty;

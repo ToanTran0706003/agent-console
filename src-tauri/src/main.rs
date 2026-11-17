@@ -47,7 +47,8 @@ fn main() {
             commands::sessions::session_mark_read,
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,
-            commands::sessions::repo_branches
+            commands::sessions::repo_branches,
+            commands::system::open_in_editor
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");

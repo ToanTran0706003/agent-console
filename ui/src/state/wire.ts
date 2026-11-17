@@ -2,6 +2,7 @@ import type { Api } from "../ipc/api";
 import { useProjects } from "./projects";
 import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
+import { useUi } from "./ui";
 
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
@@ -16,6 +17,10 @@ export function wireStores(api: Api): () => void {
     }),
     api.on("settings-changed", settings => useSettings.getState().set(settings)),
     subscribeSessions(api),
+    // the session on screen was deleted: the chat has nothing to show
+    api.on("session-removed", ({ id }) => {
+      if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
+    }),
   ];
   return () => {
     for (const off of offs) off();

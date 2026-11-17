@@ -314,7 +314,7 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `git_stage` / `git_unstage` / `git_discard` | `session_id, paths: Vec<String>` | `GitStatus` | M6 |
 | `git_commit` | `session_id, message` | `GitStatus` | M6 |
 | `usage_list` | – | `Vec<UsageSnapshot>` | M7 |
-| `open_in_editor` | `path` | `()` (runs `code <path>`) | M7 |
+| `open_in_editor` | `path` | `()` (runs `code <path>`) | M2 |
 | `ledger_*` | see M8 plan | | M8 |
 
 ### 6.2 Events (core → UI, `app.emit(name, payload)`)

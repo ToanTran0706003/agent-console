@@ -1,0 +1,116 @@
+import { useMemo, useRef, useState } from "react";
+import type { Session } from "../../bindings/Session";
+import type { WorkStatus } from "../../bindings/WorkStatus";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useUi } from "../../state/ui";
+import { flash } from "../../ui/flash";
+import { Menu, type MenuItem } from "../../ui/Menu";
+import { DeleteSessionDialog } from "./DeleteSessionDialog";
+import { EditDetails } from "./EditDetails";
+import { workStatusKey } from "./status";
+
+const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
+
+/**
+ * The right-click menu of a session card (S-SB-7), opened at (x, y) and closed with `onClose`. Edit details… and
+ * Delete… leave the menu and open their own dialog, which takes over until it closes; only then is `onClose` called.
+ */
+export function SessionMenu(props: { session: Session; x: number; y: number; onClose(): void }) {
+  const { session, x, y, onClose } = props;
+  const t = useT();
+  const api = useApi();
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+  // an item that opens a dialog closes the menu, but the menu's owner must not be told yet
+  const opening = useRef(false);
+  // the card the menu belongs to: Esc gives the focus back to it
+  const card = useMemo(() => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].find(el => el.dataset.sessionId === session.id), [session.id]);
+
+  const fail = (e: unknown) => flash(errorText(e));
+  const copy = (text: string) => {
+    if (!navigator.clipboard) return flash(text);
+    navigator.clipboard.writeText(text).then(
+      () => flash(t("session.copied", { text })),
+      () => flash(text),
+    );
+  };
+  const branch = session.worktree?.branch;
+
+  const items: MenuItem[] = [
+    { kind: "head", label: session.title },
+    {
+      kind: "item",
+      label: session.unread ? t("session.markRead") : t("session.markUnread"),
+      icon: "eye",
+      onSelect: () => void (session.unread ? api.sessionMarkRead(session.id) : api.sessionMarkUnread(session.id)).catch(fail),
+    },
+    {
+      kind: "item",
+      label: t("session.editDetails"),
+      icon: "sliders",
+      onSelect: () => {
+        opening.current = true;
+        setDialog("edit");
+      },
+    },
+    {
+      kind: "item",
+      label: session.pinned ? t("session.unpin") : t("session.pin"),
+      icon: "pin",
+      onSelect: () => void api.sessionUpdate(session.id, { pinned: !session.pinned }).catch(fail),
+    },
+    { kind: "sep" },
+    { kind: "head", label: t("session.moveToStatus") },
+    ...WORK_STATUSES.map(
+      (status): MenuItem => ({
+        kind: "item",
+        label: t(workStatusKey(status)),
+        checked: session.work_status === status,
+        onSelect: () => void api.sessionUpdate(session.id, { work_status: status }).catch(fail),
+      }),
+    ),
+    { kind: "sep" },
+    { kind: "item", label: t("session.openInCode"), icon: "file", onSelect: () => void api.openInEditor(session.cwd).catch(fail) },
+    { kind: "item", label: t("session.copyPath"), icon: "clip", onSelect: () => copy(session.cwd) },
+    ...(branch ? [{ kind: "item", label: t("session.copyBranch"), icon: "branch", onSelect: () => copy(branch) } satisfies MenuItem] : []),
+    {
+      kind: "item",
+      label: t("session.newChild"),
+      icon: "plus",
+      onSelect: () => useUi.getState().openCreate({ projectId: session.project_id, parentId: session.id }),
+    },
+    { kind: "sep" },
+    // M4 adds Sleep/Wake here
+    {
+      kind: "item",
+      label: t("session.delete"),
+      icon: "trash",
+      danger: true,
+      onSelect: () => {
+        opening.current = true;
+        setDialog("delete");
+      },
+    },
+  ];
+
+  return (
+    <>
+      {menuOpen ? (
+        <Menu
+          label={session.title}
+          items={items}
+          point={{ x, y }}
+          anchor={card}
+          onClose={() => {
+            setMenuOpen(false);
+            if (!opening.current) onClose();
+          }}
+        />
+      ) : null}
+      {dialog === "edit" ? <EditDetails session={session} onClose={onClose} /> : null}
+      {dialog === "delete" ? <DeleteSessionDialog session={session} onClose={onClose} /> : null}
+    </>
+  );
+}

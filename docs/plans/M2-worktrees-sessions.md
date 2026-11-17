@@ -885,6 +885,12 @@ Expected: all tests pass, including M1's.
 
 ### Task M2-T08: Session right-click menu, Edit details, two-step delete
 
+> DEVIATION: `EditDetails` is a `Modal` (Orca's own "Edit Details…" is a dialog), not the mockup's inline popover form: a focus trap and Esc for free. It sends only the fields that changed, because a new title ends the automatic rename from the first message and a note alone must not do that; an empty name keeps the old one.
+
+> DEVIATION: `SessionMenu` opens `EditDetails` and `DeleteSessionDialog` itself (the interface has no callbacks for them): the menu closes, the dialog takes over, and the owner's `onClose` runs only when the dialog closes. A session without a worktree (a folder project) gets "Remove session" wording and no branch box, and no Copy branch name item, since there is no branch; the plan's delete test (a worktree-less session with a branch box) therefore uses a session with a worktree, and a second test covers the folder case.
+
+> NOTE (M2-T08, 17/11): `wireStores` empties `useUi.currentSessionId` when the open session is deleted (`session-removed`), so the chat view (T09) shows its empty state. `ac-core::open::open_in_editor` runs `code.cmd <path>` and returns without waiting; any other spawn error reads "could not start VS Code: …". The clipboard is user-event's stub in tests: spy with `vi.spyOn(navigator.clipboard, "writeText")` after `renderWithApi` (assigning `navigator.clipboard` before it is overwritten by `userEvent.setup()`).
+
 **Files:**
 - Create:
   - `ui/src/features/sidebar/SessionMenu.tsx`, `ui/src/features/sidebar/EditDetails.tsx`, `ui/src/features/sidebar/DeleteSessionDialog.tsx`
@@ -934,7 +940,7 @@ Delete opens `DeleteSessionDialog`:
 
 On success: `flash` "Deleted" plus, when it returned `false` with the checkbox ticked, "Branch kept: not fully merged". On error: `flash(error)` and the dialog stays.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 const open = async (s = mkSession({ id: 's1', title: 'T', cwd: 'C:\\wt\\t', worktree: mkWorktree({ branch: 'me/t' }) })) => {
@@ -964,19 +970,19 @@ test('Shift+F10 on a card opens the menu', async () => { const { user } = render
   card.focus(); await user.keyboard('{Shift>}{F10}{/Shift}'); expect(screen.getByRole('menu')).toBeInTheDocument(); });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/sidebar/SessionMenu.test.tsx`
 Expected: `Failed to resolve import "./SessionMenu"`.
 
-- [ ] **Step 3: Implement** the three components, `open_in_editor` with its `Api`/`FakeApi` methods, and the card's keyboard and context-menu wiring.
+- [x] **Step 3: Implement** the three components, `open_in_editor` with its `Api`/`FakeApi` methods, and the card's keyboard and context-menu wiring.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/sidebar`
 Expected: all tests pass.
 
-- [ ] **Step 5: `npm run check`, then commit** with `feat(M2-T08): session context menu, edit details, two-step delete, open in editor`.
+- [x] **Step 5: `npm run check`, then commit** with `feat(M2-T08): session context menu, edit details, two-step delete, open in editor`.
 
 ---
 

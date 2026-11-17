@@ -119,6 +119,10 @@ export class TauriApi implements Api {
     return invoke<string[]>("repo_branches", { repoId });
   }
 
+  openInEditor(path: string): Promise<void> {
+    return invoke<void>("open_in_editor", { path });
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     let cancelled = false;
     const pending = listen<EventPayload[E]>(event, e => {

@@ -200,3 +200,100 @@
   color: var(--faint);
   font-weight: 500;
 }
+
+/* "Edit details" and "Delete" dialogs of a session */
+.sd-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.sd-field label {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sd-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.sd-input:focus {
+  border-color: var(--blue);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--blue-soft);
+}
+.sd-ta {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 12px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.sd-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.sd-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.sd-check input {
+  margin: 0;
+  accent-color: var(--blue);
+}
+.sd-btn,
+.sd-primary,
+.sd-danger {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sd-btn {
+  background: var(--bg2);
+  color: var(--text);
+}
+.sd-btn:hover {
+  background: var(--bg3);
+}
+.sd-primary {
+  background: var(--blue);
+  color: #fff;
+}
+.sd-danger {
+  background: var(--bad);
+  color: var(--surface); /* white on the light red, dark on the pale one: both read */
+}
+.sd-primary:hover:not(:disabled),
+.sd-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.sd-primary:disabled,
+.sd-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

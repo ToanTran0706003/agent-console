@@ -320,6 +320,11 @@ export class FakeApi implements Api {
     return this.branchesOf(repoId);
   }
 
+  /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
+  async openInEditor(path: string): Promise<void> {
+    this.log("openInEditor", path);
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
