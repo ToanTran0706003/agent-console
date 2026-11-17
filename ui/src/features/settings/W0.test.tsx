@@ -57,8 +57,10 @@ it("S-SE-2 search rows align left at 40px and expose the keyboard-active descend
   expect(row.querySelector("svg")).toHaveAttribute("width", "16");
   expect(getComputedStyle(row.querySelector("b")!).fontSize).toBe("13px");
   expect(getComputedStyle(row.querySelector("b")!).lineHeight).toBe("18px");
-  expect(getComputedStyle(row.querySelector("small")!).fontSize).toBe("12px");
-  expect(getComputedStyle(row.querySelector("small")!).lineHeight).toBe("16px");
+  // the pane name shows only when it differs from the title, so check it on a row that has one
+  const small = screen.getAllByRole("option").map(o => o.querySelector("small")).find(Boolean)!;
+  expect(getComputedStyle(small).fontSize).toBe("12px");
+  expect(getComputedStyle(small).lineHeight).toBe("16px");
   expect(row).toHaveAttribute("aria-selected", "true");
   expect(search).toHaveAttribute("aria-activedescendant", row.id);
   expect(css).toMatch(/\.settings-search-result\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--sidebar-accent\)/);
