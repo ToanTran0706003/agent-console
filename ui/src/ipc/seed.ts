@@ -54,7 +54,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
     },
   },
   cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
-  usage: {},
+  usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
 };
 
 

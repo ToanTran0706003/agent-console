@@ -133,6 +133,8 @@ fn main() {
             commands::git::git_commit,
             commands::git::commit_message_suggest,
             commands::usage::usage_list,
+            commands::usage::usage_stats,
+            commands::usage::session_search,
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
             commands::system::open_folder,
