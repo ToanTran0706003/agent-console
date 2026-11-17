@@ -11,7 +11,7 @@ English, terse, tables. Section 3 triages every setting for agent-console. Secti
 | Upstream | `stablyai/orca` (Electron + React + zustand; i18n via `t(key, 'English default')`) |
 | Baseline | tag `v1.4.259` (commit `980c0024741812bd7ae934c0c22144d9926a784e`), the build installed on this machine (`C:\Users\HQsoft\AppData\Local\Programs\orca\`). Source read from a full checkout of that commit; the installed bundle (asar extracted to the scratchpad only) was grepped to confirm copy. |
 | Newer | `v1.4.261` (2026-11-16) and main HEAD `787138074a`. Not used here except where a section says "HEAD". |
-| Copy check | Every Title/Description cell in section 2 was machine-checked against the installed bundle (strings with non-ASCII glyphs are stored as `\uXXXX` there and were decoded first); the result is in section 5. |
+| Copy check | Quoted strings in the Title/Description cells of section 2 were machine-checked against the installed bundle (non-ASCII glyphs are stored as `\uXXXX` there and were decoded first); 5.1 gives the match counts and says what cannot match. |
 | Not touched | no Orca process was run; no settings or credential file was opened; nothing outside this file and the scratchpad was written |
 
 Citation key (repo paths at `v1.4.259`):
@@ -29,6 +29,17 @@ Citation key (repo paths at `v1.4.259`):
 Copy conventions: titles, descriptions, option labels are the English default of `t('key', 'English default')` (or literal JSX text), verbatim, with the real Unicode glyphs (ellipsis, em dash, curly quotes, middle dot, arrow). `{x}` = interpolation (Orca writes `{{value0}}`). `UNCONFIRMED` = not verified, with the reason. Row ids in tables are `<pane id>.<n>` (sub-rows `<n>a`); sections 2, 3 and 4 use the same ids.
 
 Triage classes (section 3): `REPLICATE` = applies as is to agent-console (a desktop app running Claude Code / Codex chat + terminal sessions, each in a git worktree, with projects, hosts, notifications, shortcuts, appearance, git, agents, status-bar usage, command palette). `ADAPT` = applies with the stated change. `SKIP` = Orca-only (SSH hosts, remote Orca servers, mobile, Orca cloud / account / telemetry / updater, built-in browser, editors we lack, other agent providers, voice, computer use, plugins, ...), SPEC section 0 "out of scope" included.
+
+
+How to read this file (it is large; work by row id, not top to bottom):
+
+| Section | Content | Use it to |
+|---|---|---|
+| 1 | Page chrome: shell, sidebar, header, search, deep links, primitives, persistence | build package W0 |
+| 2 | One subsection per pane (`2.n`), spec table A per setting | get exact title, description, options, key, default, consumer |
+| 3 | 3.A counts, 3.0 chrome triage, `3.n` triage table B per pane | decide REPLICATE / ADAPT / SKIP and see what we have today |
+| 4 | Packages W0, T, A, G2, K, C, U, N, E, Q, G1, WC, S: file ownership, keys, tests, acceptance; 4.4 row-to-package map | plan and assign the work |
+| 5 | Copy-check result and every UNCONFIRMED item | know what to verify before coding |
 
 ## 1. Page chrome
 
@@ -207,36 +218,40 @@ Panes in nav order (section 1.2). `AI Provider Accounts` (`accounts`) is NOT her
 | 2.2 | `orchestration` | AI Capabilities | 6 | 0 / 0 / 6 |
 | 2.3 | `linear` | AI Capabilities | 7 | 0 / 0 / 7 |
 | 2.4 | `computer-use` | AI Capabilities | 5 | 0 / 0 / 5 |
-| 2.5 | `orca-account` | Set Up | 7 | 0 / 0 / 7 |
-| 2.6 | `setup-guide` | Set Up | 19 | 1 / 11 / 7 |
-| 2.7 | `general` | Set Up | 50 | 0 / 8 / 42 |
-| 2.8 | `workspace-cleanup` | Set Up | 20 | 3 / 13 / 4 |
-| 2.9 | `integrations` | Set Up | 9 | 0 / 0 / 9 |
-| 2.10 | `automations` | Workflows | 3 | 0 / 0 / 3 |
-| 2.11 | `artifacts` | Workflows | 5 | 0 / 0 / 5 |
-| 2.12 | `share-skills` | Workflows | 7 | 0 / 0 / 7 |
-| 2.13 | `session-history` | Workflows | 8 | 1 / 4 / 3 |
-| 2.14 | `git` | Workflows | 29 | 5 / 14 / 10 |
-| 2.15 | `tasks` | Workflows | 15 | 0 / 0 / 15 |
-| 2.16 | `terminal` | Workflows | 28 | 12 / 8 / 8 |
-| 2.17 | `quick-commands` | Workflows | 19 | 9 / 8 / 2 |
-| 2.18 | `floating-workspace` | Workflows | 3 | 0 / 3 / 0 |
-| 2.19 | `appearance` | Interface | 70 | 2 / 20 / 48 |
-| 2.20 | `chat` | Interface | 25 | 0 / 17 / 8 |
-| 2.21 | `input` | Interface | 1 | 0 / 1 / 0 |
-| 2.22 | `notifications` | Interface | 12 | 3 / 3 / 6 |
-| 2.23 | `shortcuts` | Interface | 17 | 1 / 15 / 1 |
-| 2.24 | `stats` | Interface | 11 | 1 / 7 / 3 |
-| 2.25 | `developer-permissions` | Privacy & Security | 11 | 0 / 0 / 11 |
-| 2.26 | `privacy` | Privacy & Security | 10 | 0 / 0 / 10 |
-| 2.27 | `advanced` | Advanced | 6 | 0 / 3 / 3 |
-| 2.28 | `dev` | Advanced | 9 | 0 / 0 / 9 |
-| 2.29 | `experimental` | Experimental | 10 | 0 / 3 / 7 |
-| 2.30 | `plugins` | Experimental | 9 | 0 / 0 / 9 |
-| 2.31 | `repo` | Projects | 63 | 4 / 15 / 44 |
-| 2.32 | `group` | Projects | 4 | 0 / 0 / 4 |
-
-Not extracted (see section 5): `voice`, `mobile`, `browser`, `mobile-emulator`, `ssh`, `servers`.
+| 2.5 | `voice` | AI Capabilities | 13 | 0 / 0 / 13 |
+| 2.6 | `orca-account` | Set Up | 7 | 0 / 0 / 7 |
+| 2.7 | `setup-guide` | Set Up | 19 | 1 / 11 / 7 |
+| 2.8 | `general` | Set Up | 50 | 0 / 8 / 42 |
+| 2.9 | `workspace-cleanup` | Set Up | 20 | 3 / 13 / 4 |
+| 2.10 | `integrations` | Set Up | 9 | 0 / 0 / 9 |
+| 2.11 | `mobile` | Set Up | 6 | 0 / 0 / 6 |
+| 2.12 | `automations` | Workflows | 3 | 0 / 0 / 3 |
+| 2.13 | `artifacts` | Workflows | 5 | 0 / 0 / 5 |
+| 2.14 | `share-skills` | Workflows | 7 | 0 / 0 / 7 |
+| 2.15 | `session-history` | Workflows | 8 | 1 / 4 / 3 |
+| 2.16 | `git` | Workflows | 29 | 5 / 14 / 10 |
+| 2.17 | `tasks` | Workflows | 15 | 0 / 0 / 15 |
+| 2.18 | `terminal` | Workflows | 28 | 12 / 8 / 8 |
+| 2.19 | `quick-commands` | Workflows | 19 | 9 / 8 / 2 |
+| 2.20 | `browser` | Workflows | 10 | 0 / 0 / 10 |
+| 2.21 | `mobile-emulator` | Workflows | 4 | 0 / 0 / 4 |
+| 2.22 | `floating-workspace` | Workflows | 3 | 0 / 3 / 0 |
+| 2.23 | `appearance` | Interface | 70 | 2 / 20 / 48 |
+| 2.24 | `chat` | Interface | 25 | 0 / 17 / 8 |
+| 2.25 | `input` | Interface | 1 | 0 / 1 / 0 |
+| 2.26 | `notifications` | Interface | 12 | 3 / 3 / 6 |
+| 2.27 | `shortcuts` | Interface | 17 | 1 / 15 / 1 |
+| 2.28 | `stats` | Interface | 11 | 1 / 7 / 3 |
+| 2.29 | `ssh` | Remote Hosts | 4 | 0 / 0 / 4 |
+| 2.30 | `servers` | Remote Hosts | 2 | 0 / 0 / 2 |
+| 2.31 | `developer-permissions` | Privacy & Security | 11 | 0 / 0 / 11 |
+| 2.32 | `privacy` | Privacy & Security | 10 | 0 / 0 / 10 |
+| 2.33 | `advanced` | Advanced | 6 | 0 / 3 / 3 |
+| 2.34 | `dev` | Advanced | 9 | 0 / 0 / 9 |
+| 2.35 | `experimental` | Experimental | 10 | 0 / 3 / 7 |
+| 2.36 | `plugins` | Experimental | 9 | 0 / 0 / 9 |
+| 2.37 | `repo` | Projects | 63 | 4 / 15 / 44 |
+| 2.38 | `group` | Projects | 4 | 0 / 0 / 4 |
 
 ### 2.1 Agents - `agents` (nav group `capabilities` "AI Capabilities", icon `Bot`, badge none)
 - Nav description: "Manage AI agents, set a default, and customize commands." Page `<h2>`: "Agents" (same as nav). Page description: "Manage AI agents, set a default, and customize commands." Cites: `H/settings-navigation-capability-sections.ts:40-56`; `R/page/settings-capability-section-renderers.tsx:23-30`; group titles `R/navigation/settings-navigation-foundations.ts:14-51`.
@@ -342,7 +357,28 @@ Spec table A
 
 ---
 
-### 2.5 Orca Account - `orca-account` (nav group `setup` "Set Up", icon `CircleUserRound`, badge none) - Tier 2
+### 2.5 Voice - `voice` (nav group `capabilities` "AI Capabilities", icon `Mic`, badge none)
+- Nav description: "Local speech-to-text dictation with on-device models." [H/settings-navigation-capability-sections.ts:108-118]. Shown when: desktop only (`showDesktopOnlySettings`) [same file:108-120]. Search entries: [R/voice/voice-pane-search.ts].
+
+**Spec table A** (Tier 2: titles and descriptions from the search entries; the pane JSX was not read)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| voice.1 | OpenAI transcription | Configure the OpenAI API key used for cloud speech-to-text models. | UNCONFIRMED (Tier 2): key dialog (`OpenAiTranscriptionKeyDialog.tsx`) | UNCONFIRMED (Tier 2) | n/a (SKIP pane) | UNCONFIRMED |
+| voice.2 | Dictation | Master toggle for voice dictation features. | switch (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.3 | Shortcut | The key that starts dictation. | key recorder (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.4 | Dictation mode | Toggle or hold-to-talk dictation behavior. | segmented (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.5 | Microphone | Choose which input device voice dictation uses. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.6 | Dictation language | Tell the speech model which language you speak. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.7 | Vocabulary | Names and code terms dictation spells your way, for you or for one repo. | list editor (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.8 | Remove filler words | Drop “um”, “uh” and similar sounds from dictated text. | switch (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.9 | AI cleanup | Fix punctuation, numbers and spoken corrections with your agent before text lands. | switch + consent dialog (`VoiceCleanupConsentDialog.tsx`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.10 | Stop after silence | Choose how long dictation keeps listening when you stop talking. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.11 | Keep model loaded | Choose when the on-device speech model is unloaded from memory. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.12 | Use GPU | Turn off if dictation freezes your computer. | switch (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| voice.13 | Speech model | Select a local or cloud speech-to-text model to use for dictation. | model list + download (`speech-model-download.ts`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+
+### 2.6 Orca Account - `orca-account` (nav group `setup` "Set Up", icon `CircleUserRound`, badge none) - Tier 2
 - Nav description: "Share work instantly and reach your desktop from Orca Mobile wherever you are." [H/settings-navigation-capability-sections.ts:132-143]. Page `<h2>`: "Orca Account"; page description: "Share work instantly and reach your desktop from Orca Mobile wherever you are." (same as nav description); body = one `SettingsGroup bodyClassName="py-4"` wrapping `OrcaAccountSettingsPane` [R/page/settings-setup-workflow-section-renderers.tsx:19-37]. Shown when: desktop only (`showDesktopOnlySettings`) [H/settings-navigation-capability-sections.ts:130]. Search entry: title "Orca account", description "Sign in or out of the account used by Artifacts and Orca Relay.", keywords account, login, logout, sign in, sign out, relay, cloud [R/accounts/orca/orca-account-settings-search.ts:6-22].
 - Layout [R/accounts/orca/OrcaAccountSettingsPane.tsx:87-177]: one block (no `SettingsGroup`): account header row (avatar circle, name, status) with Sign in/out button; a wait notice while signing in; divider; "Included with your account" benefits (3 items); sign-out confirm dialog.
 - Deep-link / section ids: section id `orca-account`; no `targetSectionId`.
@@ -359,7 +395,7 @@ Spec table A
 | orca-account.4b | Orca Relay | Connect Orca Mobile to this desktop across cellular or any Wi-Fi. | Benefit item (Smartphone icon) | - | - | - |
 | orca-account.4c | Skill sharing | Share one skill or a whole set behind an unlisted link, and install them on any machine you use. | Benefit item (BookOpen icon), full width | - | - | - |
 
-### 2.6 Onboarding checklist - `setup-guide` (nav group `setup` "Set Up", icon `OrcaLogoSettingsIcon` (custom Orca logo, not lucide), badge none)
+### 2.7 Onboarding checklist - `setup-guide` (nav group `setup` "Set Up", icon `OrcaLogoSettingsIcon` (custom Orca logo, not lucide), badge none)
 - Nav description: "Finish the onboarding checklist for core Orca workflows." [H/settings-navigation-capability-sections.ts:145-168]. Page `<h2>`: "Onboarding checklist" [R/page/settings-setup-workflow-section-renderers.tsx:50]. Page description: "Finish the core workflows that make Orca useful for parallel agent work." [:51-54] (differs from nav description). Nav search entry: title "Onboarding checklist", description "Open the onboarding checklist for setup and milestone steps.", keywords "setup guide", "get started with Orca", "getting started" [H/settings-navigation-capability-sections.ts:153-166]. Shown when: always (also in web client). In the settings sidebar this pane is NOT a normal nav row: a pinned row sits above the groups (see row .10).
 - Layout [R/page/settings-setup-workflow-section-renderers.tsx:46-60; R/setup-guide/SettingsSetupGuidePane.tsx:29-40]: `SettingsSection` with `bodyClassName="overflow-hidden"` (no `SettingsGroup`); body = fixed-height box `h-[min(740px,calc(100vh-14rem))] min-h-[540px] px-7 py-6` holding `FeatureWallSetupChecklist layout="embedded"`: a 2-column grid (rail `minmax(15rem,17rem)` | detail) at `lg`, stacked below. Rail = two sections "Setup" (6 steps) and "Milestones" (2 steps), each with a `{done}/{total}` counter; detail = `<h3>` step name + "Done" tag (only when done) + description + the step's action panel + optional visual/footer [RC/feature-wall/setup/FeatureWallSetupChecklist.tsx:290-405]. The active step follows the first unfinished Setup step (then Milestones) until the user clicks a step [R/setup-guide/SettingsSetupGuidePane.tsx:19-27; SH/feature-wall-setup-steps.ts:getFirstIncompleteFeatureWallSetupStepId].
 - Deep-link / section ids: section id `setup-guide`; no `targetSectionId`. Step ids (`FeatureWallSetupStepId`): `default-agent`, `add-two-repos`, `notifications`, `two-worktrees`, `browser`, `task-sources`, `agent-capabilities`, `setup-script` [SH/feature-wall-setup-steps.ts:1-9]. Section ids: `parallel-work` (= `two-worktrees`, `browser`; shown as "Milestones"), `setup` (the other six) [:16-17,:75-88].
@@ -390,7 +426,7 @@ Spec table A
 | setup-guide.9 | Step "Use Orca's browser" (Milestone) | Browse your web app without leaving Orca. Grab any element and send its exact source and styles to an agent with one click. | Panel: "Try it out" (opens a browser tab in the active worktree; errors "Browser could not open", "No workspace group is available for this worktree yet.") + Browser Use skill card "Browser Use skill" with "Install skill" / "Installing…" / "Installed" / "Replace with Orca's copy"; status toasts "Browser setup ready" / "Browser setup needs attention" / "Browser setup failed" / "An unexpected error occurred." [RC/feature-wall/setup/browser/FeatureWallBrowserAction.tsx:66-260] | done := `hasFeatureInteraction(featureInteractions,'browser')` [feature-wall-setup-progress.ts:96] | Opens built-in browser | - |
 | setup-guide.10 | Sidebar pinned row + progress ring (outside this pane, same progress) | Row label "Onboarding checklist"; aria "Onboarding checklist, {value0} of {value1} done. Show setup guide."; ring tooltip "{value0}/{value1} complete"; ring aria "{value0} of {value1} setup steps complete" | Pinned button at the top of the Settings sidebar with `SetupGuideProgressRing`; clicking opens this pane [R/navigation/SettingsSidebar.tsx:76-120; RC/setup-guide/SetupGuideProgressRing.tsx:42]. A similar entry lives in the main app sidebar (`SetupGuideSidebarEntry`) shown only while `ready && !setupComplete && !dismissed` [RC/sidebar/SetupGuideSidebarEntry.tsx:28] | not persisted here (dismissal flag `setupGuideSidebarDismissed` is a UI-state key) | Progress `doneCount/total` from `getSettingsSetupGuideProgress` [R/setup-guide/settings-setup-guide-progress.ts:57-73] | Settings row only meaningful while steps remain |
 
-### 2.7 General - `general` (nav group `setup` "Set Up", icon `SlidersHorizontal`, badge none)
+### 2.8 General - `general` (nav group `setup` "Set Up", icon `SlidersHorizontal`, badge none)
 - Nav description: "Workspace defaults, app setup, and maintenance." [H/settings-navigation-capability-sections.ts:169-179]. Page: `SettingsSection id="general" hideHeader` so no `<h2>` is drawn; title "General" / description "Workspace defaults, app setup, and maintenance." are metadata only [R/page/settings-setup-workflow-section-renderers.tsx:76-116]. Nav search entries = `getGeneralPaneSearchEntries({includeProjectRuntime: isLocalWindowsHost})` (workspace, worktree visibility, open-in, confirmations, tab order, preview tabs, auto save, CLI, update, support; project runtime only on a local Windows host). Shown when: always; "Default project runtime" only on Windows with WSL-capable host; macOS-only rows noted per row.
 - Layout, root page (query empty, no sub-page) [R/general/GeneralPane.tsx:168-299], top to bottom: (1) `SettingsGroup` "Tabs"; (2) `SettingsGroup` "Workspaces" = 3 navigation rows (+ runtime row on Windows); (3) `GeneralConfirmationsSection` ("Confirmations" group); (4) `SettingsGroup` "Editor" = auto save switch + navigation row "Editor and diffs"; (5) `CliSection` ("Command line" group); (6) `GeneralUpdateSettingsSection` ("About" group) whose children slot holds `GeneralSupportSection` (inline).
 - Sub-pages [R/general/general-sub-pages.ts]: `folder` "Workspace folder", `worktrees` "Worktrees from other tools", `open-in` "Open in", `editor` "Editor and diffs". With an empty query and a sub-page selected only that page renders: `editor` -> `GeneralEditorSettingsSection` (4 groups: "Saving", "Editor", "Diffs", "Markdown"), others -> `GeneralWorkspaceSettingsSection` (a `SettingsGroup` titled with the sub-page title) [R/general/GeneralPane.tsx:111-123]. A non-empty query shows the root plus `GeneralSearchResults`.
@@ -452,7 +488,7 @@ Spec table A
 | general.11c | Remote Orca servers | Check and update paired Orca servers from this client. | Button "Check for server updates" ("Updating servers…" busy); counters "1 paired server" / "{value0} paired servers", "{value0} ready to update", "{value0} up to date", "{value0} manual", "{value0} offline" | not persisted | Updates paired remote Orca servers | Returns null when there are no paired-server entries [R/updates/GeneralRemoteServerUpdates.tsx:22-24] |
 | general.12 | Star Orca on GitHub | Support the project with a GitHub star. (search/other: "Support the project with a GitHub star via the gh CLI.") | Button "Star" (star icon) / "Starring..." / "Opening..." / "Open GitHub" (web fallback when `gh` is unavailable); after starring a thank-you row replaces the button | not persisted (`gh.starOrca('settings')` then `starNag.complete()`) | Stars the repo through `gh` | Hidden/skeleton while loading; anchor group title "Support Orca" only in the non-inline variant |
 
-### 2.8 Workspace Cleanup - `workspace-cleanup` (nav group `setup` "Set Up", icon `BrushCleaning`, badge none)
+### 2.9 Workspace Cleanup - `workspace-cleanup` (nav group `setup` "Set Up", icon `BrushCleaning`, badge none)
 - Nav description: "Remove workspaces you're done with. Before removing anything, Orca checks again for unsaved work." [H/settings-navigation-capability-sections.ts:183-192]. Page `<h2>`: "Workspace Cleanup". Page description: same string as nav [R/page/settings-setup-workflow-section-renderers.tsx:248-257]. Shown when: desktop only (`model.showDesktopOnlySettings`; hidden in a web client) [same file:248; H/settings-navigation-capability-sections.ts:180]. Pane acts on the Host chosen in the global Host picker at the top of Settings (`model.settingsHostScope`), not an in-pane control [same file:261-263]. Host states: unavailable -> "This server is no longer saved, so nothing can be shown for it. Choose another host at the top of Settings." [R/host-scope/SettingsHostScopePicker.tsx:101-106; pane :122-124]; host without cleanup -> "This host runs an Orca version without automatic cleanup. Update Orca on it to use these settings." [R/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx:125-134]; rules load error -> "Couldn't load this host's cleanup rules: {error}" + link "Try again" [:135-152].
 - Layout (top to bottom) [R/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx:327-425]: (1) status block (no card) -> (2) `SettingsGroup` "Rules" holding 3 rule rows + a collapsed disclosure "Advanced" with 2 rows; below the card a muted branch note (hidden while a search query is active) -> (3) `SettingsGroup` "Protection" -> (4) `SettingsGroup` "Activity" -> (5) confirmation `Dialog` (portal). Rules/Protection/Activity groups each render only if the search query matches their entries [:315-324].
 - Deep-link / section ids: section id `workspace-cleanup` [R/page/settings-setup-workflow-section-renderers.tsx:250]; no explicit `targetSectionId`; rows are reached by title (`data-settings-search-title`). Per-project override lives in the project (repo) pane, outside this chunk: `repo.workspaceCleanupPolicy` = `{mode:'off'}` or `{mode:'custom', rules}`, absent = inherit global [SH/workspace-cleanup/workspace-cleanup-policy.ts:26-32].
@@ -484,7 +520,7 @@ Spec table A
 | workspace-cleanup.13 | (internal) Pending state | "Checking which workspaces match…" shown under a rule while its preview runs; all switches/number disabled while a change is in flight | - | ephemeral UI state | Prevents a second change from starting on stale rules [pane :111-119] | - |
 | workspace-cleanup.14 | Rule-change confirmation dialog | Title: "Turn on {rule}?" (enable) or "Change {rule}?" (change). Description: "{count} workspaces match right now. They'll be deleted a few seconds after you turn this on." / "1 workspace matches right now. It'll be deleted a few seconds after you turn this on." (enable); "This change makes {count} more workspaces match right now. They'll be deleted a few seconds after you apply it." / "This change makes 1 more workspace match right now. It'll be deleted a few seconds after you apply it." (change) | Dialog (`surface="security"`, max-w xl): scrolling list (max-h 18rem) of the would-be-deleted workspaces: name, project, reason chip, size, checkbox "Keep" (aria "Keep {name}"). Footer: "{count} will be deleted" + " · {size}", buttons "Cancel", "Turn on" (enable) / "Apply" (change) | not persisted. "Keep" pins the workspace (`worktree.isPinned = true`, via `updateWorktreeMeta`) so it is never removed [pane :284-305] | Rules saved only after confirm; list re-checked on confirm (a larger list re-opens the dialog) [pane :264-313]. Errors: toast "Couldn't check which workspaces this change matches." (+ error text); "Couldn't keep {name}." | Opens only when the preview finds newly-removable workspaces. Close button hidden while confirming |
 
-### 2.9 Integrations - `integrations` (nav group `setup` "Set Up", icon `Blocks`, badge none) - Tier 2
+### 2.10 Integrations - `integrations` (nav group `setup` "Set Up", icon `Blocks`, badge none) - Tier 2
 - Nav description: "Connect GitHub, GitLab, Linear, and source-hosting services." [H/settings-navigation-capability-sections.ts:195-205]. Page `<h2>`: "Integrations" [R/page/settings-setup-workflow-section-renderers.tsx:118]. Page description: same as nav [:119-122]. Shown when: always (web client too).
 - Layout [R/integrations/IntegrationsPane.tsx:34-82]: two `SettingsGroup` cards in a `space-y-8` stack, each row = one provider card (`IntegrationCardShell`, "setup-guide" presentation, flat rows): (1) "Review providers" (5 rows) (2) "Task providers" (2 rows). Status refresh hook `useIntegrationProviderStatusRefresh()`.
 - Deep-link / section ids (also search `targetSectionId`): `integrations-github`, `integrations-gitlab`, `integrations-bitbucket`, `integrations-azure-devops`, `integrations-gitea`, `JIRA_INTEGRATION_SECTION_ID`, `LINEAR_INTEGRATION_SECTION_ID` [R/integrations/integrations-search.ts:10-18; RC/integrations/task-trackers/task-provider-integration-section-ids.ts].
@@ -503,7 +539,21 @@ Spec table A
 | integrations.2a | Linear (search: "Linear integration" / "Connect Linear to browse and link issues.") | "Add Linear access to browse and link issues." (while checking: "Checking Linear access before showing setup actions.") | Status "Connected"/"Not connected"; buttons "Add Linear access" / "Add workspace access"; API key field "Your Linear API token"; per-workspace "Verified", "Test" / "Testing...", "Disconnect {value0}"; help "Add access with a Personal API key from your Linear settings. Full-access keys can see every team the key owner can reach." and "Each connected Linear workspace has one key stored by the active runtime. ..."; "Account scope" | stored API key per workspace (runtime store) | n/a (SKIP pane) | [RC/integrations/task-trackers/linear-integration-card.tsx:84-257] |
 | integrations.2b | Jira (search: "Jira" entry / "Connect Jira Cloud or update Jira API token credentials.") | "Browse, create, and start work from Jira Cloud issues." (while checking: "Checking Jira access before showing setup actions.") | Buttons "Connect Jira" / "Add Jira site"; "Your Jira API token"; "Verified", "Test"/"Testing...", "Disconnect {value0}", "Disconnect"; "Re-check"; "Account scope"; help "Connect a Jira Cloud site with an API token, or a self-hosted Jira with a personal access token or username and password. ..." (remote vs local variant) | stored credentials per site | n/a (SKIP pane) | [RC/integrations/task-trackers/jira-integration-card.tsx:50-244] |
 
-### 2.10 Automations - `automations` (nav group `workflows` "Workflows", icon `CalendarClock`, badge none) - Tier 2
+### 2.11 Mobile - `mobile` (nav group `setup` "Set Up", icon `Smartphone`, badge none)
+- Nav description: "Control terminals and agents from your phone." [H/settings-navigation-capability-sections.ts:205-218]. Shown when: desktop only. Search entries: [R/mobile/mobile-settings-search.ts; R/mobile/mobile-pane-search.ts].
+
+**Spec table A** (Tier 2)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| mobile.1 | Mobile | Control terminals and agents from your phone. | pane header entry (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile.2 | Show Orca Mobile button | Show the Orca Mobile button at the top of the left sidebar. | switch (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile.3 | Network interface | Choose which network address to use for mobile pairing. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile.4 | Mobile pairing | Pair a mobile device by scanning a QR code. | QR code panel (`pairing/`, UNCONFIRMED) | not persisted (UNCONFIRMED) | n/a (SKIP pane) | UNCONFIRMED |
+| mobile.5 | Connected devices | Manage paired mobile devices. | device list (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile.6 | When you leave the mobile app | Choose what happens to terminals you were viewing on mobile after you close the app or switch away. | options in `mobile-auto-restore-options.ts` (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+
+### 2.12 Automations - `automations` (nav group `workflows` "Workflows", icon `CalendarClock`, badge none) - Tier 2
 - Nav description: "Schedule agent work and choose whether Automations appears in the sidebar." Page `<h2>`: "Automations". Page description: same. Cites: `H/settings-navigation-workflow-sections.ts:38-47`; `R/page/settings-setup-workflow-section-renderers.tsx:158-169`; `R/automations/AutomationsSettingsPane.tsx:201-314`.
 - Shown when: always. Layout: untitled group (automations.1), group "How Automations work" (automations.2-automations.3).
 
@@ -518,7 +568,7 @@ Spec table A
 
 ---
 
-### 2.11 Artifacts - `artifacts` (nav group `workflows` "Workflows", icon `Files`, badge `Beta`) - Tier 2
+### 2.13 Artifacts - `artifacts` (nav group `workflows` "Workflows", icon `Files`, badge `Beta`) - Tier 2
 - Nav description: "Share HTML and Markdown files with your team and manage their public links." Page `<h2>`: "Artifacts" with badge "Beta". Page description: same. Cites: `H/settings-navigation-workflow-sections.ts:49-59`; `R/page/settings-setup-workflow-section-renderers.tsx:180-192`; `R/artifacts/ArtifactsSettingsPane.tsx`.
 - Shown when: always in nav (web client mirrors the sharing switch as disabled).
 - Layout: untitled group (artifacts.1-artifacts.3), group "How to use Artifacts" (artifacts.4-artifacts.5).
@@ -536,7 +586,7 @@ Spec table A
 
 ---
 
-### 2.12 Share Skills - `share-skills` (nav group `workflows` "Workflows", icon `BookOpen`, badge `Beta`) - Tier 2
+### 2.14 Share Skills - `share-skills` (nav group `workflows` "Workflows", icon `BookOpen`, badge `Beta`) - Tier 2
 - Nav title "Share Skills"; page `<h2>` "Share skills" (lower-case s), badge "Beta" on the h2. Nav description: "Share your skills with an unlisted link. Anyone who has it can install them." Page description: same. Cites: `H/settings-navigation-workflow-sections.ts:61-72`; `R/page/settings-setup-workflow-section-renderers.tsx:203-213`; `R/skills/sharing/ShareSkillsSettingsPane.tsx`. Search entry: title "Unlisted skill links", description "Share your skills with an unlisted link. Anyone who has it can install them." (`R/skills/sharing/share-skills-settings-search.ts:7-10`).
 - Shown when: always in nav. Web client changes copy and hides the Show Skills button, sign-in button and Manage button.
 - Layout: group "Unlisted skill links" (rows share-skills.1-share-skills.4), group "How to share skills" (share-skills.5-share-skills.6).
@@ -556,7 +606,7 @@ Spec table A
 
 ---
 
-### 2.13 Agent Session Search - `session-history` (nav group `workflows` "Workflows", icon `History`, badge none)
+### 2.15 Agent Session Search - `session-history` (nav group `workflows` "Workflows", icon `History`, badge none)
 - Nav description: "Search everything your agents have said and done, on this computer and on any paired Orca server." [H/settings-navigation-workflow-sections.ts:73-91]. Page `<h2>`: "Agent Session Search". Page description: same as nav [R/page/settings-setup-workflow-section-renderers.tsx:217-241]. Shown when: always (no desktop-only gate); in a web client the pane shows only the explanation and disabled controls [R/session-history/SessionHistorySettingsPane.tsx:50,187-196]. Nav search entry: title "Search inside sessions", description "Turn on session search for this computer and paired servers, or clear search data." [H/settings-navigation-workflow-sections.ts:81-89].
 - Layout: ONE `SettingsGroup` (untitled card) holding in order: heading/description block -> optional "Enable on all computers" button -> computer list (This computer / Orca remote servers) -> "Open in the sidebar" row -> collapsible "Advanced" (Clear search data) -> inline error line [R/session-history/SessionHistorySettingsPane.tsx:181-271].
 - Deep-link / section ids: section id `session-history`; no `targetSectionId`.
@@ -576,7 +626,7 @@ Spec table A
 | session-history.7 | Advanced (collapsible) | - | Ghost button "Advanced" + chevron, closed by default (`Collapsible`) | ephemeral UI state | - | always |
 | session-history.7a | Clear search data | Enabled: "Turns off search and removes the searchable copy from this computer. Your agent sessions are not affected." Disabled: "Removes the searchable copy from this computer. Your agent sessions are not affected." | Button `outline` `sm` "Clear" -> confirm dialog: title "Clear search data on this computer?", description = same text as left, confirm "Clear" (destructive). On success toast "Search turned off and search data cleared." (was enabled) / "Search data cleared." | not persisted (action: turns policy off first when on, then `aiVault.clearSearchIndex()`) [R/session-history/SessionSearchAdvancedSection.tsx:332-371] | Deletes the local search index | Disabled while busy or web client. Error: "Could not clear search data. Try again." |
 
-### 2.14 Git & Source Control - `git` (nav group `workflows` "Workflows", icon `GitBranch`, badge none)
+### 2.16 Git & Source Control - `git` (nav group `workflows` "Workflows", icon `GitBranch`, badge none)
 - Nav description: "Branch naming, base refs, and Git AI Author." [H/settings-navigation-workflow-sections.ts:93-105]. Page `<h2>`: "Git & source control" (lower-case s/c) [R/page/settings-git-task-section-renderers.tsx:21]. Page description: "Branch naming, base refs, and Git AI Author." [same file:22-25]. Shown when: always (no platform/web/dev gate). The section is force-visible while a prompt draft is unsaved (`hasUnsavedCommitPromptChanges || hasUnsavedBranchPromptChanges`) [same file:27].
 - Search entries for the nav item = Git entries + Commit-message-AI entries + Git-provider-API-budget entries [H/settings-navigation-workflow-sections.ts:98-102]. Three components render inside this one pane, in this order [R/page/settings-git-task-section-renderers.tsx:28-48]:
   1. `GitPane` - one untitled `SettingsGroup`: rows git.1-git.6 [R/source-control/GitPane.tsx:326].
@@ -620,7 +670,7 @@ Spec table A
 | git.11 | GitHub API budget | "Current GitHub CLI REST, Search, and GraphQL rate limits." [R/source-control/GitProviderApiBudgetPane.tsx:30-33] | Panel (`GitHubRateLimitPanel`): heading `GitHub API Budget`, sentence "Orca uses REST, Search, and GraphQL through the GitHub CLI.", `Budget scope` host control, icon button aria-label `Refresh GitHub API budget`, three bucket rows `REST API` / `Search API` / `GraphQL API` with remaining/limit and reset time (tone ok/warn/crit), states: `Loading GitHub API budget…`, `GitHub API budget is unavailable.` [RS/components/github/github-rate-limit-display.tsx:31-52,194-250] | not persisted (read from `gh` rate limit) | `window.api.gh.rateLimit` [github-rate-limit-display.tsx:110] | Always (diagnostic). |
 | git.12 | GitLab API budget | "Current GitLab CLI REST rate-limit headers when available." [GitProviderApiBudgetPane.tsx:55-58] | Panel (`GitLabRateLimitPanel`): heading `GitLab API Budget`, `REST API` bucket, refresh button, reset formatting with `unknown` fallback [RS/components/gitlab/gitlab-rate-limit-display.tsx:131-185] | not persisted (read from `glab`) | `window.api.gl.rateLimit` [gitlab-rate-limit-display.tsx:83] | Always (diagnostic). |
 
-### 2.15 Task Sources - `tasks` (nav group `workflows` "Workflows", icon `ListChecks`, badge none) - Tier 2 (SKIP pane)
+### 2.17 Task Sources - `tasks` (nav group `workflows` "Workflows", icon `ListChecks`, badge none) - Tier 2 (SKIP pane)
 - Nav description: "Connect providers, install the Linear skill, and choose what appears in Tasks." [H/settings-navigation-workflow-sections.ts:106-114]. Page `<h2>`: "Task sources" (nav title "Task Sources"). Page description: same as nav [R/page/settings-git-task-section-renderers.tsx:55-67]. Shown when: always. Search entry: "Task providers" - "Connect task providers, install the Linear agent skill, and choose what appears in Tasks." [R/tasks/tasks-search.ts:24-30].
 - Layout [R/tasks/TasksPane.tsx:146-262]: one `SettingsGroup` titled "Task management setup", description "Finish connect + visibility for each provider in one place. Linear also needs the agent skill so coding agents can read and update tickets. At least one provider must stay visible."; optional warning banner; `SearchableSetting` "Task providers" holding four provider cards in order GitHub, GitLab, Linear, Jira (`TASK_PROVIDERS` [SH/work-items/task-providers.ts:1-3]); footer paragraph.
 - Deep-link ids: integration sections `integrations-linear`, `integrations-jira` (targets of the `Integrations` links) [R/integrations/task-trackers/task-provider-integration-section-ids.ts].
@@ -649,7 +699,7 @@ Spec table A
 
 No row in this pane is upgraded: nothing here applies to our local-only, Claude/Codex worktree workflow. The Jira key casing row that Orca keeps in the Git pane is git.2 (SKIP).
 
-### 2.16 Terminal - `terminal` (nav group `workflows` "Workflows", icon `SquareTerminal`, badge none)
+### 2.18 Terminal - `terminal` (nav group `workflows` "Workflows", icon `SquareTerminal`, badge none)
 - Nav description: "Shells, renderer, sessions, and terminal behavior." [H/settings-navigation-workflow-sections.ts:118-127]. Page `<h2>`: "Terminal" (same as nav). Page description: "Shells, renderer, sessions, and terminal behavior." [R/page/settings-interface-primary-section-renderers.tsx:19-25]. Shown when: always; individual groups are platform-gated (see Visible-when cells). Each group hides when the search query does not match its search entries [R/terminal/TerminalPane.tsx:276-337].
 - Layout, in on-screen order (each is a `SettingsGroup` inside `SettingsSectionStack` [R/terminal/TerminalPane.tsx:339-343]): (1) "Terminal shell" - non-Windows hosts only; (2) "Windows" - Administrator mode, Windows client only; (3) "Windows shell" - Windows terminal host; (4) "Rendering"; (5) "Terminal interaction"; (6) "Manage sessions"; (7) "Advanced".
 - Deep-link / section ids: `MANAGE_SESSIONS_SECTION_ID` (Manage sessions card) [R/terminal/session-management/open-terminal-manage-sessions.ts; ManageSessionsSection.tsx:230]; `OSC52_CLIPBOARD_SETTING_ID` [R/terminal/TerminalInteractionSection.tsx:308]; `TERMINAL_THEME_MODE_SETTING_ID` (Theme mode row, rendered in the Appearance pane) [R/terminal/themes/TerminalThemeSections.tsx:193]; element ids `default-shell-args`, `default-shell-args-content`, `default-shell-error`, `default-shell-help` [R/terminal/TerminalPane.tsx:168,174,188,196,246].
@@ -717,7 +767,7 @@ No row in this pane is upgraded: nothing here applies to our local-only, Claude/
 | terminal.47 | Light mode preview / Dark mode preview | "Shows the effective light terminal appearance." / "Shows the effective dark terminal appearance." | Decorative live terminal preview; collapse to one "Preview" item in our spec [TerminalThemeSections.tsx:337-352] | not persisted | - | Hosted in Appearance pane. |
 | terminal.48 | Match Claude Code to terminal theme | "Claude Code on this computer uses your terminal colors and follows theme changes live, including outside Orca. Turning this off restores your previous Claude Code theme. Picking a theme in Claude Code stops the sync." [R/terminal/themes/terminal-theme-search.ts:171-178] | Switch row [R/terminal/themes/ClaudeCodeThemeSyncSetting.tsx:19-20] | `claudeCodeThemeSync : boolean = false` [default-global-settings.ts:102]; `claudeCodeThemeSyncOffer? : 'pending' \| 'settled'` (toast offer, no row) [SH/global-settings-types.ts:134] | Writes Claude Code's theme config on terminal theme change [M/claude/theme-sync/claude-code-theme-sync-schedule.ts:19-54] | Desktop only (`showDesktopThemeImports`) [TerminalAppearanceSection.tsx:279-281]. |
 
-### 2.17 Quick Commands - `quick-commands` (nav group `workflows` "Workflows", icon `Play`, badge none)
+### 2.19 Quick Commands - `quick-commands` (nav group `workflows` "Workflows", icon `Play`, badge none)
 - Nav description: "Saved terminal commands, scoped globally or per project." [H/settings-navigation-workflow-sections.ts:126-134]. Page `<h2>`: "Quick commands" (nav title is "Quick Commands"). Page description: "Saved terminal commands, scoped globally or per project." Content is wrapped in `<SettingsGroup bodyClassName="py-4">` with no group title [R/page/settings-interface-primary-section-renderers.tsx:46-70]. Shown when: always. Search entry: title "Quick commands", description "Saved terminal commands that can be launched from any terminal, scoped globally or to a specific project.", target id `quick-commands-list` [R/quick-commands/quick-commands-search.ts:5-13].
 - Layout [R/quick-commands/QuickCommandsPane.tsx:280-401]: optional ownership paragraph (multi-host only); toolbar row (search input, scope filter popover, optional "Saved on" host select, `Add command` button); list (rows, or empty state). Add/Edit dialog opens from the button, from a row's Edit action, or from deep link `addCommandIntentSignal` (opens Add with scope defaults) [QuickCommandsPane.tsx:181-196].
 - Deep-link / section ids: `quick-commands` (section), `quick-commands-list` (search target), `addCommandIntentSignal` (store signal that opens the Add dialog) [R/quick-commands/quick-commands-search.ts:10; R/page/settings-interface-primary-section-renderers.tsx:67].
@@ -748,7 +798,37 @@ No row in this pane is upgraded: nothing here applies to our local-only, Claude/
 | quick-commands.8g | Advanced (disclosure) | When closed shows " · {scope summary}" | Disclosure button `Advanced` with chevron | ephemeral | Reveals quick-commands.8h | Collapsed by default in the tab-bar dialog; open by default in Settings. |
 | quick-commands.8h | Scope | Hint (edit) "Saving keeps the existing project scope unless you choose another." | Toggle group `Scope`: `Global`, `Project` (disabled when there are no projects); project `Select` with placeholder `Choose project` (or `Project not in list` for a missing project); last used project remembered | `scope? : { type: 'global' } \| { type: 'repo'; repoId: string }` (omitted = global) | Command is offered in terminals of that project only, or everywhere when global [terminal-quick-commands.ts:47-52 `terminalQuickCommandMatchesRepo`] | Project option disabled with no projects. |
 
-### 2.18 Floating Workspace - `floating-workspace` (nav group `workflows` "Workflows", icon `PanelsTopLeft`, badge none)
+### 2.20 Browser - `browser` (nav group `workflows` "Workflows", icon `Globe`, badge none)
+- Nav description: "Home page, link routing, and session cookies." [H/settings-navigation-workflow-sections.ts:140-153]. Shown when: desktop only. Search entries: [R/browser/browser-search.ts; browser-site-permissions-search.ts; browser-user-agent-search.ts; routing/browser-terminal-link-action-search.ts; profiles/browser-profile-scope-search.ts; extensions/browser-extensions-search.ts]. Sub-sections in source folders: profiles, passwords, extensions, routing (not listed row by row here).
+
+**Spec table A** (Tier 2)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| browser.1 | Default home page | URL opened when creating a new browser tab. Leave empty to open a blank tab. | text input (`BrowserHomePageSetting.tsx`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.2 | Default search engine | Search engine used when typing non-URL text in the address bar. | select (`BrowserSearchEngineSetting.tsx`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.3 | Default zoom | Zoom level applied to newly opened browser tabs. | select (`BrowserDefaultZoomSetting.tsx`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.4 | Link routing | (description built by `getBrowserLinkRoutingDescription`, platform dependent) | switch + modifier row (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.5 | Terminal URL clicks | Control clicks on detected URLs printed in terminal panes and chat transcripts. | UNCONFIRMED (`BrowserTerminalLinkActionsSetting.tsx`) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.6 | Localhost worktree labels | Open workspace ports as worktree-specific Orca localhost URLs so browser tabs are easier to tell apart. | switch (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.7 | Session & cookies | Import cookies from Chrome, Edge, or other browsers to use existing logins inside Orca. | profile list + import (`profiles/`, UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.8 | Site permissions | Sites ask before using your camera, microphone, location and more. Change what you allowed or blocked for each site. | per-site list (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.9 | Browser identity | Choose the user agent for every browser profile and page. Changes take effect after a restart. | UNCONFIRMED | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| browser.10 | Saved passwords and extensions | (search entries exist in `passwords/` and `extensions/`; titles not extracted) | list editors (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+
+### 2.21 Mobile Emulator - `mobile-emulator` (nav group `workflows` "Workflows", icon `TabletSmartphone`, badge none)
+- Nav description: "Configure mobile emulator support for Orca and coding agents." [H/settings-navigation-workflow-sections.ts:156-168]. Shown when: desktop only. Search entries: [R/mobile/emulator/mobile-emulator-search.ts].
+
+**Spec table A** (Tier 2)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| mobile-emulator.1 | Mobile emulator | Configure mobile emulator support for Orca and coding agents. | pane header entry (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile-emulator.2 | Default emulator device | Choose which emulator device Orca opens by default. | select (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| mobile-emulator.3 | Emulator availability | Check whether Xcode, simctl, serve-sim, and emulator devices are ready. | status panel (UNCONFIRMED) | not persisted (UNCONFIRMED) | n/a (SKIP pane) | UNCONFIRMED |
+| mobile-emulator.4 | Agent CLI control | Use Orca CLI commands to list, attach, tap, and type into a mobile emulator. | info block (UNCONFIRMED) | not persisted (UNCONFIRMED) | n/a (SKIP pane) | UNCONFIRMED |
+
+### 2.22 Floating Workspace - `floating-workspace` (nav group `workflows` "Workflows", icon `PanelsTopLeft`, badge none)
 - Nav description: desktop "Global terminal, browser, and markdown tabs."; web client "Global terminal and markdown tabs." [H/settings-navigation-workflow-sections.ts:171-188]. Page `<h2>`: "Floating workspace" (lower-case w) [R/page/settings-interface-primary-section-renderers.tsx:131-134]. Page description: "Global terminal, browser, and markdown tabs." [:134-137]. Shown when: always; in a web client the enable switch is disabled with a reason [RC/floating-terminal/floating-workspace-availability.ts:6-13]. Search entry description: "Enable the floating workspace, choose where new tabs start, and choose where the toggle button appears." [R/floating-workspaces/floating-workspace-search.ts:12-15].
 - Layout: ONE `SettingsGroup`; inside, one `SearchableSetting` (title "Floating workspace", description "Enable the floating workspace and choose where new tabs start.") with `divide-y` holding three rows [R/floating-workspaces/FloatingWorkspacePane.tsx:88-201].
 - Deep-link / section ids: section id `floating-workspace`; no `targetSectionId`.
@@ -762,7 +842,7 @@ No row in this pane is upgraded: nothing here applies to our local-only, Claude/
 | floating-workspace.2 | Terminal directory | New floating terminal tabs start here. Markdown notes are saved in Orca's app-owned floating workspace. | Read-only text input (placeholder "~", width 18rem) + icon button (FolderOpen, aria "Choose floating workspace directory") -> native folder picker | `floatingTerminalCwd : string = '~'` [SH/default-global-settings.ts:196]; companion `floatingTerminalTrustedCwds?: string[] = []` [:197] (not editable here) | Start directory of new floating terminals; sanitized in main [M/ipc/settings.ts:132-133; M/ipc/floating-workspace-directory.ts:10-36]. Input shows `~` when value empty/`~`, else the resolved path (`app.getFloatingTerminalCwd`) [FloatingWorkspacePane.tsx:23-35,48-67] | Picker returning nothing is a no-op |
 | floating-workspace.3 | Toggle button location | The keyboard shortcut works regardless of where the toggle is shown. | Toggle group (single): "Floating button" (`floating-button`), "Status bar" (`status-bar`); empty click ignored | `floatingTerminalTriggerLocation : FloatingTerminalTriggerLocation = 'floating-button'` [SH/default-global-settings.ts:199; fallback in pane :180] | Floating button vs status-bar item [RS/app-shell/use-floating-workspace-panel.ts:34; RC/status-bar/use-status-bar-controller.ts:45-46] | always |
 
-### 2.19 Appearance - `appearance` (nav group `interface` "Interface", icon `Palette`, badge none)
+### 2.23 Appearance - `appearance` (nav group `interface` "Interface", icon `Palette`, badge none)
 - Nav description: "Theme, zoom, app and terminal appearance, sidebars, and status bar." [H/settings-navigation-interface-sections.ts:34-47]. Page `<h2>`: "Appearance". Page description: same string as nav [R/page/settings-interface-secondary-section-renderers.tsx:13-34]. Shown when: always (desktop and web client); individual rows are gated below. The pane never shows the Chat UI settings (`R/appearance/chat/*` belongs to the "Chat UI" pane, nav id `chat`, same nav group).
 - Layout (top to bottom) [R/appearance/AppearancePane.tsx:143-205]: (1) `SettingsGroup` "Interface" = rows 1-9 + collapsed disclosure "Advanced" (rows 10-13); (2) `SettingsGroup` "Terminal" = subsection "Terminal typography" (rows 14-21, with a collapsed "Advanced" disclosure for rows 18-21) -> subsection "Terminal themes" (rows 22-39, with a collapsed "Advanced" disclosure for rows 28-38, and a preview block 39) -> row 40; (3) `SettingsGroup` "Window & sidebar" (search description "Sidebar, status bar, and file explorer") = rows 41-65 with a collapsed "Advanced" disclosure holding subsections "Sidebar" (59-63) and "File explorer" (64-65); (4) untitled `SettingsGroup` = row 66 (App icon). Each group renders only when the settings search query matches one of its entries [R/appearance/AppearancePane.tsx:131-141]; the disclosure label defaults to "Advanced", starts closed and is forced open by search [R/section-layout/SettingsGroupDisclosure.tsx]. Search entries are in `R/appearance/appearance-*-search.ts` and `R/terminal/**/terminal-*-search.ts`; every JSX row below has an entry except where noted.
 - Deep-link / section ids: section id `appearance` [R/page/settings-interface-secondary-section-renderers.tsx:17]; row ids `appearance-editor-theme` (rows 4/5, light row carries it) [R/appearance/appearance-search.ts:35], `usage-percentage-display` (row 43) [R/appearance/appearance-usage-percentage-search.ts:6], `terminal-theme-mode` (row 24) [R/terminal/themes/terminal-theme-search.ts:6]. `appearanceAccordionDeepLink` (store) scrolls row 43 into view on open [R/appearance/AppearancePane.tsx:76-89]. Other rows are reached by title (`data-settings-search-title`).
@@ -847,7 +927,7 @@ No row in this pane is upgraded: nothing here applies to our local-only, Claude/
 
 Appearance totals: 70 rows = REPLICATE 2, ADAPT 20, SKIP 48.
 
-### 2.20 Chat UI - `chat` (nav group `interface` "Interface", icon `MessageSquare`, badge none)
+### 2.24 Chat UI - `chat` (nav group `interface` "Interface", icon `MessageSquare`, badge none)
 - Nav description: "Choose how chats look and behave." Page `<h2>`: "Chat UI". Page description: "Choose how chats look and behave." Cites: `H/settings-navigation-interface-sections.ts:49-66`; `R/chat/ChatSettingsSection.tsx:49-60`. Search entries aggregate chat-launch, chat-permission, chat-appearance, chat-turn-activity, chat-behavior, chat-naming, chat-inline-visuals (`H/settings-navigation-interface-sections.ts:53-64`); the queue-follow-ups entry is dropped when the host cannot queue.
 - Shown when: nav entry always. `showDesktopOnlySettings` (= `!isWebClient`) gates: the launch switch, per-agent launch list, inline visuals and chat naming (`R/chat/ChatSettingsSection.tsx:66-84,108-114,120-129`). Usage-limit continue and Queue follow-ups rows also need host capability (`R/chat/ChatBehaviorSetting.tsx:38-50,112-170`).
 - Layout, top to bottom (`R/chat/ChatSettingsSection.tsx:56-131`):
@@ -892,7 +972,7 @@ Spec table A
 
 ---
 
-### 2.21 Input & Editing - `input` (nav group `interface` "Interface", icon `TextCursorInput`, badge none)
+### 2.25 Input & Editing - `input` (nav group `interface` "Interface", icon `TextCursorInput`, badge none)
 - Nav title "Input & Editing"; page `<h2>` "Input & editing" (lower-case e). Nav description: "Selection and editing behavior." Page description: "Selection and editing behavior." Cites: `H/settings-navigation-interface-sections.ts:68-76`; `R/page/settings-interface-secondary-section-renderers.tsx:89-100`.
 - Shown when: always. Layout: one SettingsGroup, one row (`R/input/InputPane.tsx:20-85`). Deep-link: the row is a SearchableSetting with no id; the only target is the pane `input`.
 - Search entry (`R/input/input-search.ts:7-29`) has title/description identical to the row plus keywords input, editing, selection, primary selection, middle click, middle mouse, paste, clipboard, x11, linux, macos. No mismatch.
@@ -906,7 +986,7 @@ Spec table A
 
 ---
 
-### 2.22 Notifications - `notifications` (nav group `interface` "Interface", icon `Bell`, badge none)
+### 2.26 Notifications - `notifications` (nav group `interface` "Interface", icon `Bell`, badge none)
 - Nav description: "Native desktop notifications for agent and terminal events." [H/settings-navigation-interface-sections.ts:77-93]. Page `<h2>`: "Notifications". Page description: "Native desktop notifications for agent activity and terminal events." (differs from the nav string by "activity") [R/page/settings-interface-secondary-section-renderers.tsx:103-123]. Shown when: desktop only (`showDesktopOnlySettings`); the nav entry and the page are both absent in a web client [H/settings-navigation-interface-sections.ts:77-81; R/page/settings-interface-secondary-section-renderers.tsx:108].
 - Layout (top to bottom) [R/notifications/NotificationsPane.tsx:112-262]: (0) macOS permission card (macOS only, 4 states, see row 1); (1) one untitled `SettingsGroup` with rows 2-10 in this order: Enable notifications, Agent task complete, Agent needs input, Terminal bell, Machines (collapsible; often absent), Notify about hidden workspaces, Notification sound (+ custom path line + volume slider), Suppress while focused, "Send test notification" button. Rows 3-5, 8, 9 and 10 are disabled while `enabled` is false (row 7 is not).
 - Deep-link / section ids: section id `notifications` [R/page/settings-interface-secondary-section-renderers.tsx:111]; no `targetSectionId`; rows reached by title. Row "Notify about hidden workspaces" has no entry in `R/notifications/notifications-search.ts` (search cannot find it) while it is a JSX row.
@@ -934,7 +1014,7 @@ Spec table A
 
 Notifications totals: 12 rows = REPLICATE 3, ADAPT 3, SKIP 6.
 
-### 2.23 Shortcuts - `shortcuts` (nav group `interface` "Interface", icon `Keyboard`, badge none)
+### 2.27 Shortcuts - `shortcuts` (nav group `interface` "Interface", icon `Keyboard`, badge none)
 - Nav description: "Keyboard shortcuts for common actions." [H/settings-navigation-interface-sections.ts:94-107]. Page `<h2>`: "Shortcuts". Page description: same string [R/page/settings-interface-secondary-section-renderers.tsx:125-143]. Shown when: always (desktop and web client). Search entries come from `getShortcutsPaneSearchEntries({includeManagedBrowser, includeMobileEmulator})` (one entry per shortcut row + the policy row) [R/shortcuts/shortcuts-search.ts].
 - Layout [R/shortcuts/ShortcutsPane.tsx:268-375]: when the active pane is `shortcuts` and the global settings search box is empty ("focused shortcuts pane") the page body is a fixed-height flex column with its own scrolling [R/page/settings-view-model.ts:169-170; R/page/settings-interface-secondary-section-renderers.tsx:139-142]. Top to bottom: (1) `SettingsGroup` with the "Shortcuts in terminal" row (shown only when the global settings search matches it) -> (2) subsection header "Keyboard shortcuts" + description + file-actions split button -> (3) diagnostics list (only when the file has diagnostics) -> (4) two columns on `xl` (16 rem rail + list), stacked below `xl`: left rail = "Find shortcuts" search + "Status" filter list, right = grouped shortcut list.
 - Deep-link / section ids: section id `shortcuts` [R/page/settings-interface-secondary-section-renderers.tsx:129]; row id `terminal-shortcut-policy` [R/shortcuts/ShortcutTerminalPolicyControl.tsx]; each shortcut row is a `SearchableSetting` titled by the action title with `forceVisible` (list filtering is done by the pane, not by the global search).
@@ -1082,7 +1162,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 **Rebindable?** Every row above is rebindable and can be disabled or reset; there is no read-only action. Editing is per action id; the file stores one list per action per platform; reserved chords cannot be assigned if they conflict with another action (the UI refuses with the message in shortcuts.9), but the file reader tolerates conflicts and reports "Conflicting custom shortcuts were ignored: {actions}."
 
-### 2.24 Stats & Usage - `stats` (nav group `interface` "Interface", icon `BarChart3`, badge none)
+### 2.28 Stats & Usage - `stats` (nav group `interface` "Interface", icon `BarChart3`, badge none)
 - Nav description: "Orca stats plus Claude, Codex, OpenCode, Muse token analytics and Grok subscription usage." [H/settings-navigation-interface-sections.ts:107-117]. Page `<h2>`: "Stats & usage" (lower-case u) [R/page/settings-interface-secondary-section-renderers.tsx:156-160]. Page description: same as nav. Shown when: always. Body = one `SettingsGroup` (`bodyClassName="py-4"`) wrapping `<StatsPane/>` [same file:164-168].
 - Layout [RC/stats/StatsPane.tsx:125-228]: (a) Orca stats strip (3 stat cards or empty state), (b) "Usage Analytics" `<h3>` + provider dropdown, (c) the active provider panel (only the active one is mounted).
 - Deep-link / section ids: section id `stats`; Grok panel opens `{pane:'accounts', sectionId:'accounts-grok'}` [RC/stats/GrokUsagePane.tsx:31]. No `targetSectionId` in `stats-search.ts` (single entry; keywords stats, usage, statistics, agents, prs, time, tracking, claude, codex, opencode, muse, tokens, cache, grok, subscription, credits, grok usage, xai) [RC/stats/stats-search.ts:4-32].
@@ -1104,7 +1184,29 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 | stats.7 | Grok panel ("Grok usage") | Link "Set up in Accounts"; link "Grok account settings" | Refresh icon (aria "Refresh Grok usage"); cards "Weekly credits used" (`{percent}%` or "—"), "Billing period reset" | not persisted (subscription fetch) | Grok subscription usage | n/a (SKIP pane); exact intro copy `b2d3e4f5c6` not read |
 | stats.8 | Share usage (header action in Claude/Codex panels) | - | Button (aria/label "Share usage", tooltip "Share") -> menu: "Copy image" / "Copied", "Share on X" | not persisted (action) | Renders a share card image; "Share on X" opens `https://x.com/intent/post?text=...` [RC/stats/ShareUsageButton.tsx:116] | Only when `summary && daily.length > 0` |
 
-### 2.25 macOS Permissions - `developer-permissions` (nav group `security` "Privacy & Security", icon `ShieldCheck`, badge none) - Tier 2
+### 2.29 SSH Hosts - `ssh` (nav group `remote` "Remote Hosts", icon `Cable`, badge none)
+- Nav description: "Use existing machines over SSH for files, terminals, Git, and workspaces." [H/settings-navigation-remote-sections.ts:46-60]. Shown when: desktop only. Search entries: [R/ssh/ssh-search.ts]. Per-target controls live in `ssh/targets/` and `ssh/server-actions/` (not listed row by row).
+
+**Spec table A** (Tier 2)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| ssh.1 | SSH connections | Manage SSH hosts. | host list (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| ssh.2 | Add SSH target | Add a new SSH host. | dialog (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| ssh.3 | Import from SSH config | Import hosts from ~/.ssh/config. | button (UNCONFIRMED) | not persisted (UNCONFIRMED) | n/a (SKIP pane) | UNCONFIRMED |
+| ssh.4 | Test connection | Test connectivity to an SSH target. | button (UNCONFIRMED) | not persisted (UNCONFIRMED) | n/a (SKIP pane) | UNCONFIRMED |
+
+### 2.30 Remote Orca Servers - `servers` (nav group `remote` "Remote Hosts", icon `Server`, badge none)
+- Nav description: "Run Orca on another machine and work on it from here." (desktop) or "Connect this browser to a saved Orca server." (web client) [H/settings-navigation-remote-sections.ts:63-72]. Shown when: always. Search entry: `runtimeEnvironmentsSearchEntry` [R/runtime-environments/catalog/runtime-environments-search.ts]. Detail controls (add server, share this computer, choose where new projects open) live in `R/runtime-environments/` and were not traced.
+
+**Spec table A** (Tier 2)
+
+| # | Title | Description | Control / options | Key : type = default | Runtime effect | Visible when / validation |
+|---|---|---|---|---|---|---|
+| servers.1 | Remote Orca servers | Add a remote Orca server, share this computer, or choose where new projects open. | server list + dialogs (UNCONFIRMED) | UNCONFIRMED | n/a (SKIP pane) | UNCONFIRMED |
+| servers.2 | Remote Orca servers (web client wording) | Connect this browser to a saved Orca server. | same entry, web client only | UNCONFIRMED | n/a (SKIP pane) | web client only |
+
+### 2.31 macOS Permissions - `developer-permissions` (nav group `security` "Privacy & Security", icon `ShieldCheck`, badge none) - Tier 2
 - Nav description: "macOS privacy access for terminal-launched developer tools." Page `<h2>`: 'macOS Permissions' (R/page/settings-remote-security-section-renderers.tsx:85-97). Page description: 'macOS privacy access for terminal-launched developer tools.'
 - Shown when: `!isWebClient && isMac` (H/settings-navigation-remote-sections.ts:73-87). Never shown on Windows.
 - Layout: optional `TerminalTccAttributionNotice` (amber alert 'macOS permission grants aren’t reaching terminals' with text about the daemon severing attribution / osascript -25211, button 'Open manage sessions'), then `SettingsGroup id=developer-permissions-overview`, title "Terminal tools inherit Orca's macOS privacy envelope." (ShieldCheck), description 'Use these controls when a CLI, local app, or automation tool needs macOS privacy access. Orca does not ask at startup.', header action 'Refresh' (RefreshCw). Window focus re-fetches status. Row ids `developer-permissions-<id>`; `FULL_DISK_ACCESS_SETTINGS_TARGET_ID = 'developer-permissions-full-disk-access'`. Rows defined in R/developer-permissions/DeveloperPermissionsPane.tsx:48-206.
@@ -1130,7 +1232,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 ---
 
-### 2.26 Privacy & Telemetry - `privacy` (nav group `security` "Privacy & Security", icon `Lock`, badge none)
+### 2.32 Privacy & Telemetry - `privacy` (nav group `security` "Privacy & Security", icon `Lock`, badge none)
 - Nav description: "Anonymous usage data and telemetry controls." Page `<h2>`: 'Privacy & telemetry' (lowercase t; nav title 'Privacy & Telemetry'). Page description: 'Anonymous usage data and telemetry controls.' (H/settings-navigation-remote-sections.ts:88-98; R/page/settings-remote-security-section-renderers.tsx:108).
 - Shown when: always on desktop (UNCONFIRMED whether the web client hides it).
 - Layout: one `SettingsGroup id=privacy-overview` (R/privacy/PrivacyPane.tsx:96). Anchors: `privacy-overview`, `privacy-usage-data`, `privacy-diagnostics` (`PRIVACY_SETTING_ANCHORS`).
@@ -1155,7 +1257,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 ---
 
-### 2.27 Advanced - `advanced` (nav group `advanced` "Advanced", icon `Wrench`, badge none)
+### 2.33 Advanced - `advanced` (nav group `advanced` "Advanced", icon `Wrench`, badge none)
 - Nav description: "Low-level compatibility settings for troubleshooting." Page `<h2>`: 'Advanced'. Page description: 'Low-level compatibility settings for troubleshooting.' (H/settings-navigation-remote-sections.ts:99-113; R/page/settings-advanced-section-renderers.tsx:22-35).
 - Shown when: desktop only (`!isWebClient`).
 - Layout (R/advanced/AdvancedPane.tsx): two `SettingsGroup`s: 'Compatibility' (:45; description 'Low-level workarounds for support troubleshooting.') and 'Network' (:132; description 'App-level network routing for proxies and corporate environments.').
@@ -1177,7 +1279,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 ---
 
-### 2.28 Dev Tools - `dev` (nav group `advanced` "Advanced", icon `Bug`, badge 'Dev') - Tier 2
+### 2.34 Dev Tools - `dev` (nav group `advanced` "Advanced", icon `Bug`, badge 'Dev') - Tier 2
 - Nav description: "Dev-only tools for exercising UI states." Page `<h2>`: 'Dev tools' (lowercase t; nav title 'Dev Tools'). Page description: 'Dev-only tools for exercising UI states.' (H/settings-navigation-remote-sections.ts:114-131; R/page/settings-advanced-section-renderers.tsx:38-60).
 - Shown when: `!isWebClient && import.meta.env.DEV && isDev`; the pane is lazy-loaded only in DEV builds. Search entry: 'Notification playground' / 'Trigger representative toast and notification UI states.' (H/settings-navigation-remote-sections.ts:202-224).
 - Layout (R/advanced/DevToolsPane.tsx:285-310): group 'Notification playground' (description 'Dev-only triggers for checking toast layout, recovery actions, and long-copy wrapping.', badge 'Dev only', 2-column button grid), then `OrcaCloudDevSubsection` group 'Orca Cloud' (:150-194; description 'Dev-only preview of first-party cloud sign-in. Hidden in production; in dev it also appears in the sidebar account switcher once ORCA_CLOUD_API_URL and ORCA_CLOUD_CLIENT_ID are set.', badge 'Dev only').
@@ -1200,7 +1302,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 ---
 
-### 2.29 Experimental - `experimental` (nav group `experimental` "Experimental", icon `FlaskConical`, badge none)
+### 2.35 Experimental - `experimental` (nav group `experimental` "Experimental", icon `FlaskConical`, badge none)
 - Nav description: "New features that are still taking shape. Give them a try." Page `<h2>`: 'Experimental'. Page description: 'New features that are still taking shape. Give them a try.' (H/settings-navigation-remote-sections.ts:132-142; R/page/settings-advanced-section-renderers.tsx:62-92). Option/Alt-click on the h2 toggles `hiddenExperimentalUnlocked` (:76-81).
 - Layout: one untitled `SettingsGroup` (R/advanced/ExperimentalPane.tsx:60-258), then `HiddenExperimentalGroup` when unlocked (:260). Order: Agent Dashboard, Pet, Terminal attention, Agent sleep, New card style, Cloud VM, WSL distros as hosts (last only when `wslHostsAvailable()`, i.e. `window.api.runtimeEnvironments.wslHosts` exists).
 - Deep-link ids: `experimental-agent-dashboard`, `experimental-pet`, `experimental-agent-hibernation`, `experimental-new-worktree-card-style`, `wsl-hosts`. Search catalog `getExperimentalSearchEntry` (R/advanced/experimental-search.ts): pet, agentDashboard, terminalAttention, agentHibernation, newWorktreeCardStyle, ephemeralVms (+ WSL when available). No search entry for the hidden group.
@@ -1226,7 +1328,7 @@ Shortcuts pane-control totals: 17 rows = REPLICATE 1, ADAPT 15, SKIP 1. Default-
 
 ---
 
-### 2.30 Plugins - `plugins` (nav group `experimental` "Experimental", icon `Blocks`, badge `Alpha`) - Tier 2
+### 2.36 Plugins - `plugins` (nav group `experimental` "Experimental", icon `Blocks`, badge `Alpha`) - Tier 2
 - Nav description: "Install and manage Orca plugins (Alpha)." Page `<h2>`: "Plugins" with badge "Alpha". Page description: "Themes, languages, commands, and more." plus a trailing shortcut hint "Open with (except while typing in an Orca text field)" followed by the `view.plugins` shortcut. Cites: `H/settings-navigation-remote-sections.ts:143-158`; `R/plugins/plugins-search.ts:24-34`; `src/renderer/src/components/plugins/list/PluginsSettingsSection.tsx:325-345`; `.../PluginsSectionDescription.tsx:15-17`.
 - Shown when: nav only when `showDesktopOnlySettings`. Header actions disabled when plugins are off. Opening a plugin page hides the section header (`hideHeader`).
 - Layout: header actions (Add plugin menu, Plugin settings menu), Alpha notice, then the manager (Installed, Updates, catalog) or the off-state card.
@@ -1248,7 +1350,7 @@ Spec table A
 
 ---
 
-### 2.31 Project settings - `repo-<repId>` (nav group `repositories` "Projects", icon `SlidersHorizontal`, badge none)
+### 2.37 Project settings - `repo-<repId>` (nav group `repositories` "Projects", icon `SlidersHorizontal`, badge none)
 - Nav title: `checkoutLabel ?? project.displayName` (H/settings-navigation-remote-sections.ts:175-198). Nav description: `` `${kind} • ${hostSummary}` `` (H/settings-navigation-remote-sections.ts:187); kind is 'Git' or 'Folder' (SH/repo-kind.ts:getRepoKindLabel); hostSummary is '{value0} hosts' when the project has more than one setup (key `auto.hooks.useSettingsNavigationMetadata.projectHostsSummary`), else `setups[0]?.path ?? representativeRepo.path`. Example: `Git • C:\src\app`.
 - Page `<h2>`: 'Project Settings > {value0}' with value0 = `checkoutLabel ?? project.displayName` (R/page/settings-project-section-renderer.tsx:73-80). Page description: `repo.path` (NOT the nav `{kind} • {path}` string). Section id `repo-${representativeRepoId}`.
 - Sidebar: repositories group is listed under the heading "Projects" (uppercase, 11px; R/navigation/SettingsSidebar.tsx:326-370). Row = `RepoIconGlyph` (icon + badge color) + title + fork indicator + 'SSH' badge when remote. Empty state text: 'No projects added yet.' (R/navigation/SettingsSidebar.tsx:326-370). Sidebar is 280px wide. Search mode drops group headings for `repo-*` (R/navigation/settings-navigation-foundations.ts:90).
@@ -1341,7 +1443,7 @@ Spec table A
 
 ---
 
-### 2.32 Project group hooks - `group-<encodeURIComponent(owner.id)>` (nav group `repositories` "Projects", icon `SlidersHorizontal`, badge none)
+### 2.38 Project group hooks - `group-<encodeURIComponent(owner.id)>` (nav group `repositories` "Projects", icon `SlidersHorizontal`, badge none)
 - Nav title: `group.settingsLabel ?? group.name`. Nav description: `owner.path`. (H/settings-navigation-remote-sections.ts:32-170; search entries from `getRepositoryGitHooksSearchEntries(owner, t, { showArchive: false })` at :168).
 - Page `<h2>`: 'Project Settings > {name}' (key `settings.groupHooks.title`, default 'Project Settings > {{name}}'). Description: `owner.path`. Body: `<ProjectGroupHooksSection>` (R/page/settings-project-section-renderer.tsx:19-122).
 - Card: Worktree hooks card with `showArchive={false}` (no Archive script row), description (key `settings.groupHooks.description`): 'Scripts that run in this folder when a workspace is created. Every workspace shares the folder. Local scripts are stored on this machine; `orca.yaml` scripts are shared with your team.'
@@ -1371,9 +1473,9 @@ Classes: REPLICATE = applies as is; ADAPT = applies with the change stated in th
 | Scope | REPLICATE | ADAPT | SKIP | Total |
 |---|---|---|---|---|
 | Chrome items (3.0) | 7 | 6 | 4 | 17 |
-| Pane settings (section 2 rows; `terminal.21-48` excluded as duplicates of Appearance controls) | 42 | 170 | 313 | 525 |
+| Pane settings (section 2 rows; `terminal.21-48` excluded as duplicates of Appearance controls) | 42 | 170 | 352 | 564 |
 | Default shortcut actions (`sc.1-sc.96`, table at the end of the Shortcuts pane) | 6 | 19 | 71 | 96 |
-| Grand total | 55 | 195 | 388 | 638 |
+| Grand total | 55 | 195 | 427 | 677 |
 
 Per pane:
 
@@ -1383,11 +1485,13 @@ Per pane:
 | `orchestration` | 0 | 0 | 6 | 6 |
 | `linear` | 0 | 0 | 7 | 7 |
 | `computer-use` | 0 | 0 | 5 | 5 |
+| `voice` | 0 | 0 | 13 | 13 |
 | `orca-account` | 0 | 0 | 7 | 7 |
 | `setup-guide` | 1 | 11 | 7 | 19 |
 | `general` | 0 | 8 | 42 | 50 |
 | `workspace-cleanup` | 3 | 13 | 4 | 20 |
 | `integrations` | 0 | 0 | 9 | 9 |
+| `mobile` | 0 | 0 | 6 | 6 |
 | `automations` | 0 | 0 | 3 | 3 |
 | `artifacts` | 0 | 0 | 5 | 5 |
 | `share-skills` | 0 | 0 | 7 | 7 |
@@ -1396,6 +1500,8 @@ Per pane:
 | `tasks` | 0 | 0 | 15 | 15 |
 | `terminal` | 12 | 8 | 8 | 28 |
 | `quick-commands` | 9 | 8 | 2 | 19 |
+| `browser` | 0 | 0 | 10 | 10 |
+| `mobile-emulator` | 0 | 0 | 4 | 4 |
 | `floating-workspace` | 0 | 3 | 0 | 3 |
 | `appearance` | 2 | 20 | 48 | 70 |
 | `chat` | 0 | 17 | 8 | 25 |
@@ -1403,6 +1509,8 @@ Per pane:
 | `notifications` | 3 | 3 | 6 | 12 |
 | `shortcuts` | 1 | 15 | 1 | 17 |
 | `stats` | 1 | 7 | 3 | 11 |
+| `ssh` | 0 | 0 | 4 | 4 |
+| `servers` | 0 | 0 | 2 | 2 |
 | `developer-permissions` | 0 | 0 | 11 | 11 |
 | `privacy` | 0 | 0 | 10 | 10 |
 | `advanced` | 0 | 3 | 3 | 6 |
@@ -1499,7 +1607,25 @@ Per pane:
 | computer-use.4 | SKIP | Same | missing |
 | computer-use.5 | SKIP | Same | missing |
 
-### 3.5 `orca-account` (Set Up)
+### 3.5 `voice` (AI Capabilities)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| voice.1 | SKIP | No voice input in v1 | missing |
+| voice.2 | SKIP | No voice input in v1 | missing |
+| voice.3 | SKIP | No voice input in v1 | missing |
+| voice.4 | SKIP | No voice input in v1 | missing |
+| voice.5 | SKIP | No voice input in v1 | missing |
+| voice.6 | SKIP | No voice input in v1 | missing |
+| voice.7 | SKIP | No voice input in v1 | missing |
+| voice.8 | SKIP | No voice input in v1 | missing |
+| voice.9 | SKIP | No voice input in v1 | missing |
+| voice.10 | SKIP | No voice input in v1 | missing |
+| voice.11 | SKIP | No voice input in v1 | missing |
+| voice.12 | SKIP | No voice input in v1 | missing |
+| voice.13 | SKIP | No voice input in v1 | missing |
+
+### 3.6 `orca-account` (Set Up)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1511,7 +1637,7 @@ Per pane:
 | orca-account.4b | SKIP | Mobile relay (mobile companion out of scope) | missing |
 | orca-account.4c | SKIP | Skill sharing cloud | missing |
 
-### 3.6 `setup-guide` (Set Up)
+### 3.7 `setup-guide` (Set Up)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1535,7 +1661,7 @@ Per pane:
 | setup-guide.9 | SKIP | No built-in browser | missing |
 | setup-guide.10 | ADAPT | Pinned "Onboarding checklist" row + ring only if we build the checklist | missing |
 
-### 3.7 `general` (Set Up)
+### 3.8 `general` (Set Up)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1590,7 +1716,7 @@ Per pane:
 | general.11c | SKIP | Remote Orca servers | missing |
 | general.12 | SKIP | Orca promotion | missing |
 
-### 3.8 `workspace-cleanup` (Set Up)
+### 3.9 `workspace-cleanup` (Set Up)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1615,7 +1741,7 @@ Per pane:
 | workspace-cleanup.13 | REPLICATE | One change at a time; disable controls while previewing | missing |
 | workspace-cleanup.14 | REPLICATE | Destructive-confirmation dialog with per-row "Keep" (pin) is required before any auto-delete | missing (pin not present; single-item confirm: ours:ui/src/features/sidebar/DeleteSessionDialog.tsx:39-57) |
 
-### 3.9 `integrations` (Set Up)
+### 3.10 `integrations` (Set Up)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1629,7 +1755,18 @@ Per pane:
 | integrations.2a | SKIP | Linear out of scope | missing |
 | integrations.2b | SKIP | Jira out of scope | missing |
 
-### 3.10 `automations` (Workflows)
+### 3.11 `mobile` (Set Up)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| mobile.1 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+| mobile.2 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+| mobile.3 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+| mobile.4 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+| mobile.5 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+| mobile.6 | SKIP | Mobile companion is out of scope (SPEC section 0) | missing |
+
+### 3.12 `automations` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1637,7 +1774,7 @@ Per pane:
 | automations.2 | SKIP | Same | missing |
 | automations.3 | SKIP | Same | missing |
 
-### 3.11 `artifacts` (Workflows)
+### 3.13 `artifacts` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1647,7 +1784,7 @@ Per pane:
 | artifacts.4 | SKIP | Same | missing |
 | artifacts.5 | SKIP | Same | missing |
 
-### 3.12 `share-skills` (Workflows)
+### 3.14 `share-skills` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1659,7 +1796,7 @@ Per pane:
 | share-skills.5 | SKIP | Same | missing |
 | share-skills.6 | SKIP | Same | missing |
 
-### 3.13 `session-history` (Workflows)
+### 3.15 `session-history` (Workflows)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1672,7 +1809,7 @@ Per pane:
 | session-history.7 | REPLICATE | Same collapsible for destructive action | missing |
 | session-history.7a | ADAPT | Same confirm-then-clear flow over our own index folder | missing |
 
-### 3.14 `git` (Workflows)
+### 3.16 `git` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1706,7 +1843,7 @@ Per pane:
 | git.11 | SKIP | GitHub integration out of scope (SPEC section 0) | missing |
 | git.12 | SKIP | GitLab integration out of scope (SPEC section 0) | missing |
 
-### 3.15 `tasks` (Workflows)
+### 3.17 `tasks` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1726,7 +1863,7 @@ Per pane:
 | tasks.5b | SKIP | No Tasks page in v1 | missing |
 | tasks.6 | SKIP | Links to Orca Integrations pane; we have none | missing |
 
-### 3.16 `terminal` (Workflows)
+### 3.18 `terminal` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1787,7 +1924,7 @@ Per pane:
 | terminal.47 | SKIP | Decorative preview; replace with a single sample line | missing |
 | terminal.48 | SKIP | Syncs Claude Code's theme file; out of scope (config owned by the CLI) | missing |
 
-### 3.17 `quick-commands` (Workflows)
+### 3.19 `quick-commands` (Workflows)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1811,7 +1948,31 @@ Per pane:
 | quick-commands.8g | REPLICATE | Same disclosure | missing |
 | quick-commands.8h | ADAPT | Project scope maps to our Projects | missing; Projects live in `ours:ui/src/features/settings/rows.ts:8` section list |
 
-### 3.18 `floating-workspace` (Workflows)
+### 3.20 `browser` (Workflows)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| browser.1 | SKIP | No built-in browser | missing |
+| browser.2 | SKIP | No built-in browser | missing |
+| browser.3 | SKIP | No built-in browser | missing |
+| browser.4 | SKIP | No built-in browser | missing |
+| browser.5 | SKIP | No built-in browser; terminal links open in the OS browser | missing |
+| browser.6 | SKIP | No built-in browser | missing |
+| browser.7 | SKIP | No built-in browser | missing |
+| browser.8 | SKIP | No built-in browser | missing |
+| browser.9 | SKIP | No built-in browser | missing |
+| browser.10 | SKIP | No built-in browser | missing |
+
+### 3.21 `mobile-emulator` (Workflows)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| mobile-emulator.1 | SKIP | Xcode / simulator tooling, macOS only | missing |
+| mobile-emulator.2 | SKIP | Xcode / simulator tooling, macOS only | missing |
+| mobile-emulator.3 | SKIP | Xcode / simulator tooling, macOS only | missing |
+| mobile-emulator.4 | SKIP | Orca CLI control is out of scope | missing |
+
+### 3.22 `floating-workspace` (Workflows)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1819,7 +1980,7 @@ Per pane:
 | floating-workspace.2 | ADAPT | Start directory for the floating terminal; Windows paths, default home dir | missing (nearest: git worktree root picker: ours:ui/src/features/settings/sections/GitSection.tsx:14-17) |
 | floating-workspace.3 | ADAPT | We have a status bar; offer "Status bar" vs floating button | missing (status bar exists: ours:ui/src/features/statusbar/) |
 
-### 3.19 `appearance` (Interface)
+### 3.23 `appearance` (Interface)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1894,7 +2055,7 @@ Per pane:
 | appearance.65 | SKIP | Our core refuses symlinks that leave the worktree (S-DT-7) | missing |
 | appearance.66 | SKIP | Orca-branded icon set | missing |
 
-### 3.20 `chat` (Interface)
+### 3.24 `chat` (Interface)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1924,13 +2085,13 @@ Per pane:
 | chat.23 | ADAPT | Ours names a session from the first 4 words with no model call; add the toggle (and keep first-message fallback) | partial: `ours:crates/ac-core/src/sessions/mod.rs:765-780` |
 | chat.23a | SKIP | Custom naming agent/recipe needs the source-control AI recipe system | missing |
 
-### 3.21 `input` (Interface)
+### 3.25 `input` (Interface)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
 | input.1 | ADAPT | Applies only to the terminal view (xterm.js); Windows default stays off and a middle-click then pastes the app's private selection buffer; drop the Linux wording or keep the sentence as is | missing; terminal has copy-on-select and Ctrl V only (`ours:docs/product/SPEC.md` S-TM-1) |
 
-### 3.22 `notifications` (Interface)
+### 3.26 `notifications` (Interface)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1947,9 +2108,9 @@ Per pane:
 | notifications.9 | ADAPT | Expose our hard-coded rule as a toggle (default true) | partial: always suppressed when the window is focused and the session is open `ours:crates/ac-core/src/notify_rules.rs:21`; no setting |
 | notifications.10 | REPLICATE | Same action, same purpose | present as "Send test notification" with "Test notification sent" or Windows refusal text `ours:ui/src/features/settings/sections/NotificationsSection.tsx:11-30` |
 
-### 3.23 `shortcuts` (Interface)
+### 3.27 `shortcuts` (Interface)
 
-Pane controls below; the 96 default actions are triaged in the `Class` column of the table at the end of 2.23.
+Pane controls below; the 96 default actions are triaged in the `Class` column of the table at the end of 2.27.
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -1971,7 +2132,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | shortcuts.16 | ADAPT | Only Claude and Codex rows ("New Claude session", "New Codex session"), unassigned by default | missing |
 | shortcuts.17 | SKIP | No plugins | missing |
 
-### 3.24 `stats` (Interface)
+### 3.28 `stats` (Interface)
 
 | # | Class | Reason | Ours today |
 |---|---|---|---|
@@ -1987,7 +2148,23 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | stats.7 | SKIP | Grok subscription not supported | missing |
 | stats.8 | SKIP | Share-to-X marketing feature; telemetry-adjacent | missing |
 
-### 3.25 `developer-permissions` (Privacy & Security)
+### 3.29 `ssh` (Remote Hosts)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| ssh.1 | SKIP | SSH session hosts are out of scope in v1 (SPEC section 0) | partial: hosts list shows local + detected WSL, `ours:ui/src/features/settings/sections/HostsSection.tsx` |
+| ssh.2 | SKIP | SSH session hosts are out of scope in v1 (SPEC section 0) | missing |
+| ssh.3 | SKIP | SSH session hosts are out of scope in v1 (SPEC section 0) | missing |
+| ssh.4 | SKIP | SSH session hosts are out of scope in v1 (SPEC section 0) | missing |
+
+### 3.30 `servers` (Remote Hosts)
+
+| # | Class | Reason (one line) | Ours today |
+|---|---|---|---|
+| servers.1 | SKIP | Remote Orca servers and cloud sync are out of scope (SPEC section 0) | missing |
+| servers.2 | SKIP | Web client does not exist for agent-console | missing |
+
+### 3.31 `developer-permissions` (Privacy & Security)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2003,7 +2180,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | developer-permissions.10 | SKIP | macOS TCC only | missing |
 | developer-permissions.11 | SKIP | macOS TCC only | missing |
 
-### 3.26 `privacy` (Privacy & Security)
+### 3.32 `privacy` (Privacy & Security)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2018,7 +2195,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | privacy.2f | SKIP | same as privacy.2 | missing |
 | privacy.2g | SKIP | same as privacy.2 | missing |
 
-### 3.27 `advanced` (Advanced)
+### 3.33 `advanced` (Advanced)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2029,7 +2206,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | advanced.2b | ADAPT | Maps to `NO_PROXY` on spawned agents | missing |
 | advanced.2c | SKIP | Orca installs Node on SSH/WSL servers; we run no remote hosts | missing |
 
-### 3.28 `dev` (Advanced)
+### 3.34 `dev` (Advanced)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2043,7 +2220,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | dev.8 | SKIP | Orca Cloud account, out of scope | missing |
 | dev.9 | SKIP | Orca Cloud account, out of scope | missing |
 
-### 3.29 `experimental` (Experimental)
+### 3.35 `experimental` (Experimental)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2058,7 +2235,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | experimental.7 | SKIP | WSL session hosts out of scope (SPEC section 0) | partial: detected-only list (ours:ui/src/features/settings/sections/HostsSection.tsx) |
 | experimental.8 | SKIP | Orca terminal-renderer diagnostics, hidden | missing |
 
-### 3.30 `plugins` (Experimental)
+### 3.36 `plugins` (Experimental)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2072,7 +2249,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | plugins.4 | SKIP | Same | missing |
 | plugins.5 | SKIP | Same | missing |
 
-### 3.31 `repo` (Projects)
+### 3.37 `repo` (Projects)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2140,7 +2317,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 | repo.28 | REPLICATE | Same hide-from-sidebar flag | partial: sidebar menu item ours:ui/src/features/sidebar/ProjectMenu.tsx:57 sets `hidden`; settings tab only suffixes hidden projects (ours:ui/src/features/settings/sections/ProjectsSection.tsx:29); no switch in settings; model ours:crates/ac-core/src/model.rs:211 |
 | repo.29 | REPLICATE | Same confirm-then-remove; files stay on disk | partial: sidebar menu only (ours:ui/src/features/sidebar/ProjectMenu.tsx:60-64, `projectRemove`); not in Settings > Projects |
 
-### 3.32 `group` (Projects)
+### 3.38 `group` (Projects)
 
 | # | Class | Reason (one line) | Ours today |
 |---|---|---|---|
@@ -2361,7 +2538,7 @@ Common to every package below: Rust block file `settings_blocks/<block>.rs` (fie
 
 ### 4.4 Row to package map and what is not scheduled
 
-Generated from the triage tables in section 2 (all rows classed REPLICATE or ADAPT). `W0` rows are chrome items `c.*` in 3.0.
+Generated by script from the triage tables in section 3 (every row classed REPLICATE or ADAPT; `terminal.21-48` included once). `W0` rows are chrome items `c.*` in 3.0.
 
 | Pkg | Rows | Ids |
 |---|---|---|
@@ -2404,6 +2581,7 @@ Method: every quoted string in the Title and Description cells of Spec table A w
 | `chunk3-interface.md` | 354 | 28 |
 | `chunk4-workflow.md` | 150 | 63 |
 | `chunk5-project-advanced.md` | 144 | 47 |
+| `chunk6-remote-skip.md` | 75 | 3 |
 
 ### 5.2 Unconfirmed items reported by the pane extractors
 
@@ -2482,6 +2660,12 @@ Method: every quoted string in the Title and Description cells of Spec table A w
 - developer-permissions.11 notice body text is summarized from the component, not copied verbatim.
 - Privacy pane visibility in the web client not checked.
 - Our side: `PROJECT_COLORS` count and values (ours:ui/src/features/sidebar/colors.ts) not opened, so repo.2b compares only by existence. Whether `ac-core` can resume Claude/Codex sessions (needed for experimental.4) not verified. Windows junction vs copy choice for repo.25 is a design decision, not verified.
+
+**chunk6-remote-skip.md**
+
+- UNCONFIRMED: every control type, key, default, runtime consumer and visibility condition in this chunk. Rows come from the search entries only (titles and descriptions are verbatim; `Link routing` description is built at runtime). The pane JSX under `R/voice`, `R/mobile`, `R/browser`, `R/ssh`, `R/runtime-environments` was not read.
+- UNCONFIRMED: the Browser pane has more controls than listed (profiles, passwords, extensions, link-routing modifier rows, client-hosted-remote and SSH-workspace routing rows exist as search entries); only row `browser.10` stands for them.
+- The extractor agent for this chunk stalled on a tool call for 47 minutes and wrote nothing; this chunk was rebuilt from the search entries.
 
 ### 5.3 Unconfirmed in chrome (section 1) and plan (section 4)
 
