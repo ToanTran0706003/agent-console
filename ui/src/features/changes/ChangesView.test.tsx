@@ -38,13 +38,14 @@ test("a row of the list opens the diff of its own side: a partly staged file is 
 });
 
 // S-CG-1
-test("groups come in the order Staged, Changes, Untracked, each with its count, and an empty group is hidden", async () => {
+// S-SE-12: the default is now Changes first; both explicit orders are tested in ChangesG1.
+test("groups come in the default order Changes, Staged, Untracked, each with its count, and an empty group is hidden", async () => {
   renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });
   const groups = screen.getAllByRole("group");
-  expect(groups.map(g => g.getAttribute("aria-label"))).toEqual(["Đã stage", "Thay đổi", "Chưa theo dõi"]);
-  expect(groups.map(g => within(g).getByTestId("group-count").textContent)).toEqual(["1", "2", "1"]);
-  expect(within(groups[1]!).getAllByText(/\.txt$/).map(e => e.textContent)).toEqual(["a.txt", "b.txt"]);
+  expect(groups.map(g => g.getAttribute("aria-label"))).toEqual(["Thay đổi", "Đã stage", "Chưa theo dõi"]);
+  expect(groups.map(g => within(g).getByTestId("group-count").textContent)).toEqual(["2", "1", "1"]);
+  expect(within(groups[0]!).getAllByText(/\.txt$/).map(e => e.textContent)).toEqual(["a.txt", "b.txt"]);
 });
 
 test("an empty group is not drawn", async () => {

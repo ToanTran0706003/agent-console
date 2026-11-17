@@ -40,6 +40,8 @@ import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
+import type { CleanupPreview } from "../bindings/CleanupPreview";
+import type { CleanupRun } from "../bindings/CleanupRun";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -57,6 +59,18 @@ export class TauriApi implements Api {
 
   settingsSet(patch: SettingsPatch): Promise<Settings> {
     return invoke<Settings>("settings_set", { patch });
+  }
+
+  cleanupPreview(): Promise<CleanupPreview> {
+    return invoke<CleanupPreview>("cleanup_preview");
+  }
+
+  cleanupRun(ids: string[]): Promise<CleanupRun> {
+    return invoke<CleanupRun>("cleanup_run", { ids });
+  }
+
+  cleanupConfirmRules(): Promise<void> {
+    return invoke<void>("cleanup_confirm_rules");
   }
 
   branchPrefixCheck(prefix: string): Promise<string | null> {
@@ -304,6 +318,10 @@ export class TauriApi implements Api {
 
   gitCommit(sessionId: string, message: string): Promise<GitStatus> {
     return invoke<GitStatus>("git_commit", { sessionId, message });
+  }
+
+  commitMessageSuggest(sessionId: string): Promise<string> {
+    return invoke<string>("commit_message_suggest", { sessionId });
   }
 
   usageList(): Promise<UsageSnapshot[]> {

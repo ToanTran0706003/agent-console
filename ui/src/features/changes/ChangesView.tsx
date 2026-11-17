@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
+import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -22,6 +23,7 @@ export function ChangesView(props: { sessionId: string }) {
   const { sessionId } = props;
   const t = useT();
   const api = useApi();
+  const [sourceControl] = useSettingsBlock("source_control");
   const { status, error, loading, busy } = useSessionChanges(sessionId);
   const viewer = useUi(s => s.viewer);
   // the file whose diff is open, followed to the list it moved to when it was staged
@@ -81,6 +83,7 @@ export function ChangesView(props: { sessionId: string }) {
         </div> : null}
         <FileList
           groups={groups}
+          groupOrder={sourceControl.group_order}
           selected={selected}
           busy={busy}
           onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
@@ -89,7 +92,8 @@ export function ChangesView(props: { sessionId: string }) {
           onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
         />
       </div>
-      {status && status.files.length > 0 ? <CommitBox hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))} /> : null}
+      {status && status.files.length > 0 ? <CommitBox key={sessionId} hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
+        onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} /> : null}
     </section>
   );
 }

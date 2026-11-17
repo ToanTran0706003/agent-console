@@ -83,6 +83,10 @@ pub fn add_worktree(
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let dir = path;
     let path = path_arg(path)?;
+    if !dir.exists() {
+        // The user deleted the folder by hand; git refuses `remove` on it, `prune` drops the stale registration.
+        return run_git(repo, &["worktree", "prune"]).map(|_| ());
+    }
     let args = if force {
         vec!["worktree", "remove", "--force", path]
     } else {
