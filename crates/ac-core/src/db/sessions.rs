@@ -1,7 +1,7 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::model::{PermissionMode, Session, TranscriptItem, Worktree};
+use crate::model::{PermissionMode, Session, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
 const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
@@ -100,13 +100,19 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
     tx.execute(
         "INSERT INTO sessions(id, project_id, worktree_id, host_id, account_id, parent_id, \
          title, creature, auto_named, agent, mode, state, work_status, note, pinned, ticket, created_at, updated_at, \
-         permission_mode) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+         permission_mode, model, effort) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![s.id, s.project_id, s.worktree.as_ref().map(|w| &w.id), s.host_id,
             s.account_id, s.parent_id, s.title, s.creature, s.auto_named,
             encode(&s.agent)?, encode(&s.mode)?, encode(&s.state)?, encode(&s.work_status)?,
-            s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?],
+            s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?, s.model, s.effort],
     )?;
+    if s.auto_named {
+        tx.execute(
+            "UPDATE sessions SET auto_branch = ?2 WHERE id = ?1",
+            params![s.id, s.worktree.as_ref().map(|w| &w.branch)],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -176,6 +182,51 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
         });
     }
     Ok(items)
+}
+
+pub(crate) fn transcript_page(
+    conn: &Connection,
+    id: &str,
+    before_seq: Option<i64>,
+    limit: u32,
+) -> Result<TranscriptPage> {
+    let limit = if limit == 0 {
+        200
+    } else {
+        limit.clamp(1, 1000)
+    } as usize;
+    // Both bounds use the existing (session_id, seq) primary-key index. An
+    // inclusive maximum includes every sequence when there is no cursor.
+    let comparison = if before_seq.is_some() { "<" } else { "<=" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
+    ))?;
+    let rows = stmt.query_map(
+        params![id, before_seq.unwrap_or(i64::MAX), limit + 1],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        },
+    )?;
+    let mut items = Vec::new();
+    let mut has_more = false;
+    for row in rows {
+        let (seq, at, json) = row?;
+        if items.len() == limit {
+            has_more = true;
+            break;
+        }
+        items.push(TranscriptItem {
+            seq,
+            at,
+            event: serde_json::from_str(&json).map_err(invalid)?,
+        });
+    }
+    items.reverse();
+    Ok(TranscriptPage { items, has_more })
 }
 
 pub(crate) fn mark_read(conn: &Connection, id: &str, unread: bool) -> Result<()> {

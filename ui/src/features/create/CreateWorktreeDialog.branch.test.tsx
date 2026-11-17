@@ -11,6 +11,7 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
+import { defaultProjectWorkflow } from "../../ipc/seed";
 
 // These type into a real form and some take 3 s alone; in the whole suite, with every worker busy, 5 s was not always enough.
 vi.setConfig({ testTimeout: 20_000 });
@@ -150,7 +151,7 @@ test("the Smart tab treats a typed branch name the same way", async () => {
 
 test("a free branch, an empty form and a folder project show no choice, and the plan is not asked for an empty form", async () => {
   const api = new FakeApi();
-  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() } });
   const { user } = await openDialog(api);
   expect(noGroup()).toBeNull();
   await user.type(nameInput(), "một tên chưa có nhánh");

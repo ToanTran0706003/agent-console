@@ -3,9 +3,11 @@ import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
@@ -32,11 +34,12 @@ const withFiles = (have: string[], files: string[]) => [...have, ...files.filter
  * A message that is one slash word (`/com`) opens the list of the agent's commands above the box (S-CH-10): ↑ ↓ move, Tab
  * (or Enter, unless the word is a whole command) completes, Esc closes the list and nothing else. The text is sent as typed.
  */
-export function Composer(props: { sessionId: string }) {
+export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const { sessionId: id } = props;
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[id]);
+  const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const input = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
@@ -84,6 +87,7 @@ export function Composer(props: { sessionId: string }) {
     if (sending.current || (body === "" && attachments.length === 0)) return;
     sending.current = true;
     change({ text: "", attachments: [] });
+    props.onSend?.();
     try {
       const outcome = await api.sessionSend(id, body, attachments, steer);
       if (outcome.type === "queued") {
@@ -124,7 +128,7 @@ export function Composer(props: { sessionId: string }) {
     }
     if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
-    void submit(e.ctrlKey || e.metaKey);
+    void submit(enterQueues ? e.ctrlKey || e.metaKey : !(e.ctrlKey || e.metaKey));
   };
 
   const edit = (queuedText: string, files: string[]) => {

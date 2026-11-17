@@ -1,6 +1,8 @@
 pub mod accounts;
 pub mod agents;
 pub mod auth;
+pub mod cleanup;
+pub mod commit_message;
 pub mod db;
 pub mod error;
 pub mod events;
@@ -20,11 +22,14 @@ pub mod power;
 pub mod proc;
 pub mod projects;
 pub mod pty;
+pub mod session_index;
 pub mod sessions;
 pub mod settings;
+pub mod settings_blocks;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod usage;
+pub mod usage_analytics;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,9 +78,23 @@ pub struct Core {
     pub data_dir: PathBuf,
     pub(crate) orca_root: Option<PathBuf>,
     pub(crate) orca_sync: Mutex<()>,
+    pub(crate) cleanup: cleanup::Scheduler,
 }
 
 impl Core {
+    /// Local opt-in token analytics. SQLite caches survive service and application restarts.
+    pub fn usage_stats(
+        &self,
+        range: Option<settings_blocks::usage::UsageRange>,
+    ) -> Result<usage_analytics::UsageStats> {
+        usage_analytics::UsageAnalytics::new(self.db.clone(), self.settings.clone()).stats(range)
+    }
+
+    pub fn session_search(&self, query: &str, limit: usize) -> Result<Vec<session_index::Hit>> {
+        session_index::SessionIndex::new(self.db.clone(), self.settings.clone())
+            .search(query, limit)
+    }
+
     pub fn create_session(&self, input: model::CreateSessionInput) -> Result<model::Session> {
         let session = self.sessions.create(input)?;
         self.ledger.on_session_created(&session)?;
@@ -129,11 +148,14 @@ impl Core {
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
-        let pty = PtyManager::new();
+        let pty = PtyManager::with_settings(settings.clone());
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         terminal.set_accounts(accounts.clone());
-        let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
+        let router = Arc::new(
+            RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
+                .with_accounts(accounts.clone()),
+        );
         let sessions = SessionService::new(
             db.clone(),
             sink.clone(),
@@ -184,7 +206,14 @@ impl Core {
                 ..Default::default()
             })?;
         }
+        let cleanup = cleanup::Scheduler::start(
+            settings.clone(),
+            Arc::clone(&projects),
+            sessions.clone(),
+            pty.clone(),
+        );
         let core = Core {
+            cleanup,
             db,
             accounts,
             settings,
@@ -239,6 +268,7 @@ impl Core {
 
     /// End agents using this login before removing its account and isolated login folder (S-AC-9).
     pub fn remove_account(&self, id: &str) -> Result<Vec<model::Account>> {
+        let _removal = self.accounts.begin_removal(id)?;
         let account = self.accounts.get(id)?;
         for session in self.sessions.list()? {
             if session.account_id.as_deref() == Some(id) {
@@ -289,7 +319,10 @@ impl Core {
         }
         let current = match &session.account_id {
             Some(current) => Some(current.clone()),
-            None => self.accounts.default_for(provider)?.map(|a| a.id),
+            None => match self.chat.launch_account(id) {
+                Some(bound) => bound,
+                None => self.accounts.default_for(provider)?.map(|a| a.id),
+            },
         };
         if current.as_deref() == Some(account_id) {
             return Ok(session);
@@ -325,6 +358,7 @@ impl Core {
         match session.mode {
             SessionMode::Chat => self.chat.wake(id),
             SessionMode::Terminal => {
+                let _launch = self.accounts.launch_guard();
                 self.terminal.start(&session)?;
                 self.sessions.get(id)
             }
@@ -332,6 +366,7 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        self.cleanup.stop();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
         self.sessions.stop_running();
@@ -348,6 +383,7 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        self.cleanup.stop();
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
         }

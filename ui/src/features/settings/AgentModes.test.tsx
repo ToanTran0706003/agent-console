@@ -56,7 +56,8 @@ it("Agents: leaving bypass as a default is one step", async () => {
 // S-PM-3
 it("the modes of the agents are searchable settings", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "starts in");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "starts in");
+  await user.keyboard("{Enter}");
   expect(await screen.findByLabelText("Claude Code starts in")).toBeInTheDocument();
   expect(screen.getByLabelText("Codex starts in")).toBeInTheDocument();
 });

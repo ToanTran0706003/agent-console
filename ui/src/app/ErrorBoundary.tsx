@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useT } from "../i18n";
 import "./app.css";
 
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null; componentStack: string }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; onError?: () => void }, { error: Error | null; componentStack: string }> {
   state = { error: null as Error | null, componentStack: "" };
 
   static getDerivedStateFromError(error: unknown) {
@@ -12,6 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("App render failed", error, info);
     this.setState({ componentStack: info.componentStack ?? "" });
+    this.props.onError?.();
   }
 
   render() {

@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod app;
 pub mod auth;
+pub mod cleanup;
 pub mod files;
 pub mod git;
 pub mod hosts;

@@ -6,6 +6,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -15,8 +16,58 @@ import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 
+/** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
+export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
+  "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts"> = {
+  terminal: {
+    font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
+    line_height: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
+    fast_scroll_sensitivity: 5, scroll_on_input: true, copy_on_select: true, copy_trims_gutter: true,
+    right_click_paste: true, allow_osc52: true, word_separator: null, min_contrast: null, gpu: "auto",
+    theme_dark: "", theme_light: "", use_separate_light: true, color_overrides: {}, padding_x: null, padding_y: null,
+    middle_click_paste: false, bell_notify: false, attention_highlight: false, max_terminals: 256, shell: { kind: "auto" },
+  },
+  network: { proxy_url: null, proxy_bypass: null },
+  agents_launch: { claude: { args: "", env: [] }, codex: { args: "", env: [] }, trust_workspace: true },
+  chat: {
+    contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable", turn_diffs: true,
+    enter_queues: true, scroll_on_send: true, mark_new: true,
+  },
+  appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300 },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  notifications: { enabled: true, suppress_when_focused: true },
+  general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
+  quick_commands: { items: [] },
+  shortcuts: { bindings: {}, terminal_policy: "app_first" },
+  worktree: {
+    nest_by_project: true, refresh_local_base: false,
+    default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
+    auto_resume_on_restart: false, idle_sleep_minutes: null,
+  },
+  source_control: {
+    group_order: "changes_first", compare_base: "repository_default", auto_rename_branch: true,
+    auto_name_session: true, ai_enabled: true, custom_command: "",
+    recipes: {
+      commit_message: { agent: "none", args: "", template: "{basePrompt}" },
+      branch_name: { agent: "none", args: "", template: "{basePrompt}" },
+    },
+  },
+  cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
+};
+
+
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
+
+export function defaultProjectWorkflow(): ProjectWorkflow {
+  return {
+    icon: null, base_ref: null, worktree_root: null, setup_script: "",
+    setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
+    linked_paths: [], trust_workspace: null,
+  };
+}
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
@@ -84,7 +135,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
   };
 }
 
@@ -172,7 +223,7 @@ export function defaultSeed(): Seed {
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
     branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
-    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE },
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: defaultProjectWorkflow(),
   };
   return {
     settings: {
@@ -195,6 +246,8 @@ export function defaultSeed(): Seed {
       orca_import_enabled: true,
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
+      // settings blocks (S-SE-2): each package fills its own; empty until then
+      ...SETTINGS_BLOCK_DEFAULTS,
     },
     appInfo: {
       version: "0.1.0",

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
@@ -80,15 +80,7 @@ pub fn terminal_command(
                 .unwrap_or_default(),
         ),
         AgentKind::Codex => ("codex".into(), vec![]),
-        AgentKind::Blank => (
-            if which("pwsh.exe") {
-                "pwsh.exe"
-            } else {
-                "powershell.exe"
-            }
-            .into(),
-            vec![],
-        ),
+        AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
     }
 }
 
@@ -114,6 +106,7 @@ pub struct TerminalRuntime {
     // avoids keeping that entire cycle (and its PTYs) alive after Core is dropped.
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
     trackers: Mutex<HashMap<String, ActivityTracker>>,
+    operations: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
 }
@@ -126,6 +119,7 @@ impl TerminalRuntime {
             accounts: OnceLock::new(),
             reporter: OnceLock::new(),
             trackers: Mutex::new(HashMap::new()),
+            operations: Mutex::new(HashMap::new()),
             exited: Condvar::new(),
             weak_self: weak.clone(),
         });
@@ -157,6 +151,20 @@ impl TerminalRuntime {
         self.reporter.get().and_then(Weak::upgrade)
     }
 
+    fn operation(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut operations = self
+            .operations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        operations.retain(|_, operation| operation.strong_count() > 0);
+        if let Some(operation) = operations.get(id).and_then(Weak::upgrade) {
+            return operation;
+        }
+        let operation = Arc::new(Mutex::new(()));
+        operations.insert(id.into(), Arc::downgrade(&operation));
+        operation
+    }
+
     fn report_activity(&self, id: &str, activity: Activity) {
         let Some(reporter) = self.reporter() else {
             return;
@@ -177,19 +185,21 @@ impl TerminalRuntime {
     }
 
     pub fn open_shell(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let settings = self.settings.get()?;
         let (program, args) = terminal_command(AgentKind::Blank, None, on_path);
-        self.pty.open(
-            &terminal_key(session),
-            PtySpec {
-                program,
-                args,
-                cwd: PathBuf::from(&session.cwd),
-                env: vec![],
-                cols,
-                rows,
-            },
-            PtyHooks::none(),
-        )
+        let mut spec = PtySpec {
+            program,
+            args,
+            cwd: PathBuf::from(&session.cwd),
+            env: vec![],
+            cols,
+            rows,
+        };
+        super::hooks::spawn::command_spec(&settings, AgentKind::Blank, &mut spec)?;
+        self.pty
+            .open(&terminal_key(session), spec, PtyHooks::none())
     }
 
     /// What `pty_open` does: start the session's PTY when none is running (a terminal session after its exit, or
@@ -221,10 +231,20 @@ impl TerminalRuntime {
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
     /// causes is recorded and leaves it there, then the PTY ends. Its wake is `start`.
     pub fn sleep(&self, session_id: &str) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);
         }
-        self.stop(session_id)
+        self.stop_locked(session_id)
+    }
+
+    fn stop_locked(&self, session_id: &str) -> Result<()> {
+        if self.pty.is_alive(session_id) {
+            self.pty.kill(session_id)
+        } else {
+            Ok(())
+        }
     }
 
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
@@ -239,11 +259,15 @@ impl TerminalRuntime {
 
 impl SessionRuntime for TerminalRuntime {
     fn forget(&self, session_id: &str) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         self.pty.forget(session_id)?;
         self.pty.forget(&format!("{session_id}:shell"))
     }
 
     fn start(&self, session: &Session) -> Result<()> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         // Serialize start, bytes, ticker and exit so an immediate exit cannot be
         // overwritten by Spawned/Idle, and a previous run cannot end a restart.
         let mut trackers = self.trackers.lock().unwrap();
@@ -289,13 +313,22 @@ impl SessionRuntime for TerminalRuntime {
             let (mut program, args) =
                 terminal_command(session.agent, resume_ref.as_deref(), on_path);
             let override_path = match session.agent {
-                AgentKind::Claude => settings.claude_path,
-                AgentKind::Codex => settings.codex_path,
+                AgentKind::Claude => settings.claude_path.clone(),
+                AgentKind::Codex => settings.codex_path.clone(),
                 AgentKind::Blank => None,
             };
             if let Some(path) = override_path {
                 program = path;
             }
+            let mut spec = PtySpec {
+                program,
+                args,
+                cwd: PathBuf::from(&session.cwd),
+                env: terminal_env(session.agent, account.as_ref()),
+                cols: 80,
+                rows: 24,
+            };
+            super::hooks::spawn::command_spec(&settings, session.agent, &mut spec)?;
             trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
@@ -303,14 +336,7 @@ impl SessionRuntime for TerminalRuntime {
             let exit_id = session.id.clone();
             self.pty.open(
                 &session.id,
-                PtySpec {
-                    program,
-                    args,
-                    cwd: PathBuf::from(&session.cwd),
-                    env: terminal_env(session.agent, account.as_ref()),
-                    cols: 80,
-                    rows: 24,
-                },
+                spec,
                 PtyHooks {
                     on_bytes: Box::new(move |bytes| {
                         let Some(runtime) = bytes_runtime.upgrade() else {
@@ -349,11 +375,9 @@ impl SessionRuntime for TerminalRuntime {
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {
-        if self.pty.is_alive(session_id) {
-            self.pty.kill(session_id)
-        } else {
-            Ok(())
-        }
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.stop_locked(session_id)
     }
 
     fn is_running(&self, session_id: &str) -> bool {
@@ -369,6 +393,101 @@ fn on_path(program: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-TM-2, S-TM-3
+    #[cfg(windows)]
+    #[test]
+    fn concurrent_wake_and_sleep_ends_sleeping_without_live_pty() {
+        use crate::{
+            events::RecordingSink,
+            model::{AddMode, AddProjectInput, CreateSessionInput, SettingsPatch},
+            Core,
+        };
+        use std::sync::mpsc;
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Claude,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        core.sleep_session(&session.id).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while core.pty.is_alive(&session.id)
+            || core
+                .terminal
+                .trackers
+                .lock()
+                .unwrap()
+                .contains_key(&session.id)
+        {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *core.pty.before_spawn.lock().unwrap() = Some(Box::new(move |_| {
+            entered_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        }));
+        let core = Arc::new(core);
+        let waking = core.clone();
+        let id = session.id.clone();
+        let wake = std::thread::spawn(move || waking.wake_session(&id));
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let sleeping = core.clone();
+        let id = session.id.clone();
+        let (slept_tx, slept_rx) = mpsc::channel();
+        let sleep = std::thread::spawn(move || {
+            let result = sleeping.sleep_session(&id);
+            slept_tx.send(()).unwrap();
+            result
+        });
+        let returned_during_start = slept_rx.recv_timeout(Duration::from_millis(500)).is_ok();
+        let state_during_start = core.sessions.get(&session.id).unwrap().state;
+        release_tx.send(()).unwrap();
+        wake.join().unwrap().unwrap();
+        sleep.join().unwrap().unwrap();
+        // Cleanup before asserting so even a regression leaves no shell behind.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while core.pty.is_alive(&session.id) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let live = core.pty.is_alive(&session.id);
+        core.pty.kill_all();
+        assert_eq!(
+            state_during_start,
+            SessionState::Starting,
+            "sleep changed state before wake finished starting"
+        );
+        assert!(
+            !returned_during_start,
+            "sleep returned before wake finished starting"
+        );
+        assert!(!live, "wake left a live PTY after sleep");
+        assert_eq!(
+            core.sessions.get(&session.id).unwrap().state,
+            SessionState::Sleeping
+        );
+    }
 
     fn mk_session(id: &str, mode: SessionMode) -> Session {
         Session {

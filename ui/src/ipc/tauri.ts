@@ -18,6 +18,7 @@ import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { SendOutcome } from "../bindings/SendOutcome";
@@ -158,6 +159,10 @@ export class TauriApi implements Api {
     return invoke<BranchPlan | null>("session_branch_plan", { input });
   }
 
+  openIn(id: string, path: string): Promise<void> {
+    return invoke<void>("open_in", { id, path });
+  }
+
   openInEditor(path: string): Promise<void> {
     return invoke<void>("open_in_editor", { path });
   }
@@ -174,6 +179,14 @@ export class TauriApi implements Api {
 
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
     return invoke<void>("pty_resize", { sessionId, cols, rows });
+  }
+
+  ptyList(): Promise<PtyInfo[]> {
+    return invoke<PtyInfo[]>("pty_list");
+  }
+
+  ptyKill(id: string): Promise<void> {
+    return invoke<void>("pty_kill", { id });
   }
 
   accountsList(): Promise<Account[]> {
@@ -212,6 +225,10 @@ export class TauriApi implements Api {
 
   openLoginUrl(url: string): Promise<void> {
     return invoke<void>("open_login_url", { url });
+  }
+
+  openDocsUrl(url: string): Promise<void> {
+    return invoke<void>("open_docs_url", { url });
   }
 
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {

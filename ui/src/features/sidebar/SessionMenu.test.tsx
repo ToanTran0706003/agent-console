@@ -76,8 +76,9 @@ test("sleep_wake_item_follows_state", async () => {
   }
 });
 
+// S-SE-10: an idle agent sleeps at once; a working one asks first (SessionMenu.general.test.tsx)
 test("Sleep and Wake call the api for the session, in English too", async () => {
-  const sleeping = await open(mkSession({ id: "s1", state: "working" }));
+  const sleeping = await open(mkSession({ id: "s1", state: "waiting_input" }));
   await sleeping.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
   expect(sleeping.api.calls.at(-1)).toEqual({ name: "sessionSleep", args: ["s1"] });
   expect(sleeping.onClose).toHaveBeenCalled();
@@ -93,7 +94,7 @@ test("Sleep and Wake call the api for the session, in English too", async () => 
 });
 
 test("a refused sleep or wake is flashed", async () => {
-  const sleeping = await open(mkSession({ id: "s1", state: "working" }));
+  const sleeping = await open(mkSession({ id: "s1", state: "waiting_input" }));
   sleeping.api.failNext("sessionSleep", "session service is closed");
   await sleeping.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
   expect(await screen.findByRole("status")).toHaveTextContent("session service is closed");

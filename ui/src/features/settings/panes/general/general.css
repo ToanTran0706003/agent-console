@@ -1,0 +1,8 @@
+/* @scale-checked */
+.open-in { flex-wrap: wrap; }
+.open-in > .settings-label { flex: 1 1 100%; }
+.open-in-list { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.open-in-app { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.open-in-program { font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
+.open-in-empty { width: 100%; }
+.open-in-add { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }

@@ -21,6 +21,52 @@ pub async fn open_login_url(url: String) -> Result<(), String> {
     .await
 }
 
+/// Install-docs pages the Agents pane may open (exact URLs, nothing else).
+const DOCS_URLS: [&str; 2] = [
+    "https://docs.anthropic.com/en/docs/claude-code/setup",
+    "https://github.com/openai/codex",
+];
+
+fn is_docs_url(url: &str) -> bool {
+    DOCS_URLS.contains(&url)
+}
+
+/// Open an allow-listed docs page in the system browser (no shell: rundll32 gets the URL as one argument).
+#[tauri::command]
+pub async fn open_docs_url(url: String) -> Result<(), String> {
+    if !is_docs_url(&url) {
+        return Err("this link is not allowed".into());
+    }
+    blocking(move || {
+        ac_core::proc::cmd("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .status()?;
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod docs_url_tests {
+    // S-SE-4
+    #[test]
+    fn only_the_listed_docs_urls_open() {
+        assert!(super::is_docs_url("https://github.com/openai/codex"));
+        assert!(super::is_docs_url(
+            "https://docs.anthropic.com/en/docs/claude-code/setup"
+        ));
+        for bad in [
+            "https://github.com/openai/codex/../evil",
+            "https://github.com/openai/codex?x=1",
+            "http://github.com/openai/codex",
+            "file:///C:/Windows/System32/calc.exe",
+            "",
+        ] {
+            assert!(!super::is_docs_url(bad), "{bad}");
+        }
+    }
+}
+
 /// Who is logged in under this login folder (`None`: the CLI's own default). The CLI is started, which takes up to a
 /// couple of seconds: off the async workers.
 #[tauri::command]

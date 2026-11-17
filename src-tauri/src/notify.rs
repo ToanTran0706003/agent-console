@@ -109,6 +109,7 @@ impl Notifier {
             open.as_deref(),
             &session.id,
             &prefs,
+            &settings.notifications,
         )?;
         *lock(&self.pending_open) = Some((session.id.clone(), now));
         Some((kind, settings.language))

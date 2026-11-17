@@ -1,0 +1,278 @@
+use std::path::{Path, PathBuf};
+
+use std::time::Duration;
+
+use crate::agents::event::AgentEvent;
+use crate::git::{run_git, worktree};
+use crate::model::{Project, Session, Settings};
+use crate::sessions::SessionService;
+use crate::settings_blocks::ProjectWorkflow;
+use crate::{CoreError, Result};
+
+pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> PathBuf {
+    let root = project
+        .config
+        .workflow
+        .worktree_root
+        .as_ref()
+        .or(settings.worktree_root.as_ref())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_path.parent().unwrap_or(repo_path).join(".worktrees"));
+    if settings.worktree.nest_by_project {
+        // Group projects historically nest by their selected repository, not the enclosing group.
+        let project_path = if project.kind == crate::model::ProjectKind::Group {
+            repo_path
+        } else {
+            Path::new(&project.root_path)
+        };
+        root.join(project_path.file_name().unwrap_or(project_path.as_os_str()))
+    } else {
+        root
+    }
+}
+
+pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Result<()> {
+    if settings.worktree.refresh_local_base {
+        if let Err(error) = worktree::refresh_local_base(repo, base) {
+            tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
+        }
+    }
+    run_git(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{base}^{{commit}}"),
+        ],
+    )
+    .map_err(|_| CoreError::Invalid(format!("Base ref does not exist: {base}")))?;
+    Ok(())
+}
+
+fn script_command(script: &str, repo: &Path, session: &Session) -> std::process::Command {
+    let mut command = crate::proc::cmd("powershell");
+    command
+        .args(["-NoProfile", "-Command", script])
+        .current_dir(&session.cwd)
+        .env("AC_ROOT_PATH", repo)
+        .env("AC_WORKTREE_PATH", &session.cwd)
+        .env("AC_WORKSPACE_NAME", &session.title);
+    command
+}
+
+fn run_script(
+    script: &str,
+    repo: &Path,
+    session: &Session,
+    timeout: Duration,
+    kind: &str,
+) -> Result<()> {
+    let output = crate::proc::run_capture(script_command(script, repo, session), timeout)
+        .ok_or_else(|| {
+            CoreError::Process(format!(
+                "{kind} script could not start or exceeded its timeout"
+            ))
+        })?;
+    if !output.success {
+        return Err(CoreError::Process(format!(
+            "{kind} script failed: {}",
+            output.stderr.trim()
+        )));
+    }
+    Ok(())
+}
+
+fn link_paths(workflow: &ProjectWorkflow, repo: &Path, destination: &Path) -> Result<()> {
+    let repo = repo.canonicalize()?;
+    let destination = destination.canonicalize()?;
+    for relative in &workflow.linked_paths {
+        let path: PathBuf = relative.split(['/', '\\']).collect();
+        let result = (|| -> Result<()> {
+            let source = match repo.join(&path).canonicalize() {
+                Ok(path) if path.starts_with(&repo) => path,
+                Ok(_) => {
+                    return Err(CoreError::Invalid(format!(
+                        "Linked source escapes repo: {relative}"
+                    )))
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let target = destination.join(&path);
+            if source.starts_with(&destination) || destination.starts_with(&source) {
+                return Err(CoreError::Invalid(format!(
+                    "Linked path would contain the worktree: {relative}"
+                )));
+            }
+            let parent = target
+                .parent()
+                .ok_or_else(|| CoreError::Invalid(relative.clone()))?;
+            let mut ancestor = parent;
+            while !ancestor.exists() {
+                ancestor = ancestor
+                    .parent()
+                    .ok_or_else(|| CoreError::Invalid(relative.clone()))?;
+            }
+            if !ancestor.canonicalize()?.starts_with(&destination) {
+                return Err(CoreError::Invalid(format!(
+                    "Linked destination escapes worktree: {relative}"
+                )));
+            }
+            std::fs::create_dir_all(parent)?;
+            if let Ok(existing) = target.symlink_metadata() {
+                let resolved = target.canonicalize()?;
+                if resolved == source {
+                    return Ok(());
+                }
+                if !resolved.starts_with(&destination) {
+                    return Err(CoreError::Invalid(format!(
+                        "Linked destination escapes worktree: {relative}"
+                    )));
+                }
+                // Only pristine checkout copies under this newly created worktree are replaced.
+                if existing.is_dir() {
+                    std::fs::remove_dir_all(&target)?;
+                } else {
+                    std::fs::remove_file(&target)?;
+                }
+            }
+            if source.is_dir() {
+                directory_junction(&source, &target)?;
+            } else if source.is_file() {
+                std::fs::copy(source, target)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            tracing::warn!(%relative, %error, "cannot link missing or inaccessible path; skipping");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn directory_junction(source: &Path, target: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut command = crate::proc::cmd("cmd.exe");
+    command.args(["/D", "/C"]).raw_arg(format!(
+        "mklink /J \"{}\" \"{}\"",
+        target.display(),
+        source.display()
+    ));
+    let output = crate::proc::run_capture(command, Duration::from_secs(30))
+        .ok_or_else(|| CoreError::Process("Cannot create directory junction".into()))?;
+    if !output.success {
+        return Err(CoreError::Process(output.stderr));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn directory_junction(_: &Path, _: &Path) -> Result<()> {
+    Err(CoreError::Invalid(
+        "Directory junctions require Windows".into(),
+    ))
+}
+
+pub(crate) fn after_create(
+    service: &SessionService,
+    project: &Project,
+    repo: &Path,
+    session: &Session,
+    run_setup: Option<bool>,
+) -> Result<()> {
+    let workflow = &project.config.workflow;
+    link_paths(workflow, repo, Path::new(&session.cwd))?;
+    if workflow.setup_script.trim().is_empty() || !workflow.setup_policy.should_run(run_setup) {
+        return Ok(());
+    }
+    let script = workflow.setup_script.clone();
+    if workflow.wait_for_setup {
+        run_script(&script, repo, session, Duration::from_secs(600), "setup")
+    } else {
+        let service = service.weak_self.clone();
+        let repo = repo.to_path_buf();
+        let session = session.clone();
+        std::thread::spawn(move || {
+            let result = run_script(&script, &repo, &session, Duration::from_secs(600), "setup");
+            if let Err(error) = &result {
+                tracing::warn!(id = %session.id, %error, "background setup failed");
+            }
+            if let Some(service) = service.upgrade() {
+                let text = if result.is_ok() {
+                    "notice.setup_done"
+                } else {
+                    "notice.setup_failed"
+                };
+                if let Err(error) =
+                    service.append_event(&session.id, AgentEvent::Notice { text: text.into() })
+                {
+                    tracing::warn!(id = %session.id, %error, "cannot append setup notice");
+                }
+            }
+        });
+        Ok(())
+    }
+}
+
+pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) {
+    let script = &project.config.workflow.archive_script;
+    if !script.trim().is_empty() {
+        if let Err(error) = run_script(script, repo, session, Duration::from_secs(120), "archive") {
+            tracing::warn!(id = %session.id, %error, "archive failed; removing worktree anyway");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ProjectConfig, ProjectKind};
+
+    // S-SE-5: preserve the pre-settings layout for repositories inside a group (R8).
+    #[test]
+    fn g2_root_preserves_group_repo_layout() {
+        let project = Project {
+            id: "p".into(),
+            name: "Group".into(),
+            root_path: "C:/code/group".into(),
+            kind: ProjectKind::Group,
+            color: "blue".into(),
+            hidden: false,
+            sort: 0,
+            repos: vec![],
+            config: ProjectConfig::default(),
+        };
+        assert_eq!(
+            root(
+                &Settings::default(),
+                &project,
+                Path::new("C:/code/group/api")
+            ),
+            PathBuf::from("C:/code/group/.worktrees/api")
+        );
+    }
+
+    // S-SE-5: links also replace the pristine copies Git checked out for tracked paths.
+    #[cfg(windows)]
+    #[test]
+    fn g2_linked_directory_replaces_checkout_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let destination = dir.path().join("worktree");
+        for path in [&repo, &destination] {
+            std::fs::create_dir_all(path.join("shared")).unwrap();
+            std::fs::write(path.join("shared/value"), "old").unwrap();
+        }
+        let workflow = ProjectWorkflow {
+            linked_paths: vec!["shared".into()],
+            ..Default::default()
+        };
+        link_paths(&workflow, &repo, &destination).unwrap();
+        std::fs::write(repo.join("shared/value"), "changed").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(destination.join("shared/value")).unwrap(),
+            "changed"
+        );
+    }
+}

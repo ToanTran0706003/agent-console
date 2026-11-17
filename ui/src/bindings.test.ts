@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Settings } from "./bindings/Settings";
 import type { SettingsPatch } from "./bindings/SettingsPatch";
+import { SETTINGS_BLOCK_DEFAULTS } from "./ipc/seed";
 
 test("generated Settings binding matches the Rust shape", () => {
   const s: Settings = {
@@ -13,6 +14,7 @@ test("generated Settings binding matches the Rust shape", () => {
     onboarding_done: false,
     orca_import_enabled: true,
     claude_defaults: { permission_mode: "ask" }, codex_defaults: { permission_mode: "ask" },
+    ...SETTINGS_BLOCK_DEFAULTS,
   };
   expect(s.sidebar.layout).toBe("detailed");
 });

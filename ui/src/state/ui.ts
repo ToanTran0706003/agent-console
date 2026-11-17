@@ -13,7 +13,8 @@ import { useSessions } from "./sessions";
 import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
-export type SettingsSection = "general" | "agents" | "accounts" | "notifications" | "git" | "projects" | "hosts" | "shortcuts" | "about";
+export type SettingsSection = string;
+export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";
 /**
@@ -43,6 +44,8 @@ type UiData = {
   dialog: Dialog | null;
   createDialog: CreateDialog;
   settingsSection: SettingsSection | null;
+  settingsTarget: SettingsTarget | null;
+  settingsReturnView: Exclude<View, "settings">;
   /** Projects whose row is expanded in the sidebar. */
   openProjects: Set<string>;
   /** Projects that show their finished sessions even when `settings.sidebar.show_done` is off. */
@@ -75,6 +78,8 @@ type UiState = UiData & {
   openCreate(prefill?: CreatePrefill): void;
   closeCreate(): void;
   openSettings(section?: SettingsSection): void;
+  openSettingsTarget(target: SettingsTarget): void;
+  closeSettings(): void;
   toggleProject(id: string): void;
   toggleShowDone(id: string): void;
   reset(): void;
@@ -96,6 +101,8 @@ const initial = (): UiData => ({
   dialog: null,
   createDialog: { open: false },
   settingsSection: null,
+  settingsTarget: null,
+  settingsReturnView: "chat",
   openProjects: new Set(),
   showDoneProjects: new Set(),
 });
@@ -170,9 +177,20 @@ export const useUi = create<UiState>()((set, get) => ({
   closeDialog: () => set({ dialog: null }),
   openCreate: prefill => set({ createDialog: { open: true, ...prefill } }),
   closeCreate: () => set({ createDialog: { open: false } }),
-  openSettings: section => {
+  openSettings: section => get().openSettingsTarget({ pane: section ?? "general" }),
+  openSettingsTarget: target => {
+    if (target.intent === "toggle" && get().view === "settings" && get().settingsSection === target.pane) {
+      get().closeSettings();
+      return;
+    }
+    const from = get().view;
+    if (from !== "settings") set({ settingsReturnView: from });
     get().setView("settings");
-    set({ settingsSection: section ?? null });
+    set({ settingsSection: target.pane, settingsTarget: { ...target } });
+  },
+  closeSettings: () => {
+    get().setView(get().settingsReturnView);
+    set({ settingsTarget: null });
   },
   toggleProject: id => set(s => ({ openProjects: toggled(s.openProjects, id) })),
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),

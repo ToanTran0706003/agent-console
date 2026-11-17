@@ -27,6 +27,7 @@ import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
+import { SettingsEffects } from "../features/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
@@ -47,6 +48,8 @@ function AppBody() {
   const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
   const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  useEffect(() => { if (view !== "settings") setSettingsFailed(false); }, [view]);
   const scale = useSettings(s => s.settings?.ui_scale);
   const scaleSaves = useRef(Promise.resolve());
 
@@ -150,15 +153,16 @@ function AppBody() {
   const showDetails = detailsOpen && view === "chat" && openSession !== undefined;
   return (
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
-      <TitleBar />
-      <Sidebar />
-      <main className="main">
+      <SettingsEffects />
+      {(view !== "settings" || settingsFailed) && <TitleBar />}
+      {(view !== "settings" || settingsFailed) && <Sidebar />}
+      <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
         {view === "chat" && <ErrorBoundary key="chat">{openSession ? <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
-        {view === "settings" && <ErrorBoundary key="settings"><SettingsPage /></ErrorBoundary>}
+        {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
-      <StatusBar />
+      {(view !== "settings" || settingsFailed) && <StatusBar />}
       <Flash />
       <Palette />
       <CreateWorktreeDialog />

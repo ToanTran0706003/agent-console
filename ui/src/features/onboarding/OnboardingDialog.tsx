@@ -8,7 +8,7 @@ import { useSettings } from "../../state/settings";
 import { Modal } from "../../ui/Modal";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { ProviderAccounts } from "../settings/sections/AccountsSection";
+import { ProviderAccounts } from "../settings/panes/accounts";
 import "../accounts/accounts.css";
 
 const PROVIDERS: Provider[] = ["claude", "codex"];

@@ -68,3 +68,73 @@ fn core_open_reports_corrupt_db() {
         .expect("must fail, not panic");
     assert!(!err.to_string().is_empty());
 }
+
+#[test]
+fn file_database_uses_wal_with_normal_synchronous_on_every_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    for _ in 0..2 {
+        let db = ac_core::db::Db::open(&path).unwrap();
+        let conn = db.conn();
+        let journal: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        let synchronous: i64 = conn
+            .query_row("PRAGMA synchronous", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(journal, "wal");
+        assert_eq!(synchronous, 1, "WAL should use synchronous=NORMAL");
+    }
+}
+
+#[test]
+fn opens_a_version_six_database_without_reapplying_migrations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v6.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for migration in [
+            include_str!("../src/db/migrations/0001_init.sql"),
+            include_str!("../src/db/migrations/0002_ledger.sql"),
+            include_str!("../src/db/migrations/0003_permission_mode.sql"),
+            include_str!("../src/db/migrations/0004_agent_controls.sql"),
+            "ALTER TABLE accounts ADD COLUMN organization TEXT; ALTER TABLE accounts ADD COLUMN last_authenticated_at TEXT;",
+            "CREATE TABLE usage_snapshots_virtual (account_id TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('claude','codex')), window TEXT NOT NULL, used_percent REAL NOT NULL, resets_at TEXT, observed_at TEXT NOT NULL, PRIMARY KEY(account_id, window));
+            INSERT OR REPLACE INTO usage_snapshots_virtual SELECT CASE WHEN a.config_dir IS NULL THEN 'system:' || a.provider ELSE a.id END, a.provider, u.window, u.used_percent, u.resets_at, u.observed_at FROM usage_snapshots u JOIN accounts a ON a.id = u.account_id;
+            DROP TABLE usage_snapshots; ALTER TABLE usage_snapshots_virtual RENAME TO usage_snapshots;",
+        ] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.execute_batch("INSERT INTO accounts(id,provider,label,config_dir,organization,last_authenticated_at) VALUES ('a','claude','work','C:/login','Org','time'); INSERT INTO usage_snapshots VALUES ('system:claude','claude','weekly',42,NULL,'time'); PRAGMA user_version = 6;").unwrap();
+    }
+    for _ in 0..2 {
+        let db = ac_core::db::Db::open(&path).unwrap();
+        let conn = db.conn();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 9);
+        // S-SE-12: upgrade legacy databases once, with naming provenance absent.
+        let columns: i64 = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('sessions') WHERE name IN ('auto_branch','first_prompt_named')",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(columns, 2);
+        let identity: (String, String) = conn
+            .query_row(
+                "SELECT organization,last_authenticated_at FROM accounts WHERE id='a'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(identity, ("Org".into(), "time".into()));
+        let usage: f64 = conn
+            .query_row(
+                "SELECT used_percent FROM usage_snapshots WHERE account_id='system:claude'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(usage, 42.0);
+    }
+}

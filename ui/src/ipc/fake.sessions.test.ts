@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import { FakeApi } from "./fake";
-import { defaultSeed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed } from "./seed";
 
 test("FakeApi create → list → delete round trip and failNext", async () => {
   const api = new FakeApi(defaultSeed());
@@ -92,7 +92,7 @@ test("create: the same name twice is refused with git's message, nothing is adde
 
 test("create in a folder project: no worktree, cwd is the project root", async () => {
   const api = new FakeApi();
-  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() } });
   const s = await api.sessionCreate({ project_id: "f", agent: "blank", mode: "terminal" } as CreateSessionInput);
   expect(s.worktree).toBeNull();
   expect(s.cwd).toBe("C:\\notes");
@@ -182,7 +182,7 @@ test("branch plan: a free name is free, a taken one offers the next free name, a
   // nothing to decide: no name and no branch, a name with no letters, a folder project
   expect(await plan({})).toBeNull();
   expect(await plan({ name: "🙂" })).toBeNull();
-  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() } });
   expect(await plan({ project_id: "f", name: "notes" })).toBeNull();
   await expect(plan({ project_id: "nope", name: "x" })).rejects.toThrow("not found: project nope");
 });

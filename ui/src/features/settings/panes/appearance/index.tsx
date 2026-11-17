@@ -1,0 +1,85 @@
+import { useRef, useState, type ReactNode } from "react";
+import type { AppearanceSettings } from "../../../../bindings/AppearanceSettings";
+import type { StatusbarSettings } from "../../../../bindings/StatusbarSettings";
+import type { Language } from "../../../../bindings/Language";
+import { useT } from "../../../../i18n";
+import { errorText } from "../../../../ipc/errorText";
+import { UI_SCALES, useSettings } from "../../../../state/settings";
+import { Switch } from "../../../../ui/Switch";
+import { TextControl, type PreferenceProps } from "../../controls";
+import type { SettingsPane } from "../../registry";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { useSettingsBlock } from "../../useSettingsBlock";
+import "./appearance.css";
+
+function AppearanceSection({ settings: s, save, errors, visible }: PreferenceProps) {
+  const t = useT();
+  const [appearance, setAppearance] = useSettingsBlock("appearance");
+  const [statusbar, setStatusbar] = useSettingsBlock("statusbar");
+  const [blockErrors, setBlockErrors] = useState<Record<string, string>>({});
+  const pending = useRef(Promise.resolve(true));
+  async function saveBlock(id: string, write: () => Promise<void>) {
+    const result = pending.current.then(async () => {
+      try {
+        await write();
+        setBlockErrors(previous => ({ ...previous, [id]: "" }));
+        return true;
+      } catch (error) {
+        setBlockErrors(previous => ({ ...previous, [id]: errorText(error) }));
+        return false;
+      }
+    });
+    pending.current = result;
+    return result;
+  }
+  const saveAppearance = (id: string, patch: Partial<AppearanceSettings>) => saveBlock(id, () => setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), ...patch }));
+  const saveStatusbar = (id: string, patch: Partial<StatusbarSettings>) => saveBlock(id, () => setStatusbar({ ...(useSettings.getState().settings?.statusbar ?? statusbar), ...patch }));
+  const row = (id: string, key: string, children: ReactNode) => visible(id) && <SettingsRow key={id} id={id} label={t(key)} description={t(`${key}Description`)} error={blockErrors[id] ?? errors[id]}>{children}</SettingsRow>;
+  return <div className="appearance-pane">
+    <SettingsGroup>
+      {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
+      {row("general.language", "settings.language", <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
+        <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
+      </select>)}
+      {row("general.scale", "settings.uiScale", <select id="general.scale" className="select" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
+        {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
+      </select>)}
+    </SettingsGroup>
+    <SettingsGroup>
+      {row("appearance.font", "settings.u.font", <TextControl id="appearance.font" value={appearance.app_font_family} placeholder={t("settings.u.defaultFont")} save={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.u.sidebar")}>
+      {row("appearance.pinned", "settings.u.pinned", <Switch id="appearance.pinned" aria-label={t("settings.u.pinned")} checked={appearance.show_pinned_in_groups} onCheckedChange={show_pinned_in_groups => void saveAppearance("appearance.pinned", { show_pinned_in_groups })} />)}
+      {/* ponytail: show_git_ignored is stored but the Files view has no ignored flag yet, so no switch until it does */}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.u.statusbar")}>
+      {row("statusbar.usage", "settings.u.usage", <Segmented label={t("settings.u.usage")} value={statusbar.usage_display} options={(["used", "remaining"] as const).map(value => ({ value, label: t(`settings.u.${value}`) }))} onChange={usage_display => void saveStatusbar("statusbar.usage", { usage_display })} />)}
+      {row("statusbar.claude", "settings.u.claude", <Switch id="statusbar.claude" aria-label={t("settings.u.claude")} checked={statusbar.show_claude} onCheckedChange={show_claude => void saveStatusbar("statusbar.claude", { show_claude })} />)}
+      {row("statusbar.codex", "settings.u.codex", <Switch id="statusbar.codex" aria-label={t("settings.u.codex")} checked={statusbar.show_codex} onCheckedChange={show_codex => void saveStatusbar("statusbar.codex", { show_codex })} />)}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.u.cards")}>
+      {row("appearance.cache", "settings.u.cache", <Switch id="appearance.cache" aria-label={t("settings.u.cache")} checked={appearance.cache_timer} onCheckedChange={cache_timer => void saveAppearance("appearance.cache", { cache_timer })} />)}
+      {appearance.cache_timer && row("appearance.ttl", "settings.u.ttl", <Segmented label={t("settings.u.ttl")} value={String(appearance.cache_timer_ttl_secs)} options={[{ value: "300", label: t("settings.u.fiveMinutes") }, { value: "3600", label: t("settings.u.oneHour") }]} onChange={value => void saveAppearance("appearance.ttl", { cache_timer_ttl_secs: Number(value) })} />)}
+    </SettingsGroup>
+  </div>;
+}
+
+export const pane = {
+  id: "appearance", group: "interface", icon: "sun", order: 0,
+  titleKey: "settings.section.appearance", descKey: "settings.pane.appearance.description",
+  entries: [
+    { id: "general.theme", titleKey: "settings.theme", descKey: "settings.themeDescription", keywords: ["theme", "appearance", "chủ đề", "sáng", "tối"] },
+    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt"] },
+    { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
+    { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
+    { id: "appearance.pinned", titleKey: "settings.u.pinned", descKey: "settings.u.pinnedDescription", keywords: ["pinned", "ghim", "groups", "nhóm"] },
+    { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },
+    { id: "statusbar.claude", titleKey: "settings.u.claude", descKey: "settings.u.claudeDescription", keywords: ["Claude", "status bar", "thanh trạng thái"] },
+    { id: "statusbar.codex", titleKey: "settings.u.codex", descKey: "settings.u.codexDescription", keywords: ["Codex", "status bar", "thanh trạng thái"] },
+    { id: "appearance.cache", titleKey: "settings.u.cache", descKey: "settings.u.cacheDescription", keywords: ["cache", "timer", "bộ nhớ", "đếm ngược"] },
+    { id: "appearance.ttl", titleKey: "settings.u.ttl", descKey: "settings.u.ttlDescription", keywords: ["TTL", "duration", "thời hạn", "5 phút", "1 giờ"] },
+  ],
+  Component: AppearanceSection,
+} satisfies SettingsPane;

@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
@@ -40,7 +41,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultSeed, statusKey, type Seed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, statusKey, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -131,6 +132,7 @@ export class FakeApi implements Api {
   private failures = new Map<string, string>();
   /** Where each running pty's output goes: what its last `ptyOpen` was given. A pty that exited has none. */
   private ptys = new Map<string, (data: string) => void>();
+  private ptyInfos = new Map<string, PtyInfo>();
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
@@ -174,7 +176,7 @@ export class FakeApi implements Api {
     this.log("settingsSet", patch);
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
-      if (value !== undefined) settings[key] = value;
+      if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
     return structuredClone(this.seed.settings);
@@ -445,6 +447,11 @@ export class FakeApi implements Api {
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
+  async openIn(id: string, path: string): Promise<void> {
+    this.log("openIn", id, path);
+    if (!this.seed.settings.general.open_in.some(app => app.id === id)) throw new Error(`unknown open_in id: ${id}`);
+  }
+
   async openInEditor(path: string): Promise<void> {
     this.log("openInEditor", path);
   }
@@ -452,6 +459,11 @@ export class FakeApi implements Api {
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
   async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
     this.log("ptyOpen", sessionId, cols, rows, onData);
+    if (!this.ptys.has(sessionId)) {
+      const limit = this.seed.settings.terminal.max_terminals;
+      if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: this.seed.sessions.find(s => s.id === sessionId)?.title ?? null });
+    }
     this.ptys.set(sessionId, onData);
     onData("fake shell\r\n> ");
   }
@@ -463,6 +475,18 @@ export class FakeApi implements Api {
 
   async ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
     this.log("ptyResize", sessionId, cols, rows);
+  }
+
+  async ptyList(): Promise<PtyInfo[]> {
+    this.log("ptyList");
+    return structuredClone([...this.ptyInfos.values()]);
+  }
+
+  async ptyKill(id: string): Promise<void> {
+    this.log("ptyKill", id);
+    if (!this.ptys.has(id)) return;
+    if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
+    else { this.ptys.delete(id); this.ptyInfos.delete(id); }
   }
 
   async accountsList(): Promise<Account[]> {
@@ -532,6 +556,11 @@ export class FakeApi implements Api {
 
   async openLoginUrl(url: string): Promise<void> {
     this.log("openLoginUrl", url);
+  }
+
+  async openDocsUrl(url: string): Promise<void> {
+    this.log("openDocsUrl", url);
+    if (url !== "https://docs.anthropic.com/en/docs/claude-code/setup" && url !== "https://github.com/openai/codex") throw new Error("this link is not allowed");
   }
 
   /** As `accountAdd` on a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
@@ -651,6 +680,7 @@ export class FakeApi implements Api {
    * state moves to `exited` after it; the pty then says nothing until it is opened again. Not a command, so not in `calls`.
    */
   ptyExit(sessionId: string, code: number | null): void {
+    this.ptyInfos.delete(sessionId);
     const session = this.sessionById(sessionId);
     this.ptys.delete(sessionId);
     const items = (this.seed.transcripts[sessionId] ??= []);
@@ -751,7 +781,7 @@ export class FakeApi implements Api {
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
-        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null },
+        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
       };
     });
     this.seed.projects.push(...made);
