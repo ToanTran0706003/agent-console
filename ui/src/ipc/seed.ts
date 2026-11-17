@@ -29,8 +29,17 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   },
   network: { proxy_url: null, proxy_bypass: null },
   agents_launch: { claude: { args: "", env: [] }, codex: { args: "", env: [] }, trust_workspace: true },
-  chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {},
-  worktree: {}, cleanup: {}, usage: {}, shortcuts: {},
+  chat: {
+    contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable", turn_diffs: true,
+    enter_queues: true, scroll_on_send: true, mark_new: true,
+  },
+  appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300 },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  notifications: { enabled: true, suppress_when_focused: true },
+  general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
+  quick_commands: { items: [] },
+  shortcuts: { bindings: {}, terminal_policy: "app_first" },
+  source_control: {}, worktree: {}, cleanup: {}, usage: {},
 };
 
 

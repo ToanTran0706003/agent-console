@@ -14,6 +14,46 @@ const EDITOR_WAIT: Duration = Duration::from_secs(5);
 
 const CODE_NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
 
+/// Launch a configured program directly. Only a complete "{path}" argument is
+/// substituted; std's batch-file argument quoting keeps shell metacharacters literal.
+pub fn open_in(
+    settings: &crate::settings_blocks::GeneralSettings,
+    id: &str,
+    path: &Path,
+) -> Result<()> {
+    ensure_exists(path)?;
+    let entry = settings
+        .open_in
+        .iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| CoreError::Invalid(format!("unknown open_in id: {id}")))?;
+    let program = crate::proc::resolve_program(&entry.program)
+        .ok_or_else(|| CoreError::Invalid(format!("{} not found on PATH", entry.program)))?;
+    let args: Vec<OsString> = entry
+        .args
+        .iter()
+        .map(|arg| {
+            if arg == "{path}" {
+                path.as_os_str().to_owned()
+            } else {
+                OsString::from(arg)
+            }
+        })
+        .collect();
+    let mut child = cmd(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| CoreError::Process(format!("could not start {}: {error}", entry.label)))?;
+    std::thread::spawn(move || {
+        if let Err(error) = child.wait() {
+            tracing::warn!("could not reap open_in program: {error}");
+        }
+    });
+    Ok(())
+}
+
 fn ensure_exists(path: &Path) -> Result<()> {
     if path.exists() {
         Ok(())
@@ -127,6 +167,73 @@ mod tests {
     use super::*;
 
     const NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+    // S-SE-10
+    #[test]
+    fn se_open_in_rejects_missing_program_path_and_id() {
+        use crate::settings_blocks::general::{GeneralSettings, OpenIn};
+        let dir = tempfile::tempdir().unwrap();
+        let settings = GeneralSettings {
+            open_in: vec![OpenIn {
+                id: "missing".into(),
+                label: "Missing".into(),
+                program: "ac-editor-that-does-not-exist-12345".into(),
+                args: vec!["{path}".into()],
+            }],
+            ..Default::default()
+        };
+        assert!(
+            matches!(open_in(&settings, "missing", dir.path()), Err(CoreError::Invalid(message)) if message.ends_with("not found on PATH"))
+        );
+        assert!(matches!(
+            open_in(&settings, "unknown", dir.path()),
+            Err(CoreError::Invalid(_))
+        ));
+        assert_eq!(
+            open_in(&settings, "missing", &dir.path().join("gone"))
+                .unwrap_err()
+                .to_string(),
+            "Path does not exist"
+        );
+    }
+
+    // S-SE-10
+    #[cfg(windows)]
+    #[test]
+    fn se_open_in_passes_ampersand_folder_as_one_argument() {
+        use crate::settings_blocks::general::{GeneralSettings, OpenIn};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("x&md,injected");
+        std::fs::create_dir(&folder).unwrap();
+        let seen = dir.path().join("seen.txt");
+        let runner = dir.path().join("editor.cmd");
+        std::fs::write(&runner, format!(
+            "@echo off\r\nif not exist \"%~2\" exit /b 3\r\nif not \"%~1\"==\"--folder\" exit /b 4\r\nif not \"%~3\"==\"prefix-{{path}}\" exit /b 5\r\nif not \"%~4\"==\"\" exit /b 6\r\necho \"%~2\"> \"{}\"\r\n",
+            seen.display()
+        )).unwrap();
+        let settings = GeneralSettings {
+            open_in: vec![OpenIn {
+                id: "editor".into(),
+                label: "Editor".into(),
+                program: runner.to_string_lossy().into_owned(),
+                args: vec!["--folder".into(), "{path}".into(), "prefix-{path}".into()],
+            }],
+            ..Default::default()
+        };
+        open_in(&settings, "editor", &folder).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let expected = format!("\"{}\"", folder.display());
+        let mut recorded = String::new();
+        while Instant::now() < deadline {
+            recorded = std::fs::read_to_string(&seen).unwrap_or_default();
+            if recorded.trim() == expected {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(recorded.trim(), expected);
+        assert!(!dir.path().join("injected").exists());
+    }
 
     #[test]
     fn interpret_editor_exit_maps_not_found() {
