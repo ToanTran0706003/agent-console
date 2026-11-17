@@ -1,0 +1,65 @@
+import { SHORTCUTS } from "../../shortcuts";
+
+/** Canonical identity for comparing existing call sites, persisted chords and recorder candidates. */
+export function comboIdentity(combo: string): string {
+  const parts = combo.toLowerCase().split("+");
+  let key = parts.pop() ?? "";
+  if (key === "esc") key = "escape";
+  if (key === " ") key = "space";
+  const modifiers = new Set(parts.map(part => part === "mod" ? "ctrl" : part));
+  return [...["ctrl", "alt", "shift", "meta"].filter(part => modifiers.has(part)), key].join("+");
+}
+
+const keywords: Record<string, string[]> = {
+  palette: ["command palette", "bảng lệnh", "tìm phiên dự án"],
+  create: ["create worktree", "tạo worktree", "workspace"],
+  sidebar: ["toggle sidebar", "thanh bên", "ẩn hiện"],
+  changes: ["changes diff", "thay đổi", "mã nguồn"],
+  escape: ["escape stop close", "dừng đóng", "hộp thoại"],
+  send: ["send queue message", "gửi tin nhắn", "hàng chờ"],
+  steer: ["steer running turn", "chen lượt", "đang chạy"],
+  permission: ["allow deny permission", "cho phép từ chối", "quyền"],
+  panes: ["previous next pane", "ô trước tiếp theo", "song song"],
+  reply: ["focus reply", "nhập trả lời", "song song"],
+  open: ["open session", "mở phiên", "song song"],
+};
+
+export const shortcutActions = [
+  ...SHORTCUTS.map((row, index) => {
+    const id = row.labelKey.slice("settings.shortcut.".length);
+    return {
+      id, labelKey: row.labelKey, rowId: `shortcut.${index}`,
+      defaults: row.combo.split(" / ").map(combo => combo.replaceAll(" ", "+")),
+      group: ["send", "steer", "permission"].includes(id) ? "chat" : ["panes", "reply", "open"].includes(id) ? "panes" : "global",
+      keywords: [row.combo, ...(keywords[id] ?? [])],
+      // the composer handles Enter / Ctrl+Enter itself; until it reads bindings these rows are shown, not rebound
+      fixed: id === "send" || id === "steer",
+    };
+  }),
+  // ponytail: "new Claude/Codex session" ids exist in the Rust validator but have no consumer yet (the create
+  // dialog cannot preselect an agent), so they are not offered here; add rows when a consumer exists.
+];
+
+export type ShortcutAction = typeof shortcutActions[number];
+export const effectiveBindings = (action: ShortcutAction, bindings: Record<string, string[] | undefined>): string[] => bindings[action.id] ?? action.defaults;
+
+export function conflictingActions(action: ShortcutAction, combos: string[], bindings: Record<string, string[] | undefined>): ShortcutAction[] {
+  const identities = new Set(combos.map(comboIdentity));
+  return shortcutActions.filter(other => other.id !== action.id && effectiveBindings(other, bindings).some(combo => {
+    const identity = comboIdentity(combo);
+    if (!identities.has(identity)) return false;
+    // Enter already has contextual defaults (chat send / grid reply). Do not flag that shipped mapping.
+    return !(action.group !== other.group && action.defaults.some(value => comboIdentity(value) === identity) && other.defaults.some(value => comboIdentity(value) === identity));
+  }));
+}
+
+/** The recorder accepts portable modified chords, navigation keys and function keys, never OS-reserved chords. */
+export function recordedCombo(event: KeyboardEvent): string | null {
+  if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(event.key)) return null;
+  const key = event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  const ctrl = event.ctrlKey, alt = event.altKey, meta = event.metaKey, shift = event.shiftKey;
+  if (event.getModifierState("AltGraph") || (ctrl && alt && key === "Delete") || (alt && ["Tab", "F4"].includes(key)) || (ctrl && shift && key === "Escape") || (meta && ["L", "D", "Tab"].includes(key))) return "";
+  const named = /^(Enter|Tab|Space|Delete|Insert|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|F([1-9]|1[0-9]|2[0-4]))$/.test(key);
+  if ((!ctrl && !alt && !meta && !named) || (!named && !/^\S$/u.test(key)) || key === "+") return "";
+  return [ctrl && "Ctrl", alt && "Alt", shift && "Shift", meta && "Meta", key].filter(Boolean).join("+");
+}
