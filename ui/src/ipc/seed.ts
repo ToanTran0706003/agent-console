@@ -157,6 +157,7 @@ export function defaultSeed(): Seed {
       default_branch_prefix: "git_username",
       language: "vi",
       theme: "system",
+      ui_scale: 100,
       keep_awake: "auto",
       permission_timeout_secs: 600,
       default_agent: "claude",

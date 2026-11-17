@@ -5,6 +5,7 @@ import type { SettingsPatch } from "./bindings/SettingsPatch";
 test("generated Settings binding matches the Rust shape", () => {
   const s: Settings = {
     default_branch_prefix: "git_username",
+    ui_scale: 100,
     language: "vi", theme: "system", keep_awake: "auto", permission_timeout_secs: 600,
     default_agent: "claude", default_mode: "chat", notify_permission: true, notify_turn_done: true,
     claude_path: null, codex_path: null, worktree_root: null,

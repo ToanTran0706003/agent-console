@@ -3,6 +3,7 @@ import type { Language } from "../../../bindings/Language";
 import type { Theme } from "../../../bindings/Theme";
 import type { KeepAwake } from "../../../bindings/KeepAwake";
 import { useT } from "../../../i18n";
+import { UI_SCALES } from "../../../state/settings";
 import { Field } from "../Field";
 import type { PreferenceProps } from "../controls";
 
@@ -12,6 +13,11 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
   const [invalid, setInvalid] = useState(false);
   useEffect(() => setMinutes(String(s.permission_timeout_secs / 60)), [s.permission_timeout_secs]);
   return <>
+    {visible("general.scale") && <Field id="general.scale" label={t("settings.uiScale")} error={errors["general.scale"]}>
+      <select id="general.scale" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
+        {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
+      </select>
+    </Field>}
     {visible("general.language") && <Field id="general.language" label={t("settings.language")} error={errors["general.language"]}>
       <select id="general.language" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}><option value="vi">{t("settings.language.vi")}</option><option value="en">{t("settings.language.en")}</option></select>
     </Field>}

@@ -4,6 +4,8 @@ import type { SidebarPrefs } from "../bindings/SidebarPrefs";
 import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
 
+export const UI_SCALES: readonly number[] = [80, 90, 100, 110, 125, 150];
+
 type SettingsState = {
   /** `null` until the app has read them (`App` does, before it shows anything). */
   settings: Settings | null;

@@ -595,6 +595,8 @@ pub struct Settings {
     pub default_branch_prefix: BranchPrefix,
     pub language: Language,
     pub theme: Theme,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: u16,
     pub keep_awake: KeepAwake,
     #[ts(type = "number")]
     pub permission_timeout_secs: u64,
@@ -614,6 +616,7 @@ impl Default for Settings {
             default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
             theme: Theme::System,
+            ui_scale: default_ui_scale(),
             keep_awake: KeepAwake::Auto,
             permission_timeout_secs: 600,
             default_agent: AgentKind::Claude,
@@ -626,6 +629,10 @@ impl Default for Settings {
             sidebar: SidebarPrefs::default(),
         }
     }
+}
+
+fn default_ui_scale() -> u16 {
+    100
 }
 
 /// A partial update of [`Settings`]. A key that is absent leaves the setting alone.
@@ -643,6 +650,9 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub theme: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ui_scale: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub keep_awake: Option<KeepAwake>,
@@ -696,6 +706,9 @@ impl Settings {
         }
         if let Some(v) = p.theme {
             self.theme = v;
+        }
+        if let Some(v) = p.ui_scale {
+            self.ui_scale = v;
         }
         if let Some(v) = p.keep_awake {
             self.keep_awake = v;
