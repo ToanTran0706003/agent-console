@@ -14,7 +14,7 @@ import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { TextControl, type SectionProps } from "../../controls";
-import { WorkflowFields } from "./workflow";
+import { IconRow, WorkflowFields } from "./workflow";
 import { entry } from "./contrib";
 import "./projects.css";
 
@@ -66,6 +66,7 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
     <SettingsGroup title={t("settings.g2.identity")}>
     {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
     {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLORS.map((color, i) => <Tooltip key={color} content={t("project.color", { n: i + 1 })}><button type="button" className="btn btn-outline btn-icon-xs settings-swatch" aria-label={t("project.color", { n: i + 1 })} aria-pressed={p.color === color} style={{ backgroundColor: color }} onClick={() => void save("projects.color", { color })} /></Tooltip>)}</div></Field>}
+    {visible("projects.icon") && <IconRow project={p} errors={errors} save={workflow} />}
     {visible("projects.prefix") && <Field id="projects.prefix" label={t("settings.projects.prefix")} description={t("settings.g2.projectPrefixDescription")} error={errors["projects.prefix"]}>
       <select id="projects.prefix" className="select" value={customPrefix ? "custom" : typeof p.config.branch_prefix === "string" ? p.config.branch_prefix : "custom"} onChange={e => { prefixRevision.current++; const next = e.target.value; setCustomPrefix(next === "custom"); if (next !== "custom") void config("projects.prefix", { branch_prefix: next as "none" | "git_username" }); }}>
         <option value="git_username">{t("settings.g2.username")}</option><option value="custom">{t("settings.g2.custom")}</option><option value="none">{t("settings.g2.none")}</option>

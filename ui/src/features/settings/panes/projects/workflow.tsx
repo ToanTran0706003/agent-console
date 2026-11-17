@@ -13,10 +13,25 @@ import { SettingsRow } from "../../primitives/SettingsRow";
 import { Segmented } from "../../primitives/Segmented";
 import { DraftRow } from "./fields";
 
-const ICONS = ["folder", "code", "branch", "terminal", "grid"] as const satisfies readonly IconName[];
+const ICONS = ["code", "branch", "terminal", "grid"] as const satisfies readonly IconName[];
 function validSharedPath(path: string) {
   return path.length > 0 && [...path].length <= 4096 && !/^[\\/]|[:\u0000-\u001f\u007f-\u009f"<>|?*]/u.test(path)
     && !path.split(/[\\/]/).some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || /[ .]$/.test(part));
+}
+
+export function IconRow({ project, errors, save }: { project: Project; errors: Record<string, string>;
+  save(id: string, patch: Partial<ProjectWorkflow>): Promise<boolean>;
+}) {
+  const t = useT();
+  const workflow = project.config.workflow;
+  return <>
+    <SettingsRow id="projects.icon" label={t("settings.g2.icon")} description={t("settings.g2.iconDescription")} error={errors["projects.icon"]}>
+      <div className="g2-icon-picker" role="group" aria-label={t("settings.g2.icon")}>
+        <Tooltip content={t("settings.g2.default")}><button type="button" className={`btn ${workflow.icon === null ? "btn-secondary" : "btn-outline"} btn-icon-sm`} aria-label={t("settings.g2.default")} aria-pressed={workflow.icon === null} onClick={() => void save("projects.icon", { icon: null })}><Icon name="folder" /></button></Tooltip>
+        {ICONS.map(icon => <Tooltip key={icon} content={t(`settings.g2.icon.${icon}`)}><button type="button" className={`btn ${workflow.icon === icon ? "btn-secondary" : "btn-outline"} btn-icon-sm`} aria-label={t(`settings.g2.icon.${icon}`)} aria-pressed={workflow.icon === icon} onClick={() => void save("projects.icon", { icon })}><Icon name={icon} /></button></Tooltip>)}
+      </div>
+    </SettingsRow>
+  </>;
 }
 
 export function WorkflowFields({ project, errors, save }: { project: Project; errors: Record<string, string>;
@@ -47,12 +62,6 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
   };
   return <>
     <SettingsGroup title={t("settings.g2.worktrees")}>
-      <SettingsRow id="projects.icon" label={t("settings.g2.icon")} description={t("settings.g2.iconDescription")} error={errors["projects.icon"]}>
-        <div className="g2-icon-picker" role="group" aria-label={t("settings.g2.icon")}>
-          <Tooltip content={t("settings.g2.default")}><button type="button" className={`btn ${workflow.icon === null ? "btn-secondary" : "btn-outline"} btn-icon-sm`} aria-label={t("settings.g2.default")} aria-pressed={workflow.icon === null} onClick={() => void save("projects.icon", { icon: null })}><Icon name="folder" /></button></Tooltip>
-          {ICONS.map(icon => <Tooltip key={icon} content={t(`settings.g2.icon.${icon}`)}><button type="button" className={`btn ${workflow.icon === icon ? "btn-secondary" : "btn-outline"} btn-icon-sm`} aria-label={t(`settings.g2.icon.${icon}`)} aria-pressed={workflow.icon === icon} onClick={() => void save("projects.icon", { icon })}><Icon name={icon} /></button></Tooltip>)}
-        </div>
-      </SettingsRow>
       {project.repos.length > 0 && <SettingsRow id="projects.base" label={t("settings.g2.base")} description={t("settings.g2.baseDescription")} error={branchError || errors["projects.base"]}>
         <select id="projects.base" className="select" value={workflow.base_ref ?? ""} onChange={e => void save("projects.base", { base_ref: e.target.value || null })}>
           <option value="">{t("settings.g2.repositoryDefault")}</option>
