@@ -27,6 +27,10 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::accounts::accounts_list,
+            commands::accounts::account_add,
+            commands::accounts::account_remove,
+            commands::accounts::account_set_default,
             commands::app::app_info,
             commands::app::settings_get,
             commands::app::settings_set,

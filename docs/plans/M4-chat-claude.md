@@ -129,7 +129,8 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
 
 ### Task M4-T02: Accounts (Claude/Codex + config folder → env)
 
-> NOTE (core-only worker, 17/11): Rust core is implemented and verified: AccountService, account_env, Account/Provider bindings, Core.accounts and TerminalRuntime account env. src-tauri commands and UI/FakeApi remain assigned to another worker; the mixed Rust/TS steps below stay unchecked until that work is complete.
+> NOTE (17/11): done. The Rust core (AccountService, account_env, Account/Provider bindings, Core.accounts, the terminal's account env) came first; then the four `src-tauri` commands (`commands/accounts.rs`), `Api`/`TauriApi`/`FakeApi` and the seed accounts. `account_add` runs off the async workers because it looks at the config folder on disk. Every account command resolves with the whole list, so there is no `accounts-changed` event: a UI that edits accounts (M9-T02) replaces its list with each answer. No UI uses accounts yet.
+> DEVIATION (17/11): `fake.accounts.test.ts` has 8 cases, the plan's one plus the seed, the logged calls, the per-provider default and label rules, `setDefault` and `remove` edge cases, and copies. The fake's `accountRemove` also clears `account_id` on sessions that used the account (the core's `ON DELETE SET NULL`).
 
 - [x] Core Step 1: Write the three Rust account tests and terminal_env_uses_account_folder.
 - [x] Core Step 2: Run the Rust tests and observe missing Account/Provider/AccountService/account_env/terminal_env compile errors.
@@ -152,7 +153,7 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
   - Commands `accounts_list`, `account_add(provider, label, config_dir)`, `account_remove(id)`, `account_set_default(id)`, each returning `Vec<Account>`
   - TS `Api.accountsList()`, `accountAdd(provider, label, configDir: string | null)`, `accountRemove(id)`, `accountSetDefault(id)`, all `Promise<Account[]>`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   #[test] fn add_validates_label_and_folder() {
@@ -192,19 +193,19 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
   });
   ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
   Run: `cargo test -p ac-core --all-features accounts` → FAIL (`cannot find type AccountService`). Run: `npm --prefix ui test -- src/ipc/fake.accounts.test.ts` → FAIL (`api.accountAdd is not a function`).
 
-- [ ] **Step 3: Implement** `AccountService` and `account_env` in `accounts.rs`, the four commands, the `Api` methods, the `TauriApi` mappings, and the `FakeApi` (in-memory list; same rules, folder check skipped). Seed: one Claude account "Claude" and one Codex account "Codex", both default, `config_dir: null`. Field names over IPC stay snake_case like every other type (ARCHITECTURE §9); only command arguments are camelCase, and only inside `tauri.ts`.
+- [x] **Step 3: Implement** `AccountService` and `account_env` in `accounts.rs`, the four commands, the `Api` methods, the `TauriApi` mappings, and the `FakeApi` (in-memory list; same rules, folder check skipped). Seed: one Claude account "Claude" and one Codex account "Codex", both default, `config_dir: null`. Field names over IPC stay snake_case like every other type (ARCHITECTURE §9); only command arguments are camelCase, and only inside `tauri.ts`.
 
-- [ ] **Step 4: Regenerate bindings and run the tests**
+- [x] **Step 4: Regenerate bindings and run the tests**
 
   Run: `cargo test -p ac-core --all-features export_bindings && cargo test -p ac-core --all-features accounts && npm --prefix ui test -- src/ipc/fake.accounts.test.ts` → PASS.
 
-- [ ] **Step 5: Full check** — `npm run check` → all green.
+- [x] **Step 5: Full check** — `npm run check` → all green.
 
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T02): accounts with config folder env mapping"`
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T02): accounts with config folder env mapping"`
 
 ---
 

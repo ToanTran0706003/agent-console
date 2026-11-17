@@ -4,12 +4,14 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
+import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
@@ -136,6 +138,22 @@ export class TauriApi implements Api {
 
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
     return invoke<void>("pty_resize", { sessionId, cols, rows });
+  }
+
+  accountsList(): Promise<Account[]> {
+    return invoke<Account[]>("accounts_list");
+  }
+
+  accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]> {
+    return invoke<Account[]>("account_add", { provider, label, configDir });
+  }
+
+  accountRemove(id: string): Promise<Account[]> {
+    return invoke<Account[]>("account_remove", { id });
+  }
+
+  accountSetDefault(id: string): Promise<Account[]> {
+    return invoke<Account[]>("account_set_default", { id });
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {

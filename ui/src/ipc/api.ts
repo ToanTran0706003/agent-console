@@ -1,9 +1,11 @@
+import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
+import type { Provider } from "../bindings/Provider";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
@@ -77,6 +79,17 @@ export interface Api {
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
+  /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
+  accountsList(): Promise<Account[]>;
+  /**
+   * Adds an account and resolves with the whole list. The first of a provider becomes its default. Rejects on an empty label,
+   * a label that provider already has, or (in the core) a config folder that does not exist.
+   */
+  accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]>;
+  /** Removes an account and resolves with the list. A provider's default passes to another of its accounts; sessions that used it fall back to the default. */
+  accountRemove(id: string): Promise<Account[]>;
+  /** Makes the account its provider's default (exactly one per provider) and resolves with the list. */
+  accountSetDefault(id: string): Promise<Account[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

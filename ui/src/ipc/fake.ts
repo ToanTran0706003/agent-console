@@ -1,3 +1,4 @@
+import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
@@ -6,6 +7,7 @@ import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
+import type { Provider } from "../bindings/Provider";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { ScannedRepo } from "../bindings/ScannedRepo";
 import type { Session } from "../bindings/Session";
@@ -67,6 +69,7 @@ export class FakeApi implements Api {
   private ptys = new Map<string, (data: string) => void>();
   private nextProjectId = 1;
   private nextSessionId = 1;
+  private nextAccountId = 1;
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
@@ -343,6 +346,42 @@ export class FakeApi implements Api {
     this.log("ptyResize", sessionId, cols, rows);
   }
 
+  async accountsList(): Promise<Account[]> {
+    this.log("accountsList");
+    return structuredClone(this.seed.accounts);
+  }
+
+  /** The core's `AccountService::add` without its folder check (the fake has no disk): the label is trimmed, unique per provider, and the provider's first account is its default. */
+  async accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]> {
+    this.log("accountAdd", provider, label, configDir);
+    const clean = label.trim();
+    if (clean === "") throw new Error("account label is empty");
+    if (this.seed.accounts.some(a => a.provider === provider && a.label === clean)) throw new Error("account label already exists");
+    const first = !this.seed.accounts.some(a => a.provider === provider);
+    this.seed.accounts.push({ id: `new-acc-${this.nextAccountId++}`, provider, label: clean, config_dir: configDir, is_default: first });
+    return structuredClone(this.seed.accounts);
+  }
+
+  /** The provider's default moves to its first remaining account, and sessions that used the account lose it, as the core's `ON DELETE SET NULL` does (without an event, like the core). */
+  async accountRemove(id: string): Promise<Account[]> {
+    this.log("accountRemove", id);
+    const account = this.accountById(id);
+    this.seed.accounts.splice(this.seed.accounts.indexOf(account), 1);
+    if (account.is_default) {
+      const next = this.seed.accounts.find(a => a.provider === account.provider);
+      if (next) next.is_default = true;
+    }
+    for (const session of this.seed.sessions) if (session.account_id === id) session.account_id = null;
+    return structuredClone(this.seed.accounts);
+  }
+
+  async accountSetDefault(id: string): Promise<Account[]> {
+    this.log("accountSetDefault", id);
+    const account = this.accountById(id);
+    for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === id;
+    return structuredClone(this.seed.accounts);
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
@@ -395,6 +434,12 @@ export class FakeApi implements Api {
     const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
     if (!repo) throw new Error(`not found: repository ${repoId}`);
     return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch)];
+  }
+
+  private accountById(id: string): Account {
+    const account = this.seed.accounts.find(a => a.id === id);
+    if (!account) throw new Error(`not found: account ${id}`);
+    return account;
   }
 
   private sessionById(id: string): Session {

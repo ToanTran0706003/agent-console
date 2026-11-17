@@ -1,3 +1,4 @@
+import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { Host } from "../bindings/Host";
@@ -12,7 +13,7 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
  * path rejects). `transcripts` is what `sessionOpen` returns per session id (none: an empty transcript).
- * Later milestones add more.
+ * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
   settings: Settings;
@@ -22,6 +23,7 @@ export type Seed = {
   hosts: Host[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
+  accounts: Account[];
 };
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
@@ -150,6 +152,11 @@ export function defaultSeed(): Seed {
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
     ],
     sessions: seedSessions(projects),
+    // one account per provider, both its default, on the provider's own login (no config folder)
+    accounts: [
+      { id: "acc-claude", provider: "claude", label: "Claude", config_dir: null, is_default: true },
+      { id: "acc-codex", provider: "codex", label: "Codex", config_dir: null, is_default: true },
+    ],
     transcripts: {
       "s-perm": [
         item(1, 0, { type: "session_started", agent_ref: "ref-perm", model: "claude-opus" }),
