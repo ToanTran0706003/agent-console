@@ -1,6 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch, TranscriptItem,
+    CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek,
+    TranscriptItem,
 };
 use tauri::AppHandle;
 
@@ -165,4 +166,13 @@ pub async fn session_permission(
 ) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || core.chat.answer_permission(&id, &request_id, decision)).await
+}
+
+/// What a split view pane shows of a session: its pending permission, last text and last error. Does not mark it read.
+#[tauri::command]
+pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionPeek, String> {
+    state::core(&app)?
+        .sessions
+        .peek(&session_id)
+        .map_err(|e| e.to_string())
 }

@@ -1,0 +1,122 @@
+import { useRef, useState, type KeyboardEvent, type Ref } from "react";
+import type { PermissionDecision } from "../../bindings/PermissionDecision";
+import type { Session } from "../../bindings/Session";
+import type { SessionPeek } from "../../bindings/SessionPeek";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { flash } from "../../ui/flash";
+import { noticeText } from "../chat/group";
+import { stateKey, statusVisual } from "../sidebar/status";
+import "../sidebar/cards.css";
+import "./grid.css";
+
+/** The agent's last words for a three-line preview: the marks of markdown (code fences, backticks, bold) are noise at this size. */
+const plain = (markdown: string) => markdown.replace(/```[\w-]*/g, "").replace(/`|\*\*/g, "");
+
+/**
+ * One session of the split view (S-SV-3), small enough to read at a glance: its title and state; one block for what it
+ * needs (the permission it waits for, else its error, else its last words); Allow and Deny when something is asked; and a
+ * reply box that is always there. The keys that move between panes and answer them are `SplitView`'s.
+ */
+export function GridPane(props: {
+  session: Session;
+  peek: SessionPeek | undefined;
+  selected: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+  onAnswer: (decision: PermissionDecision) => void;
+  inputRef: Ref<HTMLInputElement>;
+}) {
+  const { session: s, peek, selected, onSelect, onOpen, onAnswer, inputRef } = props;
+  const t = useT();
+  const api = useApi();
+  const [text, setText] = useState("");
+  const sending = useRef(false);
+  const pending = peek?.pending_permission ?? null;
+  // a terminal session runs the agent in its PTY and a blank one has none: there is no chat to answer
+  const chat = s.mode === "chat" && s.agent !== "blank";
+  const visual = statusVisual(s);
+
+  const submit = async (steer: boolean) => {
+    const body = text.trim();
+    if (body === "" || sending.current) return;
+    sending.current = true;
+    setText("");
+    try {
+      const outcome = await api.sessionSend(s.id, body, [], steer);
+      if (outcome.type === "queued") flash(t("grid.queued"));
+    } catch (e) {
+      setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
+      flash(errorText(e));
+    } finally {
+      sending.current = false;
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      e.currentTarget.blur(); // S-SV-4: out of the box, and the keys of the grid work again
+      return;
+    }
+    // an Enter that confirms an IME composition (Telex, VNI) is not a send
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    void submit(e.ctrlKey || e.metaKey);
+  };
+
+  let need = null;
+  if (pending) {
+    need = (
+      <>
+        <span className="gp-tool">{pending.tool}</span>
+        <span className="gp-cmd" title={pending.input_summary}>
+          {pending.input_summary}
+        </span>
+      </>
+    );
+  } else if (peek?.last_error) {
+    need = <span className="gp-err">{noticeText(peek.last_error, t)}</span>;
+  } else if (peek?.last_agent_text) {
+    need = <span className="gp-text">{plain(peek.last_agent_text)}</span>;
+  }
+
+  return (
+    <div role="group" aria-label={s.title} className={`gp${selected ? " sel" : ""}`} data-session-id={s.id} data-selected={selected} onPointerDown={onSelect}>
+      <div className="gp-head">
+        <button type="button" className="gp-title" title={s.worktree?.branch ?? s.cwd} onClick={onOpen}>
+          {s.title}
+        </button>
+        <span className={`gp-chip ${visual}`}>
+          <span className={`wst ${visual}`} aria-hidden="true" />
+          {t(stateKey(s.state))}
+        </span>
+      </div>
+      <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>
+      <div className="gp-act">
+        {pending ? (
+          <div className="gp-btns">
+            <button type="button" className="gp-btn ok" onClick={() => onAnswer({ type: "allow" })}>
+              {t("perm.allow")}
+            </button>
+            <button type="button" className="gp-btn no" onClick={() => onAnswer({ type: "deny", reason: null })}>
+              {t("perm.deny")}
+            </button>
+          </div>
+        ) : null}
+        <input
+          ref={inputRef}
+          className="gp-reply"
+          type="text"
+          value={text}
+          disabled={!chat}
+          aria-label={t("grid.replyTo", { title: s.title })}
+          placeholder={chat ? t("grid.reply") : t("grid.noReply")}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          onFocus={onSelect}
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,271 @@
+/* the split view (M7-T01): the mockup's final `.gbar`, `.gf`, `.gridv` and `.mini.gc` on tokens, a grey canvas with raised panes */
+.split {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--canvas);
+}
+
+/* the top bar: how many, the pills, the keys */
+.gbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 0;
+}
+.gcount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.gfs {
+  display: flex;
+  gap: 4px;
+  margin-left: 10px;
+}
+.gf {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg3);
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gf b {
+  color: var(--text);
+}
+.gf:hover {
+  color: var(--text);
+}
+.gf.on {
+  background: var(--text);
+  color: var(--surface);
+}
+.gf.on b {
+  color: var(--surface);
+}
+.gf .d {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.gf .d.need {
+  background: var(--bad);
+}
+.gf .d.running {
+  background: var(--ok);
+}
+.gf .d.sleeping {
+  background: var(--warn);
+}
+.gkeyb {
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--sub);
+  font-size: 15px;
+  cursor: help;
+}
+.gkeyb:hover {
+  color: var(--text);
+}
+
+/* the panes */
+.gridv {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: minmax(150px, 1fr);
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+}
+.gnone {
+  margin: 0;
+  padding: 40px;
+  color: var(--sub);
+  text-align: center;
+}
+.gp {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 6px 18px rgba(0, 0, 0, 0.06);
+}
+.gp.sel {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.gp-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+}
+.gp-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gp-title:hover {
+  color: var(--acc);
+}
+.gp-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gp-chip.work {
+  color: var(--warn);
+}
+.gp-chip.attention {
+  color: var(--org);
+}
+.gp-chip.fail {
+  color: var(--bad);
+}
+.gp-chip.done {
+  color: var(--ok);
+}
+
+/* what the session needs, in one block */
+.gp-need {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gp-need.perm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.gp-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+.gp-err {
+  color: var(--bad);
+}
+.gp-tool {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.gp-cmd {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 5px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--bg2);
+  font: 12px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the answer and the reply box */
+.gp-act {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 10px;
+}
+.gp-btns {
+  display: flex;
+  gap: 6px;
+}
+.gp-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gp-btn:hover {
+  background: var(--bg3);
+}
+.gp-btn.ok {
+  background: var(--ok);
+  color: #fff;
+}
+.gp-btn.ok:hover {
+  background: var(--ok);
+  filter: brightness(1.08);
+}
+[data-theme="dark"] .gp-btn.ok {
+  color: #06210d;
+}
+.gp-btn.no {
+  color: var(--bad);
+}
+.gp-reply {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 13px;
+}
+.gp-reply:focus {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--acc);
+}
+.gp-reply:disabled {
+  opacity: 0.6;
+}

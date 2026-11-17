@@ -90,7 +90,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
 
 ### M7 — Giám sát
-- [ ] M7-T01 UI Xem song song + phím
+- [x] M7-T01 UI Xem song song + phím
 - [ ] M7-T02 Bảng lệnh Ctrl K
 - [ ] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
 - [ ] M7-T04 Giữ máy thức (Windows API) + cài đặt

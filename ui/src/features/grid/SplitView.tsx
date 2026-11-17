@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PermissionDecision } from "../../bindings/PermissionDecision";
+import type { Session } from "../../bindings/Session";
+import type { SessionPeek } from "../../bindings/SessionPeek";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
+import { flash } from "../../ui/flash";
+import { useHotkey } from "../../ui/hotkeys";
+import { Icon } from "../../ui/Icon";
+import { GridPane } from "./GridPane";
+import { filterGrid, GRID_FILTERS, gridColumns, type GridFilter } from "./layout";
+import "./grid.css";
+
+/** How long a burst of events of a session is waited out before its pane reads it again. */
+const PEEK_DELAY_MS = 300;
+
+/**
+ * What every pane shows: `sessionPeek` of each session in view, read when it comes into view and again 300 ms after the
+ * last `transcript-appended` or `session-changed` of that session (the bursts of a running turn make one read).
+ */
+function usePeeks(ids: string[]): Record<string, SessionPeek | undefined> {
+  const api = useApi();
+  const [peeks, setPeeks] = useState<Record<string, SessionPeek>>({});
+  const watched = useRef(new Set<string>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const reads = useRef(new Map<string, number>()); // the newest read of each session: an older answer arriving late is dropped
+
+  const read = useCallback(
+    (id: string) => {
+      const mine = (reads.current.get(id) ?? 0) + 1;
+      reads.current.set(id, mine);
+      api.sessionPeek(id).then(
+        peek => {
+          if (watched.current.has(id) && reads.current.get(id) === mine) setPeeks(now => ({ ...now, [id]: peek }));
+        },
+        () => {}, // ponytail: a pane that cannot read its session shows its title and its reply box; the next event reads again
+      );
+    },
+    [api],
+  );
+  const soon = useCallback(
+    (id: string) => {
+      if (!watched.current.has(id)) return;
+      clearTimeout(timers.current.get(id));
+      timers.current.set(
+        id,
+        setTimeout(() => {
+          timers.current.delete(id);
+          read(id);
+        }, PEEK_DELAY_MS),
+      );
+    },
+    [read],
+  );
+
+  const key = ids.join("\n");
+  useEffect(() => {
+    const now = new Set(ids);
+    for (const id of now) if (!watched.current.has(id)) read(id);
+    watched.current = now;
+  }, [key, read]);
+  useEffect(() => {
+    const offs = [api.on("transcript-appended", e => soon(e.session_id)), api.on("session-changed", s => soon(s.id))];
+    return () => {
+      for (const off of offs) off();
+      for (const timer of timers.current.values()) clearTimeout(timer);
+      timers.current.clear();
+    };
+  }, [api, soon]);
+  return peeks;
+}
+
+/**
+ * Every session that is not done on one screen (S-SV-1..4): filter pills with their counts, a pane per session, and the
+ * keys to go through them and answer without leaving the grid. The sessions come from `useSessions`, read by `App`.
+ */
+export function SplitView() {
+  const t = useT();
+  const api = useApi();
+  const byId = useSessions(s => s.byId);
+  const hostId = useUi(s => s.hostFilter);
+  const [filter, setFilter] = useState<GridFilter>("all");
+  // the ring sits on a session (so it stays on it when the panes change places); `index` is where it goes when that session leaves
+  const [cursor, setCursor] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
+  const all = useMemo(() => Object.values(byId), [byId]);
+  const counts = useMemo(() => Object.fromEntries(GRID_FILTERS.map(f => [f, filterGrid(all, f, hostId).length])) as Record<GridFilter, number>, [all, hostId]);
+  const shown = useMemo(() => filterGrid(all, filter, hostId), [all, filter, hostId]);
+  const peeks = usePeeks(shown.map(s => s.id));
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const answered = useRef(new Set<string>());
+
+  const columns = gridColumns(shown.length);
+  const found = cursor.id === null ? -1 : shown.findIndex(s => s.id === cursor.id);
+  const index = Math.max(0, Math.min(found >= 0 ? found : cursor.index, shown.length - 1));
+  const current: Session | undefined = shown[index];
+
+  const select = (to: number) => {
+    const i = Math.max(0, Math.min(to, shown.length - 1));
+    setCursor({ id: shown[i]?.id ?? null, index: i });
+  };
+  const choose = (f: GridFilter) => {
+    setFilter(f);
+    setCursor({ id: null, index: 0 });
+  };
+  const open = (s: Session) => useUi.getState().openSession(s.id);
+
+  /** Answers what `s` waits for. Once per request: the pane has not heard of the answer yet when a key is pressed twice. */
+  const answer = (s: Session, decision: PermissionDecision) => {
+    const pending = peeks[s.id]?.pending_permission;
+    if (!pending || answered.current.has(pending.request_id)) return;
+    answered.current.add(pending.request_id);
+    api.sessionPermission(s.id, pending.request_id, decision).catch(e => {
+      answered.current.delete(pending.request_id);
+      flash(errorText(e));
+    });
+  };
+
+  // S-SV-4. `useHotkey` leaves the letters to a field while the user types in one and stays silent behind a dialog.
+  const keys = { enabled: shown.length > 0 };
+  useHotkey("arrowright", () => select(index + 1), keys);
+  useHotkey("arrowleft", () => select(index - 1), keys);
+  useHotkey("arrowdown", () => select(index + columns), keys);
+  useHotkey("arrowup", () => select(index - columns), keys);
+  useHotkey("j", () => select(index + 1), keys);
+  useHotkey("k", () => select(index - 1), keys);
+  useHotkey("a", () => current && answer(current, { type: "allow" }), keys);
+  useHotkey("d", () => current && answer(current, { type: "deny", reason: null }), keys);
+  useHotkey("o", () => current && open(current), keys);
+  const focusReply = () => current && inputs.current.get(current.id)?.focus();
+  useHotkey("r", focusReply, keys);
+  useHotkey(
+    "enter",
+    e => {
+      // Enter is the grid's only while nothing else holds the cursor: a focused button (a pane's Allow, the sidebar) is pressed as usual
+      if (e.target instanceof HTMLButtonElement) e.target.click();
+      else focusReply();
+    },
+    keys,
+  );
+
+  return (
+    <section className="split" aria-label={t("sidebar.splitView")}>
+      <div className="gbar">
+        <div className="gcount">
+          <Icon name="terminal" size={16} />
+          <span>{t("grid.title", { n: counts.all })}</span>
+        </div>
+        <div className="gfs">
+          {GRID_FILTERS.map(f => (
+            <button key={f} type="button" className={`gf${filter === f ? " on" : ""}`} aria-pressed={filter === f} onClick={() => choose(f)}>
+              {f === "all" ? null : <i className={`d ${f}`} aria-hidden="true" />}
+              {t(`grid.${f}`)} <b>{counts[f]}</b>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="gkeyb" title={t("grid.keys")} aria-label={t("grid.shortcuts")} onClick={() => flash(t("grid.keys"))}>
+          ⌨
+        </button>
+      </div>
+      {shown.length === 0 ? (
+        <p className="gnone">{t("grid.empty")}</p>
+      ) : (
+        <div className="gridv" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          {shown.map((s, i) => (
+            <GridPane
+              key={s.id}
+              session={s}
+              peek={peeks[s.id]}
+              selected={i === index}
+              onSelect={() => select(i)}
+              onOpen={() => open(s)}
+              onAnswer={decision => answer(s, decision)}
+              inputRef={el => {
+                if (el) inputs.current.set(s.id, el);
+                else inputs.current.delete(s.id);
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

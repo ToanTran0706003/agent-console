@@ -493,6 +493,29 @@ pub enum SendOutcome {
     Queued { queued: QueuedMessage },
 }
 
+/// A permission request nobody has answered, as the split view shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PendingPermission {
+    pub request_id: String,
+    pub tool: String,
+    /// What the tool was asked to do on one line: the command, else the file, else the input as JSON (at most 200 characters).
+    pub input_summary: String,
+    /// When the core refuses on its own (RFC 3339).
+    pub deadline: String,
+}
+
+/// What a split view pane needs to know about a session without opening it: no read mark is touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionPeek {
+    pub session_id: String,
+    pub pending_permission: Option<PendingPermission>,
+    pub last_agent_text: Option<String>,
+    /// The newest error, unless the user has written since.
+    pub last_error: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

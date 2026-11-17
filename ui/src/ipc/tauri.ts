@@ -20,6 +20,7 @@ import type { ScanResult } from "../bindings/ScanResult";
 import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
+import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -224,5 +225,10 @@ export class TauriApi implements Api {
       cancelled = true;
       void pending.then(unlisten => unlisten());
     };
+  }
+
+  // ---- M7 split view: peek ----
+  sessionPeek(id: string): Promise<SessionPeek> {
+    return invoke<SessionPeek>("session_peek", { sessionId: id });
   }
 }

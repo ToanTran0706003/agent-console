@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { SplitView } from "../features/grid/SplitView";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
@@ -84,7 +85,10 @@ export default function App() {
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${detailsOpen ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
-      <main className="main">{view === "chat" && <ChatView />}</main>
+      <main className="main">
+        {view === "chat" && <ChatView />}
+        {view === "grid" && <SplitView />}
+      </main>
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />
