@@ -8,7 +8,9 @@ use crate::agents::event::{AgentEvent, PermissionDecision};
 use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
-use crate::model::{AgentKind, Provider, QueuedMessage, SendOutcome, Session, SessionState};
+use crate::model::{
+    AgentCommand, AgentKind, Provider, QueuedMessage, SendOutcome, Session, SessionState,
+};
 use crate::settings::SettingsService;
 use crate::usage::{account_for_usage, UsageTracker};
 use crate::{CoreError, Result};
@@ -58,6 +60,8 @@ pub struct ChatRuntime {
     sink: Arc<dyn EventSink>,
     rt: tokio::runtime::Handle,
     handles: Mutex<HashMap<String, Arc<RunningAgent>>>,
+    /// What each session's agent last offered as slash commands (S-CH-10). In memory: a new process sends it again.
+    commands: Mutex<HashMap<String, Vec<AgentCommand>>>,
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     usage: OnceLock<Arc<UsageTracker>>,
@@ -83,6 +87,7 @@ impl ChatRuntime {
             sink,
             rt,
             handles: Mutex::new(HashMap::new()),
+            commands: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             usage: OnceLock::new(),
@@ -96,6 +101,17 @@ impl ChatRuntime {
         self.sessions
             .upgrade()
             .ok_or_else(|| CoreError::Process("session service is closed".into()))
+    }
+
+    /// The slash commands the session's agent last offered (S-CH-10); empty for an agent that has none, and for a
+    /// session whose agent has not started since the app opened.
+    pub fn commands(&self, id: &str) -> Vec<AgentCommand> {
+        self.commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn set_usage(&self, u: Arc<UsageTracker>) {
@@ -808,6 +824,16 @@ impl ChatRuntime {
                     input,
                 } => {
                     self.permission_ask(session_id, request_id, tool, input)?;
+                }
+                Inbound::Commands(commands) => {
+                    self.commands
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(session_id.into(), commands.clone());
+                    self.sink.emit(CoreEvent::CommandsChanged {
+                        session_id: session_id.into(),
+                        commands,
+                    });
                 }
             }
             Ok(())

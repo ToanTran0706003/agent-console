@@ -240,6 +240,105 @@ async fn sleep_then_wake_resumes_with_agent_ref() {
     );
 }
 
+/// `claude-commands.jsonl` cut down to what a fresh process does: it is sent `initialize`, answers with the commands,
+/// then waits for a message (so it stays alive, like the real one). Written into `dir`; returns its path.
+fn init_only_fixture(dir: &Path) -> String {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/protocol/claude-commands.jsonl");
+    let rows: Vec<Value> = std::fs::read_to_string(source)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let find = |dir: &str, kind: &str| {
+        rows.iter()
+            .find(|row| row["_dir"] == dir && row["msg"]["type"] == kind)
+            .unwrap()
+            .to_string()
+    };
+    let path = dir.join("claude-init-only.jsonl");
+    let lines = [
+        find("host->cli", "control_request"),
+        find("cli->host", "control_response"),
+        find("host->cli", "user"),
+    ];
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+// S-CH-10
+#[tokio::test]
+async fn the_commands_of_the_agent_are_announced_kept_while_it_sleeps_and_sent_again_on_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = init_only_fixture(dir.path());
+    let t = rt(
+        "claude-commands.jsonl",
+        vec![("AC_FAKE_FIXTURE".into(), fixture)],
+    );
+    let id = t.session.id.clone();
+    assert!(t.core.chat.commands("no-such-session").is_empty());
+    wait_until(|| !t.core.chat.commands(&id).is_empty()).await;
+    let announced = || {
+        t.sink
+            .events()
+            .iter()
+            .filter(|e| matches!(e, CoreEvent::CommandsChanged { session_id, commands } if *session_id == id && commands.len() == 58))
+            .count()
+    };
+    assert_eq!(t.core.chat.commands(&id)[0].name, "shout");
+    assert_eq!(announced(), 1);
+
+    // Sleeping ends the process, not what the session knows about its agent.
+    t.core.chat.sleep(&id).unwrap();
+    assert_eq!(t.core.chat.commands(&id).len(), 58);
+
+    // The new process reports them again, and the session is told.
+    t.core.chat.wake(&id).unwrap();
+    wait_until(|| announced() == 2).await;
+    assert_eq!(t.core.chat.commands(&id).len(), 58);
+    t.core.chat.sleep(&id).unwrap();
+}
+
+// S-CH-10
+#[tokio::test]
+async fn compact_and_clear_reach_the_transcript_and_clear_moves_the_resume_reference() {
+    let t = rt("claude-commands.jsonl", vec![]);
+    let id = t.session.id.clone();
+    t.core
+        .chat
+        .send(&id, "Reply with the single word hi.", vec![], false)
+        .unwrap();
+    // the recording ends with /clear: its `init` brings the id of the new conversation
+    wait_state(&t.core, &id, SessionState::Error).await; // the replay ends and its process exits
+    let notices: Vec<String> = t
+        .core
+        .sessions
+        .open(&id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.event {
+            AgentEvent::Notice { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices, ["notice.compacted", "notice.cleared"]);
+    let new_ref = "c4afc08a-f826-45f3-abbc-101369979422";
+    assert_eq!(
+        t.core.sessions.agent_ref(&id).unwrap().as_deref(),
+        Some(new_ref)
+    );
+    // a later wake resumes the conversation that is left, not the one that was cleared
+    t.core.chat.wake(&id).unwrap();
+    wait_until(|| {
+        std::fs::read_to_string(&t.args)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+            .is_some_and(|args| args.windows(2).any(|pair| pair == ["--resume", new_ref]))
+    })
+    .await;
+    t.core.chat.sleep(&id).unwrap();
+}
+
 #[tokio::test]
 async fn process_crash_sets_error_and_keeps_queue() {
     let t = rt(

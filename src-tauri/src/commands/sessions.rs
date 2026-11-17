@@ -1,7 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek,
-    TranscriptItem,
+    AgentCommand, CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch,
+    SessionPeek, TranscriptItem,
 };
 use tauri::AppHandle;
 
@@ -175,4 +175,11 @@ pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionP
         .sessions
         .peek(&session_id)
         .map_err(|e| e.to_string())
+}
+
+/// The slash commands the session's agent offers (S-CH-10): `[]` for an agent that has none (Codex) and until its
+/// process has told the app; `commands-changed` brings every later list.
+#[tauri::command]
+pub async fn session_commands(app: AppHandle, id: String) -> Result<Vec<AgentCommand>, String> {
+    Ok(state::core(&app)?.chat.commands(&id))
 }

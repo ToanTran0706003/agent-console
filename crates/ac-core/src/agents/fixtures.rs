@@ -33,6 +33,7 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
     use super::{event::AgentEvent, Inbound};
     match inbound {
         Inbound::PermissionAsk { .. } => "permission_ask",
+        Inbound::Commands(_) => "commands",
         Inbound::Event(event) => match event {
             AgentEvent::SessionStarted { .. } => "session_started",
             AgentEvent::UserMessage { .. } => "user_message",

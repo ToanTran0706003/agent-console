@@ -3,15 +3,42 @@ use super::{
     event::{AgentEvent, PermissionDecision},
     preview, ts_to_rfc3339, Attachment, Inbound,
 };
+use crate::model::AgentCommand;
 use crate::Result;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct ClaudeParseState {
     msg_blocks: HashMap<String, usize>,
     stream_msg: Option<String>,
-    session_started: bool,
+    /// The session id of the last `init`: the CLI repeats it every turn, and `/clear` is what changes it.
+    session_id: Option<String>,
+}
+
+/// The `commands` of the reply to `initialize` (PROTOCOLS "Slash commands"): in the agent's order, each name once,
+/// the internal ones (`__…`) left out.
+fn commands(list: &[Value]) -> Vec<AgentCommand> {
+    let mut seen = HashSet::new();
+    list.iter()
+        .filter_map(|c| {
+            let name = c["name"]
+                .as_str()
+                .filter(|n| !n.is_empty() && !n.starts_with("__"))?;
+            seen.insert(name).then(|| AgentCommand {
+                name: name.into(),
+                description: c["description"].as_str().unwrap_or_default().into(),
+                argument_hint: c["argumentHint"]
+                    .as_str()
+                    .filter(|h| !h.is_empty())
+                    .map(Into::into),
+                aliases: c["aliases"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_str).map(Into::into).collect())
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
@@ -20,13 +47,30 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     };
     let mut out = Vec::new();
     match v["type"].as_str().unwrap_or("") {
-        "system" if v["subtype"] == "init" && !st.session_started => {
-            if let Some(id) = v["session_id"].as_str() {
-                st.session_started = true;
+        "system" if v["subtype"] == "init" => {
+            if let Some(id) = v["session_id"]
+                .as_str()
+                .filter(|id| st.session_id.as_deref() != Some(id))
+            {
+                st.session_id = Some(id.into());
                 out.push(AgentEvent::SessionStarted {
                     agent_ref: id.into(),
                     model: v["model"].as_str().map(str::to_owned),
                 });
+            }
+        }
+        // /compact, and the compaction the CLI starts by itself
+        "system" if v["subtype"] == "compact_boundary" => out.push(AgentEvent::Notice {
+            text: "notice.compacted".into(),
+        }),
+        // /clear: the next `init` brings the new session id
+        "conversation_reset" if v["trigger"] == "clear" => out.push(AgentEvent::Notice {
+            text: "notice.cleared".into(),
+        }),
+        // the reply to our `initialize` is the only one that lists commands
+        "control_response" => {
+            if let Some(list) = v["response"]["response"]["commands"].as_array() {
+                return vec![Inbound::Commands(commands(list))];
             }
         }
         "assistant" => {
@@ -348,6 +392,97 @@ mod tests {
         assert_eq!(parse_line(line, &mut st).len(), 1);
         assert!(parse_line(line, &mut st).is_empty());
     }
+    // S-CH-10
+    #[test]
+    fn the_initialize_reply_lists_the_commands_of_the_agent() {
+        let all = replay("claude-commands.jsonl");
+        let commands = all
+            .iter()
+            .find_map(|i| match i {
+                Inbound::Commands(commands) => Some(commands),
+                _ => None,
+            })
+            .expect("the reply to initialize carries the commands");
+        assert_eq!(commands.len(), 58, "59 are listed, one is internal");
+        assert_eq!(
+            commands[0],
+            AgentCommand {
+                name: "shout".into(),
+                description: "Reply with the single word OK in upper case (project)".into(),
+                argument_hint: None,
+                aliases: vec![]
+            }
+        );
+        let by_name = |name: &str| {
+            commands
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("no /{name}"))
+        };
+        assert_eq!(by_name("greet").argument_hint.as_deref(), Some("<name>"));
+        assert_eq!(by_name("team:ping").description, "Answer pong (project)");
+        assert_eq!(by_name("usage").aliases, ["cost", "stats"]);
+        assert!(by_name("compact").argument_hint.is_some());
+        assert!(commands.iter().all(|c| !c.name.starts_with("__")));
+    }
+    // S-CH-10
+    #[test]
+    fn a_command_listed_twice_is_offered_once_and_only_the_initialize_reply_is_a_list() {
+        let reply = json!({"type":"control_response","response":{"subtype":"success","request_id":"i","response":{"commands":[
+            {"name":"code-review","description":"first","argumentHint":""},
+            {"name":"code-review","description":"second","argumentHint":"[x]"},
+            {"name":"","description":"nameless","argumentHint":""}]}}})
+        .to_string();
+        let Some(Inbound::Commands(commands)) = parse_line(&reply, &mut Default::default()).pop()
+        else {
+            panic!("a list")
+        };
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].description, "first");
+        let ack = r#"{"type":"control_response","response":{"subtype":"success","request_id":"int-1","response":{"still_queued":[]}}}"#;
+        assert!(parse_line(ack, &mut Default::default()).is_empty());
+    }
+    // S-CH-10
+    #[test]
+    fn compacting_and_clearing_each_leave_a_notice_and_the_summary_is_not_shown() {
+        let notices: Vec<String> = replay("claude-commands.jsonl")
+            .into_iter()
+            .filter_map(|i| match i {
+                Inbound::Event(AgentEvent::Notice { text }) => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notices, ["notice.compacted", "notice.cleared"]);
+        assert!(replay("claude-commands.jsonl").iter().all(|i| !matches!(
+            i,
+            Inbound::Event(AgentEvent::AssistantText { text, .. }) if text.contains("summary") || text.contains("Compacted")
+        )));
+    }
+    // S-CH-10
+    #[test]
+    fn the_answer_of_a_local_command_is_an_agent_message() {
+        assert!(replay("claude-commands.jsonl").iter().any(|i| matches!(
+            i,
+            Inbound::Event(AgentEvent::AssistantText { text, .. }) if text == "Set model to `Haiku 5.5` for this session only"
+        )));
+    }
+    // S-CH-10
+    #[test]
+    fn clear_gives_the_conversation_a_new_agent_ref() {
+        let refs: Vec<String> = replay("claude-commands.jsonl")
+            .into_iter()
+            .filter_map(|i| match i {
+                Inbound::Event(AgentEvent::SessionStarted { agent_ref, .. }) => Some(agent_ref),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            refs.len(),
+            2,
+            "one at the start, one after /clear: {refs:?}"
+        );
+        assert_ne!(refs[0], refs[1]);
+    }
     #[test]
     fn preview_counts_unicode_characters() {
         let content = "ế".repeat(401);
@@ -367,6 +502,7 @@ mod tests {
         fixtures::{cli_to_host, host_to_cli, kind_name},
         Attachment, Inbound,
     };
+    use crate::model::AgentCommand;
     use serde_json::{json, Value};
     fn ev(lines: &[String], i: usize, st: &mut ClaudeParseState) -> Vec<Inbound> {
         parse_line(&lines[i], st)

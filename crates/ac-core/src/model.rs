@@ -487,6 +487,19 @@ pub struct QueuedMessage {
     pub attachments: Vec<String>,
 }
 
+/// A slash command an agent offers (S-CH-10): an entry of the `commands` in the reply of Claude Code to its `initialize`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgentCommand {
+    /// Without the leading slash: `compact`, `team:ping`.
+    pub name: String,
+    pub description: String,
+    /// What the arguments look like (`<name>`); `null` when the agent gave none.
+    pub argument_hint: Option<String>,
+    /// Other names that run the same command (`cost` for `usage`).
+    pub aliases: Vec<String>,
+}
+
 /// A piece of PTY output (UTF-8). It travels through the `Channel` of `pty_open`, not through an event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

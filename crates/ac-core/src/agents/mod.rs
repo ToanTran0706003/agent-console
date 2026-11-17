@@ -6,7 +6,7 @@ pub mod event;
 pub mod fixtures;
 pub mod process;
 
-use crate::model::{Account, AgentKind};
+use crate::model::{Account, AgentCommand, AgentKind};
 use crate::{CoreError, Result};
 use event::AgentEvent;
 use event::PermissionDecision;
@@ -54,6 +54,8 @@ pub enum Inbound {
         tool: String,
         input: Value,
     },
+    /// The slash commands the agent offers (S-CH-10); an adapter whose agent has none never sends it.
+    Commands(Vec<AgentCommand>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

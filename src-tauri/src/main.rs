@@ -119,7 +119,8 @@ fn main() {
             commands::ledger::ledger_discard,
             commands::ledger::ledger_badges,
             commands::app::health_check,
-            commands::app::logs_dir
+            commands::app::logs_dir,
+            commands::sessions::session_commands
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

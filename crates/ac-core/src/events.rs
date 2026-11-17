@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::model::{
-    LedgerBadge, Project, QueuedMessage, Session, Settings, TranscriptItem, UsageSnapshot,
+    AgentCommand, LedgerBadge, Project, QueuedMessage, Session, Settings, TranscriptItem,
+    UsageSnapshot,
 };
 
 /// Something the core tells the UI about. Each milestone adds its own variants
@@ -30,6 +31,11 @@ pub enum CoreEvent {
         session_id: String,
         items: Vec<QueuedMessage>,
     },
+    /// The slash commands the session's agent offers (S-CH-10): sent every time a new process reports them.
+    CommandsChanged {
+        session_id: String,
+        commands: Vec<AgentCommand>,
+    },
 }
 
 impl CoreEvent {
@@ -45,6 +51,7 @@ impl CoreEvent {
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
             CoreEvent::QueueChanged { .. } => "queue-changed",
+            CoreEvent::CommandsChanged { .. } => "commands-changed",
         }
     }
 
@@ -70,6 +77,10 @@ impl CoreEvent {
             CoreEvent::QueueChanged { session_id, items } => {
                 serde_json::json!({ "session_id": session_id, "items": items })
             }
+            CoreEvent::CommandsChanged {
+                session_id,
+                commands,
+            } => serde_json::json!({ "session_id": session_id, "commands": commands }),
         }
     }
 }
@@ -117,5 +128,31 @@ impl EventSink for RecordingSink {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(ev);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // S-CH-10
+    #[test]
+    fn commands_changed_has_the_name_and_the_payload_the_ui_listens_to() {
+        let event = CoreEvent::CommandsChanged {
+            session_id: "s".into(),
+            commands: vec![AgentCommand {
+                name: "compact".into(),
+                description: "Free up context".into(),
+                argument_hint: Some("<instructions>".into()),
+                aliases: vec![],
+            }],
+        };
+        assert_eq!(event.name(), "commands-changed");
+        assert_eq!(
+            event.payload(),
+            serde_json::json!({ "session_id": "s", "commands": [
+                { "name": "compact", "description": "Free up context", "argument_hint": "<instructions>", "aliases": [] }
+            ] })
+        );
     }
 }
