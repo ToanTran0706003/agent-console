@@ -426,13 +426,15 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
 
 ### Task M9-T05: NSIS installer, icons, build procedure
 
+> NOTE (17/11): Node 26 rejects `node --test scripts/` (a directory is not a test file); the command is `node --test "scripts/*.test.mjs"`. Steps 1–4 done (Codex); Step 5 is run by the CEO.
+
 **Files:**
 - Create: `assets/app-icon.svg` (source for icons)
 - Generated: `src-tauri/icons/*` (by `npm run tauri icon assets/app-icon.svg`)
 - Modify: `src-tauri/tauri.conf.json` (`productName`, `version`, `bundle`)
 - Modify: `package.json` (version `0.1.0`; `check` runs `node scripts/check-version.mjs` first)
 - Create: `scripts/check-version.mjs`, `docs/RELEASE.md`
-- Test: `scripts/check-version.test.mjs` (run with `node --test scripts/`)
+- Test: `scripts/check-version.test.mjs` (run with `node --test "scripts/*.test.mjs"`)
 
 **Interfaces:**
 - Consumes: the M0 Tauri config and root scripts
@@ -445,7 +447,7 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
   - `scripts/check-version.mjs`: exports `readVersions(root): { pkg, cargo, tauri }` and exits 1 with `Version mismatch: package.json 0.1.0, src-tauri/Cargo.toml 0.1.1, tauri.conf.json 0.1.0` when they differ
   - `docs/RELEASE.md`: build command, artefact path `target/release/bundle/nsis/Agent Console_0.1.0_x64-setup.exe`, and the manual smoke checklist below
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 // scripts/check-version.test.mjs
@@ -462,16 +464,16 @@ test("mismatch message lists all three", () => {
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
-Run: `node --test scripts/`
+Run: `node --test "scripts/*.test.mjs"`
 Expected: FAIL: `Cannot find module './check-version.mjs'`.
 
-- [ ] **Step 3: Implement** the script (parses `version = "…"` from the `[package]` section of `src-tauri/Cargo.toml` with a regex; JSON for the other two), set all versions to `0.1.0`, add the SVG, run `npm run tauri icon assets/app-icon.svg`, update `tauri.conf.json`, and write `docs/RELEASE.md`.
+- [x] **Step 3: Implement** the script (parses `version = "…"` from the `[package]` section of `src-tauri/Cargo.toml` with a regex; JSON for the other two), set all versions to `0.1.0`, add the SVG, run `npm run tauri icon assets/app-icon.svg`, update `tauri.conf.json`, and write `docs/RELEASE.md`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
-Run: `node --test scripts/` → PASS; `npm run check` → green (starts with the version check).
+Run: `node --test "scripts/*.test.mjs"` → PASS; `npm run check` → green (starts with the version check).
 
 - [ ] **Step 5: Build the installer**
 
@@ -560,7 +562,7 @@ it("focus ring is visible", async () => {
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `node --test scripts/`, `npm --prefix ui test -- src/a11y.test.tsx`
+Run: `node --test "scripts/*.test.mjs"`, `npm --prefix ui test -- src/a11y.test.tsx`
 Expected: FAIL: `Cannot find module './traceability.mjs'`. The a11y tests may already pass. If they do, step 1 still stands as a regression guard. Record which ones failed before the fixes.
 
 - [ ] **Step 3: Implement the script, then do the audit:**
