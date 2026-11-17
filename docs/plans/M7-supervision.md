@@ -319,7 +319,7 @@ git commit -m "feat(M7-T01): split view with in-place answers and grid shortcuts
 - Footer: `↑ ↓ {t('palette.move')}  Enter {t('palette.open')}  Esc {t('palette.close')}`.
 - When there are no results, show `t('palette.empty')`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('fold_matches_composed_decomposed_and_d_bar', () => {
@@ -359,23 +359,23 @@ test('arrow_keys_wrap', async () => { /* ArrowUp from index 0 selects the last o
 test('esc_closes_and_ctrl_n_blocked_while_open', async () => { /* while open, Ctrl+N does not open the create dialog; Esc closes */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/palette`
 Expected: FAIL, `Cannot find module './search'`.
 
-- [ ] **Step 3: Implement `search.ts`, `Palette.tsx`, `palette.css`, the `useUi` additions, the App wiring and the i18n keys**
+- [x] **Step 3: Implement `search.ts`, `Palette.tsx`, `palette.css`, the `useUi` additions, the App wiring and the i18n keys**
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/palette`
 Expected: every test passes.
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add ui/src/features/palette ui/src/state/ui.ts ui/src/app/App.tsx ui/src/i18n
@@ -386,7 +386,10 @@ git commit -m "feat(M7-T02): Ctrl K palette with diacritic-insensitive search"
 
 ### Task M7-T03: Usage tracking + status bar
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex), then `usage_list`, `useUsage`, the status bar, its popover and the session counts (implementer B, `m6/ui`).
+> NOTE (M7-T03, 17/11): the pieces later tasks touch. `StatusBar` moved from `ui/src/app/` to `ui/src/features/statusbar/` (the M0 placeholder and its CSS are gone; `App` imports the new one). It loads the usage itself when it mounts (`useUsage.load()`), and `wireStores` calls `subscribeUsage(api)` for `usage-changed`, so a test that renders `<StatusBar />` alone calls `subscribeUsage(api)` too. `FakeApi` keeps `seed.usage: UsageSnapshot[]` (claude 82 % on `acc-claude`, codex 16 % on `acc-codex`, both `seven_day`, resets in the future); `EventPayload` gained `"usage-changed"`. `UsagePopover` is the shared `Menu` over the pressed chip (`placement="above"`), its rows come from `useUsage` and `accountsList()`. The keep-awake button writes the answer of `settingsSet` into `useSettings`, so it works without `wireStores`. `status.*` i18n keys hold the chip, window, reset, awake and count texts (the window labels are `status.window.five_hour|seven_day|seven_day_opus`; any other window shows its own name).
+> DEVIATION: `ui/src/ui/Menu.tsx` (not in the file list) gains an optional `placement?: "below" | "above"` (default below, test `placement above puts the menu over its anchor…`): the bar is at the bottom of the window, where a menu "under the anchor" is pushed back up over the chip itself.
+> DEVIATION: `chips.ts` also exports `chipLevel(percent)` and `resetLine(iso, now, lang)` (the popover's "resets 18:00" / "resetting" line; `formatReset` is the plan's bare time). The percent shown is rounded first and the level is judged on that number, as the plan's test needs (79.6 reads 80 % and warns); a reading that is not a number is ignored.
 
 - [x] Core: write and run failing Rust usage tests before implementation.
 - [x] Core: `UsageTracker`, `account_for_usage`, `Core.usage`, `ChatRuntime::set_usage` (OnceLock), RateLimit recording without transcript persistence, IPC model/event and generated binding.
@@ -429,7 +432,7 @@ git commit -m "feat(M7-T02): Ctrl K palette with diacritic-insensitive search"
   - A keep-awake button: `t('status.awake.' + mode)`. Clicking cycles auto → on → off → auto through `settingsSet({ keep_awake })`. The backend effect arrives in M7-T04.
   - Session counts: `t('status.counts', { working, needYou })`, hidden when both are 0.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn record_upserts_and_emits() {
@@ -472,27 +475,27 @@ test('usage_changed_event_updates_chip', async () => { /* api.emit('usage-change
 test('popover_lists_accounts_and_manage_link', async () => { /* click chip → rows per account; click "Manage accounts…" → useUi.settingsSection === 'accounts' */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features usage`, then `npm --prefix ui test -- src/features/statusbar`. Expected: unresolved imports / missing modules.
 
-- [ ] **Step 3: Implement the backend**
+- [x] **Step 3: Implement the backend**
 
 `UsageTracker`, `account_for_usage`, the `Core` field, the ChatRuntime routing, `usage_list` and the FakeApi. The seed holds snapshots claude 82% (seven_day) and codex 16% (seven_day).
 
-- [ ] **Step 4: Implement the UI**
+- [x] **Step 4: Implement the UI**
 
 `useUsage` (load on App start plus the event subscription), `chips.ts`, `StatusBar`, `UsagePopover`, the CSS (mockup `.sbar`, `.sbi`, `.usg`) and the i18n keys.
 
-- [ ] **Step 5: Run them and confirm they pass**
+- [x] **Step 5: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features usage` and `npm --prefix ui test -- src/features/statusbar`.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src src-tauri/src ui/src/state/usage.ts ui/src/features/statusbar ui/src/app/App.tsx ui/src/ipc ui/src/i18n ui/src/bindings
@@ -503,7 +506,9 @@ git commit -m "feat(M7-T03): usage tracking from rate-limit events and status ba
 
 ### Task M7-T04: Keep awake (Windows API) + setting
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex); nothing was left to build for this task. `Core::open` wraps the sink in `PowerSink`, so the keep-awake button of M7-T03 (`settingsSet({ keep_awake })` → `SettingsChanged`) is all that drives it in the app: no src-tauri or ui change, and the Settings page (M9-T01) only has to call the same `settingsSet`. Checked in the real desktop app (implementer B, debug build, own app-data folder): the button cycles Auto → On → Off → Auto and the core saves each step (`settings_get` answers `on`, `off`, `auto`).
+> DEVIATION: Step 5 was not done with `powercfg /requests`: it needs an administrator terminal, and this session has none. The same number is read without admin through `CallNtPowerInformation(SystemExecutionState)` (level 16; bit 0 is `ES_SYSTEM_REQUIRED`): a throwaway process that calls `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` makes it read 1 and releasing makes it 0. It is the OR of every process on the machine, so it only shows the app's own hold when nothing else holds the PC awake (a playing video held it at 3, system and display, for the first runs).
+> NOTE (M7-T04, 17/11): result, on a quiet machine (the reading was 0 before the app started), in the real desktop app (debug build, its own app-data folder, a blank-terminal session) driven through the status bar's button: Auto and idle → 0; click 1, On → 1; click 2, Off → 0; click 3, Auto and idle → 0; Auto while the session's shell was printing (state `working`) → 1; Auto once the shell went quiet (`waiting_input`) → 0 on the first reading; On again while idle → 1; app closed → 0 (the hold goes with the process). An earlier run read 1 after the session went quiet: another process on the machine was holding the PC awake at that moment (the reading went 3, 1, 0 by itself while the script waited), and the repeat run reached 0. The scripts that drove this are not in the repo.
 
 - [x] Core verification: `cargo check -p agent-console --offline`, workspace/all-targets/all-features clippy with `-D warnings`, and format check pass. Full offline core tests have only the three known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5). Admin `powercfg /requests` manual check remains TODO.
 
@@ -568,7 +573,7 @@ Run: `cargo test -p ac-core --all-features power`. Expected: 4 passed (3 on non-
 
 - [x] Core: all four named Rust tests written and observed failing before implementation, then passing on Windows (including dedicated-thread calls).
 
-- [ ] **Step 5: Manual check (Windows)**
+- [x] **Step 5: Manual check (Windows)** (done through `CallNtPowerInformation` instead of `powercfg`: see the DEVIATION and the NOTE above)
 
 Steps:
 1. With `keep_awake = on`, run `powercfg /requests` in an admin terminal: `agent-console.exe` is listed under SYSTEM.
@@ -576,11 +581,11 @@ Steps:
 
 Write the outcome in the commit body.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src/power.rs crates/ac-core/src/lib.rs crates/ac-core/Cargo.toml crates/ac-core/src/sessions
@@ -591,7 +596,10 @@ git commit -m "feat(M7-T04): keep the PC awake while sessions work"
 
 ### Task M7-T05: Windows notifications
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex), then `Notifier`, `NotifyingSink`, the plugin, focus tracking, the two commands, the Api/FakeApi methods and the App wiring (implementer B, `m6/ui`).
+> NOTE (M7-T05, 17/11): facts for later tasks. Dependency: `tauri-plugin-notification` 2.8.1 (`src-tauri/Cargo.toml` says `"2"`; `Cargo.lock` grows by about 530 lines because the other platforms' backends are listed; only the WinRT one is built) and the capability `notification:default`; the UI needs no JS package, the toasts are made in Rust. `src-tauri/src/notify.rs` holds `Notifier` (the plan's four fields, built with `Notifier::new(focused)`; `seed(&sessions)`, `forget(id)`, `set_open_session`, `set_focused(focused, now) -> Option<String>`, `on_session(&session, settings, now) -> Option<(NotifyKind, Language)>`), `NotifyingSink::new(inner, notifier, app)`, `show(app, title, body)` and `test_text(language)`; `bridge::event_sink(app, notifier)` builds the sink `Core::open` gets, `main.rs` manages `Arc<Notifier>`, seeds it from `sessions.list()` after the core opens and forwards `WindowEvent::Focused` of the `main` window to `set_focused`. A session never seen before counts as `Starting`; the settings (prefs and language) are read from the core only when a session enters `NeedsPermission` or `WaitingInput`, and not at all while `Core::open` is still recovering sessions (no toast then). The commands are `ui_set_open_session(session_id: Option<String>)` and `notify_test()` (title "Agent Console", body "Thông báo thử nghiệm" / "Test notification"), both in `src-tauri/src/commands/notify.rs`. In the UI, `App` reports `view === "chat" ? currentSessionId : null` through `uiSetOpenSession` (only once the app is ready) and opens the session of an `open-session` event with `useUi.openSession`. While the app is not installed, Windows shows the toasts under the PowerShell app id (the plugin's behaviour in development); the installed app (M9-T05) gets its own.
+> DEVIATION: Step 5 was done on a throwaway blank-terminal session, not on a Claude session (the real `claude` is never started here). In the real desktop app (debug build, own identifier, 34 checks): `notify_test` resolves and Windows lists the toast (`Agent Console | Thông báo thử nghiệm`); a shell that rings the bell and goes quiet (`working` → `waiting_input`, unread) while another view is open earns `e2e | Đã xong lượt, đang chờ bạn`, and a later change that is not a new state earns no second one. The banner itself could not be seen: a full-screen video was on the primary display, so Windows kept the toasts in the Action Center (read back through `ToastNotificationManager.History`). "Click the toast → the app focuses that session" could not be tried: Windows would not give the window the focus when a background script asked (`is_focused` stayed false), so no `Focused(true)` reached the app; that path is covered by the unit tests `focus_within_a_minute_of_a_toast_opens_that_session_once` and `focus_after_a_minute_opens_nothing_and_the_last_toast_wins` (Rust) and `open_session_event_opens_it` (UI).
+> DEVIATION: an existing test asserted `api.calls.at(-1)` after leaving the chat (`ChatView.test.tsx`, "leaving chat blurs focus"): `App` now also calls `uiSetOpenSession` there, so it asks for the last `sessionFocus` call instead.
 
 - [x] Core: write and run the six failing `notify_rules` tests before implementation.
 - [x] Core: pure notification rules/text, TS-exported `NotifyKind` and generated binding.
@@ -637,7 +645,7 @@ git commit -m "feat(M7-T04): keep the PC awake while sessions work"
     - `notify_test()`: shows "Agent Console" / "Test notification" in the current language.
   - TS: `Api.uiSetOpenSession(id: string | null)` and `Api.notifyTest()`; event `'open-session': { id: string }`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 const P: NotifyPrefs = NotifyPrefs { permission: true, turn_done: true };
@@ -676,19 +684,19 @@ test('open_session_event_opens_it', async () => {
 test('reports_open_session_to_backend', async () => { /* openSession(SID) → api.calls includes uiSetOpenSession(SID); set view 'grid' → uiSetOpenSession(null) */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features notify_rules`, then `npm --prefix ui test -- src/app/openSession.test.tsx`. Expected: unresolved module; missing Api methods.
 
-- [ ] **Step 3: Implement the rules**
+- [x] **Step 3: Implement the rules**
 
 `notify_rules.rs`, then `Notifier`/`NotifyingSink`, the plugin registration and capability, the focus tracking, the commands, the Api/FakeApi methods, and the App wiring.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run the same commands. Expected: every test passes.
 
-- [ ] **Step 5: Manual check**
+- [x] **Step 5: Manual check**
 
 Steps:
 1. Run `npm run tauri dev`.
@@ -699,11 +707,11 @@ Steps:
 
 Write the outcome in the commit body.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src/notify_rules.rs crates/ac-core/src/lib.rs src-tauri ui/src/ipc ui/src/app
@@ -715,6 +723,10 @@ git commit -m "feat(M7-T05): Windows notifications for permission requests and f
 ### Task M7-T06: Details pane + Open in VS Code / Open folder
 
 > NOTE (M2-T08, 17/11): `crates/ac-core/src/open.rs` and `src-tauri/src/commands/system.rs` already exist, with `open_in_editor` (`code.cmd <path>`, spawn without waiting) and the private `open_with(program, path)`, and `Api.openInEditor` is wired end to end. This task edits those files (the `code.cmd` call becomes `editor_command` + `interpret_editor_exit`, and it adds `open_folder`) instead of creating them; its `lib.rs` line `pub mod open;` is already there.
+> NOTE (M7-T06, 17/11): done (implementer B, `m6/ui`). Core: `open.rs` now has `editor_command`, `interpret_editor_exit`, `open_in_editor` (checks the path, then `cmd /C code <path>` with `CREATE_NO_WINDOW`, waits up to 5 s), `explorer_should_report` and `open_folder`; `open_in_editor` and `open_folder` reject a missing path with `Path does not exist`. src-tauri: `open_folder` in `commands/system.rs` (the `open_in_editor` command already delegated). UI: `Api.openFolder`, `DetailsPane` (`aside.details`, so it sits in the grid cell `app/layout.css` gives it), `App` shows it only while Details is on, the chat view is showing and the open session exists (the `details-open` class follows), `details.*` keys, an `Icon` named `copy`. The note box is uncontrolled and keyed by the session's note, so a change made elsewhere (the Edit details dialog) replaces its text and a save does not loop. The pane hides Repo as well as Worktree, Branch and Base for a session without a worktree.
+> DEVIATION: this task changes `ac-core` (the `open.rs` the plan itself asks for; the other core code of M6/M7 was left as Codex wrote it). Beyond the plan: on Windows `open_in_editor` first looks for `code.cmd`/`code.exe`… on the PATH (`code_on_path`). Measured on this machine (en-US Windows 11): `cmd /C <missing command>` exits with **1**, not 9009, and prints "… is not recognized …" in the language of the system, so on a Vietnamese Windows the "not recognized" test of `interpret_editor_exit` would never match; the PATH look-up gives the one clear message whatever the language. `interpret_editor_exit` still maps 9009 and "not recognized", and any other failure says its exit code and what `code` printed.
+> DEVIATION: `open_folder` does not wait for Explorer's answer: a thread reaps the process and logs a code `explorer_should_report` finds unusual (anything but 0, 1 or none), so a success never shows as an error.
+> NOTE (M7-T06, 17/11): tests. `crates/ac-core/tests/open_editor.rs` (Windows only, one function because it changes the PATH of the process) puts a stand-in `code.cmd` first on the PATH: a folder named `thư mục & dự án` arrives as one argument, a launcher that fails gives its exit code and message, no `code` gives the "Install 'code' command in PATH" text, and a launcher that is slow to answer is given up on after 5 s. In the real desktop app (9 checks, VS Code removed from its PATH, nothing opened): the pane shows the real fields, Copy path puts the worktree path on the clipboard, a note typed in it is saved by the core, "Mở trong VS Code" flashes the fix-it message, both commands refuse a folder that is gone, and a child session is listed and opens. Not tried: the success path of either button (it would open VS Code and an Explorer window on the user's screen).
 
 **Files:**
 - Create: `crates/ac-core/src/open.rs`
@@ -760,7 +772,7 @@ Below the list:
 - **Buttons:** "Open in VS Code" and "Open folder". Errors show as `flash(message)`.
 - A session without a worktree (Blank Terminal in a folder project) hides Worktree/Branch/Base and both buttons.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn editor_command_uses_cmd_wrapper() {
@@ -799,23 +811,23 @@ test('children_links_open_child', async () => { /* click child link → currentS
 test('no_worktree_hides_git_fields', async () => { /* … */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features open::`, then `npm --prefix ui test -- src/features/details`. Expected: unresolved module / missing component.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `open.rs` (plus `explorer_should_report`), the commands, the Api/FakeApi methods, `DetailsPane`, the CSS (mockup `drawInfo` look, trimmed to one panel), the App mount, the context-menu wiring and the i18n keys.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run the same commands. Expected: every test passes.
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/ac-core/src/open.rs crates/ac-core/src/lib.rs src-tauri/src ui/src/features/details ui/src/app/App.tsx ui/src/features/sessions ui/src/ipc ui/src/i18n

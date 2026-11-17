@@ -187,6 +187,15 @@ pub struct DraftResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct LedgerBadge {
+    pub session_id: String,
+    pub logged: bool,
+    pub not_logged: bool,
+    pub tried: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Project {
     pub id: String,
     pub name: String,
@@ -570,6 +579,7 @@ impl Default for SidebarPrefs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Settings {
+    pub default_branch_prefix: BranchPrefix,
     pub language: Language,
     pub theme: Theme,
     pub keep_awake: KeepAwake,
@@ -588,6 +598,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
             theme: Theme::System,
             keep_awake: KeepAwake::Auto,
@@ -610,6 +621,9 @@ impl Default for Settings {
 #[serde(default)]
 #[ts(export)]
 pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_branch_prefix: Option<BranchPrefix>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub language: Option<Language>,
@@ -661,6 +675,9 @@ where
 impl Settings {
     /// Overwrites every setting the patch names; leaves the others alone.
     pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.default_branch_prefix {
+            self.default_branch_prefix = v;
+        }
         if let Some(v) = p.language {
             self.language = v;
         }

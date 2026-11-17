@@ -1,0 +1,75 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { setLanguage, t } from "../../i18n";
+import { defaultSeed } from "../../ipc/seed";
+import { buildResults, fold, type PaletteData } from "./search";
+
+beforeEach(() => setLanguage("en"));
+
+function data(): PaletteData {
+  const seed = defaultSeed();
+  return {
+    sessions: seed.sessions,
+    projects: seed.projects,
+    actions: [{ id: "action", title: "Notifications", badge: "Settings", run: vi.fn() }],
+    onCreate: vi.fn(),
+  };
+}
+
+test("fold_matches_composed_decomposed_and_d_bar", () => {
+  expect(fold("Đơn hàng")).toBe("don hang");
+  expect(fold("Đơn hàng".normalize("NFD"))).toBe("don hang");
+  expect(fold("ĐƠN HÀNG")).toBe("don hang");
+});
+
+test("empty_query_shows_recent_projects_actions", () => {
+  const g = buildResults("", data(), t);
+  expect(g.map(x => x.id)).toEqual(["recent", "projects", "actions"]);
+  expect(g[0]!.items.map(i => i.id)).toEqual(["s-perm", "s-wait", "s-a2", "s-start", "s-run", "s-a1"]);
+});
+
+test("query_matches_branch_and_ticket_and_puts_create_last", () => {
+  const d = data();
+  const base = d.sessions[0]!;
+  d.sessions = [
+    { ...base, id: "ticket", title: "Ticket session", ticket: "STT-69", worktree: null },
+    { ...base, id: "branch", title: "Branch session", ticket: null, worktree: { ...base.worktree!, branch: "feat/stt-69" } },
+  ];
+  const g = buildResults("stt-69", d, t);
+  expect(g.at(-1)!.id).toBe("create");
+  expect(g[0]!.id).toBe("sessions");
+  expect(g[0]!.items.map(i => i.id)).toEqual(["ticket", "branch"]);
+});
+
+test("create_row_runs_onCreate_with_trimmed_query", () => {
+  const onCreate = vi.fn();
+  const row = buildResults("  triton ", { ...data(), onCreate }, t).at(-1)!.items[0]!;
+  expect(row.title).toBe(t("palette.create", { name: "triton" }));
+  row.run();
+  expect(onCreate).toHaveBeenCalledWith("triton");
+});
+
+test("caps_sessions_at_8_when_searching", () => {
+  const d = data();
+  d.sessions = Array.from({ length: 20 }, (_, i) => ({ ...d.sessions[0]!, id: `s-${i}`, title: `matching ${i}` }));
+  expect(buildResults("matching", d, t)[0]!.items).toHaveLength(8);
+});
+
+test("search_matches_folded_title_project_name_and_action", () => {
+  const d = data();
+  d.projects[0]!.name = "Đơn hàng";
+  expect(buildResults("DON HANG", d, t).find(g => g.id === "sessions")!.items.map(i => i.id)).toContain("s-run");
+  expect(buildResults("don hang".normalize("NFD"), d, t).find(g => g.id === "projects")!.items[0]!.id).toBe("a");
+  expect(buildResults("NOTIF", d, t).find(g => g.id === "actions")!.items[0]!.id).toBe("action");
+  expect(buildResults("toi uu truy van", d, t)[0]!.items[0]!.id).toBe("s-run");
+});
+
+test("limits_empty_groups_and_excludes_hidden_projects", () => {
+  const d = data();
+  d.projects = Array.from({ length: 10 }, (_, i) => ({ ...d.projects[0]!, id: `p-${i}`, name: `Project ${i}`, hidden: i === 0 }));
+  d.actions = Array.from({ length: 12 }, (_, i) => ({ ...d.actions[0]!, id: `a-${i}`, title: `Action ${i}` }));
+  expect(buildResults(" ", d, t).map(g => g.items.length)).toEqual([6, 6, 6]);
+  expect(buildResults("project", d, t).find(g => g.id === "projects")!.items).toHaveLength(9);
+  expect(buildResults("action", d, t).find(g => g.id === "actions")!.items).toHaveLength(8);
+  expect(buildResults("unmatched", d, t).map(g => g.id)).toEqual(["create"]);
+  expect(buildResults("", { ...d, sessions: [], projects: [], actions: [] }, t)).toEqual([]);
+});

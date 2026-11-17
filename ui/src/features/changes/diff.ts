@@ -1,0 +1,60 @@
+import type { GitFileStatus } from "../../bindings/GitFileStatus";
+import type { GitStatus } from "../../bindings/GitStatus";
+
+/** One line of a unified diff as the viewer draws it. `text` has no `+` / `-` / space sign and no trailing `\r`. */
+export type DiffLine = { kind: "meta" | "hunk" | "add" | "del" | "ctx" | "note"; text: string; oldNo?: number; newNo?: number };
+
+/** How many lines the viewer draws before it offers "Show all": a huge diff must not freeze the window. */
+export const DIFF_RENDER_LIMIT = 3000;
+
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/**
+ * Splits a unified diff into lines and numbers them. Everything before the first hunk header (`diff --git`, `index`,
+ * `---`, `+++`) is `meta`; inside a hunk the first character is the sign, so a deleted line that reads `-- x` is a `del`,
+ * not a file header. `\ No newline at end of file` and `Binary files … differ` are `note`s. CRLF output is cleaned and the
+ * empty element after a final newline is dropped.
+ */
+export function parseUnifiedDiff(text: string): DiffLine[] {
+  const raw = text.split("\n");
+  if (raw.at(-1) === "") raw.pop();
+  const lines: DiffLine[] = [];
+  let inHunk = false;
+  let oldNo = 0;
+  let newNo = 0;
+  for (const rawLine of raw) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const hunk = HUNK.exec(line);
+    if (hunk) {
+      inHunk = true;
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[2]);
+      lines.push({ kind: "hunk", text: line });
+    } else if (line.startsWith("\\") || line.startsWith("Binary files ")) {
+      lines.push({ kind: "note", text: line });
+    } else if (!inHunk || line.startsWith("diff --git ")) {
+      inHunk = false; // a second file's header
+      lines.push({ kind: "meta", text: line });
+    } else if (line.startsWith("+")) {
+      lines.push({ kind: "add", text: line.slice(1), newNo: newNo++ });
+    } else if (line.startsWith("-")) {
+      lines.push({ kind: "del", text: line.slice(1), oldNo: oldNo++ });
+    } else {
+      // a space; or a blank line that a tool trimmed
+      lines.push({ kind: "ctx", text: line.slice(1), oldNo: oldNo++, newNo: newNo++ });
+    }
+  }
+  return lines;
+}
+
+/**
+ * The three lists of the Changes tab. A file with a staged and an unstaged half (`MM`) is in both Staged and Changes;
+ * an unmerged file (`UU`) too. Untracked files (`??`) are only in Untracked. Order is the status order.
+ */
+export function groupFiles(s: GitStatus): { staged: GitFileStatus[]; changes: GitFileStatus[]; untracked: GitFileStatus[] } {
+  return {
+    staged: s.files.filter(f => f.index !== "." && f.index !== "?"),
+    changes: s.files.filter(f => f.worktree !== "." && f.worktree !== "?"),
+    untracked: s.files.filter(f => f.index === "?"),
+  };
+}

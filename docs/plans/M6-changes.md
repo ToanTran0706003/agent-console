@@ -48,7 +48,8 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M6-T01: Parse `git status --porcelain=v2` and the `git_status` command
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done: core part (Codex), then the `git_status` command, `Api.gitStatus` and the FakeApi (implementer B, `m6/ui`).
+> NOTE (M6-T01, 17/11): `Seed.gitStatusBySession` (`ui/src/ipc/seed.ts`) is what `FakeApi.gitStatus` answers from. The seed has one entry, `s-run` (branch `demo/toi-uu-truy-van`, ahead 2, one staged `src/queries/orders.sql`, one modified `src/queries/report.sql`, one untracked `docs/ghi chú truy vấn.md`). Any other session with a worktree gets a clean status on its own branch, kept in the same map so M6-T02's stage/unstage/discard/commit stick; a session without a worktree rejects with `This session has no worktree`, an unknown id with `not found: session <id>`. The private helper is `FakeApi.statusOf(sessionId)`.
 > DEVIATION: `worktree_path` regression tests live in `crates/ac-core/tests/git_status.rs`, because this worker may only add `worktree_path` in `sessions/mod.rs`. Core checks pass except the existing sandbox-only git clone failures (`sh.exe` CreateFileMapping, Win32 error 5); see worker report.
 
 **Files:**
@@ -167,19 +168,19 @@ fn status_on_real_repo_with_spaces() {
 Run: `cargo test -p ac-core --all-features --test git_status`
 Expected before Step 3 is wired: FAIL (unresolved `git::status`). After: PASS.
 
-- [ ] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
+- [x] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
 
 - [x] Core: `SessionService::worktree_path`, missing-worktree and valid-worktree regression tests, generated `GitFileStatus` / `GitStatus` bindings.
 
 - Test `ui/src/ipc/fake.git.test.ts`: `new FakeApi(defaultSeed()).gitStatus(seededId)` resolves with 3 files, and one of them has `index === '?'`.
 - Rust unit test in `sessions/mod.rs`: `worktree_path_errors_without_worktree`. A session inserted with `worktree_id = NULL` returns `Err` whose message contains `"no worktree"`.
 
-- [ ] **Step 8: Run all checks**
+- [x] **Step 8: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add crates/ac-core/src/git crates/ac-core/src/model.rs crates/ac-core/src/sessions/mod.rs crates/ac-core/tests/git_status.rs src-tauri/src ui/src/ipc ui/src/bindings
@@ -190,7 +191,9 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 
 ### Task M6-T02: Diff, stage, unstage, discard, commit
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done: core part (Codex), then the five commands, `Api` / `TauriApi` / `FakeApi` methods and `commitCommandText` (implementer B, `m6/ui`).
+> DEVIATION: the FakeApi's `gitCommit` is not "clears every file whose index letter is not `.`": that would drop untracked files (their index letter is `?`) and the unstaged half of a partly staged file, which git keeps. It removes the files that are fully staged, sets the index letter of the partly staged ones to `.`, keeps untracked files, throws `Commit message is empty` / `nothing to commit` like the core, and adds 1 to `ahead` when the branch has an upstream. `gitDiscard` likewise keeps the staged half of a partly staged file (worktree letter `.`).
+> NOTE (M6-T02, 17/11): the FakeApi mirrors the core's path guard on stage / unstage / discard (`Path must stay inside the worktree` for `..`, absolute and drive paths; `fatal: pathspec 'x' did not match any files` for a path that is not in the status), validating every path before changing any. `gitStage` of an untracked file makes it `A` (index) and `gitUnstage` of an added file makes it untracked again. `gitDiff` returns a fixed 3-line hunk (`@@ -1,3 +1,4 @@`; the staged side's text has "(staged)" in it), all additions for an untracked file, and `""` for the other side of a file. The Tauri argument keys are `sessionId`, `path`, `staged`, `paths`, `message`. The Rust command file is `src-tauri/src/commands/git.rs`: stage, unstage, discard and commit share `change()`, which runs the change and answers with the fresh status.
 > DEVIATION: The Rust tests live in `crates/ac-core/tests/git_changes.rs` (including the pure quoting assertions). `discard_rejects_paths_outside_worktree` creates its outside file at `r.dir.path().join("keep-me.txt")`, the actual target of `../keep-me.txt` from `r.path`; the snippet below uses the parent of `r.dir` instead. Core verification passes except the three existing sandbox-only clone failures (`sh.exe` CreateFileMapping, Win32 error 5) in `git_basics` and `project_clone_create`; CEO must rerun those outside the sandbox. No Tauri/UI implementation, ROADMAP edit or commit is included in this core-only handoff.
 
 **Files:**
@@ -277,14 +280,14 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 
 UI (`ui/src/features/changes/commitCommand.test.ts`): the same two assertions as `commit_command_text_escapes_for_powershell`, against `commitCommandText`.
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes/commitCommand.test.ts`
 Expected: compile error, unresolved `ac_core::git::diff`; Vitest fails because `Cannot find module './commitCommand'`.
 
 - [x] Core: ran `cargo test -p ac-core --all-features --offline --test git_changes` before implementation and confirmed the unresolved `ac_core::git::diff` error.
 
-- [ ] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
+- [x] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
 
 - [x] Core: all seven public functions in `git/diff.rs`, `pub mod diff`, and `run_git_allow_codes` are implemented with the specified signatures.
 
@@ -295,21 +298,21 @@ FakeApi keeps the seeded status per session in memory:
 - `gitCommit` clears every file whose index letter is not `.` and returns the new status.
 - `gitDiff` returns a fixed small unified diff.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes`
 Expected: 8 Rust tests pass, 1 UI test passes.
 
 - [x] Core: all 8 required Rust tests and 4 additional regressions pass (Unicode/space/leading-dash paths, HEAD versus index on discard, untracked directories, Git failures, and validation before mutation).
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
 
 - [x] Core: `cargo check -p agent-console --offline`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, and `cargo fmt --all -- --check` pass. `cargo test -p ac-core --all-features --offline --no-fail-fast` completes with only the three sandbox clone failures noted above; all M6 tests pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/ac-core/src/git crates/ac-core/tests/git_changes.rs src-tauri/src ui/src/ipc ui/src/features/changes/commitCommand.ts ui/src/features/changes/commitCommand.test.ts
@@ -321,6 +324,9 @@ git commit -m "feat(M6-T02): diff, stage, unstage, discard and commit in a workt
 ### Task M6-T03: Changes tab UI
 
 > NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="changes-slot" />` only while the Changes tab is selected: put `<ChangesView sessionId />` inside it. `useUi.chatTab` is `'chat' | 'terminal' | 'changes'`.
+> NOTE (M6-T03, 17/11): done (implementer B, `m6/ui`). `ChatView` mounts `<ChangesView key={session.id} sessionId={session.id} />` in the slot (the key resets the selection when another session is opened). Behaviour beyond the plan's list: every `gitStatus` / git command answer goes through one counter (`latest`), so a slow refresh that was overtaken by a click is dropped; the diff is read again after each new status (the file may have changed under it) and the pick follows a file to the list it moved to (`reconcile`); Commit also runs on Ctrl+Enter in the box; "Copy git command" is disabled while the message is blank; the status letter carries a tooltip and an accessible name (`changes.status.M|A|D|R|C|T|U|q`); a path is drawn as a dimmed folder plus the file name (the name never gets cut before the folder); a failed git command shows in a `role="alert"` bar under the header, a failed commit under the box, a failed diff in the diff pane; `parseUnifiedDiff` goes back to `meta` at a second `diff --git`. Layout: list 360 px beside the diff; 290 px when the main area is under 760 px wide (the Details pane is open); stacked under 520 px (container queries on `.changes`).
+> DEVIATION: `ui/src/ui/Icon.tsx` (not in the file list) gains `refresh` (the header button) and `undo` (Discard), paths copied from the mockup's `ICONS`, as M1 did for `image` and `download`.
+> DEVIATION: the mockup's `changes(` is the older accordion (a "Prepared commit" card, rows that open their diff in place, "Open in VS Code" per row). The plan's list-left, diff-right layout is built instead; the mockup supplies the look: `.chg` status badges (M amber, A green; D red, R blue, U orange added), mono paths, the `--ok-soft` / `--bad-soft` line backgrounds, pill buttons. Checked in light and dark on the dev server (FakeApi) with headless Edge at 1280 × 800, with the Details pane open (668 px of main), and at 960 × 640 (stacked).
 
 **Files:**
 - Create: `ui/src/features/changes/ChangesView.tsx`, `FileList.tsx`, `DiffView.tsx`, `CommitBox.tsx`, `diff.ts`, `changes.css`
@@ -352,7 +358,7 @@ git commit -m "feat(M6-T02): diff, stage, unstage, discard and commit in a workt
   - "Copy git command" writes `commitCommandText(message)` to `navigator.clipboard` and then calls `flash(t('changes.copied'))`.
 - Errors from any git call show inline in the view; they never use `alert`.
 
-- [ ] **Step 1: Write the failing pure tests** (`diff.test.ts`)
+- [x] **Step 1: Write the failing pure tests** (`diff.test.ts`)
 
 ```ts
 test('parse_unified_diff_numbers_lines', () => {
@@ -378,24 +384,24 @@ test('group_files_puts_partially_staged_in_both', () => {
 });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/changes/diff.test.ts`
 Expected: FAIL, `Cannot find module './diff'`.
 
-- [ ] **Step 3: Implement `parseUnifiedDiff` and `groupFiles` in `diff.ts`**
+- [x] **Step 3: Implement `parseUnifiedDiff` and `groupFiles` in `diff.ts`**
 
 - The hunk header regex is `/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/`.
 - Lines before the first hunk are `meta`.
 - Lines starting with `\` and lines starting with `Binary files` are `note`.
 - Strip one trailing `\r` from every line. Drop the empty last element produced by a final `\n`.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/changes/diff.test.ts`
 Expected: 3 passed.
 
-- [ ] **Step 5: Write the failing component tests** (`ChangesView.test.tsx`, using `renderWithApi` with a FakeApi seeded with a partially staged `a.txt`, a modified `b.txt` and an untracked `n.txt`)
+- [x] **Step 5: Write the failing component tests** (`ChangesView.test.tsx`, using `renderWithApi` with a FakeApi seeded with a partially staged `a.txt`, a modified `b.txt` and an untracked `n.txt`)
 
 ```tsx
 test('partially_staged_file_listed_in_both_groups_with_matching_diff', async () => {
@@ -432,29 +438,29 @@ test('shows_clean_state', async () => { /* empty status → text t('changes.clea
 
 Each group is a `<section role="group" aria-label={t('changes.group.staged')}>` (and likewise for the other two), so the role queries above work.
 
-- [ ] **Step 6: Run them and confirm they fail**
+- [x] **Step 6: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/changes/ChangesView.test.tsx`
 Expected: FAIL, `Cannot find module './ChangesView'`.
 
-- [ ] **Step 7: Implement `ChangesView`, `FileList`, `DiffView`, `CommitBox` and `changes.css`; mount the view in the chat tab body; add the i18n keys to both dictionaries**
+- [x] **Step 7: Implement `ChangesView`, `FileList`, `DiffView`, `CommitBox` and `changes.css`; mount the view in the chat tab body; add the i18n keys to both dictionaries**
 
 Visual reference:
 - The mockup's `changes(` markup: a file list on the left and a diff on the right.
 - 12.5px monospace diff with green/red line backgrounds taken from the `--ok-soft` and `--bad-soft` tokens.
 - The commit box is pinned at the bottom of the file list.
 
-- [ ] **Step 8: Run them and confirm they pass**
+- [x] **Step 8: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/changes`
 Expected: every test passes.
 
-- [ ] **Step 9: Run all checks**
+- [x] **Step 9: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes. The i18n key-parity test from M0-T06 stays green.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add ui/src/features/changes ui/src/i18n ui/src/features/chat

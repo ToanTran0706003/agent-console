@@ -5,6 +5,8 @@ import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
 import { subscribeTranscript, useTranscript } from "./transcript";
 import { useUi } from "./ui";
+import { subscribeUsage } from "./usage";
+import { subscribeLedger } from "./ledger";
 
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
@@ -20,6 +22,7 @@ export function wireStores(api: Api): () => void {
     api.on("settings-changed", settings => useSettings.getState().set(settings)),
     subscribeSessions(api),
     subscribeTranscript(api),
+    subscribeLedger(api),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
     api.on("assistant-delta", ({ session_id, id, delta }) => useTranscript.getState().delta(session_id, id, delta)),
     // the messages waiting for the turn to end: queued, deleted, sent when the turn ended
@@ -28,6 +31,7 @@ export function wireStores(api: Api): () => void {
     api.on("session-removed", ({ id }) => {
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
+    subscribeUsage(api),
   ];
   return () => {
     for (const off of offs) off();

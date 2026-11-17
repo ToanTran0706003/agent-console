@@ -1,0 +1,59 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { beforeEach, expect, it } from "vitest";
+import { setLanguage } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { wireStores } from "../../state/wire";
+import { renderWithApi } from "../../test/render";
+import { SettingsPage } from "./SettingsPage";
+
+function Page() {
+  const api = useApi();
+  useEffect(() => wireStores(api), [api]);
+  return <SettingsPage initialSection="projects" />;
+}
+beforeEach(() => setLanguage("en"));
+it("removed_project_not_in_settings", async () => {
+  const { api } = renderWithApi(<Page />);
+  expect(await screen.findByRole("tab", { name: "Project B" })).toBeInTheDocument();
+  await act(() => api.projectRemove("b"));
+  expect(screen.queryByRole("tab", { name: "Project B" })).toBeNull();
+});
+it("shows_backend_error_inline", async () => {
+  const { api, user } = renderWithApi(<Page />);
+  const box = await screen.findByLabelText("Ticket pattern");
+  api.failNext("projectUpdate", "Invalid ticket pattern: unclosed group");
+  await user.type(box, "TICKET-(\\d+{Enter}");
+  expect(await screen.findByText("Invalid ticket pattern: unclosed group")).toBeInTheDocument();
+  expect(api.seed.projects[0]!.config.ticket_pattern).toBeNull();
+});
+it("enabling ledger saves path and default template", async () => {
+  const { api, user } = renderWithApi(<Page />);
+  await user.click(await screen.findByLabelText("Ledger enabled"));
+  const path = screen.getByLabelText("Ledger path");
+  await user.clear(path);
+  await user.type(path, "docs/LEDGER.md");
+  await user.tab();
+  await waitFor(() => expect(api.seed.projects[0]!.config.ledger).toEqual({ path: "docs/LEDGER.md", template: api.seed.appInfo.default_ledger_template }));
+});
+it("hidden projects stay listed and selected removal falls back", async () => {
+  const { api, user } = renderWithApi(<Page />);
+  await screen.findByRole("tab", { name: "Project A" });
+  await act(() => api.projectUpdate("b", { hidden: true }));
+  await user.click(screen.getByRole("tab", { name: "Project B (hidden)" }));
+  await act(() => api.projectRemove("b"));
+  expect(screen.getByRole("tab", { name: "Project A" })).toHaveAttribute("aria-selected", "true");
+});
+it("template saves on Enter and reset restores the default", async () => {
+  const { api, user } = renderWithApi(<Page />);
+  await user.click(await screen.findByRole("tab", { name: "Project C" }));
+  const template = await screen.findByLabelText("Ledger template");
+  await user.clear(template);
+  await user.paste("## {ticket}");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  await user.paste("{title}");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.projects.find(p => p.id === "c")!.config.ledger!.template).toBe("## {ticket}\n{title}"));
+  await user.click(screen.getByRole("button", { name: "Reset to default template" }));
+  await waitFor(() => expect(api.seed.projects.find(p => p.id === "c")!.config.ledger!.template).toBe(api.seed.appInfo.default_ledger_template));
+});

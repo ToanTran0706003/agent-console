@@ -20,7 +20,7 @@ pub async fn sessions_list(app: AppHandle) -> Result<Vec<Session>, String> {
 #[tauri::command]
 pub async fn session_create(app: AppHandle, input: CreateSessionInput) -> Result<Session, String> {
     let core = state::core(&app)?;
-    blocking(move || core.sessions.create(input)).await
+    blocking(move || core.create_session(input)).await
 }
 
 #[tauri::command]

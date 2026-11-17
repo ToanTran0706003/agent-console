@@ -2,6 +2,7 @@ import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -16,6 +17,12 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -24,6 +31,10 @@ export type EventPayload = {
   "session-changed": Session;
   "session-removed": { id: string };
   "transcript-appended": { session_id: string; item: TranscriptItem };
+  "usage-changed": UsageSnapshot;
+  /** The window got the focus soon after a toast: the session the toast was about (Windows does not report the click itself). */
+  "open-session": { id: string };
+  "ledger-changed": LedgerBadge;
   // M4 chat
   "queue-changed": { session_id: string; items: QueuedMessage[] };
   "assistant-delta": { session_id: string; id: string; delta: string };
@@ -79,7 +90,7 @@ export interface Api {
   sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string): Promise<string[]>;
-  /** Opens a folder in VS Code (`code <path>`). Rejects with "VS Code (code) not found on PATH" when it is not installed. */
+  /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
@@ -103,6 +114,35 @@ export interface Api {
   accountSetDefault(id: string): Promise<Account[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+  /** `git status` of the session's worktree: branch, ahead/behind and every changed file. Rejects for a session without a worktree. */
+  gitStatus(sessionId: string): Promise<GitStatus>;
+  /** The unified diff of one file of the worktree: the staged side (`staged`) or the unstaged one; an untracked file is all additions. `""` when there is nothing on that side. */
+  gitDiff(sessionId: string, path: string, staged: boolean): Promise<string>;
+  /** `git add` the paths (relative to the worktree). Resolves with the fresh status, like every git command below. */
+  gitStage(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** `git restore --staged` the paths. */
+  gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** Throws the changes of the paths away (restores tracked files, deletes untracked ones). Rejects, before touching anything, when a path leaves the worktree. */
+  gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
+  gitCommit(sessionId: string, message: string): Promise<GitStatus>;
+  /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
+  usageList(): Promise<UsageSnapshot[]>;
+  /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */
+  uiSetOpenSession(id: string | null): Promise<void>;
+  /** Shows a test toast in the current language. Rejects with the reason when Windows refuses it. */
+  notifyTest(): Promise<void>;
+  /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
+  openFolder(path: string): Promise<void>;
+  ledgerDraft(sessionId: string): Promise<DraftResult>;
+  ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
+  ledgerDiscard(draftId: string): Promise<void>;
+  ledgerBadges(): Promise<LedgerBadge[]>;
+  healthCheck(): Promise<HealthReport>;
+  logsDir(): Promise<string>;
 
   // ---- M4 chat: send, queue, stop, permission ----
   /**

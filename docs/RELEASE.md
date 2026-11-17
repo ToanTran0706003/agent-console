@@ -1,0 +1,33 @@
+# Release 0.1.0 — Agent Console
+
+From the repository root on Windows, with the prepared dependencies and NSIS tooling available:
+
+```sh
+node --test "scripts/*.test.mjs"
+npm run check
+npm run tauri build
+```
+
+The build runs `npm --prefix ui run build` before bundling. Versions in
+`package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` must match;
+`npm run check` checks them first.
+
+Installer: `target/release/bundle/nsis/Agent Console_0.1.0_x64-setup.exe`.
+The NSIS installer installs for the current user (`com.agentconsole.app`).
+
+To regenerate icons from the source SVG:
+
+```sh
+npm run tauri icon assets/app-icon.svg
+```
+
+## Manual smoke checklist
+
+1. Install the per-user build; the Start menu entry opens the app.
+2. Add a project with Browse.
+3. Ctrl N, then create with an empty name → a creature-named session opens.
+4. Send a message to Claude → a reply arrives.
+5. A permission prompt → Allow works.
+6. The Changes tab lists the agent's file.
+7. Quit → reopen → the session is Sleeping.
+8. Uninstall from Settings › Apps.

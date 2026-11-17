@@ -7,6 +7,7 @@ import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useUnsent } from "../../state/unsent";
+import { ChangesView } from "../changes/ChangesView";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
@@ -92,7 +93,11 @@ export function ChatView(props: { sessionId?: string }) {
             <TerminalView key={session.id} session={session} />
           </div>
         ) : null}
-        {tab === "changes" ? <div className="chat-slot" data-testid="changes-slot" /> : null}
+        {tab === "changes" ? (
+          <div className="chat-slot" data-testid="changes-slot">
+            <ChangesView key={session.id} sessionId={session.id} />
+          </div>
+        ) : null}
       </div>
     </section>
   );

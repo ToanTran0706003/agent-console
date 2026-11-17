@@ -1,0 +1,474 @@
+/*
+ * The Changes tab: the mockup's `.chg` rows, `.diffbox` and `.commitcard` of the final "consumer" layer on tokens. A file
+ * list with the commit box pinned under it on the left, the diff on the right; when the main area is narrow (the Details
+ * pane is open) the diff goes under the list instead.
+ */
+
+.changes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  background: var(--surface);
+}
+
+.chg-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.chg-head .sp {
+  flex: 1;
+}
+.chg-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+.chg-branch .i {
+  color: var(--sub);
+}
+.chg-branch .bn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chg-ab {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  color: var(--sub);
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.chg-refresh {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.chg-refresh:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.chg-refresh.spin .i {
+  animation: chg-spin 0.9s linear infinite;
+}
+@keyframes chg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.chg-error {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chg-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---- the file list and the commit box ---- */
+.chg-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 360px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+.chg-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 8px 10px;
+  overflow-y: auto;
+}
+.chg-clean {
+  margin: 28px 8px;
+  color: var(--sub);
+  text-align: center;
+}
+
+.chg-group {
+  margin-top: 8px;
+}
+.chg-gh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 8px 4px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chg-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg3);
+  color: var(--sub);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.chg-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chg-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+.chg-row:hover,
+.chg-row:focus-within {
+  background: var(--hover);
+}
+.chg-row.on {
+  background: var(--blue-soft);
+}
+.chg-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 4px 3px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.chg-st {
+  flex: none;
+  width: 20px;
+  border-radius: 4px;
+  font: 700 12px var(--mono);
+  line-height: 18px;
+  text-align: center;
+}
+.chg-st.mod {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.chg-st.add {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.chg-st.del {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.chg-st.ren {
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+.chg-st.con {
+  background: var(--org-soft);
+  color: var(--org);
+}
+.chg-path {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  font: 12.5px var(--mono);
+  white-space: nowrap;
+}
+.chg-path .dir,
+.chg-path .old {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sub);
+  text-overflow: ellipsis;
+}
+.chg-path .old {
+  text-decoration: line-through;
+}
+.chg-path .arrow {
+  flex: none;
+  color: var(--sub);
+  white-space: pre;
+}
+.chg-path .name {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chg-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+}
+.chg-act {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.chg-act:hover:not(:disabled) {
+  background: var(--bg3);
+  color: var(--text);
+}
+.chg-act:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chg-act.ask.on {
+  padding: 0 10px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chg-act.ask.on:hover:not(:disabled) {
+  background: var(--bad);
+  color: #fff;
+  filter: brightness(1.08);
+}
+
+/* ---- the commit box: pinned under the list ---- */
+.chg-commit {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.chg-commit textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 160px;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.4 var(--mono);
+}
+.chg-commit textarea:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-soft);
+  outline: none;
+}
+.chg-commit-err {
+  margin: 0;
+  color: var(--bad);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chg-commit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.chg-commit-acts button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chg-commit-acts .ghost {
+  background: var(--bg2);
+  color: var(--text);
+}
+.chg-commit-acts .ghost:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.chg-commit-acts .primary {
+  background: var(--blue);
+  color: #fff;
+}
+.chg-commit-acts .primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.chg-commit-acts button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---- the diff ---- */
+.chg-diff {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg2);
+  font-size: 13px;
+}
+.chg-note {
+  margin: 28px 16px;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+}
+.chg-note.bad {
+  color: var(--bad);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* wide enough for the longest line, so the colour of a changed line reaches the end of it when the pane scrolls */
+.dlines {
+  min-width: max-content;
+  padding: 6px 0;
+  font: 12.5px/1.55 var(--mono);
+}
+.dl {
+  display: grid;
+  grid-template-columns: 52px 52px 18px minmax(0, 1fr);
+}
+.dl .no {
+  padding: 0 10px 0 0;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+.dl .sg {
+  text-align: center;
+  user-select: none;
+}
+.dl .tx {
+  padding-right: 16px;
+  white-space: pre;
+}
+.dl.add {
+  background: var(--ok-soft);
+}
+.dl.add .sg {
+  color: var(--ok);
+}
+.dl.del {
+  background: var(--bad-soft);
+}
+.dl.del .sg {
+  color: var(--bad);
+}
+.dl.hunk {
+  margin: 6px 0 2px;
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+.dl.hunk .tx {
+  grid-column: 1 / -1;
+  padding-left: 14px;
+}
+.dl.meta {
+  color: var(--sub);
+}
+.dl.meta .tx,
+.dl.note .tx {
+  grid-column: 1 / -1;
+  padding-left: 14px;
+}
+.dl.note {
+  color: var(--sub);
+  font-style: italic;
+}
+.chg-more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  color: var(--sub);
+  font-size: 12.5px;
+}
+.chg-more button {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* a narrower main area (the Details pane is open): a slimmer list and gutters; below that the diff goes under the list */
+@container (max-width: 760px) {
+  .chg-side {
+    width: 290px;
+  }
+  .dl {
+    grid-template-columns: 40px 40px 16px minmax(0, 1fr);
+  }
+}
+@container (max-width: 520px) {
+  .chg-body {
+    flex-direction: column;
+  }
+  .chg-side {
+    flex: 0 1 auto;
+    width: auto;
+    max-height: 62%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .chg-list {
+    min-height: 112px;
+  }
+  .chg-commit textarea {
+    min-height: 40px;
+    max-height: 72px;
+  }
+  .chg-diff {
+    flex: 1 1 0;
+    min-height: 110px;
+  }
+}

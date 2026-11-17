@@ -9,6 +9,7 @@ import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -24,6 +25,12 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -179,6 +186,75 @@ export class TauriApi implements Api {
       cancelled = true;
       void pending.then(unlisten => unlisten());
     };
+  }
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+  gitStatus(sessionId: string): Promise<GitStatus> {
+    return invoke<GitStatus>("git_status", { sessionId });
+  }
+
+  gitDiff(sessionId: string, path: string, staged: boolean): Promise<string> {
+    return invoke<string>("git_diff", { sessionId, path, staged });
+  }
+
+  gitStage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_stage", { sessionId, paths });
+  }
+
+  gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_unstage", { sessionId, paths });
+  }
+
+  gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_discard", { sessionId, paths });
+  }
+
+  gitCommit(sessionId: string, message: string): Promise<GitStatus> {
+    return invoke<GitStatus>("git_commit", { sessionId, message });
+  }
+
+  usageList(): Promise<UsageSnapshot[]> {
+    return invoke<UsageSnapshot[]>("usage_list");
+  }
+
+  uiSetOpenSession(id: string | null): Promise<void> {
+    return invoke<void>("ui_set_open_session", { sessionId: id });
+  }
+
+  notifyTest(): Promise<void> {
+    return invoke<void>("notify_test");
+  }
+
+  ledgerDraft(sessionId: string): Promise<DraftResult> {
+    return invoke<DraftResult>("ledger_draft", { sessionId });
+  }
+
+  ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    return invoke<PriorAttempts | null>("ledger_prior_for_text", { projectId, text });
+  }
+
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    return invoke<LedgerDraft>("ledger_write", { draftId, bodyMd: body });
+  }
+
+  ledgerDiscard(draftId: string): Promise<void> {
+    return invoke<void>("ledger_discard", { draftId });
+  }
+
+  ledgerBadges(): Promise<LedgerBadge[]> {
+    return invoke<LedgerBadge[]>("ledger_badges");
+  }
+
+  healthCheck(): Promise<HealthReport> {
+    return invoke<HealthReport>("health_check");
+  }
+
+  logsDir(): Promise<string> {
+    return invoke<string>("logs_dir");
+  }
+
+  openFolder(path: string): Promise<void> {
+    return invoke<void>("open_folder", { path });
   }
 
   // ---- M4 chat: send, queue, stop, permission ----

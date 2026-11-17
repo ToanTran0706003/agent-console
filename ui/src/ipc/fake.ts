@@ -4,6 +4,8 @@ import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitFileStatus } from "../bindings/GitFileStatus";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -20,6 +22,12 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -273,8 +281,18 @@ export class FakeApi implements Api {
       created_at: now,
       updated_at: now,
     };
+    session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
     this.emit("session-changed", structuredClone(session));
+    const prior = session.ticket ? this.ledgerPrior(project, session.ticket) : null;
+    if (prior) {
+      const rejected = prior.section.rejected;
+      const text = `Prior work on ${prior.ticket} (from the project ledger):\nLast retest: ${prior.section.last_retest ?? "none recorded"}\n` +
+        (rejected.length ? "Tried, rejected — do not retry these without new evidence:" + rejected.map(r => `\n- ${r.approach} (evidence: ${r.evidence ?? "not recorded"})`).join("") : "Tried, rejected: none recorded");
+      const item: TranscriptItem = { seq: 1, at: now, event: { type: "notice", text } };
+      this.seed.transcripts[session.id] = [item];
+      this.emit("transcript-appended", { session_id: session.id, item: structuredClone(item) });
+    }
     return structuredClone(session);
   }
 
@@ -506,7 +524,7 @@ export class FakeApi implements Api {
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
-        config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null },
+        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null },
       };
     });
     this.seed.projects.push(...made);
@@ -522,6 +540,276 @@ export class FakeApi implements Api {
       this.failures.delete(name);
       throw new Error(message);
     }
+  }
+
+  async ledgerDraft(sessionId: string): Promise<DraftResult> {
+    this.log("ledgerDraft", sessionId);
+    const session = this.sessionById(sessionId);
+    if (session.ticket === null) throw new Error("Session has no ticket");
+    const project = this.projectById(session.project_id);
+    if (!project.config.ledger) throw new Error("Ledger is not configured for this project");
+    const now = new Date().toISOString();
+    const fields: Record<string, string> = {
+      ticket: session.ticket, title: session.title, date: now.slice(0, 10), commit: "n/a",
+      symptom: "unknown", root_cause: "unknown", fix: "unknown", tests: "unknown", rejected: "  - none", risks: "unknown",
+    };
+    let body = project.config.ledger.template.replace(/\{([^}]*)\}/g, (whole, key: string) => Object.hasOwn(fields, key) ? fields[key]! : whole);
+    if (!body.startsWith(`## ${session.ticket}`)) body = `## ${session.ticket} — ${session.title}\n\n${body}`;
+    const result: DraftResult = {
+      draft: { id: crypto.randomUUID(), session_id: session.id, project_id: project.id, ticket: session.ticket, body_md: body, status: "draft", created_at: now, written_at: null },
+      source: "template", note: "Drafted from the template only: browser demo has no agent",
+    };
+    this.ledgerDrafts.set(result.draft.id, structuredClone(result.draft));
+    return result;
+  }
+
+  async ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    this.log("ledgerPriorForText", projectId, text);
+    const project = this.projectById(projectId);
+    const ticket = this.ledgerTicket(project, text);
+    return ticket === null ? null : this.ledgerPrior(project, ticket);
+  }
+
+  private ledgerTicket(project: Project, text: string): string | null {
+    const pattern = project.config.ticket_pattern;
+    if (pattern === null) return null;
+    try {
+      return new RegExp(pattern).exec(text)?.[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Read the configured fake file using the core's heading, rejected-block and retest rules. */
+  private ledgerPrior(project: Project, ticket: string): PriorAttempts | null {
+    if (!project.config.ledger) return null;
+    const md = (this.seed.ledgerFiles?.[project.id] ?? "").replace(/\r\n/g, "\n");
+    const section = md.split(/(?=^## )/m).find(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === ticket);
+    if (!section) return null;
+    const [heading, ...lines] = section.split("\n");
+    const label = lines.findIndex(l => /tried, rejected|đã thử, không dùng/i.test(l));
+    const bullets: string[] = [];
+    if (label >= 0) {
+      for (const line of lines.slice(label + 1)) {
+        if (!/^(?:  |\t)- /.test(line)) break;
+        bullets.push(line.trimStart().slice(2));
+      }
+      if (!bullets.length) {
+        const line = lines[label]!;
+        const colon = line.indexOf(":");
+        if (colon >= 0) bullets.push(line.slice(colon + 1).replace(/\*\*/g, ""));
+      }
+    }
+    const rejected = bullets.map(b => b.trim()).filter(b => b !== "" && b.toLowerCase() !== "none").map(b => {
+      const separator = / — | - evidence: | because /.exec(b);
+      return separator ? {
+        approach: b.slice(0, separator.index).trim(),
+        evidence: b.slice(separator.index + separator[0].length).trim().replace(/^evidence: /, ""),
+      } : { approach: b, evidence: null };
+    });
+    const retest = lines.find(l => /retest/i.test(l));
+    return { ticket, section: {
+      ticket, heading: heading!.slice(3), body: lines.join("\n"), rejected,
+      last_retest: retest === undefined ? null : retest.trim().replace(/^- /, "").replace(/\*\*/g, "").replace(/^.*?retest/i, "").trim(),
+    } };
+  }
+
+  private ledgerDrafts = new Map<string, LedgerDraft>();
+
+  async ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    this.log("ledgerWrite", draftId, body);
+    const draft = this.savedLedgerDraft(draftId);
+    const project = this.projectById(draft.project_id);
+    const config = project.config.ledger;
+    if (!config) throw new Error("Ledger is not configured for this project");
+    let depth = 0;
+    if (/^(?:[/\\]|[A-Za-z]:)/.test(config.path) || config.path.split(/[/\\]/).some(part => {
+      if (part === "..") return --depth < 0;
+      if (part && part !== ".") depth++;
+      return false;
+    })) throw new Error("Ledger path must stay inside the project folder");
+    const files = this.seed.ledgerFiles ??= {};
+    const original = files[project.id] ?? "";
+    const ending = original.includes("\r\n") ? "\r\n" : "\n";
+    const sections = original.replace(/\r\n/g, "\n").split(/(?=^## )/m);
+    const index = sections.findIndex(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === draft.ticket);
+    const edited = body.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    let text: string;
+    if (index >= 0) {
+      sections[index] = edited + (index < sections.length - 1 ? "\n\n" : "\n");
+      text = sections.join("");
+    } else {
+      const previous = original.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+      text = previous ? `${previous}\n\n${edited}` : edited;
+    }
+    files[project.id] = (text.replace(/\n+$/, "") + "\n").replace(/\n/g, ending);
+    draft.status = "written";
+    draft.written_at = new Date().toISOString();
+    draft.body_md = body;
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+    return structuredClone(draft);
+  }
+
+  async ledgerDiscard(draftId: string): Promise<void> {
+    this.log("ledgerDiscard", draftId);
+    this.savedLedgerDraft(draftId).status = "discarded";
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+  }
+
+  async ledgerBadges(): Promise<LedgerBadge[]> {
+    this.log("ledgerBadges");
+    return this.computeLedgerBadges();
+  }
+
+  private savedLedgerDraft(id: string): LedgerDraft {
+    const draft = this.ledgerDrafts.get(id);
+    if (!draft) throw new Error(`not found: ledger draft ${id}`);
+    return draft;
+  }
+
+  private computeLedgerBadges(): LedgerBadge[] {
+    return this.sessions.map(s => {
+      const project = this.projectById(s.project_id);
+      const logged = [...this.ledgerDrafts.values()].some(d => d.session_id === s.id && d.status === "written");
+      return {
+        session_id: s.id, logged,
+        not_logged: s.ticket !== null && project.config.ledger !== null && (s.state === "done" || s.work_status === "done") && !logged,
+        tried: s.ticket === null ? 0 : this.ledgerPrior(project, s.ticket)?.section.rejected.length ?? 0,
+      };
+    });
+  }
+
+  health: HealthReport = { git: "git version 2.54.0", claude: "Claude Code 2.1.0", codex: "codex-cli 0.5.0", webview: "157.0" };
+  logsPath = "C:\\Users\\demo\\AppData\\Roaming\\com.agentconsole.app\\logs";
+
+  async healthCheck(): Promise<HealthReport> {
+    this.log("healthCheck");
+    return structuredClone(this.health);
+  }
+
+  async logsDir(): Promise<string> {
+    this.log("logsDir");
+    return this.logsPath;
+  }
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+
+  /** The seeded status of the session, or a clean one on its branch. A session without a worktree is refused, as the core does. */
+  async gitStatus(sessionId: string): Promise<GitStatus> {
+    this.log("gitStatus", sessionId);
+    return structuredClone(this.statusOf(sessionId));
+  }
+
+  /**
+   * A small unified diff of the file: fixed text, the staged side's a little different so a view can tell them apart. An
+   * untracked file is all additions, as `git diff --no-index` prints it. `""` where git prints nothing (the other side
+   * of the file, or a file that is not changed).
+   */
+  async gitDiff(sessionId: string, path: string, staged: boolean): Promise<string> {
+    this.log("gitDiff", sessionId, path, staged);
+    const file = this.statusOf(sessionId).files.find(f => f.path === path);
+    if (!file || (staged ? file.index === "." || file.index === "?" : file.worktree === ".")) return "";
+    const head = `diff --git a/${path} b/${path}`;
+    if (file.index === "?") {
+      return [head, "new file mode 100644", "index 0000000..5d6e7f8", "--- /dev/null", `+++ b/${path}`, "@@ -0,0 +1,3 @@", "+first line", "+second line", "+third line"].join("\n");
+    }
+    const body = staged
+      ? [" first line", "-second line", "+second line (staged)", "+added by the stage", " last line"]
+      : [" first line", "-second line", "+second line (edited)", "+added in the worktree", " last line"];
+    return [head, "index 1a2b3c4..5d6e7f8 100644", `--- a/${path}`, `+++ b/${path}`, "@@ -1,3 +1,4 @@", ...body].join("\n");
+  }
+
+  /** The worktree letter moves into the index letter; an untracked file becomes added. */
+  async gitStage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitStage", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    for (const f of files) {
+      if (f.worktree === ".") continue;
+      f.index = f.index === "?" || f.index === "A" ? "A" : f.worktree;
+      f.worktree = ".";
+    }
+    return structuredClone(status);
+  }
+
+  /** The reverse: the index letter goes back to the worktree (an added file is untracked again). */
+  async gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitUnstage", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    for (const f of files) {
+      if (f.index === "." || f.index === "?") continue;
+      if (f.index === "A") {
+        f.index = "?";
+        f.worktree = "?";
+      } else {
+        f.worktree = f.worktree === "." ? f.index : f.worktree;
+        f.index = ".";
+      }
+    }
+    return structuredClone(status);
+  }
+
+  /** An untracked or only-modified file is gone from the list; a file with a staged half keeps it. */
+  async gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitDiscard", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    status.files = status.files.filter(f => !files.includes(f) || (f.index !== "." && f.index !== "?"));
+    for (const f of status.files) if (files.includes(f)) f.worktree = ".";
+    return structuredClone(status);
+  }
+
+  /**
+   * Like the core's `commit`: an empty message and nothing staged are refused. What was staged leaves the list, but an
+   * untracked file and the unstaged half of a partly staged file stay (the plan's one-line rule would drop them). Moves `ahead`.
+   */
+  async gitCommit(sessionId: string, message: string): Promise<GitStatus> {
+    this.log("gitCommit", sessionId, message);
+    const status = this.statusOf(sessionId);
+    if (message.trim() === "") throw new Error("Commit message is empty");
+    const staged = (f: GitFileStatus) => f.index !== "." && f.index !== "?";
+    if (!status.files.some(staged)) throw new Error("nothing to commit");
+    status.files = status.files.filter(f => !staged(f) || f.worktree !== ".");
+    for (const f of status.files) if (staged(f)) f.index = ".";
+    if (status.upstream) status.ahead += 1;
+    return structuredClone(status);
+  }
+
+  async usageList(): Promise<UsageSnapshot[]> {
+    this.log("usageList");
+    return structuredClone(this.seed.usage);
+  }
+
+  /** Nothing to tell: the fake has no toasts. A test checks `calls`. */
+  async uiSetOpenSession(id: string | null): Promise<void> {
+    this.log("uiSetOpenSession", id);
+  }
+
+  /** Shows nothing; a test makes it fail with `failNext("notifyTest", …)`. */
+  async notifyTest(): Promise<void> {
+    this.log("notifyTest");
+  }
+
+  /** Opens nothing; a test makes it fail with `failNext("openFolder", …)`. */
+  async openFolder(path: string): Promise<void> {
+    this.log("openFolder", path);
+  }
+
+  /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
+  private statusOf(sessionId: string): GitStatus {
+    const session = this.sessionById(sessionId);
+    if (!session.worktree) throw new Error("This session has no worktree");
+    return (this.seed.gitStatusBySession[sessionId] ??= { branch: session.worktree.branch, upstream: null, ahead: 0, behind: 0, files: [] });
+  }
+
+  /** The files of `paths` in the live status. Every path is checked before the caller changes any (the core checks them all before it runs git). */
+  private filesOf(sessionId: string, paths: string[]): { status: GitStatus; files: GitFileStatus[] } {
+    const status = this.statusOf(sessionId);
+    const files = paths.map(path => {
+      if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("Path must stay inside the worktree");
+      const file = status.files.find(f => f.path === path);
+      if (!file) throw new Error(`fatal: pathspec '${path}' did not match any files`);
+      return file;
+    });
+    return { status, files };
   }
 
   // ---- M4 chat: send, queue, stop, permission ----

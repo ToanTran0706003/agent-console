@@ -1,10 +1,14 @@
 pub mod accounts;
 pub mod app;
+pub mod git;
 pub mod hosts;
+pub mod ledger;
+pub mod notify;
 pub mod projects;
 pub mod pty;
 pub mod sessions;
 pub mod system;
+pub mod usage;
 
 /// Runs a core call that touches git or the disk off the async workers.
 pub(crate) async fn blocking<T: Send + 'static>(

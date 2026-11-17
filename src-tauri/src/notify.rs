@@ -1,0 +1,398 @@
+//! Windows toasts for a session that needs the user (S-NT-1). The rules live in `ac_core::notify_rules`; this file
+//! keeps what the rules need to know about the app (which state each session was in, whether the window is focused,
+//! which session is open) and shows the toast through the notification plugin.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use ac_core::events::{CoreEvent, EventSink};
+use ac_core::model::{Language, NotifyKind, Session, SessionState, Settings};
+use ac_core::notify_rules::{notification_text, should_notify, NotifyPrefs};
+use tauri::AppHandle;
+use tauri_plugin_notification::NotificationExt;
+
+use crate::state;
+
+/// The product name, as the toast titles of the settings test show it.
+const APP_NAME: &str = "Agent Console";
+
+/// How long after a toast the next focus of the window counts as the click on it.
+const CLICK_WINDOW: Duration = Duration::from_secs(60);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the toast rules need to know about the app. Every method is safe to call from any thread: the core emits
+/// events from its own, and Tauri reports the window focus from the main one.
+pub struct Notifier {
+    /// The last state seen for every session, so a change can be told from a repeat.
+    prev: Mutex<HashMap<String, SessionState>>,
+    focused: AtomicBool,
+    /// The session whose chat is on screen, as the UI reports it (`None` for the grid, the settings, nothing).
+    open_session: Mutex<Option<String>>,
+    /// The session of the last toast and when it was shown: the click on a toast is not reported by the plugin on
+    /// Windows, so focusing the window soon after one stands in for it.
+    pending_open: Mutex<Option<(String, Instant)>>,
+}
+
+impl Notifier {
+    pub fn new(focused: bool) -> Self {
+        Self {
+            prev: Mutex::new(HashMap::new()),
+            focused: AtomicBool::new(focused),
+            open_session: Mutex::new(None),
+            pending_open: Mutex::new(None),
+        }
+    }
+
+    /// Remember where every session stands now, so the first change after the app starts is told from a repeat.
+    pub fn seed(&self, sessions: &[Session]) {
+        let mut prev = lock(&self.prev);
+        for session in sessions {
+            prev.insert(session.id.clone(), session.state);
+        }
+    }
+
+    pub fn forget(&self, id: &str) {
+        lock(&self.prev).remove(id);
+    }
+
+    pub fn set_open_session(&self, id: Option<String>) {
+        *lock(&self.open_session) = id;
+    }
+
+    /// The window gained or lost focus. When it gained it within a minute of a toast, that toast's session is
+    /// returned (once) for the UI to open.
+    pub fn set_focused(&self, focused: bool, now: Instant) -> Option<String> {
+        self.focused.store(focused, Ordering::SeqCst);
+        if !focused {
+            return None;
+        }
+        let (id, at) = lock(&self.pending_open).take()?;
+        (now.saturating_duration_since(at) <= CLICK_WINDOW).then_some(id)
+    }
+
+    /// A session changed: remember its state and say which toast it earns, if any, with the language to word it in.
+    /// `settings` is only asked for when the session entered a state that can earn one. A session never seen before
+    /// counts as having been `Starting`, so a first sight of `NeedsPermission` is news.
+    pub fn on_session(
+        &self,
+        session: &Session,
+        settings: impl FnOnce() -> Option<Settings>,
+        now: Instant,
+    ) -> Option<(NotifyKind, Language)> {
+        let prev = lock(&self.prev)
+            .insert(session.id.clone(), session.state)
+            .unwrap_or(SessionState::Starting);
+        if prev == session.state
+            || !matches!(
+                session.state,
+                SessionState::NeedsPermission | SessionState::WaitingInput
+            )
+        {
+            return None;
+        }
+        let settings = settings()?;
+        let prefs = NotifyPrefs {
+            permission: settings.notify_permission,
+            turn_done: settings.notify_turn_done,
+        };
+        let open = lock(&self.open_session).clone();
+        let kind = should_notify(
+            prev,
+            session.state,
+            session.unread,
+            self.focused.load(Ordering::SeqCst),
+            open.as_deref(),
+            &session.id,
+            &prefs,
+        )?;
+        *lock(&self.pending_open) = Some((session.id.clone(), now));
+        Some((kind, settings.language))
+    }
+}
+
+/// The settings test toast: the product name and a line in the current language.
+pub fn test_text(language: Language) -> (String, String) {
+    let body = match language {
+        Language::Vi => "Thông báo thử nghiệm",
+        Language::En => "Test notification",
+    };
+    (APP_NAME.to_string(), body.to_string())
+}
+
+/// Shows a toast. Failures are returned so the test command can say why nothing appeared.
+pub fn show(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+/// Wraps the sink the core was given: a session that changes to a state that needs the user also earns a toast, and
+/// every event, toast or not, goes on to the inner sink.
+pub struct NotifyingSink {
+    inner: Arc<dyn EventSink>,
+    notifier: Arc<Notifier>,
+    app: AppHandle,
+}
+
+impl NotifyingSink {
+    pub fn new(inner: Arc<dyn EventSink>, notifier: Arc<Notifier>, app: AppHandle) -> Self {
+        Self {
+            inner,
+            notifier,
+            app,
+        }
+    }
+}
+
+impl EventSink for NotifyingSink {
+    fn emit(&self, ev: CoreEvent) {
+        match &ev {
+            CoreEvent::SessionChanged(session) => {
+                // Not readable while the core is still opening (it recovers sessions then): no toast for those.
+                let settings = || state::core(&self.app).ok()?.settings.get().ok();
+                if let Some((kind, language)) =
+                    self.notifier.on_session(session, settings, Instant::now())
+                {
+                    let (title, body) = notification_text(kind, language, &session.title);
+                    if let Err(error) = show(&self.app, &title, &body) {
+                        tracing::warn!("could not show a notification: {error}");
+                    }
+                }
+            }
+            CoreEvent::SessionRemoved { id } => self.notifier.forget(id),
+            _ => {}
+        }
+        self.inner.emit(ev);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    use ac_core::model::{
+        AgentKind, Language, NotifyKind, Session, SessionMode, SessionState, Settings, WorkStatus,
+    };
+
+    use super::*;
+
+    fn session(id: &str, state: SessionState, unread: bool) -> Session {
+        Session {
+            id: id.into(),
+            project_id: "p".into(),
+            worktree: None,
+            cwd: "C:\\w".into(),
+            host_id: "local".into(),
+            account_id: None,
+            parent_id: None,
+            title: format!("title of {id}"),
+            creature: "triton".into(),
+            auto_named: false,
+            agent: AgentKind::Claude,
+            mode: SessionMode::Chat,
+            state,
+            work_status: WorkStatus::InProgress,
+            note: String::new(),
+            pinned: false,
+            ticket: None,
+            unread,
+            created_at: "2026-11-17T09:00:00Z".into(),
+            updated_at: "2026-11-17T09:00:00Z".into(),
+        }
+    }
+
+    fn settings() -> Option<Settings> {
+        Some(Settings::default())
+    }
+
+    fn kind(got: Option<(NotifyKind, Language)>) -> Option<NotifyKind> {
+        got.map(|(kind, _)| kind)
+    }
+
+    #[test]
+    fn no_toast_without_state_change() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        let asks = Cell::new(0);
+        let prefs = || {
+            asks.set(asks.get() + 1);
+            settings()
+        };
+        let working = session("s1", SessionState::Working, false);
+        assert!(n.on_session(&working, prefs, now).is_none());
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        assert_eq!(
+            kind(n.on_session(&ask, prefs, now)),
+            Some(NotifyKind::Permission)
+        );
+        // the same state again (a title changed, a message was queued) must not toast twice
+        assert!(n.on_session(&ask, prefs, now).is_none());
+        // the settings are only read when a state that can earn a toast was entered
+        assert_eq!(asks.get(), 1);
+    }
+
+    #[test]
+    fn a_session_seen_for_the_first_time_counts_as_starting() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        let starting = session("new", SessionState::Starting, false);
+        assert!(n.on_session(&starting, settings, now).is_none());
+        let waiting = session("new", SessionState::WaitingInput, true);
+        assert!(n.on_session(&waiting, settings, now).is_none());
+        // unseen, and it needs permission at once: that is news
+        let odd = session("odd", SessionState::NeedsPermission, true);
+        assert_eq!(
+            kind(n.on_session(&odd, settings, now)),
+            Some(NotifyKind::Permission)
+        );
+    }
+
+    #[test]
+    fn no_toast_for_open_focused_session() {
+        let n = Notifier::new(true);
+        let now = Instant::now();
+        n.set_open_session(Some("s1".into()));
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        assert!(n.on_session(&ask, settings, now).is_none());
+        // the window loses focus: the next one for that session is news
+        n.set_focused(false, now);
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        assert_eq!(
+            kind(n.on_session(&ask, settings, now)),
+            Some(NotifyKind::Permission)
+        );
+        // another session while the window is focused still toasts
+        n.set_focused(true, now);
+        n.seed(&[session("s2", SessionState::Working, false)]);
+        let other = session("s2", SessionState::NeedsPermission, true);
+        assert_eq!(
+            kind(n.on_session(&other, settings, now)),
+            Some(NotifyKind::Permission)
+        );
+    }
+
+    #[test]
+    fn the_toast_carries_the_language_of_the_settings_and_follows_the_prefs() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let en = || {
+            Some(Settings {
+                language: Language::En,
+                ..Settings::default()
+            })
+        };
+        let done = session("s1", SessionState::WaitingInput, true);
+        assert_eq!(
+            n.on_session(&done, en, now),
+            Some((NotifyKind::TurnDone, Language::En))
+        );
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let off = || {
+            Some(Settings {
+                notify_turn_done: false,
+                ..Settings::default()
+            })
+        };
+        assert!(n.on_session(&done, off, now).is_none());
+    }
+
+    #[test]
+    fn unreadable_settings_mean_no_toast_but_the_state_is_still_remembered() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        assert!(n.on_session(&ask, || None, now).is_none());
+        // it did change to NeedsPermission, so the same state again is no news
+        assert!(n.on_session(&ask, settings, now).is_none());
+    }
+
+    #[test]
+    fn a_removed_session_is_forgotten() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        n.seed(std::slice::from_ref(&ask));
+        assert!(n.on_session(&ask, settings, now).is_none());
+        n.forget("s1");
+        // gone, then the id is seen again as new: Starting -> NeedsPermission is a change
+        assert_eq!(
+            kind(n.on_session(&ask, settings, now)),
+            Some(NotifyKind::Permission)
+        );
+    }
+
+    #[test]
+    fn focus_within_a_minute_of_a_toast_opens_that_session_once() {
+        let n = Notifier::new(false);
+        let t0 = Instant::now();
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        assert!(n.on_session(&ask, settings, t0).is_some());
+        // losing focus never opens anything
+        assert_eq!(n.set_focused(false, t0 + Duration::from_secs(5)), None);
+        assert_eq!(
+            n.set_focused(true, t0 + Duration::from_secs(59)),
+            Some("s1".to_string())
+        );
+        // a second focus has nothing left to open
+        n.set_focused(false, t0 + Duration::from_secs(60));
+        assert_eq!(n.set_focused(true, t0 + Duration::from_secs(61)), None);
+    }
+
+    #[test]
+    fn focus_after_a_minute_opens_nothing_and_the_last_toast_wins() {
+        let n = Notifier::new(false);
+        let t0 = Instant::now();
+        n.seed(&[
+            session("s1", SessionState::Working, false),
+            session("s2", SessionState::Working, false),
+        ]);
+        let first = session("s1", SessionState::NeedsPermission, true);
+        let second = session("s2", SessionState::NeedsPermission, true);
+        n.on_session(&first, settings, t0);
+        n.on_session(&second, settings, t0 + Duration::from_secs(10));
+        assert_eq!(
+            n.set_focused(true, t0 + Duration::from_secs(20)),
+            Some("s2".to_string())
+        );
+        let done = session("s1", SessionState::WaitingInput, true);
+        n.on_session(&done, settings, t0 + Duration::from_secs(30));
+        n.set_focused(false, t0 + Duration::from_secs(31));
+        assert_eq!(n.set_focused(true, t0 + Duration::from_secs(95)), None);
+    }
+
+    #[test]
+    fn a_toast_that_was_not_earned_leaves_nothing_to_open() {
+        let n = Notifier::new(true);
+        let t0 = Instant::now();
+        n.set_open_session(Some("s1".into()));
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        assert!(n.on_session(&ask, settings, t0).is_none());
+        n.set_focused(false, t0);
+        assert_eq!(n.set_focused(true, t0 + Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn test_notification_text_follows_the_language() {
+        assert_eq!(
+            test_text(Language::En),
+            ("Agent Console".to_string(), "Test notification".to_string())
+        );
+        let vi = test_text(Language::Vi);
+        assert_eq!(vi.0, "Agent Console");
+        assert!(vi.1.starts_with("Thông báo"), "{}", vi.1);
+    }
+}

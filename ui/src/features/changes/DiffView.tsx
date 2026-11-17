@@ -1,0 +1,73 @@
+import { useMemo, useState } from "react";
+import { useT } from "../../i18n";
+import { DIFF_RENDER_LIMIT, parseUnifiedDiff, type DiffLine } from "./diff";
+
+const SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "-", ctx: "", hunk: "", meta: "", note: "" };
+
+/** One line: the two line-number gutters, the sign, then the text. The three kinds of change get their own background. */
+function Line({ line }: { line: DiffLine }) {
+  return (
+    <div className={`dl ${line.kind}`}>
+      <span className="no" aria-hidden="true">
+        {line.oldNo ?? ""}
+      </span>
+      <span className="no" aria-hidden="true">
+        {line.newNo ?? ""}
+      </span>
+      <span className="sg" aria-hidden="true">
+        {SIGN[line.kind]}
+      </span>
+      <span className="tx">{line.text}</span>
+    </div>
+  );
+}
+
+/** The lines of one diff. Past `DIFF_RENDER_LIMIT` it stops and offers the rest. The choice ends with the view: picking another file shows "loading" in between, which unmounts this. */
+function Lines({ text }: { text: string }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const lines = useMemo(() => parseUnifiedDiff(text), [text]);
+  if (lines.length === 0) return <p className="chg-note">{t("changes.noDiff")}</p>;
+  const shown = all ? lines : lines.slice(0, DIFF_RENDER_LIMIT);
+  return (
+    <>
+      <div className="dlines">
+        {shown.map((line, i) => (
+          <Line key={i} line={line} />
+        ))}
+      </div>
+      {shown.length < lines.length ? (
+        <div className="chg-more">
+          <span>{t("changes.diffTruncated", { n: lines.length - shown.length })}</span>
+          <button type="button" onClick={() => setAll(true)}>
+            {t("changes.showAll")}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The right half of the tab: the unified diff of the picked file, or what to do (pick one), or why there is none
+ * (loading, a git error, nothing to show).
+ */
+export function DiffView(props: { path: string | null; text: string | null; error: string | null }) {
+  const { path, text, error } = props;
+  const t = useT();
+  return (
+    <div className="chg-diff" tabIndex={0} role="region" aria-label={path ? t("changes.diffOf", { path }) : t("changes.diff")}>
+      {path === null ? (
+        <p className="chg-note">{t("changes.selectFile")}</p>
+      ) : error !== null ? (
+        <p className="chg-note bad" role="alert">
+          {error}
+        </p>
+      ) : text === null ? (
+        <p className="chg-note">{t("changes.diffLoading")}</p>
+      ) : (
+        <Lines text={text} />
+      )}
+    </div>
+  );
+}

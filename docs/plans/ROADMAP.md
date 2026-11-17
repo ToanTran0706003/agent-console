@@ -85,30 +85,30 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
 
 ### M6 — Thay đổi
-- [ ] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
-- [ ] M6-T02 Diff, stage, unstage, discard, commit
-- [ ] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
+- [x] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
+- [x] M6-T02 Diff, stage, unstage, discard, commit
+- [x] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
 
 ### M7 — Giám sát
 - [x] M7-T01 UI Xem song song + phím
-- [ ] M7-T02 Bảng lệnh Ctrl K
-- [ ] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
-- [ ] M7-T04 Giữ máy thức (Windows API) + cài đặt
-- [ ] M7-T05 Thông báo Windows
-- [ ] M7-T06 Bảng Chi tiết + Mở trong VS Code / mở thư mục
+- [x] M7-T02 Bảng lệnh Ctrl K
+- [x] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
+- [x] M7-T04 Giữ máy thức (Windows API) + cài đặt
+- [x] M7-T05 Thông báo Windows
+- [x] M7-T06 Bảng Chi tiết + Mở trong VS Code / mở thư mục
 
 ### M8 — Sổ ticket tự động
-- [ ] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
-- [ ] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
-- [ ] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
-- [ ] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
-- [ ] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
+- [x] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
+- [x] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
+- [x] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
+- [x] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
+- [x] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
 
 ### M9 — Cài đặt & phát hành
-- [ ] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu
-- [ ] M9-T02 Cài đặt: Tài khoản / Dự án / Máy chủ
-- [ ] M9-T03 Nhớ kích thước cửa sổ, log ra file, kiểm tra sức khoẻ (git/claude/codex)
-- [ ] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
+- [x] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu
+- [x] M9-T02 Cài đặt: Tài khoản / Dự án / Máy chủ
+- [x] M9-T03 Nhớ kích thước cửa sổ, log ra file, kiểm tra sức khoẻ (git/claude/codex)
+- [x] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
 - [ ] M9-T05 Đóng gói bộ cài NSIS + biểu tượng + quy trình build
 - [ ] M9-T06 Rà soát truy cập (a11y), hoàn thiện, đối chiếu toàn bộ SPEC
 

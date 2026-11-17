@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -23,9 +23,10 @@ import "./sidebar.css";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 
-function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; onClick: () => void }) {
+function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void }) {
   const t = useT();
   const badgeId = useId();
+  const healthId = useId();
   return (
     <button
       type="button"
@@ -33,11 +34,12 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
       title={props.label}
       aria-label={props.label}
       aria-current={props.active ? "page" : undefined}
-      aria-describedby={props.badge ? badgeId : undefined}
+      aria-describedby={props.healthIssues ? healthId : props.badge ? badgeId : undefined}
       onClick={props.onClick}
     >
       <Icon name={props.icon} size={20} />
       <span className="nl">{props.label}</span>
+      {props.healthIssues ? <><span className="sd" data-testid="settings-health-dot" aria-hidden="true" style={{ background: "var(--badge)", position: "absolute", right: 12, top: 8 }} /><span id={healthId} hidden>{t(props.healthIssues === 1 ? "settings.health.issue" : "settings.health.issues", { n: props.healthIssues })}</span></> : null}
       {props.badge ? (
         <span id={badgeId} className="ncount" data-testid={props.badgeTestId} title={t("sidebar.needsYou", { n: props.badge })}>
           {props.badge}
@@ -71,6 +73,18 @@ export function Sidebar() {
   // the session whose menu is open, and where
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuSession = menu ? byId[menu.id] : undefined;
+  const [healthIssues, setHealthIssues] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const check = () => {
+      void api.healthCheck().then(h => {
+        if (live) setHealthIssues(Number(h.git === null) + Number(h.claude === null && h.codex === null));
+      }, () => { /* An unavailable report does not imply a missing tool. */ });
+    };
+    check();
+    const unlisten = api.on("settings-changed", check);
+    return () => { live = false; unlisten(); };
+  }, [api]);
 
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
   function cards(list: Session[], showProject: boolean): ReactNode {
@@ -156,7 +170,7 @@ export function Sidebar() {
       </div>
       {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
       <div className="side-bottom">
-        <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} onClick={() => openSettings()} />
+        <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} healthIssues={healthIssues} onClick={() => openSettings()} />
         <NavButton
           icon={collapsed ? "chevr" : "chevl"}
           label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}

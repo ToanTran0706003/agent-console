@@ -1,6 +1,7 @@
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
@@ -8,6 +9,7 @@ import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { Settings } from "../bindings/Settings";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 
 /**
@@ -24,7 +26,28 @@ export type Seed = {
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
+  /**
+   * What `gitStatus` returns per session id (the Changes tab). A session with a worktree and no entry here is clean.
+   * Seeded: `s-run` has one staged, one modified and one untracked file. The git commands change these entries.
+   */
+  gitStatusBySession: Record<string, GitStatus>;
+  /** What `usageList` returns: the latest reading per account and window. Seeded: claude 82 % and codex 16 % on `seven_day`. */
+  usage: UsageSnapshot[];
+  /** Configured ledger file contents by project id (the fake has no filesystem). */
+  ledgerFiles?: Record<string, string>;
 };
+
+const DEFAULT_LEDGER_TEMPLATE = `## {ticket} — {title}
+
+- **Retest** {date}. Commit \`{commit}\`.
+- **Symptom**: {symptom}
+- **Root cause**: {root_cause}
+- **Fix**: {fix}
+- **Tests**: {tests}
+- **Tried, rejected**:
+{rejected}
+- **Open risks / not proven**: {risks}
+`;
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
 function project(id: string, name: string, kind: ProjectKind, colour: number, repos: [id: string, name: string][]): Project {
@@ -113,6 +136,7 @@ function seedSessions(projects: Project[]): Session[] {
     s("s-sleep", "c", "c-main", "do-loi-bang-terminal", "Dò lỗi bằng terminal", { creature: "axolotl", state: "sleeping", mode: "terminal", agent: "codex", created_at: at(6), updated_at: at(7) }),
     s("s-start", "c", "c-main", "oarfish", "oarfish", { creature: "oarfish", auto_named: true, state: "starting", work_status: "todo", created_at: at(10, 50), updated_at: at(10, 50) }),
     s("s-exit", "c", "c-main", "terminal-trong", "Terminal trống", { creature: "stingray", state: "exited", mode: "terminal", agent: "blank", created_at: at(5), updated_at: at(5, 30) }),
+    s("s-ticket", "c", "c-main", "ticket-12", "TICKET-12 Duplicate gift line", { ticket: "TICKET-12", state: "done", work_status: "done" }),
   ];
 }
 
@@ -123,8 +147,14 @@ export function defaultSeed(): Seed {
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
     project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
   ];
+  // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
+  projects[2]!.config = {
+    branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE },
+  };
   return {
     settings: {
+      default_branch_prefix: "git_username",
       language: "vi",
       theme: "system",
       keep_awake: "auto",
@@ -144,10 +174,13 @@ export function defaultSeed(): Seed {
       git_version: "git version 2.54.0.windows.1",
       claude_version: "2.1.0 (Claude Code)",
       codex_version: "codex-cli 0.5.0",
-      default_ledger_template: "## {ticket} — {title}\n",
+      default_ledger_template: DEFAULT_LEDGER_TEMPLATE,
     },
     projects,
     scans: {},
+    ledgerFiles: {
+      c: "# Ledger\n\n## TICKET-12 — Duplicate gift line\n\n- **Retest** 2026-11-16. Commit `abc123`.\n- **Tried, rejected**:\n  - merge by product code — same bug\n  - round in the view — export still differs\n",
+    },
     hosts: [
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
@@ -258,5 +291,23 @@ export function defaultSeed(): Seed {
         }),
       ],
     },
+    gitStatusBySession: {
+      "s-run": {
+        branch: "demo/toi-uu-truy-van",
+        upstream: "origin/demo/toi-uu-truy-van",
+        ahead: 2,
+        behind: 0,
+        files: [
+          { path: "src/queries/orders.sql", index: "M", worktree: ".", renamed_from: null },
+          { path: "src/queries/report.sql", index: ".", worktree: "M", renamed_from: null },
+          { path: "docs/ghi chú truy vấn.md", index: "?", worktree: "?", renamed_from: null },
+        ],
+      },
+    },
+    usage: [
+      // resets in the future (three days; two hours) whenever the seed is built, so the popover has a time to show
+      { account_id: "acc-claude", provider: "claude", window: "seven_day", used_percent: 82, resets_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString() },
+      { account_id: "acc-codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
+    ],
   };
 }

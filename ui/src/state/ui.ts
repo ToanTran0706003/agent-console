@@ -6,11 +6,13 @@ import type { Theme } from "../bindings/Theme";
 import { currentApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
 import { flash } from "../ui/flash";
+import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
 import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
+export type SettingsSection = "general" | "agents" | "accounts" | "notifications" | "git" | "projects" | "hosts" | "shortcuts" | "about";
 /** The tab of the open session's view: the conversation, its terminal, or its git changes. */
 export type ChatTab = "chat" | "terminal" | "changes";
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
@@ -30,7 +32,7 @@ type UiData = {
   detailsOpen: boolean;
   dialog: Dialog | null;
   createDialog: CreateDialog;
-  settingsSection: string | null;
+  settingsSection: SettingsSection | null;
   /** Projects whose row is expanded in the sidebar. */
   openProjects: Set<string>;
   /** Projects that show their finished sessions even when `settings.sidebar.show_done` is off. */
@@ -56,7 +58,7 @@ type UiState = UiData & {
   closeDialog(): void;
   openCreate(prefill?: CreatePrefill): void;
   closeCreate(): void;
-  openSettings(section?: string): void;
+  openSettings(section?: SettingsSection): void;
   toggleProject(id: string): void;
   toggleShowDone(id: string): void;
   reset(): void;
@@ -143,7 +145,7 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ language });
     save({ language });
   },
-  setPaletteOpen: paletteOpen => set({ paletteOpen }),
+  setPaletteOpen: paletteOpen => { if (!paletteOpen || !anyOpen()) set({ paletteOpen }); },
   setDetailsOpen: detailsOpen => set({ detailsOpen }),
   openDialog: dialog => set({ dialog }),
   closeDialog: () => set({ dialog: null }),

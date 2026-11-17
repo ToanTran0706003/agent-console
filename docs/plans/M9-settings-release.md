@@ -37,6 +37,9 @@
 
 ### Task M9-T01: Settings page shell + search + General / Agents / Notifications / Git / Shortcuts / About
 
+> NOTE (17/11): Api.notifyTest (M7-T05) and Api.openFolder (M7-T06) were absent at M9-T01 implementation time; no commands were added by M9-T01. M9-T03 now wires About's folder buttons to Api.openFolder; the missing native M7-T06 command is tracked below. The notification control remains unwired.
+> NOTE (17/11): M9-T01/T02 validation: 18 settings UI tests and 2 branch-prefix tests pass; full UI 314 tests pass; typecheck, cargo check (agent-console), workspace clippy (all targets/features) and fmt pass offline. The full core run has only the 3 known sandbox git-clone failures (Win32 error 5). Full-check boxes below stay open because manual desktop verification and an unrestricted core run are pending; commits/ROADMAP changes are excluded by this work order.
+
 **Files:**
 - Create: `ui/src/features/settings/SettingsPage.tsx`, `SettingsNav.tsx`, `rows.ts`, `filter.ts`, `shortcuts.ts`, `settings.css`
 - Create: `ui/src/features/settings/sections/{GeneralSection,AgentsSection,NotificationsSection,GitSection,ShortcutsSection,AboutSection}.tsx`
@@ -76,7 +79,7 @@ Section contents (each control is one `SettingRow`):
 | Shortcuts | read-only table from `SHORTCUTS` |
 | About | App name + version · Data folder (path + "Open folder") |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // filter.test.ts
@@ -128,16 +131,16 @@ it("no placeholder rows", () => { /* every SETTING_ROWS id is rendered by some s
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `npm --prefix ui test -- src/features/settings`, `cargo test -p ac-core --all-features --test settings_branch_prefix`
 Expected: FAIL: `Cannot find module './filter'`; `no field 'default_branch_prefix'`.
 
-- [ ] **Step 3: Implement** the components, registry, filter, the two commands, the settings field and the project default.
+- [x] **Step 3: Implement** the components, registry, filter, the two commands, the settings field and the project default.
   - Nav items carry `aria-current="page"`.
   - Every field has a visible `<label>`.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
 
 - [ ] **Step 5: Full check**: `npm run check` (green). Manual: `npm --prefix ui run dev`, then Settings → switch the language → labels change; type "giao dien" → Theme appears.
 
@@ -177,7 +180,7 @@ git commit -m "feat(M9-T01): settings page with search, general/agents/notificat
     - Ledger: enabled toggle → path (placeholder `docs/LEDGER.md`) + template textarea + "Reset to default template"
   - **Hosts**: rows with icon, name and kind. The local host shows "Enabled". WSL rows are greyed with `t("settings.hosts.unsupported")` ("Detected — not supported yet"). A "Detect" button calls `hostsDetect`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 // ProjectsSection.test.tsx
@@ -220,14 +223,14 @@ beforeEach(() => setLanguage("en"));
 it("wsl hosts are listed as not supported", async () => { /* seed with a disabled WSL host "Ubuntu" → text "Detected — not supported yet" next to it */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `npm --prefix ui test -- src/features/settings/AccountsSection.test.tsx src/features/settings/ProjectsSection.test.tsx src/features/settings/HostsSection.test.tsx`
 Expected: FAIL: `Unable to find role "tab"` / missing modules.
 
-- [ ] **Step 3: Implement** the sections. FakeApi already has `failNext(name, message)` (M2-T05) and `nextFolder` (M0-T05); do not add new helpers. They are test-only helpers.
+- [x] **Step 3: Implement** the sections. FakeApi already has `failNext(name, message)` (M2-T05) and `nextFolder` (M0-T05); do not add new helpers. They are test-only helpers.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS.
 
 - [ ] **Step 5: Full check**: `npm run check` (green).
 
@@ -242,7 +245,10 @@ git commit -m "feat(M9-T02): settings sections for accounts, projects (incl. led
 
 ### Task M9-T03: Window state, file logs, health check
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): Health core, logging, window state, health IPC/About rows and sidebar dot done. The logs-folder button is wired to `Api.openFolder`; native opening is blocked below.
+> NOTE (17/11): done: open_folder from M7-T06 is wired.
+> DEVIATION (17/11): Added `logs_dir() -> String` / `Api.logsDir()` so the shell supplies the path from `logging::logs_dir` rather than joining paths in the UI (ARCHITECTURE §8.6). Logging tests use an isolated standard-library temp directory because this package has no `tempfile` dev dependency; no dependency manifests were changed.
+> NOTE (17/11): RED: logging failed to compile with missing `logs_dir` / `init_logging`; About/SettingsDot had 7 failing UI tests before implementation. GREEN: logging 2/2, full UI 321/321, typecheck and workspace all-targets/all-features offline clippy pass. Full offline core run has only the 3 known git-clone sandbox failures (Win32 error 5); recovery 9/9 passes. Manual desktop/log-folder/window-restore checks and commits are excluded by this work order. Step 3 remains open for the M7 native-folder dependency above.
 > NOTE (17/11): Health tests inject tool paths / a temporary fake executable; no real Claude/Codex CLI is started. Version probes use `proc::cmd`, concurrently drain stdout, and kill/reap a timed-out child (5 s production limit). Health bindings are generated by ts-rs.
 
 - [x] Core step 1: write health unit tests for configured paths/issues and version-probe success, missing program, failure, empty output, timeout.
@@ -270,7 +276,7 @@ git commit -m "feat(M9-T02): settings sections for accounts, projects (incl. led
   - `pub fn init_logging(data_dir: &Path) -> tracing_appender::non_blocking::WorkerGuard`: writes to `<data_dir>/logs/agent-console.log.YYYY-MM-DD`, rotates daily and keeps 7 files; level `info` (overridable with `AC_LOG=debug`)
   - `pub fn logs_dir(data_dir: &Path) -> PathBuf`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // health.rs
@@ -302,7 +308,7 @@ it("shows tool versions and a missing-tool warning", async () => {
 it("settings item shows a dot when health has issues", async () => { /* api.health with git null → sidebar Settings button has accessible description "1 health issue" */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features health`, `cargo test -p agent-console --all-features logging`, `npm --prefix ui test -- src/features/settings/AboutSection.test.tsx src/features/sidebar/SettingsDot.test.tsx`
 Expected: FAIL: `cannot find function 'detect'`; `cannot find function 'logs_dir'`; missing UI text.
@@ -311,7 +317,7 @@ Expected: FAIL: `cannot find function 'detect'`; `cannot find function 'logs_dir
   - `main.rs`: `let _guard = logging::init_logging(&data_dir);` before `Core::open`. Register `tauri_plugin_window_state::Builder::default().build()`, which saves size, position and maximized state on close and restores them on start (S-SH-3).
   - About adds rows Git / Claude Code / Codex / WebView2 (version or a red "Not found"), plus "Open logs folder" (`openFolder(logsDir)`).
 
-- [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
 
 - [ ] **Step 5: Full check + manual**:
   - `npm run check` is green.
@@ -329,10 +335,10 @@ git commit -m "feat(M9-T03): window state, daily file logs, tool health check wi
 
 ### Task M9-T04: Clean exit + recovery after restart
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done
 > NOTE (M4 real run, 17/11): `main.rs` has no exit hook yet (nothing calls `Core::shutdown`). In the one real run (M4-T10's note) closing the window with the title-bar button still ended the app's `claude` child, checked by PID, so no orphan was seen; a `claude` that is in the middle of a tool when the app dies was not tried.
 > DEVIATION (17/11): The worker's allowed-file list excludes `src/testing.rs`, so the recording `FakeRuntime` is local to `tests/recovery.rs`. No real-CLI live test is added/run under the worker's explicit prohibition on spawning real Claude/Codex; shutdown is verified with the existing fake-agent executable and real cmd PTYs instead.
-> NOTE (17/11): `recovery` passes 9 tests: recovery table/open path, transactional rollback, idempotent shutdown, stop-error continuation, poisoned power lock/release, fake chat process shutdown without a wire permission answer, terminal plus `:shell` PTY shutdown, and clean chat shutdown followed by restart into Sleeping. The latter first failed with `state after shutdown: Error`; deliberate Core shutdown now avoids the chat crash-state transition while preserving the exit transcript. Full offline core suite has only the 3 known sandbox clone failures; desktop cargo check, workspace all-targets/all-features clippy and format check pass. Shell exit hooks remain TODO for their owner.
+> NOTE (17/11): `recovery` passes 9 tests: recovery table/open path, transactional rollback, idempotent shutdown, stop-error continuation, poisoned power lock/release, fake chat process shutdown without a wire permission answer, terminal plus `:shell` PTY shutdown, and clean chat shutdown followed by restart into Sleeping. The latter first failed with `state after shutdown: Error`; deliberate Core shutdown now avoids the chat crash-state transition while preserving the exit transcript. Shell hooks now call the existing idempotent `Core::shutdown` on main-window CloseRequested, ExitRequested and Exit; no Once guard or core changes are needed. Desktop/manual real-agent verification is excluded by this work order.
 
 - [x] Core step 1: write `recovery.rs` regression tests.
 - [x] Core step 2: observe missing recovery/shutdown/open-with-runtime compilation failures before implementation.
@@ -364,7 +370,7 @@ git commit -m "feat(M9-T03): window state, daily file logs, tool health check wi
   - `Core::shutdown(&self)`: calls `runtime.stop(id)` for every session where `runtime.is_running(id)`, then `pty.kill_all()`, then `power.lock().release()` (M7-T04). It logs and keeps going on error, never panics, and is idempotent.
   - Pending permission requests at shutdown are not answered; the process is killed (the agent CLI treats that as an interrupted turn).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // tests/recovery.rs
@@ -395,14 +401,14 @@ git commit -m "feat(M9-T03): window state, daily file logs, tool health check wi
 
 `FakeRuntime` lives in `crates/ac-core/src/testing.rs` (append it there): `FakeRuntime::running(ids) -> Arc<FakeRuntime>`, `failing_on(id) -> Arc<FakeRuntime>`, `stopped() -> Vec<String>`; it implements `SessionRuntime`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features --test recovery`
 Expected: FAIL: `no method named 'recover_after_restart'` / `no method named 'shutdown'`.
 
-- [ ] **Step 3: Implement** as specified. In `main.rs`, `.build(...)` then `.run(|app, ev| if matches!(ev, RunEvent::ExitRequested { .. } | RunEvent::Exit) { app.state::<AppState>().core.shutdown(); })`.
+- [x] **Step 3: Implement** as specified. In `main.rs`, `.build(...)` then `.run(|app, ev| if matches!(ev, RunEvent::ExitRequested { .. } | RunEvent::Exit) { app.state::<AppState>().core.shutdown(); })`.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS (3; the live test is ignored).
+- [x] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS (3; the live test is ignored).
 
 - [ ] **Step 5: Full check + manual**:
   - `npm run check` is green.
@@ -420,13 +426,15 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
 
 ### Task M9-T05: NSIS installer, icons, build procedure
 
+> NOTE (17/11): Node 26 rejects `node --test scripts/` (a directory is not a test file); the command is `node --test "scripts/*.test.mjs"`. Steps 1–4 done (Codex); Step 5 is run by the CEO.
+
 **Files:**
 - Create: `assets/app-icon.svg` (source for icons)
 - Generated: `src-tauri/icons/*` (by `npm run tauri icon assets/app-icon.svg`)
 - Modify: `src-tauri/tauri.conf.json` (`productName`, `version`, `bundle`)
 - Modify: `package.json` (version `0.1.0`; `check` runs `node scripts/check-version.mjs` first)
 - Create: `scripts/check-version.mjs`, `docs/RELEASE.md`
-- Test: `scripts/check-version.test.mjs` (run with `node --test scripts/`)
+- Test: `scripts/check-version.test.mjs` (run with `node --test "scripts/*.test.mjs"`)
 
 **Interfaces:**
 - Consumes: the M0 Tauri config and root scripts
@@ -439,7 +447,7 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
   - `scripts/check-version.mjs`: exports `readVersions(root): { pkg, cargo, tauri }` and exits 1 with `Version mismatch: package.json 0.1.0, src-tauri/Cargo.toml 0.1.1, tauri.conf.json 0.1.0` when they differ
   - `docs/RELEASE.md`: build command, artefact path `target/release/bundle/nsis/Agent Console_0.1.0_x64-setup.exe`, and the manual smoke checklist below
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 // scripts/check-version.test.mjs
@@ -456,16 +464,16 @@ test("mismatch message lists all three", () => {
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
-Run: `node --test scripts/`
+Run: `node --test "scripts/*.test.mjs"`
 Expected: FAIL: `Cannot find module './check-version.mjs'`.
 
-- [ ] **Step 3: Implement** the script (parses `version = "…"` from the `[package]` section of `src-tauri/Cargo.toml` with a regex; JSON for the other two), set all versions to `0.1.0`, add the SVG, run `npm run tauri icon assets/app-icon.svg`, update `tauri.conf.json`, and write `docs/RELEASE.md`.
+- [x] **Step 3: Implement** the script (parses `version = "…"` from the `[package]` section of `src-tauri/Cargo.toml` with a regex; JSON for the other two), set all versions to `0.1.0`, add the SVG, run `npm run tauri icon assets/app-icon.svg`, update `tauri.conf.json`, and write `docs/RELEASE.md`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
-Run: `node --test scripts/` → PASS; `npm run check` → green (starts with the version check).
+Run: `node --test "scripts/*.test.mjs"` → PASS; `npm run check` → green (starts with the version check).
 
 - [ ] **Step 5: Build the installer**
 
@@ -554,7 +562,7 @@ it("focus ring is visible", async () => {
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `node --test scripts/`, `npm --prefix ui test -- src/a11y.test.tsx`
+Run: `node --test "scripts/*.test.mjs"`, `npm --prefix ui test -- src/a11y.test.tsx`
 Expected: FAIL: `Cannot find module './traceability.mjs'`. The a11y tests may already pass. If they do, step 1 still stands as a regression guard. Record which ones failed before the fixes.
 
 - [ ] **Step 3: Implement the script, then do the audit:**

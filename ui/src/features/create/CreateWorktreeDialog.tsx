@@ -13,6 +13,7 @@ import { useSettings } from "../../state/settings";
 import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
+import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
 import { defaultBase, resolveSmart } from "./smart";
 import "./create.css";
 
@@ -299,6 +300,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               ))}
             </datalist>
           </div>
+
+          {project ? <PriorAttemptsPanel projectId={project.id} text={text} /> : null}
 
           <div className="cw-field">
             <div className="cw-lab">

@@ -320,7 +320,8 @@ test("a key pressed in the moment the card takes the cursor is not an answer; a 
   expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
   tick(700);
   await user.keyboard("a");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionPermission", args: ["s-wait", "late-1", { type: "allow" }] });
+  // the last permission call, not the last call: with the stores wired, the answer's events make `App`'s other stores ask for more
+  expect(api.calls.filter(c => c.name === "sessionPermission").at(-1)).toEqual({ name: "sessionPermission", args: ["s-wait", "late-1", { type: "allow" }] });
 });
 
 test("once the request is answered the cursor goes back to the box it was taken from", async () => {

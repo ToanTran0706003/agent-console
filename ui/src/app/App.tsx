@@ -2,9 +2,14 @@ import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { DetailsPane } from "../features/details/DetailsPane";
+import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
+import { useLedger } from "../state/ledger";
 import { SplitView } from "../features/grid/SplitView";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
+import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
+import { StatusBar } from "../features/statusbar/StatusBar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
@@ -16,10 +21,10 @@ import { useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
 import { Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
-import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
+import { SettingsPage } from "../features/settings/SettingsPage";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
@@ -30,9 +35,13 @@ export default function App() {
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
   const dialog = useUi(s => s.dialog);
+  const currentSessionId = useUi(s => s.currentSessionId);
+  const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
+  const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
+  useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
   useHotkey(
@@ -78,21 +87,36 @@ export default function App() {
   // every store's core events, in one place (state/wire.ts)
   useEffect(() => wireStores(api), [api]);
 
+  // The window got the focus soon after a toast: show the session it was about.
+  useEffect(() => api.on("open-session", ({ id }) => useUi.getState().openSession(id)), [api]);
+
+  // The core does not toast for the session whose chat is open in the focused window: tell it which that is.
+  const shown = view === "chat" ? currentSessionId : null;
+  useEffect(() => {
+    if (phase.name !== "ready") return;
+    api.uiSetOpenSession(shown).catch(e => console.error("could not tell the core which chat is open", e));
+  }, [api, phase.name, shown]);
+
   if (phase.name === "failed") return <StartupFailure message={phase.message} />;
   if (phase.name === "loading") return null;
 
+  // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
+  const showDetails = detailsOpen && view === "chat" && openSession !== undefined;
   return (
-    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${detailsOpen ? " details-open" : ""}`}>
+    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
       <main className="main">
         {view === "chat" && <ChatView />}
         {view === "grid" && <SplitView />}
+        {view === "settings" && <SettingsPage />}
       </main>
-      {detailsOpen && <aside className="details" />}
+      {showDetails && <DetailsPane sessionId={openSession.id} />}
       <StatusBar />
       <Flash />
+      <Palette />
       <CreateWorktreeDialog />
+      {reviewSessionId ? <LedgerReviewDialog sessionId={reviewSessionId} onClose={() => useLedger.getState().closeReview()} /> : null}
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
       ) : null}
