@@ -8,6 +8,7 @@ import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -174,5 +175,10 @@ export class TauriApi implements Api {
       cancelled = true;
       void pending.then(unlisten => unlisten());
     };
+  }
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+  gitStatus(sessionId: string): Promise<GitStatus> {
+    return invoke<GitStatus>("git_status", { sessionId });
   }
 }

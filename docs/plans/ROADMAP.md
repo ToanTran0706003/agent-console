@@ -85,7 +85,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
 
 ### M6 — Thay đổi
-- [ ] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
+- [x] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
 - [ ] M6-T02 Diff, stage, unstage, discard, commit
 - [ ] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
 

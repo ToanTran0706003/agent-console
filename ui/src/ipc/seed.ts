@@ -1,6 +1,7 @@
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
@@ -24,6 +25,11 @@ export type Seed = {
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
+  /**
+   * What `gitStatus` returns per session id (the Changes tab). A session with a worktree and no entry here is clean.
+   * Seeded: `s-run` has one staged, one modified and one untracked file. The git commands change these entries.
+   */
+  gitStatusBySession: Record<string, GitStatus>;
 };
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
@@ -173,6 +179,19 @@ export function defaultSeed(): Seed {
           deadline: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
         }),
       ],
+    },
+    gitStatusBySession: {
+      "s-run": {
+        branch: "demo/toi-uu-truy-van",
+        upstream: "origin/demo/toi-uu-truy-van",
+        ahead: 2,
+        behind: 0,
+        files: [
+          { path: "src/queries/orders.sql", index: "M", worktree: ".", renamed_from: null },
+          { path: "src/queries/report.sql", index: ".", worktree: "M", renamed_from: null },
+          { path: "docs/ghi chú truy vấn.md", index: "?", worktree: "?", renamed_from: null },
+        ],
+      },
     },
   };
 }

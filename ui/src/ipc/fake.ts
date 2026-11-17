@@ -3,6 +3,7 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
@@ -517,5 +518,20 @@ export class FakeApi implements Api {
       this.failures.delete(name);
       throw new Error(message);
     }
+  }
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+
+  /** The seeded status of the session, or a clean one on its branch. A session without a worktree is refused, as the core does. */
+  async gitStatus(sessionId: string): Promise<GitStatus> {
+    this.log("gitStatus", sessionId);
+    return structuredClone(this.statusOf(sessionId));
+  }
+
+  /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
+  private statusOf(sessionId: string): GitStatus {
+    const session = this.sessionById(sessionId);
+    if (!session.worktree) throw new Error("This session has no worktree");
+    return (this.seed.gitStatusBySession[sessionId] ??= { branch: session.worktree.branch, upstream: null, ahead: 0, behind: 0, files: [] });
   }
 }

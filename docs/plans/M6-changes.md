@@ -48,7 +48,8 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M6-T01: Parse `git status --porcelain=v2` and the `git_status` command
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done: core part (Codex), then the `git_status` command, `Api.gitStatus` and the FakeApi (implementer B, `m6/ui`).
+> NOTE (M6-T01, 17/11): `Seed.gitStatusBySession` (`ui/src/ipc/seed.ts`) is what `FakeApi.gitStatus` answers from. The seed has one entry, `s-run` (branch `demo/toi-uu-truy-van`, ahead 2, one staged `src/queries/orders.sql`, one modified `src/queries/report.sql`, one untracked `docs/ghi chú truy vấn.md`). Any other session with a worktree gets a clean status on its own branch, kept in the same map so M6-T02's stage/unstage/discard/commit stick; a session without a worktree rejects with `This session has no worktree`, an unknown id with `not found: session <id>`. The private helper is `FakeApi.statusOf(sessionId)`.
 > DEVIATION: `worktree_path` regression tests live in `crates/ac-core/tests/git_status.rs`, because this worker may only add `worktree_path` in `sessions/mod.rs`. Core checks pass except the existing sandbox-only git clone failures (`sh.exe` CreateFileMapping, Win32 error 5); see worker report.
 
 **Files:**
@@ -167,19 +168,19 @@ fn status_on_real_repo_with_spaces() {
 Run: `cargo test -p ac-core --all-features --test git_status`
 Expected before Step 3 is wired: FAIL (unresolved `git::status`). After: PASS.
 
-- [ ] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
+- [x] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
 
 - [x] Core: `SessionService::worktree_path`, missing-worktree and valid-worktree regression tests, generated `GitFileStatus` / `GitStatus` bindings.
 
 - Test `ui/src/ipc/fake.git.test.ts`: `new FakeApi(defaultSeed()).gitStatus(seededId)` resolves with 3 files, and one of them has `index === '?'`.
 - Rust unit test in `sessions/mod.rs`: `worktree_path_errors_without_worktree`. A session inserted with `worktree_id = NULL` returns `Err` whose message contains `"no worktree"`.
 
-- [ ] **Step 8: Run all checks**
+- [x] **Step 8: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add crates/ac-core/src/git crates/ac-core/src/model.rs crates/ac-core/src/sessions/mod.rs crates/ac-core/tests/git_status.rs src-tauri/src ui/src/ipc ui/src/bindings

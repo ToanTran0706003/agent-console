@@ -2,6 +2,7 @@ import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -96,4 +97,8 @@ export interface Api {
   accountSetDefault(id: string): Promise<Account[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
+
+  // ---- M6 / M7 (changes, status bar, notifications, details) ----
+  /** `git status` of the session's worktree: branch, ahead/behind and every changed file. Rejects for a session without a worktree. */
+  gitStatus(sessionId: string): Promise<GitStatus>;
 }
