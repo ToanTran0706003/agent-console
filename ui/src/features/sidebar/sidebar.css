@@ -44,7 +44,7 @@
   text-align: left;
   cursor: pointer;
 }
-.nv .i {
+.nv .i.s20 {
   width: 22px;
   height: 22px;
 }
@@ -108,4 +108,223 @@
 .sidebar-collapsed .wsh {
   justify-content: center;
   margin: 8px 0 2px;
+}
+
+.ngrp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* the Workspaces header: label, "on <host>" when a host is picked, and its buttons */
+.wsh .hf {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--acc);
+}
+.wsb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.wsb:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.wsb:focus-visible {
+  outline-offset: 1px;
+}
+
+/* hosts: where sessions run */
+.nv.nh {
+  height: 36px;
+}
+.nv.nh.on {
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+.nv.nh.on .nl {
+  color: var(--acc);
+  font-weight: 600;
+}
+.nv.nh .sd {
+  margin-left: 8px;
+}
+.sd {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.sd.ok {
+  background: var(--ok);
+}
+.nadd .i {
+  color: var(--sub);
+}
+
+/* a project: monogram, name, needs-you count, chevron; ⋯ (on hover or focus) and + sit over the right end */
+.nprow {
+  position: relative;
+}
+.nv.np {
+  padding-right: 92px;
+}
+.mono {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--pc, var(--bg3));
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.nv.np .nn {
+  min-width: 20px;
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.nv.np .car {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: inline-grid;
+  margin: -7px 0 0;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+.nv.np.open .car {
+  transform: rotate(90deg);
+}
+.npadd,
+.npmore {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.npadd {
+  right: 32px;
+}
+.npmore {
+  right: 60px;
+  opacity: 0;
+}
+.npadd:hover {
+  background: var(--bg3);
+  color: var(--acc);
+}
+.npmore:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.nprow:hover .npmore,
+.npmore:focus-visible,
+.npmore[aria-expanded="true"] {
+  opacity: 1;
+}
+.npadd:focus-visible,
+.npmore:focus-visible {
+  outline-offset: 1px;
+}
+
+/* what is under an expanded project */
+.nss {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 8px 22px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.nsempty {
+  padding: 6px 10px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.nhid {
+  display: block;
+  margin: 2px 0 0 12px;
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  color: var(--sub);
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.nhid:hover {
+  color: var(--text);
+}
+
+/* the colour row in a project's ⋯ menu */
+.pmcol {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.pmcol .i {
+  color: var(--sub);
+}
+.pcs {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+.pc {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--c);
+  cursor: pointer;
+}
+.pc[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3.5px var(--c);
+}
+
+/* collapsed to the icon rail: monograms and host icons only (the full row is in its tooltip) */
+.sidebar-collapsed .nv.np,
+.sidebar-collapsed .nv.nh {
+  justify-content: center;
+  padding: 0;
+}
+.sidebar-collapsed .nv.np .nn,
+.sidebar-collapsed .nv.np .car,
+.sidebar-collapsed .nv.nh .sd,
+.sidebar-collapsed .npadd,
+.sidebar-collapsed .npmore,
+.sidebar-collapsed .nss,
+.sidebar-collapsed .nhid {
+  display: none;
 }

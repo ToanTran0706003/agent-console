@@ -1,0 +1,69 @@
+import type { CSSProperties } from "react";
+import type { Project } from "../../bindings/Project";
+import type { ProjectPatch } from "../../bindings/ProjectPatch";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useUi } from "../../state/ui";
+import { flash } from "../../ui/flash";
+import { Icon } from "../../ui/Icon";
+import { Menu, type MenuItem } from "../../ui/Menu";
+import { PROJECT_COLORS } from "./colors";
+
+/** The ⋯ menu of a project row (S-SB-8): settings, icon colour, show/hide finished sessions, hide, remove. */
+export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onClose: () => void }) {
+  const { project, anchor, onClose } = props;
+  const t = useT();
+  const api = useApi();
+  const showDone = useUi(s => s.showDoneProjects.has(project.id));
+  const failed = (e: unknown) => flash(errorText(e));
+  const update = (patch: ProjectPatch) => void api.projectUpdate(project.id, patch).catch(failed);
+
+  const items: MenuItem[] = [
+    { kind: "item", label: t("project.settings"), icon: "sliders", onSelect: () => useUi.getState().openSettings("projects") },
+    {
+      kind: "custom",
+      node: (
+        <div className="pmcol" role="group" aria-label={t("project.iconColor")}>
+          <Icon name="image" />
+          <span>{t("project.iconColor")}</span>
+          <span className="pcs">
+            {PROJECT_COLORS.map((color, i) => (
+              <button
+                key={color}
+                type="button"
+                className="pc"
+                style={{ "--c": color } as CSSProperties}
+                aria-label={t("project.color", { n: i + 1 })}
+                aria-pressed={color === project.color}
+                onClick={() => {
+                  update({ color });
+                  onClose();
+                  anchor?.focus();
+                }}
+              />
+            ))}
+          </span>
+        </div>
+      ),
+    },
+    {
+      kind: "item",
+      label: showDone ? t("project.hideDone") : t("project.showDone"),
+      icon: showDone ? "eyeoff" : "eye",
+      onSelect: () => useUi.getState().toggleShowDone(project.id),
+    },
+    { kind: "sep" },
+    { kind: "item", label: t("project.hide"), icon: "eyeoff", onSelect: () => update({ hidden: true }) },
+    {
+      kind: "item",
+      label: t("project.remove"),
+      icon: "trash",
+      danger: true,
+      confirmLabel: t("project.removeConfirm"),
+      onSelect: () => void api.projectRemove(project.id).catch(failed),
+    },
+  ];
+
+  return <Menu label={t("sidebar.projectOptions", { name: project.name })} items={items} anchor={anchor} onClose={onClose} />;
+}

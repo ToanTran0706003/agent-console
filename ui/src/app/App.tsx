@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
+import { errorText } from "../ipc/errorText";
+import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useUi } from "../state/ui";
 import { Flash } from "../ui/flash";
@@ -12,11 +14,6 @@ import { applyTheme } from "./theme";
 import "./layout.css";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
-
-/** Tauri rejects with the command's `String` error, not an `Error`. */
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 export default function App() {
   const api = useApi();
@@ -52,6 +49,7 @@ export default function App() {
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
     api.appInfo().catch(fail);
     useProjects.getState().load(api).catch(fail);
+    useHosts.getState().load(api).catch(fail);
     return () => {
       live = false;
     };

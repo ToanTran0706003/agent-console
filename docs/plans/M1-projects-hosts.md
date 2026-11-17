@@ -516,7 +516,7 @@ fn detect_without_wsl_is_empty() {
   - `HostsSection`: header `t("sidebar.hosts")`; one button per **enabled** host (icon `monitor` for local, `terminal` for WSL; label local = `t("host.local")` "Máy này" with the machine name in `title`; open-session count — 0 until M2; green dot); `aria-pressed` when it is `useUi.hostFilter`; click toggles the filter; then "Thêm máy chủ" (`t("sidebar.addHost")`) → `openSettings("hosts")`. When a filter is set, the Workspaces header shows `t("sidebar.onHost", { name: host.name })` "trên {name}" (the machine/distro name, e.g. "trên DESKTOP-DEMO").
   - The Workspaces header itself (with its three buttons) is built in M2-T07; in M1 the sidebar shows the label plus an "Add project" button (folder icon, `t("sidebar.addProject")`) that opens `openDialog({ kind: "addProject" })`.
 
-- [ ] **Step 1: Write the failing tests** `ui/src/features/sidebar/Sidebar.test.tsx`:
+- [x] **Step 1: Write the failing tests** `ui/src/features/sidebar/Sidebar.test.tsx`:
 
 ```tsx
 import { screen, within } from "@testing-library/react";
@@ -568,12 +568,18 @@ test("host filter toggles and labels the header", async () => {
 
 (i18n: `sidebar.projectOptions` = "Tuỳ chọn cho {name}" / "Options for {name}", `project.settings` = "Cài đặt dự án", `project.color` = "Màu {n}", `project.showDone`/`project.hideDone` = "Hiện phiên đã xong"/"Ẩn phiên đã xong", `project.hide` = "Ẩn khỏi thanh bên" / "Hide from sidebar", `project.remove` = "Gỡ dự án" / "Remove project", `project.removeConfirm`, `sidebar.newWorktreeFor` = "Tạo worktree mới cho {name}", `sidebar.noSessions`, `sidebar.addProject` = "Thêm dự án", `sidebar.addHost` = "Thêm máy chủ", `sidebar.onHost`, `host.local`.)
 
-- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/features/sidebar` → FAIL: unable to find role button name /Project B/.
-- [ ] **Step 3: Implement** per Interfaces; CSS from the mockup's `.nprow`, `.np`, `.mono`, `.npmore`, `.npadd`, `.nhid`, `.nh` rules (`grep -n "^\.nprow\|^\.mono\|^\.npmore\|^\.npadd\|^\.nhid" docs/design/mockup.html`).
-- [ ] **Step 4: Run.** → 4 passed.
-- [ ] **Step 5: Visual check** in `npm --prefix ui run dev` against the mockup sidebar, light and dark; keyboard: Tab reaches ⋯ and +, menu opens with Enter, Esc returns focus to ⋯.
-- [ ] **Step 6:** `npm run check` → pass.
-- [ ] **Step 7: Commit.** `git add ui/src && git commit -m "feat(M1-T07): sidebar projects, project menu and hosts"`
+- [x] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/features/sidebar` → FAIL: unable to find role button name /Project B/.
+- [x] **Step 3: Implement** per Interfaces; CSS from the mockup's `.nprow`, `.np`, `.mono`, `.npmore`, `.npadd`, `.nhid`, `.nh` rules (`grep -n "^\.nprow\|^\.mono\|^\.npmore\|^\.npadd\|^\.nhid" docs/design/mockup.html`).
+- [x] **Step 4: Run.** → 4 passed.
+- [x] **Step 5: Visual check** in `npm --prefix ui run dev` against the mockup sidebar, light and dark; keyboard: Tab reaches ⋯ and +, menu opens with Enter, Esc returns focus to ⋯.
+- [x] **Step 6:** `npm run check` → pass.
+- [x] **Step 7: Commit.** `git add ui/src && git commit -m "feat(M1-T07): sidebar projects, project menu and hosts"`
+
+> DEVIATION: the project monogram is 30 px with a 10 px radius, not 22 px / 5 px. The plan quotes the older `.mono` rule (mockup line 863); the mockup's final CSS layer overrides it (`.mono{width:30px;height:30px;border-radius:10px;…}`, line 978) and the rendered mockup shows the larger one.
+> DEVIATION: the project ⋯ menu has one separator, after "Show/Hide finished sessions" (before "Hide from sidebar" and "Remove project"), as in DESIGN.md "Navigation" and the mockup's `pMenu`; the plan puts one after the swatch row and one before "Remove project".
+> Extras beyond the plan: `.nv .i` (22 px) is now `.nv .i.s20`: the M0 rule also stretched the 14 px chevron. `Icon.tsx` gains `image` (the colour row's icon, path from the mockup's `ICONS`). `ui/src/ipc/errorText.ts` is the one `errorText` (moved out of `App.tsx`; the menu and, in T08, the dialog use it to show a rejected call). `ProjectRow` takes `needsYou?: number` (default 0, nothing shown) so M2 only has to pass the count. A failed ⋯ menu action is flashed with its message. The hidden-projects link has a singular form (`sidebar.hiddenProject`: "Show 1 hidden project"). New i18n keys beyond the plan's list: `sidebar.hiddenProject`, `sidebar.needsYou`, `host.running` (tooltip of a host row), `project.iconColor`. `App` loads `useHosts` next to `useProjects`. The host open-session count is not drawn yet (no sessions to count): M2-T07 adds it.
+> Extra tests in `Sidebar.test.tsx` (6): real tab order row, ⋯, + and Enter / Esc on the menu; + opens Create worktree for its project, Add host and Project settings open Settings; the Workspaces-header Add project button; show/hide finished flips and the current colour is the pressed swatch; a failed menu action is flashed and the hidden link reads 1 or n in English; the row badge and the monogram.
+> Visual check (Vite dev server and headless Edge over the DevTools protocol, light and dark): default sidebar, a hovered open row (⋯ and + show), the ⋯ menu, a host filter on, and the collapsed rail; computed styles of 16 element pairs (nav item, hosts label, host row/label/dot, add host, Workspaces header and button, project row/monogram/name/chevron/+/⋯, sessions container) equal to `mockup.html` in both themes, except what the surrounding layout decides (the mockup's rail is a shrinking flex column; its buttons keep the browser's default padding). In real Edge: Tab goes row, ⋯, +; Shift+Tab goes back; Enter on ⋯ opens the menu on its first item; Esc closes it and puts focus back on ⋯. Not matched on purpose: menu items are 32 px (M0's `Menu`, shared) where the mockup's `.pmi` is 36 px. The Edge profile folder was deleted afterwards.
 
 ---
 

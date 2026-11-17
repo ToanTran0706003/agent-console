@@ -23,6 +23,10 @@ type UiData = {
   dialog: Dialog | null;
   createDialog: CreateDialog;
   settingsSection: string | null;
+  /** Projects whose row is expanded in the sidebar. */
+  openProjects: Set<string>;
+  /** Projects that show their finished sessions even when `settings.sidebar.show_done` is off. */
+  showDoneProjects: Set<string>;
 };
 
 type UiState = UiData & {
@@ -42,6 +46,8 @@ type UiState = UiData & {
   openCreate(prefill?: CreatePrefill): void;
   closeCreate(): void;
   openSettings(section?: string): void;
+  toggleProject(id: string): void;
+  toggleShowDone(id: string): void;
   reset(): void;
 };
 
@@ -57,7 +63,15 @@ const initial = (): UiData => ({
   dialog: null,
   createDialog: { open: false },
   settingsSection: null,
+  openProjects: new Set(),
+  showDoneProjects: new Set(),
 });
+
+function toggled(set: Set<string>, id: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
 
 /** Saving a preference must not break the UI: the choice still applies for this run if it fails. */
 function save(patch: SettingsPatch): void {
@@ -95,6 +109,8 @@ export const useUi = create<UiState>()((set) => ({
   openCreate: prefill => set({ createDialog: { open: true, ...prefill } }),
   closeCreate: () => set({ createDialog: { open: false } }),
   openSettings: section => set({ view: "settings", settingsSection: section ?? null }),
+  toggleProject: id => set(s => ({ openProjects: toggled(s.openProjects, id) })),
+  toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
   // language in `beforeEach` (`setLanguage("en")`) and `renderWithApi` resets the stores after that.
   reset: () => set(s => ({ ...initial(), theme: s.theme, language: s.language })),
