@@ -330,6 +330,7 @@ git commit -m "feat(M9-T03): window state, daily file logs, tool health check wi
 ### Task M9-T04: Clean exit + recovery after restart
 
 > NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (M4 real run, 17/11): `main.rs` has no exit hook yet (nothing calls `Core::shutdown`). In the one real run (M4-T10's note) closing the window with the title-bar button still ended the app's `claude` child, checked by PID, so no orphan was seen; a `claude` that is in the middle of a tool when the app dies was not tried.
 > DEVIATION (17/11): The worker's allowed-file list excludes `src/testing.rs`, so the recording `FakeRuntime` is local to `tests/recovery.rs`. No real-CLI live test is added/run under the worker's explicit prohibition on spawning real Claude/Codex; shutdown is verified with the existing fake-agent executable and real cmd PTYs instead.
 > NOTE (17/11): `recovery` passes 9 tests: recovery table/open path, transactional rollback, idempotent shutdown, stop-error continuation, poisoned power lock/release, fake chat process shutdown without a wire permission answer, terminal plus `:shell` PTY shutdown, and clean chat shutdown followed by restart into Sleeping. The latter first failed with `state after shutdown: Error`; deliberate Core shutdown now avoids the chat crash-state transition while preserving the exit transcript. Full offline core suite has only the 3 known sandbox clone failures; desktop cargo check, workspace all-targets/all-features clippy and format check pass. Shell exit hooks remain TODO for their owner.
 

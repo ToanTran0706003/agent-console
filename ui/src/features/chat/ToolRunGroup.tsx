@@ -99,7 +99,11 @@ export function ToolRunGroup(props: { block: ToolsBlock }) {
                 <span className={`tg-st ${row.status}`}>
                   {row.status === "ok" ? <Icon name="check" size={14} title={t("state.done")} /> : row.status === "failed" ? t("tools.failed", { n: 1 }) : t("state.working")}
                 </span>
-                {row.status === "failed" && row.preview !== "" ? <span className="tg-out">{row.preview}</span> : null}
+                {row.status === "failed" && row.preview !== "" ? (
+                  <span className="tg-out" title={row.preview}>
+                    {row.preview}
+                  </span>
+                ) : null}
               </li>
             ),
           )}

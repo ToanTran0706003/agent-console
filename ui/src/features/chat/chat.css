@@ -479,10 +479,14 @@
   font-weight: 600;
 }
 .tg-out {
+  display: -webkit-box;
   flex-basis: 100%;
+  overflow: hidden;
   color: var(--bad);
   font: 12px var(--mono);
   white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* a real CLI can answer a stopped tool with a paragraph; the whole text is the tooltip */
 }
 .tg-diff {
   flex-basis: 100%;

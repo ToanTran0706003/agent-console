@@ -114,6 +114,7 @@ test("a tool group says what ran, opens to its tools and closes again", async ()
   expect(rows[1]).toHaveTextContent("1 failed");
   expect(rows[1]).toHaveTextContent("denied by policy");
   expect(rows[1]).not.toHaveTextContent("second line");
+  expect(rows[1]?.querySelector(".tg-out")).toHaveAttribute("title", "denied by policy"); // the tooltip holds what the two clamped lines may cut
   expect(rows[2]).toHaveTextContent("Working"); // started, not finished: still running
   await user.click(head);
   expect(head).toHaveAttribute("aria-expanded", "false");
