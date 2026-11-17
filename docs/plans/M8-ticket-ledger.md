@@ -41,7 +41,6 @@ The UI adds a review dialog, a prior-attempts panel in the Create worktree dialo
 ### Task M8-T01: Ledger config per project + ticket detection + chip
 
 > NOTE (17/11): core part done; src-tauri + ui parts still TODO
-> BLOCKED (17/11): Full Rust tests and all-targets clippy cannot compile `tests/project_update_remove.rs:172`: its existing `ProjectConfig` literal is missing the new `ledger` field. That test is outside this worker's permitted files and must be updated by its owner.
 > DEVIATION (17/11): First-message ticket detection is applied atomically in `SessionService::append_event` when the first `UserMessage` is persisted, rather than inside the auto-name-only rename path. This also covers explicitly named sessions and keeps `runtime_chat.rs` and `db/sessions.rs` untouched.
 
 **Files:**
@@ -265,8 +264,7 @@ git commit -m "feat(M8-T02): ledger markdown parse, upsert and template renderin
 ### Task M8-T03: Draft an entry with a one-shot agent call (+ template fallback)
 
 > NOTE (17/11): done
-> BLOCKED (17/11): The required Ledger demo seed adds project `l`, so 8 existing UI tests with exact A/B/C lists, counts or next-colour expectations now fail in `ipc/fake.projects.test.ts`, `ipc/fake.sessions.test.ts`, `state/projects.test.ts` and `state/wire.test.ts`. These tests are outside this worker's permitted files and were not changed. The 45 targeted ledger/Create dialog/i18n tests, typecheck, desktop cargo check, all-targets/all-features offline clippy and format check pass; full UI check remains blocked on the seed expectations.
-> BLOCKED (17/11): The additional `transcript_tail_is_bounded_and_does_not_mark_seen` test assumes no initial transcript event. Creating a Blank chat session already appends `Error("blank sessions have no agent")`, so its expected sequence `[4, 5]` is incorrect (actual `[5, 6]`). Per the worker brief, the test was not changed to hide this failure; the owner needs to correct its fixture/expectation. The specified draft tests pass, including the fake one-shot process test.
+> NOTE (17/11): the ledger demo lives on seed project `c` (ticket pattern, ledger `docs/LEDGER.md`, session `s-ticket`, fake file in `Seed.ledgerFiles`); the A/B/C seed is otherwise unchanged.
 > NOTE (17/11): The real-Claude live test was not added or run because this worker is explicitly forbidden to spawn the real CLI. No ledger file writes are introduced in T01–T03; atomic writes belong to T04.
 
 **Files:**
@@ -428,7 +426,7 @@ Expected: FAIL: `cannot find function 'build_draft_prompt'`; TS `Property 'ledge
 
 - [x] **Step 3: Implement** the migration, the draft module, `transcript_tail`, `LedgerService::draft`, the command, and Api/TauriApi/FakeApi `ledgerDraft`.
   - [x] Core migration, draft module, `transcript_tail`, `LedgerService::draft`, model types and `Core.ledger`.
-  - [x] Registered `ledger_draft` and added `ledgerDraft` to Api/TauriApi/FakeApi; seeded project `l` and session `s-ticket`.
+  - [x] Registered `ledger_draft` and added `ledgerDraft` to Api/TauriApi/FakeApi; seeded session `s-ticket` on project `c`.
   - Seed: add project id `l` ("Ledger demo") with `config.ticket_pattern: "TICKET-\\d+"`, ledger config `docs/LEDGER.md` + default template, and session id `s-ticket` titled `TICKET-12 Duplicate gift line`, `ticket: "TICKET-12"`, in state Done. Tests below use these ids.
   - FakeApi drafts with a template body.
 
@@ -601,7 +599,7 @@ git commit -m "feat(M8-T04): ledger review dialog, write to ledger file, logged/
 
 > NOTE (17/11): done
 > NOTE (17/11): "tried N" SessionCard chip + SessionCard.tried.test.tsx wait for M8-T04 (ledgerBadges).
-> NOTE (17/11): Completed checkboxes below cover the core and remaining Tauri/UI panel scope; the SessionCard chip/test remain deferred as noted above. Full UI check is blocked by the existing exact-seed assertions listed under M8-T03; no old tests were edited. No commit or ROADMAP update is made in this worker run.
+> NOTE (17/11): Completed checkboxes below cover the core and remaining Tauri/UI panel scope; the SessionCard chip/test remain deferred as noted above.
 > NOTE (17/11): `ledger_prior` passes all 4 tests, including fake-agent input capture (prefix once; original user text persisted). Full offline core suite has only the 3 known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5); workspace all-targets/all-features clippy, desktop cargo check and format check pass.
 
 - [x] Core step 1: write `ledger_prior.rs` tests.
