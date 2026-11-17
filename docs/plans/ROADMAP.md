@@ -57,7 +57,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M2-T04 `SessionService` + `SessionRuntime`/`NoopRuntime`: tạo, liệt kê, sửa, xoá, mở (đánh dấu đã đọc), đánh dấu chưa đọc
 - [x] M2-T05 Lệnh IPC phiên + FakeApi + store `useSessions` nối sự kiện
 - [x] M2-T06 UI hộp thoại Tạo worktree (1:1 Orca, mọi trường có tác dụng)
-- [ ] M2-T07 UI thẻ phiên 2 dòng + tiêu đề Workspaces + menu tuỳ chọn (nhóm, sắp xếp, kiểu thẻ, hiện đã xong)
+- [x] M2-T07 UI thẻ phiên 2 dòng + tiêu đề Workspaces + menu tuỳ chọn (nhóm, sắp xếp, kiểu thẻ, hiện đã xong)
 - [ ] M2-T08 UI menu chuột phải: đọc/chưa đọc, sửa chi tiết, ghim, chuyển trạng thái, sao chép, worktree con, xoá 2 bước
 - [ ] M2-T09 UI khung màn chat: đầu phiên (tên, trạng thái, nhánh, tab), mở phiên
 

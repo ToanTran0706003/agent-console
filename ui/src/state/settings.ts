@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { Settings } from "../bindings/Settings";
+import type { SidebarPrefs } from "../bindings/SidebarPrefs";
+import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
 
 type SettingsState = {
@@ -21,3 +23,15 @@ export const useSettings = create<SettingsState>()(set => ({
 }));
 
 resetters.push(() => useSettings.getState().reset());
+
+/** What the sidebar lists by until the settings arrive: the Rust `SidebarPrefs::default()`. */
+export const DEFAULT_SIDEBAR: SidebarPrefs = { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false };
+
+/**
+ * Save part of `settings.sidebar`. The rest of it, including the rail's `collapsed` flag, is read fresh first, so a
+ * stale copy cannot undo it (`settings.sidebar` is saved whole). The store follows from the result.
+ */
+export async function saveSidebarPrefs(api: Api, patch: Partial<SidebarPrefs>): Promise<void> {
+  const current = await api.settingsGet();
+  useSettings.getState().set(await api.settingsSet({ sidebar: { ...current.sidebar, ...patch } }));
+}

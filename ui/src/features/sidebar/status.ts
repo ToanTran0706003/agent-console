@@ -1,4 +1,7 @@
 import type { Session } from "../../bindings/Session";
+import type { SessionState } from "../../bindings/SessionState";
+import type { WorkStatus } from "../../bindings/WorkStatus";
+import type { Key } from "../../i18n";
 
 /** The five looks a session's status icon can have (S-GL-7): amber spinner, orange, red, green, grey ring. */
 export type StatusVisual = "work" | "attention" | "fail" | "done" | "idle";
@@ -22,4 +25,14 @@ export function statusVisual(s: Session): StatusVisual {
     default:
       return "idle"; // starting, sleeping, exited
   }
+}
+
+/** The i18n key of a state's label ("Working", "Needs permission"…): the text that goes with every status colour (S-GL-7). */
+export function stateKey(state: SessionState): Key {
+  return `state.${state}`;
+}
+
+/** The i18n key of a work status ("Todo", "In progress", "In review", "Done"). */
+export function workStatusKey(status: WorkStatus): Key {
+  return `workStatus.${status}`;
 }

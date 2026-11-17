@@ -777,6 +777,10 @@ git commit -m "feat(M2-T06): Create worktree dialog with every field wired"
 
 > NOTE (M2-T05, 17/11): the seed sessions are in `ipc/seed.ts`: `s-a1`, `s-a2`, `s-a3`, `s-run` (project a), `s-wait`, `s-perm` (b), `s-sleep`, `s-start`, `s-exit` (c). `s-a1` is the pinned one; the sketch below that calls `s-a3` pinned is wrong (`s-a3` is `done`, so hidden unless `show_done`). `s-wait` has ticket `UAT-95` and note "check totals". `App` loads `useSessions` too, so a test that renders `<Sidebar />` alone must load it (`await act(() => useSessions.getState().load(api))`), like projects and hosts.
 
+> DEVIATION: `SessionCard` takes an optional `childCount` (how many sessions are nested under it in the list it is drawn in) for the "N con" chip; the plan's props have no way to know it. `cardTree` follows grandchildren and shows a parent cycle instead of dropping them (a session never disappears).
+> DEVIATION: the card itself turns right click, the Menu key and Shift+F10 into `onContextMenu(id, x, y)` (the plan puts that in T08), because the prop would otherwise be dead here. `Sidebar` passes a no-op marked `// M2-T08 opens the session menu here`; T08 only adds the menu. Show finished is a `menuitemradio` with a check (the `Menu` has no checkbox role), as the plan words it.
+> NOTE (M2-T07, 17/11): the options menu saves through `saveSidebarPrefs(api, patch)` in `state/settings.ts`: it reads `settings.sidebar` fresh (so the rail's `collapsed` flag survives) and puts the result in `useSettings`, so a `<Sidebar />` rendered without `wireStores` still updates. Group by Status and None list only the sessions of projects that are in the sidebar (a hidden project's sessions stay out) and bucket by `work_status`; the visibility rule is the session's `state` (`done` is hidden unless Show finished), so a session moved to Done by hand still shows, in the Done group. The Split view badge counts every session; `aria-describedby` carries the count, `aria-label` stays "Xem song song". `--badge` (#ff3b30, the DESIGN token) is new in `tokens.css`.
+
 > NOTE (M1-T07, 17/11): `App` loads `useProjects` and `useHosts`; `Sidebar` does not. Tests here that render `<Sidebar />` alone have to load them first (`await act(() => useProjects.getState().load(api))` and the same for `useHosts`) or render `<App />`. `ProjectRow` already takes `needsYou?: number` (renders nothing at 0) and `HostsSection` draws no count yet: add the `.hc` count there. Rows start collapsed (`useUi.openProjects` is empty).
 
 **Files:**
@@ -817,7 +821,7 @@ Options menu (S-SB-4) items, each a radio `MenuItem` with `checked`; selecting o
 
 Group by Status renders headers Todo / In progress / In review / Done with counts, keyed by `work_status`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 test('detailed card shows title, branch, chips, tooltip label', () => {
@@ -861,21 +865,21 @@ test('clicking a card opens it', async () => { const { user } = renderWithApi(<S
   await user.click(card); expect(useUi.getState().currentSessionId).toBe(card.dataset.sessionId); });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/sidebar`
 Expected: `Failed to resolve import "./SessionCard"`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - The components and `cardTree`.
   - Port the CSS for `.wst`, `.ns.wc`, `.w1`, `.w2`, `.wck`, `.wsh`, `.wgh` from the mockup's "redesign 16/11" block into `cards.css`. Wrap the spinner animation in `prefers-reduced-motion`.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/sidebar`
 Expected: all tests pass, including M1's.
 
-- [ ] **Step 5: `npm run check`, then commit** with `feat(M2-T07): two-line session cards, Workspaces header, options menu`.
+- [x] **Step 5: `npm run check`, then commit** with `feat(M2-T07): two-line session cards, Workspaces header, options menu`.
 
 ---
 

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Project } from "../../bindings/Project";
 import { useT } from "../../i18n";
 import { useUi } from "../../state/ui";
@@ -14,9 +14,10 @@ function monogram(name: string): string {
 /**
  * One project in the sidebar: the row (click expands it), the ⋯ menu and the + that opens "Create
  * worktree" for it. `needsYou` is how many of its sessions wait for the user; it shows nothing at 0.
+ * `children` are its session cards, shown while the row is expanded ("No sessions" when there are none).
  */
-export function ProjectRow(props: { project: Project; needsYou?: number }) {
-  const { project, needsYou = 0 } = props;
+export function ProjectRow(props: { project: Project; needsYou?: number; children?: ReactNode }) {
+  const { project, needsYou = 0, children } = props;
   const t = useT();
   const open = useUi(s => s.openProjects.has(project.id));
   const [menuOpen, setMenuOpen] = useState(false);
@@ -71,7 +72,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number }) {
       </div>
       {open ? (
         <div className="nss">
-          <div className="nsempty">{t("sidebar.noSessions")}</div>
+          {children ?? <div className="nsempty">{t("sidebar.noSessions")}</div>}
         </div>
       ) : null}
       {menuOpen ? <ProjectMenu project={project} anchor={more.current ?? undefined} onClose={() => setMenuOpen(false)} /> : null}

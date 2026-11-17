@@ -1,0 +1,202 @@
+/* Session cards, the status icon and the Status group headers: the mockup's "redesign 16/11: Orca parity" rules on tokens */
+
+/* status look (S-GL-7): working = amber spinner · needs you = orange · failed = red · done = green · the rest a grey ring */
+.wst {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.wst.work {
+  border: 2px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border-top-color: var(--warn);
+  animation: wspin 0.9s linear infinite;
+}
+.wst.attention {
+  background: var(--org);
+}
+.wst.fail {
+  background: var(--bad);
+}
+.wst.done {
+  background: var(--ok);
+}
+.wst.idle {
+  border: 1.5px solid var(--faint);
+}
+@keyframes wspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wst.work {
+    animation: none;
+    border-color: var(--warn);
+  }
+}
+
+/* the card: two lines (title; branch and chips), one in the compact layout */
+.ns {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ns:hover {
+  background: var(--bg3);
+}
+.ns.on {
+  background: var(--blue-soft);
+  color: var(--acc);
+  font-weight: 600;
+}
+.ns:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+.ns.wc {
+  align-items: flex-start;
+  min-height: 30px;
+  padding: 6px 10px;
+}
+.ns.wc .wst {
+  margin-top: 4px;
+}
+.wtx {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.w1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.w1 .i {
+  flex: none;
+  color: var(--faint);
+}
+.wt {
+  overflow: hidden;
+  color: color-mix(in srgb, var(--text) 82%, transparent);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns.wc.unread .wt {
+  color: var(--text);
+  font-weight: 600;
+}
+.ns.wc.on .wt {
+  color: var(--acc);
+  font-weight: 600;
+}
+.w2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 11px;
+  line-height: 14px;
+}
+.wbr {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wck {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg3);
+  color: var(--sub);
+  font-size: 10.5px;
+}
+.wpj {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+.wpj::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--pc);
+}
+
+/* a child hangs under its parent on a connector */
+.ns.wc.child {
+  position: relative;
+  width: calc(100% - 16px);
+  margin-left: 16px;
+}
+.ns.wc.child::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 50%;
+  left: -9px;
+  width: 8px;
+  border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: 6px;
+  border-left: 1px solid var(--line);
+}
+
+/* read by screen readers only */
+.srx {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Group by Status (and None): the list is not under a project, so it is not indented */
+.nss.flat {
+  margin-left: 4px;
+  padding-left: 0;
+  border-left: 0;
+}
+.wgh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 4px 2px 12px;
+  color: var(--sub);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.wgh b {
+  color: var(--faint);
+  font-weight: 500;
+}

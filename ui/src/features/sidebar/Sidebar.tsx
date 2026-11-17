@@ -1,16 +1,30 @@
+import { useId, useMemo, type ReactNode } from "react";
+import type { Project } from "../../bindings/Project";
+import type { Session } from "../../bindings/Session";
+import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
+import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
+import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon, type IconName } from "../../ui/Icon";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
+import { SessionCard, cardTree } from "./SessionCard";
+import { workStatusKey } from "./status";
+import { WorkspacesHeader } from "./WorkspacesHeader";
+import "./cards.css";
 import "./sidebar.css";
 
-function NavButton(props: { icon: IconName; label: string; active?: boolean; onClick: () => void }) {
+const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
+
+function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; onClick: () => void }) {
+  const t = useT();
+  const badgeId = useId();
   return (
     <button
       type="button"
@@ -18,17 +32,24 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; onC
       title={props.label}
       aria-label={props.label}
       aria-current={props.active ? "page" : undefined}
+      aria-describedby={props.badge ? badgeId : undefined}
       onClick={props.onClick}
     >
       <Icon name={props.icon} size={20} />
       <span className="nl">{props.label}</span>
+      {props.badge ? (
+        <span id={badgeId} className="ncount" data-testid={props.badgeTestId} title={t("sidebar.needsYou", { n: props.badge })}>
+          {props.badge}
+        </span>
+      ) : null}
     </button>
   );
 }
 
 /**
- * The sidebar: Split view, the hosts, then the projects (M2 adds the Workspaces header buttons and the
- * session cards under each project). The middle scrolls; Settings and Collapse stay at the bottom.
+ * The sidebar: Split view with the count of sessions that need you, the hosts, then the Workspaces header and the
+ * sessions grouped by project, by status, or as one list (`settings.sidebar`). The middle scrolls; Settings and
+ * Collapse stay at the bottom.
  */
 export function Sidebar() {
   const t = useT();
@@ -36,39 +57,88 @@ export function Sidebar() {
   const view = useUi(s => s.view);
   const collapsed = useUi(s => s.sidebarCollapsed);
   const hostFilter = useUi(s => s.hostFilter);
+  const showDoneProjects = useUi(s => s.showDoneProjects);
   const setView = useUi(s => s.setView);
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
   const projects = useProjects(s => s.projects);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
+  const byId = useSessions(s => s.byId);
+  const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
   const hidden = projects.filter(p => p.hidden);
+  const all = useMemo(() => Object.values(byId), [byId]);
+
+  /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
+  function cards(list: Session[], showProject: boolean): ReactNode {
+    return cardTree(list).map(({ session, child }) => (
+      <SessionCard
+        key={session.id}
+        session={session}
+        child={child}
+        showProject={showProject}
+        childCount={list.filter(s => s.parent_id === session.id).length}
+        layout={prefs.layout}
+        onOpen={id => useUi.getState().openSession(id)}
+        onContextMenu={() => {
+          // M2-T08 opens the session menu here
+        }}
+      />
+    ));
+  }
+
+  /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
+  function projectRow(p: Project) {
+    const list = visibleSessions(
+      all.filter(s => s.project_id === p.id),
+      { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
+      hostFilter,
+    );
+    return (
+      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(list)}>
+        {list.length > 0 ? cards(list, false) : null}
+      </ProjectRow>
+    );
+  }
+
+  /** Group by Status and None list the sessions of the projects that are in the sidebar, in one go. */
+  function flat() {
+    const shown = new Set(projects.filter(p => !p.hidden).map(p => p.id));
+    const list = visibleSessions(
+      all.filter(s => shown.has(s.project_id)),
+      prefs,
+      hostFilter,
+    );
+    if (list.length === 0) return <div className="nsempty">{t("sidebar.noSessions")}</div>;
+    if (prefs.group_by === "none") return <div className="nss flat">{cards(list, true)}</div>;
+    return WORK_STATUSES.map(status => {
+      const group = list.filter(s => s.work_status === status);
+      if (group.length === 0) return null;
+      return (
+        <div key={status}>
+          <div className="wgh">
+            {t(workStatusKey(status))} <b>{group.length}</b>
+          </div>
+          <div className="nss flat">{cards(group, true)}</div>
+        </div>
+      );
+    });
+  }
 
   return (
     <nav className="sidebar" aria-label={t("sidebar.label")}>
       <div className="side-scroll">
-        <NavButton icon="grid" label={t("sidebar.splitView")} active={view === "grid"} onClick={() => setView("grid")} />
+        <NavButton
+          icon="grid"
+          label={t("sidebar.splitView")}
+          active={view === "grid"}
+          badge={needsYouCount(all)}
+          badgeTestId="splitview-badge"
+          onClick={() => setView("grid")}
+        />
         <HostsSection />
-        <div className="wsh">
-          <span className="nl">
-            {t("sidebar.workspaces")}
-            {host ? <span className="hf">{t("sidebar.onHost", { name: host.name })}</span> : null}
-          </span>
-          <button
-            type="button"
-            className="wsb"
-            title={t("sidebar.addProject")}
-            aria-label={t("sidebar.addProject")}
-            onClick={() => useUi.getState().openDialog({ kind: "addProject" })}
-          >
-            <Icon name="folder" size={14} />
-          </button>
-        </div>
+        <WorkspacesHeader hostName={host?.name} />
         <div className="ngrp">
-          {projects
-            .filter(p => !p.hidden)
-            .map(p => (
-              <ProjectRow key={p.id} project={p} />
-            ))}
+          {prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat()}
           {hidden.length > 0 ? (
             <button
               type="button"

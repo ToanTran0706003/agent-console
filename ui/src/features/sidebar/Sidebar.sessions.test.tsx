@@ -1,0 +1,184 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { FakeApi } from "../../ipc/fake";
+import { defaultSeed } from "../../ipc/seed";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
+import { needsYouCount, useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+import { Sidebar } from "./Sidebar";
+
+/** The sidebar alone, with the stores `App` would have loaded. */
+async function renderSidebar(api = new FakeApi()) {
+  const r = renderWithApi(<Sidebar />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useSettings.getState().set(await api.settingsGet());
+  });
+  return r;
+}
+// cards render only under expanded projects, so most tests expand them first
+const expandAll = () => act(() => useUi.setState({ openProjects: new Set(["a", "b", "c"]) }));
+const cardIds = () => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].map(c => c.dataset.sessionId);
+const options = () => screen.getByRole("button", { name: /Tuỳ chọn workspace|Workspace options/ });
+
+test("pinned sessions come first under a project, its child right under it", async () => {
+  await renderSidebar();
+  await expandAll();
+  expect(cardIds()).toEqual(["s-a1", "s-a2", "s-run", "s-perm", "s-wait", "s-start", "s-sleep", "s-exit"]);
+});
+
+test("options menu: group by status shows status headers with counts and persists", async () => {
+  const { api, user } = await renderSidebar();
+  await user.click(options());
+  await user.click(screen.getByRole("menuitemradio", { name: /Trạng thái|Status/ }));
+  expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { sidebar: { group_by: string } }).sidebar.group_by === "status")).toBe(true);
+  expect(await screen.findByText(/Đang làm|In progress/)).toBeInTheDocument();
+  // the work status of the seed: one todo, six in progress, one in review; the done session is hidden, so no Done header
+  const header = (name: RegExp) => screen.getByText(name).closest(".wgh") as HTMLElement;
+  expect(header(/Cần làm|Todo/)).toHaveTextContent("1");
+  expect(header(/Đang làm|In progress/)).toHaveTextContent("6");
+  expect(header(/Đang review|In review/)).toHaveTextContent("1");
+  expect(screen.queryByText(/^Xong$|^Done$/)).toBeNull();
+  expect(api.seed.settings.sidebar.group_by).toBe("status");
+});
+
+test("Split view badge equals needsYouCount", async () => {
+  await renderSidebar();
+  expect(await screen.findByTestId("splitview-badge")).toHaveTextContent(String(needsYouCount(defaultSeed().sessions)));
+});
+
+test("host filter narrows cards and labels header", async () => {
+  const api = new FakeApi();
+  api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
+  await renderSidebar(api);
+  await expandAll();
+  expect(cardIds()).toContain("s-run");
+  act(() => useUi.setState({ hostFilter: "local" }));
+  expect(await screen.findByText(/trên DESKTOP-DEMO/)).toBeInTheDocument();
+  expect(cardIds()).not.toContain("s-run");
+  expect(cardIds()).toContain("s-a1");
+});
+
+test("clicking a card opens it", async () => {
+  const { user } = await renderSidebar();
+  await expandAll();
+  const card = document.querySelector<HTMLElement>("[data-session-id]")!;
+  await user.click(card);
+  expect(useUi.getState().currentSessionId).toBe(card.dataset.sessionId);
+});
+
+test("project_badge_counts_needs_you", async () => {
+  await renderSidebar();
+  // a: the failed child; b: the permission request and the unread finished turn; c: nothing waits
+  expect(screen.getByTitle("1 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project A");
+  expect(screen.getByTitle("2 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project B");
+  expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByTitle(/đang chờ bạn/)).toBeNull();
+});
+
+test("host_count_excludes_done", async () => {
+  await renderSidebar();
+  const host = screen.getByRole("button", { name: /Máy này/ });
+  // nine sessions on this computer, one of them done
+  expect(host.querySelector(".hc")).toHaveTextContent("8");
+  expect(host).toHaveAttribute("title", expect.stringContaining("8"));
+});
+
+test("per_project_show_finished", async () => {
+  const { user } = await renderSidebar();
+  await expandAll();
+  expect(cardIds()).not.toContain("s-a3");
+  await user.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project A" }));
+  await user.click(screen.getByRole("menuitem", { name: "Hiện phiên đã xong" }));
+  expect(cardIds()).toContain("s-a3");
+  // the global option is untouched: only this project shows its finished sessions
+  expect(useSettings.getState().settings?.sidebar.show_done).toBe(false);
+});
+
+// Extras beyond the plan.
+test("the Workspaces header has options, add project and new workspace; the last two open their dialogs", async () => {
+  const { user } = await renderSidebar();
+  expect(options()).toHaveAttribute("aria-haspopup", "menu");
+  await user.click(screen.getByRole("button", { name: "Workspace mới" }));
+  expect(useUi.getState().createDialog).toEqual({ open: true });
+  await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
+  expect(useUi.getState().dialog).toEqual({ kind: "addProject" });
+});
+
+test("the options menu marks the current choices and keeps the rail's collapsed flag when it saves", async () => {
+  const api = new FakeApi();
+  api.seed.settings.sidebar = { group_by: "project", sort_by: "name", layout: "detailed", show_done: false, collapsed: true };
+  const { user } = await renderSidebar(api);
+  await user.click(options());
+  expect(screen.getByRole("menuitemradio", { name: "Dự án" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("menuitemradio", { name: "Tên" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("menuitemradio", { name: /Chi tiết/ })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("menuitemradio", { name: "Hiện phiên đã xong" })).toHaveAttribute("aria-checked", "false");
+  await user.click(screen.getByRole("menuitemradio", { name: /Gọn/ }));
+  expect(api.seed.settings.sidebar).toEqual({ group_by: "project", sort_by: "name", layout: "compact", show_done: false, collapsed: true });
+  // the menu stays open and now shows the new choice
+  await waitFor(() => expect(screen.getByRole("menuitemradio", { name: /Gọn/ })).toHaveAttribute("aria-checked", "true"));
+});
+
+test("Show finished brings the done session back under its parent; compact cards lose their second line", async () => {
+  const { user } = await renderSidebar();
+  await expandAll();
+  await user.click(options());
+  await user.click(screen.getByRole("menuitemradio", { name: "Hiện phiên đã xong" }));
+  await waitFor(() => expect(cardIds().slice(0, 4)).toEqual(["s-a1", "s-a2", "s-a3", "s-run"]));
+  expect(document.querySelector('[data-session-id="s-a3"]')?.className).toMatch(/child/);
+  expect(document.querySelector('[data-session-id="s-a1"]')).toHaveTextContent("demo/sua-loi-don-hang");
+  await user.click(screen.getByRole("menuitemradio", { name: /Gọn/ }));
+  await waitFor(() => expect(document.querySelector('[data-session-id="s-a1"]')).not.toHaveTextContent("demo/sua-loi-don-hang"));
+});
+
+test("sort by name uses the Vietnamese order, recent goes by creation", async () => {
+  const api = new FakeApi();
+  api.seed.settings.sidebar.sort_by = "name";
+  api.sessions.find(s => s.id === "s-wait")!.created_at = "2026-11-16T12:00:00Z"; // newer than s-perm, which needs you as much
+  await renderSidebar(api);
+  await expandAll();
+  // project a: s-a1 is pinned and leads (its child follows); then s-run
+  expect(cardIds().slice(0, 3)).toEqual(["s-a1", "s-a2", "s-run"]);
+  api.seed.settings.sidebar.sort_by = "recent";
+  act(() => useSettings.getState().set(structuredClone(api.seed.settings)));
+  // recent: the newest created first (s-wait), where activity would put s-perm first (updated later)
+  const ids = cardIds();
+  expect(ids.indexOf("s-wait")).toBeLessThan(ids.indexOf("s-perm"));
+});
+
+test("group by none lists every visible session flat with its project chip; group by status shows it too", async () => {
+  const api = new FakeApi();
+  api.seed.settings.sidebar.group_by = "none";
+  await renderSidebar(api);
+  expect(cardIds()).toEqual(["s-a1", "s-a2", "s-perm", "s-wait", "s-run", "s-start", "s-sleep", "s-exit"]);
+  const card = document.querySelector('[data-session-id="s-wait"]') as HTMLElement;
+  expect(card).toHaveTextContent("Project B");
+  expect(document.querySelector(".nprow")).toBeNull();
+});
+
+test("a hidden project's sessions are not listed in the flat views", async () => {
+  const api = new FakeApi();
+  api.seed.settings.sidebar.group_by = "none";
+  api.seed.projects.find(p => p.id === "b")!.hidden = true;
+  await renderSidebar(api);
+  expect(cardIds()).not.toContain("s-wait");
+  expect(cardIds()).toContain("s-a1");
+});
+
+test("an expanded project with nothing to show says so", async () => {
+  const api = new FakeApi();
+  api.seed.sessions.splice(0, api.seed.sessions.length);
+  await renderSidebar(api);
+  await expandAll();
+  expect(screen.getAllByText("Chưa có phiên")).toHaveLength(3);
+});
+
+test("a card of the open session is marked on", async () => {
+  await renderSidebar();
+  await expandAll();
+  act(() => useUi.setState({ view: "chat", currentSessionId: "s-run" }));
+  expect(document.querySelector('[data-session-id="s-run"]')?.className).toMatch(/\bon\b/);
+});
