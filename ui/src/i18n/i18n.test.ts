@@ -12,7 +12,7 @@ test("S-SE-2 vi and en including settings fragments have identical key sets", ()
 test("t interpolates and switches language", () => {
   setLanguage("en");
   expect(t("app.name")).toBe("Agent Console");
-  expect(t("accounts.codex.local")).toContain("in Agent Console.");
+  expect(t("accounts.import.removeBody")).toContain("from Agent Console.");
   expect(t("accounts.import.removeBody", { app: "Test App" })).toBe("Remove it from Test App. Its sign-in folder stays where it is, untouched.");
   setLanguage("vi");
   expect(t("sidebar.hiddenProjects", { n: 2 })).toBe("Hiện 2 dự án đã ẩn");

@@ -11,6 +11,7 @@ fn path_arg(path: &Path) -> Result<&str, GitError> {
 /// Fetch without a force refspec: Git rejects a non-FF update or a branch checked out anywhere.
 /// Remote selection follows the local branch's tracking configuration, falling back to origin.
 pub fn refresh_local_base(repo: &Path, base: &str) -> Result<(), GitError> {
+    super::validate_ref_argument(base)?;
     let local = base.strip_prefix("refs/heads/").unwrap_or(base);
     if run_git(
         repo,
@@ -68,6 +69,8 @@ pub fn add_worktree(
     base: &str,
     new_branch: bool,
 ) -> Result<(), GitError> {
+    super::validate_ref_argument(base)?;
+    super::validate_ref_argument(branch)?;
     let path = path_arg(path)?;
     let args = if new_branch {
         vec!["worktree", "add", "-b", branch, path, base]
@@ -78,20 +81,32 @@ pub fn add_worktree(
 }
 
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
+    let dir = path;
     let path = path_arg(path)?;
     let args = if force {
         vec!["worktree", "remove", "--force", path]
     } else {
         vec!["worktree", "remove", path]
     };
-    run_git(repo, &args).map(|_| ())
+    run_git(repo, &args)?;
+    // Git reports success but leaves the folder when it holds a junction it will not cross. What is left is only links
+    // (git refused anything else); std's remove_dir_all unlinks junctions/symlinks without following them.
+    if dir.exists() {
+        if let Err(error) = std::fs::remove_dir_all(dir) {
+            tracing::warn!(path = %dir.display(), %error, "worktree removed but its folder is left");
+        }
+    }
+    Ok(())
 }
 
 pub fn rename_branch(worktree: &Path, old: &str, new: &str) -> Result<(), GitError> {
+    super::validate_ref_argument(old)?;
+    super::validate_ref_argument(new)?;
     run_git(worktree, &["branch", "-m", old, new]).map(|_| ())
 }
 
 pub fn delete_branch(repo: &Path, branch: &str) -> Result<bool, GitError> {
+    super::validate_ref_argument(branch)?;
     match run_git(repo, &["branch", "-d", branch]) {
         Ok(_) => Ok(true),
         Err(GitError::Failed { stderr, .. }) if stderr.contains("not fully merged") => Ok(false),

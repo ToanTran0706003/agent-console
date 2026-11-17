@@ -6,6 +6,24 @@ use ac_core::{
     testing::TestRepo,
 };
 
+// S-SE-5: public Git entry points also defend against option-shaped persisted refs.
+#[test]
+fn r8_add_rejects_option_refs() {
+    let repo = TestRepo::new();
+    for (branch, base, new) in [
+        ("safe", "--detach", true),
+        ("-bad", "main", true),
+        ("--detach", "main", false),
+    ] {
+        let error =
+            add_worktree(&repo.path, &repo.dir.path().join("wt"), branch, base, new).unwrap_err();
+        assert!(
+            matches!(error, ac_core::git::GitError::Invalid(_)),
+            "{error:?}"
+        );
+    }
+}
+
 #[test]
 fn add_new_branch_from_develop() {
     let r = TestRepo::new();

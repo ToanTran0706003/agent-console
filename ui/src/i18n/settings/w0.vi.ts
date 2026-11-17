@@ -74,6 +74,8 @@ export default {
   "settings.accounts.signInOtherHelp": "Tạo một đăng nhập riêng, tách khỏi các tài khoản khác",
   "settings.accounts.refresh": "Kiểm tra lại",
   "settings.accounts.setup": "Chạy lại phần thiết lập",
+  "settings.accounts.setupRow": "Thiết lập ban đầu",
+  "settings.accounts.setupDescription": "Kiểm tra lại công cụ và đăng nhập như lần mở ứng dụng đầu tiên.",
   "settings.accounts.setupHelp": "Kiểm tra công cụ và đăng nhập, như lần đầu mở ứng dụng",
   "settings.projects.name": "Tên",
   "settings.projects.color": "Màu",

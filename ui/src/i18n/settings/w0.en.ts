@@ -74,6 +74,8 @@ export default {
   "settings.accounts.signInOtherHelp": "Makes a login of its own, kept apart from your other accounts",
   "settings.accounts.refresh": "Check again",
   "settings.accounts.setup": "Run setup again",
+  "settings.accounts.setupRow": "First-run setup",
+  "settings.accounts.setupDescription": "Check the tools and sign-ins again, as on the first start.",
   "settings.accounts.setupHelp": "Check the tools and log in, as on the first run",
   "settings.projects.name": "Name",
   "settings.projects.color": "Colour",
