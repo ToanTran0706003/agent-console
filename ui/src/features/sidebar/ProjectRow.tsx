@@ -1,8 +1,10 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Project } from "../../bindings/Project";
 import { useT } from "../../i18n";
-import { useUi } from "../../state/ui";
+import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { useSessions } from "../../state/sessions";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { ProjectMenu } from "./ProjectMenu";
 
 /** The project's first letter or digit, upper case (`P` when the name has none). */
@@ -16,59 +18,67 @@ function monogram(name: string): string {
  * worktree" for it. `needsYou` is how many of its sessions wait for the user; it shows nothing at 0.
  * `children` are its session cards, shown while the row is expanded ("No sessions" when there are none).
  */
-export function ProjectRow(props: { project: Project; needsYou?: number; children?: ReactNode }) {
+export function ProjectRow(props: { project: Project; needsYou?: number; sessionCount?: number; children?: ReactNode }) {
   const { project, needsYou = 0, children } = props;
   const t = useT();
   const open = useUi(s => s.openProjects.has(project.id));
+  const collapsed = useUi(sidebarIsCollapsed);
+  const selectedProject = useUi(s => s.view === "chat" ? s.currentSessionId : null);
+  const selected = useSessions(s => selectedProject ? s.byId[selectedProject]?.project_id === project.id : false);
   const [menuOpen, setMenuOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const options = t("sidebar.projectOptions", { name: project.name });
   const create = t("sidebar.newWorktreeFor", { name: project.name });
+  const label = `${project.name} · ${project.root_path} · ${t("shell.sessionCount", { n: props.sessionCount ?? needsYou })}${needsYou > 0 ? ` · ${t("sidebar.needsYou", { n: needsYou })}` : ""}`;
 
   return (
     <>
-      <div className="nprow">
+      <div className={`nprow${selected ? " selected" : ""}`}>
+        <Tooltip content={label} side="right">
         <button
           type="button"
-          className={`nv np${open ? " open" : ""}`}
+          className={`nv np${open ? " open" : ""}${selected ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
           aria-expanded={open}
-          title={`${project.name} · ${project.root_path}`}
+          aria-label={label}
           onClick={() => useUi.getState().toggleProject(project.id)}
         >
-          <span className="mono" aria-hidden="true" style={{ "--pc": project.color } as CSSProperties}>
+          <span className="mono" aria-hidden="true">
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>
-          {needsYou > 0 ? (
-            <span className="nn" title={t("sidebar.needsYou", { n: needsYou })}>
-              {needsYou}
-            </span>
-          ) : null}
+          <span className="nn" aria-label={t("shell.sessionCount", { n: props.sessionCount ?? needsYou })}>{props.sessionCount ?? needsYou}</span>
+          {collapsed && needsYou > 0 ? <span className="ncount chip-count" aria-hidden="true">{needsYou}</span> : null}
+          {needsYou > 0 ? <span className="srx" aria-label={t("sidebar.needsYou", { n: needsYou })}>{t("sidebar.needsYou", { n: needsYou })}</span> : null}
           <span className="car">
             <Icon name="chevr" size={14} />
           </span>
         </button>
+        </Tooltip>
+        <div className="project-actions">
+        <Tooltip content={options} side="right">
         <button
           ref={more}
           type="button"
-          className="npmore"
+          className="npmore btn btn-ghost btn-icon-xs"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-label={options}
-          title={options}
           onClick={() => setMenuOpen(o => !o)}
         >
-          <Icon name="dots" />
+          <Icon name="dots" size={12} />
         </button>
+        </Tooltip>
+        <Tooltip content={create} side="right">
         <button
           type="button"
-          className="npadd"
+          className="npadd btn btn-ghost btn-icon-xs"
           aria-label={create}
-          title={create}
           onClick={() => useUi.getState().openCreate({ projectId: project.id })}
         >
-          <Icon name="plus" />
+          <Icon name="plus" size={12} />
         </button>
+        </Tooltip>
+        </div>
       </div>
       {open ? (
         <div className="nss">

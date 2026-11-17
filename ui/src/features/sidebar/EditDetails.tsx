@@ -49,10 +49,10 @@ export function EditDetails(props: { session: Session; onClose(): void }) {
       width={400}
       footer={
         <>
-          <button type="button" className="sd-btn" onClick={onClose}>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="sd-primary" disabled={busy} onClick={() => void save()}>
+          <button type="button" className="btn btn-default btn-sm" disabled={busy} onClick={() => void save()}>
             {t("common.save")}
           </button>
         </>
@@ -63,7 +63,7 @@ export function EditDetails(props: { session: Session; onClose(): void }) {
           <label htmlFor={`${uid}-name`}>{t("session.displayName")}</label>
           <input
             id={`${uid}-name`}
-            className="sd-input"
+            className="input sd-input"
             value={title}
             autoFocus
             autoComplete="off"
@@ -80,7 +80,7 @@ export function EditDetails(props: { session: Session; onClose(): void }) {
         </div>
         <div className="sd-field">
           <label htmlFor={`${uid}-note`}>{t("session.notes")}</label>
-          <textarea id={`${uid}-note`} className="sd-input sd-ta" rows={3} value={note} placeholder={t("session.notesPh")} onChange={e => setNote(e.target.value)} />
+          <textarea id={`${uid}-note`} className="textarea sd-input sd-ta" rows={3} value={note} placeholder={t("session.notesPh")} onChange={e => setNote(e.target.value)} />
         </div>
       </div>
     </Modal>

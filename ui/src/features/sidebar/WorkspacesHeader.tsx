@@ -4,9 +4,11 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { DEFAULT_SIDEBAR, saveSidebarPrefs, useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
+import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
+import { HostsSection } from "./HostsSection";
 import { Menu, type MenuItem } from "../../ui/Menu";
 
 /**
@@ -20,6 +22,8 @@ export function WorkspacesHeader(props: { hostName?: string }) {
   const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
   const [menuOpen, setMenuOpen] = useState(false);
   const optionsButton = useRef<HTMLButtonElement>(null);
+  const collapsed = useUi(sidebarIsCollapsed);
+  const actionClass = `wsb btn btn-ghost ${collapsed ? "btn-icon" : "btn-icon-xs"}`;
 
   const save = (patch: Partial<SidebarPrefs>) => void saveSidebarPrefs(api, patch).catch(e => flash(errorText(e)));
   // a radio that keeps the menu open, so several options can be changed in one go
@@ -46,6 +50,8 @@ export function WorkspacesHeader(props: { hostName?: string }) {
     choice(t("sidebar.layoutCompact"), prefs.layout === "compact", { layout: "compact" }),
     { kind: "sep" },
     choice(t("sidebar.showFinished"), prefs.show_done, { show_done: !prefs.show_done }),
+    { kind: "sep" },
+    { kind: "item", label: t("sidebar.addHost"), icon: "plus", onSelect: () => useUi.getState().openSettings("hosts") },
   ];
 
   return (
@@ -54,30 +60,35 @@ export function WorkspacesHeader(props: { hostName?: string }) {
         {t("sidebar.workspaces")}
         {props.hostName ? <span className="hf">{t("sidebar.onHost", { name: props.hostName })}</span> : null}
       </span>
+      <HostsSection compact />
+      <Tooltip content={t("sidebar.options")} side="right">
       <button
         ref={optionsButton}
         type="button"
-        className="wsb"
+        className={actionClass}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        title={t("sidebar.options")}
         aria-label={t("sidebar.options")}
         onClick={() => setMenuOpen(o => !o)}
       >
-        <Icon name="sliders" size={14} />
+        <Icon name="sliders" size={collapsed ? 16 : 12} />
       </button>
+      </Tooltip>
+      <Tooltip content={t("sidebar.addProject")} side="right">
       <button
         type="button"
-        className="wsb"
-        title={t("sidebar.addProject")}
+        className={actionClass}
         aria-label={t("sidebar.addProject")}
         onClick={() => useUi.getState().openDialog({ kind: "addProject" })}
       >
-        <Icon name="folder" size={14} />
+        <Icon name="folder" size={collapsed ? 16 : 12} />
       </button>
-      <button type="button" className="wsb wsn" title={t("sidebar.newWorkspaceTip")} aria-label={t("sidebar.newWorkspace")} onClick={() => useUi.getState().openCreate()}>
-        <Icon name="plus" size={14} />
+      </Tooltip>
+      <Tooltip content={t("sidebar.newWorkspaceTip")} side="right">
+      <button type="button" className={`${actionClass} wsn`} aria-label={t("sidebar.newWorkspace")} onClick={() => useUi.getState().openCreate()}>
+        <Icon name="plus" size={collapsed ? 16 : 12} />
       </button>
+      </Tooltip>
       {menuOpen ? <Menu label={t("sidebar.options")} items={items} anchor={optionsButton.current ?? undefined} onClose={() => setMenuOpen(false)} /> : null}
     </div>
   );

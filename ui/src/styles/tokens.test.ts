@@ -66,6 +66,7 @@ describe("P1 design-system palette and compatibility", () => {
       ["foreground", ["background", "card", "sidebar"], 4.5],
       ["muted-foreground", ["background", "card", "muted", "sidebar", "sidebar-accent"], 4.5],
       ["primary-foreground", ["primary"], 4.5], ["destructive", ["card"], 4.5],
+      ["sidebar-accent-foreground", ["sidebar-accent"], 4.5],
       ["destructive-foreground", ["destructive"], 4.5], ["status-success", ["card", "sidebar"], 4.5],
       ["status-warning-text", ["card"], 4.5], ["agent-working", ["card", "sidebar"], 4.5],
       ["agent-question", ["card", "sidebar"], 3], ["agent-question-text", ["card"], 4.5],

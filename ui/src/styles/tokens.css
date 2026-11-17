@@ -127,6 +127,9 @@
 }
 
 :root {
+  /* P3: Windows' conventional close-button hover. */
+  --window-close-hover: #e81123;
+  --window-close-foreground: #ffffff;
   /* font */
   --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
