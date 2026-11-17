@@ -9,6 +9,7 @@ dependencies = [
  "ac-core",
  "chrono",
  "portable-pty",
+ "regex",
  "rusqlite",
  "rusqlite_migration",
  "serde",
@@ -19,6 +20,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

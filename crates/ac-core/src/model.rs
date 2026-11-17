@@ -19,6 +19,16 @@ pub struct Account {
     pub is_default: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsageSnapshot {
+    pub account_id: String,
+    pub provider: Provider,
+    pub window: String,
+    pub used_percent: f64,
+    pub resets_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -182,6 +192,14 @@ pub enum Language {
     #[default]
     Vi,
     En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NotifyKind {
+    Permission,
+    TurnDone,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

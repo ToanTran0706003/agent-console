@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
 use crate::agents::event::{AgentEvent, PermissionDecision};
@@ -9,6 +9,7 @@ use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{AgentKind, Provider, QueuedMessage, SendOutcome, Session, SessionState};
 use crate::settings::SettingsService;
+use crate::usage::{account_for_usage, UsageTracker};
 use crate::{CoreError, Result};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -58,6 +59,7 @@ pub struct ChatRuntime {
     handles: Mutex<HashMap<String, Arc<RunningAgent>>>,
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
+    usage: OnceLock<Arc<UsageTracker>>,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
 }
@@ -81,6 +83,7 @@ impl ChatRuntime {
             handles: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
+            usage: OnceLock::new(),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
         })
@@ -90,6 +93,10 @@ impl ChatRuntime {
         self.sessions
             .upgrade()
             .ok_or_else(|| CoreError::Process("session service is closed".into()))
+    }
+
+    pub fn set_usage(&self, u: Arc<UsageTracker>) {
+        let _ = self.usage.set(u);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -707,8 +714,22 @@ impl ChatRuntime {
                     used_percent,
                     resets_at,
                 }) => {
-                    // ponytail: usage snapshots arrive in M7-T03 (UsageTracker hooks this arm)
-                    tracing::debug!(%session_id, %window, used_percent, ?resets_at, "agent rate limit");
+                    if let Some(usage) = self.usage.get() {
+                        let session = sessions.get(session_id)?;
+                        let provider = match session.agent {
+                            AgentKind::Claude => Provider::Claude,
+                            AgentKind::Codex => Provider::Codex,
+                            AgentKind::Blank => return Ok(()),
+                        };
+                        if let Some(account) = account_for_usage(
+                            session.account_id.as_deref(),
+                            provider,
+                            &self.accounts.list()?,
+                        ) {
+                            usage.record(&account, provider, &window, used_percent, resets_at)?;
+                        }
+                        // ponytail: no account → no usage row
+                    }
                 }
                 Inbound::Event(event @ AgentEvent::Exited { code }) => {
                     self.cancel_pending(session_id)?;

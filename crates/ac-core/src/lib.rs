@@ -8,6 +8,8 @@ pub mod hosts;
 pub mod ids;
 pub mod model;
 pub mod names;
+pub mod notify_rules;
+pub mod power;
 pub mod proc;
 pub mod projects;
 pub mod pty;
@@ -15,9 +17,10 @@ pub mod sessions;
 pub mod settings;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod usage;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub use error::{CoreError, Result};
 
@@ -26,6 +29,7 @@ use db::Db;
 use events::EventSink;
 use hosts::HostService;
 use model::AppInfo;
+use power::{KeepAwakeGuard, PowerSink};
 use projects::ProjectService;
 use pty::PtyManager;
 use sessions::{
@@ -33,6 +37,7 @@ use sessions::{
     terminal::TerminalRuntime, SessionService,
 };
 use settings::SettingsService;
+use usage::UsageTracker;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
@@ -47,6 +52,8 @@ pub struct Core {
     pub terminal: Arc<TerminalRuntime>,
     pub chat: Arc<ChatRuntime>,
     pub queue: Arc<QueueStore>,
+    pub usage: Arc<UsageTracker>,
+    pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
 }
@@ -57,6 +64,12 @@ impl Core {
     pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
+        #[cfg(windows)]
+        let backend = Box::new(power::Win32Power::new());
+        #[cfg(not(windows))]
+        let backend = Box::new(power::NoopPower);
+        let power = Arc::new(Mutex::new(KeepAwakeGuard::new(backend)));
+        let sink: Arc<dyn EventSink> = Arc::new(PowerSink::new(sink, power.clone(), db.clone())?);
         let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
@@ -81,6 +94,7 @@ impl Core {
                 .build()?,
         );
         let queue = Arc::new(QueueStore::new(db.clone()));
+        let usage = Arc::new(UsageTracker::new(db.clone(), sink.clone()));
         let chat = ChatRuntime::new(
             sessions.clone(),
             accounts.clone(),
@@ -89,6 +103,7 @@ impl Core {
             sink,
             rt.handle().clone(),
         );
+        chat.set_usage(usage.clone());
         router.set_chat(chat.clone());
         Ok(Core {
             db,
@@ -101,6 +116,8 @@ impl Core {
             terminal,
             chat,
             queue,
+            usage,
+            power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
         })
