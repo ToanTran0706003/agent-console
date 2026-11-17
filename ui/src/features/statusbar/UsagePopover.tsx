@@ -6,6 +6,7 @@ import { accountDisplayLabel, statusKey, useAccounts } from "../../state/account
 import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { Icon } from "../../ui/Icon";
 import { chipLevel, resetLine } from "./chips";
 
 const WINDOWS: Record<string, Key> = { five_hour: "status.window.five_hour", seven_day: "status.window.seven_day", seven_day_opus: "status.window.seven_day_opus" };
@@ -25,6 +26,13 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
   const active = accounts.find(a => a.is_default);
   const signedOut = (a: typeof accounts[number]) => provider === "claude" && typeof statuses[statusKey(provider, a.config_dir)] === "object" && (statuses[statusKey(provider, a.config_dir)] as { state: string }).state !== "logged_in";
   const rows = Object.values(byKey).filter(s => s.provider === provider && Number.isFinite(s.used_percent));
+  const groups = [...new Set(rows.map(s => s.account_id))].map(id => {
+    const account = accounts.find(a => a.id === id);
+    const label = account ? accountDisplayLabel(account, accounts) : id === `system:${provider}` ? t("accounts.system") : id;
+    const status = account || id === `system:${provider}` ? statuses[statusKey(provider, account?.config_dir ?? null)] : undefined;
+    const plan = status && typeof status === "object" ? status.plan : null;
+    return { id, label, plan, windows: rows.filter(s => s.account_id === id) };
+  });
   const run = async (action: () => Promise<void>) => {
     if (busy || pending) return;
     setBusy(true); setError("");
@@ -34,23 +42,44 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
   };
   const select = (id: string | null) => void run(() => useAccounts.getState().select(provider, id));
   const manage = () => { useAccounts.setState({ targetProvider: provider }); useUi.getState().openSettings("accounts"); };
+  const close = () => {
+    onClose();
+    // Let the outside press focus its target first; restore the chip if focus was otherwise lost.
+    window.setTimeout(() => {
+      if (anchor.isConnected && document.activeElement === document.body) anchor.focus();
+    }, 0);
+  };
   const items: MenuItem[] = [
     { kind: "head", label: t(`status.provider.${provider}`) },
-    { kind: "custom", node: <div className="provider-identity"><strong>{active ? accountDisplayLabel(active, accounts) : t("accounts.system")}</strong>{rows.length === 0 && <small>{t("accounts.notUpdated")}</small>}
-      <div className="usg">{rows.map(s => <div className="ur" key={`${s.account_id}|${s.window}`}>
-        <span>{accounts.find(a => a.id === s.account_id)?.label ?? (s.account_id === `system:${provider}` ? t("accounts.system") : s.account_id)} · {WINDOWS[s.window] ? t(WINDOWS[s.window]!) : s.window}</span>
-        <b>{Math.max(0, Math.round(s.used_percent))}%</b><i className="ub"><i className={chipLevel(s.used_percent)} style={{ width: `${Math.min(100, Math.max(0, s.used_percent))}%` }} /></i><small>{resetLine(s.resets_at, new Date(), language)}</small>
-      </div>)}</div></div> },
+    { kind: "custom", node: <div className="usg">
+      {rows.length === 0 && <small>{t("accounts.notUpdated")}</small>}
+      {groups.map(group => <section className="usage-account" key={group.id}>
+        <div className="usage-account-heading"><span className="usage-account-name">{group.label}</span>{group.plan && <span className="badge badge-outline">{group.plan}</span>}</div>
+        {group.windows.map(s => {
+          const percent = Math.max(0, Math.round(s.used_percent));
+          const level = chipLevel(percent);
+          const windowLabel = WINDOWS[s.window] ? t(WINDOWS[s.window]!) : s.window;
+          const reset = resetLine(s.resets_at, new Date(), language);
+          return <div className="ur" key={s.window}>
+            <span className="usage-window">{windowLabel}</span><span className="usage-percent">{percent}%</span>
+            <i className="ub" role="progressbar" aria-label={t("status.p8.windowAria", { account: group.label, window: windowLabel, percent, level: t(`status.p8.level.${level}`) })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percent)}>
+              <i className={level} style={{ width: `${Math.min(100, Math.max(0, s.used_percent))}%` }} />
+            </i>
+            {reset && <small>{reset}</small>}
+          </div>;
+        })}
+      </section>)}
+    </div> },
     { kind: "head", label: t("accounts.accountHeading", { provider: t(`status.provider.${provider}`) }) },
     { kind: "custom", node: <div className="account-switch-list">
-      <button type="button" role="menuitemradio" aria-checked={!active} aria-disabled={!active || busy || !!pending} onClick={() => { if (active) select(null); }}>{!active ? "✓ " : ""}{t("accounts.system")}</button>
-      {accounts.filter(a => !signedOut(a)).map(a => <button key={a.id} type="button" role="menuitemradio" aria-checked={a.is_default} aria-disabled={a.is_default || busy || !!pending} onClick={() => { if (!a.is_default) select(a.id); }}>{a.is_default ? "✓ " : ""}{accountDisplayLabel(a, accounts)}</button>)}
-      {accounts.some(signedOut) && <><h4>{t("accounts.signedOut")}</h4>{accounts.filter(signedOut).map(a => <div key={a.id} className="signed-out-account"><span>{a.label}<small>{t("accounts.signInNeeded")}</small></span><button type="button" role="menuitem" disabled={busy || !!pending} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>{t("accounts.signIn")}</button></div>)}</>}
-      {pending && <button type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
-      {error && <p role="alert" className="account-error">{error}</p>}
+      <button className="menu-item" type="button" role="menuitemradio" aria-checked={!active} aria-disabled={!active || busy || !!pending} onClick={() => { if (active) select(null); }}><span className="ck">{!active && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{t("accounts.system")}</span></button>
+      {accounts.filter(a => !signedOut(a)).map(a => <button className="menu-item" key={a.id} type="button" role="menuitemradio" aria-checked={a.is_default} aria-disabled={a.is_default || busy || !!pending} onClick={() => { if (!a.is_default) select(a.id); }}><span className="ck">{a.is_default && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{accountDisplayLabel(a, accounts)}</span></button>)}
+      {accounts.some(signedOut) && <><h4>{t("accounts.signedOut")}</h4>{accounts.filter(signedOut).map(a => <div key={a.id} className="signed-out-account"><span className="usage-account-name">{a.label}<small>{t("accounts.signInNeeded")}</small></span><button className="btn btn-ghost btn-xs" type="button" role="menuitem" disabled={busy || !!pending} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>{t("accounts.signIn")}</button></div>)}</>}
+      {pending && <button className="menu-item" type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
+      {error && <p role="alert" className="usage-error">{error}</p>}
     </div> },
     { kind: "sep" },
     { kind: "item", icon: "users", label: t(accounts.length === 0 ? "accounts.addAnother" : "accounts.manage"), onSelect: manage },
   ];
-  return <Menu label={t("status.usage")} items={items} anchor={anchor} placement="above" onClose={onClose} />;
+  return <Menu className="usage-popover" label={t("status.usage")} items={items} anchor={anchor} placement="above" onClose={close} />;
 }

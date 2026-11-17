@@ -13,6 +13,7 @@ test("generated Settings binding matches the Rust shape", () => {
     onboarding_done: false,
     orca_import_enabled: true,
     claude_defaults: { permission_mode: "ask" }, codex_defaults: { permission_mode: "ask" },
+    terminal: {}, network: {}, agents_launch: {}, chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {}, worktree: {}, cleanup: {}, usage: {}, shortcuts: {},
   };
   expect(s.sidebar.layout).toBe("detailed");
 });

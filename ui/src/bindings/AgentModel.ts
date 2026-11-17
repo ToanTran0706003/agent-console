@@ -3,4 +3,8 @@
 /**
  * The agent's catalog, never a hard-coded list (S-MD-1).
  */
-export type AgentModel = { value: string, display_name: string, supported_efforts: Array<string>, default_effort: string | null, is_default: boolean, };
+export type AgentModel = { value: string, display_name: string, supported_efforts: Array<string>, default_effort: string | null, is_default: boolean, 
+/**
+ * Claude: the concrete model an alias (e.g. "default") points at, so the UI can name the default.
+ */
+resolved_model?: string, };

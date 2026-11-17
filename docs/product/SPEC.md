@@ -149,6 +149,20 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 - **S-SE-1** Settings persist immediately: General (permission timeout minutes = 10), Appearance (language, theme, interface scale), Agents (keep-awake default, default agent, default mode, Claude/Codex executable paths with "Detect" and version shown), Accounts (provider sign-ins as specified in S-AC), Notifications (two toggles + "Send test notification"), Git (default branch prefix, worktree root folder), Projects (per-project: name, colour, branch prefix, ticket pattern, ledger config), Hosts (list; detected WSL distros greyed "not supported yet"), Shortcuts (read-only list), About (version, data folder, open logs). Chrome and search follow S-SE-2.
 - **S-SE-2** Settings foundation: full-window shell with a 280px grouped sidebar, 48px header and centred 784px content column. Back, X and Escape return to the app; dialogs and armed key recorders own Escape. Ctrl+F focuses and selects sidebar search. An eager pane/contribution registry discovers packages without central edits; project navigation has one item per project, and empty groups are hidden. Sidebar and command palette use one ranked, accent-insensitive index (2 KiB query, 50 results). Search never filters pane content; selecting a result opens its pane, reveals disclosures, scrolls to its anchor and highlights it for 3 seconds. Deep links carry pane, section and intent. Shared settings primitives, whole-block persistence hooks, package effect hooks, automatically merged en/vi fragments and FakeApi settings blocks support subsequent packages. See docs/design/ORCA_SETTINGS.md §1 and §4.2.
 
+- **S-SE-2** Foundation and chrome (ORCA_SETTINGS.md §4.1).
+- **S-SE-3** Terminal, spawn environment, proxy (ORCA_SETTINGS.md §4.1).
+- **S-SE-4** Agents pane (ORCA_SETTINGS.md §4.1).
+- **S-SE-5** Git prefix, worktree location, projects, session lifecycle (ORCA_SETTINGS.md §4.1).
+- **S-SE-6** Shortcuts: rebinding (ORCA_SETTINGS.md §4.1).
+- **S-SE-7** Chat UI (ORCA_SETTINGS.md §4.1).
+- **S-SE-8** Appearance, sidebar, status bar (ORCA_SETTINGS.md §4.1).
+- **S-SE-9** Notifications (ORCA_SETTINGS.md §4.1).
+- **S-SE-10** General: confirmations, Open in (ORCA_SETTINGS.md §4.1).
+- **S-SE-11** Quick commands (ORCA_SETTINGS.md §4.1).
+- **S-SE-12** Source control: AI recipes, auto-rename, compare base (ORCA_SETTINGS.md §4.1).
+- **S-SE-13** Worktree cleanup (ORCA_SETTINGS.md §4.1).
+- **S-SE-14** Usage analytics and session search (ORCA_SETTINGS.md §4.1).
+
 ## 15. Ticket ledger (work-support feature, M8)
 
 Purpose: never lose what a session learned, never retry an approach already proven wrong.

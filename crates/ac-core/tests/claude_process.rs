@@ -268,6 +268,103 @@ fn kill_tree_ends_the_process() {
     assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
 }
 
+// S-CH-1: a full stdin pipe must not delay enqueueing a prompt or killing the CLI.
+#[test]
+fn nonreading_agent_does_not_block_write_line_or_kill_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = dir.path().join("stdin.gate");
+    let mut opts = fake("claude-steer.jsonl", &dir.path().join("stdin.jsonl"));
+    opts.extra_env.push((
+        "AC_FAKE_STDIN_GATE".into(),
+        gate.to_string_lossy().into_owned(),
+    ));
+    let mut process = LineProcess::spawn(
+        opts.program.as_deref().unwrap(),
+        &[],
+        &opts.cwd,
+        &opts.extra_env,
+        Box::new(|_| {}),
+        Box::new(|_| {}),
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !gate.exists() {
+        assert!(Instant::now() < deadline, "fake agent did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let (write_tx, write_rx) = channel();
+    let (kill_tx, kill_rx) = channel();
+    let worker = std::thread::spawn(move || {
+        let start = Instant::now();
+        let result = process.write_line(&"x".repeat(2 * 1024 * 1024));
+        write_tx.send((result, start.elapsed())).unwrap();
+        let start = Instant::now();
+        process.kill_tree();
+        kill_tx.send(start.elapsed()).unwrap();
+    });
+    let written = write_rx.recv_timeout(Duration::from_secs(1));
+    if written.is_err() {
+        // Let the old blocking implementation finish too, so red runs cannot hang.
+        std::fs::write(gate.with_extension("release"), b"release").unwrap();
+    }
+    let killed = kill_rx.recv_timeout(Duration::from_secs(5));
+    worker.join().unwrap();
+    let (result, elapsed) = written.expect("write_line blocked on the agent's full stdin pipe");
+    result.unwrap();
+    assert!(elapsed < Duration::from_secs(1));
+    assert!(killed.unwrap() < Duration::from_secs(5));
+}
+
+// S-CH-2: queued lines retain call order, including a line larger than a pipe buffer.
+#[test]
+fn write_line_preserves_call_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("stdin.jsonl");
+    let opts = fake("claude-steer.jsonl", &log);
+    let (exit_tx, exit_rx) = channel();
+    let mut process = LineProcess::spawn(
+        opts.program.as_deref().unwrap(),
+        &[],
+        &opts.cwd,
+        &opts.extra_env,
+        Box::new(|_| {}),
+        Box::new(move |_| {
+            let _ = exit_tx.send(());
+        }),
+    )
+    .unwrap();
+    let lines = ["first".into(), "x".repeat(2 * 1024 * 1024), "third".into()];
+    for line in &lines {
+        process.write_line(line).unwrap();
+    }
+    let expected = lines.join("\n") + "\n";
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read_to_string(&log).ok().as_deref() != Some(&expected) {
+        assert!(
+            Instant::now() < deadline,
+            "queued lines were lost or reordered"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    process.kill_tree();
+    exit_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    // The first write may still be accepted before the writer observes the broken pipe.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match process.write_line("after exit") {
+            Err(CoreError::Process(message)) => {
+                assert_eq!(message, "agent input is closed");
+                break;
+            }
+            Err(error) => panic!("unexpected closed-input error: {error}"),
+            Ok(()) => {
+                assert!(Instant::now() < deadline, "writer did not stop after exit");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
 #[test]
 fn steer_fixture_finishes_without_a_mid_turn_user_line() {
     let (tx, rx) = channel();

@@ -175,6 +175,7 @@ fn config_and_sort_persist_and_every_change_announces_the_list() {
         branch_prefix: BranchPrefix::Custom("feature".into()),
         ticket_pattern: Some("STT-\\d+".into()),
         ledger: None,
+        ..Default::default()
     };
     core.projects
         .update(

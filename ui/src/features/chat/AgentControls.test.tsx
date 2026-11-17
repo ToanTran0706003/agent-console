@@ -58,7 +58,7 @@ test("toolbar values keep fixed boxes, use primitives and show only translated v
     expect(toolbarCss).toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width:\\s*${width}px`));
   }
   expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*64px/);
-  expect(toolbarCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
+  expect(primitivesCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
@@ -118,11 +118,36 @@ test("the catalog limits efforts and changing model clears an unsupported effort
   await user.click(screen.getByRole("button", { name: "Model: Fast" }));
   await user.click(screen.getByRole("menuitemradio", { name: "Deep" }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
-  await screen.findByRole("button", { name: "Effort: Default" });
-  await user.click(screen.getByRole("button", { name: "Effort: Default" }));
+  await screen.findByRole("button", { name: "Effort: High" });
+  await user.click(screen.getByRole("button", { name: "Effort: High" }));
   expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "High"]);
   await user.click(screen.getByRole("menuitemradio", { name: "High" }));
   await screen.findByRole("button", { name: "Effort: High" });
+});
+
+// S-MD-1: an unset model/effort shows what the CLI will actually use, never two chips reading "Default"
+test("default model and effort chips name the resolved values", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
+  renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  await act(() => useSessions.getState().load(api));
+  // before the agent reports: the control's own name, so the two chips still differ
+  await screen.findByRole("button", { name: "Model: Model mặc định" });
+  screen.getByRole("button", { name: "Mức suy luận: Suy luận mặc định" });
+  // Claude: the "default" alias resolves to a listed model; effort has no reported default
+  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
+    { value: "default", display_name: "Default (recommended)", supported_efforts: ["low", "medium"], default_effort: null, is_default: true, resolved_model: "claude-opus-5-5" },
+    { value: "opus", display_name: "Opus 5.5", supported_efforts: ["low", "medium"], default_effort: null, is_default: false, resolved_model: "claude-opus-5-5" },
+  ] }));
+  await screen.findByRole("button", { name: "Model: Opus 5.5" });
+  screen.getByRole("button", { name: "Mức suy luận: Suy luận mặc định" });
+  // Codex: the default model is itself listed and carries its default effort
+  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
+    { value: "small", display_name: "Small", supported_efforts: ["low", "medium"], default_effort: "medium", is_default: true },
+  ] }));
+  await screen.findByRole("button", { name: "Model: Small" });
+  screen.getByRole("button", { name: "Mức suy luận: Trung bình" });
 });
 
 // S-PM-4
