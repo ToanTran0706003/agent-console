@@ -324,6 +324,9 @@ git commit -m "feat(M6-T02): diff, stage, unstage, discard and commit in a workt
 ### Task M6-T03: Changes tab UI
 
 > NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="changes-slot" />` only while the Changes tab is selected: put `<ChangesView sessionId />` inside it. `useUi.chatTab` is `'chat' | 'terminal' | 'changes'`.
+> NOTE (M6-T03, 17/11): done (implementer B, `m6/ui`). `ChatView` mounts `<ChangesView key={session.id} sessionId={session.id} />` in the slot (the key resets the selection when another session is opened). Behaviour beyond the plan's list: every `gitStatus` / git command answer goes through one counter (`latest`), so a slow refresh that was overtaken by a click is dropped; the diff is read again after each new status (the file may have changed under it) and the pick follows a file to the list it moved to (`reconcile`); Commit also runs on Ctrl+Enter in the box; "Copy git command" is disabled while the message is blank; the status letter carries a tooltip and an accessible name (`changes.status.M|A|D|R|C|T|U|q`); a path is drawn as a dimmed folder plus the file name (the name never gets cut before the folder); a failed git command shows in a `role="alert"` bar under the header, a failed commit under the box, a failed diff in the diff pane; `parseUnifiedDiff` goes back to `meta` at a second `diff --git`. Layout: list 360 px beside the diff; 290 px when the main area is under 760 px wide (the Details pane is open); stacked under 520 px (container queries on `.changes`).
+> DEVIATION: `ui/src/ui/Icon.tsx` (not in the file list) gains `refresh` (the header button) and `undo` (Discard), paths copied from the mockup's `ICONS`, as M1 did for `image` and `download`.
+> DEVIATION: the mockup's `changes(` is the older accordion (a "Prepared commit" card, rows that open their diff in place, "Open in VS Code" per row). The plan's list-left, diff-right layout is built instead; the mockup supplies the look: `.chg` status badges (M amber, A green; D red, R blue, U orange added), mono paths, the `--ok-soft` / `--bad-soft` line backgrounds, pill buttons. Checked in light and dark on the dev server (FakeApi) with headless Edge at 1280 × 800, with the Details pane open (668 px of main), and at 960 × 640 (stacked).
 
 **Files:**
 - Create: `ui/src/features/changes/ChangesView.tsx`, `FileList.tsx`, `DiffView.tsx`, `CommitBox.tsx`, `diff.ts`, `changes.css`
@@ -355,7 +358,7 @@ git commit -m "feat(M6-T02): diff, stage, unstage, discard and commit in a workt
   - "Copy git command" writes `commitCommandText(message)` to `navigator.clipboard` and then calls `flash(t('changes.copied'))`.
 - Errors from any git call show inline in the view; they never use `alert`.
 
-- [ ] **Step 1: Write the failing pure tests** (`diff.test.ts`)
+- [x] **Step 1: Write the failing pure tests** (`diff.test.ts`)
 
 ```ts
 test('parse_unified_diff_numbers_lines', () => {
@@ -381,24 +384,24 @@ test('group_files_puts_partially_staged_in_both', () => {
 });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/changes/diff.test.ts`
 Expected: FAIL, `Cannot find module './diff'`.
 
-- [ ] **Step 3: Implement `parseUnifiedDiff` and `groupFiles` in `diff.ts`**
+- [x] **Step 3: Implement `parseUnifiedDiff` and `groupFiles` in `diff.ts`**
 
 - The hunk header regex is `/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/`.
 - Lines before the first hunk are `meta`.
 - Lines starting with `\` and lines starting with `Binary files` are `note`.
 - Strip one trailing `\r` from every line. Drop the empty last element produced by a final `\n`.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/changes/diff.test.ts`
 Expected: 3 passed.
 
-- [ ] **Step 5: Write the failing component tests** (`ChangesView.test.tsx`, using `renderWithApi` with a FakeApi seeded with a partially staged `a.txt`, a modified `b.txt` and an untracked `n.txt`)
+- [x] **Step 5: Write the failing component tests** (`ChangesView.test.tsx`, using `renderWithApi` with a FakeApi seeded with a partially staged `a.txt`, a modified `b.txt` and an untracked `n.txt`)
 
 ```tsx
 test('partially_staged_file_listed_in_both_groups_with_matching_diff', async () => {
@@ -435,29 +438,29 @@ test('shows_clean_state', async () => { /* empty status → text t('changes.clea
 
 Each group is a `<section role="group" aria-label={t('changes.group.staged')}>` (and likewise for the other two), so the role queries above work.
 
-- [ ] **Step 6: Run them and confirm they fail**
+- [x] **Step 6: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/changes/ChangesView.test.tsx`
 Expected: FAIL, `Cannot find module './ChangesView'`.
 
-- [ ] **Step 7: Implement `ChangesView`, `FileList`, `DiffView`, `CommitBox` and `changes.css`; mount the view in the chat tab body; add the i18n keys to both dictionaries**
+- [x] **Step 7: Implement `ChangesView`, `FileList`, `DiffView`, `CommitBox` and `changes.css`; mount the view in the chat tab body; add the i18n keys to both dictionaries**
 
 Visual reference:
 - The mockup's `changes(` markup: a file list on the left and a diff on the right.
 - 12.5px monospace diff with green/red line backgrounds taken from the `--ok-soft` and `--bad-soft` tokens.
 - The commit box is pinned at the bottom of the file list.
 
-- [ ] **Step 8: Run them and confirm they pass**
+- [x] **Step 8: Run them and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/changes`
 Expected: every test passes.
 
-- [ ] **Step 9: Run all checks**
+- [x] **Step 9: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes. The i18n key-parity test from M0-T06 stays green.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add ui/src/features/changes ui/src/i18n ui/src/features/chat

@@ -87,7 +87,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 ### M6 — Thay đổi
 - [x] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
 - [x] M6-T02 Diff, stage, unstage, discard, commit
-- [ ] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
+- [x] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
 
 ### M7 — Giám sát
 - [ ] M7-T01 UI Xem song song + phím

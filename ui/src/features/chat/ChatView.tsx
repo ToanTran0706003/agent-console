@@ -1,6 +1,7 @@
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
+import { ChangesView } from "../changes/ChangesView";
 import { TerminalView } from "../terminal/TerminalView";
 import { ChatHeader } from "./ChatHeader";
 import "./chat.css";
@@ -33,7 +34,11 @@ export function ChatView(props: { sessionId?: string }) {
             <TerminalView key={session.id} session={session} />
           </div>
         ) : null}
-        {tab === "changes" ? <div className="chat-slot" data-testid="changes-slot" /> : null}
+        {tab === "changes" ? (
+          <div className="chat-slot" data-testid="changes-slot">
+            <ChangesView key={session.id} sessionId={session.id} />
+          </div>
+        ) : null}
       </div>
     </section>
   );
