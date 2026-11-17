@@ -8,6 +8,7 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { ProjectRow } from "./ProjectRow";
 
+// S-SB-8
 test("project rows and colour change", async () => {
   const { api } = renderWithApi(<App />);
   const row = await screen.findByRole("button", { name: /^Project B/ });
@@ -20,6 +21,7 @@ test("project rows and colour change", async () => {
   expect(api.calls).toContainEqual({ name: "projectUpdate", args: [expect.any(String), { color: "#7c3aed" }] });
 });
 
+// S-SB-8
 test("hide then show hidden projects", async () => {
   renderWithApi(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Tuỳ chọn cho Project C" }));
@@ -30,6 +32,7 @@ test("hide then show hidden projects", async () => {
   expect(await screen.findByRole("button", { name: /^Project C/ })).toBeInTheDocument();
 });
 
+// S-GL-5
 test("remove needs two clicks", async () => {
   const { api } = renderWithApi(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Tuỳ chọn cho Project A" }));
@@ -39,6 +42,7 @@ test("remove needs two clicks", async () => {
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(true);
 });
 
+// S-SB-2
 test("host filter toggles and labels the header", async () => {
   renderWithApi(<App />);
   const local = await screen.findByRole("button", { name: /Máy này/ });
@@ -49,6 +53,7 @@ test("host filter toggles and labels the header", async () => {
 });
 
 // Extras beyond the plan.
+// S-GL-6
 test("Tab goes row, then ⋯, then +; Enter opens the menu and Esc closes it with focus back on ⋯", async () => {
   const { user } = renderWithApi(<App />);
   const row = await screen.findByRole("button", { name: /^Project A/ });
@@ -67,6 +72,7 @@ test("Tab goes row, then ⋯, then +; Enter opens the menu and Esc closes it wit
   expect(more).toHaveFocus();
 });
 
+// S-CW-1
 test("the + opens Create worktree for its project; Add host and Project settings open Settings", async () => {
   const { user } = renderWithApi(<App />);
   await user.click(await screen.findByRole("button", { name: "Tạo worktree mới cho Project B" }));
@@ -78,6 +84,7 @@ test("the + opens Create worktree for its project; Add host and Project settings
   expect(useUi.getState().settingsSection).toBe("projects");
 });
 
+// S-SB-3
 test("Add project in the Workspaces header opens the dialog", async () => {
   const { user } = renderWithApi(<App />);
   await user.click(await screen.findByRole("button", { name: "Thêm dự án" }));

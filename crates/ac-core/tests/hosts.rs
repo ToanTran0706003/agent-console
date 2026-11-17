@@ -13,6 +13,7 @@ fn parse_wsl_list_utf16() {
     assert!(parse_wsl_list(b"").is_empty());
 }
 
+// S-SB-2
 #[test]
 fn local_host_always_exists() {
     let d = temp_dir();
@@ -23,6 +24,7 @@ fn local_host_always_exists() {
     assert!(hosts[0].enabled);
 }
 
+// S-SB-2
 #[test]
 fn detect_adds_disabled_wsl_hosts_once() {
     let d = temp_dir();

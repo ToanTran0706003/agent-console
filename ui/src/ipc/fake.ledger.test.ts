@@ -57,6 +57,7 @@ it("prior lookup reads in-memory Markdown, including CRLF and Vietnamese inline 
   expect(await api.ledgerPriorForText("c", "TICKET-12")).toBeNull();
 });
 
+// S-LG-5
 it("new fake sessions on a known ticket receive the prior-work notice", async () => {
   const api = new FakeApi();
   const session = await api.sessionCreate({

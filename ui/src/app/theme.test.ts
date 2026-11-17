@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { applyTheme, resolveTheme } from "./theme";
 
+// S-GL-2
 test("resolveTheme", () => {
   expect(resolveTheme("light", true)).toBe("light");
   expect(resolveTheme("system", true)).toBe("dark");

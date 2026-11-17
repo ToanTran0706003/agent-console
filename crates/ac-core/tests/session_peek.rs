@@ -43,6 +43,7 @@ fn session() -> (tempfile::TempDir, Arc<SessionService>, Session) {
     (dir, service, created)
 }
 
+// S-SV-3
 #[test]
 fn peek_reads_the_tail_and_leaves_the_read_marks_alone() {
     let (_dir, service, s) = session();

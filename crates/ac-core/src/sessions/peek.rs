@@ -97,6 +97,7 @@ mod tests {
             .input_summary
     }
 
+    // S-SV-3
     #[test]
     fn peek_finds_unresolved_permission_and_last_text() {
         let items = vec![

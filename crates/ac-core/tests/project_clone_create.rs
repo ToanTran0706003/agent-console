@@ -27,6 +27,7 @@ fn repo_name_from_url_forms() {
     assert_eq!(repo_name_from_url("  "), None);
 }
 
+// S-AP-3
 #[test]
 fn clone_local_repo() {
     let d = temp_dir();
@@ -62,6 +63,7 @@ fn clone_refuses_existing_destination() {
     );
 }
 
+// S-AP-3
 #[test]
 fn clone_failure_leaves_no_folder() {
     let d = temp_dir();
@@ -74,6 +76,7 @@ fn clone_failure_leaves_no_folder() {
     assert!(!dest.path().join("missing-repo").exists());
 }
 
+// S-AP-4
 #[test]
 fn create_new_project() {
     std::env::set_var("GIT_AUTHOR_NAME", "Test User");
@@ -104,6 +107,7 @@ fn repo_name_from_url_edges() {
     assert_eq!(repo_name_from_url(""), None);
 }
 
+// S-AP-4
 #[test]
 fn create_refuses_bad_names_and_taken_names_without_touching_disk() {
     let d = temp_dir();

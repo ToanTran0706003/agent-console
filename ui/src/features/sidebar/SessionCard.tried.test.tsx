@@ -7,6 +7,7 @@ import { renderWithApi } from "../../test/render";
 import { SessionCard } from "./SessionCard";
 
 beforeEach(() => setLanguage("en"));
+// S-LG-6
 it("shows the tried N chip only when N > 0 and only in detailed layout", () => {
   const props = { session: mkSession({ id: "s1", ticket: "TICKET-12" }), onOpen: vi.fn(), onContextMenu: vi.fn() };
   const { rerender } = renderWithApi(<SessionCard {...props} layout="detailed" />);

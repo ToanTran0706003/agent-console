@@ -22,6 +22,7 @@ fn ensure_inside_rejects_escape() {
     assert!(ensure_inside(&r.path, "sub/ok.txt").is_ok());
 }
 
+// S-CG-2
 #[test]
 fn diff_untracked_file_shows_all_lines_added() {
     let r = TestRepo::new();
@@ -69,6 +70,7 @@ fn discard_rejects_paths_outside_worktree() {
     std::fs::remove_file(outside).unwrap();
 }
 
+// S-CG-3
 #[test]
 fn commit_keeps_multiline_message() {
     let r = TestRepo::new();
@@ -79,6 +81,7 @@ fn commit_keeps_multiline_message() {
     assert_eq!(msg.trim_end(), "feat: \"quoted\" it's\n\nbody $line");
 }
 
+// S-CG-3
 #[test]
 fn commit_refuses_empty_message() {
     let r = TestRepo::new();

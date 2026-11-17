@@ -89,6 +89,7 @@ pub fn status(worktree: &Path) -> Result<GitStatus, GitError> {
 mod tests {
     use super::*;
 
+    // S-CG-1, S-CG-4
     #[test]
     fn parses_branch_headers_and_ordinary_entries() {
         let out = "# branch.oid abc\0# branch.head feature/x\0# branch.upstream origin/feature/x\0# branch.ab +2 -1\0\

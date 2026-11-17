@@ -44,6 +44,7 @@ fn setup() -> (Core, tempfile::TempDir, String) {
     (core, dir, pid)
 }
 
+// S-LG-5
 #[test]
 fn prior_for_text_finds_section() {
     let (core, _dir, pid) = setup();

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Menu, type MenuItem } from "./Menu";
 
+// S-SB-10, S-GL-5
 test("keyboard navigation, two-step confirm, escape closes", async () => {
   const del = vi.fn(); const pin = vi.fn(); const close = vi.fn();
   render(<Menu label="Session" point={{ x: 10, y: 10 }} onClose={close} items={[
@@ -27,6 +28,7 @@ function anchorButton() {
 }
 const one: MenuItem[] = [{ kind: "item", label: "A", onSelect: () => {} }];
 
+// S-SB-10
 test("a press outside closes the menu; a press on its anchor is left to the anchor", async () => {
   const anchor = anchorButton();
   const close = vi.fn();
@@ -37,6 +39,7 @@ test("a press outside closes the menu; a press on its anchor is left to the anch
   expect(close).toHaveBeenCalled();
   anchor.remove();
 });
+// S-SB-10
 test("escape closes the menu and gives focus back to the anchor", async () => {
   const anchor = anchorButton();
   const close = vi.fn();

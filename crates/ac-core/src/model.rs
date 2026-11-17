@@ -720,6 +720,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // S-GL-1, S-GL-2, S-SE-1
     #[test]
     fn settings_default_values() {
         let s = Settings::default();

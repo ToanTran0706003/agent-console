@@ -159,6 +159,7 @@ async fn ask(t: &Harness) -> (String, Value, String) {
     requested(t).last().unwrap().clone()
 }
 
+// S-CH-7
 #[tokio::test]
 async fn user_allow_resolves_and_turn_finishes() {
     let t = setup("claude-stream-json-permission.jsonl", 600);
@@ -186,6 +187,7 @@ async fn user_allow_resolves_and_turn_finishes() {
         .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. })));
 }
 
+// S-CH-7
 #[tokio::test]
 async fn deny_with_reason_reaches_cli() {
     let t = setup("claude-deny.jsonl", 600);

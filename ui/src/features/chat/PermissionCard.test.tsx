@@ -44,6 +44,7 @@ test("formatCountdown", () => {
   expect(formatCountdown(59_001)).toBe("1:00"); // a started second still counts
 });
 
+// S-CH-7
 test("the card names the agent and the tool, shows the command, and answers in two buttons with their keys", async () => {
   await renderChat("s-perm");
   expect(screen.getByText("Claude Code cần quyền chạy Bash")).toBeInTheDocument();
@@ -66,6 +67,7 @@ test("an input without a command is shown as indented JSON", async () => {
   expect(pre.textContent).toBe(JSON.stringify({ file_path: "C:\\work\\hello.txt", content: "hi" }, null, 2));
 });
 
+// S-CH-7
 test("allow sends decision; deny sends reason", async () => {
   const { api, user } = await renderChat("s-perm");
   await user.type(screen.getByRole("textbox", { name: /lý do/i }), "chỉ đọc");
@@ -105,6 +107,7 @@ test("the buttons wait for the answer, so a second click cannot answer twice", a
   expect(screen.getByRole("button", { name: /cho phép/i })).toBeEnabled();
 });
 
+// S-CH-7
 test("countdown ticks", async () => {
   vi.useFakeTimers();
   const api = new FakeApi();

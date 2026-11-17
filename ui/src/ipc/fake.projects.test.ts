@@ -27,6 +27,7 @@ test("projectScanFolder answers from the seed and rejects an unknown folder", as
   await expect(api.projectScanFolder("C:\\nowhere")).rejects.toThrow("Folder does not exist: C:\\nowhere");
 });
 
+// S-AP-5
 test("projectAdd group adds one project with its repos, announces the list and takes the next colour", async () => {
   const api = new FakeApi();
   api.seed.scans["C:\\code\\suite"] = {

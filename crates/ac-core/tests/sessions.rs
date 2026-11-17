@@ -70,6 +70,7 @@ fn folder_with(
     (dir, svc, sink, p, db)
 }
 
+// S-CW-7
 #[test]
 fn create_defaults_to_creature_branch_from_default() {
     let r = TestRepo::new();
@@ -206,6 +207,7 @@ fn git_error_inserts_nothing() {
     assert!(svc.list().unwrap().is_empty());
 }
 
+// S-SB-7
 #[test]
 fn delete_dirty_worktree_keeps_session() {
     let r = TestRepo::new();
@@ -221,6 +223,7 @@ fn delete_dirty_worktree_keeps_session() {
     assert_eq!(svc.list().unwrap().len(), 1);
 }
 
+// S-SB-7
 #[test]
 fn delete_clean_removes_row_and_dir() {
     let r = TestRepo::new();
@@ -270,6 +273,7 @@ fn append_event_bumps_seq_state_and_unread() {
     assert!(!svc.get(&s.id).unwrap().unread);
 }
 
+// S-CH-9
 #[test]
 fn focused_session_stays_read() {
     let r = TestRepo::new();
@@ -327,6 +331,7 @@ fn update_title_clears_auto_named_and_patches() {
     );
 }
 
+// S-CW-9
 #[test]
 fn rename_from_first_message_renames_branch_once() {
     let r = TestRepo::new();

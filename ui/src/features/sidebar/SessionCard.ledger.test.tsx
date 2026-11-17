@@ -14,6 +14,7 @@ import { SessionMenu } from "./SessionMenu";
 beforeEach(() => setLanguage("en"));
 const card = { session: mkSession({ id: "s1", ticket: "TICKET-12" }), layout: "detailed" as const, onOpen: vi.fn(), onContextMenu: vi.fn() };
 
+// S-LG-4
 it("shows not logged / logged chips from badges", () => {
   renderWithApi(<SessionCard {...card} />);
   act(() => useLedger.setState({ badges: { s1: { session_id: "s1", logged: false, not_logged: true, tried: 0 } } }));
@@ -30,6 +31,7 @@ function Harness({ api }: { api: FakeApi }) {
     {id && <LedgerReviewDialog sessionId={id} onClose={() => useLedger.getState().closeReview()} />}</>;
 }
 
+// S-LG-3
 it("moving an eligible session to Done opens the ledger review", async () => {
   const api = new FakeApi();
   const { user } = renderWithApi(<Harness api={api} />, api);

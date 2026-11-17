@@ -54,6 +54,7 @@ mod tests {
         turn_done: true,
     };
 
+    // S-NT-1
     #[test]
     fn notifies_permission_when_unfocused() {
         assert_eq!(
@@ -62,6 +63,7 @@ mod tests {
         );
     }
 
+    // S-NT-1
     #[test]
     fn no_toast_for_open_focused_session() {
         assert_eq!(
@@ -82,6 +84,7 @@ mod tests {
         );
     }
 
+    // S-NT-1
     #[test]
     fn no_toast_without_state_change() {
         assert_eq!(

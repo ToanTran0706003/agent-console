@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { defaultBase, resolveSmart } from "./smart";
 
 test("smart_existing_branch_checks_out", () => expect(resolveSmart("feat/x", ["main", "feat/x"], null)).toEqual({ branch: "feat/x" }));
+// S-LG-2
 test("smart ticket", () => expect(resolveSmart("fix STT-69 total", ["main"], "STT-\\d+")).toEqual({ name: "STT-69" }));
 test("smart free text", () => expect(resolveSmart("Sửa tổng", ["main"], null)).toEqual({ name: "Sửa tổng" }));
 test("smart empty", () => expect(resolveSmart("  ", ["main"], null)).toEqual({}));

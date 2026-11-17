@@ -18,6 +18,7 @@ fn add_new_branch_from_develop() {
     );
 }
 
+// S-CW-3
 #[test]
 fn add_existing_branch_checks_it_out() {
     let r = TestRepo::new();
@@ -64,6 +65,7 @@ fn rename_and_delete_branch() {
     assert!(!delete_branch(&r.path, "fix-total").unwrap());
 }
 
+// S-CW-3
 #[test]
 fn list_branches_default_first() {
     let r = TestRepo::new();

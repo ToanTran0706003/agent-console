@@ -27,6 +27,7 @@ async function renderDetails(sessionId: string, api = new FakeApi()) {
   return result;
 }
 
+// S-LG-3
 it("opens the existing ledger review for the ticket session on project c", async () => {
   const { api, user } = await renderDetails("s-ticket");
   await user.click(screen.getByRole("button", { name: "Draft ledger entry" }));
@@ -52,6 +53,7 @@ it("hides the button when the ticket's project has no ledger config", async () =
   expect(screen.queryByRole("button", { name: "Draft ledger entry" })).not.toBeInTheDocument();
 });
 
+// S-LG-3
 it("offers drafting before Done and without a worktree", async () => {
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-ticket")!, { state: "working", work_status: "in_progress", worktree: null });

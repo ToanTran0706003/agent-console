@@ -190,6 +190,7 @@ mod tests {
 
     const LEDGER: &str = "# Ledger\n\n## TICKET-1 — Totals off by cents\n\n- **Retest** 2026-11-10. Commit `abc123`.\n- **Tried, rejected**:\n  - round in the view — evidence: totals still differ in export\n  - none\n\n## TICKET-12: Duplicate gift line\n- **ĐÃ THỬ, KHÔNG DÙNG**: merge by product code — same bug\n";
 
+    // S-LG-5, S-LG-6
     #[test]
     fn parses_sections_rejected_and_retest() {
         let s = parse_ledger(LEDGER);
@@ -216,6 +217,7 @@ mod tests {
         );
     }
 
+    // S-LG-4
     #[test]
     fn upsert_does_not_match_longer_ticket() {
         let out = upsert_section(LEDGER, "TICKET-1", "## TICKET-1 — new\n\n- **Fix**: x");
@@ -225,6 +227,7 @@ mod tests {
         assert!(out.starts_with("# Ledger\n"));
     }
 
+    // S-LG-4
     #[test]
     fn upsert_appends_new_ticket_with_one_blank_line() {
         assert_eq!(

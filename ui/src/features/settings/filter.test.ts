@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { filterSettings } from "./filter";
 import type { SettingRow } from "./rows";
 
+// S-SE-1
 it("filter_matches_without_diacritics", () => {
   const rows: SettingRow[] = [
     { id: "notify.permission", section: "notifications", labelKey: "settings.notify.permission" },

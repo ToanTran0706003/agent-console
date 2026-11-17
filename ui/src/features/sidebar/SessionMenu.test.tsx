@@ -28,6 +28,7 @@ const open = async (s = mkSession({ id: "s1", title: "T", cwd: "C:\\wt\\t", work
 };
 const labels = () => [...document.querySelectorAll('[role^="menuitem"]')].map(i => i.textContent);
 
+// S-SB-7
 test("items in order", async () => {
   await open();
   expect(screen.getByRole("menu", { name: "T" })).toBeInTheDocument();
@@ -56,6 +57,7 @@ const sleepWakeLabel = () => {
   return names.find(n => screen.queryByRole("menuitem", { name: n })) ?? null;
 };
 
+// S-SB-7
 test("sleep_wake_item_follows_state", async () => {
   const cases: [Session["state"], string | null][] = [
     ["starting", "Cho ngủ"],
@@ -229,6 +231,7 @@ test("a failed save is flashed and the form stays", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
+// S-GL-5
 test("delete is two-step with branch checkbox", async () => {
   const s = mkSession({ id: "s1", cwd: "C:\\wt\\t", worktree: mkWorktree({ branch: "me/t", path: "C:\\wt\\t" }) });
   const { api, user } = renderWithApi(<DeleteSessionDialog session={s} onClose={vi.fn()} />);

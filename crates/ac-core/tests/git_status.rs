@@ -11,6 +11,7 @@ use ac_core::settings::SettingsService;
 use ac_core::testing::TestRepo;
 use ac_core::CoreError;
 
+// S-CG-1
 #[test]
 fn status_on_real_repo_with_spaces() {
     let r = TestRepo::new();

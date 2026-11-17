@@ -37,7 +37,7 @@
 
 ### Task M9-T01: Settings page shell + search + General / Agents / Notifications / Git / Shortcuts / About
 
-> NOTE (17/11): Api.notifyTest (M7-T05) and Api.openFolder (M7-T06) were absent at M9-T01 implementation time; no commands were added by M9-T01. M9-T03 now wires About's folder buttons to Api.openFolder; the missing native M7-T06 command is tracked below. The notification control remains unwired.
+> NOTE (17/11): Api.notifyTest (M7-T05) and Api.openFolder (M7-T06) were absent at M9-T01 implementation time; no commands were added by M9-T01. M9-T03 now wires About's folder buttons to Api.openFolder; the missing native M7-T06 command is tracked below. The notification control remained unwired until M9-T06, which wired it (see the M9-T06 notes).
 > NOTE (17/11): M9-T01/T02 validation: 18 settings UI tests and 2 branch-prefix tests pass; full UI 314 tests pass; typecheck, cargo check (agent-console), workspace clippy (all targets/features) and fmt pass offline. The full core run has only the 3 known sandbox git-clone failures (Win32 error 5). Full-check boxes below stay open because manual desktop verification and an unrestricted core run are pending; commits/ROADMAP changes are excluded by this work order.
 
 **Files:**
@@ -501,6 +501,14 @@ git commit -m "feat(M9-T05): NSIS per-user installer, app icons, version check a
 
 ### Task M9-T06: Accessibility + polish pass + SPEC traceability
 
+> NOTE (M9-T06, 17/11): Done on `m9/polish`. DEVIATION: `npm run check` starts with `node scripts/check-version.mjs`, `node --test "scripts/*.test.mjs"` and `node scripts/traceability.mjs --check`; the plan names only the last. The script tests take under a second and keep both scripts honest.
+> NOTE (M9-T06, 17/11): Audit result: 68 requirements, 67 covered by tests and 1 accepted gap (S-SH-3, window restore: looked at in the M9-T05 smoke test). 227 existing tests got a `// S-XX-n` comment above them (no behaviour change); new tests: `ui/src/spec.test.tsx` (S-GL-3, S-GL-5, S-GL-6, S-SH-1, S-SH-2, S-SV-1, S-SV-3: sources, stylesheets, measurements), the split view in `a11y.test.tsx`, S-AP-1, S-CW-1, S-PA-3, S-SE-1 (Agents section, test notification), S-NT-1 (toggles), S-GL-1 (language in General). The new guards were mutation-checked: each break in the sources turns exactly its test red. `docs/product/TRACEABILITY.md` holds the table, the accepted gap, "Checked by hand" and "Visual deltas".
+> NOTE (M9-T06, 17/11): Defects found and fixed. (1) `<html lang>` stayed `vi` when the interface switched to English (S-GL-1): an effect in `App.tsx` now follows the language. (2) The palette's scroll effect returned the Promise that Chromium 157 gives back from `scrollIntoView()`; React took it for a clean-up function and threw "destroy is not a function", so the first arrow key, keystroke or Esc in the palette blanked the whole window. Only a real Chromium shows it (jsdom has no `scrollIntoView`); the test stubs `scrollIntoView` to return a Promise and was RED with that TypeError. (3) Settings > Notifications > "Send test notification" did nothing (S-SE-1): `Api.notifyTest` has existed since M7-T05 and a test locked the unwired button in; it now calls it and says "Test notification sent" or shows the refusal.
+> NOTE (M9-T06, 17/11): GAP S-GL-1, not changed (a product decision): the SPEC says developer terms stay English (commit, push, merge, branch, worktree, test, build), but 17 lines of `ui/src/i18n/vi.ts` say "nhánh" for branch (`create.branchFrom`, `create.tabBranch`, `create.branchName`, `details.branch`, `details.base`, `session.copyBranch`, `session.deleteBranch`, `settings.git.prefix`, `settings.projects.prefix`, `palette.placeholder`, ...), as `docs/design/mockup.html` and `DESIGN.md` do. Changing it is about 17 copy lines plus the tests that quote them.
+> NOTE (M9-T06, 17/11): GAP S-GL-3, not changed (packaging): the UI has its one constant (`APP_NAME`, guarded by `spec.test.tsx`), but the product name is also written in `src-tauri/tauri.conf.json` (`productName` and the window `title`), `ui/index.html` (`<title>`), `src-tauri/src/notify.rs` (`APP_NAME`, the toast title) and the `expect` message in `src-tauri/src/main.rs`. Renaming the product means editing those five places.
+> NOTE (M9-T06, 17/11): Not a SPEC item, for the CEO: the window has no React error boundary, so any error thrown while rendering or cleaning up an effect blanks it (the palette bug did). One `ErrorBoundary` around `<App />` that shows the startup-failure panel would turn a blank window into a message.
+> NOTE (M9-T06, 17/11): Real-engine checks (headless Edge 157 on the dev server, scripts not committed): a console sweep of every screen, tab, dialog and menu shows no error after the palette fix; Tab through six screens leaves a visible focus indicator on every stop (the Create dialog's "Branch from" select shows it on its chip through `:focus-within`).
+
 **Files:**
 - Create: `scripts/traceability.mjs`, `scripts/traceability.test.mjs`
 - Create: `docs/product/TRACEABILITY.md` (generated by the script, then checked in)
@@ -520,7 +528,7 @@ git commit -m "feat(M9-T05): NSIS per-user installer, app icons, version check a
     - CLI: without flags it writes `docs/product/TRACEABILITY.md`; `--check` exits 1 listing the missing ids, unless an id is listed in the file's "Accepted gaps" section with a reason.
   - `ui/src/a11y.test.tsx`: renders `<App />` on `FakeApi` with the default seed in each view (chat, grid, settings) and with the create dialog, the palette, and a context menu open.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```js
 // scripts/traceability.test.mjs
@@ -560,12 +568,12 @@ it("focus ring is visible", async () => {
 
 `accessibleName` comes from `dom-accessibility-api`, which `@testing-library/dom` already depends on. Import `computeAccessibleName`; it is not a new dependency.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `node --test "scripts/*.test.mjs"`, `npm --prefix ui test -- src/a11y.test.tsx`
 Expected: FAIL: `Cannot find module './traceability.mjs'`. The a11y tests may already pass. If they do, step 1 still stands as a regression guard. Record which ones failed before the fixes.
 
-- [ ] **Step 3: Implement the script, then do the audit:**
+- [x] **Step 3: Implement the script, then do the audit:**
   1. Run `node scripts/traceability.mjs` and open the generated table.
   2. For each `**MISSING**` id, either:
      - (a) find the existing test that covers it and add the id to its name or `describe`; or
@@ -574,15 +582,15 @@ Expected: FAIL: `Cannot find module './traceability.mjs'`. The a11y tests may al
   3. Fix every a11y failure in the component that caused it (missing `aria-label`, missing `<label>`, positive tabindex).
   4. Run the mockup comparison: open `docs/design/mockup.html` and the dev app side by side (light and dark). List the visual deviations in `docs/product/TRACEABILITY.md` under "Visual deltas", and fix the ones that are wrong token values.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node scripts/traceability.mjs --check` → exit 0; `npm --prefix ui test -- src/a11y.test.tsx` → PASS.
 
-- [ ] **Step 5: Full check**
+- [x] **Step 5: Full check**
 
 Run: `npm run check` (now includes the traceability check). Expected: green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts docs/product/TRACEABILITY.md ui/src crates package.json

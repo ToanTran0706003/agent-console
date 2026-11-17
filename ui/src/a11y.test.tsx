@@ -82,6 +82,7 @@ async function ready(api = new FakeApi()) {
 }
 const settle = () => act(async () => {});
 
+// S-GL-6
 describe.each(["chat", "grid", "settings"] as const satisfies readonly View[])("view %s", view => {
   it("every_button_has_accessible_name", async () => {
     await ready();
@@ -99,6 +100,26 @@ describe.each(["chat", "grid", "settings"] as const satisfies readonly View[])("
   });
 });
 
+// S-GL-6, S-SV-3
+describe("the split view", () => {
+  it("every pane is a named group with a named reply box, and the keyboard button has a name", async () => {
+    await ready();
+    act(() => useUi.setState({ view: "grid" }));
+    await settle();
+    await waitFor(() => expect(document.querySelectorAll(".gridv [role=group]").length).toBeGreaterThan(3));
+    const panes = [...document.querySelectorAll(".gridv [role=group]")];
+    for (const pane of panes) {
+      expect(computeAccessibleName(pane).trim(), short(pane)).not.toBe("");
+      const reply = pane.querySelector("input.gp-reply");
+      expect(reply, short(pane)).not.toBeNull();
+      expect(computeAccessibleName(reply!).trim(), short(reply!)).not.toBe("");
+    }
+    expect(screen.getByRole("button", { name: "Phím tắt" })).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+  });
+});
+
+// S-GL-6
 describe("the chat view with a session open", () => {
   it.each([
     ["s-perm", "chat", "a permission card"],
@@ -140,6 +161,7 @@ describe("the chat view with a session open", () => {
   });
 });
 
+// S-GL-6
 describe("every section of Settings", () => {
   it.each(["general", "agents", "accounts", "notifications", "git", "projects", "hosts", "shortcuts", "about"] as const)("%s", async section => {
     await ready();
@@ -149,6 +171,7 @@ describe("every section of Settings", () => {
   });
 });
 
+// S-GL-6
 it("every form control has a label", async () => {
   await ready();
   act(() => useUi.getState().openSettings("general"));
@@ -161,6 +184,7 @@ it("every form control has a label", async () => {
   }
 });
 
+// S-GL-6
 describe("overlays", () => {
   it("the Create worktree dialog", async () => {
     await ready();
@@ -210,6 +234,7 @@ it("reduced motion disables the working spinner animation", () => {
   expect(base).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation:\s*none/);
 });
 
+// S-GL-6
 it("focus ring is visible", () => {
   expect(base).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px/);
 });

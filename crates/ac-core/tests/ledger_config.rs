@@ -15,6 +15,7 @@ fn setup() -> (Core, tempfile::TempDir, TestRepo, Project) {
     (core, data, repo, project)
 }
 
+// S-LG-1
 #[test]
 fn invalid_ticket_pattern_rejected() {
     let (core, _data, _repo, p) = setup();
@@ -35,6 +36,7 @@ fn invalid_ticket_pattern_rejected() {
     assert!(err.starts_with("Invalid ticket pattern:"), "{err}");
 }
 
+// S-LG-1
 #[test]
 fn ledger_path_outside_root_is_rejected() {
     let (core, _data, _repo, p) = setup();

@@ -9,12 +9,14 @@ const SID = "s-perm";
 
 const reported = (api: FakeApi) => api.calls.filter(c => c.name === "uiSetOpenSession").map(c => c.args[0]);
 
+// S-NT-1
 test("open_session_event_opens_it", async () => {
   const { api } = renderWithApi(<App />);
   act(() => api.emit("open-session", { id: SID }));
   expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: SID });
 });
 
+// S-NT-1
 test("open-session works from another view, and again after the window was left alone", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");

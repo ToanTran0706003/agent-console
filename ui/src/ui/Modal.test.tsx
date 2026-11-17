@@ -5,6 +5,7 @@ import { Menu } from "./Menu";
 import { Modal } from "./Modal";
 import { useOverlayStore } from "./overlay";
 
+// S-GL-4, S-GL-6
 test("focus trap, escape closes, overlay registered", async () => {
   const close = vi.fn();
   render(<Modal title="Create worktree" onClose={close}><input aria-label="Name" /><button>Create</button></Modal>);
@@ -39,6 +40,7 @@ test("Shift+Tab wraps to the last element, and focus returns to the opener when 
   expect(useOverlayStore.getState().anyOpen()).toBe(false);
   opener.remove();
 });
+// S-GL-4
 test("with a menu open over the dialog, Esc closes only the menu", async () => {
   const closeModal = vi.fn();
   const closeMenu = vi.fn();

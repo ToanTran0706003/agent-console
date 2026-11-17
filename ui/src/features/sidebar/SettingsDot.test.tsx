@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 
 beforeEach(() => setLanguage("en"));
 
+// S-SB-9
 it.each([
   [{ git: null, claude: "claude", codex: null, webview: null }, "1 health issue"],
   [{ git: null, claude: null, codex: null, webview: null }, "2 health issues"],
@@ -18,6 +19,7 @@ it.each([
   expect(screen.getByTestId("settings-health-dot")).toBeInTheDocument();
 });
 
+// S-SB-9
 it("shows no dot for healthy tools", async () => {
   const api = new FakeApi();
   renderWithApi(<Sidebar />, api);

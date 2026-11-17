@@ -1,0 +1,83 @@
+// M9-T06: statements of docs/product/SPEC.md that no test of a single component can see, because they are about the
+// sources and the stylesheets as a whole, or about measurements the design fixes. A failure names the file to look at.
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import App from "./app/App";
+import { useSessions } from "./state/sessions";
+import { renderWithApi } from "./test/render";
+
+/** Every interface source that ships (no test files, no generated bindings), as text. */
+const sources = import.meta.glob(["./**/*.ts", "./**/*.tsx", "!./**/*.test.ts", "!./**/*.test.tsx", "!./bindings/**"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const styles = import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const style = (path: string) => styles[path] ?? "";
+const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("the interface sources", () => {
+  it("S-GL-3 write the product name once, as APP_NAME", () => {
+    const files = Object.entries(sources)
+      .filter(([, text]) => text.includes("Agent Console"))
+      .map(([file]) => file);
+    expect(files).toEqual(["./app/constants.ts"]);
+  });
+
+  it("S-GL-5 never ask the browser for alert, confirm or prompt", () => {
+    const calls = /(?<![\w.$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/;
+    expect(Object.entries(sources).filter(([, text]) => calls.test(text)).map(([file]) => file)).toEqual([]);
+  });
+});
+
+describe("the stylesheets", () => {
+  // A rule that takes the default outline away must put another ring in its place, or a keyboard user loses the cursor.
+  // These few are not tab stops of their own: a container that script focuses, a chip that draws its ring on :focus-within,
+  // and the palette's one input, which has the caret and the dialog around it.
+  const NOT_A_TAB_STOP = new Set([".menu", ".modal", ".cw-chip select", ".palette-input input"]);
+
+  it("S-GL-6 give every focus style that removes the outline a ring of its own", () => {
+    const bare: string[] = [];
+    for (const [file, raw] of Object.entries(styles)) {
+      for (const [, selector, body] of withoutComments(raw).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/outline\s*:\s*(?:none|0)\b/.test(body!)) continue;
+        const name = selector!.trim().replace(/\s+/g, " ");
+        const hasRing = /box-shadow|border-color|outline-color/.test(body!);
+        if (/:focus/.test(name) ? !hasRing : !NOT_A_TAB_STOP.has(name)) bare.push(`${file}: ${name}`);
+      }
+    }
+    expect(bare).toEqual([]);
+  });
+
+  it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 42 px and 24 px bars", () => {
+    const css = withoutComments(style("./app/layout.css"));
+    expect(css).toMatch(/\.app\s*\{[^}]*--railw:\s*272px/);
+    expect(css).toMatch(/\.app\.sidebar-collapsed\s*\{[^}]*--railw:\s*60px/);
+    expect(css).toMatch(/\.app\.details-open\s*\{[^}]*grid-template-columns:\s*var\(--railw\)\s+minmax\(0,\s*1fr\)\s+340px/);
+    expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*42px\s+minmax\(0,\s*1fr\)\s+24px/);
+  });
+
+  it("S-SV-1 give a pane row at least 150 px", () => {
+    expect(withoutComments(style("./features/grid/grid.css"))).toMatch(/\.gridv\s*\{[^}]*grid-auto-rows:\s*minmax\(150px,\s*1fr\)/);
+  });
+
+  it("S-SV-3 cut what a pane needs from you after 3 lines", () => {
+    expect(withoutComments(style("./features/grid/grid.css"))).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
+  });
+});
+
+describe("the window", () => {
+  it("S-SH-1 has a 42 px bar to drag by: logo and name, the Ctrl K pill, VI | EN, theme and the three window buttons", async () => {
+    renderWithApi(<App />);
+    await screen.findByText("Xem song song");
+    await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+    const bar = screen.getByRole("banner");
+    expect(bar).toHaveAttribute("data-tauri-drag-region");
+    expect(bar).toHaveTextContent("Agent Console");
+    expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl K");
+    const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
+    expect(names).toEqual(expect.arrayContaining(["VI", "EN", "Thu nhỏ", "Phóng to", "Đóng"]));
+    expect(names.filter(n => /Giao diện/.test(n ?? ""))).toHaveLength(1);
+    expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*42px/);
+  });
+});

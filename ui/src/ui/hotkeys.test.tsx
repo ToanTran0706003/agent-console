@@ -16,6 +16,7 @@ test("fires on ctrl and on any letter case", () => {
   fireEvent.keyDown(window, { key: "J", shiftKey: true });
   expect(fn).toHaveBeenCalledTimes(2);
 });
+// S-GL-4
 test("hotkeys_blocked_while_overlay_open", () => {
   const fn = vi.fn();
   render(<Probe fn={fn} />);
@@ -26,6 +27,7 @@ test("hotkeys_blocked_while_overlay_open", () => {
   fireEvent.keyDown(window, { key: "n", ctrlKey: true });
   expect(fn).toHaveBeenCalledTimes(1);
 });
+// S-GL-4
 test("hotkeys_ignored_in_inputs", () => {
   const fn = vi.fn();
   const { getByLabelText } = render(<Probe fn={fn} />);

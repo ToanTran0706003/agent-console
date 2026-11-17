@@ -12,6 +12,7 @@ const snap = (account_id: string, provider: Provider, window: string, used_perce
   resets_at,
 });
 
+// S-ST-1
 test("provider_chip_levels_and_missing_data", () => {
   expect(providerChip([])).toEqual([]);
   expect(providerChip([snap("a", "claude", "seven_day", 79.6), snap("b", "claude", "five_hour", 12), snap("c", "codex", "seven_day", 140)])).toEqual([
@@ -20,6 +21,7 @@ test("provider_chip_levels_and_missing_data", () => {
   ]);
 });
 
+// S-ST-1
 test("the chip shows the highest window of any account of its provider, claude first whatever the order", () => {
   const chips = providerChip([snap("x", "codex", "seven_day", 16), snap("a", "claude", "five_hour", 30), snap("b", "claude", "seven_day", 82)]);
   expect(chips).toEqual([
@@ -29,6 +31,7 @@ test("the chip shows the highest window of any account of its provider, claude f
   expect(providerChip([snap("x", "codex", "seven_day", 5)])).toEqual([{ provider: "codex", percent: 5, level: "ok" }]);
 });
 
+// S-ST-1
 test("levels switch at 80 and 100 on the rounded number, and an odd number never breaks the chip", () => {
   expect(chipLevel(79)).toBe("ok");
   expect(chipLevel(80)).toBe("warn");
@@ -54,6 +57,7 @@ test("format_reset_today_other_day_and_past", () => {
   expect(formatReset("not a date", now, "vi")).toBe("");
 });
 
+// S-ST-2
 test("session_counts", () => {
   const sessions = [
     mkSession({ id: "1", state: "working" }),

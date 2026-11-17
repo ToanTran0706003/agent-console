@@ -143,6 +143,7 @@ fn log(t: &Harness) -> Vec<Value> {
         .collect()
 }
 
+// S-CH-6
 #[tokio::test]
 async fn enter_while_working_queues_and_drains_after_turn() {
     let t = setup("claude-steer.jsonl", false, false);
@@ -180,6 +181,7 @@ async fn enter_while_working_queues_and_drains_after_turn() {
     );
 }
 
+// S-CH-6
 #[tokio::test]
 async fn ctrl_enter_steers_with_notice() {
     let t = setup("claude-steer.jsonl", false, false);
@@ -201,6 +203,7 @@ async fn ctrl_enter_steers_with_notice() {
     assert!(t.core.queue.list(&t.session.id).unwrap().is_empty());
 }
 
+// S-CH-5
 #[tokio::test]
 async fn interrupt_sends_control_request_and_waits_for_input() {
     let t = setup("claude-interrupt.jsonl", false, false);

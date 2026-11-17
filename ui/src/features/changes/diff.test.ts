@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { GitStatus } from "../../bindings/GitStatus";
 import { groupFiles, parseUnifiedDiff } from "./diff";
 
+// S-CG-2
 test("parse_unified_diff_numbers_lines", () => {
   const d = parseUnifiedDiff("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n");
   expect(d.map(l => l.kind)).toEqual(["meta", "meta", "meta", "hunk", "ctx", "del", "add"]);

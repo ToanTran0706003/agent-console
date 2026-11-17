@@ -24,12 +24,14 @@ const expandAll = () => act(() => useUi.setState({ openProjects: new Set(["a", "
 const cardIds = () => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].map(c => c.dataset.sessionId);
 const options = () => screen.getByRole("button", { name: /Tuỳ chọn workspace|Workspace options/ });
 
+// S-SB-6
 test("pinned sessions come first under a project, its child right under it", async () => {
   await renderSidebar();
   await expandAll();
   expect(cardIds()).toEqual(["s-a1", "s-a2", "s-run", "s-perm", "s-wait", "s-start", "s-sleep", "s-exit"]);
 });
 
+// S-SB-4, S-SB-5
 test("options menu: group by status shows status headers with counts and persists", async () => {
   const { api, user } = await renderSidebar();
   await user.click(options());
@@ -45,11 +47,13 @@ test("options menu: group by status shows status headers with counts and persist
   expect(api.seed.settings.sidebar.group_by).toBe("status");
 });
 
+// S-SB-1
 test("Split view badge equals needsYouCount", async () => {
   await renderSidebar();
   expect(await screen.findByTestId("splitview-badge")).toHaveTextContent(String(needsYouCount(defaultSeed().sessions)));
 });
 
+// S-SB-2
 test("host filter narrows cards and labels header", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
@@ -70,6 +74,7 @@ test("clicking a card opens it", async () => {
   expect(useUi.getState().currentSessionId).toBe(card.dataset.sessionId);
 });
 
+// S-SB-5
 test("project_badge_counts_needs_you", async () => {
   await renderSidebar();
   // a: the failed child; b: the permission request and the unread finished turn; c: nothing waits
@@ -78,6 +83,7 @@ test("project_badge_counts_needs_you", async () => {
   expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByTitle(/đang chờ bạn/)).toBeNull();
 });
 
+// S-SB-2
 test("host_count_excludes_done", async () => {
   await renderSidebar();
   const host = screen.getByRole("button", { name: /Máy này/ });
@@ -86,6 +92,7 @@ test("host_count_excludes_done", async () => {
   expect(host).toHaveAttribute("title", expect.stringContaining("8"));
 });
 
+// S-SB-8
 test("per_project_show_finished", async () => {
   const { user } = await renderSidebar();
   await expandAll();
@@ -98,6 +105,7 @@ test("per_project_show_finished", async () => {
 });
 
 // Extras beyond the plan.
+// S-SB-3, S-CW-1
 test("the Workspaces header has options, add project and new workspace; the last two open their dialogs", async () => {
   const { user } = await renderSidebar();
   expect(options()).toHaveAttribute("aria-haspopup", "menu");
@@ -107,6 +115,7 @@ test("the Workspaces header has options, add project and new workspace; the last
   expect(useUi.getState().dialog).toEqual({ kind: "addProject" });
 });
 
+// S-SB-4
 test("the options menu marks the current choices and keeps the rail's collapsed flag when it saves", async () => {
   const api = new FakeApi();
   api.seed.settings.sidebar = { group_by: "project", sort_by: "name", layout: "detailed", show_done: false, collapsed: true };
@@ -122,6 +131,7 @@ test("the options menu marks the current choices and keeps the rail's collapsed 
   await waitFor(() => expect(screen.getByRole("menuitemradio", { name: /Gọn/ })).toHaveAttribute("aria-checked", "true"));
 });
 
+// S-SB-4
 test("Show finished brings the done session back under its parent; compact cards lose their second line", async () => {
   const { user } = await renderSidebar();
   await expandAll();
@@ -149,6 +159,7 @@ test("sort by name uses the Vietnamese order, recent goes by creation", async ()
   expect(ids.indexOf("s-wait")).toBeLessThan(ids.indexOf("s-perm"));
 });
 
+// S-SB-5
 test("group by none lists every visible session flat with its project chip; group by status shows it too", async () => {
   const api = new FakeApi();
   api.seed.settings.sidebar.group_by = "none";
@@ -176,6 +187,7 @@ test("an expanded project with nothing to show says so", async () => {
   expect(screen.getAllByText("Chưa có phiên")).toHaveLength(3);
 });
 
+// S-SB-6
 test("a card of the open session is marked on", async () => {
   await renderSidebar();
   await expandAll();

@@ -93,6 +93,7 @@ fn wait_until(timeout: Duration, condition: impl Fn() -> bool) {
     }
 }
 
+// S-TM-2
 #[test]
 fn blank_terminal_session_runs_and_exits() {
     let t = test_core(true);
@@ -240,6 +241,7 @@ fn collector() -> (Arc<Mutex<String>>, OnData) {
     )
 }
 
+// S-TM-2
 #[test]
 fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
     let t = test_core(true);
@@ -264,6 +266,7 @@ fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
     assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
 }
 
+// S-TM-3
 #[test]
 fn attach_after_exit_restarts() {
     let t = test_core(true);
@@ -417,6 +420,7 @@ fn a_terminal_session_sleeps_and_wakes_through_its_pty() {
     });
 }
 
+// S-CH-1
 #[test]
 fn a_chat_session_sleeps_and_wakes_through_the_chat_runtime_and_never_gets_a_shell() {
     let t = test_core(true);

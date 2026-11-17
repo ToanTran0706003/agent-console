@@ -32,6 +32,7 @@ async function renderChat(sessionId: string, { api = new FakeApi(), wired = fals
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
+// S-CH-4, S-GL-6
 test("send_is_a_button_in_tab_order", async () => {
   const { user } = await renderChat("s-wait");
   await user.click(box());
@@ -40,12 +41,14 @@ test("send_is_a_button_in_tab_order", async () => {
   expect(screen.getByRole("button", { name: "Gửi" })).toHaveFocus();
 });
 
+// S-CH-4
 test("the box is named after the agent, and a Codex session says so", async () => {
   await renderChat("s-wait");
   expect(box()).toHaveAttribute("placeholder", "Nhắn cho Claude Code…");
   expect(screen.getByRole("button", { name: "Đính kèm file" })).toBeInTheDocument();
 });
 
+// S-CH-4
 test("enter sends, shift+enter adds a newline, and the box is empty after", async () => {
   const { api, user } = await renderChat("s-wait");
   await user.type(box(), "a{Shift>}{Enter}{/Shift}b{Enter}");
@@ -53,6 +56,7 @@ test("enter sends, shift+enter adds a newline, and the box is empty after", asyn
   expect(box()).toHaveValue("");
 });
 
+// S-CH-6
 test("enter_queues_when_working and ctrl_enter steers", async () => {
   const { api, user } = await renderChat("s-run");
   await user.type(box(), "later{Enter}");
@@ -90,6 +94,7 @@ test("a send that fails keeps what was typed and says why", async () => {
   expect(useFlash.getState().text).toBe("agent exited");
 });
 
+// S-CH-5
 test("send_becomes_stop_when_working_and_empty", async () => {
   const { api, user } = await renderChat("s-run");
   const stop = screen.getByRole("button", { name: "Dừng agent (Esc)" });
@@ -101,6 +106,7 @@ test("send_becomes_stop_when_working_and_empty", async () => {
   expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
 });
 
+// S-CH-5
 test("Stop is also there while the agent waits for a permission, and not while it waits for you", async () => {
   const perm = await renderChat("s-perm");
   expect(screen.getByRole("button", { name: "Dừng agent (Esc)" })).toBeInTheDocument();
@@ -109,6 +115,7 @@ test("Stop is also there while the agent waits for a permission, and not while i
   expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
 });
 
+// S-CH-5
 test("esc_stops_running_agent", async () => {
   const { api, user } = await renderChat("s-run");
   await user.keyboard("{Escape}");
@@ -163,6 +170,7 @@ test("picking nothing (the dialog was cancelled) attaches nothing", async () => 
   expect(document.querySelector(".fchip")).toBeNull();
 });
 
+// S-CH-6
 test("queue card steer now, edit, delete, clear all", async () => {
   const api = new FakeApi();
   for (const text of ["one", "two", "three", "four"]) await api.sessionSend("s-run", text, text === "two" ? ["C:\\w\\q.md"] : [], false);
@@ -192,6 +200,7 @@ test("queue card steer now, edit, delete, clear all", async () => {
   expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
 });
 
+// S-CH-6
 test("Edit puts the queued text after what is already in the box instead of replacing it", async () => {
   const api = new FakeApi();
   await api.sessionSend("s-run", "queued", [], false);
@@ -216,6 +225,7 @@ test("the cards follow queue-changed, and a message the agent sent from the queu
   expect(screen.queryByText("other session")).toBeNull(); // another session's queue is not this one's
 });
 
+// S-CH-8
 test("hint line per state", async () => {
   const run = await renderChat("s-run");
   expect(screen.getByText("Enter xếp hàng · Ctrl+Enter chen vào lượt · Esc để dừng")).toBeInTheDocument();

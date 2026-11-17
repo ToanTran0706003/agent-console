@@ -8,6 +8,7 @@ import { LedgerReviewDialog } from "./LedgerReviewDialog";
 
 beforeEach(() => setLanguage("en"));
 
+// S-LG-4
 it("drafts, edits and writes", async () => {
   const onClose = vi.fn();
   const { api, user } = renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={onClose} />);

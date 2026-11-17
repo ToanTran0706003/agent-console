@@ -4,6 +4,7 @@ use ac_core::{
     testing::{temp_dir, TestRepo},
 };
 
+// S-AP-2
 #[test]
 fn scan_single_repo() {
     let r = TestRepo::new();
@@ -13,6 +14,7 @@ fn scan_single_repo() {
     assert_eq!(s.repos[0].default_branch, "main");
 }
 
+// S-AP-2
 #[test]
 fn scan_multi_repo_parent() {
     let root = temp_dir();

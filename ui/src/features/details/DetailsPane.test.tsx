@@ -28,6 +28,7 @@ const valueOf = (term: string) => screen.getByText(term, { selector: "dt" }).nex
 const has = (term: string) => screen.queryByText(term, { selector: "dt" }) !== null;
 const pad = (n: number) => String(n).padStart(2, "0");
 
+// S-DT-1
 test("details_shows_fields_and_copies_path", async () => {
   const api = new FakeApi();
   const session = api.sessions.find(s => s.id === SID)!;
@@ -55,6 +56,7 @@ test("the worktree path is in monospace", async () => {
   expect(valueOf("Worktree").querySelector("code")).not.toBeNull();
 });
 
+// S-DT-1
 test("the account is its label, the ticket is the ticket, the agent follows the session", async () => {
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { account_id: "acc-claude" });
@@ -69,6 +71,7 @@ test("a codex terminal session on another project", async () => {
   expect(valueOf("Agent")).toHaveTextContent("Codex");
 });
 
+// S-DT-1
 test("note_saves_on_blur_only_when_changed", async () => {
   const { api, user } = await renderDetails(SID);
   const note = await screen.findByRole("textbox", { name: /note|ghi chú/i });

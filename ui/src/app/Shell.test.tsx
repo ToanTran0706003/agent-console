@@ -6,6 +6,7 @@ import { FakeApi } from "../ipc/fake";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 
+// S-GL-1, S-SH-1
 test("language pill switches strings and persists", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
@@ -14,6 +15,7 @@ test("language pill switches strings and persists", async () => {
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });
 
+// S-SH-1
 test("window buttons call the api", async () => {
   const { api } = renderWithApi(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Thu nhỏ" }));
@@ -21,6 +23,7 @@ test("window buttons call the api", async () => {
   expect(api.calls.map(c => c.name)).toEqual(expect.arrayContaining(["windowMinimize", "windowClose"]));
 });
 
+// S-SB-9, S-SH-2
 test("collapse persists sidebar.collapsed", async () => {
   const { api } = renderWithApi(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Thu gọn" }));
@@ -38,6 +41,7 @@ test("app info failure shows the error panel", async () => {
 });
 
 // Extras beyond the plan: the App's start-up and the shell's navigation.
+// S-GL-1, S-GL-2, S-SH-2
 test("saved settings apply on start: language, theme and collapsed sidebar", async () => {
   const api = new FakeApi();
   api.seed.settings.language = "en";
@@ -49,6 +53,7 @@ test("saved settings apply on start: language, theme and collapsed sidebar", asy
   expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed");
 });
 
+// S-GL-2, S-SH-1
 test("theme button cycles system, light, dark and saves each choice", async () => {
   const { api, user } = renderWithApi(<App />);
   const button = await screen.findByRole("button", { name: /^Giao diện:/ });
@@ -60,6 +65,7 @@ test("theme button cycles system, light, dark and saves each choice", async () =
   expect(saved).toEqual([{ theme: "light" }, { theme: "dark" }, { theme: "system" }]);
 });
 
+// S-SB-1
 test("search pill opens the palette; Split view and Settings switch the view", async () => {
   const { user } = renderWithApi(<App />);
   await user.click(await screen.findByRole("button", { name: /Tìm phiên/ }));
@@ -80,6 +86,7 @@ test("a failing settings_get shows the error panel, and its Close button closes 
   expect(api.calls.map(c => c.name)).toContain("windowClose");
 });
 
+// S-GL-4, S-SH-2
 test("ctrl+b toggles the sidebar and saves it", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");

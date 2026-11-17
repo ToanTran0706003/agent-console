@@ -27,6 +27,7 @@ it("shows_backend_error_inline", async () => {
   expect(await screen.findByText("Invalid ticket pattern: unclosed group")).toBeInTheDocument();
   expect(api.seed.projects[0]!.config.ticket_pattern).toBeNull();
 });
+// S-LG-1
 it("enabling ledger saves path and default template", async () => {
   const { api, user } = renderWithApi(<Page />);
   await user.click(await screen.findByLabelText("Ledger enabled"));
@@ -44,6 +45,7 @@ it("hidden projects stay listed and selected removal falls back", async () => {
   await act(() => api.projectRemove("b"));
   expect(screen.getByRole("tab", { name: "Project A" })).toHaveAttribute("aria-selected", "true");
 });
+// S-LG-1
 it("template saves on Enter and reset restores the default", async () => {
   const { api, user } = renderWithApi(<Page />);
   await user.click(await screen.findByRole("tab", { name: "Project C" }));

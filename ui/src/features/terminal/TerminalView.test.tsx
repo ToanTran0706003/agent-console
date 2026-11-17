@@ -69,6 +69,7 @@ const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, a
 /** The handler the component gave `attachCustomKeyEventHandler`. */
 const keyHandler = () => term.attachCustomKeyEventHandler.mock.calls[0]![0] as (e: object) => boolean;
 
+// S-TM-1
 test("mount opens pty with fitted size and writes output", async () => {
   const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
   // 120 × 30 is what fit() made of the 80 × 24 the terminal started with: the pty is opened after the fit
@@ -79,6 +80,7 @@ test("mount opens pty with fitted size and writes output", async () => {
   expect(term.focus).toHaveBeenCalled();
 });
 
+// S-TM-1
 test("the terminal has 10 000 lines of scrollback, the app's monospace font and the theme tokens", async () => {
   document.documentElement.style.setProperty("--term", "#112233");
   document.documentElement.style.setProperty("--termtext", "#aabbcc");
@@ -102,6 +104,7 @@ test("typing goes to ptyWrite", async () => {
   expect(api.calls.at(-1)).toMatchObject({ name: "ptyWrite", args: ["s1", "a"] });
 });
 
+// S-TM-1
 test("copy on select", async () => {
   renderWithApi(<TerminalView session={terminalSession()} />);
   // user-event puts its own clipboard on `navigator` when `renderWithApi` sets it up, so the spy comes after
@@ -138,6 +141,7 @@ test("Ctrl+V pastes: the key is left to the browser's paste event, which xterm t
   expect(api.calls.some(c => c.name === "ptyWrite")).toBe(false);
 });
 
+// S-TM-3
 test("exited_banner_and_restart", async () => {
   const { api, user } = renderWithApi(<TerminalView session={terminalSession({ state: "exited" })} />);
   // `renderWithApi` resets the stores, so the transcript is loaded after it, as opening the session does
@@ -154,6 +158,7 @@ test("exited_banner_and_restart", async () => {
   expect(await screen.findByText("Process exited (code 3)")).toBeInTheDocument();
 });
 
+// S-TM-3
 test("the banner speaks the interface language and leaves out a code that does not exist", async () => {
   setLanguage("vi");
   renderWithApi(<TerminalView session={terminalSession({ state: "error" })} />);
@@ -175,6 +180,7 @@ test("no banner for an exited session that has no exit item", () => {
   expect(screen.queryByText(/Process exited/)).toBeNull();
 });
 
+// S-TM-2
 test("a chat session's Terminal tab never shows the agent's exit as the shell's", () => {
   renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "chat", state: "error" })} />);
   act(() => useTranscript.getState().load("s1", [exitItem(1, 3)]));

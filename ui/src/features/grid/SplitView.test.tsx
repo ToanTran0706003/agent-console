@@ -30,6 +30,7 @@ const panes = () => screen.findAllByRole("group");
 const selected = (list: HTMLElement[]) => list.findIndex(p => p.dataset.selected === "true");
 const paneOf = (list: HTMLElement[], sessionId: string) => list.find(p => p.dataset.sessionId === sessionId)!;
 
+// S-SV-4
 test("jk_any_case", async () => {
   const { user } = await renderGrid();
   const list = await panes();
@@ -45,6 +46,7 @@ test("jk_any_case", async () => {
   expect(list.filter(p => p.dataset.selected === "true")).toHaveLength(1);
 });
 
+// S-SV-4, S-SV-3
 test("a_allows_selected_pane", async () => {
   const { api, user } = await renderGrid();
   const list = await panes();
@@ -55,6 +57,7 @@ test("a_allows_selected_pane", async () => {
   expect(api.calls.find(c => c.name === "sessionPermission")?.args).toEqual(["s-perm", "req-1", { type: "allow" }]);
 });
 
+// S-SV-4
 test("d denies the selected pane, with no reason; A and D in capitals do the same", async () => {
   const { api, user } = await renderGrid();
   await panes();
@@ -79,6 +82,7 @@ test("a request is answered once even when the key is pressed twice before the p
   expect(api.calls.filter(c => c.name === "sessionPermission")).toHaveLength(1);
 });
 
+// S-SV-3
 test("the Allow and Deny buttons of a pane answer for that pane", async () => {
   const { api, user } = await renderGrid();
   const pane = paneOf(await panes(), "s-perm");
@@ -104,6 +108,7 @@ test("letters_in_reply_box_do_not_trigger_shortcuts", async () => {
   expect(useUi.getState().currentSessionId).toBeNull();
 });
 
+// S-SV-3
 test("reply_box_always_visible_and_enter_sends", async () => {
   const { api, user } = await renderGrid();
   const list = await panes();
@@ -231,6 +236,7 @@ test("a pane shows its title and the state of its session, and is named after it
   expect(list.map(p => p.dataset.sessionId)).toEqual(["s-perm", "s-wait", "s-a2", "s-run", "s-a1", "s-start", "s-sleep", "s-exit"]);
 });
 
+// S-SV-2
 test("the top bar counts the live sessions, the pills count their kinds and say which one is on", async () => {
   const { user } = await renderGrid();
   await panes();
@@ -385,6 +391,7 @@ test("a pane whose peek fails still has its title and its reply box", async () =
   await waitFor(() => expect(api.calls.filter(c => c.name === "sessionPeek").length).toBeGreaterThanOrEqual(8));
 });
 
+// S-SV-1
 test("the host that is picked in the sidebar narrows the panes", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
@@ -413,6 +420,7 @@ test("the keyboard button lists the keys in its tooltip", async () => {
   for (const part of ["J K", "A allow", "D deny", "R or Enter", "Esc leave the box", "O open the session"]) expect(english).toContain(part);
 });
 
+// S-SB-1
 test("the Split view button of the sidebar shows the grid in place of the chat, and the chat comes back", async () => {
   const api = new FakeApi();
   renderWithApi(<App />, api);

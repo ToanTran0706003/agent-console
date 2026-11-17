@@ -16,6 +16,7 @@ import { useFlash } from "../../ui/flash";
 import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 
+// S-CH-9, S-TM-2
 test("opening a session loads transcript, marks read, picks tab by mode", async () => {
   const api = new FakeApi(defaultSeed());
   const term = api.sessions.find(s => s.mode === "terminal")!;
@@ -26,6 +27,7 @@ test("opening a session loads transcript, marks read, picks tab by mode", async 
   expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
 });
 
+// S-CH-1
 test("header shows title, state label, branch tooltip with base", async () => {
   const s = mkSession({ title: "UAT-95", state: "needs_permission", cwd: "C:\\wt\\u", worktree: mkWorktree({ branch: "fix/total", base_ref: "develop" }) });
   renderWithApi(<ChatHeader session={s} />);
@@ -34,6 +36,7 @@ test("header shows title, state label, branch tooltip with base", async () => {
   expect(screen.getByText("fix/total").closest("[title]")).toHaveAttribute("title", expect.stringContaining("develop"));
 });
 
+// S-CH-1
 test("agent pill only when not default", () => {
   renderWithApi(<ChatHeader session={mkSession({ agent: "codex" })} />);
   expect(screen.getByText("Codex")).toBeInTheDocument();
@@ -98,6 +101,7 @@ test("no open session, or one that is gone, shows the empty message", async () =
   expect(screen.getByText(/Chọn một phiên bên trái/)).toBeInTheDocument();
 });
 
+// S-CH-1
 test("Details toggles the details pane and says whether it is on", async () => {
   const { user } = await renderChat(<ChatHeader session={mkSession()} />);
   const details = screen.getByRole("button", { name: "Chi tiết" });
@@ -114,6 +118,7 @@ test("the header's tabs are a tablist; a worktree-less session shows its folder 
   expect(screen.getByText("ideas").closest("[title]")).toHaveAttribute("title", "C:\\notes\\ideas");
 });
 
+// S-GL-7
 test("each state shows its label with the status colour", () => {
   const cases = [
     ["working", "Đang làm", "work"],

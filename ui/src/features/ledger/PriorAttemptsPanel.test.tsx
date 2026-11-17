@@ -14,6 +14,7 @@ beforeEach(() => { setLanguage("en"); vi.useFakeTimers(); });
 afterEach(() => vi.useRealTimers());
 const advance = async (ms = 300) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
+// S-LG-5
 it("shows prior attempts for a matching ticket after debounce", async () => {
   const { api } = renderWithApi(<PriorAttemptsPanel projectId="c" text="TICKET-12 again" />);
   await advance(299);
@@ -87,6 +88,7 @@ it("localizes missing retest and evidence in Vietnamese", async () => {
   expect(screen.getByText("merge rows — chưa ghi nhận")).toBeInTheDocument();
 });
 
+// S-LG-5
 it("CreateWorktreeDialog passes its project and Create From text to the panel", async () => {
   const api = new FakeApi();
   renderWithApi(<CreateWorktreeDialog />, api);

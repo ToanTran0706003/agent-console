@@ -46,6 +46,7 @@ pub fn validate_ledger_path(root: &Path, rel: &str) -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    // S-LG-2
     #[test]
     fn detects_in_title_first() {
         assert_eq!(
@@ -54,6 +55,7 @@ mod tests {
         );
     }
 
+    // S-LG-2
     #[test]
     fn falls_back_to_branch_then_first_message() {
         assert_eq!(

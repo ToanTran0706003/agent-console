@@ -7,6 +7,7 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { AddProjectDialog } from "./AddProjectDialog";
 
+// S-AP-1, S-AP-2
 test("browse a multi-repo folder and import as group", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code\\suite";
@@ -28,6 +29,7 @@ test("browse a multi-repo folder and import as group", async () => {
   expect(onDone).toHaveBeenCalled();
 });
 
+// S-AP-2
 test("duplicate name error shows inline and keeps the dialog", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\elsewhere\\Project B";
@@ -39,6 +41,7 @@ test("duplicate name error shows inline and keeps the dialog", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
+// S-AP-1, S-AP-3
 test("clone needs url and destination, shows git errors", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
@@ -53,6 +56,7 @@ test("clone needs url and destination, shows git errors", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("repository not found");
 });
 
+// S-AP-1, S-AP-4
 test("create validates the name", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
@@ -78,6 +82,7 @@ function suite(api: FakeApi) {
   };
 }
 
+// S-AP-2
 test("a folder that is one repo is added at once, by the repo's own path; a cancelled picker changes nothing", async () => {
   const api = new FakeApi();
   const repo = { name: "solo", path: "C:\\code\\wrapper\\solo", default_branch: "main" };
@@ -134,6 +139,7 @@ test("a scan that fails shows its message on the start step", async () => {
   expect(screen.getByRole("button", { name: /Clone từ URL/ })).toBeInTheDocument();
 });
 
+// S-AP-3, S-AP-4
 test("clone and create send what was typed, disable the form while running, and finish with the new project", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
@@ -156,6 +162,7 @@ test("clone and create send what was typed, disable the form while running, and 
   expect(onDone.mock.calls[0]?.[0]).toMatchObject([{ name: "shiny", root_path: "C:\\code\\shiny" }]);
 });
 
+// S-AP-4
 test("create passes the trimmed name and the chosen parent folder", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
@@ -222,4 +229,16 @@ test("in the app: opened from Create worktree, it hands the new project back to 
   const fresh = (await api.projectsList()).find(p => p.name === "fresh");
   expect(useUi.getState().createDialog).toEqual({ open: true, projectId: fresh?.id });
   expect(useUi.getState().dialog).toBeNull();
+});
+
+// S-AP-1
+test("the start step offers three cards: Browse folder, Clone from URL, Create new project", async () => {
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  for (const [name, help] of [
+    [/Duyệt thư mục/, /repo Git, hoặc thư mục chứa nhiều repo/],
+    [/Clone từ URL/, /Clone một repo Git từ xa/],
+    [/Tạo dự án mới/, /thư mục trống/],
+  ] as const) {
+    expect(screen.getByRole("button", { name })).toHaveTextContent(help);
+  }
 });

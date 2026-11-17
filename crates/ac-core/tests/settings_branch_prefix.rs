@@ -5,6 +5,7 @@ use ac_core::{
     Core,
 };
 
+// S-SE-1
 #[test]
 fn new_project_uses_default_branch_prefix() {
     let dir = temp_dir();
@@ -37,6 +38,7 @@ fn new_project_uses_default_branch_prefix() {
     }
 }
 
+// S-SE-1
 #[test]
 fn custom_prefix_requires_text_and_keeps_old_value() {
     let dir = temp_dir();

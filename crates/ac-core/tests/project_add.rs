@@ -12,6 +12,7 @@ fn core() -> (tempfile::TempDir, Core, std::sync::Arc<RecordingSink>) {
     (d, c, sink)
 }
 
+// S-AP-5
 #[test]
 fn add_repo_assigns_colour_and_emits() {
     let (_d, core, sink) = core();
@@ -156,6 +157,7 @@ fn duplicate_name_ignores_case_and_adding_a_repo_twice_names_the_repo() {
     assert_eq!(err.to_string(), "A project named \"REPO\" already exists");
 }
 
+// S-AP-5
 #[test]
 fn separate_makes_one_project_per_repo_and_colours_follow_the_count() {
     let (_d, core, _) = core();

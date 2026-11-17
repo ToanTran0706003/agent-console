@@ -44,6 +44,7 @@ fn setup(configured: bool, ticket: bool) -> (Core, tempfile::TempDir, TestRepo, 
     (core, data, repo, s)
 }
 
+// S-LG-3
 #[tokio::test]
 async fn draft_falls_back_to_template_when_agent_fails() {
     let (core, _data, repo, s) = setup(true, true);
@@ -74,6 +75,7 @@ async fn draft_falls_back_to_template_when_agent_fails() {
     assert!(!repo.path.join("docs/LEDGER.md").exists());
 }
 
+// S-LG-3
 #[tokio::test]
 async fn draft_requires_ticket_and_config() {
     let (core, _data, _repo, s) = setup(true, false);
@@ -149,6 +151,7 @@ fn main() {
     exe
 }
 
+// S-LG-3
 #[tokio::test]
 async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
     let (core, data, _repo, s) = setup(true, true);

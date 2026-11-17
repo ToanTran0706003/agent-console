@@ -15,6 +15,7 @@ function data(): PaletteData {
   };
 }
 
+// S-PA-2
 test("fold_matches_composed_decomposed_and_d_bar", () => {
   expect(fold("Đơn hàng")).toBe("don hang");
   expect(fold("Đơn hàng".normalize("NFD"))).toBe("don hang");
@@ -27,6 +28,7 @@ test("empty_query_shows_recent_projects_actions", () => {
   expect(g[0]!.items.map(i => i.id)).toEqual(["s-perm", "s-wait", "s-a2", "s-start", "s-run", "s-a1"]);
 });
 
+// S-PA-2
 test("query_matches_branch_and_ticket_and_puts_create_last", () => {
   const d = data();
   const base = d.sessions[0]!;
@@ -54,6 +56,7 @@ test("caps_sessions_at_8_when_searching", () => {
   expect(buildResults("matching", d, t)[0]!.items).toHaveLength(8);
 });
 
+// S-PA-2
 test("search_matches_folded_title_project_name_and_action", () => {
   const d = data();
   d.projects[0]!.name = "Đơn hàng";

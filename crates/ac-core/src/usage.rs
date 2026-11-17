@@ -100,6 +100,7 @@ mod tests {
         }
     }
 
+    // S-ST-1
     #[test]
     fn record_upserts_and_emits() {
         let db = Arc::new(Db::open_in_memory().unwrap());
@@ -168,6 +169,7 @@ mod tests {
         );
     }
 
+    // S-ST-1
     #[test]
     fn usage_keeps_accounts_and_windows_separate() {
         let db = Arc::new(Db::open_in_memory().unwrap());

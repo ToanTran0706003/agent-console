@@ -5,6 +5,7 @@ use ac_core::{
     Core,
 };
 
+// S-SB-8
 #[test]
 fn update_hide_colour_rename() {
     let d = temp_dir();
@@ -45,6 +46,7 @@ fn update_hide_colour_rename() {
         .is_err());
 }
 
+// S-SB-8
 #[test]
 fn remove_project_removes_its_sessions_from_lists() {
     let d = temp_dir();

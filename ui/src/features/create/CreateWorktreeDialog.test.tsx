@@ -36,6 +36,7 @@ async function openDialog(prefill: Parameters<ReturnType<typeof useUi.getState>[
   return r;
 }
 
+// S-CW-6
 test("empty form creates with defaults (all optional)", async () => {
   const { api, user } = await openDialog();
   await submit(user);
@@ -44,12 +45,14 @@ test("empty form creates with defaults (all optional)", async () => {
 });
 
 // AUDIT bug #7: one test per field. The value reaches CreateSessionInput.
+// S-CW-3
 test("field: Branch from → base_ref", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText(/Từ nhánh|Branch from/), "main");
   await submit(user);
   expect(lastCreate(api).base_ref).toBe("main");
 });
+// S-CW-3
 test("field: Name tab → name", async () => {
   const { api, user } = await openDialog();
   await user.click(screen.getByRole("tab", { name: /Tên|Name/ }));
@@ -57,6 +60,7 @@ test("field: Name tab → name", async () => {
   await submit(user);
   expect(lastCreate(api).name).toBe("Sửa tổng");
 });
+// S-CW-3
 test("field: Branch tab → branch", async () => {
   const { api, user } = await openDialog();
   await user.click(screen.getByRole("tab", { name: /Nhánh|Branch/ }));
@@ -64,18 +68,21 @@ test("field: Branch tab → branch", async () => {
   await submit(user);
   expect(lastCreate(api).branch).toBe("feat/x");
 });
+// S-CW-4
 test("field: Agent → agent", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText("Agent"), "codex");
   await submit(user);
   expect(lastCreate(api).agent).toBe("codex");
 });
+// S-CW-4
 test("field: Mode → mode", async () => {
   const { api, user } = await openDialog();
   await user.click(screen.getByRole("radio", { name: "Terminal" }));
   await submit(user);
   expect(lastCreate(api).mode).toBe("terminal");
 });
+// S-CW-4
 test("field: Blank Terminal forces terminal and hides mode", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText("Agent"), "blank");
@@ -83,12 +90,14 @@ test("field: Blank Terminal forces terminal and hides mode", async () => {
   await submit(user);
   expect(lastCreate(api)).toMatchObject({ agent: "blank", mode: "terminal" });
 });
+// S-CW-2
 test("field: Run on → host_id", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText(/Chạy trên|Run on/), "local");
   await submit(user);
   expect(lastCreate(api).host_id).toBe("local");
 });
+// S-CW-5
 test("field: Parent → parent_id", async () => {
   const { api, user } = await openDialog();
   await openAdvanced(user);
@@ -96,6 +105,7 @@ test("field: Parent → parent_id", async () => {
   await submit(user);
   expect(lastCreate(api).parent_id).toBe("s-a1");
 });
+// S-CW-5
 test("field: Note → note", async () => {
   const { api, user } = await openDialog();
   await openAdvanced(user);
@@ -103,6 +113,7 @@ test("field: Note → note", async () => {
   await submit(user);
   expect(lastCreate(api).note).toBe("xem lại");
 });
+// S-CW-5
 test("field: Advanced branch name overrides", async () => {
   const { api, user } = await openDialog();
   await openAdvanced(user);
@@ -117,6 +128,7 @@ test("Set as default persists default_agent and mode", async () => {
   await submit(user);
   expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { default_agent?: string }).default_agent === "codex")).toBe(true);
 });
+// S-CW-8
 test("keys: Enter in name focuses Agent, Enter on Agent creates, Ctrl+Enter creates, Esc closes", async () => {
   const { api, user } = await openDialog();
   await user.type(nameInput(), "x{Enter}");
@@ -130,6 +142,7 @@ test("keys: Enter in name focuses Agent, Enter on Agent creates, Ctrl+Enter crea
   await r3.user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+// S-CW-7
 test("git error shows inline and keeps the dialog open", async () => {
   const { api, user } = await openDialog();
   api.failNext("sessionCreate", "fatal: a branch named x already exists");
@@ -170,6 +183,7 @@ test("the form follows the settings: default agent and form, and the project tha
   expect(screen.queryByLabelText(/Đặt làm mặc định/)).toBeNull();
 });
 
+// S-CW-7
 test("success: the session is stored, opened, its project expanded, the dialog closed, and the mode remembered", async () => {
   const { api, user } = await openDialog({ projectId: "b" });
   await user.click(screen.getByRole("radio", { name: "Terminal" }));
@@ -205,6 +219,7 @@ test("a name is the title; the Smart tab turns an existing branch into a checkou
   expect(lastCreate(api).name).toBeUndefined();
 });
 
+// S-CW-2
 test("a group project shows its repos; the repo picked decides the branches and repo_id", async () => {
   const api = new FakeApi();
   const { user } = await openDialog({ projectId: "a" }, api);
@@ -218,6 +233,7 @@ test("a group project shows its repos; the repo picked decides the branches and 
 });
 const lastRepoBranchesCall = (api: FakeApi) => api.calls.filter(c => c.name === "repoBranches").at(-1)?.args[0];
 
+// S-CW-2
 test("a single-repo project has no Repo picker; a folder project has no branch chip, no Branch tab and no branch name", async () => {
   const api = new FakeApi();
   api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
@@ -305,6 +321,7 @@ test("English: the same fields, labelled in English", async () => {
   expect(screen.getByPlaceholderText("feature/my-branch")).toBeInTheDocument();
 });
 
+// S-CW-7
 test("while the session is being made Create shows it and a second Ctrl+Enter does nothing", async () => {
   const api = new FakeApi();
   const { user } = await openDialog({ projectId: "a" }, api);
@@ -323,4 +340,10 @@ test("while the session is being made Create shows it and a second Ctrl+Enter do
   await act(async () => release());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(started).toBe(1);
+});
+
+// S-CW-1: "512 px modal"
+test("the dialog is a 512 px modal", async () => {
+  await openDialog();
+  expect(screen.getByRole("dialog")).toHaveStyle({ width: "512px" });
 });

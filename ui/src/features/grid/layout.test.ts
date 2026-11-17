@@ -3,6 +3,7 @@ import type { SessionState } from "../../bindings/SessionState";
 import { mkSession } from "../../test/factories";
 import { filterGrid, gridColumns } from "./layout";
 
+// S-SV-1
 test("grid_columns_by_count", () => {
   expect([1, 4, 5, 9, 10, 16, 17, 40].map(gridColumns)).toEqual([2, 2, 3, 3, 4, 4, 5, 5]);
   expect(gridColumns(0)).toBe(2);
@@ -18,6 +19,7 @@ const sessions = [
 ];
 const ids = (list: { id: string }[]) => list.map(s => s.id).sort();
 
+// S-SV-1
 test("filter_grid_excludes_done_and_applies_host", () => {
   expect(ids(filterGrid(sessions, "all", null))).toEqual(["error", "exited", "needs_permission", "other-working", "sleeping", "starting", "unread", "waiting_input", "working"]);
   expect(ids(filterGrid(sessions, "all", "wsl:Ubuntu"))).toEqual(["other-working"]);
@@ -25,12 +27,14 @@ test("filter_grid_excludes_done_and_applies_host", () => {
   expect(filterGrid(sessions, "all", "nowhere")).toEqual([]);
 });
 
+// S-SV-2
 test("the need-you pill holds what asks for the user: a permission, an error, a turn that ended unseen", () => {
   expect(ids(filterGrid(sessions, "need", null))).toEqual(["error", "needs_permission", "unread"]);
   // a turn the user has already seen waits for them without asking
   expect(ids(filterGrid(sessions, "need", null))).not.toContain("waiting_input");
 });
 
+// S-SV-2
 test("the running pill holds working sessions and the sleeping pill sleeping ones, on any host", () => {
   expect(ids(filterGrid(sessions, "running", null))).toEqual(["other-working", "working"]);
   expect(ids(filterGrid(sessions, "running", "local"))).toEqual(["working"]);

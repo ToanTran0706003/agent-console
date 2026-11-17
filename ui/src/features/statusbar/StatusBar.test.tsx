@@ -13,6 +13,7 @@ import { StatusBar } from "./StatusBar";
 
 const codex = (used_percent: number): UsageSnapshot => ({ account_id: "acc-codex", provider: "codex", window: "seven_day", used_percent, resets_at: null });
 
+// S-ST-2
 test("status_bar_shows_chips_counts_and_cycles_keep_awake", async () => {
   const { api, user } = renderWithApi(<StatusBar />);
   expect(await screen.findByRole("button", { name: /claude 82%/i })).toBeInTheDocument();
@@ -29,6 +30,7 @@ test("the bar is the page's contentinfo and shows no counts while no session is 
   expect(within(bar).queryByText(/cần bạn/)).toBeNull(); // no sessions loaded: no counts
 });
 
+// S-ST-2
 test("keep awake cycles auto, on, off, auto and saves each step", async () => {
   const { api, user } = renderWithApi(<StatusBar />);
   const awake = () => screen.getByRole("button", { name: /thức/i });

@@ -29,6 +29,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// S-CG-1
 test("partially_staged_file_listed_in_both_groups_with_matching_diff", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const staged = await screen.findByRole("group", { name: /staged|đã stage/i });
@@ -39,6 +40,7 @@ test("partially_staged_file_listed_in_both_groups_with_matching_diff", async () 
   expect(api.calls.at(-1)).toEqual({ name: "gitDiff", args: [SID, "a.txt", false] });
 });
 
+// S-CG-1
 test("groups come in the order Staged, Changes, Untracked, each with its count, and an empty group is hidden", async () => {
   renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });
@@ -54,6 +56,7 @@ test("an empty group is not drawn", async () => {
   expect(screen.getAllByRole("group")).toHaveLength(1);
 });
 
+// S-CG-1
 test("the row shows the index letter in Staged and the worktree letter elsewhere; a rename shows old → new", async () => {
   renderWithApi(
     <ChangesView sessionId={SID} />,
@@ -68,6 +71,7 @@ test("the row shows the index letter in Staged and the worktree letter elsewhere
   expect(within(screen.getByRole("group", { name: /chưa theo dõi/i })).getByText("?")).toBeInTheDocument();
 });
 
+// S-CG-4
 test("the header shows the branch and ahead/behind, hidden when both are 0", async () => {
   const { unmount } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   expect(await screen.findByText("demo/toi-uu")).toBeInTheDocument();
@@ -89,6 +93,7 @@ test("shows_clean_state", async () => {
   expect(screen.queryAllByRole("group")).toHaveLength(0);
 });
 
+// S-CG-4
 test("the refresh button asks for the status again", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });
@@ -120,6 +125,7 @@ test("a row in Staged has no Discard; Changes and Untracked rows do", async () =
   expect(screen.getByRole("button", { name: "Bỏ n.txt" })).toBeInTheDocument();
 });
 
+// S-GL-5
 test("discard_needs_two_clicks", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const btn = await screen.findByRole("button", { name: /discard b\.txt|bỏ b\.txt/i });
@@ -152,6 +158,7 @@ test("the discard confirmation goes back after 3 seconds, and only one row asks 
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
 });
 
+// S-CG-3
 test("commit_disabled_until_staged_and_message", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus([file("b.txt", ".", "M")]));
   const commit = await screen.findByRole("button", { name: /^commit$/i });
@@ -174,6 +181,7 @@ test("commit_disabled_until_staged_and_message", async () => {
   expect(screen.queryByRole("group", { name: /staged|đã stage/i })).toBeNull(); // the commit took what was staged
 });
 
+// S-CG-3
 test("Ctrl+Enter in the message box commits", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
@@ -181,6 +189,7 @@ test("Ctrl+Enter in the message box commits", async () => {
   expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SID, "feat: x"] });
 });
 
+// S-CG-3, S-GL-5
 test("a failed commit is shown under the box, keeps the message, and never uses a browser dialog", async () => {
   const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
@@ -227,6 +236,7 @@ test("copy_command_uses_powershell_quoting", async () => {
   expect(box).toHaveValue("it's");
 });
 
+// S-CG-4
 test("refreshes_one_second_after_file_changed_event", async () => {
   vi.useFakeTimers();
   const { api } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
@@ -292,6 +302,7 @@ test("unmounting cancels the pending refresh and the subscription", async () => 
   expect(calls(api, "gitStatus")).toHaveLength(before);
 });
 
+// S-CG-2
 test("clicking a file shows its diff with line numbers and colours by kind", async () => {
   const { container, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   expect(await screen.findByText("Chọn một file để xem diff")).toBeInTheDocument();
@@ -343,6 +354,7 @@ test("a file with nothing to show (a mode change, a binary) says so", async () =
   expect(await screen.findByText("Không có nội dung diff để hiện")).toBeInTheDocument();
 });
 
+// S-CG-2
 test("diff_view_truncates_after_3000_lines", async () => {
   const api = fakeWithStatus();
   const big = "@@ -1,4000 +1,4000 @@\n" + Array.from({ length: 4000 }, () => "+x").join("\n");

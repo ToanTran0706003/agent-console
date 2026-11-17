@@ -7,6 +7,7 @@ import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { SessionCard, cardTree } from "./SessionCard";
 
+// S-SB-6
 test("detailed card shows title, branch, chips, tooltip label", () => {
   renderWithApi(
     <SessionCard
@@ -34,6 +35,7 @@ test("compact hides line 2", () => {
   expect(screen.getByRole("button")).not.toHaveTextContent("fix/total");
 });
 
+// S-GL-7
 test("working status renders spinner class with a text label", () => {
   renderWithApi(<SessionCard session={mkSession({ state: "working", title: "T" })} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
   expect(document.querySelector(".wst.work")).not.toBeNull();
@@ -66,6 +68,7 @@ test("cardTree follows grandchildren under their parent and never drops a sessio
   expect(cardTree([x, y]).map(i => i.session.id).sort()).toEqual(["x", "y"]);
 });
 
+// S-GL-7
 test("every state gets its status look and a state label in the tooltip", () => {
   const looks: [Parameters<typeof mkSession>[0], string, RegExp][] = [
     [{ state: "needs_permission" }, "attention", /Cần quyền/],
@@ -103,6 +106,7 @@ test("the open session's card is on, only in the chat view", () => {
   expect(screen.getByRole("button").classList.contains("on")).toBe(false);
 });
 
+// S-LG-2
 test("the children chip, the project chip and the ticket chip", async () => {
   const { api } = renderWithApi(
     <SessionCard session={mkSession({ project_id: "b", ticket: "UAT-9" })} showProject childCount={2} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />,
@@ -114,6 +118,7 @@ test("the children chip, the project chip and the ticket chip", async () => {
   expect(b).toHaveTextContent("UAT-9");
 });
 
+// S-SB-7
 test("click opens by id; right click and the Menu key and Shift+F10 ask for the context menu", async () => {
   const onOpen = vi.fn(),
     onContextMenu = vi.fn();

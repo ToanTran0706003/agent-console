@@ -174,6 +174,7 @@ async fn spawn_missing_program_sets_error() {
     );
 }
 
+// S-CH-1
 #[tokio::test]
 async fn sleep_then_wake_resumes_with_agent_ref() {
     let t = rt("claude-stream-json-permission.jsonl", vec![]);

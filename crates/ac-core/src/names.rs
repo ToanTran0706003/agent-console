@@ -128,11 +128,13 @@ mod tests {
     use crate::model::BranchPrefix;
     use std::collections::HashSet;
 
+    // S-CW-6
     #[test]
     fn slugify_vietnamese() {
         assert_eq!(slugify("Sửa lỗi Đơn hàng #42!"), "sua-loi-don-hang-42");
         assert_eq!(slugify("  a--b  "), "a-b");
     }
+    // S-CW-6
     #[test]
     fn slugify_caps_at_40() {
         assert!(slugify(&"x".repeat(100)).len() <= 40);
@@ -142,6 +144,7 @@ mod tests {
     fn slugify_empty_falls_back() {
         assert_eq!(slugify("🙂🙂"), "");
     }
+    // S-CW-9
     #[test]
     fn first_words_takes_n() {
         assert_eq!(
@@ -176,6 +179,7 @@ mod tests {
         let none = HashSet::new();
         assert_eq!(pick_creature(&none, 7), pick_creature(&none, 7));
     }
+    // S-CW-7
     #[test]
     fn unique_path_appends_suffix() {
         let d = tempfile::tempdir().unwrap();

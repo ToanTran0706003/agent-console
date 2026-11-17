@@ -38,6 +38,7 @@ function geometry(list: HTMLElement, scrollHeight = 2000) {
   return size;
 }
 
+// S-CH-2
 test("renders markdown, notice keys and streaming draft", async () => {
   const api = new FakeApi();
   renderWithApi(<Transcript sessionId="s-run" />, api);
@@ -56,6 +57,7 @@ test("renders markdown, notice keys and streaming draft", async () => {
   expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 });
 
+// S-CH-2
 test("a Codex draft is replaced by a final text that has the same id", () => {
   const { api } = show([userItem("hi")]);
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "item_1", delta: "Working on" }));
@@ -73,6 +75,7 @@ test("a draft shows even before the session has any item, and is not the empty s
   expect(screen.getByText("first words")).toBeInTheDocument();
 });
 
+// S-CH-2
 test("user bubbles sit right, agent bubbles left, with the attachments of the message", () => {
   show([userItem("Fix the total", ["C:\\work\\notes\\plan.md", "/home/me/shot.png"]), textItem("m:0", "On it.")]);
   const mine = screen.getByText("Fix the total").closest(".tr-row");
@@ -193,6 +196,7 @@ test("a user message is plain text: markdown marks stay as typed", () => {
   expect(screen.getByText("use **bold** and `code`")).toBeInTheDocument();
 });
 
+// S-CH-3
 test("the transcript follows new items while the reader is at the bottom", () => {
   const { api } = show([userItem("a")]);
   const list = screen.getByTestId("transcript-list");
@@ -205,6 +209,7 @@ test("the transcript follows new items while the reader is at the bottom", () =>
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });
 
+// S-CH-3
 test("jump to latest appears when scrolled up", async () => {
   const { api, user } = show([userItem("a")]);
   const list = screen.getByTestId("transcript-list");
@@ -220,6 +225,7 @@ test("jump to latest appears when scrolled up", async () => {
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });
 
+// S-CH-3
 test("scrolling back to the bottom by hand hides the pill, and a streaming draft counts as news", () => {
   const { api } = show([userItem("a")]);
   const list = screen.getByTestId("transcript-list");

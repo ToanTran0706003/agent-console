@@ -91,3 +91,19 @@ it("Ctrl F focuses search and empty results are explicit", async () => {
   await user.type(screen.getByRole("searchbox"), "no-such-setting");
   expect(await screen.findByText("No settings match")).toBeInTheDocument();
 });
+// S-SE-1: "Agents (default agent, default mode, Claude/Codex executable paths with Detect and the version shown)"
+it("Agents: the default agent and form save, a path saves when the box is left, and Detect asks for the versions again", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
+  await user.selectOptions(await screen.findByLabelText("Default agent"), "codex");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_agent: "codex" }] });
+  await user.selectOptions(screen.getByLabelText("Default form"), "terminal");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_mode: "terminal" }] });
+  expect(await screen.findByText("2.1.0 (Claude Code)")).toBeInTheDocument();
+  expect(screen.getByText("codex-cli 0.5.0")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Claude executable"), "C:\tools\claude.exe");
+  await user.tab();
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ claude_path: "C:\tools\claude.exe" }] });
+  const before = api.calls.filter(c => c.name === "appInfo").length;
+  await user.click(screen.getAllByRole("button", { name: "Detect" })[0]!);
+  expect(api.calls.filter(c => c.name === "appInfo").length).toBe(before + 1);
+});

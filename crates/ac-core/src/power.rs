@@ -212,6 +212,7 @@ mod tests {
     use crate::model::{KeepAwake as Mode, Settings};
     use std::sync::{Arc, Mutex};
 
+    // S-ST-2
     #[test]
     fn should_hold_rules() {
         assert!(should_hold(Mode::On, false));
@@ -229,6 +230,7 @@ mod tests {
         }
     }
 
+    // S-ST-2
     #[test]
     fn set_only_calls_backend_on_change() {
         let log = Arc::new(Mutex::new(vec![]));

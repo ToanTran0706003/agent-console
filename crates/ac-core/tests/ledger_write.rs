@@ -240,6 +240,7 @@ async fn failed_atomic_write_keeps_original_and_draft() {
     assert!(!badge(&core, &s.id).logged);
 }
 
+// S-LG-6
 #[test]
 fn badges_use_exact_ticket_and_require_config() {
     let (core, _data, repo, s, _) = setup();
