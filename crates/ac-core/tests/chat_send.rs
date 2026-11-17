@@ -263,11 +263,11 @@ async fn send_to_sleeping_session_wakes_it() {
     assert!(t.core.chat.is_running(&t.session.id));
 }
 
-// S-CW-9: sending the first message names the session; its branch keeps the name it was created with (user decision 17/11/2026)
+// S-CW-9, S-SE-12: sending the first prompt names the session and its auto-created branch once.
 #[tokio::test]
-async fn first_message_renames_an_auto_named_session_but_never_its_branch() {
+async fn first_message_renames_an_auto_named_session_and_branch_once() {
     let t = setup("claude-steer.jsonl", true, false);
-    let old = t.session.worktree.as_ref().unwrap().branch.clone();
+    let branch = "test-user/fix-rounding-in-order-total-please";
     t.core
         .chat
         .send(
@@ -279,7 +279,8 @@ async fn first_message_renames_an_auto_named_session_but_never_its_branch() {
         .unwrap();
     let renamed = t.core.sessions.get(&t.session.id).unwrap();
     assert_eq!(renamed.title, "Fix rounding in order");
-    assert_eq!(renamed.worktree.as_ref().unwrap().branch, old);
+    assert_eq!(renamed.worktree.as_ref().unwrap().branch, branch);
+    assert_eq!(renamed.cwd, t.session.cwd);
     assert!(!renamed.auto_named);
     t.core
         .chat
@@ -288,6 +289,16 @@ async fn first_message_renames_an_auto_named_session_but_never_its_branch() {
     assert_eq!(
         t.core.sessions.get(&t.session.id).unwrap().title,
         renamed.title
+    );
+    assert_eq!(
+        t.core
+            .sessions
+            .get(&t.session.id)
+            .unwrap()
+            .worktree
+            .unwrap()
+            .branch,
+        branch
     );
 }
 

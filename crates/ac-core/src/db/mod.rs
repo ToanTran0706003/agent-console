@@ -54,5 +54,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0005_account_identity.sql")),
         M::up(include_str!("migrations/0006_virtual_usage_snapshots.sql")),
         M::up(include_str!("migrations/0007_orca_import.sql")),
+        M::up(include_str!("migrations/0008_source_control_naming.sql")),
+        M::up(include_str!("migrations/0009_usage_analytics.sql")),
     ])
 }

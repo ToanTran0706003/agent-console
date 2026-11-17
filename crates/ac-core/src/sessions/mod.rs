@@ -30,6 +30,8 @@ use crate::{CoreError, Result};
 use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
 
+type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
+
 pub struct SessionService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
@@ -602,13 +604,48 @@ impl SessionService {
     }
 
     pub fn delete(&self, id: &str, delete_branch: bool) -> Result<bool> {
+        self.delete_inner(id, delete_branch, None)
+    }
+
+    pub(crate) fn is_running(&self, id: &str) -> bool {
+        self.runtime.is_running(id)
+    }
+
+    /// Cleanup revalidates under the same worktree/runtime locks as normal deletion.
+    pub(crate) fn delete_checked(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        check: &dyn Fn(&Session) -> Result<()>,
+    ) -> Result<bool> {
+        self.delete_inner(id, delete_branch, Some(check))
+    }
+
+    fn delete_inner(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        check: Option<&DeleteCheck<'_>>,
+    ) -> Result<bool> {
         let reservation = self
             .worktrees
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let session = self.get(id)?;
+        if let Some(check) = check {
+            check(&session)?;
+        }
         let mut branch_deleted = false;
         self.runtime.stop_then(id, &mut || {
+            let fresh = self.get(id)?;
+            if check.is_some() && fresh != session {
+                return Err(CoreError::Invalid(
+                    "session changed during deletion; preview again".into(),
+                ));
+            }
+            if let Some(check) = check {
+                check(&fresh)?;
+            }
             if let Some(w) = &session.worktree {
                 let project = self.projects.get(&session.project_id)?;
                 let repo = project
@@ -799,10 +836,15 @@ impl SessionService {
         Ok(session)
     }
 
-    /// The first message names a session that still has its creature name: the title becomes the message's first four
-    /// words (S-CW-9). The branch and the worktree keep the name they were created with (user decision 17/11/2026), and a
-    /// message with no words (an attachment alone) names nothing: the next one does.
+    /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
+    /// manual names win and the live worktree directory stays in place.
     pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
-        hooks::first_prompt::rename_from_first_message(&self.db, self.sink.as_ref(), id, text)
+        hooks::first_prompt::rename_from_first_message(
+            &self.db,
+            self.sink.as_ref(),
+            &self.settings.get()?,
+            id,
+            text,
+        )
     }
 }
