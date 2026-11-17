@@ -75,6 +75,7 @@ fn main() {
             commands::accounts::account_add_isolated,
             commands::auth::auth_status,
             commands::auth::open_login_url,
+            commands::auth::open_docs_url,
             commands::auth::login_open,
             commands::auth::login_write,
             commands::auth::login_resize,
