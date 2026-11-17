@@ -447,6 +447,11 @@ export class FakeApi implements Api {
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
+  async openIn(id: string, path: string): Promise<void> {
+    this.log("openIn", id, path);
+    if (!this.seed.settings.general.open_in.some(app => app.id === id)) throw new Error(`unknown open_in id: ${id}`);
+  }
+
   async openInEditor(path: string): Promise<void> {
     this.log("openInEditor", path);
   }

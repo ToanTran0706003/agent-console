@@ -67,6 +67,54 @@ fn patch_ledger(path: &str) -> ProjectPatch {
     }
 }
 
+// S-LG-1
+#[cfg(windows)]
+#[test]
+fn ledger_path_rejects_junction_escape_even_with_missing_parents() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let link = root.path().join("link");
+    let output = ac_core::proc::cmd("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(outside.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for path in [
+        "link/LEDGER.md",
+        "link/not-created/deeper/LEDGER.md",
+        "link/../LEDGER.md",
+    ] {
+        assert!(
+            matches!(
+                ac_core::ledger::ticket::validate_ledger_path(root.path(), path),
+                Err(ac_core::CoreError::Invalid(_))
+            ),
+            "accepted escaping path: {path}"
+        );
+    }
+    assert!(ac_core::ledger::ticket::validate_ledger_path(
+        root.path(),
+        "docs/not-created/LEDGER.md"
+    )
+    .is_ok());
+    std::fs::remove_dir(&link).unwrap();
+    let output = ac_core::proc::cmd("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(ac_core::ledger::ticket::validate_ledger_path(root.path(), "link/LEDGER.md").is_ok());
+    std::fs::remove_dir(link).unwrap();
+}
+
 #[test]
 fn old_project_config_without_ledger_still_loads() {
     let cfg: ProjectConfig = serde_json::from_str(r#"{"branch_prefix":"git_username"}"#).unwrap();
