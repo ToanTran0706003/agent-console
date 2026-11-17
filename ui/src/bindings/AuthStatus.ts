@@ -2,4 +2,4 @@
 import type { AuthMethod } from "./AuthMethod";
 import type { AuthState } from "./AuthState";
 
-export type AuthStatus = { state: AuthState, method: AuthMethod | null, email: string | null, plan: string | null, };
+export type AuthStatus = { state: AuthState, method: AuthMethod | null, email: string | null, plan: string | null, organization?: string, };

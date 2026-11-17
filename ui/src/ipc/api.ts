@@ -124,16 +124,20 @@ export interface Api {
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
   /**
-   * Adds an account and resolves with the whole list. The first of a provider becomes its default. Rejects on an empty label,
+   * Registers an account and resolves with the whole list. Claude stays unselected; Codex selects. Rejects on an empty label,
    * a label that provider already has, or (in the core) a config folder that does not exist.
    */
   accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]>;
-  /** Removes an account and resolves with the list. A provider's default passes to another of its accounts; sessions that used it fall back to the default. */
+  /** Removes an account and resolves with the list. Removing the selection falls back to System default. */
   accountRemove(id: string): Promise<Account[]>;
   /** Makes the account its provider's default (exactly one per provider) and resolves with the list. */
   accountSetDefault(id: string): Promise<Account[]>;
-  /** Renames an account (trimmed, unique within its provider) and resolves with the list. */
-  accountRename(id: string, label: string): Promise<Account[]>;
+  /** Global provider selection, null means the virtual System default. */
+  accountSelect(provider: Provider, id: string | null): Promise<Account[]>;
+  /** Hidden CLI login. New accounts are committed only after a successful identity read. */
+  accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]>;
+  accountLoginCancel(requestId: string): Promise<void>;
+  openLoginUrl(url: string): Promise<void>;
   /** A second login of a provider on a login folder of its own, made under the app data (S-AC-3); resolves with the list, the new account being the provider's one with this label. */
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]>;
   /** Who is logged in under this login folder (`null`: the provider's own default folder), without calling a model. The CLI is started, so it takes up to a couple of seconds (S-AC-5). */

@@ -47,16 +47,61 @@ pub async fn account_add_isolated(
 }
 
 #[tauri::command]
-pub async fn account_rename(
+pub async fn account_select(
     app: AppHandle,
-    id: String,
-    label: String,
+    provider: Provider,
+    id: Option<String>,
 ) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
-    core.accounts
-        .rename(&id, &label)
-        .map_err(|e| e.to_string())?;
-    core.accounts.list().map_err(|e| e.to_string())
+    blocking(move || {
+        if provider == Provider::Claude {
+            if let Some(id) = id.as_deref() {
+                let account = core.accounts.get(id)?;
+                let settings = core.settings.get()?;
+                let status = ac_core::auth::check(
+                    provider,
+                    account.config_dir.as_deref(),
+                    settings.claude_path.as_deref(),
+                );
+                if status.state != ac_core::auth::AuthState::LoggedIn {
+                    return Err(ac_core::CoreError::Invalid(
+                        "Sign in to this Claude account again before selecting it.".into(),
+                    ));
+                }
+            }
+        }
+        core.accounts.select(provider, id.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn account_login(
+    app: AppHandle,
+    provider: Provider,
+    account_id: Option<String>,
+    request_id: String,
+    on_url: tauri::ipc::Channel<ac_core::model::PtyChunk>,
+) -> Result<Vec<Account>, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.login.account_login(
+            &core.accounts,
+            provider,
+            account_id.as_deref(),
+            &request_id,
+            move |data| {
+                let _ = on_url.send(ac_core::model::PtyChunk { data });
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn account_login_cancel(app: AppHandle, request_id: String) -> Result<(), String> {
+    state::core(&app)?.login.cancel_account_login(&request_id);
+    Ok(())
 }
 
 /// Removing an account made by `account_add_isolated` also deletes its folder, which holds the login.

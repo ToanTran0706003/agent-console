@@ -1,6 +1,5 @@
-//! Signing in to an agent CLI (S-AC-7): the CLI's own login command, run in a terminal of its own with the login folder
-//! of the account in its environment. The app only hosts the terminal. It sees no password, no code and no token: the
-//! person types into the CLI, which talks to the provider, and afterwards the app asks `auth::check` who is logged in.
+//! Managed sign-in (S-AC-7): a hidden vendor CLI with an isolated login folder, cancellation and a deadline.
+//! Only a captured Codex sign-in URL reaches the UI. An account is registered after `auth::check` resolves its email.
 
 use std::{
     path::{Path, PathBuf},
@@ -21,7 +20,10 @@ use crate::{
 /// The program and arguments of the CLI's own sign-in: `claude auth login`, `codex login`.
 pub fn login_command(provider: Provider, program: Option<&str>) -> (String, Vec<String>) {
     match provider {
-        Provider::Claude => cli_argv(program.unwrap_or("claude"), &["auth", "login"]),
+        Provider::Claude => cli_argv(
+            program.unwrap_or("claude"),
+            &["auth", "login", "--claudeai"],
+        ),
         Provider::Codex => cli_argv(program.unwrap_or("codex"), &["login"]),
     }
 }
@@ -30,7 +32,176 @@ fn key(id: &str) -> String {
     format!("login:{id}")
 }
 
+/// Only expose an HTTPS sign-in URL, never the rest of the CLI output (which may contain secrets).
+pub fn parse_login_url(output: &str) -> Option<String> {
+    output
+        .split(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '<' | '>'))
+        .find_map(|part| {
+            let start = part.find("https://")?;
+            let url = part[start..].trim_end_matches([')', ']', ',', '.', ';']);
+            let host = url.strip_prefix("https://")?.split('/').next()?;
+            let auth_path =
+                url.contains("/oauth/") || url.contains("/authorize") || url.contains("/device");
+            (matches!(host, "auth.openai.com" | "chatgpt.com" | "login.openai.com") && auth_path)
+                .then(|| url.to_owned())
+        })
+}
+
+fn run_hidden(
+    mut command: std::process::Command,
+    provider: Provider,
+    timeout: std::time::Duration,
+    cancelled: &std::sync::atomic::AtomicBool,
+    on_url: impl Fn(String) + Send + Sync + 'static,
+) -> Result<()> {
+    use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::Instant};
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let callback = Arc::new(on_url);
+    let gateway = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut readers = Vec::new();
+    for mut pipe in [
+        Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>,
+        Box::new(child.stderr.take().unwrap()),
+    ] {
+        let callback = callback.clone();
+        let gateway = gateway.clone();
+        readers.push(std::thread::spawn(move || {
+            let mut pending = String::new();
+            let mut bytes = [0; 1024];
+            while let Ok(count) = pipe.read(&mut bytes) {
+                if count == 0 {
+                    break;
+                }
+                pending.push_str(&String::from_utf8_lossy(&bytes[..count]));
+                if pending.contains("502") || pending.to_lowercase().contains("bad gateway") {
+                    gateway.store(true, Ordering::SeqCst);
+                }
+                // A link can arrive across reads; wait for its line delimiter or EOF.
+                while let Some(end) = pending.find(['\r', '\n']) {
+                    if provider == Provider::Codex {
+                        if let Some(url) = parse_login_url(&pending[..end]) {
+                            callback(url);
+                        }
+                    }
+                    pending.drain(..=end);
+                }
+                if pending.len() > 65536 {
+                    pending.clear();
+                }
+            }
+            if provider == Provider::Codex {
+                if let Some(url) = parse_login_url(&pending) {
+                    callback(url);
+                }
+            }
+        }));
+    }
+    let deadline = Instant::now() + timeout;
+    let result = loop {
+        if cancelled.load(Ordering::SeqCst) {
+            crate::proc::kill_tree(&mut child);
+            break Err(CoreError::Invalid("cancelled".into()));
+        }
+        if Instant::now() >= deadline {
+            crate::proc::kill_tree(&mut child);
+            break Err(CoreError::Invalid(
+                match provider {
+                    Provider::Claude => "Claude sign-in took too long to finish. Please try again.",
+                    Provider::Codex => "Codex sign-in took too long to finish. Please try again.",
+                }
+                .into(),
+            ));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                break if status.success() {
+                    Ok(())
+                } else {
+                    Err(CoreError::Invalid(
+                        match provider {
+                            Provider::Claude => "Claude sign-in failed. Please try again.",
+                            Provider::Codex => "Codex sign-in failed. Please try again.",
+                        }
+                        .into(),
+                    ))
+                }
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(error) => {
+                crate::proc::kill_tree(&mut child);
+                break Err(error.into());
+            }
+        }
+    };
+    for reader in readers {
+        let _ = reader.join();
+    }
+    if provider == Provider::Codex
+        && gateway.load(Ordering::SeqCst)
+        && matches!(&result, Err(CoreError::Invalid(message)) if message == "Codex sign-in failed. Please try again.")
+    {
+        return Err(CoreError::Invalid(
+            "Codex sign-in is temporarily unavailable. Please try again in a minute.".into(),
+        ));
+    }
+    result
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::{sync::atomic::AtomicBool, time::Duration};
+
+    // S-AC-7
+    #[test]
+    fn hidden_login_reports_timeout_cancel_and_gateway_without_exposing_output() {
+        let command = || {
+            let mut command = crate::proc::cmd("cmd.exe");
+            command.args(["/D", "/C", "exit /b 0"]);
+            command
+        };
+        let error = run_hidden(
+            command(),
+            Provider::Codex,
+            Duration::ZERO,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("Codex sign-in took too long to finish. Please try again."));
+        let error = run_hidden(
+            command(),
+            Provider::Claude,
+            Duration::from_secs(2),
+            &AtomicBool::new(true),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("cancelled"));
+        let mut gateway = crate::proc::cmd("cmd.exe");
+        gateway.args(["/D", "/C", "echo 502 Bad Gateway 1>&2 & exit /b 1"]);
+        let error = run_hidden(
+            gateway,
+            Provider::Codex,
+            Duration::from_secs(2),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("Codex sign-in is temporarily unavailable. Please try again in a minute."));
+    }
+}
+
 pub struct LoginService {
+    pending:
+        std::sync::Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     // ponytail: an ended login keeps its (capped) backlog in the PTY table until the app exits; a handful per run.
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
@@ -46,11 +217,131 @@ impl LoginService {
         cwd: PathBuf,
     ) -> Self {
         Self {
+            pending: Default::default(),
             pty,
             settings,
             sink,
             cwd,
         }
+    }
+
+    /// A hidden, cancellable login. New folders are only registered after the CLI returns a real identity.
+    pub fn account_login(
+        &self,
+        accounts: &crate::accounts::AccountService,
+        provider: Provider,
+        account_id: Option<&str>,
+        request_id: &str,
+        on_url: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<Vec<crate::model::Account>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let cancelled = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(request_id.into())
+            .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+            .clone();
+        let result = (|| {
+            let settings = self.settings.get()?;
+            let program = match provider {
+                Provider::Claude => settings.claude_path,
+                Provider::Codex => settings.codex_path,
+            };
+            let saved = account_id.map(|id| accounts.get(id)).transpose()?;
+            if saved
+                .as_ref()
+                .is_some_and(|a| a.provider != provider || a.config_dir.is_none())
+            {
+                return Err(CoreError::Invalid(
+                    "the account belongs to another provider".into(),
+                ));
+            }
+            let root = self.cwd.join("accounts");
+            let dir = saved
+                .as_ref()
+                .and_then(|a| a.config_dir.as_ref())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    root.join(format!("{:?}-{}", provider, new_id()).to_lowercase())
+                });
+            std::fs::create_dir_all(&dir)?;
+            let result = (|| {
+                if cancelled.load(Ordering::SeqCst) {
+                    return Err(CoreError::Invalid("cancelled".into()));
+                }
+                let (program_name, args) = login_command(provider, program.as_deref());
+                let mut command = crate::proc::cmd(program_name);
+                command
+                    .args(args)
+                    .current_dir(&self.cwd)
+                    .envs(config_env(provider, dir.to_str()));
+                let timeout = std::time::Duration::from_secs(match provider {
+                    Provider::Claude => 600,
+                    Provider::Codex => 180,
+                });
+                run_hidden(command, provider, timeout, &cancelled, on_url)?;
+                let identity = crate::auth::check(provider, dir.to_str(), program.as_deref());
+                if cancelled.load(Ordering::SeqCst) {
+                    return Err(CoreError::Invalid("cancelled".into()));
+                }
+                let email = identity
+                    .email
+                    .as_deref()
+                    .filter(|email| !email.trim().is_empty());
+                let email = email.filter(|_| identity.state == crate::auth::AuthState::LoggedIn).ok_or_else(|| CoreError::Invalid(match provider {
+                    Provider::Claude => "Claude sign-in failed. Please try again.",
+                    Provider::Codex => "Codex login completed, but Orca could not resolve the account email.",
+                }.into()))?;
+                match saved.as_ref() {
+                    Some(account) => accounts.authenticated(
+                        &account.id,
+                        email,
+                        identity.organization.as_deref(),
+                    )?,
+                    None => {
+                        accounts.add_authenticated(
+                            provider,
+                            email,
+                            &dir,
+                            identity.organization.as_deref(),
+                        )?;
+                    }
+                }
+                accounts.list()
+            })();
+            if result.is_err() && saved.is_none() {
+                // Only our freshly created direct child; keep the same path safety checks as Remove.
+                crate::accounts::forget_folder(
+                    &crate::model::Account {
+                        id: String::new(),
+                        provider,
+                        label: String::new(),
+                        config_dir: Some(dir.to_string_lossy().into()),
+                        is_default: false,
+                        organization: None,
+                        last_authenticated_at: None,
+                    },
+                    &root,
+                );
+            }
+            result
+        })();
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(request_id);
+        result
+    }
+
+    pub fn cancel_account_login(&self, request_id: &str) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(request_id.into())
+            .or_insert_with(|| Arc::new(AtomicBool::new(true)))
+            .store(true, Ordering::SeqCst);
     }
 
     /// Starts the sign-in of `provider` on `config_dir` (`None`: the CLI's own default folder). `on_data` gets the

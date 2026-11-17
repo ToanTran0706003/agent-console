@@ -2,89 +2,50 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { useUi } from "../../state/ui";
+import { useAccounts } from "../../state/accounts";
 import { renderWithApi } from "../../test/render";
-import { Flash } from "../../ui/flash";
 import { StatusBar } from "./StatusBar";
 
 beforeEach(() => setLanguage("en"));
-
-function twoClaudes() {
+function profiles() {
   const api = new FakeApi();
-  api.seed.accounts.push({ id: "acc-work", provider: "claude", label: "Work", config_dir: "D:\\claude-work", is_default: false });
+  api.seed.accounts.push({ id: "work", provider: "claude", label: "work@example.com", config_dir: "D:/work", is_default: false });
+  api.seed.auth["claude|D:/work"] = { state: "logged_in", method: "account", email: "work@example.com", plan: null };
   return api;
 }
-const show = (api: FakeApi) =>
-  renderWithApi(
-    <>
-      <StatusBar />
-      <Flash />
-    </>,
-    api,
-  );
 
 // S-AC-11
-test("the chip preselects an account in the dialog and waits for confirmation before changing the default", async () => {
-  const api = twoClaudes();
-  const { user } = show(api);
-  await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
-  const menu = await screen.findByRole("menu", { name: "Usage" });
-  expect(await within(menu).findByText("Claude account for new sessions")).toBeInTheDocument();
-  const claude = within(menu).getByRole("menuitemradio", { name: "Claude" });
-  const work = within(menu).getByRole("menuitemradio", { name: "Work" });
-  expect(claude).toHaveAttribute("aria-checked", "true");
-  expect(work).toHaveAttribute("aria-checked", "false");
-  await user.click(work);
-  const dialog = await screen.findByRole("dialog", { name: "Switch Claude account" });
-  expect(within(dialog).getByText("New sessions use the account you pick. Sessions that are already open keep theirs.")).toBeInTheDocument();
-  expect(within(dialog).getByRole("radio", { name: /Work/ })).toBeChecked();
-  expect(api.calls.some(c => c.name === "accountSetDefault")).toBe(false);
-  await user.click(within(dialog).getByRole("button", { name: "Switch" }));
-  await waitFor(() => expect(api.calls).toContainEqual({ name: "accountSetDefault", args: ["acc-work"] }));
-  expect(await screen.findByText("Claude: new sessions use Work")).toBeInTheDocument();
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(api.seed.accounts.find(a => a.id === "acc-work")!.is_default).toBe(true);
-});
-
-// S-AC-11
-test("the account that is the default already is not set again", async () => {
-  const api = twoClaudes();
-  const { user } = show(api);
-  await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
-  await user.click(await screen.findByRole("menuitemradio", { name: "Claude" }));
-  expect(api.calls.some(c => c.name === "accountSetDefault")).toBe(false);
-});
-
-// S-AC-11
-test("a provider with one account has no list to choose from, and the other provider's accounts are not in it", async () => {
-  const { user } = show(twoClaudes());
-  await user.click(await screen.findByRole("button", { name: /codex 16%/i }));
-  const menu = await screen.findByRole("menu", { name: "Usage" });
-  await within(menu).findByText("Codex · 7-day");
-  expect(within(menu).queryByRole("menuitemradio")).toBeNull();
-  expect(within(menu).queryByText("Codex account for new sessions")).toBeNull();
-});
-
-// S-AC-11
-test("a switch that fails stays in the dialog and does not change the default", async () => {
-  const api = twoClaudes();
-  const { user } = show(api);
-  await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
-  api.failNext("accountSetDefault", "database is locked");
-  await user.click(await screen.findByRole("menuitemradio", { name: "Work" }));
-  const dialog = await screen.findByRole("dialog");
-  await user.click(within(dialog).getByRole("button", { name: "Switch" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("database is locked");
-  expect(api.seed.accounts.find(a => a.id === "acc-work")!.is_default).toBe(false);
-});
-
-// S-AC-11
-test("cancelling the chip's account dialog keeps the default", async () => {
-  const api = twoClaudes();
-  const { user } = show(api);
-  await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
-  await user.click(await screen.findByRole("menuitemradio", { name: "Work" }));
-  const dialog = await screen.findByRole("dialog");
-  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+test("chip switches immediately, including System default, without a picker", async () => {
+  const { api, user } = renderWithApi(<StatusBar />, profiles());
+  await user.click(await screen.findByRole("button", { name: /Open Claude details/ }));
+  const menu = await screen.findByRole("menu");
+  expect(await within(menu).findByRole("menuitemradio", { name: /System default/ })).toHaveAttribute("aria-checked", "true");
+  await user.click(await within(menu).findByRole("menuitemradio", { name: "work@example.com" }));
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "accountSelect", args: ["claude", "work"] }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(api.calls.some(c => c.name === "accountSetDefault")).toBe(false);
+  await waitFor(() => expect(within(menu).getByRole("menuitemradio", { name: /work@example.com/ })).toHaveAttribute("aria-checked", "true"));
+  await user.click(within(menu).getByRole("menuitemradio", { name: "System default" }));
+  await waitFor(() => expect(api.seed.accounts.every(a => !a.is_default)).toBe(true));
+});
+
+// S-AC-11
+test.each(["claude", "codex"] as const)("Manage Accounts deep-links to %s", async provider => {
+  const { user } = renderWithApi(<StatusBar />, profiles());
+  await user.click(await screen.findByRole("button", { name: new RegExp(provider, "i") }));
+  await user.click(await screen.findByRole("menuitem", { name: provider === "claude" ? "Manage Accounts…" : "Add another account…" }));
+  expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "accounts" });
+  expect(useAccounts.getState().targetProvider).toBe(provider);
+});
+
+// S-AC-11
+test("signed-out Claude appears in its own group with inline Sign in", async () => {
+  const api = profiles();
+  delete api.seed.auth["claude|D:/work"];
+  const { user } = renderWithApi(<StatusBar />, api);
+  await user.click(await screen.findByRole("button", { name: /Open Claude details/ }));
+  expect(await screen.findByText("Signed out")).toBeInTheDocument();
+  expect(screen.queryByRole("menuitemradio", { name: "work@example.com" })).toBeNull();
+  await user.click(screen.getByRole("menuitem", { name: "Sign in" }));
+  expect(api.calls.find(c => c.name === "accountLogin")?.args.slice(0, 2)).toEqual(["claude", "work"]);
 });

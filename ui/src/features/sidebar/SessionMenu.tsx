@@ -5,7 +5,6 @@ import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
-import { useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { flash } from "../../ui/flash";
@@ -43,10 +42,6 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     );
   };
   const branch = session.worktree?.branch;
-  // only a chat session has an account of its own, and only with two or more of its provider is there another to move to (S-AC-12)
-  const agent = session.agent === "blank" ? null : session.agent;
-  const accounts = useAccounts(s => s.list);
-  const canSwitch = session.mode === "chat" && agent !== null && accounts.filter(a => a.provider === agent).length > 1;
 
   const items: MenuItem[] = [
     { kind: "head", label: session.title },
@@ -95,9 +90,6 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       icon: "plus",
       onSelect: () => useUi.getState().openCreate({ projectId: session.project_id, parentId: session.id }),
     },
-    ...(canSwitch
-      ? [{ kind: "item", label: t("session.switchAccount"), icon: "users", onSelect: () => useAccounts.getState().openDialog({ kind: "pick", provider: agent, sessionId: session.id }) } satisfies MenuItem]
-      : []),
     { kind: "sep" },
     ...(CAN_SLEEP.includes(session.state)
       ? [{ kind: "item", label: t("menu.sleep"), icon: "pause", onSelect: () => void api.sessionSleep(session.id).catch(fail) } satisfies MenuItem]

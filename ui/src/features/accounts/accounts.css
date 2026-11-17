@@ -1,5 +1,41 @@
 @import "@xterm/xterm/css/xterm.css";
 
+.provider-accounts { display: flex; flex-direction: column; gap: 32px; }
+.accounts-intro { margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--line); color: var(--sub); font-size: 12px; }
+.provider-heading { padding: 0 4px; margin-bottom: 12px; }
+.provider-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.provider-heading p { margin: 3px 0; color: var(--sub); font-size: 12px; line-height: 1.5; }
+.provider-card { padding: 0 20px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px #00000008; }
+.provider-setting { padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.provider-setting p, .provider-caption { margin: 4px 0 12px; color: var(--sub); font-size: 12px; }
+.provider-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; font-size: 12px; }
+.provider-toolbar > div, .account-actions { display: flex; align-items: center; gap: 4px; }
+.provider-account { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); text-align: left; transition: background .15s, border-color .15s; }
+.provider-account:hover { background: var(--bg2); border-color: var(--line-strong); }
+.provider-account.active { background: var(--bg2); border-color: var(--line-strong); }
+.provider-account.needs-sign-in { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 5%, transparent); }
+.account-badge.destructive { border-color: var(--bad); color: var(--bad); }
+.account-select { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.account-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 500; }
+.account-main small { overflow: hidden; text-overflow: ellipsis; color: var(--sub); font-size: 11px; }
+.account-badge { height: 16px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--sub); font-size: 10px; font-weight: 500; line-height: 14px; }
+.account-empty { padding: 16px 12px; margin: 12px 0 0; border: 1px dashed var(--line-strong); border-radius: 6px; color: var(--sub); font-size: 12px; line-height: 1.5; }
+.account-error, .account-link { padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 12px; }
+.account-error { border-color: var(--bad); color: var(--bad); }
+.account-link { margin-top: 8px; background: var(--bg2); }
+.account-link p { margin: 0 0 8px; line-height: 1.5; }
+.account-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: account-spin .7s linear infinite; }
+@keyframes account-spin { to { transform: rotate(360deg); } }
+.provider-card .acc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 5px; font-size: 11px; font-weight: 500; }
+.provider-card .acc-btn.sm { height: 24px; padding: 0 8px; }
+.acc-btn.ghost { background: none; color: var(--sub); }
+.acc-btn.outline { border: 1px solid var(--line-strong); background: transparent; }
+.acc-btn.danger:hover { color: var(--bad); }
+.accounts-setup { border-top: 1px solid var(--line); padding-top: 12px; }
+.account-select:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 768px) { .provider-account { flex-wrap: wrap; } .account-actions { flex-basis: 100%; justify-content: flex-end; } }
+
 /* Accounts (S-AC-*, S-OB-*): the status text, the sign-in terminal and the buttons and rows of their dialogs, on tokens */
 .acc-status {
   font-size: 13px;

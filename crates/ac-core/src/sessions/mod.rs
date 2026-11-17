@@ -54,6 +54,9 @@ fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&
 }
 
 impl RuntimeReporter for SessionService {
+    fn bind_account(&self, session_id: &str, account_id: Option<&str>) -> Result<()> {
+        self.bind_launch_account(session_id, account_id)
+    }
     fn agent_ref(&self, session_id: &str) -> Result<Option<String>> {
         SessionService::agent_ref(self, session_id)
     }
@@ -492,6 +495,20 @@ impl SessionService {
         };
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         Ok(session)
+    }
+
+    /// Snapshot the global choice at launch, clearing resume only when the login folder changed.
+    pub fn bind_launch_account(&self, id: &str, account_id: Option<&str>) -> Result<()> {
+        let changed = {
+            let conn = self.db.conn();
+            if conn.execute("UPDATE sessions SET account_id = ?2, agent_ref = NULL, updated_at = ?3 WHERE id = ?1 AND account_id IS NOT ?2", rusqlite::params![id, account_id, now_rfc3339()])? == 0 {
+                None
+            } else { Some(queries::get(&conn, id)?) }
+        };
+        if let Some(session) = changed {
+            self.sink.emit(CoreEvent::SessionChanged(session));
+        }
+        Ok(())
     }
 
     pub fn update(&self, id: &str, patch: SessionPatch) -> Result<Session> {

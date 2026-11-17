@@ -3,107 +3,129 @@ import type { Account } from "../bindings/Account";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { Provider } from "../bindings/Provider";
+import { t } from "../i18n";
 import { currentApi } from "../ipc/context";
+import { errorText } from "../ipc/errorText";
 import { statusKey } from "../ipc/seed";
+import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
+import { useUsage } from "./usage";
 
 export { statusKey };
-
-/** What a login's status is while it is read, and when it could not be read at all. */
 export type StatusEntry = AuthStatus | "checking" | "failed";
 
-/**
- * The dialogs of the accounts feature. One at a time: `login` is the CLI's own sign-in in a terminal, `add` makes a
- * login of its own for another account, `pick` chooses the default account of a provider or, with `sessionId`, the
- * account of one session.
- */
-export type AccountDialog =
-  | { kind: "login"; provider: Provider; configDir: string | null; label: string }
-  | { kind: "add" }
-  | { kind: "pick"; provider: Provider; sessionId?: string };
+/** Distinguish Codex workspaces sharing an email without inventing display names. */
+export function accountDetail(account: Account, accounts: Account[]): string {
+  if (account.provider !== "codex") return account.organization ?? "";
+  const peers = accounts.filter(a => a.provider === "codex" && a.label.toLowerCase() === account.label.toLowerCase());
+  const workspaces = peers.map(a => a.organization).filter(Boolean);
+  const needsId = peers.length > 1 && (workspaces.length !== peers.length || new Set(workspaces).size !== peers.length);
+  let length = Math.min(8, account.id.length);
+  while (needsId && length < account.id.length && peers.some(a => a.id !== account.id && a.id.startsWith(account.id.slice(0, length)))) length++;
+  return [account.organization, needsId ? account.id.slice(0, length) : null].filter(Boolean).join(" · ");
+}
 
+export function accountDisplayLabel(account: Account, accounts: Account[]): string {
+  const detail = accountDetail(account, accounts);
+  return account.provider === "codex" && detail ? `${account.label} (${detail})` : account.label;
+}
+type PendingLogin = { requestId: string; accountId: string | null; url: string | null };
 type AccountsState = {
   list: Account[];
   loaded: boolean;
-  /** Which tools are installed (the welcome flow and the account rows say "not installed" from it); `null` until it is read, and when it could not be. */
   health: HealthReport | null;
   status: Record<string, StatusEntry>;
-  dialog: AccountDialog | null;
-  /** The welcome flow was asked for ("Run setup again"); on a first run `settings.onboarding_done` opens it instead. */
+  pending: Partial<Record<Provider, PendingLogin>>;
   setupOpen: boolean;
-  openDialog(dialog: AccountDialog): void;
-  closeDialog(): void;
+  targetProvider: Provider | null;
   openSetup(): void;
   closeSetup(): void;
-  /** Reads the accounts, once. */
   load(): Promise<void>;
-  /** Every account command answers with the whole list. */
   set(list: Account[]): void;
-  /** Reads who is logged in under this login (the CLI starts, so it takes a moment): "checking" meanwhile. */
   check(provider: Provider, configDir: string | null): Promise<void>;
-  /** Reads every login the accounts use (of one provider, or all), once per login folder. */
   checkAccounts(provider?: Provider): Promise<void>;
-  /** Asks which tools are installed (it starts each of them for its version). */
   refreshHealth(): Promise<void>;
-  /** Makes the account its provider's default. Sessions that followed the default were pinned to the old one by the core, so they are read again. */
-  setDefault(id: string): Promise<void>;
+  select(provider: Provider, id: string | null): Promise<void>;
+  login(provider: Provider, accountId?: string): Promise<void>;
+  cancel(provider: Provider): Promise<void>;
   remove(id: string): Promise<void>;
   reset(): void;
 };
 
 export const useAccounts = create<AccountsState>()((set, get) => ({
-  list: [],
-  loaded: false,
-  health: null,
-  status: {},
-  dialog: null,
-  setupOpen: false,
-  openDialog: dialog => set({ dialog }),
-  closeDialog: () => set({ dialog: null }),
+  list: [], loaded: false, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null,
   openSetup: () => set({ setupOpen: true }),
   closeSetup: () => set({ setupOpen: false }),
   load: async () => {
-    if (get().loaded) return;
-    set({ list: await currentApi().accountsList(), loaded: true });
+    if (!get().loaded) set({ list: (await currentApi().accountsList()).filter(a => a.config_dir !== null), loaded: true });
   },
-  set: list => set({ list, loaded: true }),
+  set: list => set({ list: list.filter(a => a.config_dir !== null), loaded: true }),
   check: async (provider, configDir) => {
     const key = statusKey(provider, configDir);
     set(s => ({ status: { ...s.status, [key]: "checking" } }));
     let entry: StatusEntry;
-    try {
-      entry = await currentApi().authStatus(provider, configDir);
-    } catch {
-      entry = "failed";
-    }
+    try { entry = await currentApi().authStatus(provider, configDir); }
+    catch { entry = "failed"; }
     set(s => ({ status: { ...s.status, [key]: entry } }));
   },
   checkAccounts: async provider => {
     const seen = new Set<string>();
-    const reads = get().list.filter(a => provider === undefined || a.provider === provider).flatMap(a => {
+    const logins: { provider: Provider; config_dir: string | null }[] = [
+      ...(["claude", "codex"] as const).filter(p => !provider || p === provider).map(provider => ({ provider, config_dir: null })),
+      ...get().list.filter(a => !provider || a.provider === provider),
+    ];
+    await Promise.all(logins.flatMap(a => {
       const key = statusKey(a.provider, a.config_dir);
       if (seen.has(key)) return [];
       seen.add(key);
       return [get().check(a.provider, a.config_dir)];
-    });
-    await Promise.all(reads);
+    }));
   },
-  refreshHealth: async () => {
-    set({ health: await currentApi().healthCheck().catch(() => null) });
+  refreshHealth: async () => set({ health: await currentApi().healthCheck().catch(() => null) }),
+  select: async (provider, id) => {
+    try { set({ list: await currentApi().accountSelect(provider, id) }); }
+    catch (e) { flash(`${t(`orca.${provider}.failed`)} ${errorText(e)}`); throw e; }
   },
-  setDefault: async id => {
-    const api = currentApi();
-    set({ list: await api.accountSetDefault(id) });
-    await useSessions.getState().load(api);
+  login: async (provider, accountId) => {
+    if (get().pending[provider]) return;
+    const requestId = crypto.randomUUID();
+    set(s => ({ pending: { ...s.pending, [provider]: { requestId, accountId: accountId ?? null, url: null } } }));
+    try {
+      const list = await currentApi().accountLogin(provider, accountId ?? null, requestId, url => {
+        set(s => {
+          const pending = s.pending[provider];
+          return pending?.requestId === requestId ? { pending: { ...s.pending, [provider]: { ...pending, url } } } : {};
+        });
+      });
+      get().set(list);
+      await get().checkAccounts(provider);
+      if (provider === "claude" && !accountId) flash(`${t("orca.claude.updated")} ${t("orca.claude.added")}`);
+    } catch (e) {
+      if (accountId) await get().checkAccounts(provider);
+      const message = errorText(e).replace(/^invalid:\s*/i, "");
+      if (message !== "cancelled") {
+        flash(`${t(`orca.${provider}.failed`)} ${message}`);
+        throw e;
+      }
+    } finally {
+      set(s => {
+        const pending = { ...s.pending };
+        if (pending[provider]?.requestId === requestId) delete pending[provider];
+        return { pending };
+      });
+    }
+  },
+  cancel: async provider => {
+    const pending = get().pending[provider];
+    if (pending) await currentApi().accountLoginCancel(pending.requestId);
   },
   remove: async id => {
     const api = currentApi();
     set({ list: await api.accountRemove(id) });
-    // the core sets the account of the sessions on it to none
+    useUsage.setState(s => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, reading]) => reading.account_id !== id)) }));
     await useSessions.getState().load(api);
   },
-  reset: () => set({ list: [], loaded: false, health: null, status: {}, dialog: null, setupOpen: false }),
+  reset: () => set({ list: [], loaded: false, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
 }));
-
 resetters.push(() => useAccounts.getState().reset());

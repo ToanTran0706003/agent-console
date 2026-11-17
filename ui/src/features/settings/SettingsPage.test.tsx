@@ -70,17 +70,16 @@ it("no placeholder rows", async () => {
   for (const section of SECTIONS) {
     await user.click(screen.getByRole("button", { name: t(section.labelKey) }));
     if (section.id === "projects") await user.click(await screen.findByRole("tab", { name: "Project C" }));
-    if (section.id === "accounts") await user.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
   expect([...ids].sort()).toEqual(SETTING_ROWS.map(r => r.id).sort());
 });
 // S-SE-1
-it("search finds account form fields without opening the form first", async () => {
+it("search finds the provider accounts card", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("searchbox"), "Config folder");
-  expect(await screen.findByLabelText("Config folder")).toBeInTheDocument();
+  await user.type(screen.getByRole("searchbox"), "Claude accounts");
+  expect(await screen.findByRole("region", { name: "Claude" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Label")).toBeNull();
 });
 // S-SE-1

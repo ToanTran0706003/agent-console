@@ -65,9 +65,18 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: 300px;
+  width: min(368px, calc(100vw - 48px));
   padding: 2px 0 4px;
 }
+.provider-identity { padding: 8px 0; border: 1px solid var(--line); border-radius: 6px; }
+.provider-identity > strong, .provider-identity > small { display: block; padding: 0 8px 6px; }
+.provider-identity > small { color: var(--sub); }
+.account-switch-list { max-height: min(300px, 40vh); overflow: auto; }
+.account-switch-list > button { display: block; width: 100%; padding: 8px; border: 0; border-radius: 5px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.account-switch-list > button:hover { background: var(--bg2); }
+.account-switch-list button:disabled { cursor: default; }
+.signed-out-account { display: flex; justify-content: space-between; gap: 8px; padding: 8px; color: var(--sub); }
+.signed-out-account small { display: block; font-size: 11px; }
 .ur {
   display: grid;
   grid-template-columns: 1fr auto;

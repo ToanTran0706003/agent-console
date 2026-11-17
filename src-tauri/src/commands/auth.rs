@@ -6,6 +6,21 @@ use tauri::AppHandle;
 use super::blocking;
 use crate::state;
 
+/// Open the provider's captured HTTPS sign-in URL in the system browser, never in the WebView.
+#[tauri::command]
+pub async fn open_login_url(url: String) -> Result<(), String> {
+    if ac_core::login::parse_login_url(&url).as_deref() != Some(url.as_str()) {
+        return Err("invalid sign-in URL".into());
+    }
+    blocking(move || {
+        ac_core::proc::cmd("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .status()?;
+        Ok(())
+    })
+    .await
+}
+
 /// Who is logged in under this login folder (`None`: the CLI's own default). The CLI is started, which takes up to a
 /// couple of seconds: off the async workers.
 #[tauri::command]

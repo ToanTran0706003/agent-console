@@ -156,13 +156,15 @@ fn main() {
 async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
     let (core, data, _repo, s) = setup(true, true);
     let exe = fake_program(data.path());
-    core.accounts
+    let account = core
+        .accounts
         .add(
             Provider::Claude,
             "default",
             Some(data.path().to_str().unwrap()),
         )
         .unwrap();
+    core.accounts.set_default(&account.id).unwrap();
     core.settings
         .set(SettingsPatch {
             claude_path: Some(Some(exe.to_string_lossy().into())),

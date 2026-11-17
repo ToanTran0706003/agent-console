@@ -264,36 +264,19 @@ describe("overlays", () => {
     await ready();
     act(() => useAccounts.getState().openSetup());
     expect(await screen.findByRole("dialog", { name: "Thiết lập tài khoản AI" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(5));
+    await waitFor(() => expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(3));
     await settle();
     expect(audit()).toEqual([]);
   });
 
   // S-AC-7
-  it("the sign-in dialog, with its terminal named", async () => {
-    await ready();
-    act(() => useAccounts.getState().openDialog({ kind: "login", provider: "claude", configDir: null, label: "Claude" }));
-    expect(await screen.findByRole("dialog", { name: "Đăng nhập Claude" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Dòng lệnh đăng nhập" })).toBeInTheDocument();
-    expect(audit()).toEqual([]);
-  });
-
-  // S-AC-3
-  it("the dialog for another account", async () => {
-    await ready();
-    act(() => useAccounts.getState().openDialog({ kind: "add" }));
-    expect(await screen.findByRole("dialog", { name: "Đăng nhập tài khoản khác" })).toBeInTheDocument();
-    expect(audit()).toEqual([]);
-  });
-
-  // S-AC-11
-  it("the account picker, a named group of radio buttons", async () => {
+  it("the account removal confirmation", async () => {
     const api = new FakeApi();
     api.seed.accounts.push({ id: "acc-work", provider: "claude", label: "Work", config_dir: "D:\\w", is_default: false });
-    await ready(api);
-    act(() => useAccounts.getState().openDialog({ kind: "pick", provider: "claude" }));
-    expect(await screen.findByRole("dialog", { name: "Đổi tài khoản Claude" })).toBeInTheDocument();
-    expect(screen.getByRole("radiogroup", { name: "Tài khoản" })).toBeInTheDocument();
+    const { user } = await ready(api);
+    act(() => useUi.getState().openSettings("accounts"));
+    await user.click(await screen.findByRole("button", { name: "Xoá" }));
+    expect(await screen.findByRole("dialog", { name: "Xoá tài khoản Claude?" })).toBeInTheDocument();
     expect(audit()).toEqual([]);
   });
 
@@ -314,7 +297,7 @@ describe("overlays", () => {
 
   it("the usage popover of the status bar", async () => {
     const { user } = await ready();
-    await user.click(await screen.findByRole("button", { name: /^Claude \d+%/ }));
+    await user.click(await screen.findByRole("button", { name: /chuyển tài khoản Claude/ }));
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     expect(audit()).toEqual([]);
   });

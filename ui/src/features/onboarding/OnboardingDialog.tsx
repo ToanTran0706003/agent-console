@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { Account } from "../../bindings/Account";
 import type { Provider } from "../../bindings/Provider";
 import { useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -7,7 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
 import { Modal } from "../../ui/Modal";
-import { AccountStatus } from "../accounts/AccountStatus";
+import { ProviderAccounts } from "../settings/sections/AccountsSection";
 import "../accounts/accounts.css";
 
 const PROVIDERS: Provider[] = ["claude", "codex"];
@@ -30,57 +29,6 @@ async function checkEverything() {
 }
 
 /** One login: the provider's default one (with or without an account for it yet) or an account's own folder. */
-function LoginRow(props: { provider: Provider; configDir: string | null; account?: Account }) {
-  const { provider, configDir, account } = props;
-  const t = useT();
-  const api = useApi();
-  const entry = useAccounts(s => s.status[statusKey(provider, configDir)]);
-  const installed = useAccounts(s => s.health === null || s.health[provider] !== null);
-  const [error, setError] = useState("");
-  const name = account?.label ?? t(`agent.${provider}`);
-  const loggedIn = typeof entry === "object" && entry.state === "logged_in";
-  const reading = entry === undefined || entry === "checking";
-
-  const use = async () => {
-    try {
-      useAccounts.getState().set(await api.accountAdd(provider, t(`status.provider.${provider}`), null));
-      setError("");
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-
-  return (
-    <li aria-label={name} className="ob-row">
-      <b className="ob-name">{name}</b>
-      <AccountStatus provider={provider} configDir={configDir} />
-      {installed ? (
-        <span className="ob-actions">
-          {account ? <small className="settings-badge">{t("onboarding.inUse")}</small> : null}
-          {!reading && !loggedIn ? (
-            <button
-              type="button"
-              className="acc-btn sm"
-              onClick={() => useAccounts.getState().openDialog({ kind: "login", provider, configDir, label: name })}
-            >
-              {t("settings.accounts.logIn")}
-            </button>
-          ) : null}
-          {loggedIn && !account ? (
-            <button type="button" className="acc-btn sm" onClick={() => void use()}>
-              {t("onboarding.use")}
-            </button>
-          ) : null}
-        </span>
-      ) : null}
-      {error ? (
-        <p role="alert" className="ob-hint bad">
-          {error}
-        </p>
-      ) : null}
-    </li>
-  );
-}
 
 /**
  * The welcome flow (S-OB-3) for a first run and for "Run setup again": are Git, Claude Code and Codex installed (with how to
@@ -92,12 +40,11 @@ export function OnboardingDialog(props: { onClose: () => void }) {
   const t = useT();
   const api = useApi();
   const health = useAccounts(s => s.health);
-  const list = useAccounts(s => s.list);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void checkEverything();
+    void checkEverything().catch(e => setError(errorText(e)));
   }, [api]);
 
   const finish = async () => {
@@ -112,14 +59,6 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       setBusy(false);
     }
   };
-
-  const logins = PROVIDERS.flatMap(provider => {
-    const own = list.filter(a => a.provider === provider);
-    return [
-      { provider, configDir: null, account: own.find(a => a.config_dir === null) },
-      ...own.filter(a => a.config_dir !== null).map(a => ({ provider, configDir: a.config_dir, account: a })),
-    ];
-  });
 
   return (
     <Modal
@@ -164,15 +103,8 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       </ul>
       <div className="ob-head">
         <h3>{t("onboarding.accounts")}</h3>
-        <button type="button" className="acc-btn sm" onClick={() => useAccounts.getState().openDialog({ kind: "add" })}>
-          {t("onboarding.addAnother")}
-        </button>
       </div>
-      <ul className="ob-list" aria-label={t("onboarding.accounts")}>
-        {logins.map(l => (
-          <LoginRow key={statusKey(l.provider, l.configDir)} {...l} />
-        ))}
-      </ul>
+      <div className="provider-accounts">{PROVIDERS.map(provider => <ProviderAccounts key={provider} provider={provider} />)}</div>
       {error ? (
         <p role="alert" className="login-note bad">
           {error}

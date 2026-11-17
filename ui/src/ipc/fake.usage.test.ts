@@ -5,8 +5,8 @@ import { defaultSeed } from "./seed";
 test("the seed holds claude 82% and codex 16% on seven_day, each on its provider's default account", async () => {
   const list = await new FakeApi(defaultSeed()).usageList();
   expect(list).toMatchObject([
-    { account_id: "acc-claude", provider: "claude", window: "seven_day", used_percent: 82 },
-    { account_id: "acc-codex", provider: "codex", window: "seven_day", used_percent: 16 },
+    { account_id: "system:claude", provider: "claude", window: "seven_day", used_percent: 82 },
+    { account_id: "system:codex", provider: "codex", window: "seven_day", used_percent: 16 },
   ]);
   // a reset time still ahead, so the popover has something to show
   for (const s of list) expect(Date.parse(s.resets_at!)).toBeGreaterThan(Date.now());

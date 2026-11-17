@@ -4,6 +4,9 @@ use crate::Result;
 use super::state::StateInput;
 
 pub trait RuntimeReporter: Send + Sync {
+    fn bind_account(&self, _session_id: &str, _account_id: Option<&str>) -> Result<()> {
+        Ok(())
+    }
     fn agent_ref(&self, _session_id: &str) -> Result<Option<String>> {
         Ok(None)
     }

@@ -213,11 +213,8 @@ export function defaultSeed(): Seed {
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
     ],
     sessions: seedSessions(projects),
-    // one account per provider, both its default, on the provider's own login (no config folder)
-    accounts: [
-      { id: "acc-claude", provider: "claude", label: "Claude", config_dir: null, is_default: true },
-      { id: "acc-codex", provider: "codex", label: "Codex", config_dir: null, is_default: true },
-    ],
+    // System default is virtual; only explicitly added isolated logins are stored.
+    accounts: [],
     // both default logins are signed in, as on the machine of someone who has used the CLIs
     auth: {
       "claude|": { state: "logged_in", method: "account", email: "ada@example.com", plan: "max" },
@@ -350,8 +347,8 @@ export function defaultSeed(): Seed {
     },
     usage: [
       // resets in the future (three days; two hours) whenever the seed is built, so the popover has a time to show
-      { account_id: "acc-claude", provider: "claude", window: "seven_day", used_percent: 82, resets_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString() },
-      { account_id: "acc-codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
+      { account_id: "system:claude", provider: "claude", window: "seven_day", used_percent: 82, resets_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString() },
+      { account_id: "system:codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
     ],
   };
 }

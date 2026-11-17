@@ -13,7 +13,7 @@ use crate::model::{
     Session, SessionState,
 };
 use crate::settings::SettingsService;
-use crate::usage::{account_for_usage, UsageTracker};
+use crate::usage::UsageTracker;
 use crate::{CoreError, Result};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -27,6 +27,7 @@ use super::SessionService;
 struct AgentState {
     generation: String,
     active: bool,
+    usage_account: Option<String>,
 }
 
 #[derive(Default)]
@@ -961,10 +962,22 @@ impl ChatRuntime {
                 AgentKind::Codex => Provider::Codex,
                 AgentKind::Blank => unreachable!(),
             };
-            let account = match &session.account_id {
-                Some(id) => Some(self.accounts.get(id)?),
-                None => self.accounts.default_for(provider)?,
-            };
+            let account = self.accounts.default_for(provider)?;
+            let usage_account = account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| {
+                format!(
+                    "system:{}",
+                    match provider {
+                        Provider::Claude => "claude",
+                        Provider::Codex => "codex",
+                    }
+                )
+            });
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .usage_account = Some(usage_account);
+            sessions.bind_launch_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
             let opts = SpawnOptions {
                 session_id: session.id.clone(),
                 cwd: PathBuf::from(&session.cwd),
@@ -1022,7 +1035,7 @@ impl ChatRuntime {
                         if exited {
                             state.active = false;
                         }
-                        runtime.on_inbound(&id, inbound);
+                        runtime.on_inbound(&id, inbound, state.usage_account.as_deref());
                         drop(state);
                         if initialized {
                             runtime.protocol_write(&id, &callback_generation, true);
@@ -1141,7 +1154,12 @@ impl ChatRuntime {
         sessions.get(id)
     }
 
-    fn on_inbound(self: &Arc<Self>, session_id: &str, inbound: Inbound) {
+    fn on_inbound(
+        self: &Arc<Self>,
+        session_id: &str,
+        inbound: Inbound,
+        usage_account: Option<&str>,
+    ) {
         let result = (|| -> Result<()> {
             let sessions = self.sessions()?;
             match inbound {
@@ -1164,14 +1182,9 @@ impl ChatRuntime {
                             AgentKind::Codex => Provider::Codex,
                             AgentKind::Blank => return Ok(()),
                         };
-                        if let Some(account) = account_for_usage(
-                            session.account_id.as_deref(),
-                            provider,
-                            &self.accounts.list()?,
-                        ) {
-                            usage.record(&account, provider, &window, used_percent, resets_at)?;
+                        if let Some(account) = usage_account {
+                            usage.record(account, provider, &window, used_percent, resets_at)?;
                         }
-                        // ponytail: no account → no usage row
                     }
                 }
                 Inbound::Event(event @ AgentEvent::Exited { code }) => {
