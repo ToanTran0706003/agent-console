@@ -56,6 +56,16 @@
 .ob-name { width: 96px; flex: none; font-weight: 500; }
 .ob-hint { flex-basis: 100%; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .ob-hint.bad { color: var(--destructive); }
+.ob-compact .ob-head { margin-top: var(--space-3); }
+.ob-compact .ob-head:first-child { margin-top: 0; }
+.ob-compact .ob-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 108px; min-height: 44px; padding: var(--space-1h) var(--space-3); }
+.ob-compact .ob-row > .tooltip-trigger { min-width: 0; }
+.ob-compact .acc-status { width: 100%; }
+.ob-compact .ob-name { width: 88px; }
+.ob-missing { color: var(--destructive); border-color: var(--destructive); }
+.ob-login-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.ob-compact .ob-row > .btn { justify-self: end; }
+.ob-manage { margin-top: var(--space-2); }
 /* P9b: provider rows are settings rows; the label side is the select button */
 .account-row[data-active] .account-title { font-weight: 600; }
 .account-select { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--foreground); text-align: left; cursor: pointer; }

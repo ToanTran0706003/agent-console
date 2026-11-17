@@ -560,4 +560,19 @@ export const vi: Record<keyof typeof en, string> = {
   // --- G2 setup notices (Rust contract 00:21) ---
   "notice.setup_done": "Đã chạy xong script thiết lập worktree",
   "notice.setup_failed": "Script thiết lập worktree bị lỗi; agent vẫn khởi động bình thường",
+  // --- A2-A first run, empty and error states ---
+  "a2a.firstProject": "Thêm dự án đầu tiên",
+  "a2a.firstProjectDescription": "{app} làm việc trong thư mục mã nguồn của bạn. Thêm một thư mục để bắt đầu phiên đầu tiên.",
+  "a2a.onboardingIntro": "{app} chạy Claude Code và Codex trên máy bạn. Kiểm tra nhanh trước khi bắt đầu.",
+  "a2a.signedOut": "Chưa đăng nhập",
+  "a2a.signIn": "Đăng nhập",
+  "a2a.manageAccounts": "Quản lý tài khoản trong Cài đặt",
+  "a2a.getStarted": "Bắt đầu",
+  "a2a.installHelp": "Cách cài",
+  "a2a.gitStatusError": "Không đọc được trạng thái git",
+  "a2a.retry": "Thử lại",
+  "a2a.restart": "Khởi động lại",
+  "a2a.claudeMissing": "Claude Code chưa được cài trên máy này.",
+  "a2a.codexMissing": "Codex chưa được cài trên máy này.",
+  "a2a.gitMissing": "Không tìm thấy Git. Cài Git để tạo worktree.",
 };

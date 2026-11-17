@@ -559,4 +559,19 @@ export const en = {
   // --- G2 setup notices (Rust contract 00:21) ---
   "notice.setup_done": "Worktree setup script finished",
   "notice.setup_failed": "Worktree setup script failed; the agent started anyway",
+  // --- A2-A first run, empty and error states ---
+  "a2a.firstProject": "Add your first project",
+  "a2a.firstProjectDescription": "{app} works inside your code folders. Add one to start your first session.",
+  "a2a.onboardingIntro": "{app} runs Claude Code and Codex on your computer. A quick check before you start.",
+  "a2a.signedOut": "Not signed in",
+  "a2a.signIn": "Sign in",
+  "a2a.manageAccounts": "Manage accounts in Settings",
+  "a2a.getStarted": "Get started",
+  "a2a.installHelp": "How to install",
+  "a2a.gitStatusError": "Could not read the git status",
+  "a2a.retry": "Try again",
+  "a2a.restart": "Restart",
+  "a2a.claudeMissing": "Claude Code is not installed on this computer.",
+  "a2a.codexMissing": "Codex is not installed on this computer.",
+  "a2a.gitMissing": "Git was not found. Install Git to create worktrees.",
 } as const;

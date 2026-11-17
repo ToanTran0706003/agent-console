@@ -18,12 +18,14 @@
   border-bottom: 1px solid var(--border);
 }
 .chg-head > .tooltip-trigger { min-width: 0; flex: none; }
+.chg-head > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .chg-head .sp { flex: 1; }
 .chg-branch {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  width: 136px;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   padding: 0 6px;
   border-radius: 4px;
@@ -44,7 +46,7 @@
 }
 .chg-ab > .tooltip-trigger { width: 40px; min-width: 0; }
 .chg-ab span[aria-label] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chg-error, .chg-commit-err {
+.chg-commit-err {
   margin: 0;
   color: var(--destructive);
   font-size: 12px;
@@ -52,7 +54,8 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.chg-error { padding: 8px 16px; background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+.chg-error > .i { color: var(--destructive); }
+.chg-error .settings-description { font-family: var(--font-mono); font-size: 12px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .chg-list { flex: 1; min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }
 .chg-clean {
   display: flex;

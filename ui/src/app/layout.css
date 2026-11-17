@@ -35,6 +35,8 @@
 }
 .main-empty h1 { margin: 0; color: var(--foreground); font-size: 15px; line-height: 20px; font-weight: 600; }
 .main-empty p { margin: 0; font-size: 13px; line-height: 18px; }
+.main-git-warning { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); width: max-content; max-width: calc(100vw - var(--railw) - 48px); color: var(--status-warning-text); }
+.main-git-warning p { display: flex; align-items: center; gap: var(--space-1); }
 .details {
   grid-column: 3;
   grid-row: 2;

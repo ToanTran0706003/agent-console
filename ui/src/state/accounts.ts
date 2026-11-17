@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Account } from "../bindings/Account";
+import type { AppInfo } from "../bindings/AppInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { HealthReport } from "../bindings/HealthReport";
@@ -37,6 +38,7 @@ type AccountsState = {
   loaded: boolean;
   orcaImport: OrcaImportStatus | null;
   health: HealthReport | null;
+  appInfo: AppInfo | null;
   status: Record<string, StatusEntry>;
   pending: Partial<Record<Provider, PendingLogin>>;
   setupOpen: boolean;
@@ -57,7 +59,7 @@ type AccountsState = {
 };
 
 export const useAccounts = create<AccountsState>()((set, get) => ({
-  list: [], loaded: false, orcaImport: null, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null,
+  list: [], loaded: false, orcaImport: null, health: null, appInfo: null, status: {}, pending: {}, setupOpen: false, targetProvider: null,
   openSetup: () => set({ setupOpen: true }),
   closeSetup: () => set({ setupOpen: false }),
   load: async () => {
@@ -93,7 +95,13 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
       return [get().check(a.provider, a.config_dir)];
     }));
   },
-  refreshHealth: async () => set({ health: await currentApi().healthCheck().catch(() => null) }),
+  refreshHealth: async () => {
+    const api = currentApi();
+    await Promise.all([
+      api.healthCheck().then(health => set({ health }), () => set({ health: null })),
+      api.appInfo().then(appInfo => set({ appInfo })),
+    ]);
+  },
   select: async (provider, id) => {
     try { set({ list: await currentApi().accountSelect(provider, id) }); }
     catch (e) { flash(`${t(`accounts.${provider}.failed`)} ${errorText(e)}`); throw e; }
@@ -137,6 +145,6 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
     useUsage.setState(s => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, reading]) => reading.account_id !== id)) }));
     await useSessions.getState().load(api);
   },
-  reset: () => set({ list: [], loaded: false, orcaImport: null, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
+  reset: () => set({ list: [], loaded: false, orcaImport: null, health: null, appInfo: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
 }));
 resetters.push(() => useAccounts.getState().reset());

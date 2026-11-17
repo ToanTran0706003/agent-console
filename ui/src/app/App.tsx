@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
+import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
 import { UI_SCALES, useSettings } from "../state/settings";
@@ -124,7 +125,7 @@ function AppBody() {
       setPhase({ name: "ready" });
     }, fail);
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
-    api.appInfo().catch(fail);
+    api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, fail);
     useProjects.getState().load(api).catch(fail);
     useHosts.getState().load(api).catch(fail);
     useSessions.getState().load(api).catch(fail);
@@ -203,11 +204,24 @@ function StartupFailure({ message }: { message: string }) {
 
 function ShellEmpty() {
   const t = useT();
+  const noProjects = useProjects(s => !s.projects.some(p => !p.hidden));
+  const missingGit = useAccounts(s => s.appInfo?.git_version === null);
+  const [checking, setChecking] = useState(false);
+  const recheck = async () => {
+    setChecking(true);
+    try { await useAccounts.getState().refreshHealth(); }
+    catch (e) { flash(errorText(e)); }
+    finally { setChecking(false); }
+  };
   return <div className="main-empty" data-testid="shell-empty">
-    <Icon name="chat" size={32} strokeWidth={1.5} />
-    <h1>{t("shell.emptyTitle")}</h1>
-    <p>{t("main.empty")}</p>
-    <button type="button" className="btn btn-default btn-sm" onClick={() => useUi.getState().openCreate()}>{t("shell.newSession")}</button>
-    <kbd className="kbd">Ctrl N</kbd>
+    <Icon name={noProjects ? "folder" : "chat"} size={32} strokeWidth={1.5} />
+    {missingGit ? <div className="main-git-warning" role="status">
+      <p><Icon name="alert" size={14} />{t("a2a.gitMissing")}</p>
+      <button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}>{t("settings.accounts.refresh")}</button>
+    </div> : null}
+    <h1>{t(noProjects ? "a2a.firstProject" : "shell.emptyTitle")}</h1>
+    <p>{t(noProjects ? "a2a.firstProjectDescription" : "main.empty")}</p>
+    <button type="button" className="btn btn-default btn-sm" onClick={() => noProjects ? useUi.getState().openDialog({ kind: "addProject" }) : useUi.getState().openCreate()}>{t(noProjects ? "sidebar.addProject" : "shell.newSession")}</button>
+    {noProjects ? null : <kbd className="kbd">Ctrl N</kbd>}
   </div>;
 }
