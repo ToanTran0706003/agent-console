@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agents;
 pub mod auth;
+pub mod cleanup;
 pub mod db;
 pub mod error;
 pub mod events;
@@ -74,6 +75,7 @@ pub struct Core {
     pub data_dir: PathBuf,
     pub(crate) orca_root: Option<PathBuf>,
     pub(crate) orca_sync: Mutex<()>,
+    pub(crate) cleanup: cleanup::Scheduler,
 }
 
 impl Core {
@@ -188,7 +190,14 @@ impl Core {
                 ..Default::default()
             })?;
         }
+        let cleanup = cleanup::Scheduler::start(
+            settings.clone(),
+            Arc::clone(&projects),
+            sessions.clone(),
+            pty.clone(),
+        );
         let core = Core {
+            cleanup,
             db,
             accounts,
             settings,
@@ -341,6 +350,7 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        self.cleanup.stop();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
         self.sessions.stop_running();
@@ -357,6 +367,7 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        self.cleanup.stop();
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
         }

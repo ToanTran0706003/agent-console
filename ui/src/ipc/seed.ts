@@ -39,7 +39,9 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
   quick_commands: { items: [] },
   shortcuts: { bindings: {}, terminal_policy: "app_first" },
-  source_control: {}, worktree: {}, cleanup: {}, usage: {},
+  source_control: {}, worktree: {},
+  cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  usage: {},
 };
 
 
