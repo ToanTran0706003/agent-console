@@ -647,7 +647,8 @@ fn a_first_message_without_words_keeps_the_creature_title_and_waits_for_the_next
     let kept = svc.get(&s.id).unwrap();
     assert_eq!(kept.title, s.creature);
     assert!(kept.auto_named);
-    svc.rename_from_first_message(&s.id, "now with words").unwrap();
+    svc.rename_from_first_message(&s.id, "now with words")
+        .unwrap();
     assert_eq!(svc.get(&s.id).unwrap().title, "now with words");
 }
 

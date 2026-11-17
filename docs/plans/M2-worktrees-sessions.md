@@ -357,6 +357,8 @@ Expected: 1 passed.
 
 On a git error in step 7, nothing is inserted and the git error is returned. Its message reaches the dialog.
 
+> DEVIATION (17/11/2026, user decision "Branch for this worktree", S-CW-10): step 4 names the folder after the **name** first (`slugify(name)`), then `input.branch`, then the creature, so a typed name keeps its own folder when the branch is an existing one (`feat/x` no longer nests the worktree under `feat/`). Step 6 is unchanged: an existing branch is checked out, a taken *new* branch is still refused with git's message and nothing is created; the Create dialog never sends one, it asks `SessionService::branch_plan(&input) -> Result<Option<BranchPlan>>` first (`BranchPlan { branch, exists, checked_out_at, free_name }`, `model.rs`; `None` for a folder project, or when there is neither a name with letters nor a branch). `worktree::checked_out_at(repo, branch)` reads `git worktree list --porcelain`.
+
 `delete`:
 1. `runtime.stop`.
 2. `remove_worktree(force = false)`. On error, return it and keep the session.

@@ -54,7 +54,11 @@ pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitEr
     let found = list
         .split("\n\n")
         .filter(|block| block.lines().any(|line| line == wanted))
-        .find_map(|block| block.lines().find_map(|line| line.strip_prefix("worktree ")));
+        .find_map(|block| {
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix("worktree "))
+        });
     Ok(found.map(|path| {
         Path::new(path)
             .components()

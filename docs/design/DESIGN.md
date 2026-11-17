@@ -42,7 +42,8 @@ User decision 16/11/2026: replicate Orca's composer. Source of truth: Orca's own
 - No prompt box: the agent opens and waits; you type the first message in the chat, as in Orca.
 - Keys: Enter in the name → Agent picker; Enter on the Agent picker → Create; Ctrl+Enter anywhere → Create; Esc closes.
 - Our only addition: the session form (Messages / Terminal) as a small segmented control on the Agent label row, remembered (`ac-nsmode`); hidden for Blank Terminal.
-- Left out on purpose: GitHub/Linear/GitLab tabs (not connected here), the source popover with "Use … as workspace name", setup-script block, sparse checkout, "Create more", existing-branch radio. Dropped from the old dialog: message box, attachments, AI account, run-after, plan approval, risk flag (project settings cover them).
+- **Branch for this worktree** (user decision 17/11/2026, Orca's radio group): appears under the name field only when the branch the form leads to already exists. Two outlined options on `--surface`, the chosen one on `--blue-soft` with a `--blue` border: **New branch** ("Create a new local branch", with the "New branch name" field, placeholder "Automatic name") and **Existing branch** ("New commits go on this branch."). A refusal (a branch another worktree has checked out, a new name that exists) is one line in `--bad` inside the option it belongs to, and Create is disabled while it stands. In Vietnamese "branch" is "nhánh" (S-GL-1).
+- Left out on purpose: GitHub/Linear/GitLab tabs (not connected here), the source popover with "Use … as workspace name", setup-script block, sparse checkout, "Create more". Dropped from the old dialog: message box, attachments, AI account, run-after, plan approval, risk flag (project settings cover them).
 
 ## Add a project (1:1 with Orca)
 

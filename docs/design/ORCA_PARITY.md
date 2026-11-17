@@ -58,6 +58,7 @@ Ký hiệu:
 | Chạy trên (Run on) | Danh sách máy + "Add host" + "Set project location" | Danh sách máy | 🟡 |
 | Tab GitHub / Linear / GitLab, ô gợi ý "Use … as workspace name", setup script, sparse checkout, "Create more" | Có | Không có | ❌ (cần kết nối thật) |
 | Dạng phiên Tin nhắn \| Terminal | Đặt trong Cài đặt › Agents, "Open agents as" | Công tắc ngay trong hộp thoại | 🔵 |
+| Nhánh đã có: radio **"Branch for this worktree"** | Khi nhánh sắp dùng đã tồn tại: "New branch" (ô "New branch name", gợi ý "Automatic name") hoặc "Existing branch" ("New commits go on this branch.") | ✅ Có từ 17/11/2026 (S-CW-10): lõi trả `session_branch_plan`, hộp thoại hỏi khi gõ. Nhánh đang được worktree khác checkout: báo lý do, nút Tạo tắt khi chọn "Nhánh có sẵn" | ✅ |
 
 ## 4. Khu vực chính: một phiên
 

@@ -307,6 +307,7 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
 | `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
+| `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
 | `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
