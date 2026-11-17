@@ -73,11 +73,11 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
 - [x] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)
 - [x] M4-T05 `ChatRuntime`: ghi transcript, máy trạng thái, sự kiện, resume, ngủ/đánh thức
-- [ ] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
-- [ ] M4-T07 Xin quyền: chuyển tiếp, hạn chót, tự từ chối, lệnh `session_permission`
-- [ ] M4-T08 UI transcript (bong bóng, gom lệnh, suy nghĩ, file đổi, markdown, stream, "Tới mới nhất")
-- [ ] M4-T09 UI ô soạn tin (đính kèm, Gửi↔Dừng, Enter/Ctrl Enter, thẻ tin chờ, dòng gợi ý, Esc)
-- [ ] M4-T10 UI thẻ xin quyền (lý do, đếm ngược, A/D, trạng thái đã trả lời)
+- [x] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
+- [x] M4-T07 Xin quyền: chuyển tiếp, hạn chót, tự từ chối, lệnh `session_permission`
+- [x] M4-T08 UI transcript (bong bóng, gom lệnh, suy nghĩ, file đổi, markdown, stream, "Tới mới nhất")
+- [x] M4-T09 UI ô soạn tin (đính kèm, Gửi↔Dừng, Enter/Ctrl Enter, thẻ tin chờ, dòng gợi ý, Esc)
+- [x] M4-T10 UI thẻ xin quyền (lý do, đếm ngược, A/D, trạng thái đã trả lời)
 
 ### M5 — Chat với Codex
 - [x] M5-T01 `codex.rs`: phân tích/mã hoá JSON-RPC thuần, test phát lại fixture
@@ -91,24 +91,24 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 ### M7 — Giám sát
 - [ ] M7-T01 UI Xem song song + phím
-- [ ] M7-T02 Bảng lệnh Ctrl K
+- [x] M7-T02 Bảng lệnh Ctrl K
 - [x] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
 - [x] M7-T04 Giữ máy thức (Windows API) + cài đặt
 - [x] M7-T05 Thông báo Windows
 - [x] M7-T06 Bảng Chi tiết + Mở trong VS Code / mở thư mục
 
 ### M8 — Sổ ticket tự động
-- [ ] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
-- [ ] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
-- [ ] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
-- [ ] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
-- [ ] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
+- [x] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
+- [x] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
+- [x] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
+- [x] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
+- [x] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
 
 ### M9 — Cài đặt & phát hành
-- [ ] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu
-- [ ] M9-T02 Cài đặt: Tài khoản / Dự án / Máy chủ
+- [x] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu
+- [x] M9-T02 Cài đặt: Tài khoản / Dự án / Máy chủ
 - [ ] M9-T03 Nhớ kích thước cửa sổ, log ra file, kiểm tra sức khoẻ (git/claude/codex)
-- [ ] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
+- [x] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
 - [ ] M9-T05 Đóng gói bộ cài NSIS + biểu tượng + quy trình build
 - [ ] M9-T06 Rà soát truy cập (a11y), hoàn thiện, đối chiếu toàn bộ SPEC
 

@@ -40,14 +40,14 @@ test("ptyExit records the exit like the core, then announces the new state; it i
     items.push(e);
   });
   api.on("session-changed", s => order.push(`state:${s.state}`));
-  api.ptyExit("s-run", 7);
+  api.ptyExit("s-start", 7);
   // the core appends `exited` first and moves the state after it, so a view that sees the state already has the item
   expect(order).toEqual(["transcript", "state:exited"]);
-  expect(items[0]).toMatchObject({ session_id: "s-run", item: { seq: 1, event: { type: "exited", code: 7 } } });
-  expect(api.sessions.find(s => s.id === "s-run")!.state).toBe("exited");
-  api.ptyExit("s-run", null);
+  expect(items[0]).toMatchObject({ session_id: "s-start", item: { seq: 1, event: { type: "exited", code: 7 } } });
+  expect(api.sessions.find(s => s.id === "s-start")!.state).toBe("exited");
+  api.ptyExit("s-start", null);
   expect(items[1]).toMatchObject({ item: { seq: 2, event: { type: "exited", code: null } } });
-  expect((await api.sessionOpen("s-run")).map(i => i.seq)).toEqual([1, 2]);
+  expect((await api.sessionOpen("s-start")).map(i => i.seq)).toEqual([1, 2]);
   expect(api.calls.map(c => c.name)).toEqual(["sessionOpen"]);
 });
 

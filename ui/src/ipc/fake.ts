@@ -1,23 +1,32 @@
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
+import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { ScannedRepo } from "../bindings/ScannedRepo";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -271,8 +280,18 @@ export class FakeApi implements Api {
       created_at: now,
       updated_at: now,
     };
+    session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
     this.emit("session-changed", structuredClone(session));
+    const prior = session.ticket ? this.ledgerPrior(project, session.ticket) : null;
+    if (prior) {
+      const rejected = prior.section.rejected;
+      const text = `Prior work on ${prior.ticket} (from the project ledger):\nLast retest: ${prior.section.last_retest ?? "none recorded"}\n` +
+        (rejected.length ? "Tried, rejected — do not retry these without new evidence:" + rejected.map(r => `\n- ${r.approach} (evidence: ${r.evidence ?? "not recorded"})`).join("") : "Tried, rejected: none recorded");
+      const item: TranscriptItem = { seq: 1, at: now, event: { type: "notice", text } };
+      this.seed.transcripts[session.id] = [item];
+      this.emit("transcript-appended", { session_id: session.id, item: structuredClone(item) });
+    }
     return structuredClone(session);
   }
 
@@ -504,7 +523,7 @@ export class FakeApi implements Api {
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
-        config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null },
+        config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null },
       };
     });
     this.seed.projects.push(...made);
@@ -520,6 +539,156 @@ export class FakeApi implements Api {
       this.failures.delete(name);
       throw new Error(message);
     }
+  }
+
+  async ledgerDraft(sessionId: string): Promise<DraftResult> {
+    this.log("ledgerDraft", sessionId);
+    const session = this.sessionById(sessionId);
+    if (session.ticket === null) throw new Error("Session has no ticket");
+    const project = this.projectById(session.project_id);
+    if (!project.config.ledger) throw new Error("Ledger is not configured for this project");
+    const now = new Date().toISOString();
+    const fields: Record<string, string> = {
+      ticket: session.ticket, title: session.title, date: now.slice(0, 10), commit: "n/a",
+      symptom: "unknown", root_cause: "unknown", fix: "unknown", tests: "unknown", rejected: "  - none", risks: "unknown",
+    };
+    let body = project.config.ledger.template.replace(/\{([^}]*)\}/g, (whole, key: string) => Object.hasOwn(fields, key) ? fields[key]! : whole);
+    if (!body.startsWith(`## ${session.ticket}`)) body = `## ${session.ticket} — ${session.title}\n\n${body}`;
+    const result: DraftResult = {
+      draft: { id: crypto.randomUUID(), session_id: session.id, project_id: project.id, ticket: session.ticket, body_md: body, status: "draft", created_at: now, written_at: null },
+      source: "template", note: "Drafted from the template only: browser demo has no agent",
+    };
+    this.ledgerDrafts.set(result.draft.id, structuredClone(result.draft));
+    return result;
+  }
+
+  async ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    this.log("ledgerPriorForText", projectId, text);
+    const project = this.projectById(projectId);
+    const ticket = this.ledgerTicket(project, text);
+    return ticket === null ? null : this.ledgerPrior(project, ticket);
+  }
+
+  private ledgerTicket(project: Project, text: string): string | null {
+    const pattern = project.config.ticket_pattern;
+    if (pattern === null) return null;
+    try {
+      return new RegExp(pattern).exec(text)?.[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Read the configured fake file using the core's heading, rejected-block and retest rules. */
+  private ledgerPrior(project: Project, ticket: string): PriorAttempts | null {
+    if (!project.config.ledger) return null;
+    const md = (this.seed.ledgerFiles?.[project.id] ?? "").replace(/\r\n/g, "\n");
+    const section = md.split(/(?=^## )/m).find(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === ticket);
+    if (!section) return null;
+    const [heading, ...lines] = section.split("\n");
+    const label = lines.findIndex(l => /tried, rejected|đã thử, không dùng/i.test(l));
+    const bullets: string[] = [];
+    if (label >= 0) {
+      for (const line of lines.slice(label + 1)) {
+        if (!/^(?:  |\t)- /.test(line)) break;
+        bullets.push(line.trimStart().slice(2));
+      }
+      if (!bullets.length) {
+        const line = lines[label]!;
+        const colon = line.indexOf(":");
+        if (colon >= 0) bullets.push(line.slice(colon + 1).replace(/\*\*/g, ""));
+      }
+    }
+    const rejected = bullets.map(b => b.trim()).filter(b => b !== "" && b.toLowerCase() !== "none").map(b => {
+      const separator = / — | - evidence: | because /.exec(b);
+      return separator ? {
+        approach: b.slice(0, separator.index).trim(),
+        evidence: b.slice(separator.index + separator[0].length).trim().replace(/^evidence: /, ""),
+      } : { approach: b, evidence: null };
+    });
+    const retest = lines.find(l => /retest/i.test(l));
+    return { ticket, section: {
+      ticket, heading: heading!.slice(3), body: lines.join("\n"), rejected,
+      last_retest: retest === undefined ? null : retest.trim().replace(/^- /, "").replace(/\*\*/g, "").replace(/^.*?retest/i, "").trim(),
+    } };
+  }
+
+  private ledgerDrafts = new Map<string, LedgerDraft>();
+
+  async ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    this.log("ledgerWrite", draftId, body);
+    const draft = this.savedLedgerDraft(draftId);
+    const project = this.projectById(draft.project_id);
+    const config = project.config.ledger;
+    if (!config) throw new Error("Ledger is not configured for this project");
+    let depth = 0;
+    if (/^(?:[/\\]|[A-Za-z]:)/.test(config.path) || config.path.split(/[/\\]/).some(part => {
+      if (part === "..") return --depth < 0;
+      if (part && part !== ".") depth++;
+      return false;
+    })) throw new Error("Ledger path must stay inside the project folder");
+    const files = this.seed.ledgerFiles ??= {};
+    const original = files[project.id] ?? "";
+    const ending = original.includes("\r\n") ? "\r\n" : "\n";
+    const sections = original.replace(/\r\n/g, "\n").split(/(?=^## )/m);
+    const index = sections.findIndex(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === draft.ticket);
+    const edited = body.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    let text: string;
+    if (index >= 0) {
+      sections[index] = edited + (index < sections.length - 1 ? "\n\n" : "\n");
+      text = sections.join("");
+    } else {
+      const previous = original.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+      text = previous ? `${previous}\n\n${edited}` : edited;
+    }
+    files[project.id] = (text.replace(/\n+$/, "") + "\n").replace(/\n/g, ending);
+    draft.status = "written";
+    draft.written_at = new Date().toISOString();
+    draft.body_md = body;
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+    return structuredClone(draft);
+  }
+
+  async ledgerDiscard(draftId: string): Promise<void> {
+    this.log("ledgerDiscard", draftId);
+    this.savedLedgerDraft(draftId).status = "discarded";
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+  }
+
+  async ledgerBadges(): Promise<LedgerBadge[]> {
+    this.log("ledgerBadges");
+    return this.computeLedgerBadges();
+  }
+
+  private savedLedgerDraft(id: string): LedgerDraft {
+    const draft = this.ledgerDrafts.get(id);
+    if (!draft) throw new Error(`not found: ledger draft ${id}`);
+    return draft;
+  }
+
+  private computeLedgerBadges(): LedgerBadge[] {
+    return this.sessions.map(s => {
+      const project = this.projectById(s.project_id);
+      const logged = [...this.ledgerDrafts.values()].some(d => d.session_id === s.id && d.status === "written");
+      return {
+        session_id: s.id, logged,
+        not_logged: s.ticket !== null && project.config.ledger !== null && (s.state === "done" || s.work_status === "done") && !logged,
+        tried: s.ticket === null ? 0 : this.ledgerPrior(project, s.ticket)?.section.rejected.length ?? 0,
+      };
+    });
+  }
+
+  health: HealthReport = { git: "git version 2.54.0", claude: "Claude Code 2.1.0", codex: "codex-cli 0.5.0", webview: "157.0" };
+  logsPath = "C:\\Users\\demo\\AppData\\Roaming\\com.agentconsole.app\\logs";
+
+  async healthCheck(): Promise<HealthReport> {
+    this.log("healthCheck");
+    return structuredClone(this.health);
+  }
+
+  async logsDir(): Promise<string> {
+    this.log("logsDir");
+    return this.logsPath;
   }
 
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
@@ -640,5 +809,190 @@ export class FakeApi implements Api {
       return file;
     });
     return { status, files };
+  }
+
+  // ---- M4 chat: send, queue, stop, permission ----
+  /** The messages waiting for each session's turn to end. */
+  private queues = new Map<string, QueuedMessage[]>();
+  /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
+  private turns = new Map<string, ReturnType<typeof setTimeout>>();
+  private nextQueuedId = 1;
+  private nextMessageId = 1;
+
+  async sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
+    this.log("sessionSend", id, text, attachments, steer);
+    return this.deliver(id, text, attachments, steer);
+  }
+
+  /** The core's `ChatRuntime::interrupt`: the notice says why, the state waits for the user, and the next queued message goes out. A session that runs no turn is left alone. */
+  async sessionStop(id: string): Promise<void> {
+    this.log("sessionStop", id);
+    if (!this.busy(this.sessionById(id))) return;
+    this.cancelTurn(id);
+    for (const request_id of this.unanswered(id)) {
+      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true });
+    }
+    this.appendItem(id, { type: "notice", text: "notice.stopped" });
+    this.moveTo(id, "waiting_input");
+    this.endTurn(id);
+  }
+
+  async sessionQueueList(id: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueList", id);
+    this.sessionById(id);
+    return structuredClone(this.queues.get(id) ?? []);
+  }
+
+  /** Like the core, deleting a message that is not there is not an error. */
+  async sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueRemove", id, queuedId);
+    this.sessionById(id);
+    this.queues.set(
+      id,
+      (this.queues.get(id) ?? []).filter(m => m.id !== queuedId),
+    );
+    return this.announceQueue(id);
+  }
+
+  async sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueSendNow", id, queuedId);
+    this.sessionById(id);
+    const message = (this.queues.get(id) ?? []).find(m => m.id === queuedId);
+    if (!message) throw new Error(`not found: queued message ${queuedId}`);
+    this.deliver(id, message.text, message.attachments, true);
+    this.queues.set(
+      id,
+      (this.queues.get(id) ?? []).filter(m => m.id !== queuedId),
+    );
+    return this.announceQueue(id);
+  }
+
+  async sessionQueueClear(id: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueClear", id);
+    this.sessionById(id);
+    this.queues.set(id, []);
+    return this.announceQueue(id);
+  }
+
+  /** The core's `ChatRuntime::answer_permission`: the answer goes on the transcript and the agent carries on (it says so 800 ms later). A request answered already, or never made, is "already answered". */
+  async sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
+    this.log("sessionPermission", id, requestId, decision);
+    this.sessionById(id);
+    if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
+    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
+    this.moveTo(id, "working");
+    this.cancelTurn(id);
+    this.turns.set(
+      id,
+      setTimeout(() => this.finishTurn(id, decision.type === "allow" ? "Done." : "Understood, I will not run it."), 800),
+    );
+  }
+
+  /** Request ids the session asked and nobody answered yet, oldest first. */
+  private unanswered(id: string): string[] {
+    const items = this.seed.transcripts[id] ?? [];
+    const answered = new Set(items.flatMap(i => (i.event.type === "permission_resolved" ? [i.event.request_id] : [])));
+    return items.flatMap(i => (i.event.type === "permission_requested" && !answered.has(i.event.request_id) ? [i.event.request_id] : []));
+  }
+
+  /** A turn is on while the agent works or waits for a permission answer. */
+  private busy(session: Session): boolean {
+    return session.state === "working" || session.state === "needs_permission";
+  }
+
+  /**
+   * The core's `ChatRuntime::send`. A busy agent queues the message unless `steer` injects it into the turn (a notice says
+   * so while it works); an idle one (a sleeping one is woken) logs it, starts working and answers "Received: <text>" 800 ms later.
+   */
+  private deliver(id: string, text: string, attachments: string[], steer: boolean): SendOutcome {
+    const session = this.sessionById(id);
+    if (text.trim() === "" && attachments.length === 0) throw new Error("empty message");
+    if (session.agent === "blank") throw new Error("blank sessions have no agent");
+    const busy = this.busy(session);
+    if (busy && !steer) {
+      const queue = this.queues.get(id) ?? [];
+      const queued: QueuedMessage = {
+        id: `fake-q-${this.nextQueuedId++}`,
+        session_id: id,
+        position: Math.max(-1, ...queue.map(m => m.position)) + 1,
+        text,
+        attachments: [...attachments],
+      };
+      this.queues.set(id, [...queue, queued]);
+      this.announceQueue(id);
+      return { type: "queued", queued: structuredClone(queued) };
+    }
+    if (steer && session.state === "working") this.appendItem(id, { type: "notice", text: "notice.steered" });
+    this.appendItem(id, { type: "user_message", text, attachments: [...attachments], steered: steer });
+    if (!busy) {
+      this.moveTo(id, "working");
+      this.cancelTurn(id);
+      this.turns.set(
+        id,
+        setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
+      );
+    }
+    return { type: "sent" };
+  }
+
+  /** The agent is done with `reply`, unless the turn was stopped, the session put to sleep or removed meanwhile. */
+  private finishTurn(id: string, reply: string): void {
+    this.turns.delete(id);
+    if (this.seed.sessions.find(s => s.id === id)?.state !== "working") return;
+    this.appendItem(id, { type: "assistant_text", id: `fake-msg-${this.nextMessageId++}:0`, text: reply });
+    this.moveTo(id, "waiting_input");
+    this.endTurn(id);
+  }
+
+  /** `turn_completed`, then one queued message goes out: one per finished turn. */
+  private endTurn(id: string): void {
+    this.appendItem(id, { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
+    const [next, ...rest] = this.queues.get(id) ?? [];
+    if (!next) return;
+    this.queues.set(id, rest);
+    this.announceQueue(id);
+    this.deliver(id, next.text, next.attachments, false);
+  }
+
+  private cancelTurn(id: string): void {
+    clearTimeout(this.turns.get(id));
+    this.turns.delete(id);
+  }
+
+  /** Tells the UI the queue as it is now (`queue-changed`) and returns it. */
+  private announceQueue(id: string): QueuedMessage[] {
+    const items = structuredClone(this.queues.get(id) ?? []);
+    this.emit("queue-changed", { session_id: id, items: structuredClone(items) });
+    return items;
+  }
+
+  /** What the core's `append_event` does: the next `seq`, the item on the transcript `sessionOpen` returns, and `transcript-appended`. */
+  private appendItem(id: string, event: AgentEvent): void {
+    const items = (this.seed.transcripts[id] ??= []);
+    const item: TranscriptItem = { seq: (items.at(-1)?.seq ?? 0) + 1, at: new Date().toISOString(), event };
+    items.push(item);
+    this.emit("transcript-appended", { session_id: id, item: structuredClone(item) });
+  }
+
+  // ---- M4 composer: files ----
+  /** What `pickFiles` resolves with. Stays set until a test changes it. */
+  nextPickedFiles: string[] = [];
+  private fileDropHandlers = new Set<(paths: string[]) => void>();
+
+  async pickFiles(): Promise<string[]> {
+    this.log("pickFiles");
+    return [...this.nextPickedFiles];
+  }
+
+  onFileDrop(handler: (paths: string[]) => void): () => void {
+    this.fileDropHandlers.add(handler);
+    return () => {
+      this.fileDropHandlers.delete(handler);
+    };
+  }
+
+  /** Test and dev helper: files are dropped on the window. Not a command, so not in `calls`. */
+  dropFiles(paths: string[]): void {
+    for (const handler of [...this.fileDropHandlers]) handler([...paths]);
   }
 }

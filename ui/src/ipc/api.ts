@@ -4,16 +4,24 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -25,6 +33,10 @@ export type EventPayload = {
   "usage-changed": UsageSnapshot;
   /** The window got the focus soon after a toast: the session the toast was about (Windows does not report the click itself). */
   "open-session": { id: string };
+  "ledger-changed": LedgerBadge;
+  // M4 chat
+  "queue-changed": { session_id: string; items: QueuedMessage[] };
+  "assistant-delta": { session_id: string; id: string; delta: string };
 };
 export type EventName = keyof EventPayload;
 
@@ -123,4 +135,36 @@ export interface Api {
   notifyTest(): Promise<void>;
   /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
   openFolder(path: string): Promise<void>;
+  ledgerDraft(sessionId: string): Promise<DraftResult>;
+  ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
+  ledgerDiscard(draftId: string): Promise<void>;
+  ledgerBadges(): Promise<LedgerBadge[]>;
+  healthCheck(): Promise<HealthReport>;
+  logsDir(): Promise<string>;
+
+  // ---- M4 chat: send, queue, stop, permission ----
+  /**
+   * Gives the session's agent a message. `sent`: it went out now (a sleeping session is woken first). `queued`: the agent was
+   * busy and `steer` was off, so it waits and is sent when the turn ends. `steer` injects it into the running turn instead.
+   * Rejects, sending nothing, on an empty message, an attachment that is not a file, or a session without an agent.
+   */
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome>;
+  /** Stops the running turn; the agent process stays and the session waits for input. Whatever is queued goes out next. */
+  sessionStop(id: string): Promise<void>;
+  /** The messages waiting for the turn to end, oldest first. */
+  sessionQueueList(id: string): Promise<QueuedMessage[]>;
+  /** Deletes one queued message. Every queue command resolves with the queue as it is now. */
+  sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]>;
+  /** Sends a queued message at once, into the running turn, and leaves the others queued. */
+  sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]>;
+  sessionQueueClear(id: string): Promise<QueuedMessage[]>;
+  /** The user's answer to a permission request. Rejects with "This request was already answered" when it is gone: answered, or auto-denied at its deadline. */
+  sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void>;
+
+  // ---- M4 composer: files ----
+  /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
+  pickFiles(): Promise<string[]>;
+  /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
+  onFileDrop(handler: (paths: string[]) => void): () => void;
 }

@@ -2,6 +2,7 @@
 
 mod bridge;
 mod commands;
+mod logging;
 mod notify;
 mod state;
 
@@ -13,30 +14,37 @@ use notify::Notifier;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 fn main() {
-    tracing_subscriber::fmt().init();
     // Made here, not in `setup`: the event sink the core opens with needs it, and so do the window events below.
     let notifier = Arc::new(Notifier::new(true));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
         .on_window_event(|window, event| {
-            // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
-            if let WindowEvent::Focused(focused) = event {
-                if window.label() != "main" {
-                    return;
-                }
-                let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
-                    return;
-                };
-                if let Some(id) = notifier.set_focused(*focused, Instant::now()) {
-                    if let Err(e) = window.emit("open-session", serde_json::json!({ "id": id })) {
-                        tracing::warn!("could not emit open-session: {e}");
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
+                WindowEvent::Focused(focused) => {
+                    let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
+                        return;
+                    };
+                    if let Some(id) = notifier.set_focused(*focused, Instant::now()) {
+                        if let Err(e) = window.emit("open-session", serde_json::json!({ "id": id }))
+                        {
+                            tracing::warn!("could not emit open-session: {e}");
+                        }
                     }
                 }
+                WindowEvent::CloseRequested { .. } => shutdown(window.app_handle()),
+                _ => {}
             }
         })
         .setup(move |app| {
+            let data_dir = app.path().app_data_dir()?;
+            app.manage(logging::init_logging(&data_dir));
             if let Some(window) = app.get_webview_window("main") {
                 notifier.set_focused(window.is_focused().unwrap_or(true), Instant::now());
             }
@@ -83,6 +91,13 @@ fn main() {
             commands::sessions::session_sleep,
             commands::sessions::session_wake,
             commands::sessions::repo_branches,
+            commands::sessions::session_send,
+            commands::sessions::session_stop,
+            commands::sessions::session_queue_list,
+            commands::sessions::session_queue_remove,
+            commands::sessions::session_queue_send_now,
+            commands::sessions::session_queue_clear,
+            commands::sessions::session_permission,
             commands::pty::pty_open,
             commands::pty::pty_write,
             commands::pty::pty_resize,
@@ -96,10 +111,25 @@ fn main() {
             commands::usage::usage_list,
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
-            commands::system::open_folder
+            commands::system::open_folder,
+            commands::ledger::ledger_draft,
+            commands::ledger::ledger_prior_for_text,
+            commands::ledger::ledger_write,
+            commands::ledger::ledger_discard,
+            commands::ledger::ledger_badges,
+            commands::app::health_check,
+            commands::app::logs_dir
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Agent Console");
+        .build(tauri::generate_context!())
+        .expect("error while building Agent Console")
+        .run(|app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                shutdown(app);
+            }
+        });
 }
 
 fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, String> {
@@ -108,4 +138,11 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, Stri
     Core::open(&data_dir, sink)
         .map(Arc::new)
         .map_err(|e| e.to_string())
+}
+
+fn shutdown(app: &AppHandle) {
+    // Core::shutdown is idempotent; close and exit events may both reach this hook.
+    if let Some(state) = app.try_state::<state::AppState>() {
+        state.core.shutdown();
+    }
 }

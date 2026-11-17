@@ -69,8 +69,8 @@ async function renderChat(ui: ReactElement, api = new FakeApi()) {
 
 test("the open session fills the view: header, the chat tab with its empty state, the other tabs' slots one at a time", async () => {
   const { user } = await renderChat(<ChatView />);
-  act(() => useUi.getState().openSession("s-run"));
-  expect(await screen.findByRole("heading", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
+  act(() => useUi.getState().openSession("s-start")); // a session that has not started: nothing to read yet
+  expect(await screen.findByRole("heading", { name: "oarfish" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByTestId("chat-body")).toHaveTextContent("Chưa có tin nhắn");
   expect(screen.queryByTestId("terminal-slot")).toBeNull();

@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
+import { useLedger } from "../../state/ledger";
 import { flash } from "../../ui/flash";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
@@ -72,7 +73,11 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
         kind: "item",
         label: t(workStatusKey(status)),
         checked: session.work_status === status,
-        onSelect: () => void api.sessionUpdate(session.id, { work_status: status }).catch(fail),
+        onSelect: () => void api.sessionUpdate(session.id, { work_status: status }).then(async updated => {
+          if (status !== "done" || !updated.ticket) return;
+          await useLedger.getState().load(api);
+          if (useLedger.getState().badges[session.id]?.not_logged) useLedger.getState().openReview(session.id);
+        }).catch(fail),
       }),
     ),
     { kind: "sep" },

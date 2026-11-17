@@ -1,12 +1,15 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::model::{Project, QueuedMessage, Session, Settings, TranscriptItem, UsageSnapshot};
+use crate::model::{
+    LedgerBadge, Project, QueuedMessage, Session, Settings, TranscriptItem, UsageSnapshot,
+};
 
 /// Something the core tells the UI about. Each milestone adds its own variants
 /// (ARCHITECTURE §6.2): settings, projects, sessions and persisted transcript items.
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)] // The shared event contract requires SessionChanged(Session).
 pub enum CoreEvent {
+    LedgerChanged(LedgerBadge),
     SettingsChanged(Settings),
     UsageChanged(UsageSnapshot),
     ProjectsChanged(Vec<Project>),
@@ -33,6 +36,7 @@ impl CoreEvent {
     /// The event name the UI listens to (kebab-case).
     pub fn name(&self) -> &'static str {
         match self {
+            CoreEvent::LedgerChanged(_) => "ledger-changed",
             CoreEvent::SettingsChanged(_) => "settings-changed",
             CoreEvent::UsageChanged(_) => "usage-changed",
             CoreEvent::ProjectsChanged(_) => "projects-changed",
@@ -47,6 +51,7 @@ impl CoreEvent {
     /// The JSON the UI receives: the inner value of a tuple variant, the object of a struct variant.
     pub fn payload(&self) -> serde_json::Value {
         match self {
+            CoreEvent::LedgerChanged(b) => to_json(b),
             CoreEvent::SettingsChanged(s) => to_json(s),
             CoreEvent::UsageChanged(s) => to_json(s),
             CoreEvent::ProjectsChanged(p) => to_json(p),

@@ -2,6 +2,7 @@
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
@@ -10,17 +11,25 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -215,7 +224,81 @@ export class TauriApi implements Api {
     return invoke<void>("notify_test");
   }
 
+  ledgerDraft(sessionId: string): Promise<DraftResult> {
+    return invoke<DraftResult>("ledger_draft", { sessionId });
+  }
+
+  ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    return invoke<PriorAttempts | null>("ledger_prior_for_text", { projectId, text });
+  }
+
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    return invoke<LedgerDraft>("ledger_write", { draftId, bodyMd: body });
+  }
+
+  ledgerDiscard(draftId: string): Promise<void> {
+    return invoke<void>("ledger_discard", { draftId });
+  }
+
+  ledgerBadges(): Promise<LedgerBadge[]> {
+    return invoke<LedgerBadge[]>("ledger_badges");
+  }
+
+  healthCheck(): Promise<HealthReport> {
+    return invoke<HealthReport>("health_check");
+  }
+
+  logsDir(): Promise<string> {
+    return invoke<string>("logs_dir");
+  }
+
   openFolder(path: string): Promise<void> {
     return invoke<void>("open_folder", { path });
+  }
+
+  // ---- M4 chat: send, queue, stop, permission ----
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
+    return invoke<SendOutcome>("session_send", { id, text, attachments, steer });
+  }
+
+  sessionStop(id: string): Promise<void> {
+    return invoke<void>("session_stop", { id });
+  }
+
+  sessionQueueList(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_list", { id });
+  }
+
+  sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_remove", { id, queuedId });
+  }
+
+  sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_send_now", { id, queuedId });
+  }
+
+  sessionQueueClear(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_clear", { id });
+  }
+
+  sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
+    return invoke<void>("session_permission", { id, requestId, decision });
+  }
+
+  // ---- M4 composer: files ----
+  async pickFiles(): Promise<string[]> {
+    return (await open({ multiple: true, directory: false })) ?? [];
+  }
+
+  onFileDrop(handler: (paths: string[]) => void): () => void {
+    let cancelled = false;
+    // `onDragDropEvent` is async but callers need a synchronous unsubscribe, as in `on`
+    const pending = getCurrentWebview().onDragDropEvent(e => {
+      if (!cancelled && e.payload.type === "drop") handler(e.payload.paths);
+    });
+    return () => {
+      cancelled = true;
+      void pending.then(unlisten => unlisten());
+    };
   }
 }

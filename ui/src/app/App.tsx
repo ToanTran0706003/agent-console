@@ -3,7 +3,10 @@ import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DetailsPane } from "../features/details/DetailsPane";
+import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
+import { useLedger } from "../state/ledger";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
+import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { useT } from "../i18n";
@@ -20,6 +23,7 @@ import { useHotkey } from "../ui/hotkeys";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
+import { SettingsPage } from "../features/settings/SettingsPage";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
@@ -32,9 +36,11 @@ export default function App() {
   const dialog = useUi(s => s.dialog);
   const currentSessionId = useUi(s => s.currentSessionId);
   const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
+  const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
+  useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
   useHotkey(
@@ -99,11 +105,13 @@ export default function App() {
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
-      <main className="main">{view === "chat" && <ChatView />}</main>
+      <main className="main">{view === "chat" && <ChatView />}{view === "settings" && <SettingsPage />}</main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       <StatusBar />
       <Flash />
+      <Palette />
       <CreateWorktreeDialog />
+      {reviewSessionId ? <LedgerReviewDialog sessionId={reviewSessionId} onClose={() => useLedger.getState().closeReview()} /> : null}
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
       ) : null}

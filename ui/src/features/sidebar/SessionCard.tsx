@@ -3,9 +3,11 @@ import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useProjects } from "../../state/projects";
 import { useUi } from "../../state/ui";
+import { useLedger } from "../../state/ledger";
 import { Icon } from "../../ui/Icon";
 import { stateKey, statusVisual } from "./status";
 import "./cards.css";
+import "../ledger/ledger.css";
 
 /**
  * A session in the sidebar (S-SB-6): the status icon, the title (semibold while unread, with "Unread:" for screen
@@ -25,6 +27,7 @@ export function SessionCard(props: {
 }) {
   const { session: s, child, showProject, childCount = 0, layout, onOpen, onContextMenu } = props;
   const t = useT();
+  const badge = useLedger(l => l.badges[s.id]);
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
   const classes = ["ns", "wc", layout, s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
@@ -65,6 +68,9 @@ export function SessionCard(props: {
             ) : null}
             <span className="wbr">{s.worktree?.branch ?? ""}</span>
             {s.ticket ? <span className="wck">{s.ticket}</span> : null}
+            {badge?.logged ? <span className="wck ledger-logged">{t("ledger.chip.logged")}</span> : null}
+            {badge?.not_logged ? <span className="wck ledger-not-logged">{t("ledger.chip.notLogged")}</span> : null}
+            {badge && badge.tried > 0 ? <span className="wck">{t("ledger.chip.tried", { n: badge.tried })}</span> : null}
             {s.note ? (
               <span className="wck" title={s.note}>
                 <Icon name="file" size={12} />

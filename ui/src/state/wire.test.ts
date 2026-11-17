@@ -3,6 +3,7 @@ import { FakeApi } from "../ipc/fake";
 import { mkSession } from "../test/factories";
 import { useProjects } from "./projects";
 import { useSessions } from "./sessions";
+import { useTranscript } from "./transcript";
 import { wireStores } from "./wire";
 
 test("wireStores sends projects-changed to the projects store and session events to the sessions store, until it is undone", () => {
@@ -34,4 +35,16 @@ test("a project that disappears takes its sessions out of the store (the core dr
   expect(Object.values(useSessions.getState().byId).some(s => s.project_id === "b")).toBe(false);
   expect(Object.values(useSessions.getState().byId).some(s => s.project_id === "a")).toBe(true);
   off();
+});
+
+test("assistant-delta reaches the transcript store as a draft, until it is undone", () => {
+  const api = new FakeApi();
+  useTranscript.getState().reset();
+  const off = wireStores(api);
+  api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "Hel" });
+  api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "lo" });
+  expect(useTranscript.getState().drafts["s-run"]).toEqual({ id: "msg_1", text: "Hello" });
+  off();
+  api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "!" });
+  expect(useTranscript.getState().drafts["s-run"]?.text).toBe("Hello");
 });

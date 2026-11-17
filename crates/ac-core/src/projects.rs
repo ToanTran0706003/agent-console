@@ -283,6 +283,8 @@ impl ProjectService {
     }
 
     fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
+        let settings =
+            crate::settings::SettingsService::new(self.db.clone(), self.sink.clone()).get()?;
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let (count, max_sort): (i64, i64) = tx.query_row(
@@ -298,8 +300,11 @@ impl ProjectService {
             .iter()
             .map(|p| path_key(p))
             .collect();
-        let config = serde_json::to_string(&ProjectConfig::default())
-            .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
+        let config = serde_json::to_string(&ProjectConfig {
+            branch_prefix: settings.default_branch_prefix,
+            ..ProjectConfig::default()
+        })
+        .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
         let mut ids = Vec::new();
         for (i, d) in drafts.into_iter().enumerate() {
             // The repo check comes first: adding the same folder twice should say so, not complain about the name.

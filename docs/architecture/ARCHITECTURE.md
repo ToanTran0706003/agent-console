@@ -14,7 +14,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | PTY | `portable-pty` | 0.8+ | ConPTY on Windows |
 | Rust → TS types | `ts-rs` | 10+ | one source of truth for IPC types |
 | Errors | `thiserror` in `ac-core`, `anyhow` only inside tests/tools | | |
-| Logging | `tracing` + `tracing-subscriber` + `tracing-appender` (daily file in app data dir, keep 7) | | |
+| Logging | `tracing` + `tracing-subscriber` + `tracing-appender` (daily file in app data dir, keep 7) | `tracing-appender = "0.2"` | `AC_LOG` overrides the default `info` level |
 | Regex | `regex` | 1.x | user-supplied ticket patterns (M8) |
 | IDs | `uuid` v7 (time-ordered) as `String` | | sortable |
 | Time | `chrono` (UTC, RFC 3339 strings over IPC) | | |
@@ -153,6 +153,7 @@ pub struct Repo { id, project_id, name, path, default_branch }
 pub struct ProjectConfig { branch_prefix: BranchPrefix, ticket_pattern: Option<String>, ledger: Option<LedgerConfig> /* M8 */ }
 pub struct LedgerConfig { path: String, template: String }
 pub enum BranchPrefix { None, GitUsername, Custom(String) }   // default GitUsername
+// Settings.default_branch_prefix: BranchPrefix = GitUsername; SettingsPatch.default_branch_prefix: Option<BranchPrefix> (M9-T01)
 pub enum HostKind { Local, Wsl }
 pub struct Host { id, kind: HostKind, name, distro: Option<String>, enabled: bool }
 pub enum Provider { Claude, Codex }
@@ -329,6 +330,8 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `usage_list` | – | `Vec<UsageSnapshot>` | M7 |
 | `open_in_editor` | `path` | `()` (runs `code <path>`) | M2 |
 | `ledger_*` | see M8 plan | | M8 |
+| `health_check` | – | `HealthReport { git: Option<String>, claude: Option<String>, codex: Option<String>, webview: Option<String> }` (configured agent paths; shell fills WebView2) | M9 |
+| `logs_dir` | – | `String` (absolute OS path from `logging::logs_dir`; UI never joins paths) | M9 |
 
 ### 6.2 Events (core → UI, `app.emit(name, payload)`)
 
