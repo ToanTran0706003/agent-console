@@ -715,6 +715,12 @@ FakeApi:
 
 > NOTE (M2-T05, 17/11): `FakeApi.seed.transcripts` (`ipc/seed.ts`) holds only `s-perm`'s transcript: `session_started`, `user_message`, `assistant_text`, then `permission_requested` `req-1` (tool `Bash`, input `{"command":"git push"}`) whose `deadline` is 10 minutes after the seed was built. `FakeApi.sessionOpen(id)` returns `seed.transcripts[id] ?? []`; this task adds transcripts for the other seeded sessions.
 
+> DEVIATION (17/11): dependencies `react-markdown` 10.1.0 and `remark-gfm` 4.0.1, the two ARCHITECTURE §1 lists and this plan names; nothing else installed. The agent's markdown renders without raw HTML. A link must not navigate the app window (there is no opener plugin), so a click on it copies the address (`session.copied`); an image would load from the network, so only its description shows. A code block's Copy puts the code on the clipboard without the line end markdown adds, and flashes `chat.copied`.
+> DEVIATION (17/11): `groupTranscript` goes a little beyond the rules above, each for what a real transcript does. (1) A tool that waits for permission writes `tool_started`, `permission_requested`, `permission_resolved`, `tool_finished`: the finish (and a `file_changed` with the tool's id) joins the block its start is in, so the card sits between two halves of one group instead of a second group that only holds a tick. (2) The Windows shell tool `PowerShell` counts as a command next to `Bash`. (3) `turn_completed` ends a run of tools, so two turns are two groups. (4) A group with nothing to count (a finish whose start is not in the transcript) still names itself `tools.used` with its item count, so its button is never empty. (5) A `permission_resolved` with no request before it shows nothing.
+> DEVIATION (17/11): the draft also ends on `turn_completed`, `error` and `exited`, not only on its final text (a stopped turn has none, and its draft would stay for ever), and `append` of a `seq` it already has still ends a matching draft. `noticeText` (in `group.ts`) translates `Error` messages that start with `notice.` too: `notice.cli_missing` arrives as an `Error`, not a `Notice`. Two keys beyond the table: `chat.copied`, and `notice.codex_permissions_unsupported` (M5-T02's notice has no key anywhere else).
+> DEVIATION (17/11): `Thought` is a button only when the agent gave a summary (it usually does not: PROTOCOLS §1); otherwise it is a plain line, since a button that opens nothing is an empty promise to a screen reader. `permission` blocks are drawn by M4-T10; until then `Transcript` renders nothing for them.
+> DEVIATION (17/11): the seed gets transcripts for `s-a1`, `s-a2` (ends in an error and an exit), `s-a3`, `s-run` and `s-wait`; `s-start` has not started and the two terminal sessions keep only their exits, so they stay empty. `s-run` holds exactly one fenced block and no inline code (the plan's test finds it with `findByRole('code')`); `s-wait` holds a table, inline code, a failed tool, a diff and a notice. Two existing tests counted on `s-run` having no transcript: `fake.pty.test.ts`'s exit case now uses `s-start`, and `ChatView.test.tsx`'s empty-state case opens `s-start`. The plan's `Transcript` test renders the component alone, which opens nothing, so the tests here load the store (`fetch` in `act`) first; `ChatView` gives `Transcript` a `key` per session so the scroll position and the open groups never carry over.
+
 **Files:**
 - Modify: `ui/src/state/transcript.ts` (from M2-T09)
 - Create: `ui/src/features/chat/group.ts`, `ui/src/features/chat/Transcript.tsx`, `MessageBubble.tsx`, `ToolRunGroup.tsx`, `ui/src/features/chat/chat.css`
@@ -767,7 +773,7 @@ i18n keys (vi / en):
 
 `toolSummary` joins the non-zero parts with ", " and capitalises the first letter (the en keys are already capitalised for the first part).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```ts
   test('groups consecutive tools with counts', () => {
@@ -792,11 +798,11 @@ i18n keys (vi / en):
   test('jump to latest appears when scrolled up', async () => { /* set scrollTop=0, scrollHeight=2000, clientHeight=500 on the list, fire scroll, append an item → the pill is visible; click → scrollTop === scrollHeight - clientHeight */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat` → FAIL (modules missing).
-- [ ] **Step 3: Implement** the store, `group.ts`, the components and the CSS.
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. Then look at the result: `npm --prefix ui run dev`, open a seeded session in light and dark, and compare with `docs/design/mockup.html` (chat of "UAT-95").
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T08): transcript view with tool grouping, markdown, streaming draft and jump to latest"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat` → FAIL (modules missing).
+- [x] **Step 3: Implement** the store, `group.ts`, the components and the CSS.
+- [x] **Step 4: Run to verify they pass** — same command → PASS. Then look at the result: `npm --prefix ui run dev`, open a seeded session in light and dark, and compare with `docs/design/mockup.html` (chat of "UAT-95").
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T08): transcript view with tool grouping, markdown, streaming draft and jump to latest"`
 
 ---
 

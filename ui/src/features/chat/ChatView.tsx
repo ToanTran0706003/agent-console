@@ -3,12 +3,13 @@ import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { TerminalView } from "../terminal/TerminalView";
 import { ChatHeader } from "./ChatHeader";
+import { Transcript } from "./Transcript";
 import "./chat.css";
 
 /**
  * One session's view: the header and the body of the selected tab. Chat, Terminal and Changes each have a slot: the
- * Terminal one holds the terminal; the others wait for a later milestone (M4 the transcript and composer, M6 the
- * changes). The split view (M7) passes `sessionId`; otherwise it shows the open session. With none (or one that is
+ * Chat one holds the transcript (the composer joins it in M4-T09), the Terminal one the terminal; the Changes one waits
+ * for M6. The split view (M7) passes `sessionId`; otherwise it shows the open session. With none (or one that is
  * gone) it shows the empty message.
  */
 export function ChatView(props: { sessionId?: string }) {
@@ -25,7 +26,7 @@ export function ChatView(props: { sessionId?: string }) {
       <div className="chat-panel" role="tabpanel" id={`panel-${session.id}`} aria-labelledby={`tab-${session.id}-${tab}`}>
         {tab === "chat" ? (
           <div className="chat-body" data-testid="chat-body">
-            <p className="chat-empty">{t("chat.empty")}</p>
+            <Transcript key={session.id} sessionId={session.id} />
           </div>
         ) : null}
         {tab === "terminal" ? (

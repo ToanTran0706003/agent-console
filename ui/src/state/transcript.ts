@@ -1,29 +1,68 @@
 import { create } from "zustand";
+import type { AgentEvent } from "../bindings/AgentEvent";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
 
+/** The agent's text while it is still being written: what `assistant-delta` brought, under the id of the message. Never persisted. */
+export type Draft = { id: string; text: string };
+
 type TranscriptState = {
   bySession: Record<string, TranscriptItem[]>;
+  /** One draft per session. It goes when the message's final text arrives (see `endsDraft`). */
+  drafts: Record<string, Draft | undefined>;
   /** Replace a session's items: what `sessionOpen` returned. */
   load(id: string, items: TranscriptItem[]): void;
   /** Ask the core for the session's transcript (this also marks the session read) and `load` it. */
   fetch(api: Api, id: string): Promise<void>;
   /** Add the item `transcript-appended` announced. A `seq` the session already has is ignored: an event can reach the UI after the open call that already returned its item. */
   append(id: string, item: TranscriptItem): void;
+  /** Add what `assistant-delta` said to the session's draft; a delta for another message id starts a new draft. */
+  delta(id: string, draftId: string, delta: string): void;
   reset(): void;
 };
 
+/**
+ * Does this event end the draft? The final text of the same message does: Claude numbers the blocks of message `msg` as
+ * `msg:0`, `msg:1`, Codex reuses the id of its deltas for the final text. A turn that ends without its text (stopped,
+ * failed, the process exited) leaves nothing to wait for either.
+ */
+function endsDraft(draft: Draft, event: AgentEvent): boolean {
+  switch (event.type) {
+    case "assistant_text":
+      return event.id === draft.id || event.id.startsWith(`${draft.id}:`);
+    case "turn_completed":
+    case "error":
+    case "exited":
+      return true;
+    default:
+      return false;
+  }
+}
+
 export const useTranscript = create<TranscriptState>()((set, get) => ({
   bySession: {},
+  drafts: {},
   load: (id, items) => set(s => ({ bySession: { ...s.bySession, [id]: items } })),
   fetch: async (api, id) => get().load(id, await api.sessionOpen(id)),
   append: (id, item) =>
     set(s => {
       const items = s.bySession[id] ?? [];
-      return items.some(i => i.seq === item.seq) ? s : { bySession: { ...s.bySession, [id]: [...items, item] } };
+      const known = items.some(i => i.seq === item.seq);
+      const draft = s.drafts[id];
+      const ends = draft !== undefined && endsDraft(draft, item.event);
+      if (known && !ends) return s;
+      return {
+        bySession: known ? s.bySession : { ...s.bySession, [id]: [...items, item] },
+        drafts: ends ? { ...s.drafts, [id]: undefined } : s.drafts,
+      };
     }),
-  reset: () => set({ bySession: {} }),
+  delta: (id, draftId, delta) =>
+    set(s => {
+      const draft = s.drafts[id];
+      return { drafts: { ...s.drafts, [id]: { id: draftId, text: (draft?.id === draftId ? draft.text : "") + delta } } };
+    }),
+  reset: () => set({ bySession: {}, drafts: {} }),
 }));
 
 resetters.push(() => useTranscript.getState().reset());

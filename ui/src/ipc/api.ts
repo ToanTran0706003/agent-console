@@ -25,6 +25,7 @@ export type EventPayload = {
   "transcript-appended": { session_id: string; item: TranscriptItem };
   // M4 chat
   "queue-changed": { session_id: string; items: QueuedMessage[] };
+  "assistant-delta": { session_id: string; id: string; delta: string };
 };
 export type EventName = keyof EventPayload;
 
