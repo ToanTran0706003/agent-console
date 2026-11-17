@@ -80,7 +80,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const picked = projects.find(p => p.id === projectId);
   const project = picked ?? projects.find(p => !p.hidden);
   const askSetup = !!project?.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
-  const runSetup = setupChoice?.projectId === project?.id ? setupChoice!.run : true;
+  const runSetup = setupChoice && setupChoice.projectId === project?.id ? setupChoice.run : true;
   const choices = projects.filter(p => !p.hidden || p === picked);
   const repos = project?.repos ?? [];
   const repo = repos.find(r => r.id === repoPick) ?? repos[0];
