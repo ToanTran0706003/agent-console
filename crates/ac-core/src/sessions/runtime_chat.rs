@@ -1484,7 +1484,17 @@ mod lifecycle_tests {
         let id = session.id.clone();
         let deleting = std::thread::spawn(move || sessions.delete(&id, false));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while agent.state.lock().unwrap().active {
+        // Never block on `state` here: this thread holds `focused`, and the agent's exit callback holds `state`
+        // while it waits for `focused` (append_event) — a blocking lock deadlocked the suite under load.
+        loop {
+            let stopped = match agent.state.try_lock() {
+                Ok(state) => !state.active,
+                Err(std::sync::TryLockError::WouldBlock) => true,
+                Err(std::sync::TryLockError::Poisoned(e)) => panic!("{e}"),
+            };
+            if stopped && agent.operation.try_lock().is_err() {
+                break;
+            }
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }
