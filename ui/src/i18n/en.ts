@@ -626,4 +626,13 @@ export const en = {
   "files.contents": "Contents of {name}",
   "files.binary": "This is a binary file ({size}); it cannot be shown here.",
   "files.tooLarge": "This file is larger than 1 MB ({size}), so it is not opened here.",
+  // --- P8 status bar ---
+  "status.p8.awake.auto": "Auto",
+  "status.p8.awake.on": "On",
+  "status.p8.awake.off": "Off",
+  "status.p8.awakeLabel": "Keep awake: {value}",
+  "status.p8.level.ok": "within limit",
+  "status.p8.level.warn": "nearly used up",
+  "status.p8.level.bad": "almost exhausted",
+  "status.p8.windowAria": "{account}, {window}: {percent}%, {level}",
 } as const;

@@ -1,110 +1,93 @@
-/* The status bar (mockup `.sbar`, `.sbi`) and the usage popover rows (`.usg`, `.ur`, `.ub`) on tokens */
+/* @scale-checked */
 .statusbar {
   grid-column: 1 / -1;
   grid-row: 3;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 8px;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  color: var(--sub);
-  font-size: 11.5px;
+  height: 24px;
+  padding: 0 4px;
+  background: var(--sidebar);
+  border-top: 1px solid var(--sidebar-border);
+  color: var(--foreground);
 }
-.statusbar .sp {
-  flex: 1;
-}
-.statusbar .slot {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
+.statusbar .sp { flex: 1; }
+.statusbar .slot { display: flex; align-items: center; gap: 4px; }
+.statusbar .slot[data-slot="right"] { border-left: 1px solid var(--sidebar-border); padding-left: 4px; }
 
-.sbi {
+/* P8's full-height shell chips share one shape, including the static counts. */
+.statusbar .sbi {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
-  height: 20px;
-  padding: 0 7px;
+  height: 24px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--sub);
-  font-size: 11.5px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--foreground);
+  font: 500 11px/16px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: pointer;
 }
-.sbi b {
-  color: var(--text);
-  font-weight: 600;
-}
-.sbi:hover {
-  background: var(--bg3);
-  color: var(--text);
-}
-.sbi.warn b {
-  color: var(--warn);
-}
-.sbi.bad b {
-  color: var(--bad);
-}
-.sbi:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: -1px;
-}
-/* the counts are information, not a button */
-.sbi.static {
-  cursor: default;
-}
-.sbi.static:hover {
-  background: none;
-  color: var(--sub);
-}
-
-.usg {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(368px, calc(100vw - 48px));
-  padding: 2px 0 4px;
-}
-.provider-identity { padding: 8px 0; border: 1px solid var(--line); border-radius: 6px; }
-.provider-identity > strong, .provider-identity > small { display: block; padding: 0 8px 6px; }
-.provider-identity > small { color: var(--sub); }
-.account-switch-list { max-height: min(300px, 40vh); overflow: auto; }
-.account-switch-list > button { display: block; width: 100%; padding: 8px; border: 0; border-radius: 5px; background: none; color: var(--text); text-align: left; cursor: pointer; }
-.account-switch-list > button:hover { background: var(--bg2); }
-.account-switch-list button:disabled { cursor: default; }
-.signed-out-account { display: flex; justify-content: space-between; gap: 8px; padding: 8px; color: var(--sub); }
-.signed-out-account small { display: block; font-size: 11px; }
-.ur {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 3px 8px;
-  font-size: 12.5px;
-}
-.ur small {
-  grid-column: 1 / -1;
-  color: var(--sub);
-  font-size: 11px;
-}
-.ub {
-  display: block;
-  grid-column: 1 / -1;
-  height: 5px;
+.statusbar .sbi:hover { background: var(--sidebar-accent); }
+.statusbar .sbi:active { background: var(--active-fill); }
+.statusbar .sbi[aria-expanded="true"] { background: var(--sidebar-accent); }
+.statusbar .sbi:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.sbi-provider { width: 144px; }
+.sbi-provider > .i:last-child { margin-left: auto; }
+.sbi-percent {
+  width: 4ch;
+  flex: none;
   overflow: hidden;
-  border-radius: 3px;
-  background: var(--bg3);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.ub i {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--ok);
+/* Geist 11/16 at 500: longest values are "Tự động" (vi) and "Auto" (en), plus icon/padding. */
+.sbi-awake[data-language="vi"] { min-width: 96px; width: 96px; }
+.sbi-awake[data-language="en"] { min-width: 80px; width: 80px; }
+.sbi-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar .sbi.no-data, .statusbar .sbi.static { color: var(--muted-foreground); }
+.statusbar .sbi.static { width: 208px; cursor: default; }
+.statusbar .sbi.static:hover { background: transparent; }
+.usage-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--status-success); }
+.usage-dot.warn { background: var(--status-warning); }
+.usage-dot.bad { background: var(--destructive); }
+
+.usage-popover {
+  width: 288px;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--radius-menu);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-menu);
+  z-index: var(--z-popover);
+  font: 400 12px/16px var(--font-sans);
+  animation: usage-enter var(--dur-enter) var(--ease-out);
 }
-.ub i.warn {
-  background: var(--warn);
-}
-.ub i.bad {
-  background: var(--bad);
-}
+.usg { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.usage-account { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.usage-account-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.usage-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-account-heading > .badge { flex: none; }
+.ur { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; font-size: 12px; line-height: 16px; }
+.usage-window { color: var(--muted-foreground); overflow-wrap: anywhere; }
+.usage-percent { color: var(--foreground); font-variant-numeric: tabular-nums; }
+.ur small, .usg > small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 11px; line-height: 16px; }
+.ub { display: block; grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--muted); }
+.ub i { display: block; height: 100%; border-radius: var(--radius-full); background: var(--status-success); }
+.ub i.warn { background: var(--status-warning); }
+.ub i.bad { background: var(--destructive); }
+.account-switch-list { display: flex; flex-direction: column; gap: 4px; }
+.usage-account-option { width: 100%; justify-content: flex-start; text-align: left; }
+.usage-check { display: inline-flex; width: 12px; flex: none; }
+.account-switch-list h4 { margin: 8px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.signed-out-account { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted-foreground); }
+.signed-out-account small { display: block; font-size: 11px; line-height: 16px; }
+.usage-error { margin: 4px 0; color: var(--destructive); font-size: 12px; line-height: 16px; }
+@keyframes usage-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }

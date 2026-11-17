@@ -39,6 +39,8 @@ export function Menu(props: {
   placement?: "below" | "above";
   point?: { x: number; y: number };
   label: string;
+  /** Component-specific surface, e.g. the status bar's usage popover. */
+  className?: string;
 }) {
   const { items, label } = props;
   const id = useId();
@@ -53,12 +55,26 @@ export function Menu(props: {
   // Placed under the anchor or at the point, then pulled back inside the window. Runs after every
   // render: the confirm text can make the menu wider.
   useLayoutEffect(() => {
-    const el = root.current!;
-    const rect = props.anchor?.getBoundingClientRect();
-    const above = props.placement === "above";
-    const at = props.point ?? (rect ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
-    el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
-    el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+    function position() {
+      const el = root.current!;
+      const rect = props.anchor?.getBoundingClientRect();
+      const above = props.placement === "above";
+      if (above && rect) el.style.maxHeight = `${Math.max(0, Math.min(rect.top, window.innerHeight - MARGIN) - MARGIN - 4)}px`;
+      else el.style.removeProperty("max-height");
+      const at = props.point ?? (rect ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
+      el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
+      el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+    }
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    const observer = new ResizeObserver(position);
+    observer.observe(root.current!);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      observer.disconnect();
+    };
   });
 
   useEffect(() => {
@@ -124,7 +140,7 @@ export function Menu(props: {
   return createPortal(
     <div
       ref={root}
-      className="menu"
+      className={`menu${props.className ? ` ${props.className}` : ""}`}
       role="menu"
       aria-label={label}
       tabIndex={-1}

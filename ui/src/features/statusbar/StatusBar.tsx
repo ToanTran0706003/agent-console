@@ -6,9 +6,11 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
 import "./statusbar.css";
@@ -18,12 +20,13 @@ const NEXT: Record<KeepAwake, KeepAwake> = { auto: "on", on: "off", off: "auto" 
 
 /**
  * The 24 px bar at the bottom (S-ST-1/2). Left: a chip per provider with its highest usage ("Claude 82%"), amber from 80 %
- * and red from 100 %; a press opens every account's numbers. Right: Keep awake, which cycles on click and is applied by the
+ * and red from 95 %; a press opens every account's numbers. Right: Keep awake, which cycles on click and is applied by the
  * core (`PowerSink`), and "N working · M need you".
  */
 export function StatusBar() {
   const t = useT();
   const api = useApi();
+  const language = useUi(s => s.language);
   const byKey = useUsage(s => s.byKey);
   const byId = useSessions(s => s.byId);
   const mode = useSettings(s => s.settings?.keep_awake) ?? "auto";
@@ -35,6 +38,8 @@ export function StatusBar() {
 
   const chips = useMemo(() => providerChip(Object.values(byKey)), [byKey]);
   const counts = useMemo(() => sessionCounts(Object.values(byId)), [byId]);
+  const awakeValue = t(`status.p8.awake.${mode}`);
+  const awakeLabel = t("status.p8.awakeLabel", { value: awakeValue });
 
   async function cycleAwake() {
     const current = useSettings.getState().settings?.keep_awake ?? "auto";
@@ -51,31 +56,39 @@ export function StatusBar() {
       <div className="slot" data-slot="left">
         {(["claude", "codex"] as const).map(provider => {
           const chip = chips.find(chip => chip.provider === provider);
+          const label = t("accounts.chipAria", { provider: t(`status.provider.${provider}`) });
+          const description = chip ? `${label}, ${chip.percent}%, ${t(`status.p8.level.${chip.level}`)}` : label;
           return (
-          <button
-            key={provider}
-            type="button"
-            className={`sbi ${chip?.level ?? ""}`}
-            title={t("status.chipTip")}
-            aria-haspopup="menu"
-            aria-expanded={open?.provider === provider}
-            aria-label={t("accounts.chipAria", { provider: t(`status.provider.${provider}`) })}
-            onClick={e => {
-              const anchor = e.currentTarget;
-              setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
-            }}
-          >
-            {t(`status.provider.${provider}`)} {chip && <b>{chip.percent}%</b>}
-          </button>
-        ); })}
+            <Tooltip key={provider} content={description} side="top">
+              <button
+                type="button"
+                className={`btn btn-ghost btn-xs sbi sbi-provider ${chip?.level ?? "no-data"}`}
+                aria-haspopup="menu"
+                aria-expanded={open?.provider === provider}
+                aria-label={description}
+                onClick={e => {
+                  const anchor = e.currentTarget;
+                  setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
+                }}
+              >
+                <Icon name="activity" size={12} />
+                {t(`status.provider.${provider}`)}
+                {chip && <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{chip.percent}%</span></>}
+                <Icon name="chevron-up" size={12} />
+              </button>
+            </Tooltip>
+          );
+        })}
       </div>
       <div className="sp" />
       <div className="slot" data-slot="right">
-        <button type="button" className="sbi" title={t("status.awakeTip")} onClick={() => void cycleAwake()}>
-          <Icon name="zap" size={12} />
-          {t(`status.awake.${mode}`)}
-        </button>
-        {counts.working + counts.needYou > 0 ? <span className="sbi static">{t("status.counts", counts)}</span> : null}
+        <Tooltip content={awakeLabel} side="top">
+          <button type="button" className="btn btn-ghost btn-xs sbi sbi-awake" data-language={language} aria-label={awakeLabel} onClick={() => void cycleAwake()}>
+            <Icon name="zap" size={12} />
+            <span className="sbi-value">{awakeValue}</span>
+          </button>
+        </Tooltip>
+        {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><span className="sbi-value">{t("status.counts", counts)}</span></span></Tooltip> : null}
       </div>
       {open ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>

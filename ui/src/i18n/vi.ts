@@ -627,4 +627,13 @@ export const vi: Record<keyof typeof en, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // --- P8 status bar ---
+  "status.p8.awake.auto": "Tự động",
+  "status.p8.awake.on": "Bật",
+  "status.p8.awake.off": "Tắt",
+  "status.p8.awakeLabel": "Giữ máy thức: {value}",
+  "status.p8.level.ok": "trong giới hạn",
+  "status.p8.level.warn": "gần hết",
+  "status.p8.level.bad": "gần cạn hạn mức",
+  "status.p8.windowAria": "{account}, {window}: {percent}%, {level}",
 };
