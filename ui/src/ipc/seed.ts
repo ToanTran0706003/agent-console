@@ -53,7 +53,8 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
       branch_name: { agent: "none", args: "", template: "{basePrompt}" },
     },
   },
-  cleanup: {}, usage: {},
+  cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  usage: {},
 };
 
 

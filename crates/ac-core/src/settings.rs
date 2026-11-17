@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex, PoisonError,
+};
 
 use rusqlite::params;
 use serde_json::{Map, Value};
@@ -13,6 +16,8 @@ use crate::{CoreError, Result};
 pub struct SettingsService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
+    pub(crate) cleanup_lock: Mutex<()>,
+    pub(crate) cleanup_revision: AtomicU64,
     #[cfg(test)]
     block_validation_hook: Option<fn(&str) -> Result<()>>,
 }
@@ -22,6 +27,8 @@ impl SettingsService {
         SettingsService {
             db,
             sink,
+            cleanup_lock: Mutex::new(()),
+            cleanup_revision: AtomicU64::new(0),
             #[cfg(test)]
             block_validation_hook: None,
         }
@@ -54,6 +61,30 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        let _cleanup = patch.cleanup.as_ref().map(|_| {
+            self.cleanup_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        self.set_inner(patch, false)
+    }
+
+    /// Caller holds cleanup_lock: receipts/confirmation cannot race a rule update.
+    pub(crate) fn save_cleanup(
+        &self,
+        block: crate::settings_blocks::CleanupSettings,
+    ) -> Result<()> {
+        self.set_inner(
+            SettingsPatch {
+                cleanup: Some(block),
+                ..Default::default()
+            },
+            true,
+        )?;
+        Ok(())
+    }
+
+    fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
         }
@@ -118,6 +149,21 @@ impl SettingsService {
                     )));
                 }
             }
+        }
+        if let Some(block) = &mut patch.cleanup {
+            let old = self.get()?.cleanup;
+            if !trusted_cleanup {
+                // A settings payload must never forge confirmation or erase receipts.
+                block.runs = old.runs.clone();
+                block.confirmed_rules_hash = old.confirmed_rules_hash.clone();
+                block.confirmed_session_ids = old.confirmed_session_ids.clone();
+            }
+            if block.rules_hash() != old.rules_hash() {
+                block.confirmed_rules_hash = None;
+                block.confirmed_session_ids.clear();
+                self.cleanup_revision.fetch_add(1, Ordering::SeqCst);
+            }
+            block.runs.truncate(20);
         }
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
