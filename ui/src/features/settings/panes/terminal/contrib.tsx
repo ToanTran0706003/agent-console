@@ -13,7 +13,7 @@ function LaunchRows() {
   return <div className="terminal-launch">
     {(["claude", "codex"] as const).flatMap(agent => (["args", "env"] as const).map(field => {
       const id = `agents_launch.${agent}.${field}`;
-      return <TextRow key={id} id={id} label={t(`settings.t.${agent}.${field}`)} description={t(field === "env" ? "settings.t.envHint" : "settings.t.nextSpawn")} error={envErrors[id] || errors[id]}
+      return <TextRow key={id} id={id} label={t(`settings.t.${agent}.${field}`)} description={t(field === "env" ? "settings.t.envHint" : "settings.t.argsHint")} error={envErrors[id] || errors[id]}
         value={field === "args" ? value[agent].args : value[agent].env.map(([k, v]) => `${k}=${v}`).join("\n")} multiline={field === "env"}
         onCommit={text => {
           if (field === "args") return save(id, latest => ({ [agent]: { ...latest[agent], args: text } }));

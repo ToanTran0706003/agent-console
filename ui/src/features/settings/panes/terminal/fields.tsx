@@ -5,6 +5,27 @@ import { useSettings } from "../../../../state/settings";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { useSettingsBlock } from "../../useSettingsBlock";
 
+/** Inline number control for compound rows and decimal settings. */
+export function NumberInput({ id, label, value, min, max, step, onChange, onClear }: {
+  id: string; label: string; value: number | null; min: number; max: number; step: number | "any";
+  onChange: (value: number) => void; onClear?: () => void;
+}) {
+  const [draft, setDraft] = useState(String(value ?? ""));
+  useEffect(() => setDraft(String(value ?? "")), [value]);
+  const commit = () => {
+    if (!draft.trim() && onClear) { onClear(); return; }
+    const n = Number(draft);
+    if (!draft.trim() || !Number.isFinite(n) || (step === 1 && !Number.isSafeInteger(n))) { setDraft(String(value ?? "")); return; }
+    const next = Math.max(min, Math.min(max, n));
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+  return <input id={id} aria-label={label} type="number" className="input settings-number" value={draft} min={min} max={max} step={step}
+    onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => {
+      if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); }
+    }} />;
+}
+
 /** Only the changed block is sent; read the latest snapshot so adjacent row commits retain one another. */
 export function useBlockEditor<K extends "terminal" | "network" | "agents_launch">(key: K) {
   const [value, replace] = useSettingsBlock(key);

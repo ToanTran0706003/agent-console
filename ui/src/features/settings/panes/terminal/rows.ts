@@ -5,10 +5,7 @@ type NumberKey = { [K in keyof TerminalSettings]: TerminalSettings[K] extends nu
 type FlagKey = { [K in keyof TerminalSettings]: TerminalSettings[K] extends boolean ? K : never }[keyof TerminalSettings];
 export const numbers: { key: NumberKey; group: string; min: number; max: number; integer?: boolean }[] = [
   { key: "font_size", group: "typography", min: 10, max: 24, integer: true },
-  { key: "font_weight", group: "typography", min: 100, max: 900, integer: true },
-  { key: "font_weight_bold", group: "typography", min: 100, max: 900, integer: true },
   { key: "line_height", group: "typography", min: 1, max: 3 },
-  { key: "scrollback", group: "scrolling", min: 0, max: 1000000, integer: true },
   { key: "scroll_sensitivity", group: "scrolling", min: 0, max: 100 },
   { key: "fast_scroll_sensitivity", group: "scrolling", min: 0, max: 100 },
   { key: "min_contrast", group: "colours", min: 1, max: 21 },
@@ -25,8 +22,8 @@ export const flags: { key: FlagKey; group: string }[] = [
 ];
 export const colourSlots = ["foreground", "background", "cursor", "cursorAccent", "selectionBackground", "selectionForeground",
   "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
-const rowKeys = ["font_family", ...numbers.map(n => n.key), ...flags.map(f => f.key), "cursor_style", "scrollback_preset", "word_separator", "theme_dark", "theme_light", "color_overrides", "shell", "shell_path", "running"];
+const rowKeys = ["font_family", "font_weight", "font_weight_bold", ...numbers.map(n => n.key), ...flags.map(f => f.key), "cursor_style", "scrollback_preset", "word_separator", "theme_dark", "theme_light", "color_overrides", "shell", "shell_path", "running"];
 export const terminalEntries: SettingsEntry[] = rowKeys.map(key => ({ id: `terminal.${key}`, titleKey: `settings.t.${key}`,
-  descKey: key === "shell" || key === "max_terminals" ? "settings.t.nextSpawn" : undefined,
+  descKey: `settings.t.${key}Description`,
   keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "clipboard", "bảng nhớ tạm"] }));
-terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, keywords: ["colour", "color", "màu", slot] })));
+terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, descKey: "settings.t.colourDescription", keywords: ["colour", "color", "màu", slot] })));

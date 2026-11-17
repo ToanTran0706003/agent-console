@@ -8,10 +8,10 @@ export function AdvancedPane() {
   const t = useT();
   const { value, errors, save } = useBlockEditor("network");
   return <div className="terminal-network"><SettingsGroup title={t("settings.t.network")} description={t("settings.t.proxyHint")}>
-    {(["proxy_url", "proxy_bypass"] as const).map(key => <TextRow key={key} id={`network.${key}`} label={t(`settings.t.${key}`)} description={t("settings.t.nextSpawn")} value={value[key] ?? ""} error={errors[`network.${key}`]} multiline={key === "proxy_bypass"}
+    {(["proxy_url", "proxy_bypass"] as const).map(key => <TextRow key={key} id={`network.${key}`} label={t(`settings.t.${key}`)} description={t(`settings.t.${key}Description`)} value={value[key] ?? ""} error={errors[`network.${key}`]} multiline={key === "proxy_bypass"}
       onCommit={text => save(`network.${key}`, { [key]: text.trim() || null })} />)}
   </SettingsGroup></div>;
 }
 
 export const pane = { id: "advanced", group: "advanced", icon: "sliders", titleKey: "settings.t.advanced", descKey: "settings.t.advancedDescription",
-  entries: (["proxy_url", "proxy_bypass"] as const).map(key => ({ id: `network.${key}`, titleKey: `settings.t.${key}`, descKey: "settings.t.proxyHint", keywords: ["proxy", "network", "mạng", "đại diện", "bỏ qua", "HTTP", "SOCKS5"] })), Component: AdvancedPane } satisfies SettingsPane;
+  entries: (["proxy_url", "proxy_bypass"] as const).map(key => ({ id: `network.${key}`, titleKey: `settings.t.${key}`, descKey: `settings.t.${key}Description`, keywords: ["proxy", "network", "mạng", "đại diện", "bỏ qua", "HTTP", "SOCKS5"] })), Component: AdvancedPane } satisfies SettingsPane;
