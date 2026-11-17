@@ -69,7 +69,7 @@ it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and
   expect(screen.getByText("Found 1 Claude and 0 Codex accounts already signed in on this computer; they are used without signing in again")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "syncOrcaAccounts")).toBe(true);
   const row = await screen.findByTestId("account-linked");
-  expect(within(row).getByText("Linked")).toHaveClass("account-badge");
+  expect(within(row).getByText("Linked")).toHaveClass("badge");
   await user.click(within(row).getByRole("button", { name: "Remove" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Remove it from Agent Console. Its sign-in folder stays where it is, untouched.")).toBeInTheDocument();

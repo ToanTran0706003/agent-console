@@ -1,25 +1,6 @@
 /* @scale-checked */
 /* Account-specific layouts; controls, badges and dialogs use the shared primitives. */
-.provider-accounts { display: flex; flex-direction: column; gap: var(--space-8); }
-.accounts-intro { margin: 0; padding-bottom: var(--space-5); border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
-.provider-heading { padding: 0 var(--space-1); margin-bottom: var(--space-3); }
-.provider-heading h3 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1h); font-size: 15px; line-height: 21px; font-weight: 600; }
-.provider-heading p { margin: var(--space-1) 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
-.provider-card { padding-bottom: var(--space-5); }
-.provider-setting { font-size: 14px; line-height: 20px; }
-.provider-setting strong, .provider-toolbar strong { font-weight: 500; }
-.provider-setting p, .provider-caption { margin: var(--space-1) 0 var(--space-3); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
-.provider-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-4); font-size: 12px; line-height: 16px; }
-.provider-toolbar > div, .account-actions { display: flex; align-items: center; gap: var(--space-1); }
-/* Account rows have their own bordered geometry (§7.4), shared by both providers. */
-.provider-account { display: flex; align-items: center; gap: var(--space-3); width: 100%; margin-top: var(--space-2); padding: var(--space-2h) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--foreground); text-align: left; }
-.provider-account.active { background: var(--accent); border-color: color-mix(in srgb, var(--foreground) 20%, transparent); }
-.provider-account.needs-sign-in { border-color: var(--destructive); background: color-mix(in srgb, var(--destructive) 5%, transparent); }
-.account-select { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; }
-.account-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-1); }
-.account-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1h); overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 20px; font-weight: 500; }
-.account-main small { overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.account-empty { padding: var(--space-4) var(--space-3); margin: var(--space-3) 0 0; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.provider-accounts { display: flex; flex-direction: column; }
 .account-error, .account-link { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .account-error { border-color: var(--destructive); color: var(--destructive); }
 .account-link { margin-top: var(--space-2); background: var(--muted); }
@@ -27,7 +8,6 @@
 .account-spinner { display: inline-block; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-full); animation: account-spin 800ms linear infinite; }
 @keyframes account-spin { to { transform: rotate(360deg); } }
 .accounts-setup { border-top: 1px solid var(--border); padding-top: var(--space-3); }
-@media (max-width: 768px) { .provider-account { flex-wrap: wrap; } .account-actions { flex-basis: 100%; justify-content: flex-end; } }
 
 /* A fixed badge box keeps short and long readings from moving neighbouring content (C1). */
 .acc-status {
@@ -76,3 +56,12 @@
 .ob-name { width: 96px; flex: none; font-weight: 500; }
 .ob-hint { flex-basis: 100%; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .ob-hint.bad { color: var(--destructive); }
+/* P9b: provider rows are settings rows; the label side is the select button */
+.account-row[data-active] .account-title { font-weight: 600; }
+.account-select { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--foreground); text-align: left; cursor: pointer; }
+.account-select:disabled { cursor: default; }
+.account-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.account-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
+.account-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+.account-empty { margin: 0; padding: 14px 0; border-top: 1px solid var(--border); }
+.provider-accounts-group .account-error, .provider-accounts-group .account-link { margin: var(--space-3) 0 0; }

@@ -65,3 +65,9 @@ describe("design scale (C3)", () => {
     expect(bad).toEqual([]);
   });
 });
+
+// P9b: every stylesheet is on the scale now (tokens.css defines it, fonts.css is @font-face only)
+it("every stylesheet carries the scale marker", () => {
+  const missing = Object.entries(SHEETS).filter(([file, text]) => !/\/(tokens|fonts)\.css$/.test(file) && !text.includes(MARKER)).map(([file]) => file);
+  expect(missing).toEqual([]);
+});

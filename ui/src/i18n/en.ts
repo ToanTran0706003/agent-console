@@ -11,7 +11,6 @@ export const en = {
   "accounts.codex.needsReauth": "Needs re-auth",
   "accounts.codex.authWarning": "Codex reported that the active account needs a fresh sign-in. Re-authenticate it before starting new Codex sessions.",
   "accounts.codex.outdated": "Codex reported this sign-in is out of date",
-  "accounts.optional": "Optional. {app} works with your existing provider logins; add accounts only if you want {app} to help switch between them.",
   "accounts.system": "System default",
   "accounts.systemEmail": "System default: {email}",
   "accounts.runtime": "Windows",
