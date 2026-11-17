@@ -1,7 +1,7 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::model::{PermissionMode, Session, TranscriptItem, Worktree};
+use crate::model::{PermissionMode, Session, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
 const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
@@ -182,6 +182,51 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
         });
     }
     Ok(items)
+}
+
+pub(crate) fn transcript_page(
+    conn: &Connection,
+    id: &str,
+    before_seq: Option<i64>,
+    limit: u32,
+) -> Result<TranscriptPage> {
+    let limit = if limit == 0 {
+        200
+    } else {
+        limit.clamp(1, 1000)
+    } as usize;
+    // Both bounds use the existing (session_id, seq) primary-key index. An
+    // inclusive maximum includes every sequence when there is no cursor.
+    let comparison = if before_seq.is_some() { "<" } else { "<=" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
+    ))?;
+    let rows = stmt.query_map(
+        params![id, before_seq.unwrap_or(i64::MAX), limit + 1],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        },
+    )?;
+    let mut items = Vec::new();
+    let mut has_more = false;
+    for row in rows {
+        let (seq, at, json) = row?;
+        if items.len() == limit {
+            has_more = true;
+            break;
+        }
+        items.push(TranscriptItem {
+            seq,
+            at,
+            event: serde_json::from_str(&json).map_err(invalid)?,
+        });
+    }
+    items.reverse();
+    Ok(TranscriptPage { items, has_more })
 }
 
 pub(crate) fn mark_read(conn: &Connection, id: &str, unread: bool) -> Result<()> {
