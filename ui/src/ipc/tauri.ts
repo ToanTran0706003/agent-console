@@ -158,6 +158,10 @@ export class TauriApi implements Api {
     return invoke<BranchPlan | null>("session_branch_plan", { input });
   }
 
+  openIn(id: string, path: string): Promise<void> {
+    return invoke<void>("open_in", { id, path });
+  }
+
   openInEditor(path: string): Promise<void> {
     return invoke<void>("open_in_editor", { path });
   }

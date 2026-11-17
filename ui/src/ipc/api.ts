@@ -113,6 +113,8 @@ export interface Api {
   sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
+  /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
+  openIn(id: string, path: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
