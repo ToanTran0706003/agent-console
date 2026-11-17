@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // Record real Claude Code / Codex traffic as a sanitised replay fixture (task M4-T01).
 //
-//   node tools/record-fixture.mjs --agent claude|codex --scenario permission|deny|interrupt|steer|image|partial \
+//   node tools/record-fixture.mjs --agent claude|codex --scenario permission|deny|interrupt|steer|image|partial|commands \
 //        --out fixtures/protocol/<name>.jsonl [--model <m>] [--forbid word,word] [--drop-env PREFIX,PREFIX]
 //        [--raw <file>] [--from-raw <file>]
+//
+// Scenario `commands` (claude only) is the slash-command traffic: the `commands` of the initialize reply, then one turn
+// each for a plain message, `/model haiku`, a project command (`/greet world`), `/compact` and `/clear`. It is the one
+// scenario that keeps the initialize reply (reduced to `commands`) and that runs without `--safe-mode`, because safe mode
+// switches custom commands and skills off.
 //
 // Needs Node >= 22, git and the real CLI, logged in. A run costs a few cents (Claude defaults to `--model haiku`).
 // Output: one `{"_dir": "host->cli" | "cli->host", "msg": {...}}` per line, the layout of the first two fixtures.
@@ -35,7 +40,9 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 
-const SCENARIOS = ['permission', 'deny', 'interrupt', 'steer', 'image', 'partial'];
+const SCENARIOS = ['permission', 'deny', 'interrupt', 'steer', 'image', 'partial', 'commands'];
+// One turn per entry of the `commands` scenario; each must end in its own `result` before the next line goes out.
+const COMMAND_STEPS = ['Reply with the single word hi.', '/model haiku', '/greet world', '/compact', '/clear'];
 const PROMPT = {
   permission: 'Create a file named hello.txt containing the word hi. Use the Write tool. Do nothing else.',
   interrupt: 'Run the shell command `ping -n 30 127.0.0.1` and report the result.',
@@ -59,7 +66,7 @@ function parseArgs(argv) {
   if (!a['from-raw']) {
     if (!['claude', 'codex'].includes(a.agent)) die('--agent must be claude or codex');
     if (!SCENARIOS.includes(a.scenario)) die(`--scenario must be one of ${SCENARIOS.join('|')}`);
-    if (a.scenario === 'partial' && a.agent !== 'claude') die('scenario partial is claude only');
+    if (['partial', 'commands'].includes(a.scenario) && a.agent !== 'claude') die(`scenario ${a.scenario} is claude only`);
   }
   return a;
 }
@@ -180,11 +187,31 @@ const endIndex = (rows, agent) => lastIndex(rows, agent === 'claude' ? isResult 
 function claudePlan(a) {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--include-partial-messages',
-    '--model', a.model ?? 'haiku', '--safe-mode', '--setting-sources', 'project'];
+    '--model', a.model ?? 'haiku', ...(a.scenario === 'commands' ? [] : ['--safe-mode']), '--setting-sources', 'project'];
   return { cmd: 'claude', args, run: (p) => runClaude(p, a.scenario) };
 }
 
+// Slash commands: the project's own command and skill must exist for the initialize reply to list them.
+function seedCommands(repo) {
+  const put = (rel, text) => { const file = path.join(repo, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  put('.claude/commands/greet.md', '---\ndescription: Greet someone by name\nargument-hint: <name>\n---\nReply with exactly one line: Hello $ARGUMENTS\n');
+  put('.claude/commands/team/ping.md', '---\ndescription: Answer pong\n---\nReply with exactly one word: pong\n');
+  put('.claude/skills/shout/SKILL.md', '---\nname: shout\ndescription: Reply with the single word OK in upper case\n---\nWhen invoked, reply with the single word OK in upper case and nothing else.\n');
+}
+
+async function runClaudeCommands(p) {
+  p.on((m) => { // none of the steps needs a tool; never leave a request unanswered all the same
+    if (m.type === 'control_request') p.send({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'not supported by the recorder' } });
+  });
+  p.send({ type: 'control_request', request_id: 'init1', request: { subtype: 'initialize' } });
+  for (const [i, text] of COMMAND_STEPS.entries()) {
+    p.send({ type: 'user', message: { role: 'user', content: text } });
+    await p.until((log) => log.filter(isResult).length > i, SAFETY_MS, `the result of ${text}`);
+  }
+}
+
 async function runClaude(p, s) {
+  if (s === 'commands') return runClaudeCommands(p);
   const results = () => p.log.filter(isResult).length;
   let users = 0, steered = false, interrupted = false, timer;
   const user = (content) => { users++; p.send({ type: 'user', message: { role: 'user', content } }); };
@@ -275,6 +302,7 @@ async function runCodex(p, a, repo) {
 async function record(a) {
   const plan = a.agent === 'claude' ? claudePlan(a) : codexPlan(a);
   const repo = makeRepo();
+  if (a.scenario === 'commands') seedCommands(repo);
   const meta = { agent: a.agent, scenario: a.scenario, repo, home: os.homedir(), user: os.userInfo().username, host: os.hostname(), claudeDir: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
   const proc = start(plan.cmd, plan.args, repo, (a['drop-env'] ?? '').split(',').filter(Boolean));
   let failure;
@@ -367,8 +395,15 @@ function sanitise(rows, meta, forbid) {
     let m = structuredClone(msg);
     if (meta.agent === 'claude') {
       if (m.type === 'system' && String(m.subtype).startsWith('hook_')) continue;
-      if (_dir === 'cli->host' && m.type === 'control_response' && m.response?.request_id === 'init1') m.response.response = { _note: 'initialize payload removed' };
+      if (_dir === 'cli->host' && m.type === 'control_response' && m.response?.request_id === 'init1') {
+        // the rest of the reply holds the account (email, organisation), models, paths and the process id
+        m.response.response = meta.scenario === 'commands'
+          ? { _note: 'initialize payload reduced to commands', commands: m.response.response?.commands ?? [] }
+          : { _note: 'initialize payload removed' };
+      }
       if (m.type === 'system' && m.subtype === 'init') m = pick(m, INIT_KEYS);
+      // /compact feeds the model a summary of the conversation (and of the user's own instructions): the adapter ignores it
+      if (m.type === 'user' && m.isSynthetic && typeof m.message?.content === 'string') m.message.content = '<summary removed>';
     } else {
       if (/^(mcpServer|hook|remoteControl)\//.test(m.method ?? '')) continue;
       if (_dir === 'cli->host' && m.id === 1 && m.result) m.result = { userAgent: '<redacted>' };

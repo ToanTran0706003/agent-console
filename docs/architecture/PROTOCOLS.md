@@ -1,6 +1,6 @@
 # Agent protocols
 
-Measured on 2026-11-16 against `claude 2.1.325` and `codex-cli 0.166.0` on Windows 11. The recorded traffic is in `fixtures/protocol/` (each line is `{"_dir": "host->cli" | "cli->host", "msg": {...}}`, private paths replaced with `C:\work`). Adapter unit tests replay these files; when a CLI update changes the protocol, record a new fixture with `node tools/record-fixture.mjs` (usage in its header; it sanitises the traffic and refuses to write a file that still holds a private word) and fix the parser until the replay test passes.
+Measured on 2026-11-16 against `claude 2.1.325` and `codex-cli 0.166.0` on Windows 11 (slash commands: 2026-11-17, `claude 2.1.326`, same Codex). The recorded traffic is in `fixtures/protocol/` (each line is `{"_dir": "host->cli" | "cli->host", "msg": {...}}`, private paths replaced with `C:\work`). Adapter unit tests replay these files; when a CLI update changes the protocol, record a new fixture with `node tools/record-fixture.mjs` (usage in its header; it sanitises the traffic and refuses to write a file that still holds a private word) and fix the parser until the replay test passes.
 
 ## 1. Claude Code (chat mode)
 
@@ -34,13 +34,16 @@ Steer vs queue: a `user` line written while a turn runs is taken by the running 
 
 | Line | Maps to |
 |---|---|
-| `{"type":"system","subtype":"init","session_id":…,"model":…}` | `SessionStarted { agent_ref: session_id, model }` (the CLI repeats it every turn, see below) |
+| `{"type":"system","subtype":"init","session_id":…,"model":…}` | `SessionStarted { agent_ref: session_id, model }` (the CLI repeats it every turn with the same id, see below; a **different** id, which is what `/clear` produces, is a new `SessionStarted`) |
 | `{"type":"assistant","message":{"id":…,"content":[{"type":"text","text":…}]}}` | `AssistantText { id: message.id + ":" + index, text }` |
 | content block `{"type":"thinking",…}` | `Thinking { id, summary: None }` (thinking text is often empty; never show the signature) |
 | content block `{"type":"tool_use","id","name","input"}` | `ToolStarted { id, name, input }` |
 | `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id","content","is_error"?}]}}` | `ToolFinished { id: tool_use_id, ok: !is_error, output_preview: first 400 chars }` |
 | `{"type":"control_request","request_id","request":{"subtype":"can_use_tool","tool_name","input",…}}` | `Inbound::PermissionAsk { request_id, tool: tool_name, input }` |
-| `{"type":"control_response",…}` | ignored (ack of our requests) |
+| `{"type":"control_response","response":{"subtype":"success","response":{"commands":[…]}}}` | `Inbound::Commands(list)`: the reply to our `initialize` (see "Slash commands" below) |
+| any other `{"type":"control_response",…}` | ignored (ack of our requests) |
+| `{"type":"system","subtype":"compact_boundary","compact_metadata":{…}}` | `Notice { text: "notice.compacted" }` (`/compact` and the automatic compaction) |
+| `{"type":"conversation_reset","trigger":"clear","new_conversation_id":…}` | `Notice { text: "notice.cleared" }` (`/clear`) |
 | `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day","utilization":0.82,"resetsAt":1794942000,…}}` | `RateLimit { window: rateLimitType, used_percent: utilization*100, resets_at: RFC 3339 of resetsAt (unix seconds) }` |
 | `{"type":"stream_event",…}` (only with `--include-partial-messages`) | `AssistantDelta` for `content_block_delta` / `text_delta` |
 | `{"type":"result","duration_ms",…,"total_cost_usd"?,"usage"?, "is_error"?}` | `TurnCompleted { … }`; if `is_error` also `Error { message: result text }` (an interrupted turn is `is_error:true` with no `result` text, see below) |
@@ -59,6 +62,35 @@ All Claude fixtures except `claude-stream-json-permission.jsonl` were recorded w
 - **`system/init` is repeated at the start of every turn** with the same `session_id` (checked with an extra two-turn run, not a fixture), so `SessionStarted` must be emitted once per process.
 - Seen and ignored: `system/status`, `system/task_started`, `system/task_notification`, `system/thinking_tokens`. On Windows the shell tool can be called `PowerShell` instead of `Bash`.
 - **Verified with** `claude 2.1.326` on 2026-11-17 (`live_claude_permission_turn`, `AC_LIVE=1`, see AGENTS.md): `--model haiku` answered as `claude-haiku-5-5`; the prompt "Create a file named live.txt containing the word ok" gave one `Write` permission, Allow, `live.txt` = `ok`, and the events `session_started … turn_completed` (7 without the deltas) with no `Error`. No field changed since the fixtures (2.1.325).
+
+### Slash commands (claude 2.1.326, 2026-11-17, `claude-commands.jsonl`)
+
+Recorded with `node tools/record-fixture.mjs --agent claude --scenario commands …` (43 lines: initialize, a plain message, `/model haiku`, the project command `/greet world`, `/compact`, `/clear`). It runs without `--safe-mode` (safe mode switches custom commands and skills off) but with `--setting-sources project`, so the list holds the CLI's own entries and the throwaway repo's `.claude/commands/greet.md`, `.claude/commands/team/ping.md` and `.claude/skills/shout/SKILL.md`, nothing of the developer's. The recorder keeps only `commands` of the initialize reply: the rest holds the account (email, organisation), the model list, paths and the process id. The `/compact` summary that is fed back to the model is replaced by `<summary removed>`.
+
+**The list.** The reply to `initialize` is `{"type":"control_response","response":{"subtype":"success","request_id":…,"response":{"commands":[…],"agents":[…],"models":[…],"account":{…},"pid":…,…}}}`. Each entry of `commands` is `{"name":"compact","description":"…","argumentHint":"<optional custom summarization instructions>","builtin":true,"aliases":["…"]}`:
+
+| Field | Seen |
+|---|---|
+| `name` | without the slash; a namespaced command or a plugin skill has a colon (`team:ping`, `code-review:code-review`); `__remote-workflow` is internal (the adapter hides names that start with `__`) |
+| `description` | one line, but not short: median 145 characters, longest 1 436 on the developer's own setup (skills); one contains a newline |
+| `argumentHint` | always present, `""` when there is none (`"<name>"`, `"[on\|off]"`, `"[low\|medium\|high\|xhigh\|max] [--fix] …"`) |
+| `builtin` | `true` for the CLI's own commands and bundled skills; absent for the project's, the user's and plugins' |
+| `aliases` | only on some: `usage` → `["cost","stats"]`, `clear` → `["reset","new"]`, `code-review` → `["review"]`, `config` → `["settings"]` |
+
+59 entries with `--setting-sources project`; 144 on the developer's own setup (user commands, plugin skills). One name can appear twice (`code-review`: a plugin skill and a bundled command), so the adapter keeps the first. The list is already the one for this mode: commands that need the terminal screen (`/help`, `/resume`, `/login`, …) are not in it. The reply comes once, right after the process starts.
+
+**Running one.** A command is an ordinary `user` line whose text starts with the slash (`{"type":"user","message":{"role":"user","content":"/compact keep the word ok"}}`); the arguments follow the name. Nothing else is needed, and steering and queueing treat it as any other message. What comes back depends on the kind:
+
+| Kind | Examples | Stream |
+|---|---|---|
+| **Local**: the CLI answers by itself, no model call | `/model`, `/usage` (`/cost`), `/context`, `/effort`, `/color`, `/rename`, `/mcp`, `/config`, `/output-style`, `/recap`, `/skill-doctor` | no `system/status`; one `assistant` line with `message.model: "<synthetic>"` and the output as a `text` block (Markdown: `/context` is a table), then `result` with `local_command: "<name>"`, `num_turns: 0`, `result` = the same text. The existing `AssistantText` mapping shows it as it is. |
+| **Prompt**: a command or skill that is text for the model | project commands (`/greet world`, `/team:ping`), a project skill (`/shout`), the bundled `/doctor` (the other bundled skills, `/init`, `/simplify`… are of this kind by their descriptions; not run) | `system/status` `requesting`, then a normal turn (`assistant`, tools, permission asks), `result` with `num_turns` ≥ 1 and no `local_command`. The expanded prompt is never echoed. |
+| **`/compact [instructions]`** | | `system/status` `compacting`, `system/status` with `compact_result:"success"`, `system/init`, `system/compact_boundary` with `compact_metadata {trigger:"manual"\|"auto", pre_tokens, post_tokens, cumulative_dropped_tokens, duration_ms}`, a `user` line whose `content` is the whole summary string (`isSynthetic:true`; ignored: it holds the conversation), a `user` line `<local-command-stdout>Compacted </local-command-stdout>` (`isReplay:true`), `result` with `local_command:"compact"` and `result:""`. The automatic compaction has the same `compact_boundary` with `trigger:"auto"`. |
+| **`/clear`** | | `{"type":"conversation_reset","new_conversation_id":…,"trigger":"clear",…}`, `system/background_tasks_changed`, `system/init` with a **new `session_id`**, `result` with `local_command:"clear"`. The conversation really restarts (asked afterwards what it was told before, the model did not know), so `agent_ref` must follow the new id or a later `--resume` brings the cleared conversation back. |
+| A name the CLI knows but this mode cannot do | `/help`, `/focus`, `/fast` | the same synthetic answer as a local command, with the reason: `/help isn't available in this environment.`, `/focus isn't available here yet`, `Fast mode unavailable: Fast mode is not available in the Agent SDK` |
+| A name nobody knows | `/nonexistent foo` | sent to the model as plain text; it answers that the command does not exist and lists the ones that do |
+
+`/model <name>`, `/effort`, `/color` and `/rename` answer "… (this session only)" / "for this session only": they change the running process, so after Sleep and Wake (a new process with `--resume`) they are not known to apply again; not checked. `/rename` also emits `system/session_title_changed`, which the app ignores: its own title is the session's title. `/mcp` and `/config` without arguments print a one-line summary / usage instead of opening the picker. `/doctor` ran tools and ended with an `AskUserQuestion` permission ask, which arrives as the usual `can_use_tool` request.
 
 ## 2. Codex (chat mode)
 
@@ -110,6 +142,21 @@ Startup usage: after `initialized`, call `account/rateLimits/read` once and map 
 - **Sandbox hang.** With `CODEX_HOME` pointing at a separately created account home, no sandboxed command ever returned (`codex sandbox cmd /c echo hello` timed out after 40 s; in a turn the command item stayed `inProgress` for 108 s, until the recorder gave up, with no error notification). With the default `~/.codex` the same commands finish in about 2 s. Cause not determined (probably the per-`CODEX_HOME` sandbox setup); it matters for accounts with a `config_dir` (M4-T02).
 - On this machine `codex` on PATH is an npm shim (`codex.cmd`): Node's `spawn("codex")` without a shell fails with `ENOENT` (the recorder runs the shim's `codex.js` with `node`). Check how the Rust spawn resolves it.
 - **Verified with** `codex-cli 0.166.0` on 2026-11-17 (`live_codex_permission_turn`, `AC_LIVE=1`, see AGENTS.md): the adapter's own spawn (`cmd /D /C codex app-server`) works, `thread/start` with `"model":"gpt-6-luna"` (`model/list`: "Fast and affordable model for easier tasks") answered with `model: gpt-6-luna`, and the startup `account/rateLimits/read` gave `RateLimit` events. **One small file took three approvals** (`Bash`, `Bash`, `Edit`: two commands, then the `fileChange`), and each has to be answered or the turn waits: never assume one request per turn. The reasoning effort is the one of the user's `config.toml` (the adapter sends none; it was `low`). `codex app-server` also has `thread/delete {threadId}` (see `codex app-server generate-ts`), which removes a test thread afterwards.
+
+### Slash commands (codex-cli 0.166.0, 2026-11-17)
+
+**Codex has no slash commands in the app-server protocol: no list, and no handling.** The TUI implements `/compact`, `/model`, `/review`… on its own side. `codex app-server generate-ts` lists 109 client requests; none lists commands or prompts (`skills/list` lists skills, below). Sent as the text of a `turn/start`, a slash line is an ordinary message: `/compact` was answered by the model with "There’s no active task to compact." and `/model` with "I’m GPT-6." (no error, no special item). So the adapter reports no commands and the composer shows its hint instead of a list.
+
+The things the TUI's commands stand for exist as separate requests; none is wired in the app yet:
+
+| Request | Result |
+|---|---|
+| `skills/list {"cwds":["<dir>"]}` | `{"data":[{"cwd","skills":[{"name","description","shortDescription"?,"scope":"repo"\|"user"\|…,"enabled","path","pluginId"}],"errors":[]}]}`; 37 skills on the developer's machine: the repo's `.codex/skills/*` and `.agents/skills/*` plus the user's and plugins' |
+| a skill is run by an input item next to the text: `{"type":"skill","name":"shout","path":"<SKILL.md>"}` | answered "OK"; the `userMessage` item echoes both items |
+| `thread/compact/start {"threadId"}` | `{}`, then a turn with one `contextCompaction` item (`item/started`, `item/completed`) and its `turn/completed` |
+| `review/start`, `thread/goal/{set,get,clear}`, `thread/name/set`, `thread/fork`, `thread/shellCommand`, `model/list` | not tried |
+
+Wiring them would mean turning the leading `/name` of a message into one of these requests (and `$name` / skill items for skills): a design of its own, since the text could no longer go through unchanged.
 
 ## 3. Terminal mode (both agents and Blank Terminal)
 
