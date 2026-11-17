@@ -65,6 +65,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [branchName, setBranchName] = useState("");
   const [parentPick, setParentPick] = useState(prefill.parentId ?? "");
   const [note, setNote] = useState("");
+  const [setupChoice, setSetupChoice] = useState<{ projectId: string; run: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [planned, setPlanned] = useState<{ key: string; plan: BranchPlan | null } | null>(null);
@@ -78,6 +79,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const picked = projects.find(p => p.id === projectId);
   const project = picked ?? projects.find(p => !p.hidden);
+  const askSetup = !!project?.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
+  const runSetup = setupChoice?.projectId === project?.id ? setupChoice!.run : true;
   const choices = projects.filter(p => !p.hidden || p === picked);
   const repos = project?.repos ?? [];
   const repo = repos.find(r => r.id === repoPick) ?? repos[0];
@@ -108,7 +111,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     };
   }, [api, repoId]);
   const branches = loaded && loaded.repoId === repoId ? loaded.list : [];
-  const from = fromPick && branches.includes(fromPick) ? fromPick : branches.length > 0 && repo ? defaultBase(branches, repo.default_branch) : "";
+  const from = fromPick && branches.includes(fromPick) ? fromPick : project?.config.workflow.base_ref ?? (branches.length > 0 && repo ? defaultBase(branches, repo.default_branch) : "");
 
   function changeProject(id: string) {
     if (id === ADD_PROJECT) {
@@ -182,6 +185,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       mode: blank ? "terminal" : mode,
       ...(parentId ? { parent_id: parentId } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
+      ...(askSetup ? { run_setup: runSetup } : {}),
     } as CreateSessionInput; // the optional keys are left out, not sent as null
   }
 
@@ -421,6 +425,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           ) : null}
 
           {project ? <PriorAttemptsPanel projectId={project.id} text={text} /> : null}
+
+          {askSetup && <div className="cw-field">
+            <label className="cw-def">
+              <input type="checkbox" className="checkbox" checked={runSetup} onChange={e => setSetupChoice({ projectId: project!.id, run: e.target.checked })} />
+              {t("settings.g2.runSetup")}
+            </label>
+            <p className="cw-help">{t("settings.g2.runSetupDescription")}</p>
+          </div>}
 
           <div className="cw-field">
             <div className="cw-lab">

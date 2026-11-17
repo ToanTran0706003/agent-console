@@ -1,0 +1,33 @@
+/* @scale-checked */
+.g2-settings .settings-control {
+  width: 280px;
+  flex: 0 0 280px;
+  max-width: 52%;
+  font-variant-numeric: tabular-nums;
+}
+.g2-settings [role="radiogroup"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, .8fr);
+  width: 280px;
+  max-width: 100%;
+}
+.g2-settings [role="radio"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g2-settings .settings-control > .tooltip-trigger { max-width: 100%; }
+.g2-preview {
+  display: block;
+  width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g2-icon-picker { display: flex; gap: var(--space-1); }
+.g2-script { font-family: var(--font-mono); }
+.g2-paths { display: flex; flex-direction: column; gap: var(--space-1); }
+.g2-path { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); min-width: 0; }
+.g2-path > .tooltip-trigger:first-child { min-width: 0; overflow: hidden; }
+.g2-path-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g2-path-add { display: flex; align-items: center; gap: var(--space-2); }

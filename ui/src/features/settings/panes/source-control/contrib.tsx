@@ -142,13 +142,13 @@ function NamingRow() {
 
 const entry = (id: string, name: string, keywords: string[]): SettingsEntry => ({ id, titleKey: `settings.g1.${name}`, descKey: `settings.g1.${name}Description`, keywords });
 export const contributions: SettingsContribution[] = [
-  { pane: "git", group: "settings.g1.sourceControl", order: 0, Rows: SourceControlRows, entries: [
+  { pane: "git", group: "settings.g1.sourceControl", order: 30, Rows: SourceControlRows, entries: [
     entry("source_control.group_order", "groupOrder", ["git.4", "staged", "changes", "order", "thứ tự", "stage"]),
     entry("source_control.compare_base", "compareBase", ["git.5", "upstream", "compare", "base", "nhánh gốc", "so sánh"]),
     entry("source_control.auto_rename_branch", "autoRename", ["git.6", "rename", "branch", "worktree", "đổi tên", "nhánh"]),
     entry(templateId("branch_name", true), "branchTemplate", ["git.6a", "git.6b", "git.6c", "git.6d", "git.6e", "advanced", "template", "firstPrompt", "assistantMessage", "mẫu lệnh", "nâng cao"]),
   ] },
-  { pane: "git", group: "settings.g1.aiDefaults", order: 10, Rows: AiRows, entries: [
+  { pane: "git", group: "settings.g1.aiDefaults", order: 40, Rows: AiRows, entries: [
     entry("source_control.ai_enabled", "aiEnabled", ["git.7", "AI", "actions", "tác vụ"]),
     ...(["commit_message", "branch_name"] as const).flatMap(recipe => [
       entry(`source_control.recipes.${recipe}.agent`, `${recipe}Agent`, ["git.8", "git.8a", "recipe", "agent", "claude", "codex", "tác tử"]),
