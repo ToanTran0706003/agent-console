@@ -35,6 +35,19 @@ fn test_core(repo: bool) -> TestCore {
     let data = tempfile::tempdir().unwrap();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
+    // Chat now starts a real adapter through Core's router; these terminal
+    // tests must keep their chat sessions on the deterministic fake CLI.
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/protocol/claude-stream-json-permission.jsonl")
+                .to_string_lossy()
+                .into_owned(),
+        )],
+    );
     let repository = repo.then(TestRepo::new);
     let project = core
         .projects

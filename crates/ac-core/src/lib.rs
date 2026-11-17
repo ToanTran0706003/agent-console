@@ -29,7 +29,8 @@ use model::AppInfo;
 use projects::ProjectService;
 use pty::PtyManager;
 use sessions::{
-    router::RuntimeRouter, runtime::NoopRuntime, terminal::TerminalRuntime, SessionService,
+    queue::QueueStore, router::RuntimeRouter, runtime::NoopRuntime, runtime_chat::ChatRuntime,
+    terminal::TerminalRuntime, SessionService,
 };
 use settings::SettingsService;
 
@@ -44,6 +45,9 @@ pub struct Core {
     pub sessions: Arc<SessionService>,
     pub pty: Arc<PtyManager>,
     pub terminal: Arc<TerminalRuntime>,
+    pub chat: Arc<ChatRuntime>,
+    pub queue: Arc<QueueStore>,
+    pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
 }
 
@@ -64,12 +68,28 @@ impl Core {
         let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
         let sessions = SessionService::new(
             db.clone(),
-            sink,
-            router,
+            sink.clone(),
+            router.clone(),
             settings.clone(),
             Arc::clone(&projects),
         );
         terminal.set_reporter(sessions.clone());
+        let rt = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()?,
+        );
+        let queue = Arc::new(QueueStore::new(db.clone()));
+        let chat = ChatRuntime::new(
+            sessions.clone(),
+            accounts.clone(),
+            settings.clone(),
+            queue.clone(),
+            sink,
+            rt.handle().clone(),
+        );
+        router.set_chat(chat.clone());
         Ok(Core {
             db,
             accounts,
@@ -79,6 +99,9 @@ impl Core {
             sessions,
             pty,
             terminal,
+            chat,
+            queue,
+            rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
         })
     }
@@ -91,6 +114,14 @@ impl Core {
             git_version: proc::first_line_of("git", &["--version"]),
             claude_version: proc::first_line_of("claude", &["--version"]),
             codex_version: proc::first_line_of("codex", &["--version"]),
+        }
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
+            rt.shutdown_background();
         }
     }
 }

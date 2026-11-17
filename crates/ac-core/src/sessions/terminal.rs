@@ -221,8 +221,13 @@ impl SessionRuntime for TerminalRuntime {
         }
         let result = (|| {
             let settings = self.settings.get()?;
-            // Session.agent_ref access arrives with the M4 sleep/wake seam.
-            let (mut program, args) = terminal_command(session.agent, None, on_path);
+            let resume_ref = reporter
+                .as_ref()
+                .map(|r| r.agent_ref(&session.id))
+                .transpose()?
+                .flatten();
+            let (mut program, args) =
+                terminal_command(session.agent, resume_ref.as_deref(), on_path);
             let override_path = match session.agent {
                 AgentKind::Claude => settings.claude_path,
                 AgentKind::Codex => settings.codex_path,

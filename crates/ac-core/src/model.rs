@@ -341,6 +341,17 @@ pub struct TranscriptItem {
     pub event: crate::agents::event::AgentEvent,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct QueuedMessage {
+    pub id: String,
+    pub session_id: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    pub text: String,
+    pub attachments: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

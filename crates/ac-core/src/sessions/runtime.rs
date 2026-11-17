@@ -4,6 +4,10 @@ use crate::Result;
 use super::state::StateInput;
 
 pub trait RuntimeReporter: Send + Sync {
+    fn agent_ref(&self, _session_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     fn report(&self, session_id: &str, input: StateInput<'_>);
     fn bell(&self, session_id: &str);
     fn exited(&self, session_id: &str, code: Option<i32>);

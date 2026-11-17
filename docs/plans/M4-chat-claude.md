@@ -421,6 +421,12 @@ Process details:
 
 ### Task M4-T05: `ChatRuntime` — transcript, state machine, events, resume, sleep/wake
 
+> NOTE (17/11): core part done; src-tauri session_sleep/session_wake + UI SessionMenu Sleep/Wake + ipc + i18n still TODO
+
+> NOTE (17/11, core verification): chat_runtime: 6 passed + 1 ignored as planned for M4-T07; sessions::queue: 1 passed; terminal_runtime: 7 passed; claude_process: 8 passed. Workspace clippy (all targets/features), fmt check and cargo check -p agent-console pass offline. The full Rust suite with --no-fail-fast only fails the three existing git clone tests (git_basics::default_branch_prefers_origin_head and project_clone_create::{clone_local_repo,clone_refuses_a_taken_project_name_before_cloning}): Git sh.exe CreateFileMapping / Win32 error 5 in this sandbox. CEO must rerun those outside the sandbox; process-tree kill still needs the M4-T04 outside-sandbox verification. No Cargo.toml/dependency changes or commit by this worker.
+
+> DEVIATION: rt and the test-local FutureChatApi adapters live in tests/chat_runtime.rs, because tests/common/mod.rs is outside this worker's allowed files. The adapters use the plan's testing-only handle hook so the ignored final-API test compiles before M4-T06/T07; their inherent methods will take precedence when those tasks land. The ignored permission test observes the WaitingInput transition in RecordingSink and checks the expected transcript before any Exited item, because fake-agent exits at fixture EOF. One extra streaming test proves AssistantDelta is emitted but neither deltas nor RateLimit are persisted. terminal_runtime.rs only configures the fake chat program in its existing setup; assertions and non-agent terminal programs are unchanged.
+
 > NOTE (M3-T02, 17/11): `TerminalRuntime::start` currently passes `None` for `--resume` because the runtime cannot read `Session.agent_ref` yet. When this task adds agent_ref access, also pass it to `terminal_command` (helper already supports `--resume <ref>` and is tested).
 
 **Files:**
@@ -470,7 +476,7 @@ Lifecycle:
 - `sleep` = `set_state_input(Slept)` first, then shutdown.
 - `wake` = `set_state_input(Woke)`, then `start`.
 
-- [ ] **Step 1: Write the failing tests** (helper `rt(fixture)` in `tests/common/mod.rs`, in this order: `Core::open` on a temp data dir with `RecordingSink`; add a `TestRepo` project; **then** `core.chat.set_test_program(Claude, env!("CARGO_BIN_EXE_fake-agent"), [AC_FAKE_FIXTURE=…])`; **then** `core.sessions.create(CreateSessionInput { name: Some("t".into()), agent: Claude, mode: Chat, .. })`. `create` already calls `runtime.start`, so the test program must be set first. `name: Some("t")` makes the session not auto-named, so no rename Notice appears in the transcript. `rt_auto(fixture)` is the same with `name: None`, for the rename test)
+- [x] **Step 1: Write the failing tests** (helper `rt(fixture)` in `tests/common/mod.rs`, in this order: `Core::open` on a temp data dir with `RecordingSink`; add a `TestRepo` project; **then** `core.chat.set_test_program(Claude, env!("CARGO_BIN_EXE_fake-agent"), [AC_FAKE_FIXTURE=…])`; **then** `core.sessions.create(CreateSessionInput { name: Some("t".into()), agent: Claude, mode: Chat, .. })`. `create` already calls `runtime.start`, so the test program must be set first. `name: Some("t")` makes the session not auto-named, so no rename Notice appears in the transcript. `rt_auto(fixture)` is the same with `name: None`, for the rename test)
 
   ```rust
   #[tokio::test] async fn first_turn_persists_transcript_and_states() {
@@ -498,11 +504,13 @@ Lifecycle:
 
   `AC_FAKE_ARGS_LOG` already exists (M4-T04): the fake writes its arguments (without argv[0]) as a JSON array of strings; parse it with `serde_json` in the test.
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_runtime` → FAIL (`ChatRuntime` not found).
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_runtime` → FAIL (`ChatRuntime` not found).
 
 - [ ] **Step 3: Implement** `ChatRuntime`, the two `SessionService` methods, the router entry, `session_sleep` / `session_wake` commands, `Api` + `TauriApi` + `FakeApi`. In the fake: `sessionSleep` sets state `sleeping` and emits `session-changed`; `sessionWake` sets `starting`, then `waiting_input` after 300 ms.
+  - [x] Core: ChatRuntime, QueueStore/QueuedMessage, Core-owned two-worker tokio Runtime, router wiring, agent_ref persistence/access and terminal resume.
+  - [ ] src-tauri commands, UI SessionMenu Sleep/Wake, ipc and i18n (separate worker).
 
-- [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_runtime` → PASS (5 tests incl. `core_drops_inside_tokio_test`, + 1 ignored); `cargo test -p ac-core --all-features sessions::queue` → PASS (1).
+- [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_runtime` → PASS (5 tests incl. `core_drops_inside_tokio_test`, + 1 ignored); `cargo test -p ac-core --all-features sessions::queue` → PASS (1).
 
 - [ ] **Step 5: Full check** — `npm run check`.
 
