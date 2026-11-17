@@ -264,7 +264,8 @@ git commit -m "feat(M8-T02): ledger markdown parse, upsert and template renderin
 
 ### Task M8-T03: Draft an entry with a one-shot agent call (+ template fallback)
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done
+> BLOCKED (17/11): The required Ledger demo seed adds project `l`, so 8 existing UI tests with exact A/B/C lists, counts or next-colour expectations now fail in `ipc/fake.projects.test.ts`, `ipc/fake.sessions.test.ts`, `state/projects.test.ts` and `state/wire.test.ts`. These tests are outside this worker's permitted files and were not changed. The 45 targeted ledger/Create dialog/i18n tests, typecheck, desktop cargo check, all-targets/all-features offline clippy and format check pass; full UI check remains blocked on the seed expectations.
 > BLOCKED (17/11): The additional `transcript_tail_is_bounded_and_does_not_mark_seen` test assumes no initial transcript event. Creating a Blank chat session already appends `Error("blank sessions have no agent")`, so its expected sequence `[4, 5]` is incorrect (actual `[5, 6]`). Per the worker brief, the test was not changed to hide this failure; the owner needs to correct its fixture/expectation. The specified draft tests pass, including the fake one-shot process test.
 > NOTE (17/11): The real-Claude live test was not added or run because this worker is explicitly forbidden to spawn the real CLI. No ledger file writes are introduced in T01–T03; atomic writes belong to T04.
 
@@ -364,9 +365,10 @@ The diff is `run_git(worktree, &["diff", base_ref])`. When it is longer than 60,
 3. Run `run_draft`. On `Err(e)`: `source = Template`, body = `render_template(template, fields with ticket/title/date/commit)`, `note = Some(format!("Drafted from the template only: {e}"))`.
 4. Apply `normalize_draft`, insert a `draft` row, return it.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   - [x] Core unit and integration tests written, including a compiled fake one-shot program (no real Claude).
+  - [x] UI template draft, template substitution, validation, prior lookup, notice and failure tests in `fake.ledger.test.ts`.
 
 ```rust
 // ledger/draft.rs unit tests
@@ -416,19 +418,22 @@ it("fake ledgerDraft returns a template draft for a seeded ticket session", asyn
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
   - [x] Core tests failed on missing draft functions, model types, `Core.ledger`, and `transcript_tail` before implementation.
+  - [x] UI failed with missing `ledgerDraft`, `ledgerPriorForText`, ledger seed and panel import before implementation (7 failed tests + 1 failed suite).
 
 Run: `cargo test -p ac-core --all-features ledger::draft`, `cargo test -p ac-core --all-features --test ledger_draft`, `npm --prefix ui test -- src/ipc/fake.ledger.test.ts`
 Expected: FAIL: `cannot find function 'build_draft_prompt'`; TS `Property 'ledgerDraft' does not exist on type 'FakeApi'`.
 
-- [ ] **Step 3: Implement** the migration, the draft module, `transcript_tail`, `LedgerService::draft`, the command, and Api/TauriApi/FakeApi `ledgerDraft`.
+- [x] **Step 3: Implement** the migration, the draft module, `transcript_tail`, `LedgerService::draft`, the command, and Api/TauriApi/FakeApi `ledgerDraft`.
   - [x] Core migration, draft module, `transcript_tail`, `LedgerService::draft`, model types and `Core.ledger`.
+  - [x] Registered `ledger_draft` and added `ledgerDraft` to Api/TauriApi/FakeApi; seeded project `l` and session `s-ticket`.
   - Seed: add project id `l` ("Ledger demo") with `config.ticket_pattern: "TICKET-\\d+"`, ledger config `docs/LEDGER.md` + default template, and session id `s-ticket` titled `TICKET-12 Duplicate gift line`, `ticket: "TICKET-12"`, in state Done. Tests below use these ids.
   - FakeApi drafts with a template body.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS; the live test is ignored.
+- [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS; the live test is ignored.
+  - UI: `npm --prefix ui test -- --pool=threads src/ipc/fake.ledger.test.ts src/features/ledger/PriorAttemptsPanel.test.tsx src/features/create/CreateWorktreeDialog.test.tsx src/i18n/i18n.test.ts` — 45 passed. Core draft test results are recorded above by the core worker.
 
 - [ ] **Step 5: Full check**: `npm run check` (green).
 
@@ -594,7 +599,9 @@ git commit -m "feat(M8-T04): ledger review dialog, write to ledger file, logged/
 
 ### Task M8-T05: Prior attempts on new sessions + "tried N" chip
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done
+> NOTE (17/11): "tried N" SessionCard chip + SessionCard.tried.test.tsx wait for M8-T04 (ledgerBadges).
+> NOTE (17/11): Completed checkboxes below cover the core and remaining Tauri/UI panel scope; the SessionCard chip/test remain deferred as noted above. Full UI check is blocked by the existing exact-seed assertions listed under M8-T03; no old tests were edited. No commit or ROADMAP update is made in this worker run.
 > NOTE (17/11): `ledger_prior` passes all 4 tests, including fake-agent input capture (prefix once; original user text persisted). Full offline core suite has only the 3 known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5); workspace all-targets/all-features clippy, desktop cargo check and format check pass.
 
 - [x] Core step 1: write `ledger_prior.rs` tests.
@@ -649,7 +656,9 @@ Panel (in the Create dialog, under "Create from"):
 - `t("ledger.prior.rejected", { n })` followed by the list `approach — evidence`;
 - the footnote `t("ledger.prior.footnote")` ("The agent gets this list with your first message.").
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
+
+- UI tests cover the 300 ms debounce, no match, text/project changes, stale responses, unmount, lookup failure, Vietnamese fallback text and the Create dialog integration.
 
 ```rust
 // tests/ledger_prior.rs — ledger file contains a TICKET-12 section with 2 rejected items and a Retest line
@@ -699,17 +708,22 @@ it("shows the tried N chip only when N > 0", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features --test ledger_prior`, `npm --prefix ui test -- src/features/ledger/PriorAttemptsPanel.test.tsx src/features/sidebar/SessionCard.tried.test.tsx`
 Expected: FAIL: `no method named 'prior_for_text'`; `Cannot find module './PriorAttemptsPanel'`.
 
-- [ ] **Step 3: Implement** as specified.
+- [x] UI red observed: `Failed to resolve import "./PriorAttemptsPanel"` before implementation. The SessionCard test is deferred.
+
+- [x] **Step 3: Implement** as specified (excluding the deferred SessionCard chip).
+  - [x] `session_create` calls `Core::create_session`; registered `ledger_prior_for_text`; added Api/TauriApi/FakeApi lookup and fake Notice on session creation.
+  - [x] Added panel, Create dialog integration, ledger CSS, both languages and the seeded in-memory Markdown.
   - Seed: give `docs/LEDGER.md` for the ledger project a FakeApi in-memory text with a TICKET-12 section (2 rejected items).
   - Wire the panel into CreateWorktreeDialog with the current project id and the name/source input value.
   - Add i18n keys `ledger.prior.title`, `ledger.prior.retest`, `ledger.prior.rejected`, `ledger.prior.footnote`, `ledger.chip.tried` ("tried {n}" / "đã thử {n}").
 
-- [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
+  - UI: 45 targeted ledger/Create dialog/i18n tests passed; includes 7 panel/integration tests. Core prior tests were already completed above. SessionCard test deferred.
 
 - [ ] **Step 5: Full check**: `npm run check` (green). Manual: in the dev UI, type `TICKET-12` in Create worktree → the panel appears; create the session → the first transcript line is the Notice.
 

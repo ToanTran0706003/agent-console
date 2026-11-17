@@ -206,4 +206,10 @@ export const vi: Record<keyof typeof en, string> = {
   "settings.section.hosts": "Môi trường",
   "settings.section.shortcuts": "Giao diện & phím tắt",
   "settings.section.about": "Giới thiệu",
+  "ledger.prior.title": "{ticket} đã được xử lý trước đây",
+  "ledger.prior.retest": "Retest gần nhất: {date}",
+  "ledger.prior.rejected": "Đã thử, không dùng ({n})",
+  "ledger.prior.footnote": "Agent sẽ nhận danh sách này cùng tin nhắn đầu tiên của bạn.",
+  "ledger.prior.notRecorded": "chưa ghi nhận",
+  "ledger.chip.tried": "đã thử {n}",
 };

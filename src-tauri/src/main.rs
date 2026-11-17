@@ -57,7 +57,9 @@ fn main() {
             commands::pty::pty_open,
             commands::pty::pty_write,
             commands::pty::pty_resize,
-            commands::system::open_in_editor
+            commands::system::open_in_editor,
+            commands::ledger::ledger_draft,
+            commands::ledger::ledger_prior_for_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");

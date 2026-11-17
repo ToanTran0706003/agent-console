@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod app;
 pub mod hosts;
+pub mod ledger;
 pub mod projects;
 pub mod pty;
 pub mod sessions;

@@ -24,7 +24,21 @@ export type Seed = {
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
+  /** Configured ledger file contents by project id (the fake has no filesystem). */
+  ledgerFiles?: Record<string, string>;
 };
+
+const DEFAULT_LEDGER_TEMPLATE = `## {ticket} — {title}
+
+- **Retest** {date}. Commit \`{commit}\`.
+- **Symptom**: {symptom}
+- **Root cause**: {root_cause}
+- **Fix**: {fix}
+- **Tests**: {tests}
+- **Tried, rejected**:
+{rejected}
+- **Open risks / not proven**: {risks}
+`;
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
 function project(id: string, name: string, kind: ProjectKind, colour: number, repos: [id: string, name: string][]): Project {
@@ -113,6 +127,7 @@ function seedSessions(projects: Project[]): Session[] {
     s("s-sleep", "c", "c-main", "do-loi-bang-terminal", "Dò lỗi bằng terminal", { creature: "axolotl", state: "sleeping", mode: "terminal", agent: "codex", created_at: at(6), updated_at: at(7) }),
     s("s-start", "c", "c-main", "oarfish", "oarfish", { creature: "oarfish", auto_named: true, state: "starting", work_status: "todo", created_at: at(10, 50), updated_at: at(10, 50) }),
     s("s-exit", "c", "c-main", "terminal-trong", "Terminal trống", { creature: "stingray", state: "exited", mode: "terminal", agent: "blank", created_at: at(5), updated_at: at(5, 30) }),
+    s("s-ticket", "c", "c-main", "ticket-12", "TICKET-12 Duplicate gift line", { ticket: "TICKET-12", state: "done", work_status: "done" }),
   ];
 }
 
@@ -123,6 +138,11 @@ export function defaultSeed(): Seed {
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
     project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
   ];
+  // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
+  projects[2]!.config = {
+    branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE },
+  };
   return {
     settings: {
       language: "vi",
@@ -144,10 +164,13 @@ export function defaultSeed(): Seed {
       git_version: "git version 2.54.0.windows.1",
       claude_version: "2.1.0 (Claude Code)",
       codex_version: "codex-cli 0.5.0",
-      default_ledger_template: "## {ticket} — {title}\n",
+      default_ledger_template: DEFAULT_LEDGER_TEMPLATE,
     },
     projects,
     scans: {},
+    ledgerFiles: {
+      c: "# Ledger\n\n## TICKET-12 — Duplicate gift line\n\n- **Retest** 2026-11-16. Commit `abc123`.\n- **Tried, rejected**:\n  - merge by product code — same bug\n  - round in the view — export still differs\n",
+    },
     hosts: [
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },

@@ -15,6 +15,8 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -268,8 +270,18 @@ export class FakeApi implements Api {
       created_at: now,
       updated_at: now,
     };
+    session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
     this.emit("session-changed", structuredClone(session));
+    const prior = session.ticket ? this.ledgerPrior(project, session.ticket) : null;
+    if (prior) {
+      const rejected = prior.section.rejected;
+      const text = `Prior work on ${prior.ticket} (from the project ledger):\nLast retest: ${prior.section.last_retest ?? "none recorded"}\n` +
+        (rejected.length ? "Tried, rejected — do not retry these without new evidence:" + rejected.map(r => `\n- ${r.approach} (evidence: ${r.evidence ?? "not recorded"})`).join("") : "Tried, rejected: none recorded");
+      const item: TranscriptItem = { seq: 1, at: now, event: { type: "notice", text } };
+      this.seed.transcripts[session.id] = [item];
+      this.emit("transcript-appended", { session_id: session.id, item: structuredClone(item) });
+    }
     return structuredClone(session);
   }
 
@@ -517,5 +529,75 @@ export class FakeApi implements Api {
       this.failures.delete(name);
       throw new Error(message);
     }
+  }
+
+  async ledgerDraft(sessionId: string): Promise<DraftResult> {
+    this.log("ledgerDraft", sessionId);
+    const session = this.sessionById(sessionId);
+    if (session.ticket === null) throw new Error("Session has no ticket");
+    const project = this.projectById(session.project_id);
+    if (!project.config.ledger) throw new Error("Ledger is not configured for this project");
+    const now = new Date().toISOString();
+    const fields: Record<string, string> = {
+      ticket: session.ticket, title: session.title, date: now.slice(0, 10), commit: "n/a",
+      symptom: "unknown", root_cause: "unknown", fix: "unknown", tests: "unknown", rejected: "  - none", risks: "unknown",
+    };
+    let body = project.config.ledger.template.replace(/\{([^}]*)\}/g, (whole, key: string) => Object.hasOwn(fields, key) ? fields[key]! : whole);
+    if (!body.startsWith(`## ${session.ticket}`)) body = `## ${session.ticket} — ${session.title}\n\n${body}`;
+    return {
+      draft: { id: crypto.randomUUID(), session_id: session.id, project_id: project.id, ticket: session.ticket, body_md: body, status: "draft", created_at: now, written_at: null },
+      source: "template", note: "Drafted from the template only: browser demo has no agent",
+    };
+  }
+
+  async ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    this.log("ledgerPriorForText", projectId, text);
+    const project = this.projectById(projectId);
+    const ticket = this.ledgerTicket(project, text);
+    return ticket === null ? null : this.ledgerPrior(project, ticket);
+  }
+
+  private ledgerTicket(project: Project, text: string): string | null {
+    const pattern = project.config.ticket_pattern;
+    if (pattern === null) return null;
+    try {
+      return new RegExp(pattern).exec(text)?.[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Read the configured fake file using the core's heading, rejected-block and retest rules. */
+  private ledgerPrior(project: Project, ticket: string): PriorAttempts | null {
+    if (!project.config.ledger) return null;
+    const md = (this.seed.ledgerFiles?.[project.id] ?? "").replace(/\r\n/g, "\n");
+    const section = md.split(/(?=^## )/m).find(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === ticket);
+    if (!section) return null;
+    const [heading, ...lines] = section.split("\n");
+    const label = lines.findIndex(l => /tried, rejected|đã thử, không dùng/i.test(l));
+    const bullets: string[] = [];
+    if (label >= 0) {
+      for (const line of lines.slice(label + 1)) {
+        if (!/^(?:  |\t)- /.test(line)) break;
+        bullets.push(line.trimStart().slice(2));
+      }
+      if (!bullets.length) {
+        const line = lines[label]!;
+        const colon = line.indexOf(":");
+        if (colon >= 0) bullets.push(line.slice(colon + 1).replace(/\*\*/g, ""));
+      }
+    }
+    const rejected = bullets.map(b => b.trim()).filter(b => b !== "" && b.toLowerCase() !== "none").map(b => {
+      const separator = / — | - evidence: | because /.exec(b);
+      return separator ? {
+        approach: b.slice(0, separator.index).trim(),
+        evidence: b.slice(separator.index + separator[0].length).trim().replace(/^evidence: /, ""),
+      } : { approach: b, evidence: null };
+    });
+    const retest = lines.find(l => /retest/i.test(l));
+    return { ticket, section: {
+      ticket, heading: heading!.slice(3), body: lines.join("\n"), rejected,
+      last_retest: retest === undefined ? null : retest.trim().replace(/^- /, "").replace(/\*\*/g, "").replace(/^.*?retest/i, "").trim(),
+    } };
   }
 }

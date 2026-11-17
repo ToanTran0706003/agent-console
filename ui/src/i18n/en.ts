@@ -205,4 +205,10 @@ export const en = {
   "settings.section.hosts": "Environments",
   "settings.section.shortcuts": "Appearance & shortcuts",
   "settings.section.about": "About",
+  "ledger.prior.title": "{ticket} was worked on before",
+  "ledger.prior.retest": "Last retest: {date}",
+  "ledger.prior.rejected": "Tried, rejected ({n})",
+  "ledger.prior.footnote": "The agent gets this list with your first message.",
+  "ledger.prior.notRecorded": "none recorded",
+  "ledger.chip.tried": "tried {n}",
 } as const;

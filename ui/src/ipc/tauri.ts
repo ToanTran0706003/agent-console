@@ -19,6 +19,8 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { DraftResult } from "../bindings/DraftResult";
+import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -174,5 +176,13 @@ export class TauriApi implements Api {
       cancelled = true;
       void pending.then(unlisten => unlisten());
     };
+  }
+
+  ledgerDraft(sessionId: string): Promise<DraftResult> {
+    return invoke<DraftResult>("ledger_draft", { sessionId });
+  }
+
+  ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
+    return invoke<PriorAttempts | null>("ledger_prior_for_text", { projectId, text });
   }
 }
