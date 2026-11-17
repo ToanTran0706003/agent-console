@@ -446,8 +446,8 @@ fn remove_project_removes_its_sessions_from_lists() {
   - `pub struct HostService { db: Arc<Db> }`: `ensure_local(&self) -> Result<()>`, `list(&self) -> Result<Vec<Host>>` (local first, then by name), `detect(&self) -> Result<Vec<Host>>` — runs `wsl.exe -l -q` via `proc::cmd`; spawn error or non-zero exit → treated as no distros (Ok); inserts unseen distros as `Host { id: "wsl:<distro>", kind: Wsl, name: distro, distro: Some(distro), enabled: false }`; returns `list()`. `pub fn detect_with(&self, output: Option<Vec<u8>>) -> Result<Vec<Host>>` is the testable core of `detect` (None = wsl unavailable).
   - Commands `hosts_list`, `hosts_detect`; Api `hostsList(): Promise<Host[]>`, `hostsDetect(): Promise<Host[]>`; seed `hosts`: local "Máy này" (`name: "DESKTOP-DEMO"`), `wsl:Ubuntu` disabled.
 
-- [ ] **Step 1: Create the byte fixture.** `wsl-list.bin` = UTF-16LE bytes of `"\u{feff}Ubuntu\r\nUbuntu-22.04\r\n\r\n"`; generate it once with `python -c "open('crates/ac-core/tests/fixtures/wsl-list.bin','wb').write('\ufeffUbuntu\r\nUbuntu-22.04\r\n\r\n'.encode('utf-16-le'))"`.
-- [ ] **Step 2: Write the failing tests** `crates/ac-core/tests/hosts.rs`:
+- [x] **Step 1: Create the byte fixture.** `wsl-list.bin` = UTF-16LE bytes of `"\u{feff}Ubuntu\r\nUbuntu-22.04\r\n\r\n"`; generate it once with `python -c "open('crates/ac-core/tests/fixtures/wsl-list.bin','wb').write('\ufeffUbuntu\r\nUbuntu-22.04\r\n\r\n'.encode('utf-16-le'))"`.
+- [x] **Step 2: Write the failing tests** `crates/ac-core/tests/hosts.rs`:
 
 ```rust
 use ac_core::{events::NullSink, hosts::parse_wsl_list, model::HostKind, testing::temp_dir, Core};
@@ -489,11 +489,14 @@ fn detect_without_wsl_is_empty() {
 }
 ```
 
-- [ ] **Step 3: Run and see it fail.** `cargo test -p ac-core --all-features --test hosts` → FAIL: `unresolved import ac_core::hosts`.
-- [ ] **Step 4: Implement.**
-- [ ] **Step 5: Run.** → 4 passed.
-- [ ] **Step 6:** `npm run check` → pass.
-- [ ] **Step 7: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T06): hosts with wsl detection"`
+- [x] **Step 3: Run and see it fail.** `cargo test -p ac-core --all-features --test hosts` → FAIL: `unresolved import ac_core::hosts`.
+- [x] **Step 4: Implement.**
+- [x] **Step 5: Run.** → 4 passed.
+- [x] **Step 6:** `npm run check` → pass.
+- [x] **Step 7: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T06): hosts with wsl detection"`
+
+> DEVIATION: `parse_wsl_list` also takes the UTF-16LE BOM (`FF FE`) as proof of UTF-16LE. The plan's rule alone ("every odd byte of the first 8 is 0") is false for the plan's own fixture, whose first two bytes are the BOM, so byte 1 is `FE` (RED with only the plan's rule: `parse_wsl_list_utf16` left `["��Ubuntu", "Ubuntu-22.04"]`, right `["Ubuntu", "Ubuntu-22.04"]`). Real `wsl.exe -l -q` prints no BOM (measured 17/11/2026 on this machine: `55 00 62 00 75 00 6e 00 …`, exit 0), so real output meets the odd-byte rule and the BOM branch covers the fixture and other writers.
+> Extras beyond the plan: `ensure_local` is an upsert, so a renamed computer refreshes the name of `local` and keeps it enabled. `list` orders `kind != 'local'`, then name ignoring case, then id. `detect` uses `INSERT OR IGNORE`, so a distro the user switched on stays on. Every name `wsl.exe -l -q` prints becomes a host (nothing is filtered, e.g. `docker-desktop`). `hosts_detect` runs in `spawn_blocking`. Extra tests: Rust `parse_wsl_list_handles_what_wsl_exe_really_prints`, `detect_keeps_what_the_user_enabled_and_lists_this_computer_first`; `ui/src/ipc/fake.hosts.test.ts` (pins the seed hosts T07's tests use). `App` does not load hosts yet: `useHosts` and that call arrive in T07.
 
 ---
 

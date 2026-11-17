@@ -3,6 +3,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod git;
+pub mod hosts;
 pub mod ids;
 pub mod model;
 pub mod names;
@@ -21,6 +22,7 @@ pub use error::{CoreError, Result};
 
 use db::Db;
 use events::EventSink;
+use hosts::HostService;
 use model::AppInfo;
 use projects::ProjectService;
 use settings::SettingsService;
@@ -31,6 +33,7 @@ pub struct Core {
     pub db: Arc<Db>,
     pub settings: Arc<SettingsService>,
     pub projects: Arc<ProjectService>,
+    pub hosts: Arc<HostService>,
     pub data_dir: PathBuf,
 }
 
@@ -42,10 +45,13 @@ impl Core {
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
         let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
         let projects = Arc::new(ProjectService::new(db.clone(), sink));
+        let hosts = Arc::new(HostService::new(db.clone()));
+        hosts.ensure_local()?;
         Ok(Core {
             db,
             settings,
             projects,
+            hosts,
             data_dir: data_dir.to_path_buf(),
         })
     }

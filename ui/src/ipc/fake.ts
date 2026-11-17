@@ -1,5 +1,6 @@
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -124,6 +125,17 @@ export class FakeApi implements Api {
     const clean = name.trim();
     if (!validProjectName(clean)) throw new Error("Invalid project name");
     return this.insertNewRepo(clean, `${parentDir}\\${clean}`);
+  }
+
+  async hostsList(): Promise<Host[]> {
+    this.log("hostsList");
+    return structuredClone(this.seed.hosts);
+  }
+
+  /** The fake finds no new distros. */
+  async hostsDetect(): Promise<Host[]> {
+    this.log("hostsDetect");
+    return structuredClone(this.seed.hosts);
   }
 
   /** The same checks as the Rust `ProjectService::update`: all of the patch or none of it. */

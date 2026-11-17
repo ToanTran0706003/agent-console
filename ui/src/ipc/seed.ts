@@ -1,4 +1,5 @@
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -7,9 +8,15 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
- * path rejects). Later milestones add `hosts`, `sessions`, …
+ * path rejects). Later milestones add `sessions`, …
  */
-export type Seed = { settings: Settings; appInfo: AppInfo; projects: Project[]; scans: Record<string, ScanResult> };
+export type Seed = {
+  settings: Settings;
+  appInfo: AppInfo;
+  projects: Project[];
+  scans: Record<string, ScanResult>;
+  hosts: Host[];
+};
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
 function project(id: string, name: string, kind: ProjectKind, colour: number, repos: [id: string, name: string][]): Project {
@@ -63,5 +70,9 @@ export function defaultSeed(): Seed {
       project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
     ],
     scans: {},
+    hosts: [
+      { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
+    ],
   };
 }

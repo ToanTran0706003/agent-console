@@ -1,5 +1,6 @@
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -35,6 +36,10 @@ export interface Api {
   projectUpdate(id: string, patch: ProjectPatch): Promise<Project>;
   /** Removes the project from the app, with its sessions. The folders stay on disk. */
   projectRemove(id: string): Promise<void>;
+  /** The machines sessions can run on: this computer first, then WSL distros (disabled until set up). */
+  hostsList(): Promise<Host[]>;
+  /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */
+  hostsDetect(): Promise<Host[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

@@ -105,6 +105,26 @@ pub struct AddProjectInput {
     pub mode: AddMode,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HostKind {
+    Local,
+    Wsl,
+}
+
+/// A machine sessions can run on: this computer (`id` `local`) or a WSL distro (`wsl:<distro>`).
+/// v1 runs sessions on the local host only; WSL hosts exist so the list is ready for later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Host {
+    pub id: String,
+    pub kind: HostKind,
+    pub name: String,
+    pub distro: Option<String>,
+    pub enabled: bool,
+}
+
 /// A partial update of a [`Project`]: a key that is absent leaves the field alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]

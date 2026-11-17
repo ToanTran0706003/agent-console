@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -68,6 +69,14 @@ export class TauriApi implements Api {
 
   projectRemove(id: string): Promise<void> {
     return invoke<void>("project_remove", { id });
+  }
+
+  hostsList(): Promise<Host[]> {
+    return invoke<Host[]>("hosts_list");
+  }
+
+  hostsDetect(): Promise<Host[]> {
+    return invoke<Host[]>("hosts_detect");
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
