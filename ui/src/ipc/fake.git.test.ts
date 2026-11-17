@@ -5,6 +5,21 @@ import { defaultSeed } from "./seed";
 // `s-run` is the seed's session with changes: one staged, one modified and one untracked file.
 const SEEDED = "s-run";
 
+// S-SE-12
+test("commit message suggestions use staged filenames and keep the worktree untouched", async () => {
+  const api = new FakeApi();
+  api.seed.settings.source_control = structuredClone(api.seed.settings.source_control);
+  api.seed.settings.source_control.recipes.commit_message.agent = "claude";
+  const before = await api.gitStatus(SEEDED);
+  expect(await api.commitMessageSuggest(SEEDED)).toContain("src/queries/orders.sql");
+  expect(api.calls.at(-1)).toEqual({ name: "commitMessageSuggest", args: [SEEDED] });
+  expect(await api.gitStatus(SEEDED)).toEqual(before);
+  api.seed.settings.source_control.recipes.commit_message.agent = "codex";
+  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow(/not supported/);
+  api.seed.settings.source_control.ai_enabled = false;
+  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow(/disabled/);
+});
+
 test("gitStatus of the seeded session has a staged, a modified and an untracked file", async () => {
   const s = await new FakeApi(defaultSeed()).gitStatus(SEEDED);
   expect(s.files).toHaveLength(3);

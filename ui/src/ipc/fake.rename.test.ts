@@ -10,6 +10,16 @@ const make = (api: FakeApi, input: Partial<CreateSessionInput> = {}) =>
   api.sessionCreate({ project_id: "a", agent: "claude", mode: "chat", ...input } as CreateSessionInput);
 const stored = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!;
 
+// S-SE-12
+test("automatic session naming respects the source control toggle", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  api.seed.settings.source_control = { ...api.seed.settings.source_control, auto_name_session: false };
+  const session = await make(api);
+  await api.sessionSend(session.id, "Fix the first prompt naming", [], false);
+  expect(stored(api, session.id).title).toBe(session.title);
+});
+
 // S-CW-9
 test("the first message titles an auto-named session with its first four words and leaves its branch and worktree alone", async () => {
   vi.useFakeTimers();

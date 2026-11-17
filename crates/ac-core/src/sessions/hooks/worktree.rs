@@ -223,7 +223,12 @@ pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) -
             tracing::warn!(id = %session.id, %error, "archive failed; removing worktree anyway");
         }
     }
-    let destination = Path::new(&session.cwd).canonicalize()?;
+    let destination = match Path::new(&session.cwd).canonicalize() {
+        Ok(destination) => destination,
+        // Folder already gone (deleted by hand): no links left to unlink.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
     for relative in &project.config.workflow.linked_paths {
         let path: PathBuf = relative.split(['/', '\\']).collect();
         let target = destination.join(path);

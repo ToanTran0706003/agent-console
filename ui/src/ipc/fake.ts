@@ -1102,6 +1102,20 @@ export class FakeApi implements Api {
     return structuredClone(status);
   }
 
+  async commitMessageSuggest(sessionId: string): Promise<string> {
+    this.log("commitMessageSuggest", sessionId);
+    const status = this.statusOf(sessionId);
+    const settings = this.seed.settings.source_control;
+    if (!settings.ai_enabled) throw new Error("Source control AI actions are disabled");
+    const agent = settings.recipes.commit_message.agent;
+    if (agent === "codex") throw new Error("Codex text generation is not supported");
+    // ponytail: custom_command is stored but not executed by the core yet.
+    if (agent === "custom") throw new Error("Custom command is not supported");
+    const staged = status.files.filter(f => f.index !== "." && f.index !== "?");
+    if (!staged.length) throw new Error("Nothing staged to generate a commit message");
+    return `Update ${staged.map(f => f.path).join(", ")}`;
+  }
+
   /**
    * Like the core's `commit`: an empty message and nothing staged are refused. What was staged leaves the list, but an
    * untracked file and the unstaged half of a partly staged file stay (the plan's one-line rule would drop them). Moves `ahead`.
@@ -1253,6 +1267,7 @@ export class FakeApi implements Api {
    * words of the message. Never the branch or the worktree (user decision 17/11/2026); a message with no words names nothing.
    */
   private nameFromFirstMessage(session: Session, text: string): void {
+    if (!this.seed.settings.source_control.auto_name_session) return;
     const title = text.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
     if (!session.auto_named || title === "") return;
     session.title = title;
