@@ -34,10 +34,12 @@ fn row_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         is_default: row.get(4)?,
         organization: row.get(5)?,
         last_authenticated_at: row.get(6)?,
+        source: row.get(7)?,
+        external_id: row.get(8)?,
     })
 }
 
-const SELECT: &str = "SELECT id, provider, label, config_dir, is_default, organization, last_authenticated_at FROM accounts";
+const SELECT: &str = "SELECT id, provider, label, config_dir, is_default, organization, last_authenticated_at, source, external_id FROM accounts";
 
 impl AccountService {
     pub fn new(db: Arc<Db>) -> Self {
@@ -104,6 +106,8 @@ impl AccountService {
             is_default,
             organization: None,
             last_authenticated_at: None,
+            source: None,
+            external_id: None,
         };
         if is_default {
             conn.execute(
@@ -152,6 +156,8 @@ impl AccountService {
             is_default: provider == Provider::Codex,
             organization: organization.map(str::to_owned),
             last_authenticated_at: Some(crate::ids::now_rfc3339()),
+            source: None,
+            external_id: None,
         };
         if account.is_default {
             tx.execute(
@@ -199,11 +205,25 @@ impl AccountService {
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
+        self.remove_inner(id, true)
+    }
+
+    pub(crate) fn remove_imported(&self, id: &str) -> Result<()> {
+        self.remove_inner(id, false)
+    }
+
+    fn remove_inner(&self, id: &str, remember: bool) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
-        tx.query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
+        let account = tx
+            .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
             .optional()?
             .ok_or_else(|| CoreError::NotFound(id.into()))?;
+        if remember && account.source.as_deref() == Some("orca") {
+            if let Some(external_id) = account.external_id {
+                tx.execute("INSERT OR IGNORE INTO orca_account_exclusions(provider, external_id) VALUES (?1, ?2)", params![provider_name(account.provider), external_id])?;
+            }
+        }
         // Only conversations launched under this account lose their resume reference.
         tx.execute(
             "UPDATE sessions SET agent_ref = NULL WHERE account_id = ?1",
@@ -250,6 +270,9 @@ impl AccountService {
 /// Deletes the login folder `add_isolated` made for an account, so no token files stay behind when it is removed. A
 /// folder anywhere else was the person's own and stays. `root` is the folder the isolated ones are made under.
 pub fn forget_folder(account: &Account, root: &Path) {
+    if account.source.as_deref() == Some("orca") {
+        return;
+    }
     if let Some(dir) = account.config_dir.as_deref().map(Path::new) {
         // `components()` normalizes interior `.` segments: inspect the original spelling too.
         if dir
@@ -498,6 +521,8 @@ mod tests {
             is_default: true,
             organization: None,
             last_authenticated_at: None,
+            source: None,
+            external_id: None,
         };
         assert_eq!(
             account_env(&a),

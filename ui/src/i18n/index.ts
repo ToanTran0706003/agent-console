@@ -2,6 +2,7 @@ import type { Language } from "../bindings/Language";
 import { useUi } from "../state/ui";
 import { en } from "./en";
 import { vi } from "./vi";
+import { APP_NAME } from "../app/constants";
 
 export type Key = keyof typeof en;
 
@@ -9,7 +10,8 @@ export type Key = keyof typeof en;
 export function t(key: Key, vars?: Record<string, string | number>): string {
   const dictionary: Partial<Record<Key, string>> = useUi.getState().language === "vi" ? vi : en;
   const text = dictionary[key] ?? en[key] ?? key;
-  return vars ? text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole)) : text;
+  const values: Record<string, string | number> = { app: APP_NAME, ...vars };
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
 }
 
 /**

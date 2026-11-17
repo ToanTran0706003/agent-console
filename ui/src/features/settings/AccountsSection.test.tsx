@@ -56,3 +56,36 @@ it("adds through hidden login and persists only after success; Claude stays unse
   await waitFor(() => expect(api.seed.accounts).toHaveLength(1));
   expect(api.seed.accounts[0]).toMatchObject({ label: "new@example.com", is_default: false });
 });
+
+// S-AC-13
+it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and can disable import", async () => {
+  const api = new FakeApi();
+  api.orcaImport = { detected: true, claude: 1, codex: 0 };
+  api.seed.accounts = [{ id: "linked", provider: "claude", label: "linked@example.com", config_dir: "D:/orca/claude", is_default: true, source: "orca", external_id: "external" }];
+  api.seed.auth["claude|D:/orca/claude"] = { state: "logged_in", email: "linked@example.com", method: "account", plan: null };
+  const { user } = renderWithApi(<SettingsPage initialSection="accounts" />, api);
+  const toggle = await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
+  expect(toggle).toBeChecked();
+  expect(screen.getByText("Found 1 Claude and 0 Codex accounts already signed in on this computer; they are used without signing in again")).toBeInTheDocument();
+  expect(api.calls.some(c => c.name === "syncOrcaAccounts")).toBe(true);
+  const row = await screen.findByTestId("account-linked");
+  expect(within(row).getByText("Linked")).toHaveClass("account-badge");
+  await user.click(within(row).getByRole("button", { name: "Remove" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Remove it from Agent Console. Its sign-in folder stays where it is, untouched.")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/deletes/)).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(api.seed.settings.orca_import_enabled).toBe(false);
+  await waitFor(() => expect(screen.queryByTestId("account-linked")).toBeNull());
+});
+
+// S-AC-13
+it("hides the import toggle when Orca is absent and interpolates the app name", async () => {
+  renderWithApi(<SettingsPage initialSection="accounts" />, new FakeApi());
+  await screen.findByRole("region", { name: "Claude" });
+  expect(screen.queryByRole("switch", { name: "Use accounts already signed in on this computer" })).toBeNull();
+  expect(screen.getByText(/Optional\. Agent Console can use your normal Claude login/)).toBeInTheDocument();
+  expect(screen.queryByText(/\{app\}/)).toBeNull();
+});

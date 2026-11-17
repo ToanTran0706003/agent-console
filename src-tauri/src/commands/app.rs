@@ -33,10 +33,16 @@ pub async fn settings_get(app: AppHandle) -> Result<Settings, String> {
 
 #[tauri::command]
 pub async fn settings_set(app: AppHandle, patch: SettingsPatch) -> Result<Settings, String> {
-    state::core(&app)?
-        .settings
-        .set(patch)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    super::blocking(move || {
+        let sync = patch.orca_import_enabled.is_some();
+        let saved = core.settings.set(patch)?;
+        if sync {
+            core.sync_orca_accounts()?;
+        }
+        Ok(saved)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -1,8 +1,14 @@
-use ac_core::model::{Account, Provider};
+use ac_core::model::{Account, OrcaImportStatus, Provider};
 use tauri::AppHandle;
 
 use super::blocking;
 use crate::state;
+
+#[tauri::command]
+pub async fn sync_orca_accounts(app: AppHandle) -> Result<OrcaImportStatus, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sync_orca_accounts()).await
+}
 
 #[tauri::command]
 pub async fn accounts_list(app: AppHandle) -> Result<Vec<Account>, String> {

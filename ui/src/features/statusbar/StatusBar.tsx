@@ -59,7 +59,7 @@ export function StatusBar() {
             title={t("status.chipTip")}
             aria-haspopup="menu"
             aria-expanded={open?.provider === provider}
-            aria-label={t("orca.chipAria", { provider: t(`status.provider.${provider}`) })}
+            aria-label={t("accounts.chipAria", { provider: t(`status.provider.${provider}`) })}
             onClick={e => {
               const anchor = e.currentTarget;
               setOpen(o => (o?.provider === provider ? null : { provider, anchor }));

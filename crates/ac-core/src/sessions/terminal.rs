@@ -430,6 +430,8 @@ mod tests {
             is_default: true,
             organization: None,
             last_authenticated_at: None,
+            source: None,
+            external_id: None,
         };
         assert_eq!(
             terminal_env(AgentKind::Claude, Some(&a)),

@@ -265,7 +265,16 @@ impl LoginService {
                 .unwrap_or_else(|| {
                     root.join(format!("{:?}-{}", provider, new_id()).to_lowercase())
                 });
-            std::fs::create_dir_all(&dir)?;
+            if saved
+                .as_ref()
+                .is_some_and(|a| a.source.as_deref() == Some("orca"))
+            {
+                if !dir.is_dir() {
+                    return Err(CoreError::Invalid("the login folder does not exist".into()));
+                }
+            } else {
+                std::fs::create_dir_all(&dir)?;
+            }
             let result = (|| {
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
@@ -291,7 +300,7 @@ impl LoginService {
                     .filter(|email| !email.trim().is_empty());
                 let email = email.filter(|_| identity.state == crate::auth::AuthState::LoggedIn).ok_or_else(|| CoreError::Invalid(match provider {
                     Provider::Claude => "Claude sign-in failed. Please try again.",
-                    Provider::Codex => "Codex login completed, but Orca could not resolve the account email.",
+                    Provider::Codex => "Codex login completed, but the account email could not be resolved.",
                 }.into()))?;
                 match saved.as_ref() {
                     Some(account) => accounts.authenticated(
@@ -321,6 +330,8 @@ impl LoginService {
                         is_default: false,
                         organization: None,
                         last_authenticated_at: None,
+                        source: None,
+                        external_id: None,
                     },
                     &root,
                 );

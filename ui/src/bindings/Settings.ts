@@ -16,4 +16,4 @@ onboarding_done: boolean,
 /**
  * What a new Claude / Codex session starts with (S-PM-3).
  */
-claude_defaults: AgentDefaults, codex_defaults: AgentDefaults, };
+claude_defaults: AgentDefaults, codex_defaults: AgentDefaults, orca_import_enabled: boolean, };

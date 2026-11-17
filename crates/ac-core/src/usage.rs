@@ -113,6 +113,8 @@ mod tests {
             is_default,
             organization: None,
             last_authenticated_at: None,
+            source: None,
+            external_id: None,
         }
     }
 

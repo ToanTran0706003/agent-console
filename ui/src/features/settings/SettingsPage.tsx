@@ -57,7 +57,7 @@ export function SettingsPage({ initialSection }: { initialSection?: SectionId })
     <SettingsNav section={section} onSelect={s => { setSection(s); setQuery(""); useUi.setState({ settingsSection: s }); }} />
     <div className="settings-content">
       {loadError && <p role="alert">{loadError}</p>}
-      {pref && sections.map(s => <section key={s.id} aria-labelledby={`settings-${s.id}`}><h2 id={`settings-${s.id}`}>{t(s.id === "accounts" ? "orca.pageTitle" : s.labelKey)}</h2>
+      {pref && sections.map(s => <section key={s.id} aria-labelledby={`settings-${s.id}`}><h2 id={`settings-${s.id}`}>{t(s.id === "accounts" ? "accounts.pageTitle" : s.labelKey)}</h2>
         {s.id === "general" && <GeneralSection {...pref} />}
         {s.id === "agents" && <AgentsSection {...pref} />}
         {s.id === "notifications" && <NotificationsSection {...pref} />}

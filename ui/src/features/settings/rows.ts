@@ -29,8 +29,9 @@ export const SETTING_ROWS: SettingRow[] = [
   { id: "about.version", section: "about", labelKey: "settings.about.version" },
   { id: "about.data", section: "about", labelKey: "settings.about.data", keywords: ["folder", "path"] },
   // M9-T02
-  { id: "accounts.claude", section: "accounts", labelKey: "orca.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
-  { id: "accounts.codex", section: "accounts", labelKey: "orca.codex.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
+  { id: "accounts.import", section: "accounts", labelKey: "accounts.import.label", keywords: ["import", "orca", "login"] },
+  { id: "accounts.claude", section: "accounts", labelKey: "accounts.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
+  { id: "accounts.codex", section: "accounts", labelKey: "accounts.codex.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
   { id: "accounts.setup", section: "accounts", labelKey: "settings.accounts.setup", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
   { id: "projects.name", section: "projects", labelKey: "settings.projects.name" },
   { id: "projects.color", section: "projects", labelKey: "settings.projects.color" },

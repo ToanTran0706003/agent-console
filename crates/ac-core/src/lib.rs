@@ -15,6 +15,7 @@ pub mod model;
 pub mod names;
 pub mod notify_rules;
 pub mod open;
+pub mod orca_import;
 pub mod power;
 pub mod proc;
 pub mod projects;
@@ -70,6 +71,8 @@ pub struct Core {
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
+    pub(crate) orca_root: Option<PathBuf>,
+    pub(crate) orca_sync: Mutex<()>,
 }
 
 impl Core {
@@ -82,7 +85,21 @@ impl Core {
     /// Opens the app data: creates `data_dir` and `agent-console.db` inside it, migrates the
     /// schema. Fails with a readable error (never a panic) when the folder or database is unusable.
     pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
-        Self::open_inner(data_dir, sink, None)
+        // Testing builds never discover the user's real Orca installation.
+        #[cfg(any(test, feature = "testing"))]
+        let root = None;
+        #[cfg(not(any(test, feature = "testing")))]
+        let root = orca_import::data_dir();
+        Self::open_inner(data_dir, sink, None, root)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn open_with_orca_root(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        root: Option<PathBuf>,
+    ) -> Result<Core> {
+        Self::open_inner(data_dir, sink, None, root)
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -91,13 +108,14 @@ impl Core {
         sink: Arc<dyn EventSink>,
         runtime: Arc<dyn SessionRuntime>,
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, Some(runtime))
+        Self::open_inner(data_dir, sink, Some(runtime), None)
     }
 
     fn open_inner(
         data_dir: &Path,
         sink: Arc<dyn EventSink>,
         runtime: Option<Arc<dyn SessionRuntime>>,
+        orca_root: Option<PathBuf>,
     ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
@@ -166,7 +184,7 @@ impl Core {
                 ..Default::default()
             })?;
         }
-        Ok(Core {
+        let core = Core {
             db,
             accounts,
             settings,
@@ -183,7 +201,13 @@ impl Core {
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
-        })
+            orca_root,
+            orca_sync: Mutex::new(()),
+        };
+        if let Err(error) = core.sync_orca_accounts() {
+            tracing::warn!("could not sync Orca accounts: {error}");
+        }
+        Ok(core)
     }
 
     /// End agents using this login before removing its account and isolated login folder (S-AC-9).
@@ -202,15 +226,15 @@ impl Core {
         }
         let root = self.data_dir.join("accounts");
         accounts::forget_folder(&account, &root);
-        if account
+        if account.source.as_deref() != Some("orca") && account
             .config_dir
             .as_deref()
             .map(std::path::Path::new)
             .is_some_and(|dir| dir.parent() == Some(root.as_path()) && !matches!(std::fs::symlink_metadata(dir), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
         {
             return Err(CoreError::Invalid(match account.provider {
-                model::Provider::Claude => "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.",
-                model::Provider::Codex => "Orca couldn't delete this Codex account's folder. Quit any Codex running in this account, then remove it again.",
+                model::Provider::Claude => "Couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.",
+                model::Provider::Codex => "Couldn't delete this Codex account's folder. Quit any Codex running in this account, then remove it again.",
             }.into()));
         }
         self.accounts.remove(id)?;

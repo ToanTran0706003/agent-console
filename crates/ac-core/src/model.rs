@@ -23,6 +23,21 @@ pub struct Account {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_authenticated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub external_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OrcaImportStatus {
+    pub detected: bool,
+    pub claude: u32,
+    pub codex: u32,
+    pub accounts: Vec<Account>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -665,11 +680,14 @@ pub struct Settings {
     pub claude_defaults: AgentDefaults,
     #[serde(default)]
     pub codex_defaults: AgentDefaults,
+    #[serde(default = "default_orca_import_enabled")]
+    pub orca_import_enabled: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            orca_import_enabled: true,
             default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
             theme: Theme::System,
@@ -693,6 +711,10 @@ impl Default for Settings {
 
 fn default_ui_scale() -> u16 {
     100
+}
+
+fn default_orca_import_enabled() -> bool {
+    true
 }
 
 /// A partial update of [`Settings`]. A key that is absent leaves the setting alone.
@@ -753,6 +775,9 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub codex_defaults: Option<AgentDefaults>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub orca_import_enabled: Option<bool>,
 }
 
 /// serde's default turns both an absent key and `null` into `None`. With `#[serde(default)]` on the
@@ -768,6 +793,9 @@ where
 impl Settings {
     /// Overwrites every setting the patch names; leaves the others alone.
     pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.orca_import_enabled {
+            self.orca_import_enabled = v;
+        }
         if let Some(v) = p.default_branch_prefix {
             self.default_branch_prefix = v;
         }

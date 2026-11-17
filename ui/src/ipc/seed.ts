@@ -192,6 +192,7 @@ export function defaultSeed(): Seed {
       sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
       // the demo is an install that has been used: the welcome flow does not open over it (a test turns it off)
       onboarding_done: true,
+      orca_import_enabled: true,
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
     },

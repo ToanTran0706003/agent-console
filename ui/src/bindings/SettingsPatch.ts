@@ -16,4 +16,4 @@ export type SettingsPatch = { default_branch_prefix?: BranchPrefix, language?: L
 /**
  * Replaces the whole block of that agent.
  */
-claude_defaults?: AgentDefaults, codex_defaults?: AgentDefaults, };
+claude_defaults?: AgentDefaults, codex_defaults?: AgentDefaults, orca_import_enabled?: boolean, };

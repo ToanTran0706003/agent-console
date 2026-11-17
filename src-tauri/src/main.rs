@@ -65,6 +65,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::accounts::accounts_list,
+            commands::accounts::sync_orca_accounts,
             commands::accounts::account_add,
             commands::accounts::account_remove,
             commands::accounts::account_set_default,
