@@ -4,7 +4,7 @@ use super::{
     process::LineProcess,
     ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions,
 };
-use crate::model::PermissionMode;
+use crate::model::{AgentModel, PermissionMode};
 use crate::{CoreError, Result};
 use serde_json::{json, Value};
 use std::{
@@ -31,6 +31,7 @@ pub struct CodexParseState {
     pub decline_now: Vec<String>,
     /// The ids of the questions of each `item/tool/requestUserInput` not answered yet: the answer is keyed by them.
     questions: HashMap<String, Vec<String>>,
+    permissions: HashMap<String, Value>,
 }
 
 pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -96,10 +97,40 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                 })
                 .unwrap_or_else(|| params.clone());
             return vec![Inbound::PermissionAsk {
-                request_id,
+                choices: permission_choices(params),
+                request_id: {
+                    st.permissions.insert(request_id.clone(), params.clone());
+                    request_id
+                },
                 tool: tool.into(),
                 input,
             }];
+        }
+        if let Some(list) = v["result"]["data"]
+            .as_array()
+            .filter(|list| list.iter().all(|m| m["model"].is_string()))
+        {
+            return vec![Inbound::Models(
+                list.iter()
+                    .filter_map(|m| {
+                        Some(AgentModel {
+                            value: m["model"].as_str()?.into(),
+                            display_name: m["displayName"].as_str()?.into(),
+                            supported_efforts: m["supportedReasoningEfforts"]
+                                .as_array()
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(|e| e["reasoningEffort"].as_str())
+                                        .map(Into::into)
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            default_effort: m["defaultReasoningEffort"].as_str().map(Into::into),
+                            is_default: m["isDefault"].as_bool().unwrap_or(false),
+                        })
+                    })
+                    .collect(),
+            )];
         }
         if let Some(message) = v["error"]["message"].as_str() {
             out.push(AgentEvent::Error {
@@ -198,6 +229,18 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             }
         }
         "thread/tokenUsage/updated" => {
+            if let (Some(used_tokens), Some(max_tokens)) = (
+                p["tokenUsage"]["total"]["totalTokens"].as_u64(),
+                p["tokenUsage"]["modelContextWindow"].as_u64(),
+            ) {
+                if max_tokens > 0 {
+                    out.push(AgentEvent::ContextUsage {
+                        used_tokens,
+                        max_tokens,
+                        percent: used_tokens as f64 / max_tokens as f64 * 100.0,
+                    });
+                }
+            }
             st.turn_in = st
                 .turn_in
                 .saturating_add(p["tokenUsage"]["last"]["inputTokens"].as_u64().unwrap_or(0));
@@ -332,6 +375,64 @@ pub fn encode_error(id: &str, code: i64, message: &str) -> String {
     json!({"jsonrpc":"2.0","id":rpc_id(id),"error":{"code":code,"message":message}}).to_string()
 }
 
+/// Additional decisions come only from availableDecisions (S-PM-4), including the amendment verbatim.
+fn permission_choices(params: &Value) -> Vec<PermissionDecision> {
+    let mut choices = Vec::new();
+    for value in params["availableDecisions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let choice = if value == "acceptForSession" {
+            Some(PermissionDecision::AllowForSession)
+        } else if value.get("acceptWithExecpolicyAmendment").is_some() {
+            Some(PermissionDecision::AllowWithExecpolicy)
+        } else {
+            None
+        };
+        if let Some(choice) = choice {
+            if !choices.contains(&choice) {
+                choices.push(choice);
+            }
+        }
+    }
+    choices
+}
+
+pub fn encode_permission(
+    id: &str,
+    decision: &PermissionDecision,
+    params: &Value,
+) -> Result<String> {
+    let answer = match decision {
+        PermissionDecision::Allow => json!("accept"),
+        PermissionDecision::Deny { .. } => json!("decline"),
+        extra => {
+            if !permission_choices(params).contains(extra) {
+                return Err(CoreError::Invalid(
+                    "This permission decision was not offered".into(),
+                ));
+            }
+            match extra {
+                PermissionDecision::AllowForSession => json!("acceptForSession"),
+                PermissionDecision::AllowWithExecpolicy => params["availableDecisions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v.get("acceptWithExecpolicyAmendment").is_some())
+                    .unwrap()
+                    .clone(),
+                _ => {
+                    return Err(CoreError::Invalid(
+                        "This permission decision was not offered".into(),
+                    ))
+                }
+            }
+        }
+    };
+    Ok(encode_response(id, json!({"decision":answer})))
+}
+
 /// The answer to an `item/tool/requestUserInput` (S-CH-11): the answers per question id; a refusal is an error reply,
 /// which the turn takes as "cancelled" and goes on (an empty `answers` leaves it waiting).
 pub fn encode_question_answer(
@@ -403,6 +504,7 @@ pub struct CodexHandle {
     state: Arc<Mutex<CodexParseState>>,
     next_id: AtomicU64,
     model: Option<String>,
+    effort: Option<String>,
     /// What each new turn is started with (S-PM-1).
     mode: PermissionMode,
 }
@@ -512,6 +614,7 @@ impl CodexHandle {
             state,
             next_id: AtomicU64::new(1),
             model: opts.model,
+            effort: opts.effort,
             mode: opts.permission_mode,
         };
         handle.request("initialize", json!({
@@ -532,6 +635,7 @@ impl CodexHandle {
         };
         handle.request(method, params)?;
         handle.request("account/rateLimits/read", Value::Null)?;
+        handle.request("model/list", json!({}))?;
         Ok(handle)
     }
 
@@ -584,9 +688,9 @@ impl CodexHandle {
             params["expectedTurnId"] = json!(turn);
             "turn/steer"
         } else {
-            if let Some(model) = &self.model {
-                params["model"] = json!(model);
-            }
+            // Null clears a sticky override and follows the CLI's default on the next turn.
+            params["model"] = json!(self.model);
+            params["effort"] = json!(self.effort);
             if let Value::Object(policy) = turn_policy(self.mode) {
                 params
                     .as_object_mut()
@@ -619,11 +723,16 @@ impl AgentHandle for CodexHandle {
     }
 
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
-        let answer = match decision {
-            PermissionDecision::Allow => "accept",
-            PermissionDecision::Deny { .. } => "decline",
-        };
-        self.write_line(&encode_response(request_id, json!({"decision":answer})))?;
+        let params = self
+            .state
+            .lock()
+            .unwrap()
+            .permissions
+            .get(request_id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
+        self.write_line(&encode_permission(request_id, decision, &params)?)?;
+        self.state.lock().unwrap().permissions.remove(request_id);
         if let PermissionDecision::Deny {
             reason: Some(reason),
         } = decision
@@ -648,6 +757,23 @@ impl AgentHandle for CodexHandle {
     fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange> {
         self.mode = mode;
         Ok(ModeChange::Applied)
+    }
+
+    fn set_model_settings(
+        &mut self,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<ModeChange> {
+        self.model = model;
+        self.effort = effort;
+        Ok(ModeChange::Applied)
+    }
+
+    fn compact(&mut self) -> Result<()> {
+        self.request(
+            "thread/compact/start",
+            json!({"threadId":self.thread_id()?}),
+        )
     }
 
     fn shutdown(&mut self) {
@@ -776,7 +902,8 @@ mod tests {
             vec![Inbound::PermissionAsk {
                 request_id: "request-x".into(),
                 tool: "Edit".into(),
-                input: json!({"itemId":"missing","reason":"why"})
+                input: json!({"itemId":"missing","reason":"why"}),
+                choices: vec![]
             }]
         );
     }
@@ -844,7 +971,9 @@ mod tests {
                 "thinking",
                 "permission_ask",
                 "file_changed",
+                "context_usage",
                 "rate_limit",
+                "context_usage",
                 "rate_limit",
                 "turn_completed"
             ]
@@ -864,6 +993,7 @@ mod tests {
                 request_id,
                 tool,
                 input,
+                ..
             } => {
                 assert_eq!(request_id, "0");
                 assert_eq!(tool, "Edit");
@@ -881,7 +1011,7 @@ mod tests {
             })
         );
         assert_eq!(
-            all[4],
+            all[5],
             Inbound::Event(AgentEvent::RateLimit {
                 window: "seven_day".into(),
                 used_percent: 16.0,

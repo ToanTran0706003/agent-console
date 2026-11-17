@@ -8,7 +8,7 @@ const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.pare
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
     w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
-    s.permission_mode \
+    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
     LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
@@ -62,6 +62,17 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         worktree,
         cwd: row.get(23)?,
         permission_mode: decode(row, 24)?,
+        model: row.get(25)?,
+        effort: row.get(26)?,
+        context_usage: row
+            .get::<_, Option<String>>(27)?
+            .map(|text| {
+                serde_json::from_str(&text).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(27, Type::Text, Box::new(e))
+                })
+            })
+            .transpose()?,
+        cost_usd: row.get(28)?,
     })
 }
 
@@ -116,7 +127,7 @@ pub(crate) fn set_permission_mode(conn: &Connection, id: &str, mode: PermissionM
 pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
     conn.execute(
         "UPDATE sessions SET title = ?2, auto_named = ?3, state = ?4, work_status = ?5, \
-         note = ?6, pinned = ?7, updated_at = ?8 WHERE id = ?1",
+         note = ?6, pinned = ?7, updated_at = ?8, model = ?9, effort = ?10, context_usage = ?11, cost_usd = ?12 WHERE id = ?1",
         params![
             s.id,
             s.title,
@@ -125,7 +136,11 @@ pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
             encode(&s.work_status)?,
             s.note,
             s.pinned,
-            s.updated_at
+            s.updated_at,
+            s.model,
+            s.effort,
+            s.context_usage.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
+            s.cost_usd
         ],
     )?;
     Ok(())

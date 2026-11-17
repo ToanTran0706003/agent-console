@@ -3,7 +3,7 @@ use super::{
     event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview, ts_to_rfc3339, Attachment, Inbound, ModeChange, SpawnOptions,
 };
-use crate::model::{AgentCommand, PermissionMode};
+use crate::model::{AgentCommand, AgentModel, PermissionMode};
 use crate::Result;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -97,14 +97,52 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         }),
         // the reply to our `initialize` is the only one that lists commands
         "control_response" => {
+            let response = &v["response"]["response"];
+            let mut controls = Vec::new();
             if let Some(list) = v["response"]["response"]["commands"].as_array() {
-                return vec![Inbound::Commands(commands(list))];
+                controls.push(Inbound::Commands(commands(list)));
+            }
+            if let Some(list) = response["models"].as_array() {
+                controls.push(Inbound::Models(
+                    list.iter()
+                        .filter_map(|m| {
+                            Some(AgentModel {
+                                value: m["value"].as_str()?.into(),
+                                display_name: m["displayName"].as_str()?.into(),
+                                supported_efforts: m["supportedEffortLevels"]
+                                    .as_array()
+                                    .map(|a| {
+                                        a.iter().filter_map(Value::as_str).map(Into::into).collect()
+                                    })
+                                    .unwrap_or_default(),
+                                default_effort: None,
+                                is_default: m["value"] == "default",
+                            })
+                        })
+                        .collect(),
+                ));
+            }
+            if !controls.is_empty() {
+                return controls;
+            }
+            if let (Some(used_tokens), Some(max_tokens), Some(percent)) = (
+                response["totalTokens"].as_u64(),
+                response["maxTokens"].as_u64(),
+                response["percentage"].as_f64(),
+            ) {
+                if max_tokens > 0 && percent.is_finite() && percent >= 0.0 {
+                    out.push(AgentEvent::ContextUsage {
+                        used_tokens,
+                        max_tokens,
+                        percent,
+                    });
+                }
             }
             mode = reported_mode(&v["response"]["response"]["mode"]);
             if v["response"]["subtype"] == "error"
                 && v["response"]["request_id"]
                     .as_str()
-                    .is_some_and(|id| id.starts_with(MODE_REQUEST))
+                    .is_some_and(|id| id.starts_with("mode-"))
             {
                 out.push(AgentEvent::Notice {
                     text: "notice.permission_mode_refused".into(),
@@ -176,6 +214,14 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                     request_id: id.into(),
                     tool: tool.into(),
                     input: v["request"]["input"].clone(),
+                    choices: if v["request"]["permission_suggestions"]
+                        .as_array()
+                        .is_some_and(|s| !s.is_empty())
+                    {
+                        vec![PermissionDecision::AllowAlways]
+                    } else {
+                        vec![]
+                    },
                 }];
             }
         }
@@ -296,6 +342,7 @@ pub fn encode_permission(
         PermissionDecision::Deny { reason } => {
             json!({"behavior":"deny","message":reason.as_deref().unwrap_or("Denied by user")})
         }
+        _ => unreachable!("additional decisions need the original permission suggestions"),
     };
     json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":response}}).to_string()
 }
@@ -389,9 +436,23 @@ pub struct ClaudeHandle {
     asked: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<AskQuestion>>>>,
     /// Counts our control requests: their ids are `<kind>-<n>`.
     next_request: u64,
+    changes: std::sync::Arc<std::sync::Mutex<HashMap<String, Inbound>>>,
+    initialized: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    initial_effort: Option<String>,
 }
 
 impl ClaudeHandle {
+    fn change(&mut self, kind: &str, request: Value, change: Inbound) -> Result<()> {
+        let id = self.request_id(kind);
+        self.changes.lock().unwrap().insert(id.clone(), change);
+        let result = self.process.write_line(
+            &json!({"type":"control_request","request_id":id,"request":request}).to_string(),
+        );
+        if result.is_err() {
+            self.changes.lock().unwrap().remove(&id);
+        }
+        result
+    }
     fn request_id(&mut self, kind: &str) -> String {
         self.next_request += 1;
         format!("{kind}-{}", self.next_request)
@@ -403,6 +464,10 @@ impl ClaudeHandle {
         let reader_pending = pending.clone();
         let asked = Arc::new(Mutex::new(HashMap::new()));
         let reader_asked = asked.clone();
+        let changes = Arc::new(Mutex::new(HashMap::new()));
+        let reader_changes = changes.clone();
+        let initialized = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let reader_initialized = initialized.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
         let args = spawn_args(&opts);
@@ -420,26 +485,46 @@ impl ClaudeHandle {
             &opts.cwd,
             &env,
             Box::new(move |line| {
-                for inbound in parse_line(&line, &mut state) {
-                    match &inbound {
-                        Inbound::PermissionAsk {
-                            request_id, input, ..
-                        } => {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if v["type"] == "control_response" {
+                        if v["response"]["request_id"] == "init-1"
+                            && v["response"]["subtype"] == "success"
+                        {
+                            *reader_initialized.0.lock().unwrap() = true;
+                            reader_initialized.1.notify_all();
+                        }
+                        if let Some(change) = v["response"]["request_id"]
+                            .as_str()
+                            .and_then(|id| reader_changes.lock().unwrap().remove(id))
+                        {
+                            if v["response"]["subtype"] == "success" {
+                                reader_inbound(change);
+                            } else {
+                                reader_inbound(Inbound::Event(AgentEvent::Notice {
+                                    text: "notice.model_settings_refused".into(),
+                                }));
+                            }
+                        }
+                    }
+                    if v["type"] == "control_request" && v["request"]["subtype"] == "can_use_tool" {
+                        if let Some(id) = v["request_id"].as_str() {
                             reader_pending
                                 .lock()
                                 .unwrap()
-                                .insert(request_id.clone(), input.clone());
+                                .insert(id.into(), v["request"].clone());
                         }
-                        Inbound::QuestionAsk {
-                            request_id,
-                            questions,
-                        } => {
-                            reader_asked
-                                .lock()
-                                .unwrap()
-                                .insert(request_id.clone(), questions.clone());
-                        }
-                        _ => {}
+                    }
+                }
+                for inbound in parse_line(&line, &mut state) {
+                    if let Inbound::QuestionAsk {
+                        request_id,
+                        questions,
+                    } = &inbound
+                    {
+                        reader_asked
+                            .lock()
+                            .unwrap()
+                            .insert(request_id.clone(), questions.clone());
                     }
                     reader_inbound(inbound);
                 }
@@ -452,12 +537,18 @@ impl ClaudeHandle {
             pending,
             asked,
             next_request: 0,
+            changes,
+            initialized,
+            initial_effort: opts.effort,
         })
     }
 }
 
 impl super::AgentHandle for ClaudeHandle {
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        if let Some(effort) = self.initial_effort.clone() {
+            self.restore_effort(&effort)?;
+        }
         let attachments = attachments
             .iter()
             .map(|p| Attachment::from_path(p))
@@ -486,8 +577,8 @@ impl super::AgentHandle for ClaudeHandle {
         let input = pending
             .get(request_id)
             .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
-        self.process
-            .write_line(&encode_permission(request_id, decision, input))?;
+        let line = encode_permission_suggested(request_id, decision, input)?;
+        self.process.write_line(&line)?;
         pending.remove(request_id);
         Ok(())
     }
@@ -505,6 +596,78 @@ impl super::AgentHandle for ClaudeHandle {
 
     fn shutdown(&mut self) {
         self.process.kill_tree();
+    }
+
+    fn set_model_settings(
+        &mut self,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<ModeChange> {
+        self.change(
+            "model",
+            json!({"subtype":"set_model","model":model}),
+            Inbound::ModelChanged(model),
+        )?;
+        self.change(
+            "effort",
+            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":effort}}),
+            Inbound::EffortChanged(effort),
+        )?;
+        Ok(ModeChange::Asked)
+    }
+
+    fn restore_effort(&mut self, effort: &str) -> Result<()> {
+        if self.initial_effort.is_none() {
+            return Ok(());
+        }
+        let (ready, _) = self
+            .initialized
+            .1
+            .wait_timeout_while(
+                self.initialized.0.lock().unwrap(),
+                std::time::Duration::from_secs(30),
+                |ready| !*ready,
+            )
+            .unwrap();
+        if !*ready {
+            return Err(crate::CoreError::Process(
+                "Claude did not initialize".into(),
+            ));
+        }
+        drop(ready);
+        self.change(
+            "effort",
+            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":effort}}),
+            Inbound::EffortChanged(Some(effort.into())),
+        )?;
+        self.initial_effort = None;
+        Ok(())
+    }
+
+    fn request_context(&mut self) -> Result<()> {
+        let id = self.request_id("context");
+        self.process.write_line(&json!({"type":"control_request","request_id":id,"request":{"subtype":"get_context_usage"}}).to_string())
+    }
+
+    fn compact(&mut self) -> Result<()> {
+        self.send("/compact", &[])
+    }
+}
+
+/// S-PM-4: echo only the suggestions that arrived with this specific request.
+pub fn encode_permission_suggested(
+    request_id: &str,
+    decision: &PermissionDecision,
+    request: &Value,
+) -> Result<String> {
+    match decision {
+        PermissionDecision::Allow | PermissionDecision::Deny { .. } => Ok(encode_permission(request_id, decision, &request["input"])),
+        PermissionDecision::AllowAlways if request["permission_suggestions"].as_array().is_some_and(|s| !s.is_empty()) => {
+            Ok(json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":{
+                "behavior":"allow","updatedInput":request["input"],"updatedPermissions":request["permission_suggestions"]
+            }}}).to_string())
+        }
+        _ => Err(crate::CoreError::Invalid("This permission decision was not offered".into())),
     }
 }
 
@@ -738,6 +901,7 @@ mod tests {
                 request_id,
                 tool,
                 input,
+                ..
             } => {
                 assert_eq!(request_id, "1bba100b-5007-4d3b-b0c4-22a95212c02d");
                 assert_eq!(tool, "Write");
@@ -1003,6 +1167,7 @@ mod tests {
             account: None,
             resume_ref: None,
             model: None,
+            effort: None,
             program: None,
             extra_env: vec![],
             permission_mode: mode,

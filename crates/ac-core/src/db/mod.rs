@@ -42,5 +42,6 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0001_init.sql")),
         M::up(include_str!("migrations/0002_ledger.sql")),
         M::up(include_str!("migrations/0003_permission_mode.sql")),
+        M::up(include_str!("migrations/0004_agent_controls.sql")),
     ])
 }

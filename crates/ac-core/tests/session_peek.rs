@@ -64,6 +64,7 @@ fn peek_reads_the_tail_and_leaves_the_read_marks_alone() {
                 tool: "Bash".into(),
                 input: json!({"command": "git push"}),
                 reason: None,
+                choices: None,
                 deadline: "2026-11-17T10:10:00Z".into(),
             },
         )
@@ -115,6 +116,7 @@ fn peek_looks_at_the_newest_200_rows_only_and_an_unknown_session_is_an_error() {
                 tool: "Bash".into(),
                 input: json!({"command": "ls"}),
                 reason: None,
+                choices: None,
                 deadline: "2026-11-17T10:10:00Z".into(),
             },
         )

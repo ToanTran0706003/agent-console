@@ -33,6 +33,7 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -333,6 +334,16 @@ export class TauriApi implements Api {
 
   sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session> {
     return invoke<Session>("session_set_permission_mode", { id, mode });
+  }
+
+  sessionModels(id: string): Promise<AgentModel[]> {
+    return invoke<AgentModel[]>("session_models", { id });
+  }
+  sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
+    return invoke<Session>("session_set_model_settings", { id, model, effort });
+  }
+  sessionCompact(id: string): Promise<void> {
+    return invoke<void>("session_compact", { id });
   }
 
   // ---- Files tab (S-DT-4..7) ----

@@ -204,6 +204,17 @@ The thread reports what it took in the `thread/start` result (`approvalPolicy`, 
 - **`mcpServer/elicitation/request`** (an MCP server asks the user something; a form or a URL). It can only be refused for now: the reply is `{"id":…,"result":{"action":"decline","content":null,"_meta":null}}` and the transcript gets the notice `notice.codex_elicitation_declined`. Without a reply the turn hangs, so an unknown kind must never be left unanswered.
 - The adapter's own approval requests under `untrusted` are not questions; see `item/*/requestApproval` above.
 
+### Session controls (S-MD-1, S-PM-4, S-CX-1..2)
+
+Implemented and tested offline against the schemas in `docs/research/feature-gaps-claude-codex.md`; synthetic exchanges are inline in `crates/ac-core/tests/agent_controls.rs`, not presented as new live recordings.
+
+- **Models/effort:** Claude's initialize reply supplies `models[{value,displayName,supportedEffortLevels}]` (`claude-mode.jsonl` includes the catalog). Send `control_request` with `request:{subtype:"set_model",model}` or `{subtype:"apply_flag_settings",settings:{effortLevel}}`; keep each selection only on its matching successful reply. Spawn with the saved `--model`, reapply effort after initialize and before the first message. Codex calls `model/list` after initialize and uses `result.data[{model,displayName,supportedReasoningEfforts:[{reasoningEffort}],defaultReasoningEffort,isDefault}]`; model/effort go on each following `turn/start`, never `turn/steer`. Session model/effort are nullable; an unset choice starts with the CLI default.
+- **Additional approvals:** Claude returns `permission_suggestions` unchanged as `updatedPermissions` alongside `behavior:"allow"` and the original `updatedInput`. Codex returns the supplied string `"acceptForSession"` or the complete supplied `{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":[…]}}` as `result.decision`. These are offered only for the request that supplied them; an unavailable choice leaves it unanswered. `claude-deny.jsonl` and `codex-steer.jsonl` contain the real suggestion shapes.
+- **Context:** after each Claude `result`, a worker sends `{subtype:"get_context_usage"}` (never a blocking write from the stdout reader); the nested control response supplies `totalTokens`, `maxTokens`, `percentage`. Codex notifications supply `tokenUsage.total.totalTokens` and `tokenUsage.modelContextWindow`; a missing or zero window yields no percentage. Both become `AgentEvent::ContextUsage`, persisted with the session. Compact is Claude user text `/compact` or Codex `thread/compact/start {threadId}`, allowed only in an idle running chat.
+- **Cost:** `claude-commands.jsonl` proves `total_cost_usd` is cumulative: `/model` repeats the previous cost and `/clear` resets it. Store the last agent counter and add only its increase (or the new counter after a reset); retain the session total across Wake. Codex reports no cost in this protocol, so the UI shows unknown, not zero.
+
+Not live-verified here: clearing a running model/effort override by sending JSON `null` (as used by the Default menu item). Non-null changes and all context replies are covered by offline synthetic exchanges based on the recorded research. No real CLI was run for these changes.
+
 ## 3. Terminal mode (both agents and Blank Terminal)
 
 PTY via `portable-pty`, cwd = worktree path, account env as above, `TERM=xterm-256color`.

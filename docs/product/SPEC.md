@@ -85,6 +85,17 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-PM-2** Bypass is the one dangerous mode, so it is marked everywhere: the chip is red; choosing it takes two presses inside the menu (the first turns the item into the warning "<agent> will edit files and run commands without asking. Select again to confirm", the second applies it; no browser dialog; Esc leaves it unchanged); going back is one press; the session's card in the sidebar carries a red "Bypass" badge, in both layouts, for as long as it is on.
 - **S-PM-3** Settings › Agents has, for Claude and for Codex, the mode its new chat sessions start in ("Claude Code starts in", "Codex starts in"): "Ask before changes" until changed, and a session created later takes the default of its agent at that moment. A mode the agent lacks is refused. Bypass as a default is confirmed in the page ("New <agent> sessions will edit files and run commands without asking. Confirm?") before it is saved.
 
+- **S-PM-4** The existing permission card offers additional allow decisions only when the agent supplies them: Claude `permission_suggestions` enables **Always allow**, answered with `behavior:allow` and those exact `updatedPermissions`; Codex `availableDecisions` enables **Allow for this session** (`acceptForSession`) or **Allow with rule** (the supplied `acceptWithExecpolicyAmendment` object). An unavailable decision is refused without resolving the request. Normal Allow/Deny and deadlines keep their behavior.
+
+### Model and effort
+
+- **S-MD-1** Model and Effort chips beside the permission mode use the agent's own catalog: Claude `initialize.models`, Codex `model/list` after initialize. Only the selected model's supported efforts are offered; a model without efforts has no effort chip. Before a catalog arrives, the saved choice or **Default** is visible. Model and effort are nullable session columns (NULL follows the CLI default), kept across Sleep/Wake. Claude uses `set_model` and `apply_flag_settings.settings.effortLevel`, saves each successful confirmation, starts with `--model` and reapplies saved effort after initialize before sending a message; a refusal leaves that setting unchanged and reports a Notice. Codex sends model and effort with each subsequent `turn/start`; a running turn keeps its initial settings.
+
+### Context usage
+
+- **S-CX-1** A composer chip shows **ctx N%** from the last reading, persisted per session; unknown usage is shown as a dash. Claude asks `get_context_usage` after each result (`totalTokens`, `maxTokens`, `percentage`); Codex uses `thread/tokenUsage/updated.tokenUsage.total.totalTokens` and `modelContextWindow`, never a zero denominator. The tooltip shows used / maximum tokens and the session's cost labeled **estimated** (unknown when the agent reports none). Claude's cumulative `total_cost_usd` is not counted twice by local commands, and costs survive Wake. The chip warns from 80%.
+- **S-CX-2** The context chip's menu offers **Compact now** for an idle running chat: Claude sends `/compact`; Codex calls `thread/compact/start {threadId}`. Busy, sleeping and terminal sessions cannot compact; the operation uses neither a browser dialog nor the normal message queue.
+
 ## 7. Terminal view
 
 - **S-TM-1** xterm.js full-size, fits on resize, copy on select, Ctrl V paste, scrollback 10 000 lines.

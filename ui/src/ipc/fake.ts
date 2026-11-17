@@ -31,6 +31,7 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -82,6 +83,32 @@ function validProjectName(name: string): boolean {
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 export class FakeApi implements Api {
+  async sessionModels(id: string): Promise<AgentModel[]> {
+    this.log("sessionModels", id);
+    this.sessionById(id);
+    return structuredClone(this.seed.modelsBySession?.[id] ?? []);
+  }
+
+  async sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
+    this.log("sessionSetModelSettings", id, model, effort);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("This session has no model controls");
+    const models = this.seed.modelsBySession?.[id] ?? [];
+    const selected = models.find(m => model === null ? m.is_default : m.value === model);
+    if (model?.trim() === "" || effort?.trim() === "") throw new Error("Model and effort must not be empty");
+    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("This model or effort was not offered by the agent");
+    session.model = model;
+    session.effort = effort;
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async sessionCompact(id: string): Promise<void> {
+    this.log("sessionCompact", id);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank" || session.state !== "waiting_input") throw new Error("Context can only be compacted in an idle running chat");
+    this.appendItem(id, { type: "notice", text: "notice.compacted" });
+  }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
   /** What `pickFolder` resolves with. Stays set until a test changes it. */
@@ -298,6 +325,10 @@ export class FakeApi implements Api {
       created_at: now,
       updated_at: now,
       permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
+      model: null,
+      effort: null,
+      context_usage: null,
+      cost_usd: null,
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
@@ -927,12 +958,14 @@ export class FakeApi implements Api {
     this.log("sessionPermission", id, requestId, decision);
     this.sessionById(id);
     if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
+    const request = this.seed.transcripts[id]?.map(i => i.event).find(e => e.type === "permission_requested" && e.request_id === requestId);
+    if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("This permission decision was not offered");
     this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(
       id,
-      setTimeout(() => this.finishTurn(id, decision.type === "allow" ? "Done." : "Understood, I will not run it."), 800),
+      setTimeout(() => this.finishTurn(id, decision.type !== "deny" ? "Done." : "Understood, I will not run it."), 800),
     );
   }
 

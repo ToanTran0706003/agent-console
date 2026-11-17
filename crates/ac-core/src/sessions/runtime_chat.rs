@@ -9,8 +9,8 @@ use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, ModeChange, S
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
-    AgentCommand, AgentKind, PermissionMode, Provider, QueuedMessage, SendOutcome, Session,
-    SessionState,
+    AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage, SendOutcome,
+    Session, SessionState,
 };
 use crate::settings::SettingsService;
 use crate::usage::{account_for_usage, UsageTracker};
@@ -42,6 +42,7 @@ struct PendingAsk {
     token: String,
     /// The questions of a question (S-CH-11); `None` for a permission request.
     questions: Option<Vec<AskQuestion>>,
+    choices: Vec<PermissionDecision>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -63,6 +64,7 @@ pub struct ChatRuntime {
     handles: Mutex<HashMap<String, Arc<RunningAgent>>>,
     /// What each session's agent last offered as slash commands (S-CH-10). In memory: a new process sends it again.
     commands: Mutex<HashMap<String, Vec<AgentCommand>>>,
+    models: Mutex<HashMap<String, Vec<AgentModel>>>,
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     usage: OnceLock<Arc<UsageTracker>>,
@@ -89,6 +91,7 @@ impl ChatRuntime {
             rt,
             handles: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
+            models: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             usage: OnceLock::new(),
@@ -117,6 +120,152 @@ impl ChatRuntime {
 
     pub fn set_usage(&self, u: Arc<UsageTracker>) {
         let _ = self.usage.set(u);
+    }
+
+    pub fn models(&self, id: &str) -> Vec<AgentModel> {
+        self.models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// S-MD-1: serialize with sends and validate against the catalog actually reported by this agent.
+    pub fn set_model_settings(
+        &self,
+        id: &str,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<Session> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        if session.mode != crate::model::SessionMode::Chat || session.agent == AgentKind::Blank {
+            return Err(CoreError::Invalid(
+                "This session has no model controls".into(),
+            ));
+        }
+        let models = self.models(id);
+        let selected = match model.as_deref() {
+            Some(value) => models.iter().find(|m| m.value == value),
+            None => models.iter().find(|m| m.is_default),
+        };
+        if model.as_ref().is_some_and(|m| m.trim().is_empty())
+            || effort.as_ref().is_some_and(|e| e.trim().is_empty())
+        {
+            return Err(CoreError::Invalid(
+                "Model and effort must not be empty".into(),
+            ));
+        }
+        if !models.is_empty()
+            && ((model.is_some() && selected.is_none())
+                || effort
+                    .as_ref()
+                    .is_some_and(|e| selected.is_none_or(|m| !m.supported_efforts.contains(e))))
+        {
+            return Err(CoreError::Invalid(
+                "This model or effort was not offered by the agent".into(),
+            ));
+        }
+        if session.model == model && session.effort == effort {
+            return Ok(session);
+        }
+        let change = if self.is_running(id) {
+            agent
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+                .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+                .set_model_settings(model.clone(), effort.clone())?
+        } else {
+            ModeChange::Applied
+        };
+        match change {
+            ModeChange::Asked => Ok(session),
+            ModeChange::Applied => sessions.set_model_settings(id, model, effort),
+        }
+    }
+
+    /// S-CX-2: compact only an idle, running chat; never inject this into a pending approval or queue.
+    pub fn compact(&self, id: &str) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        if session.mode != crate::model::SessionMode::Chat
+            || session.agent == AgentKind::Blank
+            || session.state != SessionState::WaitingInput
+            || !self.is_running(id)
+        {
+            return Err(CoreError::Invalid(
+                "Context can only be compacted in an idle running chat".into(),
+            ));
+        }
+        sessions.set_state_input(id, StateInput::UserSent)?;
+        let result = agent
+            .handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+            .compact();
+        if result.is_err() {
+            sessions.set_state_input(id, StateInput::UserStopped)?;
+        }
+        result
+    }
+
+    /// Reader callbacks schedule writes on a worker, preserving stdout drainage under pipe backpressure.
+    fn protocol_write(self: &Arc<Self>, id: &str, generation: &str, restore_effort: bool) {
+        let runtime = Arc::downgrade(self);
+        let id = id.to_owned();
+        let generation = generation.to_owned();
+        self.rt.spawn_blocking(move || {
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let agent = runtime.agent(&id);
+            let _operation = agent
+                .operation
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            {
+                let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                if !state.active || state.generation != generation {
+                    return;
+                }
+            }
+            let result = (|| -> Result<()> {
+                let session = runtime.sessions()?.get(&id)?;
+                if session.agent != AgentKind::Claude {
+                    return Ok(());
+                }
+                let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+                let Some(handle) = handle.as_mut() else {
+                    return Ok(());
+                };
+                if restore_effort {
+                    if let Some(effort) = session.effort {
+                        handle.restore_effort(&effort)?;
+                    }
+                    Ok(())
+                } else {
+                    handle.request_context()
+                }
+            })();
+            if let Err(error) = result {
+                tracing::warn!(%id, %error, "cannot send context/model control");
+            }
+        });
     }
 
     pub(crate) fn shutdown(&self) {
@@ -529,7 +678,19 @@ impl ChatRuntime {
         {
             let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             // The adapter keeps the original input for the protocol answer.
-            self.take_pending(id, request_id, token, false, |_| Ok(()))?;
+            self.take_pending(id, request_id, token, false, |ask| {
+                if matches!(
+                    decision,
+                    PermissionDecision::Allow | PermissionDecision::Deny { .. }
+                ) || ask.choices.contains(&decision)
+                {
+                    Ok(())
+                } else {
+                    Err(CoreError::Invalid(
+                        "This permission decision was not offered".into(),
+                    ))
+                }
+            })?;
             // Persist before stdin: a fast tool result must follow its resolution
             // in the transcript without blocking the reader on the writer lock.
             self.sessions()?.append_event(
@@ -594,6 +755,7 @@ impl ChatRuntime {
         id: &str,
         request_id: &str,
         questions: Option<Vec<AskQuestion>>,
+        choices: Vec<PermissionDecision>,
     ) -> Result<(String, DateTime<Utc>, tokio::time::Instant)> {
         let seconds = self.settings.get()?.permission_timeout_secs;
         let invalid_timeout = || CoreError::Invalid("permission timeout is out of range".into());
@@ -616,6 +778,7 @@ impl ChatRuntime {
                 PendingAsk {
                     token: token.clone(),
                     questions,
+                    choices,
                 },
             );
         Ok((token, deadline, timer))
@@ -664,8 +827,9 @@ impl ChatRuntime {
         request_id: String,
         tool: String,
         input: Value,
+        choices: Vec<PermissionDecision>,
     ) -> Result<()> {
-        let (token, deadline, timer) = self.register(id, &request_id, None)?;
+        let (token, deadline, timer) = self.register(id, &request_id, None, choices.clone())?;
         self.sessions()?.append_event(
             id,
             AgentEvent::PermissionRequested {
@@ -674,6 +838,7 @@ impl ChatRuntime {
                 input,
                 reason: None,
                 deadline: deadline.to_rfc3339(),
+                choices: (!choices.is_empty()).then_some(choices),
             },
         )?;
         self.arm(id, request_id, token, timer);
@@ -686,7 +851,8 @@ impl ChatRuntime {
         request_id: String,
         questions: Vec<AskQuestion>,
     ) -> Result<()> {
-        let (token, deadline, timer) = self.register(id, &request_id, Some(questions.clone()))?;
+        let (token, deadline, timer) =
+            self.register(id, &request_id, Some(questions.clone()), vec![])?;
         self.sessions()?.append_event(
             id,
             AgentEvent::QuestionAsked {
@@ -804,7 +970,8 @@ impl ChatRuntime {
                 cwd: PathBuf::from(&session.cwd),
                 account,
                 resume_ref: sessions.agent_ref(&session.id)?,
-                model: None,
+                model: session.model.clone(),
+                effort: session.effort.clone(),
                 permission_mode: session.permission_mode,
                 program: match session.agent {
                     AgentKind::Claude => settings.claude_path,
@@ -850,13 +1017,18 @@ impl ChatRuntime {
                     {
                         let completed =
                             matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
+                        let initialized = matches!(inbound, Inbound::Models(_));
                         let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
                         if exited {
                             state.active = false;
                         }
                         runtime.on_inbound(&id, inbound);
                         drop(state);
+                        if initialized {
+                            runtime.protocol_write(&id, &callback_generation, true);
+                        }
                         if completed {
+                            runtime.protocol_write(&id, &callback_generation, false);
                             runtime.drain(&id, &callback_generation);
                         }
                         if exited {
@@ -1010,8 +1182,9 @@ impl ChatRuntime {
                     request_id,
                     tool,
                     input,
+                    choices,
                 } => {
-                    self.permission_ask(session_id, request_id, tool, input)?;
+                    self.permission_ask(session_id, request_id, tool, input, choices)?;
                 }
                 Inbound::QuestionAsk {
                     request_id,
@@ -1021,6 +1194,24 @@ impl ChatRuntime {
                 }
                 Inbound::Mode(mode) => {
                     self.apply_mode(session_id, mode)?;
+                }
+                Inbound::Models(models) => {
+                    self.models
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(session_id.into(), models.clone());
+                    self.sink.emit(CoreEvent::ModelsChanged {
+                        session_id: session_id.into(),
+                        models,
+                    });
+                }
+                Inbound::ModelChanged(model) => {
+                    let s = sessions.get(session_id)?;
+                    sessions.set_model_settings(session_id, model, s.effort)?;
+                }
+                Inbound::EffortChanged(effort) => {
+                    let s = sessions.get(session_id)?;
+                    sessions.set_model_settings(session_id, s.model, effort)?;
                 }
                 Inbound::Commands(commands) => {
                     self.commands

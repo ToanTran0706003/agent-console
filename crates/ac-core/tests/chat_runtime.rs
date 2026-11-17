@@ -657,6 +657,8 @@ async fn codex_session_runs_through_chat_runtime() {
             "permission_requested",
             "permission_resolved",
             "file_changed",
+            "context_usage",
+            "context_usage",
             "turn_completed"
         ]
     );

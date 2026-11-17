@@ -10,6 +10,9 @@ use serde_json::Value;
 fn matches(expected: &Value, actual: &Value) -> bool {
     if let Some(kind) = expected.get("type") {
         actual.get("type") == Some(kind)
+            && expected["request"]
+                .get("subtype")
+                .is_none_or(|subtype| actual["request"].get("subtype") == Some(subtype))
     } else if let Some(method) = expected.get("method") {
         actual.get("method") == Some(method)
     } else {
@@ -99,4 +102,19 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches;
+    use serde_json::json;
+
+    // S-CX-1: the new context request must not release a replay's interrupt gate.
+    #[test]
+    fn control_requests_match_the_recorded_subtype() {
+        let interrupt = json!({"type":"control_request","request":{"subtype":"interrupt"}});
+        let context = json!({"type":"control_request","request":{"subtype":"get_context_usage"}});
+        assert!(!matches(&interrupt, &context));
+        assert!(matches(&interrupt, &interrupt));
+    }
 }

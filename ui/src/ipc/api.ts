@@ -25,6 +25,7 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -46,6 +47,7 @@ export type EventPayload = {
   // slash commands (S-CH-10)
   /** The agent of a session reported the commands it offers: sent each time its process starts. */
   "commands-changed": { session_id: string; commands: AgentCommand[] };
+  "models-changed": { session_id: string; models: AgentModel[] };
 };
 export type EventName = keyof EventPayload;
 
@@ -199,6 +201,11 @@ export interface Api {
   // ---- permission mode (S-PM-1) ----
   /** Puts the session's agent in a permission mode; `bypass` never asks. A running Claude is asked and the session changes when it confirms (`session-changed`). Rejects for a mode the agent lacks (Codex has no `plan`). */
   sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session>;
+  /** S-MD-1: catalog reported by the agent, empty before startup. */
+  sessionModels(id: string): Promise<AgentModel[]>;
+  sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
+  /** S-CX-2: compact an idle running chat using its native protocol. */
+  sessionCompact(id: string): Promise<void>;
 
   // ---- Files tab (S-DT-4..7) ----
   /**

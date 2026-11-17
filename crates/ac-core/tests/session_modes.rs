@@ -216,3 +216,39 @@ fn a_default_the_agent_cannot_have_is_refused() {
         PermissionMode::Ask
     );
 }
+
+// S-CX-1: Claude results carry a cumulative cost, including results of local commands.
+#[test]
+fn cumulative_cost_is_not_counted_twice_and_context_is_saved() {
+    use ac_core::agents::event::AgentEvent;
+    let w = world();
+    let s = create(&w, AgentKind::Claude, SessionMode::Chat);
+    for cost in [0.25, 0.25, 0.5] {
+        w.svc
+            .append_event(
+                &s.id,
+                AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    input_tokens: None,
+                    output_tokens: None,
+                    cost_usd: Some(cost),
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(w.svc.get(&s.id).unwrap().cost_usd, Some(0.5));
+    w.svc
+        .append_event(
+            &s.id,
+            AgentEvent::ContextUsage {
+                used_tokens: 84000,
+                max_tokens: 200000,
+                percent: 42.0,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        w.svc.get(&s.id).unwrap().context_usage.unwrap().used_tokens,
+        84000
+    );
+}

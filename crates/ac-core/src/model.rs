@@ -390,7 +390,7 @@ pub struct Worktree {
     pub base_ref: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Session {
     pub id: String,
@@ -415,6 +415,33 @@ pub struct Session {
     pub updated_at: String,
     /// How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
     pub permission_mode: PermissionMode,
+    // NULL follows the CLI default (S-MD-1); retained across Sleep/Wake.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub context_usage: Option<ContextUsage>,
+    // Session total, when the provider reports a cost (S-CX-1).
+    pub cost_usd: Option<f64>,
+}
+
+/// The agent's catalog, never a hard-coded list (S-MD-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgentModel {
+    pub value: String,
+    pub display_name: String,
+    pub supported_efforts: Vec<String>,
+    pub default_effort: Option<String>,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ContextUsage {
+    #[ts(type = "number")]
+    pub used_tokens: u64,
+    #[ts(type = "number")]
+    pub max_tokens: u64,
+    pub percent: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

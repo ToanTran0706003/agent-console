@@ -6,7 +6,7 @@ pub mod event;
 pub mod fixtures;
 pub mod process;
 
-use crate::model::{Account, AgentCommand, AgentKind, PermissionMode};
+use crate::model::{Account, AgentCommand, AgentKind, AgentModel, PermissionMode};
 use crate::{CoreError, Result};
 use event::{AgentEvent, AskQuestion, PermissionDecision};
 use serde_json::Value;
@@ -25,6 +25,25 @@ pub trait AgentHandle: Send {
     fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()>;
     /// Puts the agent in that permission mode (S-PM-1) and says whether it is done or still to be confirmed.
     fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange>;
+    /// S-MD-1: changes the model and effort; Claude confirms each control reply.
+    fn set_model_settings(
+        &mut self,
+        _model: Option<String>,
+        _effort: Option<String>,
+    ) -> Result<ModeChange> {
+        Err(CoreError::Invalid("Model controls are unavailable".into()))
+    }
+    fn restore_effort(&mut self, _effort: &str) -> Result<()> {
+        Ok(())
+    }
+    /// S-CX-1: refreshed after a Claude result, supplied as notifications by Codex.
+    fn request_context(&mut self) -> Result<()> {
+        Ok(())
+    }
+    /// S-CX-2: compact using the agent's own protocol.
+    fn compact(&mut self) -> Result<()> {
+        Err(CoreError::Invalid("Compaction is unavailable".into()))
+    }
     fn shutdown(&mut self);
 }
 
@@ -43,6 +62,7 @@ pub struct SpawnOptions {
     pub account: Option<Account>,
     pub resume_ref: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub program: Option<PathBuf>,
     pub extra_env: Vec<(String, String)>,
     /// What the agent starts in (S-PM-1): the one the session had when it slept.
@@ -68,6 +88,7 @@ pub enum Inbound {
         request_id: String,
         tool: String,
         input: Value,
+        choices: Vec<PermissionDecision>,
     },
     /// The slash commands the agent offers (S-CH-10); an adapter whose agent has none never sends it.
     Commands(Vec<AgentCommand>),
@@ -79,6 +100,9 @@ pub enum Inbound {
     /// The permission mode the agent says it is in (S-PM-1): the answer to our request, or a change of its own
     /// (it leaves plan mode when the plan is approved). Modes the app has no name for are not reported.
     Mode(PermissionMode),
+    Models(Vec<AgentModel>),
+    ModelChanged(Option<String>),
+    EffortChanged(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

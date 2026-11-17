@@ -46,12 +46,12 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
   // an answer the core gave itself says why in its own words: the deadline passed, or the turn was stopped
   const plan = planOf(request.tool, request.input) !== null;
   const label = !resolved.auto
-    ? t(resolved.decision.type === "allow" ? (plan ? "plan.approved" : "perm.allowed") : plan ? "plan.revised" : "perm.denied")
+    ? t(resolved.decision.type !== "deny" ? (plan ? "plan.approved" : "perm.allowed") : plan ? "plan.revised" : "perm.denied")
     : reason === "stopped"
       ? t("perm.stopped")
       : t("perm.auto_denied", { min: Math.round((Date.parse(request.deadline) - Date.parse(props.asked)) / 60_000) });
   const shown = resolved.auto ? null : reason;
-  const look = resolved.decision.type === "allow" ? "ok" : "no";
+  const look = resolved.decision.type !== "deny" ? "ok" : "no";
   return (
     <div className={`tr-sys ${look}`}>
       <span>
@@ -110,6 +110,9 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
           {plan !== null ? t("plan.approve") : t("perm.allow")}
           <kbd>A</kbd>
         </button>
+        {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
+          <button key={d.type} type="button" className="btn-s ok" disabled={busy} onClick={() => answer(d)}>{t(`perm.${d.type}`)}</button>
+        ))}
         <button type="button" className="btn-s no" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
           {plan !== null ? t("plan.revise") : t("perm.deny")}
           <kbd>D</kbd>

@@ -72,6 +72,7 @@ mod tests {
             tool: "Bash".into(),
             input: serde_json::json!({}),
             reason: None,
+            choices: None,
             deadline: "t".into(),
         };
         let resolved = AgentEvent::PermissionResolved {

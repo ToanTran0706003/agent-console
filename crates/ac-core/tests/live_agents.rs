@@ -69,6 +69,7 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
             account: None,
             resume_ref: None,
             model: Some(model),
+            effort: None,
             program: None,
             extra_env: Vec::new(),
             permission_mode: Default::default(),
@@ -98,7 +99,13 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
                     .expect("the refusal is written");
             }
             // the commands and the mode of the agent are not part of what a turn does
-            Ok(Inbound::Commands(_) | Inbound::Mode(_))
+            Ok(
+                Inbound::Commands(_)
+                | Inbound::Mode(_)
+                | Inbound::Models(_)
+                | Inbound::ModelChanged(_)
+                | Inbound::EffortChanged(_),
+            )
             | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
             Ok(Inbound::Event(event)) => {
                 let over = matches!(

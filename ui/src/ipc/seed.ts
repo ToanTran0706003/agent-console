@@ -1,5 +1,6 @@
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
+import type { AgentModel } from "../bindings/AgentModel";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -18,6 +19,7 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  modelsBySession?: Record<string, AgentModel[]>;
   settings: Settings;
   appInfo: AppInfo;
   projects: Project[];
@@ -95,6 +97,10 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     cwd: path,
     host_id: "local",
     account_id: null,
+    model: null,
+    effort: null,
+    context_usage: null,
+    cost_usd: null,
     parent_id: null,
     title,
     creature: slug,

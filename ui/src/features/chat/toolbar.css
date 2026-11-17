@@ -39,3 +39,7 @@
   background: var(--bad-soft);
   color: var(--bad);
 }
+.cchip.context-warning {
+  color: var(--warn);
+  background: var(--warn-soft);
+}

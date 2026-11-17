@@ -6,7 +6,13 @@ use ts_rs::TS;
 #[ts(export)]
 pub enum PermissionDecision {
     Allow,
-    Deny { reason: Option<String> },
+    /// Only offered when the CLI supplies the corresponding suggestion (S-PM-4).
+    AllowAlways,
+    AllowForSession,
+    AllowWithExecpolicy,
+    Deny {
+        reason: Option<String>,
+    },
 }
 
 /// One choice offered with a question (S-CH-11).
@@ -83,6 +89,9 @@ pub enum AgentEvent {
         input: serde_json::Value,
         reason: Option<String>,
         deadline: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        choices: Option<Vec<PermissionDecision>>,
     },
     PermissionResolved {
         request_id: String,
@@ -109,6 +118,14 @@ pub enum AgentEvent {
         #[ts(type = "number | null")]
         output_tokens: Option<u64>,
         cost_usd: Option<f64>,
+    },
+    /// Latest context reading, independent of per-turn token usage (S-CX-1).
+    ContextUsage {
+        #[ts(type = "number")]
+        used_tokens: u64,
+        #[ts(type = "number")]
+        max_tokens: u64,
+        percent: f64,
     },
     RateLimit {
         window: String,
