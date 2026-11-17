@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Account } from "../bindings/Account";
+import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { Provider } from "../bindings/Provider";
@@ -34,6 +35,7 @@ type PendingLogin = { requestId: string; accountId: string | null; url: string |
 type AccountsState = {
   list: Account[];
   loaded: boolean;
+  orcaImport: OrcaImportStatus | null;
   health: HealthReport | null;
   status: Record<string, StatusEntry>;
   pending: Partial<Record<Provider, PendingLogin>>;
@@ -42,6 +44,7 @@ type AccountsState = {
   openSetup(): void;
   closeSetup(): void;
   load(): Promise<void>;
+  syncOrca(): Promise<void>;
   set(list: Account[]): void;
   check(provider: Provider, configDir: string | null): Promise<void>;
   checkAccounts(provider?: Provider): Promise<void>;
@@ -54,11 +57,19 @@ type AccountsState = {
 };
 
 export const useAccounts = create<AccountsState>()((set, get) => ({
-  list: [], loaded: false, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null,
+  list: [], loaded: false, orcaImport: null, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null,
   openSetup: () => set({ setupOpen: true }),
   closeSetup: () => set({ setupOpen: false }),
   load: async () => {
     if (!get().loaded) set({ list: (await currentApi().accountsList()).filter(a => a.config_dir !== null), loaded: true });
+  },
+  syncOrca: async () => {
+    const result = await currentApi().syncOrcaAccounts();
+    get().set(result.accounts);
+    set({ orcaImport: result });
+    const ids = new Set(result.accounts.map(a => a.id));
+    useUsage.setState(s => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, reading]) => reading.account_id.startsWith("system:") || ids.has(reading.account_id))) }));
+    await useSessions.getState().load(currentApi());
   },
   set: list => set({ list: list.filter(a => a.config_dir !== null), loaded: true }),
   check: async (provider, configDir) => {
@@ -85,7 +96,7 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
   refreshHealth: async () => set({ health: await currentApi().healthCheck().catch(() => null) }),
   select: async (provider, id) => {
     try { set({ list: await currentApi().accountSelect(provider, id) }); }
-    catch (e) { flash(`${t(`orca.${provider}.failed`)} ${errorText(e)}`); throw e; }
+    catch (e) { flash(`${t(`accounts.${provider}.failed`)} ${errorText(e)}`); throw e; }
   },
   login: async (provider, accountId) => {
     if (get().pending[provider]) return;
@@ -100,12 +111,12 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
       });
       get().set(list);
       await get().checkAccounts(provider);
-      if (provider === "claude" && !accountId) flash(`${t("orca.claude.updated")} ${t("orca.claude.added")}`);
+      if (provider === "claude" && !accountId) flash(`${t("accounts.claude.updated")} ${t("accounts.claude.added")}`);
     } catch (e) {
       if (accountId) await get().checkAccounts(provider);
       const message = errorText(e).replace(/^invalid:\s*/i, "");
       if (message !== "cancelled") {
-        flash(`${t(`orca.${provider}.failed`)} ${message}`);
+        flash(`${t(`accounts.${provider}.failed`)} ${message}`);
         throw e;
       }
     } finally {
@@ -126,6 +137,6 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
     useUsage.setState(s => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, reading]) => reading.account_id !== id)) }));
     await useSessions.getState().load(api);
   },
-  reset: () => set({ list: [], loaded: false, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
+  reset: () => set({ list: [], loaded: false, orcaImport: null, health: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
 }));
 resetters.push(() => useAccounts.getState().reset());

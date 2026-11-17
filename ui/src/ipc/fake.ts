@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -84,6 +85,18 @@ function validProjectName(name: string): boolean {
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 export class FakeApi implements Api {
+  orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
+
+  async syncOrcaAccounts(): Promise<OrcaImportStatus> {
+    this.log("syncOrcaAccounts");
+    if (!this.seed.settings.orca_import_enabled) {
+      const removed = new Set(this.seed.accounts.filter(a => a.source === "orca").map(a => a.id));
+      this.seed.accounts = this.seed.accounts.filter(a => !removed.has(a.id));
+      this.seed.usage = this.seed.usage.filter(reading => !removed.has(reading.account_id));
+      for (const session of this.seed.sessions) if (session.account_id && removed.has(session.account_id)) session.account_id = null;
+    }
+    return { ...this.orcaImport, accounts: structuredClone(this.seed.accounts) };
+  }
   async sessionModels(id: string): Promise<AgentModel[]> {
     this.log("sessionModels", id);
     this.sessionById(id);

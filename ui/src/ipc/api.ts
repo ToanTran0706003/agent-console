@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPlan } from "../bindings/BranchPlan";
@@ -123,6 +124,7 @@ export interface Api {
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
+  syncOrcaAccounts(): Promise<OrcaImportStatus>;
   /**
    * Registers an account and resolves with the whole list. Claude stays unselected; Codex selects. Rejects on an empty label,
    * a label that provider already has, or (in the core) a config folder that does not exist.

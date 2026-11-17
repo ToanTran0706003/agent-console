@@ -64,12 +64,15 @@ it("shortcuts section lists every shortcut", async () => {
 });
 // S-SE-1
 it("no placeholder rows", async () => {
-  const { container, user } = renderWithApi(<SettingsPage />);
+  const { api, container, user } = renderWithApi(<SettingsPage />);
+  // The import row is conditional on finding Orca, so exercise the populated source.
+  api.orcaImport = { detected: true, claude: 0, codex: 0 };
   await screen.findByLabelText("Theme");
   const ids = new Set<string>();
   for (const section of SECTIONS) {
     await user.click(screen.getByRole("button", { name: t(section.labelKey) }));
     if (section.id === "projects") await user.click(await screen.findByRole("tab", { name: "Project C" }));
+    if (section.id === "accounts") await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }

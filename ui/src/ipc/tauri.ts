@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
+import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPlan } from "../bindings/BranchPlan";
@@ -177,6 +178,10 @@ export class TauriApi implements Api {
 
   accountsList(): Promise<Account[]> {
     return invoke<Account[]>("accounts_list");
+  }
+
+  syncOrcaAccounts(): Promise<OrcaImportStatus> {
+    return invoke<OrcaImportStatus>("sync_orca_accounts");
   }
 
   accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]> {

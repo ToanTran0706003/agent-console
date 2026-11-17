@@ -26,6 +26,8 @@ fn forget_folder_rejects_parent_components_and_the_root_itself() {
         is_default: true,
         organization: None,
         last_authenticated_at: None,
+        source: None,
+        external_id: None,
     };
     forget_folder(&account, &root);
     assert!(
