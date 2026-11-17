@@ -16,6 +16,7 @@ import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -106,4 +107,7 @@ export interface Api {
   ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
   ledgerDiscard(draftId: string): Promise<void>;
   ledgerBadges(): Promise<LedgerBadge[]>;
+  healthCheck(): Promise<HealthReport>;
+  logsDir(): Promise<string>;
+  openFolder(path: string): Promise<void>;
 }

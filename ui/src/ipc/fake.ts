@@ -19,6 +19,7 @@ import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -668,5 +669,22 @@ export class FakeApi implements Api {
         tried: s.ticket === null ? 0 : this.ledgerPrior(project, s.ticket)?.section.rejected.length ?? 0,
       };
     });
+  }
+
+  health: HealthReport = { git: "git version 2.54.0", claude: "Claude Code 2.1.0", codex: "codex-cli 0.5.0", webview: "157.0" };
+  logsPath = "C:\\Users\\demo\\AppData\\Roaming\\com.agentconsole.app\\logs";
+
+  async healthCheck(): Promise<HealthReport> {
+    this.log("healthCheck");
+    return structuredClone(this.health);
+  }
+
+  async logsDir(): Promise<string> {
+    this.log("logsDir");
+    return this.logsPath;
+  }
+
+  async openFolder(path: string): Promise<void> {
+    this.log("openFolder", path);
   }
 }

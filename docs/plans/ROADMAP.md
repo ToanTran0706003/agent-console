@@ -108,7 +108,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu
 - [x] M9-T02 Cài đặt: Tài khoản / Dự án / Máy chủ
 - [ ] M9-T03 Nhớ kích thước cửa sổ, log ra file, kiểm tra sức khoẻ (git/claude/codex)
-- [ ] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
+- [x] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
 - [ ] M9-T05 Đóng gói bộ cài NSIS + biểu tượng + quy trình build
 - [ ] M9-T06 Rà soát truy cập (a11y), hoàn thiện, đối chiếu toàn bộ SPEC
 

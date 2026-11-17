@@ -23,6 +23,7 @@ import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
+import type { HealthReport } from "../bindings/HealthReport";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -198,5 +199,17 @@ export class TauriApi implements Api {
 
   ledgerBadges(): Promise<LedgerBadge[]> {
     return invoke<LedgerBadge[]>("ledger_badges");
+  }
+
+  healthCheck(): Promise<HealthReport> {
+    return invoke<HealthReport>("health_check");
+  }
+
+  logsDir(): Promise<string> {
+    return invoke<string>("logs_dir");
+  }
+
+  openFolder(path: string): Promise<void> {
+    return invoke<void>("open_folder", { path });
   }
 }

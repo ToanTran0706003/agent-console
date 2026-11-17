@@ -2,6 +2,7 @@
 
 mod bridge;
 mod commands;
+mod logging;
 mod state;
 
 use std::sync::Arc;
@@ -10,10 +11,12 @@ use ac_core::Core;
 use tauri::{AppHandle, Manager};
 
 fn main() {
-    tracing_subscriber::fmt().init();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            app.manage(logging::init_logging(&data_dir));
             match open_core(app.handle()) {
                 Ok(core) => {
                     app.manage(state::AppState { core });
@@ -62,10 +65,27 @@ fn main() {
             commands::ledger::ledger_prior_for_text,
             commands::ledger::ledger_write,
             commands::ledger::ledger_discard,
-            commands::ledger::ledger_badges
+            commands::ledger::ledger_badges,
+            commands::app::health_check,
+            commands::app::logs_dir
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Agent Console");
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            {
+                shutdown(window.app_handle());
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Agent Console")
+        .run(|app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                shutdown(app);
+            }
+        });
 }
 
 fn open_core(app: &AppHandle) -> Result<Arc<Core>, String> {
@@ -74,4 +94,11 @@ fn open_core(app: &AppHandle) -> Result<Arc<Core>, String> {
     Core::open(&data_dir, sink)
         .map(Arc::new)
         .map_err(|e| e.to_string())
+}
+
+fn shutdown(app: &AppHandle) {
+    // Core::shutdown is idempotent; close and exit events may both reach this hook.
+    if let Some(state) = app.try_state::<state::AppState>() {
+        state.core.shutdown();
+    }
 }

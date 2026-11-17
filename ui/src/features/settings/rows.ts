@@ -41,4 +41,9 @@ export const SETTING_ROWS: SettingRow[] = [
   { id: "projects.template", section: "projects", labelKey: "settings.projects.template", keywords: ["ledger", "reset"] },
   { id: "hosts.list", section: "hosts", labelKey: "settings.hosts.list", keywords: ["WSL", "local"] },
   { id: "hosts.detect", section: "hosts", labelKey: "settings.detect" },
+  { id: "about.git", section: "about", labelKey: "settings.about.git", keywords: ["health", "version"] },
+  { id: "about.claude", section: "about", labelKey: "settings.about.claude", keywords: ["health", "version"] },
+  { id: "about.codex", section: "about", labelKey: "settings.about.codex", keywords: ["health", "version"] },
+  { id: "about.webview", section: "about", labelKey: "settings.about.webview", keywords: ["health", "version"] },
+  { id: "about.logs", section: "about", labelKey: "settings.about.logs", keywords: ["logs", "folder", "path"] },
 ];
