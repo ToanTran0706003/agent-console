@@ -1,32 +1,24 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import { useEffect, useRef, useState } from "react";
+import { Terminal, type ITerminalOptions } from "@xterm/xterm";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "../../bindings/Session";
+import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
+import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
+import { terminalTheme } from "./theme";
 import "./terminal.css";
 
-/**
- * The terminal's colours from the app's tokens (`--term`, `--termtext`: a dark pane in both themes, as the mockup's
- * `.term`), read when the terminal is made.
- */
-// ponytail: a theme switch shows on the next mount; the two themes' terminal tokens are a shade apart, so following
-// it live is not worth an observer.
-function xtermTheme() {
-  const css = getComputedStyle(document.documentElement);
-  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  const accent = token("--acc", "#4c8dff");
-  return {
-    background: token("--term", "#0a0e14"),
-    foreground: token("--termtext", "#d4dae3"),
-    cursor: token("--termtext", "#d4dae3"),
-    // the accent at 40 % (#rrggbbaa), so the selected text stays readable
-    selectionBackground: /^#[0-9a-f]{6}$/i.test(accent) ? `${accent}66` : accent,
-  };
+function xtermOptions(s: TerminalSettings): ITerminalOptions {
+  return { fontSize: s.font_size, fontFamily: s.font_family, fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
+    lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
+    scrollSensitivity: s.scroll_sensitivity, fastScrollSensitivity: s.fast_scroll_sensitivity, scrollOnUserInput: s.scroll_on_input,
+    wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: s.min_contrast ?? 1, theme: terminalTheme(s) };
 }
 
 /** The newest `exited` item of a transcript, or `null`. */
@@ -50,15 +42,24 @@ export function TerminalView(props: { session: Session }) {
   const id = session.id;
   const t = useT();
   const api = useApi();
+  const [block] = useSettingsBlock("terminal");
+  const settings = useMemo(() => ({ ...SETTINGS_BLOCK_DEFAULTS.terminal, ...block }), [block]);
+  const current = useRef(settings);
+  const applied = useRef(settings);
+  current.current = settings;
+  const translate = useRef(t);
+  translate.current = t;
   const host = useRef<HTMLDivElement>(null);
-  const attached = useRef<{ term: Terminal; open(): Promise<void> } | null>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const attached = useRef<{ term: Terminal; fit(): void; open(): Promise<void> } | null>(null);
+  const [attention, setAttention] = useState(false);
   // the exit the user restarted over: a later exit is another item, so the banner can come back
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
 
   useEffect(() => {
     const el = host.current!;
-    const term = new Terminal({ scrollback: 10000, fontFamily: "Cascadia Mono, Consolas, monospace", fontSize: 13, theme: xtermTheme() });
+    const term = new Terminal(xtermOptions(current.current));
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(el);
@@ -73,13 +74,50 @@ export function TerminalView(props: { session: Session }) {
           if (live) term.write(data);
         })
         .catch(e => flash(errorText(e)));
-    attached.current = { term, open };
+    attached.current = { term, open, fit: () => {
+      fitAddon.fit();
+      void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+    } };
 
     term.onData(write);
     term.onSelectionChange(() => {
+      if (!current.current.copy_on_select) return;
       const selected = term.getSelection();
-      if (selected) void navigator.clipboard?.writeText(selected).catch(() => {});
+      const text = current.current.copy_trims_gutter ? selected.replace(/[ \t]+$/gm, "") : selected;
+      if (text) void navigator.clipboard?.writeText(text).catch(() => {});
     });
+    // Consume OSC 52 even when disabled: never fall through to another clipboard handler. Read requests are ignored.
+    const osc = term.parser.registerOscHandler(52, data => {
+      if (!current.current.allow_osc52 || data.length > 1048576) return true;
+      const at = data.indexOf(";");
+      if (at < 0 || data.slice(at + 1) === "?") return true;
+      try {
+        const bytes = Uint8Array.from(atob(data.slice(at + 1)), c => c.charCodeAt(0));
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        void navigator.clipboard?.writeText(text).catch(() => {});
+      } catch { /* Malformed terminal output is ignored. */ }
+      return true;
+    });
+    const bell = term.onBell(() => {
+      if (current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
+      if (current.current.bell_notify && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification(translate.current("settings.t.bellTitle"), { body: session.title });
+      }
+    });
+    const offCompletion = api.on("transcript-appended", ({ session_id, item }) => {
+      if (session_id === id && item.event.type === "turn_completed" && current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
+    });
+    const paste = (e: MouseEvent) => {
+      const enabled = e.type === "contextmenu" ? current.current.right_click_paste : e.button === 1 && current.current.middle_click_paste;
+      if (!enabled) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      void navigator.clipboard?.readText().then(text => { if (live) { term.paste(text); term.focus(); } }).catch(() => {});
+    };
+    el.addEventListener("contextmenu", paste, true);
+    el.addEventListener("auxclick", paste, true);
+    const themeObserver = new MutationObserver(() => { term.options.theme = terminalTheme(current.current); });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
     // Ctrl+V pastes: xterm must not take the key (it would send ^V), so the browser's own paste event runs and xterm
     // turns it into input, brackets included. `navigator.clipboard.readText()` would wait for a permission prompt in WebView2.
     term.attachCustomKeyEventHandler(e => !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v"));
@@ -103,9 +141,23 @@ export function TerminalView(props: { session: Session }) {
       attached.current = null;
       window.clearTimeout(resizeTimer);
       observer.disconnect();
+      themeObserver.disconnect();
+      el.removeEventListener("contextmenu", paste, true);
+      el.removeEventListener("auxclick", paste, true);
+      osc.dispose();
+      bell.dispose();
+      offCompletion();
       term.dispose();
     };
   }, [api, id]);
+
+  useEffect(() => {
+    const instance = attached.current;
+    if (!instance || applied.current === settings) return;
+    applied.current = settings;
+    Object.assign(instance.term.options, xtermOptions(settings));
+    instance.fit();
+  }, [settings]);
 
   const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 
@@ -120,8 +172,8 @@ export function TerminalView(props: { session: Session }) {
   }
 
   return (
-    <div className="term">
-      <div className="term-host" ref={host} />
+    <div ref={pane} className={`term${attention && settings.attention_highlight ? " term-attention" : ""}`} onFocusCapture={() => setAttention(false)}>
+      <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 0}px ${settings.padding_y ?? 0}px ${settings.padding_x ?? 16}px` } : undefined} />
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: exit.code })}</span>
