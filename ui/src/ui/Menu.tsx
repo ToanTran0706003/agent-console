@@ -97,13 +97,19 @@ export function Menu(props: {
 
   useEffect(() => {
     const el = root.current!;
-    (el.querySelector<HTMLElement>(ITEMS) ?? el.querySelector<HTMLElement>("select, input, button:not(:disabled)") ?? el).focus();
+    const target = el.querySelector<HTMLElement>(ITEMS) ?? el.querySelector<HTMLElement>("select, input, button:not(:disabled)") ?? el;
+    target.focus({ preventScroll: true });
+    // Reveal focus inside a tall menu without allowing the browser to scroll the document.
+    const itemBox = target.getBoundingClientRect();
+    const menuBox = el.getBoundingClientRect();
+    if (itemBox.bottom > menuBox.bottom) el.scrollTop += itemBox.bottom - menuBox.bottom;
+    else if (itemBox.top < menuBox.top) el.scrollTop += itemBox.top - menuBox.top;
   }, []);
 
   function close(giveFocusBack = true) {
     latest.current.onClose();
     const anchor = latest.current.anchor;
-    if (giveFocusBack && anchor?.isConnected) anchor.focus();
+    if (giveFocusBack && anchor?.isConnected) anchor.focus({ preventScroll: true });
   }
 
   useEffect(() => {
