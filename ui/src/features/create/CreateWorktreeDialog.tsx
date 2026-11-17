@@ -1,0 +1,425 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { AgentKind } from "../../bindings/AgentKind";
+import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
+import type { SessionMode } from "../../bindings/SessionMode";
+import type { SettingsPatch } from "../../bindings/SettingsPatch";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
+import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useUi, type CreateDialog } from "../../state/ui";
+import { Icon } from "../../ui/Icon";
+import { Modal } from "../../ui/Modal";
+import { defaultBase, resolveSmart } from "./smart";
+import "./create.css";
+
+type Source = "smart" | "branch" | "name";
+
+/** The "Add a new project…" entry at the end of the Project picker. */
+const ADD_PROJECT = "__add";
+
+/** "Create worktree" (S-CW-1..8), opened by Ctrl N, a project's + and "New child worktree…". Nothing in it is required. */
+export function CreateWorktreeDialog() {
+  const prefill = useUi(s => s.createDialog);
+  return prefill.open ? <CreateForm prefill={prefill} /> : null;
+}
+
+function CreateForm({ prefill }: { prefill: CreateDialog }) {
+  const t = useT();
+  const api = useApi();
+  const uid = useId();
+  const projects = useProjects(s => s.projects);
+  const hosts = useHosts(s => s.hosts);
+  const sessions = useSessions(s => s.byId);
+  const settings = useSettings(s => s.settings);
+  const filtered = useUi(s => s.hostFilter);
+  const agentSelect = useRef<HTMLSelectElement>(null);
+  const inFlight = useRef(false);
+
+  // A choice the user has made is kept here; until then the form shows what the settings and the data say,
+  // so settings or lists that arrive late still apply.
+  const [projectId, setProjectId] = useState(prefill.projectId ?? "");
+  const [hostPick, setHostPick] = useState<string | null>(null);
+  const [repoPick, setRepoPick] = useState<string | null>(null);
+  const [fromPick, setFromPick] = useState<string | null>(null);
+  const [source, setSource] = useState<Source>("smart");
+  const [text, setText] = useState(prefill.name ?? "");
+  const [agentPick, setAgentPick] = useState<AgentKind | null>(null);
+  const [modePick, setModePick] = useState<SessionMode | null>(null);
+  const [setDefault, setSetDefault] = useState(false);
+  const [advanced, setAdvanced] = useState(prefill.parentId !== undefined);
+  const [branchName, setBranchName] = useState("");
+  const [parentPick, setParentPick] = useState(prefill.parentId ?? "");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // "Add a project" brings the user back here with the new project picked
+  useEffect(() => {
+    if (prefill.projectId) setProjectId(prefill.projectId);
+  }, [prefill.projectId]);
+
+  const picked = projects.find(p => p.id === projectId);
+  const project = picked ?? projects.find(p => !p.hidden);
+  const choices = projects.filter(p => !p.hidden || p === picked);
+  const repos = project?.repos ?? [];
+  const repo = repos.find(r => r.id === repoPick) ?? repos[0];
+  const enabledHosts = hosts.filter(h => h.enabled);
+  const hostId =
+    hostPick ??
+    (enabledHosts.some(h => h.id === filtered) ? filtered : (enabledHosts.find(h => h.kind === "local") ?? enabledHosts[0])?.id) ??
+    "";
+  const defaultAgent = settings?.default_agent ?? "claude";
+  const agent = agentPick ?? defaultAgent;
+  const blank = agent === "blank";
+  const mode = modePick ?? settings?.default_mode ?? "chat";
+  const siblings = Object.values(sessions).filter(s => s.project_id === project?.id);
+  const parentId = siblings.some(s => s.id === parentPick) ? parentPick : "";
+
+  // the branches of the repo, for the Branch from chip and the suggestions
+  const [loaded, setLoaded] = useState<{ repoId: string; list: string[] } | null>(null);
+  const repoId = repo?.id;
+  useEffect(() => {
+    if (!repoId) return;
+    let live = true;
+    api.repoBranches(repoId).then(
+      list => live && setLoaded({ repoId, list }),
+      () => undefined, // no suggestions; the session can still be made from the default branch
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, repoId]);
+  const branches = loaded && loaded.repoId === repoId ? loaded.list : [];
+  const from = fromPick && branches.includes(fromPick) ? fromPick : branches.length > 0 && repo ? defaultBase(branches, repo.default_branch) : "";
+
+  function changeProject(id: string) {
+    if (id === ADD_PROJECT) {
+      // this dialog stays underneath; App reopens it with the new project (`projectsAdded`)
+      useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" });
+      return;
+    }
+    setProjectId(id);
+    setRepoPick(null);
+    setFromPick(null);
+  }
+
+  const tabs: { key: Source; icon: "zap" | "branch" | "file"; label: string }[] = [
+    { key: "smart", icon: "zap", label: t("create.tabSmart") },
+    ...(repo ? [{ key: "branch" as const, icon: "branch" as const, label: t("create.tabBranch") }] : []),
+    { key: "name", icon: "file", label: t("create.tabName") },
+  ];
+  const active = tabs.some(tab => tab.key === source) ? source : "smart";
+
+  function input(): CreateSessionInput {
+    const typed = text.trim();
+    const smart = active === "smart" ? resolveSmart(text, branches, project?.config.ticket_pattern ?? null) : active === "branch" ? { branch: typed } : { name: typed };
+    const branch = branchName.trim() || smart.branch;
+    return {
+      project_id: project!.id,
+      ...(repo ? { repo_id: repo.id } : {}),
+      ...(hostId ? { host_id: hostId } : {}),
+      ...(smart.name ? { name: smart.name } : {}),
+      ...(from ? { base_ref: from } : {}),
+      ...(branch ? { branch } : {}),
+      agent,
+      mode: blank ? "terminal" : mode,
+      ...(parentId ? { parent_id: parentId } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    } as CreateSessionInput; // the optional keys are left out, not sent as null
+  }
+
+  async function submit() {
+    if (inFlight.current || !project) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const session = await api.sessionCreate(input());
+      useSessions.getState().upsert(session);
+      // remember the form, and the agent when asked to; a failure here must not undo the session
+      const patch: SettingsPatch = {};
+      if (!blank && mode !== (settings?.default_mode ?? "chat")) patch.default_mode = mode;
+      if (setDefault && agent !== defaultAgent) patch.default_agent = agent;
+      if (Object.keys(patch).length > 0) api.settingsSet(patch).catch(e => console.error("could not save the defaults", patch, e));
+      const ui = useUi.getState();
+      ui.closeCreate();
+      useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(session.project_id) }));
+      ui.openSession(session.id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  // Ctrl+Enter anywhere in the dialog. React hands it the keys of the portal's content (not of a dialog stacked on top).
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submit();
+    }
+  }
+
+  const placeholder = { smart: t("create.phSmart"), branch: t("create.phBranch"), name: t("create.phName") }[active];
+  const agents: { key: AgentKind; label: string }[] = [
+    { key: "claude", label: t("create.agentClaude") },
+    { key: "codex", label: t("create.agentCodex") },
+    { key: "blank", label: t("create.agentBlank") },
+  ];
+
+  const footer = (
+    <div className="cw-foot">
+      {error ? (
+        <div className="cw-err" role="alert">
+          {error}
+        </div>
+      ) : null}
+      <button type="button" className="cw-primary" disabled={busy || !project} onClick={() => void submit()}>
+        {busy ? t("create.creating") : t("create.submit")}
+        <kbd aria-hidden="true">Ctrl ↵</kbd>
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="cw-root" onKeyDown={onKeyDown}>
+      <Modal title={t("create.title")} onClose={() => useUi.getState().closeCreate()} closeLabel={t("common.close")} footer={footer}>
+        <div className="cw-body">
+          <div className="cw-top">
+            <div className="cw-field">
+              <div className="cw-lab">
+                <label htmlFor={`${uid}-project`}>{t("create.project")}</label>
+                <button type="button" className="cw-ic" title={t("create.addProject")} aria-label={t("create.addProject")} onClick={() => changeProject(ADD_PROJECT)}>
+                  <Icon name="plus" size={16} />
+                </button>
+              </div>
+              <select id={`${uid}-project`} className="cw-sel" value={project?.id ?? ""} onChange={e => changeProject(e.target.value)}>
+                {choices.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                <option disabled>──────────</option>
+                <option value={ADD_PROJECT}>{t("create.addProjectOption")}</option>
+              </select>
+              {choices.length === 0 ? <div className="cw-help">{t("create.noProjects")}</div> : null}
+              {repos.length > 1 ? (
+                <select
+                  className="cw-sel cw-repo"
+                  aria-label={t("create.repo")}
+                  value={repo?.id ?? ""}
+                  onChange={e => {
+                    setRepoPick(e.target.value);
+                    setFromPick(null);
+                  }}
+                >
+                  {repos.map(r => (
+                    <option key={r.id} value={r.id}>
+                      {t("create.repoOption", { name: r.name })}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
+            <div className="cw-field">
+              <div className="cw-lab">
+                <label htmlFor={`${uid}-host`}>{t("create.runOn")}</label>
+              </div>
+              <select id={`${uid}-host`} className="cw-sel" value={hostId} onChange={e => setHostPick(e.target.value)}>
+                {enabledHosts.map(h => (
+                  <option key={h.id} value={h.id}>
+                    {h.kind === "local" ? t("host.local") : h.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="cw-field">
+            <div className="cw-lab">
+              <label htmlFor={`${uid}-name`}>
+                {t("create.from")} <i>{t("create.optional")}</i>
+              </label>
+              {repo && active !== "branch" ? (
+                <label className="cw-chip" title={t("create.branchFromTip")}>
+                  <Icon name="branch" size={14} />
+                  <span>{t("create.branchFrom")}</span>
+                  <select aria-label={t("create.branchFrom")} value={from} onChange={e => setFromPick(e.target.value)}>
+                    {branches.map(b => (
+                      <option key={b} value={b}>
+                        {b}
+                        {b === repo.default_branch ? t("create.defaultSuffix") : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevd" size={14} />
+                </label>
+              ) : null}
+            </div>
+            <div className="cw-tabs" role="tablist">
+              {tabs.map(tab => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active === tab.key}
+                  className={active === tab.key ? "on" : ""}
+                  onClick={() => setSource(tab.key)}
+                >
+                  <Icon name={tab.icon} size={14} />
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <input
+              id={`${uid}-name`}
+              className="cw-in"
+              list={active === "name" ? undefined : `${uid}-list`}
+              value={text}
+              placeholder={placeholder}
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              onChange={e => setText(e.target.value)}
+              onKeyDown={e => {
+                // Enter goes on to the Agent picker (Orca), it does not submit
+                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  agentSelect.current?.focus();
+                }
+              }}
+            />
+            <datalist id={`${uid}-list`}>
+              {branches.map(b => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="cw-field">
+            <div className="cw-lab">
+              <span>
+                {t("create.agent")} <i>{t("create.optional")}</i>
+              </span>
+              <span className="cw-lr">
+                {blank ? null : (
+                  <span className="cw-seg" role="radiogroup" aria-label={t("create.mode")}>
+                    <button type="button" role="radio" aria-checked={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => setModePick("chat")}>
+                      <Icon name="chat" size={14} />
+                      <span>{t("create.modeMessages")}</span>
+                    </button>
+                    <button type="button" role="radio" aria-checked={mode === "terminal"} className={mode === "terminal" ? "on" : ""} onClick={() => setModePick("terminal")}>
+                      <Icon name="terminal" size={14} />
+                      <span>{t("create.modeTerminal")}</span>
+                    </button>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="cw-ic"
+                  title={t("create.agentSettingsTip")}
+                  aria-label={t("create.agentSettings")}
+                  onClick={() => {
+                    useUi.getState().closeCreate();
+                    useUi.getState().openSettings("agents");
+                  }}
+                >
+                  <Icon name="gear" size={14} />
+                </button>
+              </span>
+            </div>
+            <div className="cw-agrow">
+              <select
+                ref={agentSelect}
+                className="cw-sel"
+                aria-label={t("create.agent")}
+                value={agent}
+                onChange={e => {
+                  setAgentPick(e.target.value as AgentKind);
+                  setSetDefault(false);
+                }}
+                onKeyDown={e => {
+                  // Enter on the Agent picker creates (Orca)
+                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              >
+                {agents.map(a => (
+                  <option key={a.key} value={a.key}>
+                    {a.label}
+                    {a.key === defaultAgent ? t("create.agentDefault") : ""}
+                  </option>
+                ))}
+              </select>
+              {agent !== defaultAgent ? (
+                <label className="cw-def">
+                  <input type="checkbox" checked={setDefault} onChange={e => setSetDefault(e.target.checked)} />
+                  {t("create.setDefault")}
+                </label>
+              ) : null}
+            </div>
+          </div>
+
+          <button type="button" className="cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>
+            {t("create.advanced")}
+            <Icon name="chevd" size={16} />
+          </button>
+          {advanced ? (
+            <div className="cw-advb" id={`${uid}-adv`}>
+              {repo ? (
+                <div className="cw-field">
+                  <div className="cw-lab">
+                    <label htmlFor={`${uid}-branch`}>{t("create.branchName")}</label>
+                  </div>
+                  <input
+                    id={`${uid}-branch`}
+                    className="cw-in"
+                    value={branchName}
+                    placeholder={t("create.branchNamePh")}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={e => setBranchName(e.target.value)}
+                  />
+                </div>
+              ) : null}
+              <div className="cw-field">
+                <div className="cw-lab">
+                  <label htmlFor={`${uid}-parent`}>{t("create.parent")}</label>
+                </div>
+                <select id={`${uid}-parent`} className="cw-sel" value={parentId} onChange={e => setParentPick(e.target.value)}>
+                  <option value="">{t("create.noParent")}</option>
+                  {siblings.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.worktree ? `${s.title} · ${s.worktree.branch}` : s.title}
+                    </option>
+                  ))}
+                </select>
+                <div className="cw-help">{t("create.parentHelp")}</div>
+              </div>
+              <div className="cw-field">
+                <div className="cw-lab">
+                  <label htmlFor={`${uid}-note`}>{t("create.note")}</label>
+                </div>
+                <textarea
+                  id={`${uid}-note`}
+                  className="cw-in cw-ta"
+                  rows={2}
+                  value={note}
+                  placeholder={t("create.notePh")}
+                  onChange={e => setNote(e.target.value)}
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+    </div>
+  );
+}

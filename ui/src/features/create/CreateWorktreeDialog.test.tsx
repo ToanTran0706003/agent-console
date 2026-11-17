@@ -1,0 +1,326 @@
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import App from "../../app/App";
+import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
+import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
+import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+import { useOverlayStore } from "../../ui/overlay";
+import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
+
+type User = ReturnType<typeof renderWithApi>["user"];
+
+const lastCreate = (api: FakeApi) => api.calls.filter(c => c.name === "sessionCreate").at(-1)!.args[0] as CreateSessionInput;
+const nameInput = () => screen.getByLabelText(/Tạo từ|Create from/i);
+const submit = (user: User) => user.click(screen.getByRole("button", { name: /Tạo|Create/ }));
+const openAdvanced = (user: User) => user.click(screen.getByRole("button", { name: /Nâng cao|Advanced/ }));
+
+/**
+ * The dialog alone, with the stores `App` would have loaded, open for project `a`, and its branches arrived.
+ * A test that opens it twice gets a fresh tree each time: the stores are shared, so a tree left mounted would open too.
+ */
+async function openDialog(prefill: Parameters<ReturnType<typeof useUi.getState>["openCreate"]>[0] = { projectId: "a" }, api = new FakeApi()) {
+  cleanup();
+  const r = renderWithApi(<CreateWorktreeDialog />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useSettings.getState().set(await api.settingsGet());
+    useUi.getState().openCreate(prefill);
+  });
+  await screen.findByRole("option", { name: /develop/ });
+  return r;
+}
+
+test("empty form creates with defaults (all optional)", async () => {
+  const { api, user } = await openDialog();
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ project_id: "a", agent: "claude", mode: "chat", base_ref: "develop" });
+  expect(lastCreate(api).name).toBeUndefined();
+});
+
+// AUDIT bug #7: one test per field. The value reaches CreateSessionInput.
+test("field: Branch from → base_ref", async () => {
+  const { api, user } = await openDialog();
+  await user.selectOptions(screen.getByLabelText(/Từ nhánh|Branch from/), "main");
+  await submit(user);
+  expect(lastCreate(api).base_ref).toBe("main");
+});
+test("field: Name tab → name", async () => {
+  const { api, user } = await openDialog();
+  await user.click(screen.getByRole("tab", { name: /Tên|Name/ }));
+  await user.type(nameInput(), "Sửa tổng");
+  await submit(user);
+  expect(lastCreate(api).name).toBe("Sửa tổng");
+});
+test("field: Branch tab → branch", async () => {
+  const { api, user } = await openDialog();
+  await user.click(screen.getByRole("tab", { name: /Nhánh|Branch/ }));
+  await user.type(nameInput(), "feat/x");
+  await submit(user);
+  expect(lastCreate(api).branch).toBe("feat/x");
+});
+test("field: Agent → agent", async () => {
+  const { api, user } = await openDialog();
+  await user.selectOptions(screen.getByLabelText("Agent"), "codex");
+  await submit(user);
+  expect(lastCreate(api).agent).toBe("codex");
+});
+test("field: Mode → mode", async () => {
+  const { api, user } = await openDialog();
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
+  await submit(user);
+  expect(lastCreate(api).mode).toBe("terminal");
+});
+test("field: Blank Terminal forces terminal and hides mode", async () => {
+  const { api, user } = await openDialog();
+  await user.selectOptions(screen.getByLabelText("Agent"), "blank");
+  expect(screen.queryByRole("radio", { name: "Terminal" })).toBeNull();
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ agent: "blank", mode: "terminal" });
+});
+test("field: Run on → host_id", async () => {
+  const { api, user } = await openDialog();
+  await user.selectOptions(screen.getByLabelText(/Chạy trên|Run on/), "local");
+  await submit(user);
+  expect(lastCreate(api).host_id).toBe("local");
+});
+test("field: Parent → parent_id", async () => {
+  const { api, user } = await openDialog();
+  await openAdvanced(user);
+  await user.selectOptions(screen.getByLabelText(/Worktree cha|Parent worktree/), "s-a1");
+  await submit(user);
+  expect(lastCreate(api).parent_id).toBe("s-a1");
+});
+test("field: Note → note", async () => {
+  const { api, user } = await openDialog();
+  await openAdvanced(user);
+  await user.type(screen.getByLabelText(/Ghi chú|Note/), "xem lại");
+  await submit(user);
+  expect(lastCreate(api).note).toBe("xem lại");
+});
+test("field: Advanced branch name overrides", async () => {
+  const { api, user } = await openDialog();
+  await openAdvanced(user);
+  await user.type(screen.getByLabelText(/Tên nhánh|Branch name/), "feature/my");
+  await submit(user);
+  expect(lastCreate(api).branch).toBe("feature/my");
+});
+test("Set as default persists default_agent and mode", async () => {
+  const { api, user } = await openDialog();
+  await user.selectOptions(screen.getByLabelText("Agent"), "codex");
+  await user.click(screen.getByLabelText(/Đặt làm mặc định|Set as default/));
+  await submit(user);
+  expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { default_agent?: string }).default_agent === "codex")).toBe(true);
+});
+test("keys: Enter in name focuses Agent, Enter on Agent creates, Ctrl+Enter creates, Esc closes", async () => {
+  const { api, user } = await openDialog();
+  await user.type(nameInput(), "x{Enter}");
+  expect(screen.getByLabelText("Agent")).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(api.calls.filter(c => c.name === "sessionCreate")).toHaveLength(1);
+  const r2 = await openDialog();
+  await r2.user.keyboard("{Control>}{Enter}{/Control}");
+  expect(r2.api.calls.some(c => c.name === "sessionCreate")).toBe(true);
+  const r3 = await openDialog();
+  await r3.user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+test("git error shows inline and keeps the dialog open", async () => {
+  const { api, user } = await openDialog();
+  api.failNext("sessionCreate", "fatal: a branch named x already exists");
+  await submit(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("already exists");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+test("Ctrl+N does not open while another overlay is open", async () => {
+  const { user } = renderWithApi(<App />);
+  useOverlayStore.getState().openOverlay("palette");
+  await user.keyboard("{Control>}n{/Control}");
+  expect(screen.queryByRole("dialog", { name: /Tạo worktree|Create worktree/ })).toBeNull();
+});
+
+// Extras beyond the plan.
+test("Ctrl+N opens it for the current session's project, and not again while it is open", async () => {
+  const { user } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+  act(() => useUi.setState({ currentSessionId: "s-wait" }));
+  await user.keyboard("{Control>}n{/Control}");
+  expect(await screen.findByRole("dialog", { name: /Tạo worktree/ })).toBeInTheDocument();
+  expect(useUi.getState().createDialog).toEqual({ open: true, projectId: "b" });
+  expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("b");
+  await user.keyboard("{Control>}n{/Control}");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
+
+test("the form follows the settings: default agent and form, and the project that was asked for", async () => {
+  const api = new FakeApi();
+  api.seed.settings.default_agent = "codex";
+  api.seed.settings.default_mode = "terminal";
+  await openDialog({ projectId: "c" }, api);
+  expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex");
+  expect(screen.getByRole("radio", { name: "Terminal" })).toHaveAttribute("aria-checked", "true");
+  expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("c");
+  // the default agent is not offered as "Set as default" again
+  expect(screen.queryByLabelText(/Đặt làm mặc định/)).toBeNull();
+});
+
+test("success: the session is stored, opened, its project expanded, the dialog closed, and the mode remembered", async () => {
+  const { api, user } = await openDialog({ projectId: "b" });
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
+  await submit(user);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const created = Object.values(useSessions.getState().byId).find(s => s.id.startsWith("new-s-"))!;
+  expect(created).toMatchObject({ project_id: "b", mode: "terminal", state: "starting" });
+  expect(useUi.getState()).toMatchObject({ currentSessionId: created.id, view: "chat" });
+  expect(useUi.getState().openProjects.has("b")).toBe(true);
+  expect(useUi.getState().createDialog).toEqual({ open: false });
+  expect(api.calls.filter(c => c.name === "settingsSet").map(c => c.args[0])).toEqual([{ default_mode: "terminal" }]);
+});
+
+test("nothing is saved when the form and the settings agree", async () => {
+  const { api, user } = await openDialog();
+  await submit(user);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
+});
+
+test("a name is the title; the Smart tab turns an existing branch into a checkout and a ticket into the name", async () => {
+  const api = new FakeApi();
+  api.seed.projects[0]!.config.ticket_pattern = "STT-\\d+";
+  const { user } = await openDialog({ projectId: "a" }, api);
+  await user.type(nameInput(), "fix STT-69 total");
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ name: "STT-69" });
+  expect(lastCreate(api).branch).toBeUndefined();
+  const again = await openDialog({ projectId: "a" }, api);
+  await again.user.type(nameInput(), "feat/login");
+  await submit(again.user);
+  expect(lastCreate(api)).toMatchObject({ branch: "feat/login" });
+  expect(lastCreate(api).name).toBeUndefined();
+});
+
+test("a group project shows its repos; the repo picked decides the branches and repo_id", async () => {
+  const api = new FakeApi();
+  const { user } = await openDialog({ projectId: "a" }, api);
+  const repo = screen.getByLabelText("Repo");
+  expect(within(repo).getAllByRole("option").map(o => o.textContent)).toEqual(["Repo · api", "Repo · mobile"]);
+  expect(lastRepoBranchesCall(api)).toBe("a-api");
+  await user.selectOptions(repo, "a-mobile");
+  await waitFor(() => expect(lastRepoBranchesCall(api)).toBe("a-mobile"));
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ repo_id: "a-mobile", base_ref: "develop" });
+});
+const lastRepoBranchesCall = (api: FakeApi) => api.calls.filter(c => c.name === "repoBranches").at(-1)?.args[0];
+
+test("a single-repo project has no Repo picker; a folder project has no branch chip, no Branch tab and no branch name", async () => {
+  const api = new FakeApi();
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null } });
+  const { user } = await openDialog({ projectId: "b" }, api);
+  expect(screen.queryByLabelText("Repo")).toBeNull();
+  expect(screen.getByLabelText(/Từ nhánh/)).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText(/^Dự án/), "f");
+  expect(screen.queryByLabelText(/Từ nhánh/)).toBeNull();
+  expect(screen.queryByRole("tab", { name: /Nhánh/ })).toBeNull();
+  await openAdvanced(user);
+  expect(screen.queryByLabelText(/Tên nhánh/)).toBeNull();
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ project_id: "f" });
+  expect(lastCreate(api).base_ref).toBeUndefined();
+});
+
+test("changing the project resets the parent to none and lists only that project's sessions", async () => {
+  const { user } = await openDialog();
+  await openAdvanced(user);
+  const parent = screen.getByLabelText(/Worktree cha/) as HTMLSelectElement;
+  expect(within(parent).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual(["", "s-a1", "s-a2", "s-a3", "s-run"]);
+  await user.selectOptions(parent, "s-run");
+  await user.selectOptions(screen.getByLabelText(/^Dự án/), "b");
+  expect((screen.getByLabelText(/Worktree cha/) as HTMLSelectElement).value).toBe("");
+  expect(within(screen.getByLabelText(/Worktree cha/)).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual(["", "s-wait", "s-perm"]);
+});
+
+test("a prefilled parent opens Advanced with it picked, and a prefilled name fills the input", async () => {
+  const { api, user } = await openDialog({ projectId: "a", parentId: "s-a1", name: "STT-7" });
+  expect((screen.getByLabelText(/Worktree cha/) as HTMLSelectElement).value).toBe("s-a1");
+  expect(nameInput()).toHaveValue("STT-7");
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ parent_id: "s-a1", name: "STT-7" });
+});
+
+test("while a host is picked in the sidebar the session starts on it", async () => {
+  const api = new FakeApi();
+  api.seed.hosts.push({ id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: true });
+  const r = renderWithApi(<CreateWorktreeDialog />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useUi.setState({ hostFilter: "wsl:Debian" });
+    useUi.getState().openCreate({ projectId: "a" });
+  });
+  await screen.findByRole("option", { name: /develop/ });
+  const host = screen.getByLabelText(/Chạy trên/) as HTMLSelectElement;
+  expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Debian"]); // the disabled WSL host is not offered
+  expect(host.value).toBe("wsl:Debian");
+  await submit(r.user);
+  expect(lastCreate(api).host_id).toBe("wsl:Debian");
+});
+
+test("the last Project option adds a project and returns here with it picked; the + does the same; Esc closes only the top dialog", async () => {
+  const api = new FakeApi();
+  const { user } = await openDialog({ projectId: "a" }, api);
+  await user.selectOptions(screen.getByLabelText(/^Dự án/), "__add");
+  expect(useUi.getState().dialog).toEqual({ kind: "addProject", returnTo: "createWorktree" });
+  expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("a");
+  act(() => useUi.getState().closeDialog());
+  await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
+  expect(useUi.getState().dialog).toEqual({ kind: "addProject", returnTo: "createWorktree" });
+  // M1's App code reopens the dialog with the new project (`projectsAdded`): the form follows
+  act(() => {
+    useUi.getState().closeDialog();
+    useUi.getState().openCreate({ projectId: "c" });
+  });
+  expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("c");
+});
+
+test("the gear closes the dialog and opens Settings on Agents", async () => {
+  const { user } = await openDialog();
+  await user.click(screen.getByRole("button", { name: /Mở cài đặt agent/ }));
+  expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "agents" });
+  expect(useUi.getState().createDialog).toEqual({ open: false });
+});
+
+test("English: the same fields, labelled in English", async () => {
+  setLanguage("en");
+  const { user } = await openDialog();
+  expect(screen.getByRole("dialog", { name: "Create worktree" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Smart" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("radio", { name: "Messages" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Advanced/ }));
+  expect(screen.getByLabelText("Parent worktree")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("feature/my-branch")).toBeInTheDocument();
+});
+
+test("while the session is being made Create shows it and a second Ctrl+Enter does nothing", async () => {
+  const api = new FakeApi();
+  const { user } = await openDialog({ projectId: "a" }, api);
+  const real = api.sessionCreate.bind(api);
+  let started = 0;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => (release = resolve));
+  api.sessionCreate = async input => {
+    started++;
+    await gate;
+    return real(input);
+  };
+  await user.keyboard("{Control>}{Enter}{Enter}{/Control}");
+  expect(started).toBe(1);
+  expect(screen.getByRole("button", { name: /Đang tạo/ })).toBeDisabled();
+  await act(async () => release());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(started).toBe(1);
+});

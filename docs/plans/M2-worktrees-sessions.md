@@ -645,6 +645,12 @@ git commit -m "feat(M2-T05): session commands, FakeApi sessions, useSessions sto
 
 ### Task M2-T06: Create worktree dialog (1:1 Orca; every field takes effect)
 
+> DEVIATION: a `useSettings` store (`ui/src/state/settings.ts`, `settings: Settings | null`, filled by `App` and kept by `settings-changed` in `wireStores`) is added: the dialog reads `default_agent` and `default_mode` from it, and T07 (sidebar options) and T09 (agent pill) read the rest. The plan names only `Api.settingsGet`/`settingsSet`; writes still go through `Api.settingsSet`. ARCHITECTURE.md §9 lists it.
+
+> DEVIATION: the failure box sits above the Create button inside the footer (Orca §1.2), not under it; the footer is outside the scrolling body, so the message is always in view. Ctrl+Enter is caught by a `keydown` handler on a wrapper around the portal (React bubbles the portal's keys to it), not by `useHotkey`, so it cannot fire for a dialog stacked above this one ("Add project"). Ctrl+N is a chord, so it also works while typing (`allowInInput`).
+
+> NOTE (M2-T06, 17/11): the dialog stays open under "Add project" (the + or the last Project option) and follows `useUi.createDialog.projectId` when `projectsAdded` reopens it with the new project, so what was typed survives. `openDialog` in `CreateWorktreeDialog.test.tsx` renders the dialog alone (with `<App />` the sidebar's "Tạo worktree mới cho …" buttons also match `/Tạo/`) and calls `cleanup()` first: a tree left mounted would open too, since the stores are shared.
+
 **Files:**
 - Create:
   - `ui/src/features/create/CreateWorktreeDialog.tsx`
@@ -693,7 +699,7 @@ On success: close, `useUi.openSession(session.id)` (M2-T09 provides `openSession
 
 On failure: an inline error under the footer (`role="alert"`); the dialog stays open.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // smart.test.ts
@@ -743,22 +749,22 @@ test('Ctrl+N does not open while another overlay is open', async () => {
 });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/create`
 Expected: `Failed to resolve import "./smart"`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - `smart.ts`, then the dialog. Load branches with `repoBranches` whenever the project or repo changes. "Agent" is the label of the agent `<select>`; the Mode segment is a `radiogroup`.
   - Port the CSS from the mockup's `.modal.orc` rules into `create.css` using tokens.
   - i18n keys go under `create.*`.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/create`
 Expected: 19 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add ui/src

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
+import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
@@ -8,6 +9,7 @@ import { errorText } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
+import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
 import { Flash } from "../ui/flash";
@@ -31,6 +33,16 @@ export default function App() {
 
   useEffect(() => applyTheme(theme), [theme]);
 
+  // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
+  useHotkey(
+    "mod+n",
+    () => {
+      const sid = useUi.getState().currentSessionId;
+      useUi.getState().openCreate({ projectId: (sid ? useSessions.getState().byId[sid]?.project_id : undefined) });
+    },
+    { enabled: phase.name === "ready", allowInInput: true },
+  );
+
   // Ctrl B, same as the Collapse button
   useHotkey(
     "mod+b",
@@ -48,6 +60,7 @@ export default function App() {
     };
     api.settingsGet().then(s => {
       if (!live) return;
+      useSettings.getState().set(s);
       useUi.setState({ theme: s.theme, language: s.language, sidebarCollapsed: s.sidebar.collapsed });
       setPhase({ name: "ready" });
     }, fail);
@@ -75,6 +88,7 @@ export default function App() {
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />
+      <CreateWorktreeDialog />
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
       ) : null}
