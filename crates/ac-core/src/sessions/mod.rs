@@ -652,6 +652,19 @@ impl SessionService {
         Ok(())
     }
 
+    /// Newest rows before an exclusive cursor, in ascending sequence order.
+    /// Reading a page does not change focus or unread state.
+    pub fn transcript_page(
+        &self,
+        id: &str,
+        before_seq: Option<i64>,
+        limit: u32,
+    ) -> Result<crate::model::TranscriptPage> {
+        let conn = self.db.conn();
+        queries::get(&conn, id)?;
+        queries::transcript_page(&conn, id, before_seq, limit)
+    }
+
     pub fn open(&self, id: &str) -> Result<Vec<TranscriptItem>> {
         let (items, session) = {
             let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);

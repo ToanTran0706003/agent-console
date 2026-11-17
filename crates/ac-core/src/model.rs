@@ -551,6 +551,13 @@ pub struct TranscriptItem {
     pub event: crate::agents::event::AgentEvent,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TranscriptPage {
+    pub items: Vec<TranscriptItem>,
+    pub has_more: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct QueuedMessage {
