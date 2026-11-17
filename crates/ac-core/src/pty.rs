@@ -1,12 +1,23 @@
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use ts_rs::TS;
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PtyInfo {
+    pub id: String,
+    pub pid: Option<u32>,
+    pub started_at: String,
+    pub title: Option<String>,
+}
 
 pub struct PtySpec {
     pub program: String,
@@ -116,11 +127,10 @@ impl Backlog {
 }
 
 struct Entry {
+    info: PtyInfo,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn Child + Send + Sync>>,
-    #[cfg(windows)]
-    pid: Option<u32>,
     backlog: Mutex<Backlog>,
     subscriber: Mutex<Option<Subscriber>>,
     alive: AtomicBool,
@@ -150,7 +160,7 @@ impl Entry {
             return Ok(());
         }
         #[cfg(windows)]
-        if let Some(pid) = self.pid {
+        if let Some(pid) = self.info.pid {
             let tree_killed = crate::proc::cmd("taskkill")
                 .args(["/T", "/F", "/PID", &pid.to_string()])
                 .output()
@@ -176,22 +186,45 @@ impl Entry {
 
 pub struct PtyManager {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
+    settings: Option<Arc<crate::settings::SettingsService>>,
 }
 
 impl PtyManager {
     pub fn new() -> Arc<PtyManager> {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
+            settings: None,
+        })
+    }
+
+    pub fn with_settings(settings: Arc<crate::settings::SettingsService>) -> Arc<Self> {
+        Arc::new(Self {
+            entries: Mutex::new(HashMap::new()),
+            settings: Some(settings),
         })
     }
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
+        let limit = self
+            .settings
+            .as_ref()
+            .map(|settings| settings.get().map(|s| s.terminal.max_terminals))
+            .transpose()?
+            .unwrap_or(256);
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries
             .get(key)
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
         {
             return Err(CoreError::Conflict(format!("PTY already alive: {key}")));
+        }
+        if entries
+            .values()
+            .filter(|entry| entry.alive.load(Ordering::Acquire))
+            .count()
+            >= usize::from(limit)
+        {
+            return Err(CoreError::Invalid(format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
         }
         let pair = native_pty_system()
             .openpty(size(spec.cols, spec.rows))
@@ -217,10 +250,14 @@ impl PtyManager {
         let child = pair.slave.spawn_command(command).map_err(pty_error)?;
         drop(pair.slave);
         let entry = Arc::new(Entry {
+            info: PtyInfo {
+                id: key.into(),
+                pid: child.process_id(),
+                started_at: chrono::Utc::now().to_rfc3339(),
+                title: Some(spec.program),
+            },
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(Some(writer)),
-            #[cfg(windows)]
-            pid: child.process_id(),
             killer: Mutex::new(child),
             backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
             subscriber: Mutex::new(None),
@@ -342,6 +379,17 @@ impl PtyManager {
         self.entry(key)?.kill()
     }
 
+    pub fn list(&self) -> Vec<PtyInfo> {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut infos: Vec<_> = entries
+            .values()
+            .filter(|entry| entry.alive.load(Ordering::Acquire))
+            .map(|entry| entry.info.clone())
+            .collect();
+        infos.sort_by(|a, b| a.id.cmp(&b.id));
+        infos
+    }
+
     /// Discard a closed terminal's backlog, subscriber and process handles.
     pub fn forget(&self, key: &str) -> Result<()> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -407,6 +455,75 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-SE-3
+    #[cfg(windows)]
+    #[test]
+    fn pty_cap_list_and_kill() {
+        use crate::{
+            db::Db, events::RecordingSink, model::SettingsPatch, settings::SettingsService,
+        };
+        let settings = Arc::new(SettingsService::new(
+            Arc::new(Db::open_in_memory().unwrap()),
+            RecordingSink::new(),
+        ));
+        let mut terminal = crate::settings_blocks::TerminalSettings {
+            max_terminals: 2,
+            ..Default::default()
+        };
+        settings
+            .set(SettingsPatch {
+                terminal: Some(terminal.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        let manager = PtyManager::with_settings(settings.clone());
+        let spec = || PtySpec {
+            program: "cmd.exe".into(),
+            args: vec!["/D".into(), "/Q".into()],
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        manager.open("one", spec(), PtyHooks::none()).unwrap();
+        manager.open("two", spec(), PtyHooks::none()).unwrap();
+        let result = manager.open("three", spec(), PtyHooks::none());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Too many terminals open (limit 2). Close one or raise the limit in Settings."
+        );
+        let listed = manager.list();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(
+            listed.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        for info in listed {
+            assert!(info.pid.is_some_and(|pid| pid > 0));
+            assert!(chrono::DateTime::parse_from_rfc3339(&info.started_at).is_ok());
+        }
+        terminal.max_terminals = 3;
+        settings
+            .set(SettingsPatch {
+                terminal: Some(terminal),
+                ..Default::default()
+            })
+            .unwrap();
+        manager.open("three", spec(), PtyHooks::none()).unwrap();
+        manager.kill("one").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while manager.is_alive("one") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "killed terminal did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(manager.list().len(), 2);
+        manager.open("four", spec(), PtyHooks::none()).unwrap();
+        manager.kill_all();
+    }
 
     // S-TM-1
     #[cfg(windows)]

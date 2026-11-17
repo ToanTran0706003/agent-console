@@ -174,7 +174,7 @@ export class FakeApi implements Api {
     this.log("settingsSet", patch);
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
-      if (value !== undefined) settings[key] = value;
+      if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
     return structuredClone(this.seed.settings);

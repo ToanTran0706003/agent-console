@@ -212,20 +212,17 @@ mod tests {
     ];
 
     fn assert_default_blocks(settings: &Settings) {
+        // each package fills its block: compare with the defaults, not a literal
         let value = serde_json::to_value(settings).unwrap();
+        let defaults = serde_json::to_value(Settings::default()).unwrap();
         for key in BLOCKS {
-            let expected = if key == "worktree" {
-                serde_json::to_value(crate::settings_blocks::WorktreeSettings::default()).unwrap()
-            } else {
-                serde_json::json!({})
-            };
-            assert_eq!(value.get(key), Some(&expected), "{key}");
+            assert_eq!(value.get(key), defaults.get(key), "{key}");
         }
     }
 
     // S-SE-2
     #[test]
-    fn settings_blocks_defaults_are_empty_objects() {
+    fn settings_blocks_default_to_their_package_defaults() {
         let settings = Settings::default();
         assert_eq!(settings.terminal, Default::default());
         settings.terminal.validate().unwrap();
@@ -295,15 +292,17 @@ mod tests {
         };
         let saved = svc.set(patch).unwrap();
         assert_eq!(keys(&db), vec!["terminal"]);
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'terminal'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(
-            db.conn()
-                .query_row(
-                    "SELECT value_json FROM settings WHERE key = 'terminal'",
-                    [],
-                    |r| r.get::<_, String>(0)
-                )
-                .unwrap(),
-            "{}"
+            serde_json::from_str::<serde_json::Value>(&stored).unwrap(),
+            serde_json::to_value(crate::settings_blocks::TerminalSettings::default()).unwrap()
         );
         let reopened = SettingsService::new(db, sink);
         assert_eq!(reopened.get().unwrap(), saved);

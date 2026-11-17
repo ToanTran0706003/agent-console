@@ -1,4 +1,8 @@
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::Path,
+    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard},
+};
 
 use rusqlite::{params, OptionalExtension};
 
@@ -11,6 +15,24 @@ use crate::{
 
 pub struct AccountService {
     db: Arc<Db>,
+    launches: RwLock<()>,
+    leaving: Mutex<HashSet<String>>,
+}
+
+/// Clears the marker on success and on every error path, without admitting a second removal.
+pub(crate) struct AccountRemoval<'a> {
+    service: &'a AccountService,
+    id: String,
+}
+
+impl Drop for AccountRemoval<'_> {
+    fn drop(&mut self) {
+        self.service
+            .leaving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+    }
 }
 
 fn provider_name(provider: Provider) -> &'static str {
@@ -43,7 +65,35 @@ const SELECT: &str = "SELECT id, provider, label, config_dir, is_default, organi
 
 impl AccountService {
     pub fn new(db: Arc<Db>) -> Self {
-        Self { db }
+        Self {
+            db,
+            launches: RwLock::new(()),
+            leaving: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Keep selection, binding and spawning together so removal sees every earlier launch.
+    pub(crate) fn launch_guard(&self) -> RwLockReadGuard<'_, ()> {
+        self.launches.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn begin_removal(&self, id: &str) -> Result<AccountRemoval<'_>> {
+        let _launches = self
+            .launches
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !self
+            .leaving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned())
+        {
+            return Err(CoreError::Conflict("This account is being removed.".into()));
+        }
+        Ok(AccountRemoval {
+            service: self,
+            id: id.to_owned(),
+        })
     }
 
     pub fn list(&self) -> Result<Vec<Account>> {
@@ -255,7 +305,7 @@ impl AccountService {
     }
 
     pub fn default_for(&self, provider: Provider) -> Result<Option<Account>> {
-        Ok(self
+        let account: Option<Account> = self
             .db
             .conn()
             .query_row(
@@ -263,7 +313,16 @@ impl AccountService {
                 [provider_name(provider)],
                 row_account,
             )
-            .optional()?)
+            .optional()?;
+        if account.as_ref().is_some_and(|account| {
+            self.leaving
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(&account.id)
+        }) {
+            return Err(CoreError::Conflict("This account is being removed.".into()));
+        }
+        Ok(account)
     }
 }
 

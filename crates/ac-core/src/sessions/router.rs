@@ -1,5 +1,6 @@
 use std::sync::{Arc, RwLock};
 
+use crate::accounts::AccountService;
 use crate::model::{Session, SessionMode};
 use crate::Result;
 
@@ -8,6 +9,7 @@ use super::runtime::SessionRuntime;
 pub struct RuntimeRouter {
     terminal: Arc<dyn SessionRuntime>,
     chat: RwLock<Arc<dyn SessionRuntime>>,
+    accounts: Option<Arc<AccountService>>,
 }
 
 impl RuntimeRouter {
@@ -15,7 +17,13 @@ impl RuntimeRouter {
         Self {
             terminal,
             chat: RwLock::new(chat),
+            accounts: None,
         }
+    }
+
+    pub(crate) fn with_accounts(mut self, accounts: Arc<AccountService>) -> Self {
+        self.accounts = Some(accounts);
+        self
     }
 
     /// Core wires chat after constructing the SessionService it consumes.
@@ -35,7 +43,10 @@ impl SessionRuntime for RuntimeRouter {
 
     fn start(&self, session: &Session) -> Result<()> {
         match session.mode {
-            SessionMode::Terminal => self.terminal.start(session),
+            SessionMode::Terminal => {
+                let _launch = self.accounts.as_ref().map(|a| a.launch_guard());
+                self.terminal.start(session)
+            }
             SessionMode::Chat => self.chat().start(session),
         }
     }

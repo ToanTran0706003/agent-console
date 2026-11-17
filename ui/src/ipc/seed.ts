@@ -16,6 +16,39 @@ import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 
+/** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
+export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
+  "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts"> = {
+  terminal: {
+    font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
+    line_height: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
+    fast_scroll_sensitivity: 5, scroll_on_input: true, copy_on_select: true, copy_trims_gutter: true,
+    right_click_paste: true, allow_osc52: true, word_separator: null, min_contrast: null, gpu: "auto",
+    theme_dark: "", theme_light: "", use_separate_light: true, color_overrides: {}, padding_x: null, padding_y: null,
+    middle_click_paste: false, bell_notify: false, attention_highlight: false, max_terminals: 256, shell: { kind: "auto" },
+  },
+  network: { proxy_url: null, proxy_bypass: null },
+  agents_launch: { claude: { args: "", env: [] }, codex: { args: "", env: [] }, trust_workspace: true },
+  chat: {
+    contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable", turn_diffs: true,
+    enter_queues: true, scroll_on_send: true, mark_new: true,
+  },
+  appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300 },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  notifications: { enabled: true, suppress_when_focused: true },
+  general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
+  quick_commands: { items: [] },
+  shortcuts: { bindings: {}, terminal_policy: "app_first" },
+  worktree: {
+    nest_by_project: true, refresh_local_base: false,
+    default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
+    auto_resume_on_restart: false, idle_sleep_minutes: null,
+  },
+  source_control: {}, cleanup: {}, usage: {},
+};
+
+
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
 
@@ -205,13 +238,7 @@ export function defaultSeed(): Seed {
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
       // settings blocks (S-SE-2): each package fills its own; empty until then
-      terminal: {}, network: {}, agents_launch: {}, chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {},
-      worktree: {
-        nest_by_project: true, refresh_local_base: false,
-        default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
-        auto_resume_on_restart: false, idle_sleep_minutes: null,
-      },
-      cleanup: {}, usage: {}, shortcuts: {},
+      ...SETTINGS_BLOCK_DEFAULTS,
     },
     appInfo: {
       version: "0.1.0",

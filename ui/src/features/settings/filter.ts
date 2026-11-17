@@ -1,7 +1,50 @@
-import type { Key } from "../../i18n";
-import { fold } from "../palette/search";
-import type { SettingRow } from "./rows";
+import type { t as translate } from "../../i18n";
+import type { IconName } from "../../ui/Icon";
+import { paneEntries, type SettingsPane, type SettingsRegistry } from "./registry";
 
-export function filterSettings(query: string, rows: SettingRow[], tr: (k: Key) => string): SettingRow[] {
-  return rows.filter(row => fold(`${tr(row.labelKey)} ${(row.keywords ?? []).join(" ")}`).includes(fold(query)));
+export function fold(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+}
+
+/** Cap by UTF-8 bytes, without splitting a code point (including a surrogate pair). */
+export function capSettingsQuery(text: string): string {
+  let out = "", bytes = 0;
+  for (const char of text) {
+    const point = char.codePointAt(0)!;
+    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (bytes > 2048) break;
+    out += char;
+  }
+  return out;
+}
+
+export type SettingsSearchItem = {
+  id: string; pane: string; sectionId?: string; title: string; description: string; icon: IconName;
+  kind: "pane" | "entry"; keywords: string[];
+};
+export type SettingsSearchResult = SettingsSearchItem & { score: number };
+
+export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegistry, t: typeof translate): SettingsSearchItem[] {
+  return panes.flatMap(pane => [
+    { id: pane.id, pane: pane.id, title: pane.title ?? t(pane.titleKey), description: t(pane.descKey), icon: pane.icon, kind: "pane" as const, keywords: [] },
+    ...paneEntries(pane, registry).filter(entry => t(entry.titleKey) !== (pane.title ?? t(pane.titleKey))).map(entry => ({
+      id: `${pane.id}:${entry.id}`, pane: pane.id, sectionId: entry.id, title: t(entry.titleKey),
+      description: entry.descKey ? t(entry.descKey) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
+    })),
+  ]);
+}
+
+function score(value: string, query: string, base: number): number {
+  const text = fold(value);
+  return text === query ? base : text.startsWith(query) ? base - 50 : text.includes(query) ? base - 100 : 0;
+}
+
+export function searchSettings(query: string, index: SettingsSearchItem[]): SettingsSearchResult[] {
+  const q = fold(capSettingsQuery(query).trim());
+  if (!q) return index.filter(item => item.kind === "pane").slice(0, 50).map(item => ({ ...item, score: 0 }));
+  return index.map(item => ({ ...item, score: Math.max(
+    score(item.title, q, item.kind === "pane" ? 900 : 700),
+    score(item.description, q, 500),
+    ...item.keywords.map(keyword => score(keyword, q, 300)),
+  ) })).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id)).slice(0, 50);
 }

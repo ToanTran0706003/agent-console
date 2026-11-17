@@ -1,10 +1,10 @@
 import { useState } from "react";
-import type { PermissionMode } from "../../../bindings/PermissionMode";
-import type { SettingsPatch } from "../../../bindings/SettingsPatch";
-import { useT } from "../../../i18n";
-import { modesOf } from "../../chat/ModeChip";
-import { Field } from "../Field";
-import type { PreferenceProps } from "../controls";
+import type { PermissionMode } from "../../../../bindings/PermissionMode";
+import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
+import { useT } from "../../../../i18n";
+import { modesOf } from "../../../chat/ModeChip";
+import { Field } from "../../Field";
+import type { PreferenceProps } from "../../controls";
 
 /**
  * The mode the new sessions of an agent start in (S-PM-3). Bypass is confirmed in the page before it is saved (S-PM-2):
@@ -39,7 +39,7 @@ export function StartModeField({ agent, settings: s, save, errors }: Pick<Prefer
           <span>{t("settings.startMode.bypassConfirm", { agent: name })}</span>
           <button
             type="button"
-            className="danger"
+            className="btn btn-destructive"
             onClick={() => {
               setAsking(false);
               void save(id, patch("bypass"));
@@ -47,7 +47,7 @@ export function StartModeField({ agent, settings: s, save, errors }: Pick<Prefer
           >
             {t("settings.startMode.confirm")}
           </button>
-          <button type="button" onClick={() => setAsking(false)}>
+          <button type="button" className="btn btn-outline" onClick={() => setAsking(false)}>
             {t("settings.startMode.cancel")}
           </button>
         </div>
