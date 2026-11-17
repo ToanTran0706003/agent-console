@@ -14,6 +14,8 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -22,6 +24,7 @@ export type EventPayload = {
   "session-changed": Session;
   "session-removed": { id: string };
   "transcript-appended": { session_id: string; item: TranscriptItem };
+  "ledger-changed": LedgerBadge;
 };
 export type EventName = keyof EventPayload;
 
@@ -100,4 +103,7 @@ export interface Api {
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
   ledgerDraft(sessionId: string): Promise<DraftResult>;
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
+  ledgerDiscard(draftId: string): Promise<void>;
+  ledgerBadges(): Promise<LedgerBadge[]>;
 }

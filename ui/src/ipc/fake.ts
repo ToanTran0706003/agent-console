@@ -17,6 +17,8 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -544,10 +546,12 @@ export class FakeApi implements Api {
     };
     let body = project.config.ledger.template.replace(/\{([^}]*)\}/g, (whole, key: string) => Object.hasOwn(fields, key) ? fields[key]! : whole);
     if (!body.startsWith(`## ${session.ticket}`)) body = `## ${session.ticket} — ${session.title}\n\n${body}`;
-    return {
+    const result: DraftResult = {
       draft: { id: crypto.randomUUID(), session_id: session.id, project_id: project.id, ticket: session.ticket, body_md: body, status: "draft", created_at: now, written_at: null },
       source: "template", note: "Drafted from the template only: browser demo has no agent",
     };
+    this.ledgerDrafts.set(result.draft.id, structuredClone(result.draft));
+    return result;
   }
 
   async ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
@@ -599,5 +603,70 @@ export class FakeApi implements Api {
       ticket, heading: heading!.slice(3), body: lines.join("\n"), rejected,
       last_retest: retest === undefined ? null : retest.trim().replace(/^- /, "").replace(/\*\*/g, "").replace(/^.*?retest/i, "").trim(),
     } };
+  }
+
+  private ledgerDrafts = new Map<string, LedgerDraft>();
+
+  async ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    this.log("ledgerWrite", draftId, body);
+    const draft = this.savedLedgerDraft(draftId);
+    const project = this.projectById(draft.project_id);
+    const config = project.config.ledger;
+    if (!config) throw new Error("Ledger is not configured for this project");
+    let depth = 0;
+    if (/^(?:[/\\]|[A-Za-z]:)/.test(config.path) || config.path.split(/[/\\]/).some(part => {
+      if (part === "..") return --depth < 0;
+      if (part && part !== ".") depth++;
+      return false;
+    })) throw new Error("Ledger path must stay inside the project folder");
+    const files = this.seed.ledgerFiles ??= {};
+    const original = files[project.id] ?? "";
+    const ending = original.includes("\r\n") ? "\r\n" : "\n";
+    const sections = original.replace(/\r\n/g, "\n").split(/(?=^## )/m);
+    const index = sections.findIndex(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === draft.ticket);
+    const edited = body.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    let text: string;
+    if (index >= 0) {
+      sections[index] = edited + (index < sections.length - 1 ? "\n\n" : "\n");
+      text = sections.join("");
+    } else {
+      const previous = original.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+      text = previous ? `${previous}\n\n${edited}` : edited;
+    }
+    files[project.id] = (text.replace(/\n+$/, "") + "\n").replace(/\n/g, ending);
+    draft.status = "written";
+    draft.written_at = new Date().toISOString();
+    draft.body_md = body;
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+    return structuredClone(draft);
+  }
+
+  async ledgerDiscard(draftId: string): Promise<void> {
+    this.log("ledgerDiscard", draftId);
+    this.savedLedgerDraft(draftId).status = "discarded";
+    for (const badge of this.computeLedgerBadges()) this.emit("ledger-changed", badge);
+  }
+
+  async ledgerBadges(): Promise<LedgerBadge[]> {
+    this.log("ledgerBadges");
+    return this.computeLedgerBadges();
+  }
+
+  private savedLedgerDraft(id: string): LedgerDraft {
+    const draft = this.ledgerDrafts.get(id);
+    if (!draft) throw new Error(`not found: ledger draft ${id}`);
+    return draft;
+  }
+
+  private computeLedgerBadges(): LedgerBadge[] {
+    return this.sessions.map(s => {
+      const project = this.projectById(s.project_id);
+      const logged = [...this.ledgerDrafts.values()].some(d => d.session_id === s.id && d.status === "written");
+      return {
+        session_id: s.id, logged,
+        not_logged: s.ticket !== null && project.config.ledger !== null && (s.state === "done" || s.work_status === "done") && !logged,
+        tried: s.ticket === null ? 0 : this.ledgerPrior(project, s.ticket)?.section.rejected.length ?? 0,
+      };
+    });
   }
 }

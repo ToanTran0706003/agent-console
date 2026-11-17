@@ -132,7 +132,7 @@ impl Core {
             accounts.clone(),
             settings.clone(),
             queue.clone(),
-            sink,
+            sink.clone(),
             rt.handle().clone(),
         );
         chat.set_usage(usage.clone());
@@ -143,6 +143,7 @@ impl Core {
             sessions.clone(),
             accounts.clone(),
             settings.clone(),
+            sink,
         ));
         sessions.recover_after_restart()?;
         Ok(Core {

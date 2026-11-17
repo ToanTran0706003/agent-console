@@ -98,11 +98,11 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M7-T06 Bảng Chi tiết + Mở trong VS Code / mở thư mục
 
 ### M8 — Sổ ticket tự động
-- [ ] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
-- [ ] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
-- [ ] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
-- [ ] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
-- [ ] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
+- [x] M8-T01 Cấu hình sổ theo dự án + nhận diện ticket + chip
+- [x] M8-T02 Đọc/ghi file sổ (mục `## <ticket>`, danh sách "đã thử, không dùng")
+- [x] M8-T03 Soạn bản ghi bằng agent một lần (+ khuôn rỗng khi không có agent)
+- [x] M8-T04 UI duyệt bản ghi + ghi vào sổ + chip "đã ghi" / "chưa ghi sổ"
+- [x] M8-T05 Nhắc lại hướng đã thử khi mở phiên mới + chip "đã thử N"
 
 ### M9 — Cài đặt & phát hành
 - [ ] M9-T01 Trang Cài đặt: khung, ô tìm, Chung / Agents / Thông báo / Git / Phím tắt / Giới thiệu

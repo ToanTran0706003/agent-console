@@ -446,6 +446,9 @@ git commit -m "feat(M8-T03): draft ledger entries with one-shot claude call and 
 
 ### Task M8-T04: Review dialog + write to ledger + "logged" / "not logged" chips
 
+> NOTE (17/11): Details pane "Draft ledger entry" button waits for M7-T06.
+> NOTE (17/11): Core write/discard/badges, atomic writes, LedgerChanged and generated LedgerBadge binding implemented; ledger_write passes 7 tests. Tauri commands use the existing generic bridge (CoreEvent::name/payload). UI implementation and tests are on disk but dialog-dependent checks cannot pass until the dependency blocker is resolved. The new tests were corrected to use the existing menuitemradio role and valid getByRole options; pre-existing tests are unchanged.
+
 (`LedgerBadge.tried` is computed here; its chip is drawn in M8-T05.)
 
 **Files:**
@@ -497,7 +500,7 @@ Chips on SessionCard (detailed layout, after the ticket chip):
 - `logged` (green text) → `t("ledger.chip.logged")`;
 - `not_logged` → orange chip `t("ledger.chip.notLogged")`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // tests/ledger_write.rs
@@ -567,7 +570,7 @@ it("moving an eligible session to Done opens the ledger review", async () => { /
 
 (These tests assert English text, so each file sets `beforeEach(() => setLanguage("en"))`; `renderWithApi` keeps the default `vi`.)
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features --test ledger_write`, `npm --prefix ui test -- src/features/ledger src/features/sidebar/SessionCard.ledger.test.tsx`
 Expected: FAIL: `no method named 'write'`; `Cannot find module './LedgerReviewDialog'`.
@@ -584,7 +587,11 @@ Expected: FAIL: `no method named 'write'`; `Cannot find module './LedgerReviewDi
 
 - [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
 
+  Core: `cargo test -p ac-core --all-features --offline --test ledger_write --test ledger_draft --test ledger_prior --test ledger_config` — 19 passed. UI chip/related tests: 5 files, 29 passed. Dialog and menu integration suites cannot load until the Markdown dependencies are prepared.
+
 - [ ] **Step 5: Full check**: `npm run check` (green). Manual: `npm --prefix ui run dev`, open the seeded TICKET-12 session, move it to Done → the dialog opens → Write → the card chip changes to "logged".
+
+  Verification (17/11): workspace all-targets/all-features offline clippy, `cargo check -p agent-console --offline`, and fmt check pass. Full core has only the 3 known sandbox git-clone failures. Full UI: 10 failed suites (missing Markdown imports), 29 passed files / 169 passed tests. Typecheck has only the 2 missing Markdown module errors. Manual review not performed because of the dependency blocker.
 
 - [ ] **Step 6: Commit**
 
@@ -598,8 +605,8 @@ git commit -m "feat(M8-T04): ledger review dialog, write to ledger file, logged/
 ### Task M8-T05: Prior attempts on new sessions + "tried N" chip
 
 > NOTE (17/11): done
-> NOTE (17/11): "tried N" SessionCard chip + SessionCard.tried.test.tsx wait for M8-T04 (ledgerBadges).
-> NOTE (17/11): Completed checkboxes below cover the core and remaining Tauri/UI panel scope; the SessionCard chip/test remain deferred as noted above.
+> NOTE (17/11): "tried N" SessionCard chip + SessionCard.tried.test.tsx implemented with M8-T04 (ledgerBadges); the chip test passes. Full UI checks remain blocked by M8-T04's missing Markdown dependencies.
+> NOTE (17/11): Completed checkboxes below cover the core and remaining Tauri/UI panel scope; the SessionCard chip/test are now implemented as noted above.
 > NOTE (17/11): `ledger_prior` passes all 4 tests, including fake-agent input capture (prefix once; original user text persisted). Full offline core suite has only the 3 known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5); workspace all-targets/all-features clippy, desktop cargo check and format check pass.
 
 - [x] Core step 1: write `ledger_prior.rs` tests.
@@ -711,9 +718,9 @@ it("shows the tried N chip only when N > 0", () => {
 Run: `cargo test -p ac-core --all-features --test ledger_prior`, `npm --prefix ui test -- src/features/ledger/PriorAttemptsPanel.test.tsx src/features/sidebar/SessionCard.tried.test.tsx`
 Expected: FAIL: `no method named 'prior_for_text'`; `Cannot find module './PriorAttemptsPanel'`.
 
-- [x] UI red observed: `Failed to resolve import "./PriorAttemptsPanel"` before implementation. The SessionCard test is deferred.
+- [x] UI red observed: `Failed to resolve import "./PriorAttemptsPanel"` before implementation. The SessionCard test was later added with M8-T04; its red was the missing ledger store, followed by green.
 
-- [x] **Step 3: Implement** as specified (excluding the deferred SessionCard chip).
+- [x] **Step 3: Implement** as specified (SessionCard chip completed with M8-T04).
   - [x] `session_create` calls `Core::create_session`; registered `ledger_prior_for_text`; added Api/TauriApi/FakeApi lookup and fake Notice on session creation.
   - [x] Added panel, Create dialog integration, ledger CSS, both languages and the seeded in-memory Markdown.
   - Seed: give `docs/LEDGER.md` for the ledger project a FakeApi in-memory text with a TICKET-12 section (2 rejected items).
@@ -721,7 +728,7 @@ Expected: FAIL: `no method named 'prior_for_text'`; `Cannot find module './Prior
   - Add i18n keys `ledger.prior.title`, `ledger.prior.retest`, `ledger.prior.rejected`, `ledger.prior.footnote`, `ledger.chip.tried` ("tried {n}" / "đã thử {n}").
 
 - [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
-  - UI: 45 targeted ledger/Create dialog/i18n tests passed; includes 7 panel/integration tests. Core prior tests were already completed above. SessionCard test deferred.
+  - UI: 45 targeted ledger/Create dialog/i18n tests passed; includes 7 panel/integration tests. Core prior tests were already completed above. SessionCard chip test later passed with M8-T04.
 
 - [ ] **Step 5: Full check**: `npm run check` (green). Manual: in the dev UI, type `TICKET-12` in Create worktree → the panel appears; create the session → the first transcript line is the Notice.
 

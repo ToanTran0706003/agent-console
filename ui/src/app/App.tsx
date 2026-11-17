@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
+import { useLedger } from "../state/ledger";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
@@ -30,6 +32,7 @@ export default function App() {
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
   const dialog = useUi(s => s.dialog);
+  const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -92,6 +95,7 @@ export default function App() {
       <Flash />
       <Palette />
       <CreateWorktreeDialog />
+      {reviewSessionId ? <LedgerReviewDialog sessionId={reviewSessionId} onClose={() => useLedger.getState().closeReview()} /> : null}
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
       ) : null}

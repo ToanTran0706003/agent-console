@@ -1,4 +1,4 @@
-use ac_core::model::{DraftResult, PriorAttempts};
+use ac_core::model::{DraftResult, LedgerBadge, LedgerDraft, PriorAttempts};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -21,4 +21,26 @@ pub async fn ledger_prior_for_text(
 ) -> Result<Option<PriorAttempts>, String> {
     let core = state::core(&app)?;
     blocking(move || core.ledger.prior_for_text(&project_id, &text)).await
+}
+
+#[tauri::command]
+pub async fn ledger_write(
+    app: AppHandle,
+    draft_id: String,
+    body_md: String,
+) -> Result<LedgerDraft, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ledger.write(&draft_id, &body_md)).await
+}
+
+#[tauri::command]
+pub async fn ledger_discard(app: AppHandle, draft_id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ledger.discard(&draft_id)).await
+}
+
+#[tauri::command]
+pub async fn ledger_badges(app: AppHandle) -> Result<Vec<LedgerBadge>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ledger.badges()).await
 }

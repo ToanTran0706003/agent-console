@@ -187,6 +187,15 @@ pub struct DraftResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct LedgerBadge {
+    pub session_id: String,
+    pub logged: bool,
+    pub not_logged: bool,
+    pub tried: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Project {
     pub id: String,
     pub name: String,

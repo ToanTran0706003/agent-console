@@ -1,13 +1,19 @@
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    io::Write,
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use crate::{
     accounts::AccountService,
     db::Db,
+    events::{CoreEvent, EventSink},
     git::run_git,
     ids::{new_id, now_rfc3339},
     model::{
-        DraftFields, DraftResult, DraftSource, DraftStatus, LedgerDraft, LedgerSection,
-        PriorAttempts, Provider, Session,
+        DraftFields, DraftResult, DraftSource, DraftStatus, LedgerBadge, LedgerDraft,
+        LedgerSection, PriorAttempts, Provider, Session, SessionState, WorkStatus,
     },
     projects::ProjectService,
     sessions::SessionService,
@@ -17,7 +23,7 @@ use crate::{
 
 use super::{
     draft::{build_draft_prompt, normalize_draft, run_draft},
-    file::{parse_ledger, render_template},
+    file::{parse_ledger, render_template, upsert_section},
     ticket::{detect_ticket, validate_ledger_path},
 };
 
@@ -48,6 +54,8 @@ pub struct LedgerService {
     sessions: Arc<SessionService>,
     accounts: Arc<AccountService>,
     settings: Arc<SettingsService>,
+    sink: Arc<dyn EventSink>,
+    writes: Mutex<()>,
 }
 
 impl LedgerService {
@@ -103,6 +111,7 @@ impl LedgerService {
         sessions: Arc<SessionService>,
         accounts: Arc<AccountService>,
         settings: Arc<SettingsService>,
+        sink: Arc<dyn EventSink>,
     ) -> Self {
         Self {
             db,
@@ -110,7 +119,139 @@ impl LedgerService {
             sessions,
             accounts,
             settings,
+            sink,
+            writes: Mutex::new(()),
         }
+    }
+
+    fn saved_draft(&self, id: &str) -> Result<LedgerDraft> {
+        use rusqlite::OptionalExtension;
+        self.db.conn().query_row(
+            "SELECT id,session_id,project_id,ticket,body_md,status,created_at,written_at FROM ledger_drafts WHERE id=?1",
+            [id], |row| {
+                let status: String = row.get(5)?;
+                Ok(LedgerDraft {
+                    id: row.get(0)?, session_id: row.get(1)?, project_id: row.get(2)?,
+                    ticket: row.get(3)?, body_md: row.get(4)?,
+                    status: match status.as_str() { "written" => DraftStatus::Written, "discarded" => DraftStatus::Discarded, _ => DraftStatus::Draft },
+                    created_at: row.get(6)?, written_at: row.get(7)?,
+                })
+            },
+        ).optional()?.ok_or_else(|| CoreError::NotFound(format!("ledger draft {id}")))
+    }
+
+    pub fn write(&self, draft_id: &str, body_md: &str) -> Result<LedgerDraft> {
+        // Serialize the read/upsert/rename sequence, including writes from other sessions.
+        let _guard = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut draft = self.saved_draft(draft_id)?;
+        let project = self.projects.get(&draft.project_id)?;
+        let config = project.config.ledger.ok_or_else(|| {
+            CoreError::Invalid("Ledger is not configured for this project".into())
+        })?;
+        let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+        let md = match std::fs::read_to_string(&path) {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let text = upsert_section(&md, &draft.ticket, body_md);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut tmp_name = path.as_os_str().to_os_string();
+        tmp_name.push(".tmp");
+        let tmp = std::path::PathBuf::from(tmp_name);
+        // create_new also refuses a pre-existing temporary symlink/file rather than following it.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        let write_result = (|| -> std::io::Result<()> {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })();
+        drop(file); // Windows requires the temporary handle closed before rename.
+        if let Err(error) = write_result.and_then(|()| std::fs::rename(&tmp, &path)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error.into());
+        }
+        draft.status = DraftStatus::Written;
+        draft.written_at = Some(now_rfc3339());
+        draft.body_md = body_md.into();
+        self.db.conn().execute(
+            "UPDATE ledger_drafts SET status='written', written_at=?1, body_md=?2 WHERE id=?3",
+            rusqlite::params![draft.written_at, draft.body_md, draft_id],
+        )?;
+        self.emit_badges()?;
+        Ok(draft)
+    }
+
+    pub fn discard(&self, draft_id: &str) -> Result<()> {
+        let _guard = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        self.saved_draft(draft_id)?;
+        self.db.conn().execute(
+            "UPDATE ledger_drafts SET status='discarded' WHERE id=?1",
+            [draft_id],
+        )?;
+        self.emit_badges()
+    }
+
+    pub fn badges(&self) -> Result<Vec<LedgerBadge>> {
+        let mut sections = HashMap::new();
+        let mut projects = HashMap::new();
+        for project in self.projects.list()? {
+            if let Some(config) = &project.config.ledger {
+                let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+                if !sections.contains_key(&path) {
+                    let md = match std::fs::read_to_string(&path) {
+                        Ok(md) => md,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                        Err(e) => return Err(e.into()),
+                    };
+                    sections.insert(path.clone(), parse_ledger(&md));
+                }
+                projects.insert(project.id, path);
+            }
+        }
+        let written: std::collections::HashSet<String> = {
+            let conn = self.db.conn();
+            let mut statement = conn
+                .prepare("SELECT DISTINCT session_id FROM ledger_drafts WHERE status='written'")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        Ok(self
+            .sessions
+            .list()?
+            .into_iter()
+            .map(|s| {
+                let logged = written.contains(&s.id);
+                let configured = projects.get(&s.project_id);
+                let tried = configured
+                    .and_then(|path| sections.get(path))
+                    .and_then(|list| {
+                        list.iter()
+                            .find(|section| Some(&section.ticket) == s.ticket.as_ref())
+                    })
+                    .map_or(0, |section| section.rejected.len() as u32);
+                LedgerBadge {
+                    session_id: s.id,
+                    logged,
+                    not_logged: s.ticket.is_some()
+                        && configured.is_some()
+                        && (s.state == SessionState::Done || s.work_status == WorkStatus::Done)
+                        && !logged,
+                    tried,
+                }
+            })
+            .collect())
+    }
+
+    fn emit_badges(&self) -> Result<()> {
+        for badge in self.badges()? {
+            self.sink.emit(CoreEvent::LedgerChanged(badge));
+        }
+        Ok(())
     }
 
     pub async fn draft(&self, session_id: &str) -> Result<DraftResult> {

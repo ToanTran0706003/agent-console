@@ -21,6 +21,8 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
+import type { LedgerBadge } from "../bindings/LedgerBadge";
+import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -184,5 +186,17 @@ export class TauriApi implements Api {
 
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {
     return invoke<PriorAttempts | null>("ledger_prior_for_text", { projectId, text });
+  }
+
+  ledgerWrite(draftId: string, body: string): Promise<LedgerDraft> {
+    return invoke<LedgerDraft>("ledger_write", { draftId, bodyMd: body });
+  }
+
+  ledgerDiscard(draftId: string): Promise<void> {
+    return invoke<void>("ledger_discard", { draftId });
+  }
+
+  ledgerBadges(): Promise<LedgerBadge[]> {
+    return invoke<LedgerBadge[]>("ledger_badges");
   }
 }
