@@ -22,6 +22,7 @@ pub mod projects;
 pub mod pty;
 pub mod sessions;
 pub mod settings;
+pub mod settings_blocks;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod usage;

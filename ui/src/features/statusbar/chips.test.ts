@@ -35,6 +35,8 @@ test("the chip shows the highest window of any account of its provider, claude f
 test("levels switch at 80 and 100 on the rounded number, and an odd number never breaks the chip", () => {
   expect(chipLevel(79)).toBe("ok");
   expect(chipLevel(80)).toBe("warn");
+  expect(chipLevel(94)).toBe("warn");
+  expect(chipLevel(95)).toBe("warn");
   expect(chipLevel(99)).toBe("warn");
   expect(chipLevel(100)).toBe("bad");
   expect(chipLevel(250)).toBe("bad");

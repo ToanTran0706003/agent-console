@@ -1,3 +1,4 @@
+pub(crate) mod hooks;
 pub mod peek;
 pub mod queue;
 pub mod router;
@@ -20,7 +21,7 @@ use crate::model::{
     BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
     SessionMode, SessionPatch, SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
 };
-use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
+use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
@@ -211,12 +212,7 @@ impl SessionService {
                     &slug,
                 )
             });
-            let root = self
-                .settings
-                .get()?
-                .worktree_root
-                .map(PathBuf::from)
-                .unwrap_or_else(|| repo_path.parent().unwrap_or(repo_path).join(".worktrees"));
+            let root = hooks::worktree::root(&self.settings, repo_path)?;
             let path = unique_worktree_path(&root, &repo.name, &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -344,39 +340,7 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
-        let changed = {
-            let mut conn = self.db.conn();
-            let tx = conn.transaction()?;
-            let mut changed = Vec::new();
-            for mut session in queries::list(&tx)? {
-                let state = match (&session.mode, &session.state) {
-                    (
-                        SessionMode::Chat,
-                        SessionState::Working
-                        | SessionState::NeedsPermission
-                        | SessionState::Starting,
-                    ) => SessionState::Sleeping,
-                    (
-                        SessionMode::Terminal,
-                        SessionState::Working
-                        | SessionState::NeedsPermission
-                        | SessionState::Starting
-                        | SessionState::WaitingInput,
-                    ) => SessionState::Exited,
-                    _ => continue,
-                };
-                session.state = state;
-                session.updated_at = now_rfc3339();
-                queries::save(&tx, &session)?;
-                changed.push(session);
-            }
-            tx.commit()?;
-            changed
-        };
-        for session in &changed {
-            self.sink.emit(CoreEvent::SessionChanged(session.clone()));
-        }
-        Ok(changed)
+        hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())
     }
 
     pub(crate) fn stop_running(&self) {
@@ -782,20 +746,6 @@ impl SessionService {
     /// words (S-CW-9). The branch and the worktree keep the name they were created with (user decision 17/11/2026), and a
     /// message with no words (an attachment alone) names nothing: the next one does.
     pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
-        let title = first_words(text, 4);
-        let session = {
-            let conn = self.db.conn();
-            let mut session = queries::get(&conn, id)?;
-            if !session.auto_named || title.is_empty() {
-                return Ok(());
-            }
-            session.title = title;
-            session.auto_named = false;
-            session.updated_at = now_rfc3339();
-            queries::save(&conn, &session)?;
-            session
-        };
-        self.sink.emit(CoreEvent::SessionChanged(session));
-        Ok(())
+        hooks::first_prompt::rename_from_first_message(&self.db, self.sink.as_ref(), id, text)
     }
 }

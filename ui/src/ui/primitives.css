@@ -1,5 +1,25 @@
 /* @scale-checked */
 /* Opt-in primitives: feature migrations are P3-P9. */
+.cchip-label {
+  display: inline-grid;
+  grid-template-columns: minmax(0, auto);
+  min-width: 0;
+  text-align: left;
+}
+.cchip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cchip-label::after {
+  content: attr(data-longest);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
 :where(.btn, .input, .textarea, .select, .checkbox, .switch, .tabs [role="tab"], .tab-line [role="tab"], .row) {
   transition-property: color, background-color, border-color, box-shadow, opacity;
   transition-duration: var(--dur-base);

@@ -13,8 +13,8 @@ export const vi: Record<keyof typeof en, string> = {
   "accounts.codex.authWarning": "Codex báo tài khoản đang dùng cần đăng nhập mới. Hãy xác thực lại trước khi bắt đầu phiên Codex mới.",
   "accounts.codex.outdated": "Codex báo đăng nhập này đã hết hiệu lực",
   "accounts.optional": "Không bắt buộc. {app} dùng đăng nhập hiện có; chỉ thêm tài khoản nếu bạn muốn {app} giúp chuyển đổi giữa chúng.",
-  "accounts.system": "System default",
-  "accounts.systemEmail": "System default: {email}",
+  "accounts.system": "Mặc định của hệ thống",
+  "accounts.systemEmail": "Mặc định của hệ thống: {email}",
   "accounts.runtime": "Windows",
   "accounts.active": "Đang dùng",
   "accounts.add": "Thêm tài khoản",
@@ -32,7 +32,7 @@ export const vi: Record<keyof typeof en, string> = {
   "accounts.claude.systemHelp": "Dùng đăng nhập Claude hiện tại trên {runtime}.",
   "accounts.claude.empty": "Chưa có tài khoản Claude được quản lý trên {runtime}. {app} dùng đăng nhập Claude mặc định của môi trường đó cho đến khi bạn thêm tài khoản tại đây.",
   "accounts.claude.removeTitle": "Xoá tài khoản Claude?",
-  "accounts.claude.removeBody": "{app} xoá thư mục Claude và đăng nhập của tài khoản này khỏi máy. Lịch sử trò chuyện dùng chung với System default được giữ lại. Nếu đang chọn tài khoản này, Claude khởi động tiếp theo sẽ dùng System default.",
+  "accounts.claude.removeBody": "{app} xoá thư mục Claude và đăng nhập của tài khoản này khỏi máy. Lịch sử trò chuyện dùng chung với Mặc định của hệ thống được giữ lại. Nếu đang chọn tài khoản này, Claude khởi động tiếp theo sẽ dùng Mặc định của hệ thống.",
   "accounts.claude.updated": "Đã cập nhật tài khoản Claude.",
   "accounts.claude.added": "Đã thêm tài khoản. Hãy chọn để dùng cho Claude khởi động tiếp theo.",
   "accounts.claude.failed": "Không cập nhật được tài khoản Claude.",
@@ -626,6 +626,15 @@ export const vi: Record<keyof typeof en, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // --- P8 status bar ---
+  "status.p8.awake.auto": "Tự động",
+  "status.p8.awake.on": "Bật",
+  "status.p8.awake.off": "Tắt",
+  "status.p8.awakeLabel": "Giữ máy thức: {value}",
+  "status.p8.level.ok": "trong giới hạn",
+  "status.p8.level.warn": "gần hết",
+  "status.p8.level.bad": "gần cạn hạn mức",
+  "status.p8.windowAria": "{account}, {window}: {percent}%, {level}",
   // --- P3 shell ---
   "palette.switchLanguage": "Chuyển sang tiếng Anh",
   "shell.emptyTitle": "Sẵn sàng cho phiên làm việc mới",
@@ -654,4 +663,7 @@ export const vi: Record<keyof typeof en, string> = {
   // --- P7 dialogs, menus, palette ---
   "p7.optional": "(không bắt buộc)",
   "p7.namingMode": "Chế độ đặt tên",
+  // --- model defaults (CEO review 22:55) ---
+  "controls.modelDefault": "Model mặc định",
+  "controls.effortDefault": "Suy luận mặc định",
 };

@@ -148,6 +148,20 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 
 - **S-SE-1** Page with left nav and a search box filtering setting rows. Sections: General (language, theme, keep-awake default, permission timeout minutes = 10), Agents (default agent, default mode, Claude/Codex executable paths with "Detect" and version shown), Accounts (list, add Claude/Codex account = label + config folder, set default, remove), Notifications (two toggles + "Send test notification"), Git (default branch prefix, worktree root folder), Projects (per-project: name, colour, branch prefix, ticket pattern, ledger config), Hosts (list; detected WSL distros greyed "not supported yet"), Shortcuts (read-only list), About (version, data folder, open logs).
 
+- **S-SE-2** Foundation and chrome (ORCA_SETTINGS.md §4.1).
+- **S-SE-3** Terminal, spawn environment, proxy (ORCA_SETTINGS.md §4.1).
+- **S-SE-4** Agents pane (ORCA_SETTINGS.md §4.1).
+- **S-SE-5** Git prefix, worktree location, projects, session lifecycle (ORCA_SETTINGS.md §4.1).
+- **S-SE-6** Shortcuts: rebinding (ORCA_SETTINGS.md §4.1).
+- **S-SE-7** Chat UI (ORCA_SETTINGS.md §4.1).
+- **S-SE-8** Appearance, sidebar, status bar (ORCA_SETTINGS.md §4.1).
+- **S-SE-9** Notifications (ORCA_SETTINGS.md §4.1).
+- **S-SE-10** General: confirmations, Open in (ORCA_SETTINGS.md §4.1).
+- **S-SE-11** Quick commands (ORCA_SETTINGS.md §4.1).
+- **S-SE-12** Source control: AI recipes, auto-rename, compare base (ORCA_SETTINGS.md §4.1).
+- **S-SE-13** Worktree cleanup (ORCA_SETTINGS.md §4.1).
+- **S-SE-14** Usage analytics and session search (ORCA_SETTINGS.md §4.1).
+
 ## 15. Ticket ledger (work-support feature, M8)
 
 Purpose: never lose what a session learned, never retry an approach already proven wrong.

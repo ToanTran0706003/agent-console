@@ -117,6 +117,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                     .unwrap_or_default(),
                                 default_effort: None,
                                 is_default: m["value"] == "default",
+                                resolved_model: m["resolvedModel"].as_str().map(Into::into),
                             })
                         })
                         .collect(),
@@ -576,24 +577,30 @@ impl super::AgentHandle for ClaudeHandle {
     }
 
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
-        let mut pending = self.pending.lock().unwrap();
-        let input = pending
+        let input = self
+            .pending
+            .lock()
+            .unwrap()
             .get(request_id)
+            .cloned()
             .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
-        let line = encode_permission_suggested(request_id, decision, input)?;
+        let line = encode_permission_suggested(request_id, decision, &input)?;
         self.process.write_line(&line)?;
-        pending.remove(request_id);
+        self.pending.lock().unwrap().remove(request_id);
         Ok(())
     }
 
     fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()> {
-        let mut asked = self.asked.lock().unwrap();
-        let questions = asked
+        let questions = self
+            .asked
+            .lock()
+            .unwrap()
             .get(request_id)
+            .cloned()
             .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
         self.process
-            .write_line(&encode_question_answer(request_id, questions, answers))?;
-        asked.remove(request_id);
+            .write_line(&encode_question_answer(request_id, &questions, answers))?;
+        self.asked.lock().unwrap().remove(request_id);
         Ok(())
     }
 

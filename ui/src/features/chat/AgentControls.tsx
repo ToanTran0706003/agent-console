@@ -5,19 +5,10 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
-
-/**
- * A chip's label, sized to the LONGEST option it can show (C1): the hidden `::after` sizer carries that text, so switching
- * the value never moves a neighbour, and the usual value is never cut by a fixed width. Beyond the chip's max-width it ellipsizes.
- */
-export function ChipLabel({ value, options }: { value: string; options: string[] }) {
-  // ponytail: "longest" by character count, not measured pixels (jsdom has no canvas); good enough for one font at one size.
-  const longest = [value, ...options].reduce((a, b) => (b.length > a.length ? b : a), "");
-  return <span className="cchip-label" data-longest={longest}><span className="cchip-text">{value}</span></span>;
-}
 
 function ControlChip({ kind, icon, label, value, title, warning, items, disabled = false }: {
   kind: "model" | "effort" | "context"; icon: IconName; label: string; value: string; title?: string; warning?: boolean; items: MenuItem[]; disabled?: boolean;
@@ -64,14 +55,23 @@ export function ModelChips({ session }: { session: Session }) {
       default: return value;
     }
   };
+  // An unset choice shows what the CLI will use: Claude's "default" alias resolves to a listed model,
+  // Codex marks its default model directly. Only before the agent reports do we fall back to the control's name.
+  const twin = selected?.resolved_model ? models.find(m => m !== selected && m.resolved_model === selected.resolved_model) : undefined;
+  const modelValue = session.model !== null ? modelName(selected?.display_name ?? session.model)
+    : twin ? modelName(twin.display_name)
+    : selected && selected.value !== "default" ? modelName(selected.display_name)
+    : t("controls.modelDefault");
+  const effort = session.effort ?? selected?.default_effort ?? null;
+  const effortValue = effort === null ? t("controls.effortDefault") : effortName(effort);
   return <>
-    <ControlChip kind="model" icon="layers" label={t("controls.model")} value={modelName(selected?.display_name ?? session.model ?? defaultLabel)} items={[
+    <ControlChip kind="model" icon="layers" label={t("controls.model")} value={modelValue} items={[
       { kind: "head", label: t("controls.model") },
       { kind: "item", label: defaultLabel, checked: session.model === null, onSelect: () => save(null, null) },
       ...models.map((m): MenuItem => ({ kind: "item", label: m.display_name, checked: m.value === session.model,
         onSelect: () => save(m.value, session.effort !== null && m.supported_efforts.includes(session.effort) ? session.effort : null) })),
     ]} />
-    {!selected || selected.supported_efforts.length > 0 ? <ControlChip kind="effort" icon="zap" label={t("controls.effort")} value={session.effort === null ? defaultLabel : effortName(session.effort)} items={[
+    {!selected || selected.supported_efforts.length > 0 ? <ControlChip kind="effort" icon="zap" label={t("controls.effort")} value={effortValue} items={[
       { kind: "head", label: t("controls.effort") },
       { kind: "item", label: defaultLabel, checked: session.effort === null, onSelect: () => save(session.model, null) },
       ...(selected?.supported_efforts ?? []).map((effort): MenuItem => ({ kind: "item", label: effortName(effort), checked: session.effort === effort, onSelect: () => save(session.model, effort) })),
