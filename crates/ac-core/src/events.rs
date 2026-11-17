@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::model::{Project, Session, Settings, TranscriptItem};
+use crate::model::{Project, QueuedMessage, Session, Settings, TranscriptItem, UsageSnapshot};
 
 /// Something the core tells the UI about. Each milestone adds its own variants
 /// (ARCHITECTURE §6.2): settings, projects, sessions and persisted transcript items.
@@ -8,6 +8,7 @@ use crate::model::{Project, Session, Settings, TranscriptItem};
 #[allow(clippy::large_enum_variant)] // The shared event contract requires SessionChanged(Session).
 pub enum CoreEvent {
     SettingsChanged(Settings),
+    UsageChanged(UsageSnapshot),
     ProjectsChanged(Vec<Project>),
     SessionChanged(Session),
     SessionRemoved {
@@ -22,6 +23,10 @@ pub enum CoreEvent {
         id: String,
         delta: String,
     },
+    QueueChanged {
+        session_id: String,
+        items: Vec<QueuedMessage>,
+    },
 }
 
 impl CoreEvent {
@@ -29,11 +34,13 @@ impl CoreEvent {
     pub fn name(&self) -> &'static str {
         match self {
             CoreEvent::SettingsChanged(_) => "settings-changed",
+            CoreEvent::UsageChanged(_) => "usage-changed",
             CoreEvent::ProjectsChanged(_) => "projects-changed",
             CoreEvent::SessionChanged(_) => "session-changed",
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
+            CoreEvent::QueueChanged { .. } => "queue-changed",
         }
     }
 
@@ -41,6 +48,7 @@ impl CoreEvent {
     pub fn payload(&self) -> serde_json::Value {
         match self {
             CoreEvent::SettingsChanged(s) => to_json(s),
+            CoreEvent::UsageChanged(s) => to_json(s),
             CoreEvent::ProjectsChanged(p) => to_json(p),
             CoreEvent::SessionChanged(s) => to_json(s),
             CoreEvent::SessionRemoved { id } => serde_json::json!({ "id": id }),
@@ -53,6 +61,9 @@ impl CoreEvent {
                 delta,
             } => {
                 serde_json::json!({ "session_id": session_id, "id": id, "delta": delta })
+            }
+            CoreEvent::QueueChanged { session_id, items } => {
+                serde_json::json!({ "session_id": session_id, "items": items })
             }
         }
     }

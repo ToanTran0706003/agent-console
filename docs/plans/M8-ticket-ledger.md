@@ -40,6 +40,10 @@ The UI adds a review dialog, a prior-attempts panel in the Create worktree dialo
 
 ### Task M8-T01: Ledger config per project + ticket detection + chip
 
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> BLOCKED (17/11): Full Rust tests and all-targets clippy cannot compile `tests/project_update_remove.rs:172`: its existing `ProjectConfig` literal is missing the new `ledger` field. That test is outside this worker's permitted files and must be updated by its owner.
+> DEVIATION (17/11): First-message ticket detection is applied atomically in `SessionService::append_event` when the first `UserMessage` is persisted, rather than inside the auto-name-only rename path. This also covers explicitly named sessions and keeps `runtime_chat.rs` and `db/sessions.rs` untouched.
+
 **Files:**
 - Modify: `docs/architecture/ARCHITECTURE.md` §1 table (add `regex`), §4 (`LedgerConfig` fields)
 - Modify: `crates/ac-core/Cargo.toml` (add `regex = "1"`)
@@ -79,7 +83,7 @@ The UI adds a review dialog, a prior-attempts panel in the Create worktree dialo
 - **Open risks / not proven**: {risks}
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // crates/ac-core/src/ledger/ticket.rs  (#[cfg(test)] mod tests)
@@ -126,12 +130,12 @@ The UI adds a review dialog, a prior-attempts panel in the Create worktree dialo
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features ticket` and `cargo test -p ac-core --all-features --test ledger_config`
 Expected: FAIL to compile: `cannot find function 'detect_ticket'` / `no field 'ledger'` or `cannot find type 'LedgerConfig'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - `ledger/ticket.rs`: `detect_ticket` with `Regex::new(pattern).ok()?` and `find` over the three inputs in order; `validate_ticket_pattern` maps the regex error text into the message above.
 - `validate_ledger_path`: reject when `Path::new(rel).is_absolute()`, when it has a prefix/root component, or when a `ParentDir` component makes the depth go below 0. Pure component walk; no `canonicalize`, because the file may not exist yet.
@@ -141,7 +145,7 @@ Expected: FAIL to compile: `cannot find function 'detect_ticket'` / `no field 'l
 
 The ticket chip is already drawn by the SessionCard (S-SB-6, M2-T07) from `session.ticket`, so no UI change is needed.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p ac-core --all-features ticket && cargo test -p ac-core --all-features --test ledger_config`
 Expected: PASS (7 tests).
@@ -161,6 +165,8 @@ git commit -m "feat(M8-T01): ledger config, ticket pattern validation and ticket
 ---
 
 ### Task M8-T02: Ledger file parse / upsert (pure)
+
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
 
 **Files:**
 - Create: `crates/ac-core/src/ledger/file.rs`
@@ -189,7 +195,7 @@ Parsing rules (the implementer cannot infer these):
 - Upsert: replace the section whose `ticket` equals `ticket` exactly. Otherwise append: one blank line, then `new_section`. Line endings: CRLF if the input contains `\r\n`, else LF. The output ends with one newline. Empty input → `new_section` + newline.
 - `render_template` rejected list: one line `  - <approach> — evidence: <evidence>` per item, `  - none` when empty. The other fields replace verbatim. Empty fields become `unknown`, except `{commit}`, which becomes `n/a`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 const LEDGER: &str = "# Ledger\n\n## TICKET-1 — Totals off by cents\n\n- **Retest** 2026-11-10. Commit `abc123`.\n- **Tried, rejected**:\n  - round in the view — evidence: totals still differ in export\n  - none\n\n## TICKET-12: Duplicate gift line\n- **ĐÃ THỬ, KHÔNG DÙNG**: merge by product code — same bug\n";
@@ -233,14 +239,14 @@ const LEDGER: &str = "# Ledger\n\n## TICKET-1 — Totals off by cents\n\n- **Ret
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p ac-core --all-features ledger::file`
 Expected: FAIL to compile: `cannot find function 'parse_ledger'`.
 
-- [ ] **Step 3: Implement** the three functions in `ledger/file.rs` with the rules above. Line-based scan, no Markdown library. Normalise to LF internally and convert back at the end.
+- [x] **Step 3: Implement** the three functions in `ledger/file.rs` with the rules above. Line-based scan, no Markdown library. Normalise to LF internally and convert back at the end.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p ac-core --all-features ledger::file`
 Expected: PASS (5 tests).
@@ -257,6 +263,10 @@ git commit -m "feat(M8-T02): ledger markdown parse, upsert and template renderin
 ---
 
 ### Task M8-T03: Draft an entry with a one-shot agent call (+ template fallback)
+
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> BLOCKED (17/11): The additional `transcript_tail_is_bounded_and_does_not_mark_seen` test assumes no initial transcript event. Creating a Blank chat session already appends `Error("blank sessions have no agent")`, so its expected sequence `[4, 5]` is incorrect (actual `[5, 6]`). Per the worker brief, the test was not changed to hide this failure; the owner needs to correct its fixture/expectation. The specified draft tests pass, including the fake one-shot process test.
+> NOTE (17/11): The real-Claude live test was not added or run because this worker is explicitly forbidden to spawn the real CLI. No ledger file writes are introduced in T01–T03; atomic writes belong to T04.
 
 **Files:**
 - Create: `crates/ac-core/src/db/migrations/0002_ledger.sql`
@@ -356,6 +366,8 @@ The diff is `run_git(worktree, &["diff", base_ref])`. When it is longer than 60,
 
 - [ ] **Step 1: Write the failing tests**
 
+  - [x] Core unit and integration tests written, including a compiled fake one-shot program (no real Claude).
+
 ```rust
 // ledger/draft.rs unit tests
 #[test] fn prompt_is_bounded() {
@@ -406,10 +418,13 @@ it("fake ledgerDraft returns a template draft for a seeded ticket session", asyn
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
+  - [x] Core tests failed on missing draft functions, model types, `Core.ledger`, and `transcript_tail` before implementation.
+
 Run: `cargo test -p ac-core --all-features ledger::draft`, `cargo test -p ac-core --all-features --test ledger_draft`, `npm --prefix ui test -- src/ipc/fake.ledger.test.ts`
 Expected: FAIL: `cannot find function 'build_draft_prompt'`; TS `Property 'ledgerDraft' does not exist on type 'FakeApi'`.
 
 - [ ] **Step 3: Implement** the migration, the draft module, `transcript_tail`, `LedgerService::draft`, the command, and Api/TauriApi/FakeApi `ledgerDraft`.
+  - [x] Core migration, draft module, `transcript_tail`, `LedgerService::draft`, model types and `Core.ledger`.
   - Seed: add project id `l` ("Ledger demo") with `config.ticket_pattern: "TICKET-\\d+"`, ledger config `docs/LEDGER.md` + default template, and session id `s-ticket` titled `TICKET-12 Duplicate gift line`, `ticket: "TICKET-12"`, in state Done. Tests below use these ids.
   - FakeApi drafts with a template body.
 

@@ -8,10 +8,8 @@ use ac_core::model::{
     AddMode, AddProjectInput, AgentKind, CreateSessionInput, Session, SessionMode, SessionState,
 };
 use ac_core::sessions::runtime::SessionRuntime;
-use ac_core::sessions::runtime_chat::ChatRuntime;
-use ac_core::sessions::state::StateInput;
 use ac_core::testing::TestRepo;
-use ac_core::{Core, Result};
+use ac_core::Core;
 use serde_json::Value;
 
 struct TestCore {
@@ -107,51 +105,6 @@ fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
                 .to_owned()
         })
         .collect()
-}
-
-// M4-T05's permitted handle hook. Inherent send/answer_permission methods from
-// M4-T06/T07 take precedence over these test-local adapters once implemented.
-trait FutureChatApi {
-    fn send(&self, id: &str, text: &str, attachments: Vec<String>, steer: bool) -> Result<()>;
-    fn answer_permission(
-        &self,
-        id: &str,
-        request_id: &str,
-        decision: PermissionDecision,
-    ) -> Result<()>;
-}
-
-impl FutureChatApi for ChatRuntime {
-    fn send(&self, id: &str, text: &str, attachments: Vec<String>, steer: bool) -> Result<()> {
-        self.with_test_handle(id, |sessions, handle| {
-            sessions.append_event(
-                id,
-                AgentEvent::UserMessage {
-                    text: text.into(),
-                    attachments: attachments.clone(),
-                    steered: steer,
-                },
-            )?;
-            if steer {
-                handle.steer(text, &attachments)?;
-            } else {
-                handle.send(text, &attachments)?;
-            }
-            sessions.set_state_input(id, StateInput::UserSent)?;
-            Ok(())
-        })
-    }
-
-    fn answer_permission(
-        &self,
-        id: &str,
-        request_id: &str,
-        decision: PermissionDecision,
-    ) -> Result<()> {
-        self.with_test_handle(id, |_, handle| {
-            handle.answer_permission(request_id, &decision)
-        })
-    }
 }
 
 #[tokio::test]
@@ -314,6 +267,118 @@ async fn process_crash_sets_error_and_keeps_queue() {
         AgentEvent::Exited { code: Some(3) }
     ));
     assert_eq!(t.core.queue.list(&t.session.id).unwrap(), [queued]);
+    assert!(!std::fs::read_to_string(&t.log).unwrap().contains("later"));
+}
+
+#[test]
+fn blocked_handle_does_not_block_another_session() {
+    let t = rt("claude-stream-json-permission.jsonl", vec![]);
+    let other = t
+        .core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.session.project_id.clone(),
+            name: Some("other".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let chat = t.core.chat.clone();
+    let id = t.session.id.clone();
+    let blocked = std::thread::spawn(move || {
+        chat.with_test_handle(&id, |_, handle| {
+            handle.send("first", &[])?;
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            Ok(())
+        })
+    });
+    entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let chat = t.core.chat.clone();
+    let sink = t.sink.clone();
+    let first_id = t.session.id.clone();
+    let second = std::thread::spawn(move || {
+        chat.with_test_handle(&other.id, |_, handle| handle.send("other", &[]))
+            .unwrap();
+        let callbacks_ready = || {
+            let events = sink.events();
+            [&first_id, &other.id].iter().all(|id| events.iter().any(|ev| matches!(ev, CoreEvent::TranscriptAppended { session_id, item } if session_id == *id && matches!(item.event, AgentEvent::SessionStarted { .. }))))
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !callbacks_ready() {
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        done_tx.send(callbacks_ready()).unwrap();
+    });
+    let completed = done_rx.recv_timeout(Duration::from_secs(10));
+    release_tx.send(()).unwrap();
+    blocked.join().unwrap().unwrap();
+    second.join().unwrap();
+    assert_eq!(
+        completed.ok(),
+        Some(true),
+        "one session stalled another session's send/callback"
+    );
+}
+
+#[test]
+fn poisoned_handle_does_not_disable_runtime() {
+    let t = rt("claude-stream-json-permission.jsonl", vec![]);
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = t
+            .core
+            .chat
+            .with_test_handle::<()>(&t.session.id, |_, _| panic!("test poison"));
+    }))
+    .is_err());
+    assert!(t.core.chat.is_running(&t.session.id));
+    t.core
+        .chat
+        .with_test_handle(&t.session.id, |_, handle| handle.send("still works", &[]))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn sleep_closes_the_agent_log() {
+    let t = rt("claude-stream-json-permission.jsonl", vec![]);
+    wait_until(|| std::fs::read_to_string(&t.log).is_ok_and(|s| s.contains("initialize"))).await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&t.log)
+                .is_ok(),
+            "sleep left the fake-agent log open"
+        );
+    }
+    assert!(!t.core.chat.is_running(&t.session.id));
+}
+
+#[tokio::test]
+async fn exited_process_releases_its_handle() {
+    let t = rt("claude-image.jsonl", vec![]);
+    t.core
+        .chat
+        .send(&t.session.id, "hi", vec![], false)
+        .unwrap();
+    wait_state(&t.core, &t.session.id, SessionState::Error).await;
+    wait_until(|| {
+        t.core
+            .chat
+            .with_test_handle(&t.session.id, |_, _| Ok(()))
+            .is_err()
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -350,7 +415,6 @@ async fn streamed_turn_routes_deltas_without_persisting_usage() {
 }
 
 #[tokio::test]
-#[ignore = "enabled in M4-T07"]
 async fn first_turn_persists_transcript_and_states() {
     let t = rt("claude-stream-json-permission.jsonl", vec![]);
     let id = &t.session.id;
@@ -415,7 +479,6 @@ async fn first_turn_persists_transcript_and_states() {
 }
 
 #[tokio::test]
-#[ignore = "enabled in M4-T07 (permission forwarding)"]
 async fn codex_session_runs_through_chat_runtime() {
     let data = tempfile::tempdir().unwrap();
     let sink = RecordingSink::new();

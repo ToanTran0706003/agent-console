@@ -19,6 +19,16 @@ pub struct Account {
     pub is_default: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsageSnapshot {
+    pub account_id: String,
+    pub provider: Provider,
+    pub window: String,
+    pub used_percent: f64,
+    pub resets_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -87,6 +97,85 @@ pub struct Repo {
 pub struct ProjectConfig {
     pub branch_prefix: BranchPrefix,
     pub ticket_pattern: Option<String>,
+    #[serde(default)]
+    pub ledger: Option<LedgerConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerConfig {
+    pub path: String,
+    pub template: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerSection {
+    pub ticket: String,
+    pub heading: String,
+    pub body: String,
+    pub rejected: Vec<Rejected>,
+    pub last_retest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Rejected {
+    pub approach: String,
+    pub evidence: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftFields {
+    pub ticket: String,
+    pub title: String,
+    pub date: String,
+    pub commit: String,
+    pub symptom: String,
+    pub root_cause: String,
+    pub fix: String,
+    pub tests: String,
+    pub rejected: Vec<Rejected>,
+    pub risks: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DraftStatus {
+    Draft,
+    Written,
+    Discarded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LedgerDraft {
+    pub id: String,
+    pub session_id: String,
+    pub project_id: String,
+    pub ticket: String,
+    pub body_md: String,
+    pub status: DraftStatus,
+    pub created_at: String,
+    pub written_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DraftSource {
+    Agent,
+    Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftResult {
+    pub draft: LedgerDraft,
+    pub source: DraftSource,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -173,6 +262,7 @@ pub struct AppInfo {
     pub git_version: Option<String>,
     pub claude_version: Option<String>,
     pub codex_version: Option<String>,
+    pub default_ledger_template: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -182,6 +272,14 @@ pub enum Language {
     #[default]
     Vi,
     En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NotifyKind {
+    Permission,
+    TurnDone,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -243,6 +341,27 @@ pub enum WorkStatus {
     InProgress,
     InReview,
     Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GitFileStatus {
+    pub path: String,
+    pub index: char,
+    pub worktree: char,
+    pub renamed_from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GitStatus {
+    pub branch: String,
+    pub upstream: Option<String>,
+    #[ts(type = "number")]
+    pub ahead: i64,
+    #[ts(type = "number")]
+    pub behind: i64,
+    pub files: Vec<GitFileStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -357,6 +476,14 @@ pub struct QueuedMessage {
 #[ts(export)]
 pub struct PtyChunk {
     pub data: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum SendOutcome {
+    Sent,
+    Queued { queued: QueuedMessage },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -1,0 +1,375 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ac_core::agents::event::AgentEvent;
+use ac_core::events::{CoreEvent, RecordingSink};
+use ac_core::model::{
+    AddMode, AddProjectInput, CreateSessionInput, SendOutcome, Session, SessionState,
+};
+use ac_core::sessions::runtime::SessionRuntime;
+use ac_core::testing::TestRepo;
+use ac_core::Core;
+use serde_json::{json, Value};
+
+struct Harness {
+    core: Core,
+    sink: Arc<RecordingSink>,
+    session: Session,
+    log: PathBuf,
+    args: PathBuf,
+    _data: tempfile::TempDir,
+    _repo: TestRepo,
+}
+
+fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
+    let data = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(data.path(), sink.clone()).unwrap();
+    let repo = TestRepo::new();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let recorded = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/protocol")
+            .join(fixture),
+    )
+    .unwrap();
+    // Isolate outbound behavior from permissions (covered by chat_permission).
+    // An explicit interrupt gate lets the test enqueue before the recorded result.
+    let gate = json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}});
+    let mut rows = Vec::new();
+    let mut gated = false;
+    let mut printed = 0;
+    let mut crash_after = 0;
+    for line in recorded.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        if row["msg"]["request"]["subtype"] == "can_use_tool" {
+            if !gated && fixture == "claude-steer.jsonl" {
+                rows.push(gate.clone());
+                gated = true;
+                crash_after = printed + 1;
+            }
+            continue;
+        }
+        if row["_dir"] == "host->cli" && row["msg"]["type"] == "control_response" {
+            continue;
+        }
+        if row["_dir"] == "cli->host" {
+            printed += 1;
+        }
+        rows.push(row);
+    }
+    // Keep the process alive after the recorded result so a queued next turn can
+    // actually reach stdin; no timing sleeps or dependence on fixture EOF races.
+    rows.push(gate);
+    let replay = data.path().join("replay.jsonl");
+    std::fs::write(
+        &replay,
+        rows.iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let log = data.path().join("stdin.jsonl");
+    let args = data.path().join("args.json");
+    let mut env = vec![
+        ("AC_FAKE_FIXTURE".into(), replay.to_string_lossy().into()),
+        ("AC_FAKE_LOG".into(), log.to_string_lossy().into()),
+        ("AC_FAKE_ARGS_LOG".into(), args.to_string_lossy().into()),
+    ];
+    if crash {
+        env.push(("AC_FAKE_CRASH_AFTER".into(), crash_after.to_string()));
+    }
+    core.chat.set_test_program(
+        ac_core::model::AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        env,
+    );
+    let session = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            name: (!auto).then(|| "t".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    Harness {
+        core,
+        sink,
+        session,
+        log,
+        args,
+        _data: data,
+        _repo: repo,
+    }
+}
+
+async fn wait_until(condition: impl Fn() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("chat send timed out");
+}
+
+fn messages(t: &Harness) -> Vec<(String, bool)> {
+    t.core
+        .sessions
+        .open(&t.session.id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| match i.event {
+            AgentEvent::UserMessage { text, steered, .. } => Some((text, steered)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn log(t: &Harness) -> Vec<Value> {
+    std::fs::read_to_string(&t.log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+#[tokio::test]
+async fn enter_while_working_queues_and_drains_after_turn() {
+    let t = setup("claude-steer.jsonl", false, false);
+    assert_eq!(
+        t.core
+            .chat
+            .send(&t.session.id, "first", vec![], false)
+            .unwrap(),
+        SendOutcome::Sent
+    );
+    let queued = t
+        .core
+        .chat
+        .send(&t.session.id, "later", vec![], false)
+        .unwrap();
+    assert!(matches!(queued, SendOutcome::Queued { .. }));
+    assert_eq!(t.core.queue.list(&t.session.id).unwrap().len(), 1);
+    assert_eq!(messages(&t), [("first".into(), false)]);
+    assert!(t.sink.events().iter().any(
+        |e| e.name() == "queue-changed" && e.payload()["items"].as_array().unwrap().len() == 1
+    ));
+    t.core
+        .chat
+        .with_test_handle(&t.session.id, |_, h| h.interrupt())
+        .unwrap();
+    wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "later")).await;
+    wait_until(|| t.core.queue.list(&t.session.id).unwrap().is_empty()).await;
+    assert_eq!(
+        messages(&t),
+        [("first".into(), false), ("later".into(), false)]
+    );
+    assert_eq!(
+        t.core.sessions.get(&t.session.id).unwrap().state,
+        SessionState::Working
+    );
+}
+
+#[tokio::test]
+async fn ctrl_enter_steers_with_notice() {
+    let t = setup("claude-steer.jsonl", false, false);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    assert_eq!(
+        t.core
+            .chat
+            .send(&t.session.id, "now", vec![], true)
+            .unwrap(),
+        SendOutcome::Sent
+    );
+    wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "now")).await;
+    let items = t.core.sessions.open(&t.session.id).unwrap();
+    let pos = items.iter().position(|i| matches!(&i.event, AgentEvent::UserMessage { text, steered: true, .. } if text == "now")).unwrap();
+    assert!(matches!(&items[pos-1].event, AgentEvent::Notice { text } if text == "notice.steered"));
+    assert!(t.core.queue.list(&t.session.id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn interrupt_sends_control_request_and_waits_for_input() {
+    let t = setup("claude-interrupt.jsonl", false, false);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    wait_until(|| {
+        t.core
+            .sessions
+            .open(&t.session.id)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::ToolStarted { .. }))
+    })
+    .await;
+    t.core.chat.interrupt(&t.session.id).unwrap();
+    wait_until(|| {
+        log(&t)
+            .iter()
+            .any(|v| v["request"]["subtype"] == "interrupt")
+    })
+    .await;
+    wait_until(|| t.core.sessions.get(&t.session.id).unwrap().state == SessionState::WaitingInput)
+        .await;
+    assert!(t.core.chat.is_running(&t.session.id));
+    assert!(t
+        .core
+        .sessions
+        .open(&t.session.id)
+        .unwrap()
+        .iter()
+        .any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.stopped")));
+}
+
+#[tokio::test]
+async fn send_to_sleeping_session_wakes_it() {
+    let t = setup("claude-steer.jsonl", false, false);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    wait_until(|| t.core.sessions.agent_ref(&t.session.id).unwrap().is_some()).await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    assert_eq!(
+        t.core
+            .chat
+            .send(&t.session.id, "hi", vec![], false)
+            .unwrap(),
+        SendOutcome::Sent
+    );
+    wait_until(|| std::fs::read_to_string(&t.args).is_ok_and(|s| s.contains("--resume"))).await;
+    assert_eq!(
+        t.core.sessions.get(&t.session.id).unwrap().state,
+        SessionState::Working
+    );
+    assert!(t.core.chat.is_running(&t.session.id));
+}
+
+#[tokio::test]
+async fn first_message_renames_auto_named_session() {
+    let t = setup("claude-steer.jsonl", true, false);
+    let old = t.session.worktree.as_ref().unwrap().branch.clone();
+    t.core
+        .chat
+        .send(
+            &t.session.id,
+            "Fix rounding in order total please",
+            vec![],
+            false,
+        )
+        .unwrap();
+    let renamed = t.core.sessions.get(&t.session.id).unwrap();
+    assert_eq!(renamed.title, "Fix rounding in order");
+    assert_ne!(renamed.worktree.as_ref().unwrap().branch, old);
+    assert!(!renamed.auto_named);
+    t.core
+        .chat
+        .send(&t.session.id, "Second message", vec![], false)
+        .unwrap();
+    assert_eq!(
+        t.core.sessions.get(&t.session.id).unwrap().title,
+        renamed.title
+    );
+}
+
+#[test]
+fn send_rejects_empty_and_missing_attachment() {
+    let t = setup("claude-steer.jsonl", false, false);
+    assert!(t
+        .core
+        .chat
+        .send(&t.session.id, "", vec![], false)
+        .unwrap_err()
+        .to_string()
+        .contains("empty"));
+    assert!(t
+        .core
+        .chat
+        .send(&t.session.id, " \n\t", vec![], false)
+        .unwrap_err()
+        .to_string()
+        .contains("empty"));
+    assert!(t
+        .core
+        .chat
+        .send(&t.session.id, "x", vec!["C:/missing.png".into()], false)
+        .unwrap_err()
+        .to_string()
+        .contains("C:/missing.png"));
+    assert!(messages(&t).is_empty());
+}
+
+#[tokio::test]
+async fn process_crash_sets_error_and_keeps_queue() {
+    let t = setup("claude-steer.jsonl", false, true);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    wait_until(|| {
+        t.core
+            .sessions
+            .open(&t.session.id)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::ToolStarted { .. }))
+    })
+    .await;
+    t.core
+        .chat
+        .send(&t.session.id, "later", vec![], false)
+        .unwrap();
+    t.core
+        .chat
+        .with_test_handle(&t.session.id, |_, h| h.interrupt())
+        .unwrap();
+    wait_until(|| t.core.sessions.get(&t.session.id).unwrap().state == SessionState::Error).await;
+    assert_eq!(t.core.queue.list(&t.session.id).unwrap().len(), 1);
+    assert_eq!(messages(&t), [("first".into(), false)]);
+    assert!(!log(&t).iter().any(|v| v["message"]["content"] == "later"));
+}
+
+#[tokio::test]
+async fn queue_send_now_removes_only_the_selected_message() {
+    let t = setup("claude-steer.jsonl", false, false);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    let SendOutcome::Queued { queued: a } =
+        t.core.chat.send(&t.session.id, "a", vec![], false).unwrap()
+    else {
+        panic!("not queued")
+    };
+    let SendOutcome::Queued { queued: b } =
+        t.core.chat.send(&t.session.id, "b", vec![], false).unwrap()
+    else {
+        panic!("not queued")
+    };
+    assert_eq!(
+        t.core.chat.queue_send_now(&t.session.id, &b.id).unwrap(),
+        [a]
+    );
+    wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "b")).await;
+    assert_eq!(messages(&t).last(), Some(&("b".into(), true)));
+    assert!(t
+        .sink
+        .events()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::QueueChanged { items, .. } if items.len() == 1)));
+}

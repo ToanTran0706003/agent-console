@@ -151,6 +151,7 @@ pub enum ProjectKind { Repo, Group, Folder }                   // serde: "repo" 
 pub struct Project { id, name, root_path, kind: ProjectKind, color: String, hidden: bool, sort: i64, repos: Vec<Repo>, config: ProjectConfig }
 pub struct Repo { id, project_id, name, path, default_branch }
 pub struct ProjectConfig { branch_prefix: BranchPrefix, ticket_pattern: Option<String>, ledger: Option<LedgerConfig> /* M8 */ }
+pub struct LedgerConfig { path: String, template: String }
 pub enum BranchPrefix { None, GitUsername, Custom(String) }   // default GitUsername
 pub enum HostKind { Local, Wsl }
 pub struct Host { id, kind: HostKind, name, distro: Option<String>, enabled: bool }

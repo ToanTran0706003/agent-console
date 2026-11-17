@@ -48,6 +48,9 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M6-T01: Parse `git status --porcelain=v2` and the `git_status` command
 
+> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> DEVIATION: `worktree_path` regression tests live in `crates/ac-core/tests/git_status.rs`, because this worker may only add `worktree_path` in `sessions/mod.rs`. Core checks pass except the existing sandbox-only git clone failures (`sh.exe` CreateFileMapping, Win32 error 5); see worker report.
+
 **Files:**
 - Create: `crates/ac-core/src/git/status.rs`
 - Modify: `crates/ac-core/src/git/mod.rs` (add `pub mod status;`)
@@ -74,7 +77,7 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 - `branch` is `branch.head`. A detached HEAD reads `(detached)`.
 - `ahead` / `behind` come from `# branch.ab +A -B`; both are 0 when that header is missing.
 
-- [ ] **Step 1: Write the failing parser tests**
+- [x] **Step 1: Write the failing parser tests**
 
 ```rust
 #[test]
@@ -122,12 +125,12 @@ fn partially_staged_file_has_both_columns() {
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features git::status`
 Expected: compile error `cannot find function parse_porcelain_v2`.
 
-- [ ] **Step 3: Implement `parse_porcelain_v2` and `status` in `git/status.rs`**
+- [x] **Step 3: Implement `parse_porcelain_v2` and `status` in `git/status.rs`**
 
 Approach:
 - Split on `\0`, walking the records with an index.
@@ -135,12 +138,12 @@ Approach:
 - Fields are space-separated, and the path is everything after the fixed field count: 8 fields before the path for `1`, 9 for `2`, 10 for `u`. Use `splitn(n + 1, ' ')`; never `split_whitespace`, which breaks paths that contain spaces.
 - Strip a trailing `\r` from each record.
 
-- [ ] **Step 4: Run the parser tests and confirm they pass**
+- [x] **Step 4: Run the parser tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features git::status`
 Expected: 4 passed.
 
-- [ ] **Step 5: Write the failing integration test against a real temp repo** (`crates/ac-core/tests/git_status.rs`)
+- [x] **Step 5: Write the failing integration test against a real temp repo** (`crates/ac-core/tests/git_status.rs`)
 
 ```rust
 #[test]
@@ -159,12 +162,14 @@ fn status_on_real_repo_with_spaces() {
 }
 ```
 
-- [ ] **Step 6: Run it and confirm it fails, then passes**
+- [x] **Step 6: Run it and confirm it fails, then passes**
 
 Run: `cargo test -p ac-core --all-features --test git_status`
 Expected before Step 3 is wired: FAIL (unresolved `git::status`). After: PASS.
 
 - [ ] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
+
+- [x] Core: `SessionService::worktree_path`, missing-worktree and valid-worktree regression tests, generated `GitFileStatus` / `GitStatus` bindings.
 
 - Test `ui/src/ipc/fake.git.test.ts`: `new FakeApi(defaultSeed()).gitStatus(seededId)` resolves with 3 files, and one of them has `index === '?'`.
 - Rust unit test in `sessions/mod.rs`: `worktree_path_errors_without_worktree`. A session inserted with `worktree_id = NULL` returns `Err` whose message contains `"no worktree"`.
@@ -184,6 +189,9 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 ---
 
 ### Task M6-T02: Diff, stage, unstage, discard, commit
+
+> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> DEVIATION: The Rust tests live in `crates/ac-core/tests/git_changes.rs` (including the pure quoting assertions). `discard_rejects_paths_outside_worktree` creates its outside file at `r.dir.path().join("keep-me.txt")`, the actual target of `../keep-me.txt` from `r.path`; the snippet below uses the parent of `r.dir` instead. Core verification passes except the three existing sandbox-only clone failures (`sh.exe` CreateFileMapping, Win32 error 5) in `git_basics` and `project_clone_create`; CEO must rerun those outside the sandbox. No Tauri/UI implementation, ROADMAP edit or commit is included in this core-only handoff.
 
 **Files:**
 - Create: `crates/ac-core/src/git/diff.rs`
@@ -205,7 +213,7 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
   - Tauri: `git_diff(session_id, path, staged) -> String`. `git_stage`, `git_unstage` and `git_discard` take `(session_id, paths)`, and `git_commit(session_id, message)`. Each mutation returns the fresh `GitStatus`.
   - TS: `gitDiff(sessionId, path, staged): Promise<string>`, `gitStage(sessionId, paths): Promise<GitStatus>`, `gitUnstage`, `gitDiscard`, `gitCommit(sessionId, message): Promise<GitStatus>`, plus a pure TS mirror `commitCommandText(message: string): string` in `ui/src/features/changes/commitCommand.ts`. It is used by the Copy button; the same cases are tested on both sides.
 
-- [ ] **Step 1: Write the failing tests** (`crates/ac-core/tests/git_changes.rs` and unit tests)
+- [x] **Step 1: Write the failing tests** (`crates/ac-core/tests/git_changes.rs` and unit tests)
 
 ```rust
 #[test] fn commit_command_text_escapes_for_powershell() {
@@ -274,7 +282,11 @@ UI (`ui/src/features/changes/commitCommand.test.ts`): the same two assertions as
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes/commitCommand.test.ts`
 Expected: compile error, unresolved `ac_core::git::diff`; Vitest fails because `Cannot find module './commitCommand'`.
 
+- [x] Core: ran `cargo test -p ac-core --all-features --offline --test git_changes` before implementation and confirmed the unresolved `ac_core::git::diff` error.
+
 - [ ] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
+
+- [x] Core: all seven public functions in `git/diff.rs`, `pub mod diff`, and `run_git_allow_codes` are implemented with the specified signatures.
 
 FakeApi keeps the seeded status per session in memory:
 - `gitStage` moves the worktree letter into the index letter.
@@ -288,10 +300,14 @@ FakeApi keeps the seeded status per session in memory:
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes`
 Expected: 8 Rust tests pass, 1 UI test passes.
 
+- [x] Core: all 8 required Rust tests and 4 additional regressions pass (Unicode/space/leading-dash paths, HEAD versus index on discard, untracked directories, Git failures, and validation before mutation).
+
 - [ ] **Step 5: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
+
+- [x] Core: `cargo check -p agent-console --offline`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, and `cargo fmt --all -- --check` pass. `cargo test -p ac-core --all-features --offline --no-fail-fast` completes with only the three sandbox clone failures noted above; all M6 tests pass.
 
 - [ ] **Step 6: Commit**
 

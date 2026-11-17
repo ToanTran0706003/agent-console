@@ -378,6 +378,12 @@ git commit -m "feat(M7-T02): Ctrl K palette with diacritic-insensitive search"
 
 ### Task M7-T03: Usage tracking + status bar
 
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+
+- [x] Core: write and run failing Rust usage tests before implementation.
+- [x] Core: `UsageTracker`, `account_for_usage`, `Core.usage`, `ChatRuntime::set_usage` (OnceLock), RateLimit recording without transcript persistence, IPC model/event and generated binding.
+- [x] Core: Rust usage tests pass.
+
 **Files:**
 - Create: `crates/ac-core/src/usage.rs`
 - Modify: `crates/ac-core/src/lib.rs` (`Core.usage: Arc<UsageTracker>`; `Core::open` calls `chat.set_usage(usage.clone())`)
@@ -489,6 +495,10 @@ git commit -m "feat(M7-T03): usage tracking from rate-limit events and status ba
 
 ### Task M7-T04: Keep awake (Windows API) + setting
 
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+
+- [x] Core verification: `cargo check -p agent-console --offline`, workspace/all-targets/all-features clippy with `-D warnings`, and format check pass. Full offline core tests have only the three known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5). Admin `powercfg /requests` manual check remains TODO.
+
 **Files:**
 - Create: `crates/ac-core/src/power.rs`
 - Modify: `crates/ac-core/src/lib.rs` (`Core.power: Arc<Mutex<KeepAwakeGuard>>`). `Core::open` builds it with `Win32Power` on Windows and `NoopPower` elsewhere, and wraps the sink it was given in a `PowerSink` before passing it to any service.
@@ -508,7 +518,7 @@ git commit -m "feat(M7-T03): usage tracking from rate-limit events and status ba
   - `pub struct NoopPower`
 
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn should_hold_rules() {
@@ -538,15 +548,17 @@ impl PowerBackend for Fake { fn hold(&mut self, on: bool) { self.0.lock().unwrap
 
 `thread_ids_for_test` is `#[cfg(test)]`. The worker thread pushes `std::thread::current().id()` into a shared `Arc<Mutex<Vec<ThreadId>>>` before each call; `hold` waits for an ack so the test is not racy.
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features power`. Expected: unresolved `power`.
 
-- [ ] **Step 3: Implement `power.rs`, `PowerSink` and the Core field**
+- [x] **Step 3: Implement `power.rs`, `PowerSink` and the Core field**
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features power`. Expected: 4 passed (3 on non-Windows).
+
+- [x] Core: all four named Rust tests written and observed failing before implementation, then passing on Windows (including dedicated-thread calls).
 
 - [ ] **Step 5: Manual check (Windows)**
 
@@ -570,6 +582,12 @@ git commit -m "feat(M7-T04): keep the PC awake while sessions work"
 ---
 
 ### Task M7-T05: Windows notifications
+
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+
+- [x] Core: write and run the six failing `notify_rules` tests before implementation.
+- [x] Core: pure notification rules/text, TS-exported `NotifyKind` and generated binding.
+- [x] Core: all six notification-rule tests pass.
 
 **Files:**
 - Create: `crates/ac-core/src/notify_rules.rs` (pure)

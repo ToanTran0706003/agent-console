@@ -44,7 +44,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null },
   };
 }
 
@@ -144,6 +144,7 @@ export function defaultSeed(): Seed {
       git_version: "git version 2.54.0.windows.1",
       claude_version: "2.1.0 (Claude Code)",
       codex_version: "codex-cli 0.5.0",
+      default_ledger_template: "## {ticket} — {title}\n",
     },
     projects,
     scans: {},

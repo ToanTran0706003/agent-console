@@ -169,6 +169,16 @@ impl ProjectService {
                 )?;
             }
             if let Some(config) = &patch.config {
+                if let Some(pattern) = &config.ticket_pattern {
+                    crate::ledger::ticket::validate_ticket_pattern(pattern)?;
+                }
+                if let Some(ledger) = &config.ledger {
+                    let root: String =
+                        tx.query_row("SELECT root_path FROM projects WHERE id = ?1", [id], |r| {
+                            r.get(0)
+                        })?;
+                    crate::ledger::ticket::validate_ledger_path(Path::new(&root), &ledger.path)?;
+                }
                 let json = serde_json::to_string(config)
                     .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
                 tx.execute(
