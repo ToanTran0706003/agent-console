@@ -5,6 +5,10 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
 }
 
 pub fn init_logging(data_dir: &Path) -> tracing_appender::non_blocking::WorkerGuard {
+    // The appender looks for old log files to prune before it makes the folder, and prints an error when there is none yet.
+    if let Err(e) = std::fs::create_dir_all(logs_dir(data_dir)) {
+        eprintln!("could not create the logs folder: {e}"); // the appender below then fails with the reason
+    }
     let appender = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("agent-console.log")
@@ -32,6 +36,39 @@ mod tests {
     fn logs_go_to_data_dir_logs() {
         let data = std::env::temp_dir().join("agent-console-logging-path");
         assert_eq!(logs_dir(&data), data.join("logs"));
+    }
+
+    /// The first start: `logs` does not exist yet. The appender looks for old log files in it before it makes it, and said
+    /// "Error reading the log directory/files … (os error 3)" on stderr. Run in a child process because a global
+    /// subscriber can be set once per process (the next test sets it too) and stderr is the thing to look at.
+    #[test]
+    fn the_first_start_prints_nothing_to_stderr() {
+        if let Ok(data) = std::env::var("AC_LOGGING_CHILD") {
+            drop(init_logging(Path::new(&data)));
+            return;
+        }
+        let data = std::env::temp_dir().join(format!(
+            "agent-console-logging-first-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&data);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "logging::tests::the_first_start_prints_nothing_to_stderr",
+                "--nocapture",
+            ])
+            .env("AC_LOGGING_CHILD", &data)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "the child failed: {stderr}");
+        assert!(
+            !stderr.contains("Error reading the log directory"),
+            "stderr: {stderr}"
+        );
+        assert!(logs_dir(&data).is_dir());
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]
