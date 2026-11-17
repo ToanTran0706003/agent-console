@@ -123,12 +123,12 @@ test("a failed menu action is flashed, and the hidden link says 1 or n in Englis
   expect(await screen.findByRole("button", { name: "Show 2 hidden projects" })).toBeInTheDocument();
 });
 
-test("the row badge shows the needs-you count, nothing at 0, and the monogram is the first letter", () => {
+test("the row badge shows the needs-you count, nothing at 0, and the monogram uses the first two words", () => {
   const [first] = defaultSeed().projects;
   const project = { ...first!, name: "đồ án" };
   const { rerender } = renderWithApi(<ProjectRow project={project} needsYou={2} />);
   expect(screen.getByLabelText("2 đang chờ bạn")).toHaveTextContent("2");
-  expect(screen.getByText("Đ")).toBeInTheDocument();
+  expect(screen.getByText("ĐÁ")).toBeInTheDocument();
   rerender(<ProjectRow project={{ ...project, name: "###" }} />);
   expect(screen.queryByLabelText(/đang chờ bạn/)).not.toBeInTheDocument();
   expect(screen.getByText("P")).toBeInTheDocument();

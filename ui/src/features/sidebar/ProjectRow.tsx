@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Project } from "../../bindings/Project";
 import { useT } from "../../i18n";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
@@ -7,10 +7,10 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { ProjectMenu } from "./ProjectMenu";
 
-/** The project's first letter or digit, upper case (`P` when the name has none). */
+/** Initials of the first two words (`P` when the name has no letters or digits). */
 function monogram(name: string): string {
-  const first = [...name].find(c => /[\p{L}\p{N}]/u.test(c));
-  return first ? first.toUpperCase() : "P";
+  const words = name.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+  return words.slice(0, 2).map(word => [...word][0]!.toLocaleUpperCase("vi")).join("") || "P";
 }
 
 /**
@@ -42,7 +42,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
           aria-label={label}
           onClick={() => useUi.getState().toggleProject(project.id)}
         >
-          <span className="mono" aria-hidden="true">
+          <span className="mono" style={{ "--project-color": project.color } as CSSProperties} aria-hidden="true">
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>

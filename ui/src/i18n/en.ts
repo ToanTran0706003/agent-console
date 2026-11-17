@@ -559,4 +559,7 @@ export const en = {
   // --- G2 setup notices (Rust contract 00:21) ---
   "notice.setup_done": "Worktree setup script finished",
   "notice.setup_failed": "Worktree setup script failed; the agent started anyway",
+  // --- A2-B sidebar density ---
+  "sidebar.a2b.showMore": "Show {n} more",
+  "sidebar.a2b.showLess": "Show less",
 } as const;
