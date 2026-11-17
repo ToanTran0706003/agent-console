@@ -1,0 +1,19 @@
+/* @scale-checked */
+.cleanup-list { list-style: none; padding: 0; margin: 0; }
+.cleanup-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.cleanup-item:last-child { border-bottom: 0; }
+.cleanup-item > .btn { flex-shrink: 0; min-width: 88px; }
+.cleanup-item-content { display: grid; flex: 1; min-width: 0; gap: var(--space-1); }
+.cleanup-item-content .tooltip-trigger { display: block; min-width: 0; }
+.cleanup-title, .cleanup-branch, .cleanup-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-title { font-weight: 500; }
+.cleanup-branch, .cleanup-path { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+.cleanup-reasons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.cleanup-candidates { max-height: 18rem; overflow-y: auto; }
+.cleanup-candidates h3, .cleanup-activity h4 { font-size: 13px; line-height: 18px; font-weight: 500; margin: var(--space-3) 0 var(--space-2); }
+.cleanup-candidates h3:first-child { margin-top: 0; }
+.cleanup-activity { font-variant-numeric: tabular-nums; }
+.cleanup-activity .settings-disclosure-toggle { width: 100%; white-space: normal; text-align: left; height: auto; min-height: var(--h-sm); }
+.cleanup-receipt { display: grid; gap: var(--space-1); padding: var(--space-2) 0; overflow-wrap: anywhere; }
+.cleanup-receipt-branch { font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
+.cleanup-empty { padding: var(--space-4) 0; }
