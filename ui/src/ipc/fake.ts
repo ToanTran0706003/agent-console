@@ -63,6 +63,8 @@ export class FakeApi implements Api {
   nextFolder: string | null = null;
   private listeners = new Map<EventName, Set<(payload: never) => void>>();
   private failures = new Map<string, string>();
+  /** Where each running pty's output goes: what its last `ptyOpen` was given. A pty that exited has none. */
+  private ptys = new Map<string, (data: string) => void>();
   private nextProjectId = 1;
   private nextSessionId = 1;
 
@@ -325,6 +327,22 @@ export class FakeApi implements Api {
     this.log("openInEditor", path);
   }
 
+  /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
+  async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
+    this.log("ptyOpen", sessionId, cols, rows, onData);
+    this.ptys.set(sessionId, onData);
+    onData("fake shell\r\n> ");
+  }
+
+  async ptyWrite(sessionId: string, data: string): Promise<void> {
+    this.log("ptyWrite", sessionId, data);
+    this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));
+  }
+
+  async ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
+    this.log("ptyResize", sessionId, cols, rows);
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
@@ -337,6 +355,22 @@ export class FakeApi implements Api {
   /** Test and dev helper: deliver a core event to every subscriber, as the Tauri bridge would. */
   emit<E extends EventName>(event: E, payload: EventPayload[E]): void {
     for (const handler of [...(this.listeners.get(event) ?? [])]) handler(payload as never);
+  }
+
+  /**
+   * Test helper: the session's process ends with `code`. As in the core, the `exited` item is appended first and the
+   * state moves to `exited` after it; the pty then says nothing until it is opened again. Not a command, so not in `calls`.
+   */
+  ptyExit(sessionId: string, code: number | null): void {
+    const session = this.sessionById(sessionId);
+    this.ptys.delete(sessionId);
+    const items = (this.seed.transcripts[sessionId] ??= []);
+    const item: TranscriptItem = { seq: (items.at(-1)?.seq ?? 0) + 1, at: new Date().toISOString(), event: { type: "exited", code } };
+    items.push(item);
+    this.emit("transcript-appended", { session_id: sessionId, item: structuredClone(item) });
+    session.state = "exited";
+    session.updated_at = item.at;
+    this.emit("session-changed", structuredClone(session));
   }
 
   /** The scan the seed holds for `path`; a repo inside a scanned folder can also be asked for by its own path. */

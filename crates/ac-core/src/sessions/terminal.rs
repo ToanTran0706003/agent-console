@@ -191,6 +191,51 @@ impl TerminalRuntime {
             PtyHooks::none(),
         )
     }
+
+    /// What `pty_open` does: start the session's PTY when none is running (a terminal session after its exit, or
+    /// a chat session's shell on first use), fit it to the view, then give `on_data` the backlog followed by the
+    /// live output, in that order.
+    pub fn attach(
+        &self,
+        session: &Session,
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(String) + Send>,
+    ) -> Result<()> {
+        let key = terminal_key(session);
+        if !self.pty.is_alive(&key) {
+            let started = match session.mode {
+                SessionMode::Terminal => self.start(session),
+                SessionMode::Chat => self.open_shell(session, cols, rows),
+            };
+            // A view mounted twice in a row (React dev mode) asks twice: the loser only finds it running.
+            match started {
+                Err(CoreError::Conflict(_)) => {}
+                other => other?,
+            }
+        }
+        self.pty.resize(&key, cols, rows)?;
+        // The subscriber takes the same lock, so output that arrives while the backlog is still being sent waits for it.
+        let sink = Arc::new(Mutex::new(on_data));
+        let backlog_turn = sink.lock().unwrap();
+        let live = sink.clone();
+        let backlog = self
+            .pty
+            .subscribe(&key, Box::new(move |data| (live.lock().unwrap())(data)))?;
+        if !backlog.is_empty() {
+            backlog_turn(backlog);
+        }
+        Ok(())
+    }
+
+    /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
+    pub fn write(&self, session: &Session, data: &str) -> Result<()> {
+        self.pty.write(&terminal_key(session), data)
+    }
+
+    pub fn resize(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
+        self.pty.resize(&terminal_key(session), cols, rows)
+    }
 }
 
 impl SessionRuntime for TerminalRuntime {

@@ -68,6 +68,15 @@ export interface Api {
   repoBranches(repoId: string): Promise<string[]>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with "VS Code (code) not found on PATH" when it is not installed. */
   openInEditor(path: string): Promise<void>;
+  /**
+   * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
+   * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
+   * `onData` gets the output so far, then everything the PTY prints, until the next `ptyOpen` of the session replaces it.
+   */
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void>;
+  /** Keystrokes and pastes. Rejects when the PTY has exited. */
+  ptyWrite(sessionId: string, data: string): Promise<void>;
+  ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

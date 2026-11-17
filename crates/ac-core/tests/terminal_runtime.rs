@@ -228,6 +228,116 @@ fn open_shell_keeps_chat_state_and_transcript() {
     assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
 }
 
+type OnData = Box<dyn Fn(String) + Send>;
+
+/// What `attach` hands the UI: everything lands in the returned string.
+fn collector() -> (Arc<Mutex<String>>, OnData) {
+    let out = Arc::new(Mutex::new(String::new()));
+    let sink = out.clone();
+    (
+        out,
+        Box::new(move |data| sink.lock().unwrap().push_str(&data)),
+    )
+}
+
+#[test]
+fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Claude, SessionMode::Chat);
+    let before = t.core.sessions.get(&s.id).unwrap();
+    let events = t.sink.events().len();
+    let (out, on_data) = collector();
+    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    assert!(t.core.pty.is_alive(&format!("{}:shell", s.id)));
+    // the output differs from the typed text, so it only shows when the shell ran the command
+    t.core
+        .terminal
+        .write(&s, "Write-Output ('shell'+'-ok')\r\n")
+        .unwrap();
+    wait_until(Duration::from_secs(10), || {
+        out.lock().unwrap().contains("shell-ok")
+    });
+    // longer than the 2 s idle time: a shell wired to the state would have reported by now
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(t.core.sessions.get(&s.id).unwrap(), before);
+    assert_eq!(t.sink.events().len(), events);
+    assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
+}
+
+#[test]
+fn attach_after_exit_restarts() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    t.core.terminal.stop(&s.id).unwrap();
+    wait_until(Duration::from_secs(10), || !t.core.pty.is_alive(&s.id));
+    wait_until(Duration::from_secs(10), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
+    });
+    let (out, on_data) = collector();
+    t.core
+        .terminal
+        .attach(&t.core.sessions.get(&s.id).unwrap(), 100, 30, on_data)
+        .unwrap();
+    assert!(t.core.pty.is_alive(&s.id));
+    t.core
+        .terminal
+        .write(&s, "Write-Output ('re'+'start-ok')\r\n")
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        out.lock().unwrap().contains("start-ok")
+    });
+    assert_ne!(
+        t.core.sessions.get(&s.id).unwrap().state,
+        SessionState::Error
+    );
+}
+
+#[test]
+fn attach_replays_the_backlog_to_a_later_viewer() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    t.core
+        .pty
+        .write(&s.id, "Write-Output ('back'+'log-ok')\r\n")
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        t.core
+            .pty
+            .subscribe(&s.id, Box::new(|_| {}))
+            .unwrap()
+            .contains("backlog-ok")
+    });
+    let (out, on_data) = collector();
+    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    // delivered inside `attach`, before it returns; live output follows it
+    assert!(out.lock().unwrap().contains("backlog-ok"));
+    t.core
+        .terminal
+        .write(&s, "Write-Output ('li'+'ve-ok')\r\n")
+        .unwrap();
+    wait_until(Duration::from_secs(10), || {
+        out.lock().unwrap().contains("live-ok")
+    });
+}
+
+#[test]
+fn write_and_resize_use_the_sessions_own_key() {
+    let t = test_core(true);
+    let chat = create(&t, AgentKind::Claude, SessionMode::Chat);
+    // a chat session has no shell until its Terminal tab attaches one
+    assert!(t.core.terminal.write(&chat, "x").is_err());
+    assert!(t.core.terminal.resize(&chat, 90, 25).is_err());
+    t.core
+        .terminal
+        .attach(&chat, 80, 24, Box::new(|_| {}))
+        .unwrap();
+    t.core.terminal.write(&chat, "").unwrap();
+    t.core.terminal.resize(&chat, 90, 25).unwrap();
+    let terminal = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    t.core.terminal.write(&terminal, "").unwrap();
+    t.core.terminal.resize(&terminal, 90, 25).unwrap();
+}
+
 #[derive(Default)]
 struct RecordingRuntime {
     calls: Mutex<Vec<String>>,

@@ -352,6 +352,13 @@ pub struct QueuedMessage {
     pub attachments: Vec<String>,
 }
 
+/// A piece of PTY output (UTF-8). It travels through the `Channel` of `pty_open`, not through an event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PtyChunk {
+    pub data: String,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

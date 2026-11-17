@@ -1,6 +1,7 @@
 pub mod app;
 pub mod hosts;
 pub mod projects;
+pub mod pty;
 pub mod sessions;
 pub mod system;
 

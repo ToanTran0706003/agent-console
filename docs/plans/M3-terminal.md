@@ -290,6 +290,9 @@ git commit -m "feat(M3-T02): TerminalRuntime with activity state, BEL unread, ex
 
 ### Task M3-T03: `pty_open` (Channel), `pty_write`, `pty_resize` + FakeApi
 
+> DEVIATION (17/11): the counts in Step 4 differ because the files already held cases. `terminal_runtime.rs` ran 7 and now runs 11: the plan's two plus `attach_replays_the_backlog_to_a_later_viewer` and `write_and_resize_use_the_sessions_own_key`. `fake.pty.test.ts` has 4 cases: the plan's one plus the logged arguments, the order of `ptyExit`'s events, and restart after an exit.
+> DEVIATION (17/11): `attach` goes a little beyond the four steps. The subscriber and the backlog share one lock, so output that arrives while the backlog is being sent waits for it (the subscribe call alone is atomic, but the backlog is delivered after it returns). A `Conflict` from the start step is ignored: two attaches racing (React's dev double mount) both find the PTY dead and the loser only finds it running. ARCHITECTURE §9 already carries amendment 3 ("`pty_open` attaches to a live PTY, or restarts an exited one"), so that file is untouched.
+
 **Files:**
 - Create: `src-tauri/src/commands/pty.rs`, `ui/src/ipc/fake.pty.test.ts`
 - Modify:
@@ -319,7 +322,7 @@ git commit -m "feat(M3-T02): TerminalRuntime with activity state, BEL unread, ex
     - `ptyResize(sessionId: string, cols: number, rows: number): Promise<void>`
   - `FakeApi`: `ptyOpen` stores `onData`, then sends `"fake shell\r\n> "`. `ptyWrite` echoes the data (`\r` → `\r\n> `). `fakeApi.ptyExit(sessionId, code)` emits `session-changed` with state `exited` and `transcript-appended` with `{type:'exited', code}`, for tests.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
@@ -352,21 +355,28 @@ test('FakeApi pty echoes writes and can simulate exit', async () => {
 });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features --test terminal_runtime` and `npm --prefix ui test -- src/ipc/fake.pty.test.ts`
 Expected: ``no method named `attach` `` / `api.ptyOpen is not a function`.
 
-- [ ] **Step 3: Implement** `attach`/`write`/`resize` in core, the three commands, and the `Api`/`TauriApi`/`FakeApi` methods. Regenerate the bindings. Apply amendment 3.
+- [x] **Step 3: Implement** `attach`/`write`/`resize` in core, the three commands, and the `Api`/`TauriApi`/`FakeApi` methods. Regenerate the bindings. Apply amendment 3.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 Expected: Rust 5 passed in `terminal_runtime`; UI 1 passed.
 
-- [ ] **Step 5: `npm run check`, then commit** with `feat(M3-T03): pty_open/pty_write/pty_resize over Channel + FakeApi`.
+- [x] **Step 5: `npm run check`, then commit** with `feat(M3-T03): pty_open/pty_write/pty_resize over Channel + FakeApi`.
 
 ---
 
 ### Task M3-T04: `TerminalView` (xterm, fit, paste, exited → Restart)
+
+> NOTE (M3-T03, 17/11): what `Api.ptyOpen/ptyWrite/ptyResize` do in the real core, which the component has to live with:
+> - `ptyOpen` rejects with the spawn error when the program cannot start (a missing `claude`). The core has then already recorded `Exited { code: null }` and moved the session to Error, so the banner shows; flash `errorText(e)` for the reason.
+> - `ptyOpen` on a session whose PTY is dead starts it again (Spawned → Starting). Mounting `TerminalView` on an Exited session therefore restarts it, and the banner only stays when the exit happens while the view is open or the restart fails.
+> - `ptyWrite` and `ptyResize` reject once the PTY has exited, and a resize sent right after mounting can reach the core before `ptyOpen` has made the PTY. Ignore both errors.
+> - The shell of a chat-mode session has no hooks (its state must stay untouched), so its exit is not reported: no `exited` item, no banner. Mounting the tab again starts a new shell.
+> - `FakeApi.ptyOpen` accepts any session id without looking it up. `fakeApi.ptyExit(id, code)` appends the `exited` item, then moves the state (as the core does) and is not in `calls`.
 
 > NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="terminal-slot" />` (a flex column, `min-height: 0`) only while the Terminal tab is selected, so mounting `<TerminalView />` inside it gives the mount-while-selected behaviour. A terminal session opens on that tab (`openSession` picks it by `session.mode`); `ChatView` reads the session from `useSessions`, so tests load that store first.
 

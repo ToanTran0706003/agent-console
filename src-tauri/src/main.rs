@@ -48,6 +48,9 @@ fn main() {
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,
             commands::sessions::repo_branches,
+            commands::pty::pty_open,
+            commands::pty::pty_write,
+            commands::pty::pty_resize,
             commands::system::open_in_editor
         ])
         .run(tauri::generate_context!())

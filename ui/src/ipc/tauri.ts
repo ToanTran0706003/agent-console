@@ -1,6 +1,6 @@
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -10,6 +10,7 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
+import type { PtyChunk } from "../bindings/PtyChunk";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
@@ -121,6 +122,20 @@ export class TauriApi implements Api {
 
   openInEditor(path: string): Promise<void> {
     return invoke<void>("open_in_editor", { path });
+  }
+
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke<void>("pty_open", { sessionId, cols, rows, onData: channel });
+  }
+
+  ptyWrite(sessionId: string, data: string): Promise<void> {
+    return invoke<void>("pty_write", { sessionId, data });
+  }
+
+  ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
+    return invoke<void>("pty_resize", { sessionId, cols, rows });
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
