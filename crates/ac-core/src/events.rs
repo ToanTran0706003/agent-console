@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::model::{Project, Session, Settings, TranscriptItem};
+use crate::model::{Project, QueuedMessage, Session, Settings, TranscriptItem};
 
 /// Something the core tells the UI about. Each milestone adds its own variants
 /// (ARCHITECTURE §6.2): settings, projects, sessions and persisted transcript items.
@@ -22,6 +22,10 @@ pub enum CoreEvent {
         id: String,
         delta: String,
     },
+    QueueChanged {
+        session_id: String,
+        items: Vec<QueuedMessage>,
+    },
 }
 
 impl CoreEvent {
@@ -34,6 +38,7 @@ impl CoreEvent {
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
+            CoreEvent::QueueChanged { .. } => "queue-changed",
         }
     }
 
@@ -53,6 +58,9 @@ impl CoreEvent {
                 delta,
             } => {
                 serde_json::json!({ "session_id": session_id, "id": id, "delta": delta })
+            }
+            CoreEvent::QueueChanged { session_id, items } => {
+                serde_json::json!({ "session_id": session_id, "items": items })
             }
         }
     }

@@ -1,24 +1,42 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use crate::accounts::AccountService;
-use crate::agents::event::AgentEvent;
-use crate::agents::{spawn_agent, AgentHandle, Inbound, SpawnOptions};
+use crate::agents::event::{AgentEvent, PermissionDecision};
+use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
-use crate::model::{AgentKind, Provider, Session, SessionState};
+use crate::model::{AgentKind, Provider, QueuedMessage, SendOutcome, Session, SessionState};
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
+use chrono::{DateTime, Utc};
+use serde_json::Value;
 
 use super::queue::QueueStore;
 use super::runtime::SessionRuntime;
 use super::state::StateInput;
 use super::SessionService;
 
-struct RunningAgent {
+#[derive(Default)]
+struct AgentState {
     generation: String,
-    handle: Option<Box<dyn AgentHandle>>,
+    active: bool,
+}
+
+#[derive(Default)]
+struct RunningAgent {
+    // Outbound operations are serialized per session. Readers never acquire
+    // either of these locks, so a full stdin pipe cannot stall stdout draining.
+    operation: Mutex<()>,
+    handle: Mutex<Option<Box<dyn AgentHandle>>>,
+    state: Mutex<AgentState>,
+}
+
+struct PendingAsk {
+    original_input: Value,
+    deadline: DateTime<Utc>,
+    token: String,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -34,11 +52,11 @@ pub struct ChatRuntime {
     sessions: Weak<SessionService>,
     accounts: Arc<AccountService>,
     settings: Arc<SettingsService>,
-    _queue: Arc<QueueStore>, // M4-T06 drains one message after TurnCompleted.
+    queue: Arc<QueueStore>,
     sink: Arc<dyn EventSink>,
-    _rt: tokio::runtime::Handle, // M4-T07 schedules permission deadlines here.
-    lifecycle: Mutex<()>,
-    handles: Mutex<HashMap<String, RunningAgent>>,
+    rt: tokio::runtime::Handle,
+    handles: Mutex<HashMap<String, Arc<RunningAgent>>>,
+    pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
@@ -57,11 +75,11 @@ impl ChatRuntime {
             sessions: Arc::downgrade(&sessions),
             accounts,
             settings,
-            _queue: queue,
+            queue,
             sink,
-            _rt: rt,
-            lifecycle: Mutex::new(()),
+            rt,
             handles: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
@@ -81,7 +99,10 @@ impl ChatRuntime {
         program: PathBuf,
         extra_env: Vec<(String, String)>,
     ) {
-        let mut programs = self.test_programs.lock().unwrap();
+        let mut programs = self
+            .test_programs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         programs.retain(|entry| entry.kind != kind);
         programs.push(TestProgram {
             kind,
@@ -90,21 +111,402 @@ impl ChatRuntime {
         });
     }
 
-    /// M4-T05 tests can send through the handle before the M4-T06 send API exists.
+    /// Testing seam for blocked writers and protocol-level operations.
     #[cfg(any(test, feature = "testing"))]
     pub fn with_test_handle<T>(
         &self,
         id: &str,
         call: impl FnOnce(&SessionService, &mut dyn AgentHandle) -> Result<T>,
     ) -> Result<T> {
-        let _lifecycle = self.lifecycle.lock().unwrap();
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let sessions = self.sessions()?;
-        let mut handles = self.handles.lock().unwrap();
-        let handle = handles
-            .get_mut(id)
-            .and_then(|entry| entry.handle.as_mut())
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        let handle = handle
+            .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
         call(&sessions, handle.as_mut())
+    }
+
+    fn agent(&self, id: &str) -> Arc<RunningAgent> {
+        self.handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(id.into())
+            .or_default()
+            .clone()
+    }
+
+    pub fn send(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+    ) -> Result<SendOutcome> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.send_locked(id, text, attachments, steer, None)
+    }
+
+    fn send_locked(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+        drain_generation: Option<&str>,
+    ) -> Result<SendOutcome> {
+        if text.trim().is_empty() && attachments.is_empty() {
+            return Err(CoreError::Invalid("empty message".into()));
+        }
+        for path in &attachments {
+            Attachment::from_path(path)?;
+        }
+        let sessions = self.sessions()?;
+        if sessions.get(id)?.agent == AgentKind::Blank {
+            return Err(CoreError::Invalid("blank sessions have no agent".into()));
+        }
+        sessions.rename_from_first_message(id, text)?;
+        let agent = self.agent(id);
+        {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(generation) = drain_generation {
+                if !state.active
+                    || state.generation != generation
+                    || sessions.get(id)?.state != SessionState::WaitingInput
+                {
+                    return Err(CoreError::Conflict("queued turn is no longer ready".into()));
+                }
+            }
+            if !steer
+                && matches!(
+                    sessions.get(id)?.state,
+                    SessionState::Working | SessionState::NeedsPermission
+                )
+            {
+                let queued = self.queue.push(id, text, &attachments)?;
+                self.emit_queue(id)?;
+                return Ok(SendOutcome::Queued { queued });
+            }
+        }
+        if !self.is_running(id) {
+            if drain_generation.is_some() {
+                return Err(CoreError::Conflict("agent exited".into()));
+            }
+            let session = sessions.set_state_input(id, StateInput::Woke)?;
+            self.start_locked(&session)?;
+        }
+        {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !state.active {
+                return Err(CoreError::Process("agent exited".into()));
+            }
+            if steer && sessions.get(id)?.state == SessionState::Working {
+                sessions.append_event(
+                    id,
+                    AgentEvent::Notice {
+                        text: "notice.steered".into(),
+                    },
+                )?;
+            }
+            sessions.append_event(
+                id,
+                AgentEvent::UserMessage {
+                    text: text.into(),
+                    attachments: attachments.clone(),
+                    steered: steer,
+                },
+            )?;
+            // Publish Working before writing: the reader may deliver a permission
+            // or complete the whole turn before the stdin write returns.
+            sessions.set_state_input(id, StateInput::UserSent)?;
+        }
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        let handle = handle
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
+        if steer {
+            handle.steer(text, &attachments)?;
+        } else {
+            handle.send(text, &attachments)?;
+        }
+        Ok(SendOutcome::Sent)
+    }
+
+    fn emit_queue(&self, id: &str) -> Result<Vec<QueuedMessage>> {
+        let items = self.queue.list(id)?;
+        self.sink.emit(CoreEvent::QueueChanged {
+            session_id: id.into(),
+            items: items.clone(),
+        });
+        Ok(items)
+    }
+
+    pub fn queue_send_now(&self, id: &str, queued_id: &str) -> Result<Vec<QueuedMessage>> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let message = self
+            .queue
+            .list(id)?
+            .into_iter()
+            .find(|m| m.id == queued_id)
+            .ok_or_else(|| CoreError::NotFound(format!("queued message {queued_id}")))?;
+        self.send_locked(id, &message.text, message.attachments, true, None)?;
+        self.queue.remove(id, queued_id)?;
+        self.emit_queue(id)
+    }
+
+    pub fn interrupt(&self, id: &str) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let sessions = self.sessions()?;
+            self.cancel_pending(id)?;
+            sessions.append_event(
+                id,
+                AgentEvent::Notice {
+                    text: "notice.stopped".into(),
+                },
+            )?;
+            sessions.set_state_input(id, StateInput::UserStopped)?;
+        }
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        handle
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+            .interrupt()
+    }
+
+    pub fn answer_permission(
+        &self,
+        id: &str,
+        request_id: &str,
+        decision: PermissionDecision,
+    ) -> Result<()> {
+        self.resolve(id, request_id, decision, false, None)
+    }
+
+    fn resolve(
+        &self,
+        id: &str,
+        request_id: &str,
+        decision: PermissionDecision,
+        auto: bool,
+        token: Option<&str>,
+    ) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let ask = {
+                let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+                let key = (id.into(), request_id.into());
+                if pending
+                    .get(&key)
+                    .is_none_or(|ask| token.is_some_and(|token| ask.token != token))
+                {
+                    return Err(CoreError::Invalid(
+                        "This request was already answered".into(),
+                    ));
+                }
+                pending.remove(&key).expect("checked pending request")
+            };
+            // The adapter keeps the same original input for the protocol answer.
+            let PendingAsk {
+                original_input: _original_input,
+                deadline: _deadline,
+                ..
+            } = ask;
+            // Persist before stdin: a fast tool result must follow its resolution
+            // in the transcript without blocking the reader on the writer lock.
+            self.sessions()?.append_event(
+                id,
+                AgentEvent::PermissionResolved {
+                    request_id: request_id.into(),
+                    decision: decision.clone(),
+                    auto,
+                },
+            )?;
+        }
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        handle
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+            .answer_permission(request_id, &decision)
+    }
+
+    // Caller holds this session's state lock; never write to a stopped process.
+    fn cancel_pending(&self, id: &str) -> Result<()> {
+        let requests = {
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+            let requests = pending
+                .keys()
+                .filter(|(session, _)| session == id)
+                .cloned()
+                .collect::<Vec<_>>();
+            for key in &requests {
+                pending.remove(key);
+            }
+            requests
+        };
+        let sessions = self.sessions()?;
+        for (_, request_id) in requests {
+            sessions.append_event(
+                id,
+                AgentEvent::PermissionResolved {
+                    request_id,
+                    decision: PermissionDecision::Deny {
+                        reason: Some("stopped".into()),
+                    },
+                    auto: true,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn permission_ask(
+        self: &Arc<Self>,
+        id: &str,
+        request_id: String,
+        tool: String,
+        input: Value,
+    ) -> Result<()> {
+        let seconds = self.settings.get()?.permission_timeout_secs;
+        let invalid_timeout = || CoreError::Invalid("permission timeout is out of range".into());
+        let duration = i64::try_from(seconds)
+            .ok()
+            .and_then(chrono::Duration::try_seconds)
+            .ok_or_else(invalid_timeout)?;
+        let deadline = Utc::now()
+            .checked_add_signed(duration)
+            .ok_or_else(invalid_timeout)?;
+        let timer = tokio::time::Instant::now()
+            .checked_add((deadline - Utc::now()).to_std().unwrap_or_default())
+            .ok_or_else(invalid_timeout)?;
+        let token = new_id();
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                (id.into(), request_id.clone()),
+                PendingAsk {
+                    original_input: input.clone(),
+                    deadline,
+                    token: token.clone(),
+                },
+            );
+        self.sessions()?.append_event(
+            id,
+            AgentEvent::PermissionRequested {
+                request_id: request_id.clone(),
+                tool,
+                input,
+                reason: None,
+                deadline: deadline.to_rfc3339(),
+            },
+        )?;
+        let runtime = Arc::downgrade(self);
+        let id = id.to_owned();
+        self.rt.spawn(async move {
+            tokio::time::sleep_until(timer).await;
+            if let Some(runtime) = runtime.upgrade() {
+                // Process writes are blocking; keep both runtime timer workers free.
+                tokio::task::spawn_blocking(move || {
+                    let decision = PermissionDecision::Deny { reason: Some("auto-denied: no answer before deadline".into()) };
+                    if let Err(error) = runtime.resolve(&id, &request_id, decision, true, Some(&token)) {
+                        tracing::debug!(%id, %request_id, %error, "permission deadline already resolved");
+                    }
+                });
+            }
+        });
+        Ok(())
+    }
+
+    fn drain(self: &Arc<Self>, id: &str, generation: &str) {
+        // Never write from the stdout reader. A full stdin pipe must leave that
+        // reader free to consume output while the outbound worker is blocked.
+        let runtime = Arc::downgrade(self);
+        let id = id.to_owned();
+        let generation = generation.to_owned();
+        self.rt.spawn_blocking(move || {
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let agent = runtime.agent(&id);
+            let _operation = agent
+                .operation
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let result = (|| -> Result<()> {
+                if let Some(message) = runtime.queue.list(&id)?.into_iter().next() {
+                    if runtime.send_locked(
+                        &id,
+                        &message.text,
+                        message.attachments,
+                        false,
+                        Some(&generation),
+                    )? == SendOutcome::Sent
+                    {
+                        runtime.queue.remove(&id, &message.id)?;
+                        runtime.emit_queue(&id)?;
+                    }
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                tracing::debug!(%id, %error, "queued message retained");
+            }
+        });
+    }
+
+    fn release_handle(self: &Arc<Self>, id: &str, generation: &str) {
+        let runtime = Arc::downgrade(self);
+        let id = id.to_owned();
+        let generation = generation.to_owned();
+        self.rt.spawn_blocking(move || {
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let agent = runtime.agent(&id);
+            let _operation = agent
+                .operation
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let current = {
+                let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.generation == generation && !state.active
+            };
+            if current {
+                let taken = {
+                    agent
+                        .handle
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take()
+                };
+                // Dropping a handle can reap/kill its process. Keep that work off
+                // the reader and outside registry, state, and handle guards.
+                drop(taken);
+            }
+        });
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
@@ -118,8 +520,15 @@ impl ChatRuntime {
             )));
         }
         let sessions = self.sessions()?;
-        sessions.set_state_input(&session.id, StateInput::Spawned)?;
+        let agent = self.agent(&session.id);
+        self.stop_locked(&session.id)?;
         let generation = new_id();
+        {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.generation = generation.clone();
+            state.active = true;
+            sessions.set_state_input(&session.id, StateInput::Spawned)?;
+        }
         let result = (|| {
             let settings = self.settings.get()?;
             let provider = match session.agent {
@@ -151,7 +560,7 @@ impl ChatRuntime {
                 if let Some(program) = self
                     .test_programs
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(PoisonError::into_inner)
                     .iter()
                     .find(|entry| entry.kind == session.agent)
                 {
@@ -163,6 +572,7 @@ impl ChatRuntime {
             let weak = self.weak_self.clone();
             let id = session.id.clone();
             let callback_generation = generation.clone();
+            let callback_agent = Arc::downgrade(&agent);
             spawn_agent(
                 session.agent,
                 opts,
@@ -170,25 +580,28 @@ impl ChatRuntime {
                     let Some(runtime) = weak.upgrade() else {
                         return;
                     };
-                    // Also serializes callbacks with start/send/sleep: an agent can
-                    // write its first line (or exit) before spawn_agent returns.
-                    let _lifecycle = runtime.lifecycle.lock().unwrap();
-                    let (current, running) = runtime
-                        .handles
-                        .lock()
-                        .unwrap()
-                        .get(&id)
-                        .map(|entry| {
-                            (
-                                entry.generation == callback_generation,
-                                entry.handle.is_some(),
-                            )
-                        })
-                        .unwrap_or_default();
-                    if current
-                        && (running || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
+                    let Some(agent) = callback_agent.upgrade() else {
+                        return;
+                    };
+                    let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    if state.generation == callback_generation
+                        && (state.active
+                            || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
                     {
+                        let completed =
+                            matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
+                        let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
+                        if exited {
+                            state.active = false;
+                        }
                         runtime.on_inbound(&id, inbound);
+                        drop(state);
+                        if completed {
+                            runtime.drain(&id, &callback_generation);
+                        }
+                        if exited {
+                            runtime.release_handle(&id, &callback_generation);
+                        }
                     } else if let Inbound::Event(event @ AgentEvent::Exited { .. }) = inbound {
                         // A replacement may already be starting. Preserve the old
                         // exit in history without changing the replacement's state.
@@ -204,16 +617,15 @@ impl ChatRuntime {
         })();
         match result {
             Ok(handle) => {
-                self.handles.lock().unwrap().insert(
-                    session.id.clone(),
-                    RunningAgent {
-                        generation,
-                        handle: Some(handle),
-                    },
-                );
+                *agent.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
                 Ok(())
             }
             Err(error) => {
+                agent
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .active = false;
                 let event = AgentEvent::Error {
                     message: match &error {
                         CoreError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
@@ -229,29 +641,50 @@ impl ChatRuntime {
         }
     }
 
-    fn stop_locked(&self, id: &str) {
-        if let Some(handle) = self
-            .handles
-            .lock()
-            .unwrap()
-            .get_mut(id)
-            .and_then(|entry| entry.handle.take())
+    fn stop_locked(&self, id: &str) -> Result<()> {
+        let agent = self.agent(id);
         {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.active = false;
+            self.cancel_pending(id)?;
+        }
+        let taken = {
+            agent
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+        };
+        if let Some(handle) = taken {
             let mut handle = handle;
             handle.shutdown();
         }
+        Ok(())
     }
 
     pub fn sleep(&self, id: &str) -> Result<Session> {
-        let _lifecycle = self.lifecycle.lock().unwrap();
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let sessions = self.sessions()?;
-        sessions.set_state_input(id, StateInput::Slept)?;
-        self.stop_locked(id);
+        {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.active = false;
+            self.cancel_pending(id)?;
+            sessions.set_state_input(id, StateInput::Slept)?;
+        }
+        self.stop_locked(id)?;
         sessions.get(id)
     }
 
     pub fn wake(&self, id: &str) -> Result<Session> {
-        let _lifecycle = self.lifecycle.lock().unwrap();
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let sessions = self.sessions()?;
         let session = sessions.set_state_input(id, StateInput::Woke)?;
         self.start_locked(&session)?;
@@ -278,7 +711,7 @@ impl ChatRuntime {
                     tracing::debug!(%session_id, %window, used_percent, ?resets_at, "agent rate limit");
                 }
                 Inbound::Event(event @ AgentEvent::Exited { code }) => {
-                    self.handles.lock().unwrap().remove(session_id);
+                    self.cancel_pending(session_id)?;
                     sessions.append_event(session_id, event)?;
                     if sessions.get(session_id)?.state != SessionState::Sleeping {
                         sessions.set_state_input(
@@ -289,7 +722,6 @@ impl ChatRuntime {
                             },
                         )?;
                     }
-                    // M4-T07 resolves pending asks as auto-denied here.
                 }
                 Inbound::Event(event) => {
                     if let AgentEvent::SessionStarted { agent_ref, .. } = &event {
@@ -297,11 +729,13 @@ impl ChatRuntime {
                     }
                     sessions.append_event(session_id, event.clone())?;
                     sessions.set_state_input(session_id, StateInput::Agent(&event))?;
-                    // M4-T06 drains one queued message after TurnCompleted.
                 }
-                Inbound::PermissionAsk { request_id, .. } => {
-                    // M4-T07 persists the request and schedules its deadline.
-                    tracing::debug!(%session_id, %request_id, "permission forwarding arrives in M4-T07");
+                Inbound::PermissionAsk {
+                    request_id,
+                    tool,
+                    input,
+                } => {
+                    self.permission_ask(session_id, request_id, tool, input)?;
                 }
             }
             Ok(())
@@ -314,21 +748,28 @@ impl ChatRuntime {
 
 impl SessionRuntime for ChatRuntime {
     fn start(&self, session: &Session) -> Result<()> {
-        let _lifecycle = self.lifecycle.lock().unwrap();
+        let agent = self.agent(&session.id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         self.start_locked(session)
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {
-        let _lifecycle = self.lifecycle.lock().unwrap();
-        self.stop_locked(session_id);
-        Ok(())
+        let agent = self.agent(session_id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.stop_locked(session_id)
     }
 
     fn is_running(&self, session_id: &str) -> bool {
-        self.handles
+        self.agent(session_id)
+            .state
             .lock()
-            .unwrap()
-            .get(session_id)
-            .is_some_and(|entry| entry.handle.is_some())
+            .unwrap_or_else(PoisonError::into_inner)
+            .active
     }
 }
