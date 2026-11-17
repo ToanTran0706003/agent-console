@@ -480,14 +480,27 @@ impl ChatRuntime {
         let handle = handle
             .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
-        let prefixed = sessions
-            .take_first_message_prefix(id)
+        let prefix = sessions.take_first_message_prefix(id);
+        let prefixed = prefix
+            .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
-        if steer {
-            handle.steer(text, &attachments)?;
+        let result = if steer {
+            handle.steer(text, &attachments)
         } else {
-            handle.send(text, &attachments)?;
+            handle.send(text, &attachments)
+        };
+        if let Err(error) = result {
+            if let Some(prefix) = prefix {
+                sessions.set_first_message_prefix(id, prefix);
+            }
+            let event = AgentEvent::Error {
+                message: error.to_string(),
+            };
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            sessions.append_event(id, event.clone())?;
+            sessions.set_state_input(id, StateInput::Agent(&event))?;
+            return Err(error);
         }
         Ok(SendOutcome::Sent)
     }
@@ -1485,6 +1498,99 @@ mod lifecycle_tests {
                     .is_ok(),
                 "delete left the agent process alive"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        events::RecordingSink,
+        model::{AddMode, AddProjectInput, CreateSessionInput},
+    };
+
+    struct FailingHandle {
+        failed: bool,
+        messages: Arc<Mutex<Vec<String>>>,
+    }
+    impl AgentHandle for FailingHandle {
+        fn send(&mut self, text: &str, _: &[String]) -> Result<()> {
+            self.messages.lock().unwrap().push(text.into());
+            if !self.failed {
+                self.failed = true;
+                Err(CoreError::Process("write failed".into()))
+            } else {
+                Ok(())
+            }
+        }
+        fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+            self.send(text, attachments)
+        }
+        fn interrupt(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn answer_permission(&mut self, _: &str, _: &PermissionDecision) -> Result<()> {
+            Ok(())
+        }
+        fn answer_question(&mut self, _: &str, _: Option<&[Vec<String>]>) -> Result<()> {
+            Ok(())
+        }
+        fn set_permission_mode(&mut self, _: PermissionMode) -> Result<ModeChange> {
+            Ok(ModeChange::Applied)
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
+    #[test]
+    fn failed_send_restores_state_reports_error_and_keeps_prefix() {
+        for steer in [false, true] {
+            let data = tempfile::tempdir().unwrap();
+            let core = crate::Core::open(data.path(), RecordingSink::new()).unwrap();
+            let project = core
+                .projects
+                .add(AddProjectInput {
+                    path: data.path().to_string_lossy().into_owned(),
+                    mode: AddMode::Folder,
+                })
+                .unwrap()
+                .remove(0);
+            let session = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id,
+                    agent: AgentKind::Blank,
+                    ..Default::default()
+                })
+                .unwrap();
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET agent='claude' WHERE id=?1",
+                    [&session.id],
+                )
+                .unwrap();
+            let agent = core.chat.agent(&session.id);
+            agent.state.lock().unwrap().active = true;
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: false,
+                messages: messages.clone(),
+            }));
+            core.sessions
+                .set_first_message_prefix(&session.id, "prior context".into());
+            assert!(core.chat.send(&session.id, "first", vec![], steer).is_err());
+            assert_ne!(
+                core.sessions.get(&session.id).unwrap().state,
+                SessionState::Working
+            );
+            assert!(core.sessions.open(&session.id).unwrap().iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
+            assert_eq!(
+                core.chat.send(&session.id, "retry", vec![], false).unwrap(),
+                SendOutcome::Sent
+            );
+            assert_eq!(messages.lock().unwrap()[1], "prior context\n\n---\n\nretry");
         }
     }
 }

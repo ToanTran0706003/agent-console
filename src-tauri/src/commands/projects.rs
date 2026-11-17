@@ -8,10 +8,8 @@ use crate::state;
 
 #[tauri::command]
 pub async fn projects_list(app: AppHandle) -> Result<Vec<Project>, String> {
-    state::core(&app)?
-        .projects
-        .list()
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.projects.list()).await
 }
 
 #[tauri::command]
@@ -52,10 +50,8 @@ pub async fn project_update(
     id: String,
     patch: ProjectPatch,
 ) -> Result<Project, String> {
-    state::core(&app)?
-        .projects
-        .update(&id, patch)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.projects.update(&id, patch)).await
 }
 
 #[tauri::command]

@@ -378,7 +378,6 @@ export const vi: Record<keyof typeof en, string> = {
   "palette.createGroup": "Tạo",
   "palette.create": "Tạo worktree “{name}”",
   "palette.toggleTheme": "Đổi giao diện sáng / tối",
-  "palette.switchLanguage": "Đổi ngôn ngữ (VI / EN)",
   "palette.toggleSidebar": "Ẩn / hiện thanh bên",
   "palette.settingsSection": "Cài đặt › {section}",
   "palette.move": "Di chuyển",
@@ -627,4 +626,9 @@ export const vi: Record<keyof typeof en, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // --- P3 shell ---
+  "palette.switchLanguage": "Chuyển sang tiếng Anh",
+  "shell.emptyTitle": "Sẵn sàng cho phiên làm việc mới",
+  "shell.newSession": "Phiên mới",
+  "shell.sessionCount": "{n} phiên",
 };

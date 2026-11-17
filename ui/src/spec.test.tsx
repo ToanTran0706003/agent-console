@@ -67,7 +67,7 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 42 px bar to drag by: logo and name, the Ctrl K pill, VI | EN, theme and the three window buttons", async () => {
+  it("S-SH-1 has a 42 px bar to drag by: logo and name, the Ctrl K pill, theme and the three window buttons (D4)", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
@@ -76,7 +76,9 @@ describe("the window", () => {
     expect(bar).toHaveTextContent("Agent Console");
     expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl K");
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names).toEqual(expect.arrayContaining(["VI", "EN", "Thu nhỏ", "Phóng to", "Đóng"]));
+    expect(names).toEqual(expect.arrayContaining(["Thu nhỏ", "Phóng to", "Đóng"]));
+    expect(names).not.toContain("VI");
+    expect(names).not.toContain("EN");
     expect(names.filter(n => /Giao diện/.test(n ?? ""))).toHaveLength(1);
     expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*42px/);
   });

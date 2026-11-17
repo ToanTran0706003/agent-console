@@ -1,365 +1,102 @@
+/* @scale-checked */
 .sidebar {
   grid-column: 1;
   grid-row: 2;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 10px;
-  background: var(--shell);
-  border-right: 1px solid var(--line);
+  padding: 8px;
+  background: var(--sidebar);
+  color: var(--sidebar-foreground);
+  border-right: 1px solid var(--sidebar-border);
   overflow: hidden;
 }
-
-/* the middle scrolls; Settings and Collapse stay pinned under it */
 .side-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.side-bottom {
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 6px;
-  padding-top: 6px;
-  box-shadow: 0 -1px 0 var(--line);
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(to bottom, var(--foreground) calc(100% - 16px), transparent);
 }
-
+.side-scroll > *, .ngrp > * { flex-shrink: 0; }
+.side-bottom { flex: none; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.sidebar .tooltip-trigger { min-width: 0; }
+.side-scroll > .tooltip-trigger, .side-bottom > .tooltip-trigger, .ngrp > .tooltip-trigger { display: flex; width: 100%; }
 .nv {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
-  height: 42px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--text);
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--sidebar-foreground);
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard);
 }
-.nv .i.s20 {
-  width: 22px;
-  height: 22px;
-}
-.nv:hover {
-  background: var(--hover);
-}
-.nv.on {
-  background: var(--blue-soft);
-  color: var(--acc);
-  font-weight: 600;
-}
-.nv .nl {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* the count of sessions that need you (Split view) */
-.ncount {
-  flex: none;
-  min-width: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--badge);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 20px;
-  text-align: center;
-}
-
-/* section label ("Máy chủ") and the Workspaces header */
-.nsec {
-  padding: 18px 12px 6px;
-  color: var(--sub);
-  font-size: 12px;
-  font-weight: 600;
-}
-.wsh {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 32px;
-  margin: 14px 2px 2px 12px;
-  color: var(--sub);
-  font-size: 12px;
-  font-weight: 600;
-}
-.wsh .nl {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* collapsed to a 60 px icon rail: labels go, tooltips (title) stay */
-.sidebar-collapsed .nv {
-  justify-content: center;
-  padding: 0;
-}
-.sidebar-collapsed .nv .nl,
-.sidebar-collapsed .wsh .nl {
-  display: none;
-}
-.sidebar-collapsed .nsec {
-  height: 1px;
-  margin: 12px 8px;
-  padding: 0;
-  background: var(--line);
-  font-size: 0;
-}
-.sidebar-collapsed .wsh {
-  justify-content: center;
-  margin: 8px 0 2px;
-}
-.sidebar-collapsed .wsh .wsb:not(.wsn) {
-  display: none;
-}
-.sidebar-collapsed .ncount {
-  position: absolute;
-  top: 2px;
-  right: 6px;
-  padding: 0 6px;
-  border: 2px solid var(--shell);
-  line-height: 16px;
-}
-
-.ngrp {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* the Workspaces header: label, "on <host>" when a host is picked, and its buttons */
-.wsh .hf {
-  margin-left: 6px;
-  font-weight: 500;
-  color: var(--acc);
-}
-.wsb {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--sub);
-  cursor: pointer;
-}
-.wsb:hover {
-  background: var(--bg3);
-  color: var(--text);
-}
-.wsb:focus-visible {
-  outline-offset: 1px;
-}
-
-/* hosts: where sessions run */
-.nv.nh {
-  height: 36px;
-}
-.nv.nh.on {
-  background: var(--blue-soft);
-  color: var(--acc);
-}
-.nv.nh.on .nl {
-  color: var(--acc);
-  font-weight: 600;
-}
-.nv.nh .sd {
-  margin-left: 8px;
-}
-.nv.nh .hc {
-  margin-left: auto;
-  color: var(--sub);
-  font-size: 12px;
-}
-.nv.nh .hc + .sd {
-  margin-left: 10px;
-}
-.sd {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.sd.ok {
-  background: var(--ok);
-}
-.nadd .i {
-  color: var(--sub);
-}
-
-/* a project: monogram, name, needs-you count, chevron; ⋯ (on hover or focus) and + sit over the right end */
-.nprow {
-  position: relative;
-}
-.nv.np {
-  padding-right: 92px;
-}
-.mono {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  background: var(--pc, var(--bg3));
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-}
-.nv.np .nn {
-  min-width: 20px;
-  margin-left: auto;
-  color: var(--sub);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: center;
-}
-.nv.np .car {
-  position: absolute;
-  top: 50%;
-  right: 10px;
-  display: inline-grid;
-  margin: -7px 0 0;
-  color: var(--faint);
-  transition: transform 0.15s;
-}
-.nv.np.open .car {
-  transform: rotate(90deg);
-}
-.npadd,
-.npmore {
-  position: absolute;
-  top: 50%;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--sub);
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-.npadd {
-  right: 32px;
-}
-.npmore {
-  right: 60px;
-  opacity: 0;
-}
-.npadd:hover {
-  background: var(--bg3);
-  color: var(--acc);
-}
-.npmore:hover {
-  background: var(--bg3);
-  color: var(--text);
-}
-.nprow:hover .npmore,
-.npmore:focus-visible,
-.npmore[aria-expanded="true"] {
-  opacity: 1;
-}
-.npadd:focus-visible,
-.npmore:focus-visible {
-  outline-offset: 1px;
-}
-
-/* what is under an expanded project */
-.nss {
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 8px 22px;
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-}
-.nsempty {
-  padding: 6px 10px;
-  color: var(--faint);
-  font-size: 12.5px;
-}
-
-.nhid {
-  display: block;
-  margin: 2px 0 0 12px;
-  padding: 4px 10px;
-  border: 0;
-  background: none;
-  color: var(--sub);
-  font-size: 12.5px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.nhid:hover {
-  color: var(--text);
-}
-
-/* the colour row in a project's ⋯ menu */
-.pmcol {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  color: var(--text);
-  font-size: 13.5px;
-}
-.pmcol .i {
-  color: var(--sub);
-}
-.pcs {
-  display: flex;
-  gap: 5px;
-  margin-left: auto;
-}
-.pc {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--c);
-  cursor: pointer;
-}
-.pc[aria-pressed="true"] {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 3.5px var(--c);
-}
-
-/* collapsed to the icon rail: monograms and host icons only (the full row is in its tooltip) */
-.sidebar-collapsed .nv.np,
-.sidebar-collapsed .nv.nh {
-  justify-content: center;
-  padding: 0;
-}
-.sidebar-collapsed .nv.np .nn,
-.sidebar-collapsed .nv.np .car,
-.sidebar-collapsed .nv.nh .sd,
-.sidebar-collapsed .nv.nh .hc,
-.sidebar-collapsed .npadd,
-.sidebar-collapsed .npmore,
-.sidebar-collapsed .nss,
-.sidebar-collapsed .nhid {
-  display: none;
-}
+.nv:hover { background: var(--sidebar-accent); }
+.nv:active { background: var(--active-fill); }
+.nv.on { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
+/* A project that only CONTAINS the open session is not itself selected: one selected row per list (the session). */
+.nv.np.on { background: transparent; box-shadow: none; }
+.nv.np.on:hover { background: var(--sidebar-accent); }
+.sidebar :is(.nv, .wsb, .npadd, .npmore, .host-filter, .nhid):focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.nv .nl, .wsh .nl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ncount { flex: none; width: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-health { position: absolute; right: 12px; top: 8px; background: var(--destructive); }
+.nsec { display: flex; align-items: center; height: 24px; padding: 0 8px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.wsh { display: flex; align-items: center; gap: 4px; height: 32px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.wsh .hf { margin-left: 4px; color: var(--muted-foreground); }
+.wsh > .nl { padding-left: 8px; }
+.nv.nh { height: 28px; }
+.nv.nh .hc { width: 24px; margin-left: auto; overflow: hidden; font-size: 11px; line-height: 14px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.host-chip { flex: none; width: 52px; }
+.host-filter { width: 52px; }
+.host-filter[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); box-shadow: inset 2px 0 0 var(--foreground); font-weight: 600; }
+.host-chip .hc { width: 16px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sd { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.sd.ok { background: var(--status-success); }
+.ngrp { display: flex; flex-direction: column; gap: 2px; }
+.nprow { position: relative; }
+.nprow > .tooltip-trigger { display: flex; width: 100%; }
+.nv.np { padding-right: 88px; }
+.mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
+.nv.np .nn { flex: none; width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.nv.np .car { position: absolute; right: 4px; display: grid; color: var(--muted-foreground); transition: transform var(--dur-base) var(--ease-standard); }
+.nv.np.open .car { transform: rotate(90deg); }
+.project-actions { position: absolute; right: 24px; top: 4px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
+.nprow:hover .project-actions, .nprow:focus-within .project-actions, .nprow.selected .project-actions { opacity: 1; pointer-events: auto; }
+.nss { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: var(--space-3); } /* session titles line up with the project name (tile 20 + gap 8 - row padding) */
+.nsempty { padding: 4px 8px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.nhid { width: 100%; justify-content: flex-start; }
+/* Existing project-menu custom colour controls (P7 owns the menu). */
+.pmcol { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--foreground); font-size: 13px; line-height: 18px; }
+.pmcol .i { color: var(--muted-foreground); }
+.pcs { display: flex; gap: 4px; margin-left: auto; }
+.pc { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--c); cursor: pointer; }
+.pc[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--foreground); }
+.sidebar-collapsed .sidebar { align-items: center; }
+.sidebar-collapsed :is(.side-scroll, .side-bottom) { width: 100%; align-items: center; }
+.sidebar-collapsed :is(.ngrp, .nprow) { width: 100%; }
+.sidebar-collapsed .tooltip-trigger { justify-content: center; }
+.sidebar-collapsed .nv { width: 36px; height: 36px; justify-content: center; padding: 0; }
+.sidebar-collapsed .nv .nl, .sidebar-collapsed .wsh .nl, .sidebar-collapsed .nsec,
+.sidebar-collapsed .nv.np .nn, .sidebar-collapsed .nv.np .car, .sidebar-collapsed .nv.nh .sd,
+.sidebar-collapsed .nv.nh .hc, .sidebar-collapsed .project-actions, .sidebar-collapsed .nss,
+.sidebar-collapsed .nhid { display: none; }
+.sidebar-collapsed .wsh { flex-direction: column; height: auto; gap: 4px; padding: 4px 0; }
+.sidebar-collapsed .host-chip .hc { display: none; }
+.sidebar-collapsed .ncount { position: absolute; top: 0; right: -4px; width: 16px; height: 16px; padding: 0; font-size: 11px; line-height: 16px; text-align: center; }
+.sidebar-collapsed .host-chip { position: relative; width: 36px; }
+.sidebar-collapsed .host-filter { width: 36px; }

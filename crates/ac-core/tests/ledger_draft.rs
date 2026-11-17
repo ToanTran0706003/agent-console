@@ -90,6 +90,39 @@ async fn draft_requires_ticket_and_config() {
     );
 }
 
+// S-LG-3: a busy DB must not stop the async runtime from polling timers.
+#[tokio::test(flavor = "current_thread")]
+async fn draft_database_collection_does_not_block_async_worker() {
+    let (core, _data, _repo, s) = setup(true, true);
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("missing-draft-cli.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let db = core.db.clone();
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _lock = db.conn();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(700));
+    });
+    locked_rx.recv().unwrap();
+    let start = std::time::Instant::now();
+    let draft = core.ledger.draft(&s.id);
+    let timer = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        start.elapsed()
+    };
+    let (result, elapsed) = tokio::join!(draft, timer);
+    holder.join().unwrap();
+    result.unwrap();
+    assert!(
+        elapsed < std::time::Duration::from_millis(400),
+        "DB collection blocked the async worker for {elapsed:?}"
+    );
+}
+
 #[test]
 fn transcript_tail_is_bounded_and_does_not_mark_seen() {
     let (core, _data, _repo, s) = setup(true, true);
@@ -127,13 +160,31 @@ fn fake_program(dir: &std::path::Path) -> std::path::PathBuf {
         r#"
 use std::{fs, io::{self, Read}};
 fn main() {
+    if std::env::args().any(|arg| arg == "--descendant") {
+        fs::write("descendant.pid", std::process::id().to_string()).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        return;
+    }
     let mut prompt = String::new();
     io::stdin().read_to_string(&mut prompt).unwrap();
+    if std::path::Path::new("spawn-descendant").exists() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.arg("--descendant");
+        #[cfg(windows)] {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        child.spawn().unwrap();
+        while !std::path::Path::new("descendant.pid").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
     fs::write("prompt.txt", prompt).unwrap();
     fs::write("args.txt", std::env::args().skip(1).collect::<Vec<_>>().join("\n")).unwrap();
     fs::write("account.txt", std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default()).unwrap();
     print!("{}", fs::read_to_string("response.json").unwrap());
 }
+
 "#,
     )
     .unwrap();
@@ -149,6 +200,56 @@ fn main() {
         String::from_utf8_lossy(&output.stderr)
     );
     exe
+}
+
+// S-LG-3: cancellation owns the entire draft CLI tree, even when output pipes survive the root.
+#[cfg(windows)]
+#[tokio::test]
+async fn cancelling_draft_ends_descendants() {
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let exe = fake_program(dir.path());
+    std::fs::write(dir.path().join("spawn-descendant"), "").unwrap();
+    std::fs::write(dir.path().join("response.json"), r#"{"result":"draft"}"#).unwrap();
+    let cwd = dir.path().to_owned();
+    let task = tokio::spawn(async move {
+        ac_core::ledger::draft::run_draft("draft", None, exe.to_str(), &cwd).await
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !dir.path().join("descendant.pid").exists() {
+        assert!(
+            Instant::now() < deadline && !task.is_finished(),
+            "draft fixture did not start"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let pid = std::fs::read_to_string(dir.path().join("descendant.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    assert!(!handle.is_null());
+    let is_running = || {
+        let mut code = 0;
+        assert_ne!(unsafe { GetExitCodeProcess(handle, &mut code) }, 0);
+        code == 259
+    };
+    assert!(is_running());
+    task.abort();
+    let _ = task.await;
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while is_running() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let survived = is_running();
+    unsafe {
+        CloseHandle(handle);
+    }
+    assert!(!survived, "draft descendant survived cancellation");
 }
 
 // S-LG-3

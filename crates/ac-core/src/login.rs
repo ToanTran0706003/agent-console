@@ -54,20 +54,32 @@ fn run_hidden(
     on_url: impl Fn(String) + Send + Sync + 'static,
 ) -> Result<()> {
     use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::Instant};
+    let deadline = Instant::now() + timeout;
+    let timeout_error = || {
+        CoreError::Invalid(
+            match provider {
+                Provider::Claude => "Claude sign-in took too long to finish. Please try again.",
+                Provider::Codex => "Codex sign-in took too long to finish. Please try again.",
+            }
+            .into(),
+        )
+    };
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    let mut job = crate::proc::JobGuard::new(&child);
     let callback = Arc::new(on_url);
     let gateway = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut readers = Vec::new();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
     for mut pipe in [
         Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>,
         Box::new(child.stderr.take().unwrap()),
     ] {
         let callback = callback.clone();
         let gateway = gateway.clone();
-        readers.push(std::thread::spawn(move || {
+        let done_tx = done_tx.clone();
+        std::thread::spawn(move || {
             let mut pending = String::new();
             let mut bytes = [0; 1024];
             while let Ok(count) = pipe.read(&mut bytes) {
@@ -96,23 +108,20 @@ fn run_hidden(
                     callback(url);
                 }
             }
-        }));
+            let _ = done_tx.send(());
+        });
     }
-    let deadline = Instant::now() + timeout;
+    drop(done_tx);
     let result = loop {
         if cancelled.load(Ordering::SeqCst) {
+            job.close();
             crate::proc::kill_tree(&mut child);
             break Err(CoreError::Invalid("cancelled".into()));
         }
         if Instant::now() >= deadline {
+            job.close();
             crate::proc::kill_tree(&mut child);
-            break Err(CoreError::Invalid(
-                match provider {
-                    Provider::Claude => "Claude sign-in took too long to finish. Please try again.",
-                    Provider::Codex => "Codex sign-in took too long to finish. Please try again.",
-                }
-                .into(),
-            ));
+            break Err(timeout_error());
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -130,13 +139,32 @@ fn run_hidden(
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
             Err(error) => {
+                job.close();
                 crate::proc::kill_tree(&mut child);
                 break Err(error.into());
             }
         }
     };
-    for reader in readers {
-        let _ = reader.join();
+    for _ in 0..2 {
+        loop {
+            if cancelled.load(Ordering::SeqCst) {
+                job.close();
+                crate::proc::kill_tree(&mut child);
+                return Err(CoreError::Invalid("cancelled".into()));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match done_rx.recv_timeout(remaining.min(std::time::Duration::from_millis(20))) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {
+                    continue
+                }
+                Err(_) => {
+                    job.close();
+                    crate::proc::kill_tree(&mut child);
+                    return Err(timeout_error());
+                }
+            }
+        }
     }
     if provider == Provider::Codex
         && gateway.load(Ordering::SeqCst)
@@ -153,6 +181,27 @@ fn run_hidden(
 mod tests {
     use super::*;
     use std::{sync::atomic::AtomicBool, time::Duration};
+
+    // S-AC-7
+    #[test]
+    fn hidden_login_deadline_includes_descendant_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::proc::tests::release_tree(dir.path());
+        let start = std::time::Instant::now();
+        let result = run_hidden(
+            crate::proc::tests::tree_command(dir.path()),
+            Provider::Codex,
+            Duration::from_millis(500),
+            &AtomicBool::new(false),
+            |_| {},
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "pipe readers exceeded deadline: {:?}",
+            start.elapsed()
+        );
+        assert!(result.unwrap_err().to_string().contains("took too long"));
+    }
 
     // S-AC-7
     #[test]

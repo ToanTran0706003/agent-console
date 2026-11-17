@@ -7,10 +7,11 @@ import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 
 // S-GL-1, S-SH-1
-test("language pill switches strings and persists", async () => {
+test("palette language action switches strings and persists (D4)", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
-  await userEvent.click(screen.getByRole("button", { name: "EN" }));
+  await userEvent.click(screen.getByRole("button", { name: /Tìm phiên/ }));
+  await userEvent.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });

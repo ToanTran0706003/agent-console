@@ -14,7 +14,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 ## 1. Global
 
-- **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in the title bar (VI | EN) and in Settings. Remembered. Users are addressed as "bạn". Developer terms (commit, push, merge, worktree, test, build) stay English in both languages; "branch" follows the interface language ("nhánh" in Vietnamese, "branch" in English; user decision 17/11/2026).
+- **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in Settings › Chung and the Ctrl K palette (decision D4). Remembered. Users are addressed as "bạn". Developer terms (commit, push, merge, worktree, test, build) stay English in both languages; "branch" follows the interface language ("nhánh" in Vietnamese, "branch" in English; user decision 17/11/2026).
 - **S-GL-2** Theme: Light, Dark, System (default System, follows the OS live).
 - **S-GL-3** Product name lives in one constant (`APP_NAME = "Agent Console"`, placeholder until the user picks a name).
 - **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers, Ctrl Shift G opens the Details pane on its Changes tab (S-DT-2). No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
@@ -24,7 +24,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 ## 2. Window shell
 
-- **S-SH-1** Custom title bar (42 px): app logo + name left; centred search pill showing "Ctrl K" that opens the palette; VI | EN pill; theme button; minimize / maximize / close buttons that work. The bar is a drag region.
+- **S-SH-1** Custom title bar (42 px): app logo + name left; centred search pill showing "Ctrl K" that opens the palette; theme button; minimize / maximize / close buttons that work. The bar is a drag region. The language switch lives in Settings › Chung and the Ctrl K palette (decision D4).
 - **S-SH-2** Layout: sidebar (272 px, collapses to 60 px icon rail) | main area | optional details pane (340 px). Status bar (24 px) at the bottom.
 - **S-SH-3** Window size and position persist between runs.
 
