@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from "react";
+import type { ChatSettings } from "../../../../bindings/ChatSettings";
+import { useT } from "../../../../i18n";
+import { errorText } from "../../../../ipc/errorText";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
+import { useSettings } from "../../../../state/settings";
+import { Switch } from "../../../../ui/Switch";
+import { TextControl, type PreferenceProps } from "../../controls";
+import { NumberField } from "../../primitives/NumberField";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../registry";
+import { useSettingsBlock } from "../../useSettingsBlock";
+import "./chat.css";
+
+const defaults = SETTINGS_BLOCK_DEFAULTS.chat;
+const appearance = ({ contrast, font_family, font_size, code_font_size, width }: ChatSettings) => ({ contrast, font_family, font_size, code_font_size, width });
+
+export function ChatSection({ visible }: PreferenceProps) {
+  const t = useT();
+  const [block, setBlock] = useSettingsBlock("chat");
+  const [error, setError] = useState("");
+  const [contrast, setContrast] = useState(block.contrast);
+  const pending = useRef(Promise.resolve(true));
+  useEffect(() => setContrast(block.contrast), [block.contrast]);
+  // Blur may write just before Reset. Serialize writes and merge against the latest complete block.
+  const write = (patch: Partial<ChatSettings>) => {
+    const next = pending.current.then(async () => {
+      setError("");
+      try {
+        await setBlock({ ...(useSettings.getState().settings?.chat ?? defaults), ...patch });
+        return true;
+      } catch (e) { setError(errorText(e)); return false; }
+    });
+    pending.current = next;
+    return next;
+  };
+  const commitContrast = () => {
+    if (contrast !== block.contrast) void write({ contrast });
+  };
+  const changed = Object.entries(appearance(defaults)).some(([key, value]) => block[key as keyof ChatSettings] !== value);
+  return <>
+    <SettingsGroup title={t("settings.c.appearance")} action={changed && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void write(appearance(defaults))}>{t("settings.c.reset")}</button>}>
+      {visible("chat.contrast") && <SettingsRow id="chat.contrast" label={t("settings.c.contrast")} description={t("settings.c.contrastDescription")} error={error}>
+        <input id="chat.contrast" className="input chat-contrast-slider" type="range" min={50} max={150} step={1} value={contrast} onChange={e => setContrast(Number(e.target.value))} onPointerUp={commitContrast} onKeyUp={commitContrast} onBlur={commitContrast} />
+        <output className="chat-contrast-value" htmlFor="chat.contrast">{contrast}%</output>
+      </SettingsRow>}
+      {visible("chat.font") && <SettingsRow id="chat.font" label={t("settings.c.font")} description={t("settings.c.fontDescription")}>
+        <TextControl id="chat.font" value={block.font_family} placeholder={t("settings.c.appFont")} save={font_family => write({ font_family: font_family.trim() })} />
+      </SettingsRow>}
+      {visible("chat.size") && <NumberField id="chat.size" label={t("settings.c.size")} description={t("settings.c.sizeDescription")} value={block.font_size} min={12} max={20} integer suffix={t("settings.c.px")} onChange={font_size => void write({ font_size })} />}
+      {visible("chat.codeSize") && <NumberField id="chat.codeSize" label={t("settings.c.codeSize")} description={t("settings.c.codeSizeDescription")} value={block.code_font_size} min={10} max={18} integer suffix={t("settings.c.px")} onChange={code_font_size => void write({ code_font_size })} />}
+      {visible("chat.width") && <SettingsRow id="chat.width" label={t("settings.c.width")} description={t("settings.c.widthDescription")}>
+        <Segmented label={t("settings.c.width")} value={block.width} options={(["comfortable", "wide", "full"] as const).map(value => ({ value, label: t(`settings.c.${value}`) }))} onChange={width => void write({ width })} />
+      </SettingsRow>}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.c.sending")}>
+      {(["enter_queues", "scroll_on_send"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
+        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
+      </SettingsRow>)}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.c.transcript")}>
+      {(["mark_new", "turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
+        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
+      </SettingsRow>)}
+    </SettingsGroup>
+  </>;
+}
+
+export const pane = {
+  id: "chat", group: "interface", icon: "chat", order: 1,
+  titleKey: "settings.c.title", descKey: "settings.c.description",
+  entries: [
+    { id: "chat.contrast", titleKey: "settings.c.contrast", descKey: "settings.c.contrastDescription", keywords: ["contrast", "brightness", "tương phản"] },
+    { id: "chat.font", titleKey: "settings.c.font", descKey: "settings.c.fontDescription", keywords: ["font family", "phông chữ"] },
+    { id: "chat.size", titleKey: "settings.c.size", descKey: "settings.c.sizeDescription", keywords: ["text size", "cỡ chữ"] },
+    { id: "chat.codeSize", titleKey: "settings.c.codeSize", descKey: "settings.c.codeSizeDescription", keywords: ["code text size", "cỡ chữ mã"] },
+    { id: "chat.width", titleKey: "settings.c.width", descKey: "settings.c.widthDescription", keywords: ["width", "comfortable wide full", "chiều rộng"] },
+    { id: "chat.enter_queues", titleKey: "settings.c.enter_queues", descKey: "settings.c.enter_queuesDescription", keywords: ["enter queue steer", "xếp hàng", "chen vào lượt"] },
+    { id: "chat.scroll_on_send", titleKey: "settings.c.scroll_on_send", descKey: "settings.c.scroll_on_sendDescription", keywords: ["scroll send latest", "cuộn khi gửi"] },
+    { id: "chat.mark_new", titleKey: "settings.c.mark_new", descKey: "settings.c.mark_newDescription", keywords: ["mark new unread", "đánh dấu mới", "chưa đọc"] },
+    { id: "chat.turn_diffs", titleKey: "settings.c.turn_diffs", descKey: "settings.c.turn_diffsDescription", keywords: ["turn diff summary", "tóm tắt thay đổi"] },
+  ],
+  Component: ChatSection,
+} satisfies SettingsPane;

@@ -1,0 +1,11 @@
+/* @scale-checked */
+.chat-contrast-slider {
+  min-width: 0;
+  flex: 1;
+}
+.chat-contrast-value {
+  flex: none;
+  width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
