@@ -214,6 +214,10 @@ export class TauriApi implements Api {
     return invoke<void>("open_login_url", { url });
   }
 
+  openDocsUrl(url: string): Promise<void> {
+    return invoke<void>("open_docs_url", { url });
+  }
+
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
     return invoke<Account[]>("account_add_isolated", { provider, label });
   }

@@ -51,12 +51,17 @@ it("detects with healthCheck on mount and again on demand, keeping the button bu
 });
 
 // S-SE-4
-it("an undetected agent reads Not found (no external link until an allow-listed opener exists)", async () => {
+it("an undetected agent reads Not found and offers its install docs through the allow-listed opener", async () => {
   const api = new FakeApi();
   api.health.claude = null;
   api.health.codex = null;
-  renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
   expect(await screen.findAllByText("Not found")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Install Claude Code" }));
+  await user.click(screen.getByRole("button", { name: "Install Codex" }));
+  expect(api.calls.filter(c => c.name === "openDocsUrl").map(c => c.args[0])).toEqual([
+    "https://docs.anthropic.com/en/docs/claude-code/setup", "https://github.com/openai/codex",
+  ]);
   expect(screen.queryByRole("link")).toBeNull();
 });
 

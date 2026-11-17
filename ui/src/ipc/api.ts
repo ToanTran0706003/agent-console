@@ -140,6 +140,8 @@ export interface Api {
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]>;
   accountLoginCancel(requestId: string): Promise<void>;
   openLoginUrl(url: string): Promise<void>;
+  /** S-SE-4: only the two allow-listed install-docs URLs; anything else is rejected by the backend. */
+  openDocsUrl(url: string): Promise<void>;
   /** A second login of a provider on a login folder of its own, made under the app data (S-AC-3); resolves with the list, the new account being the provider's one with this label. */
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]>;
   /** Who is logged in under this login folder (`null`: the provider's own default folder), without calling a model. The CLI is started, so it takes up to a couple of seconds (S-AC-5). */
