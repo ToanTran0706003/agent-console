@@ -18,6 +18,7 @@ import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { SendOutcome } from "../bindings/SendOutcome";
@@ -178,6 +179,14 @@ export class TauriApi implements Api {
 
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
     return invoke<void>("pty_resize", { sessionId, cols, rows });
+  }
+
+  ptyList(): Promise<PtyInfo[]> {
+    return invoke<PtyInfo[]>("pty_list");
+  }
+
+  ptyKill(id: string): Promise<void> {
+    return invoke<void>("pty_kill", { id });
   }
 
   accountsList(): Promise<Account[]> {

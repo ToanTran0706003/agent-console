@@ -66,3 +66,29 @@ test("after an exit the dead pty is silent; opening it again starts a fresh shel
   // the old viewer no longer hears anything
   expect(first.join("")).not.toContain("ls");
 });
+
+// S-SE-3
+test("pty list and kill track running shells; cap only rejects a new shell", async () => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.max_terminals = 1;
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  await api.ptyOpen("s-run", 100, 30, () => {});
+  expect(await api.ptyList()).toEqual([expect.objectContaining({ id: "s-run", started_at: expect.any(String) })]);
+  await expect(api.ptyOpen("s-start", 80, 24, () => {})).rejects.toThrow("Too many terminals open (limit 1). Close one or raise the limit in Settings.");
+  await api.ptyKill("s-run");
+  expect(await api.ptyList()).toEqual([]);
+  await api.ptyOpen("s-start", 80, 24, () => {});
+  api.ptyExit("s-start", 0);
+  expect(await api.ptyList()).toEqual([]);
+});
+
+// S-SE-3
+test("a fake terminal without a seeded session can still be listed and killed", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("standalone", 80, 24, () => {});
+  const first = await api.ptyList();
+  await api.ptyOpen("standalone", 100, 30, () => {});
+  expect(await api.ptyList()).toEqual(first);
+  await api.ptyKill("standalone");
+  expect(await api.ptyList()).toEqual([]);
+});

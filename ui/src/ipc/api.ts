@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -124,6 +125,8 @@ export interface Api {
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
+  ptyList(): Promise<PtyInfo[]>;
+  ptyKill(id: string): Promise<void>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
   syncOrcaAccounts(): Promise<OrcaImportStatus>;

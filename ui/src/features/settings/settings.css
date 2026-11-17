@@ -79,3 +79,6 @@
   .settings-column { padding-inline: 24px; }
   .settings-control { width: 240px; }
 }
+/* the unit sits inside the field, so the control keeps its width (C1) */
+.settings-number.has-unit { flex: 1 1 0; width: auto; min-width: 0; padding-right: 40px; }
+.settings-number-unit { flex: none; width: 28px; margin-left: -48px; margin-right: 12px; /* net 0 with the 8px gap */ text-align: right; color: var(--muted-foreground); font-size: 12px; line-height: 16px; pointer-events: none; }

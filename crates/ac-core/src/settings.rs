@@ -168,7 +168,9 @@ impl SettingsService {
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
         let mut next = self.get()?;
+        let previous_search = next.usage.session_search;
         next.apply(patch);
+        let search_enabled = next.usage.session_search;
         let next = to_map(&next)?;
         {
             let mut conn = self.db.conn();
@@ -181,6 +183,11 @@ impl SettingsService {
                         params![key, value.to_string()],
                     )?;
                 }
+            }
+            if previous_search != search_enabled
+                || (touched.contains_key("usage") && !search_enabled)
+            {
+                crate::session_index::set_enabled(&tx, search_enabled)?;
             }
             tx.commit()?;
         }
