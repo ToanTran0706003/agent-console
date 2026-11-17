@@ -1,7 +1,30 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { setLanguage } from "../i18n";
+
+// xterm needs what jsdom lacks (a canvas, matchMedia listeners, a layout), so every test that mounts the Terminal
+// tab gets this stand-in. TerminalView.test.tsx mocks the same modules itself, with a mock it can look into.
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    loadAddon() {}
+    open() {}
+    write() {}
+    focus() {}
+    reset() {}
+    dispose() {}
+    getSelection() {
+      return "";
+    }
+    attachCustomKeyEventHandler() {}
+    onData() {}
+    onSelectionChange() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 
 // jsdom has no matchMedia and `applyTheme("system")` needs one. A test can replace it with vi.stubGlobal.
 if (!window.matchMedia) {

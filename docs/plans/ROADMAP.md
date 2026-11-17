@@ -65,7 +65,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
 - [x] M3-T02 `TerminalRuntime`: chạy claude/codex/shell, suy trạng thái theo hoạt động, BEL → chưa đọc, thoát → Exited
 - [x] M3-T03 Lệnh `pty_open` (Channel), `pty_write`, `pty_resize` + FakeApi
-- [ ] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)
+- [x] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)
 
 ### M4 — Chat với Claude
 - [x] M4-T01 Spike: script ghi lại giao thức (`tools/record-fixture.mjs`), ghi thêm mẫu interrupt / steer / deny / ảnh

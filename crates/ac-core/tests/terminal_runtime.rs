@@ -321,6 +321,55 @@ fn attach_replays_the_backlog_to_a_later_viewer() {
 }
 
 #[test]
+fn the_startup_cursor_query_is_answered_by_the_core_and_never_shown_to_a_viewer() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+    let (out, on_data) = collector();
+    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    let shown = out.lock().unwrap().clone();
+    // ConPTY opens with ESC[6n; the core has replied already, so a viewer that saw it would reply a second time
+    assert!(
+        !shown.contains("\u{1b}[6n"),
+        "the backlog still has the query: {shown:?}"
+    );
+    assert!(
+        shown.contains("\u{1b}[?1004h"),
+        "the rest is there: {shown:?}"
+    );
+}
+
+#[test]
+fn a_viewer_that_answers_every_query_does_not_make_the_shell_eat_its_first_key() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+    let (out, collect) = collector();
+    let (pty, key) = (t.core.pty.clone(), s.id.clone());
+    // like xterm.js: it replies to each cursor query it is shown, the backlog's too. A second `ESC[1;1R` reaches the
+    // shell as the F3 key, and PSReadLine takes the next character as the one to search for.
+    let viewer: OnData = Box::new(move |data| {
+        if data.contains("\u{1b}[6n") {
+            pty.write(&key, "\u{1b}[1;1R").unwrap();
+        }
+        collect(data);
+    });
+    t.core.terminal.attach(&s, 80, 24, viewer).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    t.core
+        .terminal
+        .write(&s, "Write-Output ('ke'+'y-ok')\r")
+        .unwrap();
+    wait_until(Duration::from_secs(10), || {
+        out.lock().unwrap().contains("key-ok")
+    });
+}
+
+#[test]
 fn write_and_resize_use_the_sessions_own_key() {
     let t = test_core(true);
     let chat = create(&t, AgentKind::Claude, SessionMode::Chat);

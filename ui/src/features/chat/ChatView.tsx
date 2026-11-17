@@ -1,13 +1,15 @@
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
+import { TerminalView } from "../terminal/TerminalView";
 import { ChatHeader } from "./ChatHeader";
 import "./chat.css";
 
 /**
- * One session's view: the header and the body of the selected tab. Chat, Terminal and Changes each have a slot that a
- * later milestone fills (M4 the transcript and composer, M3 the terminal, M6 the changes). The split view (M7) passes
- * `sessionId`; otherwise it shows the open session. With none (or one that is gone) it shows the empty message.
+ * One session's view: the header and the body of the selected tab. Chat, Terminal and Changes each have a slot: the
+ * Terminal one holds the terminal; the others wait for a later milestone (M4 the transcript and composer, M6 the
+ * changes). The split view (M7) passes `sessionId`; otherwise it shows the open session. With none (or one that is
+ * gone) it shows the empty message.
  */
 export function ChatView(props: { sessionId?: string }) {
   const t = useT();
@@ -26,7 +28,11 @@ export function ChatView(props: { sessionId?: string }) {
             <p className="chat-empty">{t("chat.empty")}</p>
           </div>
         ) : null}
-        {tab === "terminal" ? <div className="chat-slot" data-testid="terminal-slot" /> : null}
+        {tab === "terminal" ? (
+          <div className="chat-slot" data-testid="terminal-slot">
+            <TerminalView key={session.id} session={session} />
+          </div>
+        ) : null}
         {tab === "changes" ? <div className="chat-slot" data-testid="changes-slot" /> : null}
       </div>
     </section>

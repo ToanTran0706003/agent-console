@@ -144,7 +144,7 @@ Expected: compile error ``cannot find type `Utf8Stream` ``.
   - Reader thread: 8 KiB reads.
   - Tree kill on Windows: `taskkill /T /F /PID <pid>`, spawned with `CREATE_NO_WINDOW`; then `child.kill()` as a fallback.
 
-> DEVIATION: portable-pty 0.9 enables ConPTY's INHERIT_CURSOR, so open sends the initial cursor-position response before a UI subscribes. A second thread polls the original Child every 10 ms, waits for its exit, and closes the master while the reader drains output; otherwise ConPTY can keep EOF pending. Retaining the original Child also avoids WinChildKiller::kill's inverted success check. Public interfaces are unchanged.
+> DEVIATION: portable-pty 0.9 enables ConPTY's INHERIT_CURSOR, so open sends the initial cursor-position response before a UI subscribes (M3-T04 later keeps the query itself away from viewers: see the bug note there). A second thread polls the original Child every 10 ms, waits for its exit, and closes the master while the reader drains output; otherwise ConPTY can keep EOF pending. Retaining the original Child also avoids WinChildKiller::kill's inverted success check. Public interfaces are unchanged.
 
 - [x] **Step 4: Run the tests and confirm they pass**
 
@@ -380,6 +380,14 @@ Expected: Rust 5 passed in `terminal_runtime`; UI 1 passed.
 
 > NOTE (M2-T09, 17/11): `ChatView` renders `<div class="chat-slot" data-testid="terminal-slot" />` (a flex column, `min-height: 0`) only while the Terminal tab is selected, so mounting `<TerminalView />` inside it gives the mount-while-selected behaviour. A terminal session opens on that tab (`openSession` picks it by `session.mode`); `ChatView` reads the session from `useSessions`, so tests load that store first.
 
+> DEVIATION (17/11): **Paste.** Ctrl+V does not read the clipboard itself. Checked in the real window: `navigator.clipboard.readText()` never settled (4 s timeout, and `permissions.query` says `prompt`): WebView2 waits for a permission prompt. The key handler answers `false` for Ctrl+V and cancels nothing, so xterm does not send `^V` and the browser's own paste event runs; xterm turns it into input (bracketed for programs that ask, line ends as carriage returns). The plan's "Ctrl+V pastes clipboard text" test became one that checks the handler's answers and that `readText` is never called. Seen working in the app: a `paste` event on xterm's textarea reached the shell. Not seen: a real Ctrl+V key press (none could be injected into the window here); turning that key into the paste event is the browser's default action.
+> DEVIATION (17/11): **Banner and Restart.** The banner shows only for a terminal-mode session, for the newest `exited` item of its transcript (not only when it is the last event: a failed start leaves an `error` item after it). A chat session's `exited` item is its agent's, and Restart would start a shell, not the agent. Restart also clears the screen (`term.reset()`: no mouse or alternate-screen mode survives the dead program) and focuses the terminal; mounting focuses it too. The plan's test rendered `mkSession({ state: 'exited' })`, a chat session, and loaded the transcript before `renderWithApi`, which resets every store: the test uses a terminal session and loads the transcript after rendering. It has 15 cases, not 6 (the two paste cases are one).
+> DEVIATION (17/11): **Test setup.** Vitest 5 cannot `new` an arrow-function mock, so the xterm mocks in the test are `function`s. xterm cannot run in jsdom (no canvas, no `matchMedia` listeners), so `ui/src/test/setup.ts` (not in the file list) mocks `@xterm/xterm` and `@xterm/addon-fit` for every test file and stubs `ResizeObserver`; two `ChatView.test.tsx` cases that open the Terminal tab (one through `<App />`) failed without it, and `TerminalView.test.tsx` overrides it with a mock it can look into.
+> DEVIATION (17/11): **Versions.** `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0, the latest; ARCHITECTURE §1 gives 5.x as the floor.
+> DEVIATION (17/11): **A bug found in the real window, fixed in the core** (outside the file list: `crates/ac-core/src/pty.rs`, `tests/terminal_runtime.rs`). The first key typed in a new terminal was lost: `echo hi` ran as `cho hi`. ConPTY starts every session with the cursor query `ESC[6n`. `PtyManager::open` answers it (`ESC[1;1R`) because no viewer may be attached yet, and xterm answers it again when it sees it, in the backlog it replays too. The second `ESC[1;1R` is read by the shell as the F3 key, which PSReadLine binds to "search for the next character typed". The reader thread now drops that query from the start of the first read, before it reaches the backlog and the viewers. RED: `the backlog still has the query: "\u{1b}[6n…` and `a_viewer_that_answers_every_query_…` timing out; GREEN: 13 cases in `terminal_runtime` and the unit test `startup_cursor_query_is_dropped_from_the_start_of_the_first_read_only`.
+> NOTE (17/11, known limit): the same double answer can still happen for a query a program makes later (a TUI such as `claude` in a terminal-mode session asks for the cursor position, the device attributes, colours): re-attaching replays the raw backlog into a new xterm, which answers each query again, and the answers reach the live program as typing. Not met with PowerShell, and `claude`/`codex` were not started for this check. If stray input shows up after switching tabs on such a session, drop what `onData` emits while the first chunk after `ptyOpen` is being written.
+> NOTE (17/11): app chords registered with `allowInInput` (Ctrl+N, and M7-T02's Ctrl+K) fire first (the listener is on the window, capture phase), but the key still reaches xterm, which also sends it to the shell as `^N` / `^K`. Not checked in the window. If it matters, add the chord to `TerminalView`'s key handler so it answers `false`.
+
 **Files:**
 - Create: `ui/src/features/terminal/TerminalView.tsx`, `ui/src/features/terminal/terminal.css`, `ui/src/features/terminal/TerminalView.test.tsx`
 - Modify:
@@ -405,7 +413,7 @@ Expected: Rust 5 passed in `terminal_runtime`; UI 1 passed.
   - When `session.state` is `exited` or `error` and the last transcript event is `exited`: a banner "Tiến trình đã thoát (mã N) · Khởi động lại / Process exited (code N) · Restart". The Restart button calls `ptyOpen` again and clears the banner.
   - On unmount: dispose the terminal. The PTY keeps running; re-mounting re-attaches and receives the backlog.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 // vi.mock is hoisted above every import and const, so the mock object must be created with vi.hoisted
@@ -441,22 +449,22 @@ test('exited_banner_and_restart', async () => {
 test('unmount disposes the terminal', () => { const { unmount } = renderWithApi(<TerminalView session={mkSession({ id: 's1' })} />); unmount(); expect(term.dispose).toHaveBeenCalled(); });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/features/terminal`
 Expected: `Failed to resolve import "./TerminalView"`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - `npm --prefix ui install @xterm/xterm @xterm/addon-fit`.
   - Implement `TerminalView` and import `@xterm/xterm/css/xterm.css` in `terminal.css`.
   - The xterm theme takes background, foreground and selection from `getComputedStyle(document.documentElement)` (tokens from M0-T06).
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/features/terminal`
 Expected: 6 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add ui

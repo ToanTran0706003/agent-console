@@ -34,6 +34,15 @@ impl PtyHooks {
     }
 }
 
+/// ConPTY opens every session with the cursor-position query `ESC[6n`, and `PtyManager::open` has already
+/// answered it. A viewer that saw it would answer too (xterm.js does, for the backlog it replays as well), and the
+/// second `ESC[1;1R` reaches the shell as the F3 key: PSReadLine binds it to "search for the next character typed",
+/// so the first key the user types is lost. The query is at the very start of the first read.
+// ponytail: a read that ends inside the 4 bytes would keep the query; ConPTY writes it with the rest of its opening burst.
+fn without_startup_query(first_read: &[u8]) -> &[u8] {
+    first_read.strip_prefix(b"\x1b[6n").unwrap_or(first_read)
+}
+
 /// Retains an incomplete trailing UTF-8 character until the next read.
 #[derive(Default)]
 pub struct Utf8Stream {
@@ -180,7 +189,8 @@ impl PtyManager {
         let mut reader = pair.master.try_clone_reader().map_err(pty_error)?;
         let writer = pair.master.take_writer().map_err(pty_error)?;
         // portable-pty enables INHERIT_CURSOR: ConPTY requests the initial cursor
-        // position (CSI 6 n) even when no UI is attached yet.
+        // position (CSI 6 n) even when no UI is attached yet. The reader thread keeps
+        // that query out of what a viewer sees: the reply belongs to this write alone.
         #[cfg(windows)]
         let writer = {
             let mut writer = writer;
@@ -232,12 +242,17 @@ impl PtyManager {
         std::thread::spawn(move || {
             let mut utf8 = Utf8Stream::default();
             let mut buffer = [0; 8 * 1024];
+            let mut first_read = cfg!(windows);
             loop {
                 match reader.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(len) => {
                         (hooks.on_bytes)(&buffer[..len]);
-                        entry.publish(utf8.push(&buffer[..len]));
+                        let mut bytes = &buffer[..len];
+                        if std::mem::take(&mut first_read) {
+                            bytes = without_startup_query(bytes);
+                        }
+                        entry.publish(utf8.push(bytes));
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
@@ -348,6 +363,19 @@ mod tests {
                 assert_eq!(first + &u.push(&text.as_bytes()[split..]), text);
             }
         }
+    }
+
+    #[test]
+    fn startup_cursor_query_is_dropped_from_the_start_of_the_first_read_only() {
+        assert_eq!(
+            without_startup_query(b"\x1b[6n\x1b[?9001hPS> "),
+            b"\x1b[?9001hPS> "
+        );
+        assert_eq!(without_startup_query(b"\x1b[6n"), b"");
+        assert_eq!(without_startup_query(b"hello"), b"hello");
+        // a later query is the program's own, and a viewer has to answer it
+        assert_eq!(without_startup_query(b"a\x1b[6n"), b"a\x1b[6n");
+        assert_eq!(without_startup_query(b""), b"");
     }
 
     #[test]
