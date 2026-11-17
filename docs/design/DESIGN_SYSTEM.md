@@ -5,9 +5,9 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 
 ## 0. Decisions needed (defaults are what the packages implement)
 
-| ID | Decision | Default | Switch cost |
 > **User decisions (18/11/2026):** D1 = neutral monochrome (as proposed). D2 = Geist (as proposed). **D3 = KEEP the Messenger layout**: user messages stay right-aligned bubbles, agent messages left; still fix what the audit found — cap the reading width (one centred column, max ~46rem, so the two sides are not 1130px apart), remove the nested boxes (agent text is NOT inside a grey bubble; only code blocks are boxed), consistent spacing. D4 = move the VI/EN switch to Settings › Chung and Ctrl K (amend `S-SH-1`). D5 not approved (no resizable panes). D6 as proposed.
 
+| ID | Decision | Default | Switch cost |
 |---|---|---|---|
 | D1 | Accent | Neutral monochrome primary (Orca): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
 | D2 | Font | Geist variable, bundled (SIL OFL), 69,560 bytes, Vietnamese verified. | Delete the `@font-face`; the fallback stack keeps `Segoe UI Variable`. |
