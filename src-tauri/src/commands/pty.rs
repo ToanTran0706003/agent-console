@@ -34,10 +34,11 @@ pub async fn pty_open(
 #[tauri::command]
 pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), String> {
     let core = state::core(&app)?;
-    let session = core.sessions.get(&session_id).map_err(|e| e.to_string())?;
-    core.terminal
-        .write(&session, &data)
-        .map_err(|e| e.to_string())
+    blocking(move || {
+        let session = core.sessions.get(&session_id)?;
+        core.terminal.write(&session, &data)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -48,8 +49,9 @@ pub async fn pty_resize(
     rows: u16,
 ) -> Result<(), String> {
     let core = state::core(&app)?;
-    let session = core.sessions.get(&session_id).map_err(|e| e.to_string())?;
-    core.terminal
-        .resize(&session, cols, rows)
-        .map_err(|e| e.to_string())
+    blocking(move || {
+        let session = core.sessions.get(&session_id)?;
+        core.terminal.resize(&session, cols, rows)
+    })
+    .await
 }

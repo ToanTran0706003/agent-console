@@ -5,7 +5,8 @@ use crate::state;
 
 #[tauri::command]
 pub async fn hosts_list(app: AppHandle) -> Result<Vec<Host>, String> {
-    state::core(&app)?.hosts.list().map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.list()).await
 }
 
 #[tauri::command]

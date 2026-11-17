@@ -6,6 +6,76 @@ use std::process::{Child, Command, Stdio};
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Owns a Windows job, ending all assigned descendants when it closes, even after the root exits.
+/// Assignment is best effort: restricted hosts can refuse jobs without preventing a CLI from starting.
+#[derive(Default)]
+pub(crate) struct JobGuard {
+    #[cfg(windows)]
+    handle: Option<std::os::windows::io::OwnedHandle>,
+}
+
+impl JobGuard {
+    pub(crate) fn new(_child: &Child) -> Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            Self::from_handle(_child.as_raw_handle())
+        }
+        #[cfg(not(windows))]
+        Self::default()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn from_handle(child: std::os::windows::io::RawHandle) -> Self {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        // SAFETY: null security/name create an unnamed, non-inheritable job. OwnedHandle closes it once.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            tracing::debug!(error = %std::io::Error::last_os_error(), "could not create process job");
+            return Self::default();
+        }
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: the information pointer and size match the selected information class; both handles are live.
+        let configured = unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,
+                std::mem::size_of_val(&limits) as u32,
+            ) != 0
+                && AssignProcessToJobObject(job.as_raw_handle(), child) != 0
+        };
+        if !configured {
+            tracing::debug!(error = %std::io::Error::last_os_error(), "could not assign process job");
+            return Self::default();
+        }
+        Self { handle: Some(job) }
+    }
+
+    /// Returns whether the job was available; callers retain their platform fallback otherwise.
+    pub(crate) fn close(&mut self) -> bool {
+        #[cfg(windows)]
+        {
+            self.handle.take().is_some()
+        }
+        #[cfg(not(windows))]
+        false
+    }
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 /// The only way the core starts a process (git, version probes, agents, editors):
 /// no console window on Windows, stdin closed.
 pub fn cmd(program: impl AsRef<OsStr>) -> Command {
@@ -112,20 +182,23 @@ pub struct Captured {
 /// Runs a command to its end for at most `timeout` and collects what it prints. `None` when it does not start or does
 /// not end in time (the process and what it started are then ended).
 pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option<Captured> {
-    fn drain(mut pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    fn drain(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = pipe.read_to_end(&mut bytes);
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
+            let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+        });
+        rx
     }
+    let deadline = std::time::Instant::now() + timeout;
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
+    let mut job = JobGuard::new(&child);
     let (stdout, stderr) = (drain(child.stdout.take()?), drain(child.stderr.take()?));
-    let deadline = std::time::Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -133,21 +206,88 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
+                job.close();
                 kill_tree(&mut child);
                 return None;
             }
         }
     };
+    let mut collect = |reader: std::sync::mpsc::Receiver<String>| {
+        reader
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .ok()
+            .or_else(|| {
+                job.close();
+                kill_tree(&mut child);
+                None
+            })
+    };
     Some(Captured {
         success: status.success(),
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout: collect(stdout)?,
+        stderr: collect(stderr)?,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    // S-CH-1, S-AC-7: a CLI whose descendant retains its inherited output pipes.
+    #[cfg(windows)]
+    pub(crate) fn tree_command(dir: &Path) -> Command {
+        let mut command = cmd(std::env::current_exe().unwrap());
+        command.args(["--exact", "proc::tests::tree_fixture", "--nocapture"]);
+        command.env("AC_TREE_ROOT", dir);
+        command
+    }
+
+    #[cfg(windows)]
+    #[test]
+    // The fixture must exit without waiting, reproducing the orphaned-descendant bug.
+    #[allow(clippy::zombie_processes)]
+    fn tree_fixture() {
+        if let Some(dir) = std::env::var_os("AC_TREE_CHILD") {
+            std::fs::write(Path::new(&dir).join("pid"), std::process::id().to_string()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(4));
+        } else if let Some(dir) = std::env::var_os("AC_TREE_ROOT") {
+            let dir = Path::new(&dir);
+            while !dir.join("go").exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let mut child = cmd(std::env::current_exe().unwrap());
+            child.args(["--exact", "proc::tests::tree_fixture", "--nocapture"]);
+            child.env_remove("AC_TREE_ROOT").env("AC_TREE_CHILD", dir);
+            child.spawn().unwrap();
+            while !dir.join("pid").exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn release_tree(dir: &Path) {
+        std::fs::write(dir.join("go"), "").unwrap();
+    }
+
+    // S-AC-6: the deadline includes EOF on inherited pipes after the CLI exits.
+    #[cfg(windows)]
+    #[test]
+    fn capture_deadline_includes_descendant_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        release_tree(dir.path());
+        let start = std::time::Instant::now();
+        let result = run_capture(
+            tree_command(dir.path()),
+            std::time::Duration::from_millis(500),
+        );
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "pipe readers exceeded deadline: {:?}",
+            start.elapsed()
+        );
+        assert!(result.is_none(), "open descendant pipes must time out");
+    }
 
     // S-AC-6
     #[test]

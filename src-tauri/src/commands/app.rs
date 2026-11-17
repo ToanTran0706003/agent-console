@@ -28,7 +28,8 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
 
 #[tauri::command]
 pub async fn settings_get(app: AppHandle) -> Result<Settings, String> {
-    state::core(&app)?.settings.get().map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    super::blocking(move || core.settings.get()).await
 }
 
 #[tauri::command]

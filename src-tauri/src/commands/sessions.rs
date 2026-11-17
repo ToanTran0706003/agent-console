@@ -34,10 +34,8 @@ pub async fn session_compact(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn sessions_list(app: AppHandle) -> Result<Vec<Session>, String> {
-    state::core(&app)?
-        .sessions
-        .list()
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.list()).await
 }
 
 /// `git worktree add` can take a while on a big repository: off the async workers.
@@ -53,10 +51,8 @@ pub async fn session_update(
     id: String,
     patch: SessionPatch,
 ) -> Result<Session, String> {
-    state::core(&app)?
-        .sessions
-        .update(&id, patch)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.update(&id, patch)).await
 }
 
 /// `true` when the branch was deleted too (only when `delete_branch` and the branch is merged).
@@ -72,26 +68,20 @@ pub async fn session_delete(
 
 #[tauri::command]
 pub async fn session_open(app: AppHandle, id: String) -> Result<Vec<TranscriptItem>, String> {
-    state::core(&app)?
-        .sessions
-        .open(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.open(&id)).await
 }
 
 #[tauri::command]
 pub async fn session_mark_read(app: AppHandle, id: String) -> Result<(), String> {
-    state::core(&app)?
-        .sessions
-        .mark_read(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.mark_read(&id)).await
 }
 
 #[tauri::command]
 pub async fn session_mark_unread(app: AppHandle, id: String) -> Result<(), String> {
-    state::core(&app)?
-        .sessions
-        .mark_unread(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.mark_unread(&id)).await
 }
 
 /// The session whose chat is on screen (`None` when none is): events appended to it stay read.
@@ -156,10 +146,8 @@ pub async fn session_stop(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn session_queue_list(app: AppHandle, id: String) -> Result<Vec<QueuedMessage>, String> {
-    state::core(&app)?
-        .queue
-        .list(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.queue.list(&id)).await
 }
 
 /// Every queue command answers with the queue as it is now (and announces it with `queue-changed`).
@@ -206,10 +194,8 @@ pub async fn session_permission(
 /// What a split view pane shows of a session: its pending permission, last text and last error. Does not mark it read.
 #[tauri::command]
 pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionPeek, String> {
-    state::core(&app)?
-        .sessions
-        .peek(&session_id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.peek(&session_id)).await
 }
 
 /// The slash commands the session's agent offers (S-CH-10): `[]` for an agent that has none (Codex) and until its
