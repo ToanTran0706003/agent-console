@@ -60,6 +60,7 @@ fn main() {
             commands::sessions::session_queue_remove,
             commands::sessions::session_queue_send_now,
             commands::sessions::session_queue_clear,
+            commands::sessions::session_permission,
             commands::pty::pty_open,
             commands::pty::pty_write,
             commands::pty::pty_resize,

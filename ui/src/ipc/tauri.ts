@@ -9,6 +9,7 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
@@ -178,7 +179,7 @@ export class TauriApi implements Api {
     };
   }
 
-  // ---- M4 chat: send, queue, stop ----
+  // ---- M4 chat: send, queue, stop, permission ----
   sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
     return invoke<SendOutcome>("session_send", { id, text, attachments, steer });
   }
@@ -201,5 +202,9 @@ export class TauriApi implements Api {
 
   sessionQueueClear(id: string): Promise<QueuedMessage[]> {
     return invoke<QueuedMessage[]>("session_queue_clear", { id });
+  }
+
+  sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
+    return invoke<void>("session_permission", { id, requestId, decision });
   }
 }

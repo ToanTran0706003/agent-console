@@ -3,6 +3,7 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
@@ -101,7 +102,7 @@ export interface Api {
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 
-  // ---- M4 chat: send, queue, stop ----
+  // ---- M4 chat: send, queue, stop, permission ----
   /**
    * Gives the session's agent a message. `sent`: it went out now (a sleeping session is woken first). `queued`: the agent was
    * busy and `steer` was off, so it waits and is sent when the turn ends. `steer` injects it into the running turn instead.
@@ -117,4 +118,6 @@ export interface Api {
   /** Sends a queued message at once, into the running turn, and leaves the others queued. */
   sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]>;
   sessionQueueClear(id: string): Promise<QueuedMessage[]>;
+  /** The user's answer to a permission request. Rejects with "This request was already answered" when it is gone: answered, or auto-denied at its deadline. */
+  sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void>;
 }

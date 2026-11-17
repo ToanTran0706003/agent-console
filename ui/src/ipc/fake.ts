@@ -5,6 +5,7 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -522,7 +523,7 @@ export class FakeApi implements Api {
     }
   }
 
-  // ---- M4 chat: send, queue, stop ----
+  // ---- M4 chat: send, queue, stop, permission ----
   /** The messages waiting for each session's turn to end. */
   private queues = new Map<string, QueuedMessage[]>();
   /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
@@ -540,6 +541,9 @@ export class FakeApi implements Api {
     this.log("sessionStop", id);
     if (!this.busy(this.sessionById(id))) return;
     this.cancelTurn(id);
+    for (const request_id of this.unanswered(id)) {
+      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true });
+    }
     this.appendItem(id, { type: "notice", text: "notice.stopped" });
     this.moveTo(id, "waiting_input");
     this.endTurn(id);
@@ -580,6 +584,27 @@ export class FakeApi implements Api {
     this.sessionById(id);
     this.queues.set(id, []);
     return this.announceQueue(id);
+  }
+
+  /** The core's `ChatRuntime::answer_permission`: the answer goes on the transcript and the agent carries on (it says so 800 ms later). A request answered already, or never made, is "already answered". */
+  async sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
+    this.log("sessionPermission", id, requestId, decision);
+    this.sessionById(id);
+    if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
+    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
+    this.moveTo(id, "working");
+    this.cancelTurn(id);
+    this.turns.set(
+      id,
+      setTimeout(() => this.finishTurn(id, decision.type === "allow" ? "Done." : "Understood, I will not run it."), 800),
+    );
+  }
+
+  /** Request ids the session asked and nobody answered yet, oldest first. */
+  private unanswered(id: string): string[] {
+    const items = this.seed.transcripts[id] ?? [];
+    const answered = new Set(items.flatMap(i => (i.event.type === "permission_resolved" ? [i.event.request_id] : [])));
+    return items.flatMap(i => (i.event.type === "permission_requested" && !answered.has(i.event.request_id) ? [i.event.request_id] : []));
   }
 
   /** A turn is on while the agent works or waits for a permission answer. */

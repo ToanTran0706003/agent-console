@@ -1,3 +1,4 @@
+use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
     CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch, TranscriptItem,
 };
@@ -151,4 +152,17 @@ pub async fn session_queue_send_now(
 pub async fn session_queue_clear(app: AppHandle, id: String) -> Result<Vec<QueuedMessage>, String> {
     let core = state::core(&app)?;
     blocking(move || core.chat.queue_clear(&id)).await
+}
+
+/// The user's answer to a permission request. Rejects with "This request was already answered" when the request is
+/// gone: answered already, or auto-denied at its deadline.
+#[tauri::command]
+pub async fn session_permission(
+    app: AppHandle,
+    id: String,
+    request_id: String,
+    decision: PermissionDecision,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.answer_permission(&id, &request_id, decision)).await
 }

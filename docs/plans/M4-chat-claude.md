@@ -641,7 +641,8 @@ FakeApi `sessionSend`:
 
 ### Task M4-T07: Permissions — forward, deadline, auto-deny, `session_permission`
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done. The core part came first; then the `session_permission` command (off the async workers: it writes to the agent's pipe), `Api.sessionPermission`, `TauriApi` (`requestId` is the camelCase argument) and `FakeApi`. The core answers "This request was already answered" for a request that is gone (answered, auto-denied, or never asked); the fake throws the same text, so a UI test sees what the real app shows.
+> DEVIATION (17/11): `FakeApi.sessionPermission` also lets the turn finish: 800 ms after the answer the agent says "Done." (allow) or "Understood, I will not run it." (deny), appends `turn_completed` and waits for input, then sends the next queued message, like a turn started by `sessionSend`. Without it the browser demo of `s-perm` would stay `working` for ever. The plan only has it append `permission_resolved` and move to `working`; both still hold right after the call. `FakeApi.sessionStop` resolves the pending requests first, as auto-denied with the reason `stopped` (the core's `cancel_pending`), then the notice. `fake.permission.test.ts` has 6 cases.
 
 - [x] Core Step 1: add all five planned permission tests, simultaneous-answer coverage, stopped/sleeping/exited cleanup, and Codex decline plus reason steering; remove both chat_runtime permission ignores.
 - [x] Core Step 2: observe missing answer_permission compiler errors and both un-ignored runtime permission tests timing out before forwarding is implemented.
@@ -682,7 +683,7 @@ FakeApi:
 - `sessionPermission` appends `permission_resolved` and sets the state to `working`;
 - the seed has one session in `needs_permission` with a `permission_requested` item whose deadline is now + 10 min.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   #[tokio::test] async fn user_allow_resolves_and_turn_finishes() { /* remove the #[ignore] from M4-T05's first_turn_persists_transcript_and_states and run it here too */ }
@@ -700,11 +701,11 @@ FakeApi:
   }
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_permission` → FAIL.
-- [ ] **Step 3: Implement** the rules above.
-- [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_permission --test chat_runtime` → PASS (the formerly ignored test included).
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T07): permission forwarding with deadline and single-answer guarantee"`
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_permission` → FAIL.
+- [x] **Step 3: Implement** the rules above.
+- [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_permission --test chat_runtime` → PASS (the formerly ignored test included).
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T07): permission forwarding with deadline and single-answer guarantee"`
 
 ---
 
