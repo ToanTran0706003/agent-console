@@ -12,7 +12,6 @@ export const vi: Record<keyof typeof en, string> = {
   "accounts.codex.needsReauth": "Cần xác thực lại",
   "accounts.codex.authWarning": "Codex báo tài khoản đang dùng cần đăng nhập mới. Hãy xác thực lại trước khi bắt đầu phiên Codex mới.",
   "accounts.codex.outdated": "Codex báo đăng nhập này đã hết hiệu lực",
-  "accounts.optional": "Không bắt buộc. {app} dùng đăng nhập hiện có; chỉ thêm tài khoản nếu bạn muốn {app} giúp chuyển đổi giữa chúng.",
   "accounts.system": "Mặc định của hệ thống",
   "accounts.systemEmail": "Mặc định của hệ thống: {email}",
   "accounts.runtime": "Windows",
