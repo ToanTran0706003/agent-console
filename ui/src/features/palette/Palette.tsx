@@ -3,7 +3,7 @@ import { useT } from "../../i18n";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
-import { sidebarIsCollapsed, useUi, type SettingsSection } from "../../state/ui";
+import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import "../../ui/primitives.css";
@@ -12,8 +12,6 @@ import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
 import { buildResults, type PaletteItem } from "./search";
 import "./palette.css";
-
-const SECTIONS: SettingsSection[] = ["general", "agents", "accounts", "notifications", "git", "projects", "hosts", "shortcuts", "about"];
 
 export function Palette() {
   const open = useUi(s => s.paletteOpen);
@@ -55,13 +53,6 @@ function OpenPalette() {
       ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
-    ...SECTIONS.map(section => ({
-      id: `settings-${section}`,
-      title: t("palette.settingsSection", { section: t(`settings.section.${section}`) }),
-      badge: t("sidebar.settings"),
-      icon: "gear" as const,
-      run: () => useUi.getState().openSettings(section),
-    })),
   ];
   const groups = buildResults(query, {
     sessions: Object.values(byId), projects, actions,

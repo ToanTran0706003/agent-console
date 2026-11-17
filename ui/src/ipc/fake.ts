@@ -24,6 +24,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import { emptySettingsBlocks, type SettingsBlocks } from "../features/settings/blocks";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -142,6 +143,7 @@ export class FakeApi implements Api {
   private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
 
   constructor(seed: Seed = defaultSeed()) {
+    Object.assign(seed.settings, { ...emptySettingsBlocks(), ...seed.settings });
     this.seed = seed;
   }
 
@@ -170,14 +172,14 @@ export class FakeApi implements Api {
   }
 
   /** Same contract as the Rust side: an absent key keeps the value, `null` clears a path. */
-  async settingsSet(patch: SettingsPatch): Promise<Settings> {
+  async settingsSet(patch: SettingsPatch & Partial<SettingsBlocks>): Promise<Settings & SettingsBlocks> {
     this.log("settingsSet", patch);
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
-      if (value !== undefined) settings[key] = value;
+      if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
-    return structuredClone(this.seed.settings);
+    return structuredClone(this.seed.settings) as Settings & SettingsBlocks;
   }
 
   async pickFolder(): Promise<string | null> {

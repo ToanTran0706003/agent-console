@@ -57,7 +57,8 @@ it("signed-out Claude cannot be selected, but Sign in again updates its email in
 // S-OB-4
 it("Run setup again is still available, including through search", async () => {
   const { user } = renderWithApi(<SettingsPage initialSection="general" />);
-  await user.type(screen.getByRole("searchbox"), "setup");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "setup");
+  await user.keyboard("{Enter}");
   await user.click(await screen.findByRole("button", { name: "Run setup again" }));
   expect(useAccounts.getState().setupOpen).toBe(true);
 });

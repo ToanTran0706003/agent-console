@@ -15,9 +15,9 @@ function Page() {
 beforeEach(() => setLanguage("en"));
 it("removed_project_not_in_settings", async () => {
   const { api } = renderWithApi(<Page />);
-  expect(await screen.findByRole("tab", { name: "Project B" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Project B" })).toBeInTheDocument();
   await act(() => api.projectRemove("b"));
-  expect(screen.queryByRole("tab", { name: "Project B" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Project B" })).toBeNull();
 });
 it("shows_backend_error_inline", async () => {
   const { api, user } = renderWithApi(<Page />);
@@ -39,16 +39,16 @@ it("enabling ledger saves path and default template", async () => {
 });
 it("hidden projects stay listed and selected removal falls back", async () => {
   const { api, user } = renderWithApi(<Page />);
-  await screen.findByRole("tab", { name: "Project A" });
+  await screen.findByRole("button", { name: "Project A" });
   await act(() => api.projectUpdate("b", { hidden: true }));
-  await user.click(screen.getByRole("tab", { name: "Project B (hidden)" }));
+  await user.click(screen.getByRole("button", { name: "Project B (hidden)" }));
   await act(() => api.projectRemove("b"));
-  expect(screen.getByRole("tab", { name: "Project A" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("button", { name: "Project A" })).toHaveAttribute("aria-current", "page");
 });
 // S-LG-1
 it("template saves on Enter and reset restores the default", async () => {
   const { api, user } = renderWithApi(<Page />);
-  await user.click(await screen.findByRole("tab", { name: "Project C" }));
+  await user.click(await screen.findByRole("button", { name: "Project C" }));
   const template = await screen.findByLabelText("Ledger template");
   await user.clear(template);
   await user.paste("## {ticket}");

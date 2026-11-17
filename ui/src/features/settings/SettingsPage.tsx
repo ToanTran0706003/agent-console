@@ -1,43 +1,108 @@
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
+import { useProjects } from "../../state/projects";
 import { useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
-import { useHotkey } from "../../ui/hotkeys";
-import { filterSettings } from "./filter";
-import { SECTIONS, SETTING_ROWS, type SectionId } from "./rows";
+import { useUi, type SettingsTarget } from "../../state/ui";
+import { anyOpen } from "../../ui/overlay";
+import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
+import "../../ui/primitives.css";
+import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
+import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
+import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
-import { GeneralSection } from "./sections/GeneralSection";
-import { AgentsSection } from "./sections/AgentsSection";
-import { NotificationsSection } from "./sections/NotificationsSection";
-import { GitSection } from "./sections/GitSection";
-import { AccountsSection } from "./sections/AccountsSection";
-import { ProjectsSection } from "./sections/ProjectsSection";
-import { HostsSection } from "./sections/HostsSection";
-import { ShortcutsSection } from "./sections/ShortcutsSection";
-import { AboutSection } from "./sections/AboutSection";
 import "./settings.css";
 
-export function SettingsPage({ initialSection }: { initialSection?: SectionId }) {
-  const api = useApi();
-  const t = useT();
+export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
+
+export function SettingsPage({ initialSection, registry = settingsRegistry }: { initialSection?: string; registry?: SettingsRegistry }) {
+  const api = useApi(), t = useT();
   const selected = useUi(s => s.settingsSection);
+  const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
-  const [section, setSection] = useState<SectionId>(initialSection ?? selected ?? "general");
+  const projects = useProjects(s => s.projects);
+  const [section, setSection] = useState(initialSection ?? selected ?? "general");
   const [query, setQuery] = useState("");
+  const [activeResult, setActiveResult] = useState(-1);
+  const [jump, setJump] = useState<SettingsTarget | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState("");
-  const search = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (initialSection ?? selected) { setSection(initialSection ?? selected!); setQuery(""); } }, [initialSection, selected]);
+  const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const panes = useMemo(() => settingsPanes(registry, projects), [registry, projects]);
+  const resolved = section === "projects" || (section.startsWith("repo-") && !panes.some(p => p.id === section)) ? panes.find(p => p.projectId)?.id ?? section : section;
+  const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
+  const deferredQuery = useDeferredValue(query);
+  const results = searchSettings(deferredQuery, buildSettingsIndex(panes, registry, t));
+  const close = () => useUi.getState().closeSettings();
+
+  useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => {
-    if (useSettings.getState().settings) return;
+    if (!target) return;
+    setSection(target.pane);
+    setJump(target);
+    useUi.setState({ settingsTarget: null });
+  }, [target]);
+  useEffect(() => {
     let live = true;
-    api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(errorText(e)); });
+    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(errorText(e)); });
+    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(errorText(e)); });
+    if (!initialSection && !useUi.getState().settingsTarget) search.current?.focus();
     return () => { live = false; };
-  }, [api]);
-  useHotkey("mod+f", () => search.current?.focus(), { allowInInput: true });
+  }, [api, initialSection]);
+  useEffect(() => {
+    const keydown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault(); search.current?.focus(); search.current?.select();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (query) { setQuery(""); setActiveResult(-1); search.current?.focus(); }
+        else close();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [query]);
+
+  useEffect(() => {
+    const root = content.current;
+    if (!jump || !root || !settings || pane?.id !== (jump.pane === "projects" ? resolved : jump.pane)) return;
+    let highlighted: HTMLElement | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame: number | undefined;
+    const find = () => {
+      const id = jump.sectionId ?? pane.id;
+      const nodes = [...root.querySelectorAll<HTMLElement>("[data-settings-section], [data-settings-search-title], [id]")];
+      const el = nodes.find(node => id.startsWith("settings-title:") ? node.dataset.settingsSearchTitle === id.slice(15) : node.dataset.settingsSection === id || node.id === id);
+      if (!el) return false;
+      el.dispatchEvent(new CustomEvent("settings-target-reveal", { bubbles: true, detail: jump }));
+      highlighted = el;
+      el.classList.add("settings-target-highlight");
+      const scroll = () => { el.scrollIntoView?.({ block: "center" }); };
+      scroll();
+      frame = requestAnimationFrame(scroll);
+      timer = setTimeout(() => { el.classList.remove("settings-target-highlight"); }, SETTINGS_TARGET_HIGHLIGHT_MS);
+      return true;
+    };
+    const observer = new MutationObserver(() => { if (!highlighted && find()) observer.disconnect(); });
+    if (!find()) observer.observe(root, { subtree: true, childList: true });
+    const timeout = setTimeout(() => observer.disconnect(), 5000);
+    return () => { observer.disconnect(); clearTimeout(timeout); clearTimeout(timer); if (frame !== undefined) cancelAnimationFrame(frame); highlighted?.classList.remove("settings-target-highlight"); };
+  }, [jump, settings !== null, pane?.id, resolved]);
+
+  const navigate = (next: string) => {
+    setSection(next); setQuery(""); setActiveResult(-1); setJump(null);
+    useUi.setState({ settingsSection: next });
+    content.current?.scrollTo?.({ top: 0 });
+  };
+  const pick = (index: number) => {
+    const result = results[index];
+    if (result) useUi.getState().openSettingsTarget({ pane: result.pane, sectionId: result.sectionId });
+  };
   const save = async (id: string, patch: SettingsPatch) => {
     try {
       useSettings.getState().set(await api.settingsSet(patch));
@@ -47,28 +112,44 @@ export function SettingsPage({ initialSection }: { initialSection?: SectionId })
       return true;
     } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
   };
-  const matches = filterSettings(query, SETTING_ROWS, t);
-  const ids = new Set(matches.map(r => r.id));
-  const visible = (id: string) => ids.has(id);
-  const sections = query ? SECTIONS.filter(s => matches.some(r => r.section === s.id)) : SECTIONS.filter(s => s.id === section);
-  const pref = settings ? { settings, errors, save, visible } : null;
-  return <div className="settings-page">
-    <header><h1>{t("sidebar.settings")}</h1><input ref={search} type="search" aria-label={t("settings.search")} placeholder={t("settings.search")} value={query} onChange={e => setQuery(e.target.value)} /></header>
-    <SettingsNav section={section} onSelect={s => { setSection(s); setQuery(""); useUi.setState({ settingsSection: s }); }} />
-    <div className="settings-content">
-      {loadError && <p role="alert">{loadError}</p>}
-      {pref && sections.map(s => <section key={s.id} aria-labelledby={`settings-${s.id}`}><h2 id={`settings-${s.id}`}>{t(s.id === "accounts" ? "accounts.pageTitle" : s.labelKey)}</h2>
-        {s.id === "general" && <GeneralSection {...pref} />}
-        {s.id === "agents" && <AgentsSection {...pref} />}
-        {s.id === "notifications" && <NotificationsSection {...pref} />}
-        {s.id === "git" && <GitSection {...pref} />}
-        {s.id === "accounts" && <AccountsSection visible={visible} searching={query.length > 0} />}
-        {s.id === "projects" && <ProjectsSection visible={visible} />}
-        {s.id === "hosts" && <HostsSection visible={visible} />}
-        {s.id === "shortcuts" && <ShortcutsSection visible={visible} />}
-        {s.id === "about" && <AboutSection visible={visible} />}
-      </section>)}
-      {pref && !sections.length && <p role="status">{t("settings.noMatches")}</p>}
+  const Component = pane?.Component;
+  const pref = settings ? { settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
+  return <div className="settings-page settings-view-shell">
+    <aside className="settings-sidebar">
+      <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
+      <div className="settings-search">
+        <Icon name="search" />
+        <input ref={search} className="input" type="text" role="combobox" aria-label={t("settings.search")} placeholder={t("settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
+          value={query} onChange={e => { setQuery(capSettingsQuery(e.target.value)); setActiveResult(-1); }} onKeyDown={e => {
+            if (e.nativeEvent.isComposing || !query) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const count = results.length;
+              const next = count ? activeResult < 0 ? e.key === "ArrowDown" ? 0 : count - 1 : (activeResult + (e.key === "ArrowDown" ? 1 : -1) + count) % count : -1;
+              setActiveResult(next);
+              document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: "nearest" });
+            } else if (e.key === "Enter") { e.preventDefault(); pick(activeResult < 0 ? 0 : activeResult); }
+          }} />
+        {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : <kbd className="kbd">Ctrl F</kbd>}
+      </div>
+      {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
+        {results.map((result, i) => <button type="button" className="btn btn-ghost settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b><small>{result.kind === "pane" ? t(`settings.group.${panes.find(p => p.id === result.pane)?.group}`) : panes.find(p => p.id === result.pane)?.title ?? t(panes.find(p => p.id === result.pane)!.titleKey)}</small></span></button>)}
+        {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
+      </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} />}
+    </aside>
+    <div className="settings-main">
+      <header className="settings-header"><nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip></header>
+      <div className="settings-content" ref={content}>
+        <div className="settings-column">
+          {loadError && <p role="alert" className="settings-error">{loadError}</p>}
+          {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
+          {pane && Component && pref && <section data-settings-section={pane.id} aria-labelledby={`settings-${pane.id}`}>
+            <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
+            <Component key={pane.id} {...pref} />
+            {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}><contribution.Rows {...pref} /></SettingsGroup>)}
+          </section>}
+        </div>
+      </div>
     </div>
   </div>;
 }
