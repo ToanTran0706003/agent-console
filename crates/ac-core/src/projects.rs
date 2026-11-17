@@ -2,15 +2,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::Db;
 use crate::events::{CoreEvent, EventSink};
 use crate::git;
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AddMode, AddProjectInput, Project, ProjectConfig, ProjectKind, Repo, ScanKind, ScanResult,
-    ScannedRepo, PROJECT_COLORS,
+    AddMode, AddProjectInput, Project, ProjectConfig, ProjectKind, ProjectPatch, Repo, ScanKind,
+    ScanResult, ScannedRepo, PROJECT_COLORS,
 };
 use crate::{CoreError, Result};
 
@@ -103,6 +103,87 @@ impl ProjectService {
         let ids = self.insert(drafts(scan, input.mode)?)?;
         let all = self.announce()?;
         Ok(all.into_iter().filter(|p| ids.contains(&p.id)).collect())
+    }
+
+    /// Applies the patch (all of it or none) and returns the project. A rename keeps names unique ignoring
+    /// case; the colour must be one of [`PROJECT_COLORS`].
+    pub fn update(&self, id: &str, patch: ProjectPatch) -> Result<Project> {
+        {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let exists = tx.query_row("SELECT 1 FROM projects WHERE id = ?1", [id], |_| Ok(()));
+            if exists.optional()?.is_none() {
+                return Err(CoreError::NotFound(format!("project {id}")));
+            }
+            if let Some(name) = &patch.name {
+                let name = name.trim();
+                if name.is_empty() {
+                    return Err(CoreError::Invalid("Project name is required".to_string()));
+                }
+                let mut stmt = tx.prepare("SELECT name FROM projects WHERE id != ?1")?;
+                let others = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+                for other in others {
+                    if other?.to_lowercase() == name.to_lowercase() {
+                        return Err(name_taken(name));
+                    }
+                }
+                drop(stmt);
+                tx.execute(
+                    "UPDATE projects SET name = ?1 WHERE id = ?2",
+                    params![name, id],
+                )?;
+            }
+            if let Some(color) = &patch.color {
+                if !PROJECT_COLORS.contains(&color.as_str()) {
+                    return Err(CoreError::Invalid(format!(
+                        "Unknown project colour: {color}"
+                    )));
+                }
+                tx.execute(
+                    "UPDATE projects SET color = ?1 WHERE id = ?2",
+                    params![color, id],
+                )?;
+            }
+            if let Some(hidden) = patch.hidden {
+                tx.execute(
+                    "UPDATE projects SET hidden = ?1 WHERE id = ?2",
+                    params![hidden, id],
+                )?;
+            }
+            if let Some(sort) = patch.sort {
+                tx.execute(
+                    "UPDATE projects SET sort = ?1 WHERE id = ?2",
+                    params![sort, id],
+                )?;
+            }
+            if let Some(config) = &patch.config {
+                let json = serde_json::to_string(config)
+                    .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
+                tx.execute(
+                    "UPDATE projects SET config_json = ?1 WHERE id = ?2",
+                    params![json, id],
+                )?;
+            }
+            tx.commit()?;
+        }
+        self.announce()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
+    }
+
+    /// Removes the project from the app: the row goes and the foreign keys take its repos, worktrees,
+    /// sessions, transcripts and queues with it. Nothing on disk is touched.
+    pub fn remove(&self, id: &str) -> Result<()> {
+        let removed = self
+            .db
+            .conn()
+            .execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        if removed == 0 {
+            return Err(CoreError::NotFound(format!("project {id}")));
+        }
+        self.announce()?;
+        Ok(())
     }
 
     /// `git clone`s `url` into `dest_dir/<repo name>` and adds the clone as a Repo project. Nothing is

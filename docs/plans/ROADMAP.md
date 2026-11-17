@@ -45,7 +45,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M1-T02 Quét thư mục: Repo / Nhiều repo / Không có Git
 - [x] M1-T03 Thêm dự án (repo / nhóm / riêng lẻ / thư mục), trùng tên báo lỗi, bảng màu
 - [x] M1-T04 Clone từ URL, tạo dự án mới (`git init -b main`)
-- [ ] M1-T05 Sửa / ẩn / gỡ dự án + sự kiện `projects-changed`
+- [x] M1-T05 Sửa / ẩn / gỡ dự án + sự kiện `projects-changed`
 - [ ] M1-T06 Máy chủ: máy này + dò WSL (`wsl.exe -l -q`, UTF-16LE)
 - [ ] M1-T07 UI thanh bên: dòng dự án, menu ⋯, link "Hiện N dự án đã ẩn", phần Máy chủ có lọc
 - [ ] M1-T08 UI hộp thoại Thêm dự án (duyệt thư mục, hỏi gộp nhóm, clone, tạo mới, lỗi)

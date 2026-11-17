@@ -383,7 +383,7 @@ fn create_new_project() {
   - `ProjectService::update(&self, id: &str, patch: ProjectPatch) -> Result<Project>` (rename keeps the uniqueness rule; colour must be one of `PROJECT_COLORS` else `Invalid`; emits `ProjectsChanged`), `ProjectService::remove(&self, id: &str) -> Result<()>` (deletes the row; FK cascade removes repos, worktrees, sessions, transcript, queue; never touches disk; emits `ProjectsChanged`; unknown id → `NotFound`).
   - Commands `project_update(id, patch)`, `project_remove(id)`; Api `projectUpdate(id: string, patch: ProjectPatch): Promise<Project>`, `projectRemove(id: string): Promise<void>`; FakeApi mirrors both and emits `projects-changed`.
 
-- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/project_update_remove.rs`:
+- [x] **Step 1: Write the failing tests** `crates/ac-core/tests/project_update_remove.rs`:
 
 ```rust
 use ac_core::{events::RecordingSink, model::*, testing::{temp_dir, TestRepo}, Core};
@@ -419,11 +419,14 @@ fn remove_project_removes_its_sessions_from_lists() {
 
 (The `INSERT OR IGNORE INTO hosts` line is needed because the `local` host row is created by M1-T06, which runs later; it stays harmless afterwards.)
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_update_remove` → FAIL: `cannot find struct ProjectPatch`.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run.** → 2 passed.
-- [ ] **Step 5:** `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T05): update, hide and remove projects"`
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_update_remove` → FAIL: `cannot find struct ProjectPatch`.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run.** → 2 passed.
+- [x] **Step 5:** `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T05): update, hide and remove projects"`
+
+> Extras beyond the plan: `update` is all or nothing (one transaction): the name is trimmed, must not be empty (`Project name is required`) and must not equal another project's name ignoring case (the project's own name in other letters is fine); a colour outside the palette is `Unknown project colour: <c>`; `config` and `sort` are patchable too. `ProjectPatch` is built like `SettingsPatch` (`#[serde(default)]`, absent keys skipped, `#[ts(optional)]` on every field), so `{ color }` type-checks in TS. Extra tests: Rust `rename_checks_names_and_a_failed_patch_changes_nothing`, `config_and_sort_persist_and_every_change_announces_the_list`; two more in `ui/src/ipc/fake.projects.test.ts`.
+> NOTE for M2/M3: `ProjectService::remove` deletes rows only; it does not stop the runtime of a session that is running when its project goes (the foreign keys drop the rows under it). `FakeApi.projectRemove` drops only the project: when M2-T05 seeds sessions it must also drop that project's sessions, as the cascade does in the core.
 
 ---
 

@@ -2,6 +2,7 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
+import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { ScannedRepo } from "../bindings/ScannedRepo";
 import type { Settings } from "../bindings/Settings";
@@ -125,6 +126,34 @@ export class FakeApi implements Api {
     return this.insertNewRepo(clean, `${parentDir}\\${clean}`);
   }
 
+  /** The same checks as the Rust `ProjectService::update`: all of the patch or none of it. */
+  async projectUpdate(id: string, patch: ProjectPatch): Promise<Project> {
+    this.log("projectUpdate", id, patch);
+    const project = this.projectById(id);
+    const name = patch.name?.trim();
+    if (name === "") throw new Error("Project name is required");
+    if (name !== undefined && this.seed.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`A project named "${name}" already exists`);
+    }
+    if (patch.color !== undefined && !(PROJECT_COLORS as readonly string[]).includes(patch.color)) {
+      throw new Error(`Unknown project colour: ${patch.color}`);
+    }
+    if (name !== undefined) project.name = name;
+    if (patch.color !== undefined) project.color = patch.color;
+    if (patch.hidden !== undefined) project.hidden = patch.hidden;
+    if (patch.sort !== undefined) project.sort = patch.sort;
+    if (patch.config !== undefined) project.config = structuredClone(patch.config);
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+    return structuredClone(project);
+  }
+
+  /** Later milestones also drop the project's sessions here, as the foreign keys do in the core. */
+  async projectRemove(id: string): Promise<void> {
+    this.log("projectRemove", id);
+    this.seed.projects.splice(this.seed.projects.indexOf(this.projectById(id)), 1);
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
@@ -148,6 +177,12 @@ export class FakeApi implements Api {
       if (repo) return { kind: "repo", path, name: repo.name, repos: [repo] };
     }
     throw new Error(`Folder does not exist: ${path}`);
+  }
+
+  private projectById(id: string): Project {
+    const project = this.seed.projects.find(p => p.id === id);
+    if (!project) throw new Error(`not found: project ${id}`);
+    return project;
   }
 
   private insertNewRepo(name: string, path: string): Project {

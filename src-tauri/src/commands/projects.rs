@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ac_core::model::{AddProjectInput, Project, ScanResult};
+use ac_core::model::{AddProjectInput, Project, ProjectPatch, ScanResult};
 use tauri::AppHandle;
 
 use crate::state;
@@ -53,4 +53,24 @@ pub async fn project_create(
 ) -> Result<Project, String> {
     let core = state::core(&app)?;
     blocking(move || core.projects.create(&name, &PathBuf::from(parent_dir))).await
+}
+
+#[tauri::command]
+pub async fn project_update(
+    app: AppHandle,
+    id: String,
+    patch: ProjectPatch,
+) -> Result<Project, String> {
+    state::core(&app)?
+        .projects
+        .update(&id, patch)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn project_remove(app: AppHandle, id: String) -> Result<(), String> {
+    state::core(&app)?
+        .projects
+        .remove(&id)
+        .map_err(|e| e.to_string())
 }

@@ -1,0 +1,197 @@
+use ac_core::{
+    events::RecordingSink,
+    model::*,
+    testing::{temp_dir, TestRepo},
+    Core,
+};
+
+#[test]
+fn update_hide_colour_rename() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let r = TestRepo::new();
+    let p = core
+        .projects
+        .add(AddProjectInput {
+            path: r.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let p2 = core
+        .projects
+        .update(
+            &p.id,
+            ProjectPatch {
+                hidden: Some(true),
+                color: Some(PROJECT_COLORS[3].into()),
+                name: Some("Renamed".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(p2.hidden);
+    assert_eq!(p2.color, PROJECT_COLORS[3]);
+    assert_eq!(p2.name, "Renamed");
+    assert!(core
+        .projects
+        .update(
+            &p.id,
+            ProjectPatch {
+                color: Some("#000000".into()),
+                ..Default::default()
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn remove_project_removes_its_sessions_from_lists() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let r = TestRepo::new();
+    let p = core
+        .projects
+        .add(AddProjectInput {
+            path: r.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    core.db
+        .conn()
+        .execute(
+            "INSERT OR IGNORE INTO hosts(id, kind, name) VALUES ('local','local','x')",
+            [],
+        )
+        .unwrap();
+    core.db
+        .conn()
+        .execute(
+            "INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at) \
+             VALUES ('s1', ?1, 'local', 't', 'triton', 'claude', 'chat', 'waiting_input', 'x', 'x')",
+            [&p.id],
+        )
+        .unwrap();
+    core.projects.remove(&p.id).unwrap();
+    let n: i64 = core
+        .db
+        .conn()
+        .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+    assert!(r.path.join(".git").exists(), "disk untouched");
+    assert!(core.projects.remove("nope").is_err());
+}
+
+// Extras beyond the plan.
+fn two_projects(core: &Core) -> (Project, Project) {
+    let a = temp_dir();
+    let b = temp_dir();
+    let (fa, fb) = (a.path().join("alpha"), b.path().join("beta"));
+    std::fs::create_dir(&fa).unwrap();
+    std::fs::create_dir(&fb).unwrap();
+    let add = |p: &std::path::Path| {
+        core.projects
+            .add(AddProjectInput {
+                path: p.to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0)
+    };
+    let pair = (add(&fa), add(&fb));
+    std::mem::forget((a, b)); // the folders only have to exist while the projects are added
+    pair
+}
+
+#[test]
+fn rename_checks_names_and_a_failed_patch_changes_nothing() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let (alpha, beta) = two_projects(&core);
+    // same name in other letters is this project's own name: allowed
+    let p = core
+        .projects
+        .update(
+            &alpha.id,
+            ProjectPatch {
+                name: Some("  ALPHA ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(p.name, "ALPHA", "trimmed");
+    // another project's name, whatever the case: refused
+    let err = core
+        .projects
+        .update(
+            &beta.id,
+            ProjectPatch {
+                name: Some("alpha".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.to_string(), "A project named \"alpha\" already exists");
+    // empty name, unknown id
+    assert!(core
+        .projects
+        .update(
+            &beta.id,
+            ProjectPatch {
+                name: Some("   ".into()),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    assert!(core
+        .projects
+        .update("nope", ProjectPatch::default())
+        .is_err());
+    // a patch with one good and one bad field applies neither
+    let err = core.projects.update(
+        &beta.id,
+        ProjectPatch {
+            hidden: Some(true),
+            color: Some("red".into()),
+            ..Default::default()
+        },
+    );
+    assert!(err.is_err());
+    assert!(!core.projects.get(&beta.id).unwrap().hidden);
+}
+
+#[test]
+fn config_and_sort_persist_and_every_change_announces_the_list() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (alpha, beta) = two_projects(&core);
+    let before = sink.events().len();
+    let config = ProjectConfig {
+        branch_prefix: BranchPrefix::Custom("feature".into()),
+        ticket_pattern: Some("STT-\\d+".into()),
+    };
+    core.projects
+        .update(
+            &alpha.id,
+            ProjectPatch {
+                config: Some(config.clone()),
+                sort: Some(10),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let listed = core.projects.list().unwrap();
+    assert_eq!(
+        listed.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        ["beta", "alpha"],
+        "sort 10 puts alpha last"
+    );
+    assert_eq!(listed[1].config, config);
+    core.projects.remove(&beta.id).unwrap();
+    assert_eq!(core.projects.list().unwrap().len(), 1);
+    let names: Vec<_> = sink.events()[before..].iter().map(|e| e.name()).collect();
+    assert_eq!(names, ["projects-changed", "projects-changed"]);
+}

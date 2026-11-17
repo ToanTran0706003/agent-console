@@ -1,6 +1,7 @@
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { Project } from "../bindings/Project";
+import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
@@ -30,6 +31,10 @@ export interface Api {
   projectClone(url: string, destDir: string): Promise<Project>;
   /** Makes `parentDir/<name>` a Git repository (branch main, one empty commit) and adds it. */
   projectCreate(name: string, parentDir: string): Promise<Project>;
+  /** Rename, recolour, hide or change the settings of a project. Rejects (nothing applied) on a taken name or an unknown colour. */
+  projectUpdate(id: string, patch: ProjectPatch): Promise<Project>;
+  /** Removes the project from the app, with its sessions. The folders stay on disk. */
+  projectRemove(id: string): Promise<void>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

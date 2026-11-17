@@ -85,3 +85,26 @@ test("projectCreate trims the name and refuses names Windows cannot use", async 
     await expect(api.projectCreate(bad, "C:\\code")).rejects.toThrow("Invalid project name");
   }
 });
+
+test("projectUpdate patches fields, announces the list, and refuses a taken name or an unknown colour without applying anything", async () => {
+  const api = new FakeApi();
+  const seen = vi.fn();
+  api.on("projects-changed", seen);
+  const p = await api.projectUpdate("c", { hidden: true, color: PROJECT_COLORS[3], name: " Renamed " });
+  expect(p).toMatchObject({ hidden: true, color: PROJECT_COLORS[3], name: "Renamed" });
+  expect(seen).toHaveBeenCalledOnce();
+  await expect(api.projectUpdate("b", { name: "renamed" })).rejects.toThrow('A project named "renamed" already exists');
+  await expect(api.projectUpdate("b", { hidden: true, color: "red" })).rejects.toThrow("Unknown project colour");
+  expect((await api.projectsList()).find(x => x.id === "b")?.hidden).toBe(false);
+  await expect(api.projectUpdate("nope", {})).rejects.toThrow("not found");
+});
+
+test("projectRemove drops the project and announces the list", async () => {
+  const api = new FakeApi();
+  const seen = vi.fn();
+  api.on("projects-changed", seen);
+  await api.projectRemove("b");
+  expect((await api.projectsList()).map(x => x.id)).toEqual(["a", "c"]);
+  expect(seen).toHaveBeenCalledOnce();
+  await expect(api.projectRemove("b")).rejects.toThrow("not found");
+});

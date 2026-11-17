@@ -7,6 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { Project } from "../bindings/Project";
+import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
@@ -59,6 +60,14 @@ export class TauriApi implements Api {
 
   projectCreate(name: string, parentDir: string): Promise<Project> {
     return invoke<Project>("project_create", { name, parentDir });
+  }
+
+  projectUpdate(id: string, patch: ProjectPatch): Promise<Project> {
+    return invoke<Project>("project_update", { id, patch });
+  }
+
+  projectRemove(id: string): Promise<void> {
+    return invoke<void>("project_remove", { id });
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
