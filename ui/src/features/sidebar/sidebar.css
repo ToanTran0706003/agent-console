@@ -78,7 +78,8 @@
 .nprow:hover .nv.np, .nprow:focus-within .nv.np { background: var(--sidebar-accent); }
 .nprow:hover .car, .nprow:focus-within .car { opacity: 1; }
 .nprow:hover .project-actions, .nprow:focus-within .project-actions { opacity: 1; pointer-events: auto; }
-.sessions-toggle { width: 100%; justify-content: flex-start; }
+.sessions-toggle.btn { width: 100%; justify-content: flex-start; padding-left: var(--space-6); font-weight: 400; color: var(--muted-foreground); }
+.sessions-toggle.btn:hover { color: var(--foreground); }
 .pinned-section { min-width: 0; }
 .sidebar-collapsed .pinned-heading { display: none; }
 .sidebar-collapsed .pinned-section { width: 100%; border-top: 1px solid var(--sidebar-border); margin: var(--space-1) 0; }
