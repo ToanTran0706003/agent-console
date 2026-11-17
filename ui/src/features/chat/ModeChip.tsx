@@ -8,7 +8,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
-import { ChipLabel } from "./AgentControls";
+import { ChipLabel } from "../../ui/ChipLabel";
 
 /** The modes an agent can be put in (S-PM-1): Codex has no plan mode. */
 export const modesOf = (agent: Session["agent"]): PermissionMode[] => (agent === "claude" ? ["ask", "accept_edits", "plan", "bypass"] : ["ask", "accept_edits", "bypass"]);

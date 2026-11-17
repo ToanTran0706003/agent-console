@@ -54,7 +54,7 @@ export const en = {
   "accounts.loadFailed": "Could not load provider accounts.",
   "accounts.manage": "Manage Accounts…",
   "accounts.addAnother": "Add another account…",
-  "accounts.accountHeading": "{provider} Account",
+  "accounts.accountHeading": "{provider} account",
   "accounts.chipAria": "Open {provider} details and account switcher",
   "accounts.notUpdated": "Not yet updated",
   "app.name": APP_NAME,

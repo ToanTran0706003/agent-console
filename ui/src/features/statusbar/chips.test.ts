@@ -32,12 +32,12 @@ test("the chip shows the highest window of any account of its provider, claude f
 });
 
 // S-ST-1
-test("levels switch at 80 and 95 on the rounded number, and an odd number never breaks the chip", () => {
+test("levels switch at 80 and 100 on the rounded number, and an odd number never breaks the chip", () => {
   expect(chipLevel(79)).toBe("ok");
   expect(chipLevel(80)).toBe("warn");
   expect(chipLevel(94)).toBe("warn");
-  expect(chipLevel(95)).toBe("bad");
-  expect(chipLevel(99)).toBe("bad");
+  expect(chipLevel(95)).toBe("warn");
+  expect(chipLevel(99)).toBe("warn");
   expect(chipLevel(100)).toBe("bad");
   expect(chipLevel(250)).toBe("bad");
   expect(providerChip([snap("a", "claude", "w", 79.4)])[0]).toMatchObject({ percent: 79, level: "ok" });

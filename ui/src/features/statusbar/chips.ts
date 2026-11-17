@@ -8,9 +8,9 @@ import { needsYouCount } from "../../state/sessions";
 
 export type ChipLevel = "ok" | "warn" | "bad";
 
-/** P8 usage thresholds: `warn` from 80 %, `bad` from 95 %. */
+/** S-ST-1 usage thresholds: `warn` from 80 %, `bad` from 100 %. */
 export function chipLevel(percent: number): ChipLevel {
-  return percent >= 95 ? "bad" : percent >= 80 ? "warn" : "ok";
+  return percent >= 100 ? "bad" : percent >= 80 ? "warn" : "ok";
 }
 
 const PROVIDERS: Provider[] = ["claude", "codex"];

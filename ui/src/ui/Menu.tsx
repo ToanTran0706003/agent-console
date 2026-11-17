@@ -72,7 +72,7 @@ export function Menu(props: {
       const below = rect ? window.innerHeight - rect.bottom - 4 - MARGIN : 0;
       const aboveSpace = rect ? rect.top - 4 - MARGIN : 0;
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
-      const above = props.placement === "above" ? aboveSpace >= desiredHeight || aboveSpace >= below : below < desiredHeight && aboveSpace > below;
+      const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
       if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
       const at = anchored ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : props.point ?? { x: MARGIN, y: MARGIN };
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
@@ -81,12 +81,12 @@ export function Menu(props: {
     position();
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
-    const observer = new ResizeObserver(position);
-    observer.observe(root.current!);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
+    observer?.observe(root.current!);
     return () => {
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
-      observer.disconnect();
+      observer?.disconnect();
     };
   });
 
