@@ -1,5 +1,7 @@
+pub mod router;
 pub mod runtime;
 pub mod state;
+pub mod terminal;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -20,7 +22,7 @@ use crate::projects::ProjectService;
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
 
-use runtime::SessionRuntime;
+use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
 
 pub struct SessionService {
@@ -32,6 +34,46 @@ pub struct SessionService {
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     worktrees: Mutex<()>,
+}
+
+impl RuntimeReporter for SessionService {
+    fn report(&self, session_id: &str, input: StateInput<'_>) {
+        if let Err(error) = self.set_state_input(session_id, input) {
+            tracing::warn!(%session_id, %error, "cannot report runtime state");
+        }
+    }
+
+    fn bell(&self, session_id: &str) {
+        // Use the same focus/DB lock order as open and append_event. Keep the
+        // focus check atomic with marking unread, but emit after releasing locks.
+        let result = (|| -> Result<Option<Session>> {
+            let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            if focused.as_deref() == Some(session_id) {
+                return Ok(None);
+            }
+            let conn = self.db.conn();
+            queries::mark_read(&conn, session_id, true)?;
+            Ok(Some(queries::get(&conn, session_id)?))
+        })();
+        match result {
+            Ok(Some(session)) => self.sink.emit(CoreEvent::SessionChanged(session)),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%session_id, %error, "cannot report terminal bell"),
+        }
+    }
+
+    fn exited(&self, session_id: &str, code: Option<i32>) {
+        if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code }) {
+            tracing::warn!(%session_id, %error, "cannot append terminal exit");
+        }
+        self.report(
+            session_id,
+            StateInput::ProcessExited {
+                code,
+                terminal: true,
+            },
+        );
+    }
 }
 
 impl SessionService {

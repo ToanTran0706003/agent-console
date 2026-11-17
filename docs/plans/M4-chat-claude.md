@@ -409,6 +409,8 @@ Process details:
 
 ### Task M4-T05: `ChatRuntime` — transcript, state machine, events, resume, sleep/wake
 
+> NOTE (M3-T02, 17/11): `TerminalRuntime::start` currently passes `None` for `--resume` because the runtime cannot read `Session.agent_ref` yet. When this task adds agent_ref access, also pass it to `terminal_command` (helper already supports `--resume <ref>` and is tested).
+
 **Files:**
 - Create: `crates/ac-core/src/sessions/runtime_chat.rs`, `crates/ac-core/src/sessions/queue.rs` (`QueueStore`, moved here from M4-T06 because `ChatRuntime::new` takes it)
 - Modify:

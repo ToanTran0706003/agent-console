@@ -1,6 +1,14 @@
 use crate::model::Session;
 use crate::Result;
 
+use super::state::StateInput;
+
+pub trait RuntimeReporter: Send + Sync {
+    fn report(&self, session_id: &str, input: StateInput<'_>);
+    fn bell(&self, session_id: &str);
+    fn exited(&self, session_id: &str, code: Option<i32>);
+}
+
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
     fn start(&self, session: &Session) -> Result<()>;

@@ -188,7 +188,19 @@ pub trait SessionRuntime: Send + Sync {
 }
 ```
 
-M2 ships `NoopRuntime` (does nothing, used by tests and until M3). M3 adds `TerminalRuntime` and `RuntimeRouter` (`crates/ac-core/src/sessions/router.rs`, built by `Core::open`, dispatches on `session.mode`); M4 plugs `ChatRuntime` into the router. Runtimes report back through `trait RuntimeReporter { fn report(&self, id, StateInput); fn bell(&self, id); fn exited(&self, id, code: Option<i32>); }`, implemented by `SessionService` (see M3 plan).
+M2 ships `NoopRuntime` (does nothing, used by tests and until M3). M3 adds `TerminalRuntime` and `RuntimeRouter` (`crates/ac-core/src/sessions/router.rs`, built by `Core::open`, dispatches on `session.mode`); M4 plugs `ChatRuntime` into the router. `Core` exposes `pub pty: Arc<PtyManager>` and `pub terminal: Arc<TerminalRuntime>`. `Core::open` passes the router to `SessionService::new`, then calls `terminal.set_reporter(sessions.clone())`.
+
+Runtimes report back through this seam in `sessions/runtime.rs`:
+
+```rust
+pub trait RuntimeReporter: Send + Sync {
+  fn report(&self, session_id: &str, input: StateInput<'_>);
+  fn bell(&self, session_id: &str);
+  fn exited(&self, session_id: &str, code: Option<i32>);
+}
+```
+
+`SessionService` implements it: `report` applies `set_state_input`; `bell` marks unread unless the session is focused; `exited` appends `AgentEvent::Exited { code }`, then applies `StateInput::ProcessExited { code, terminal: true }`.
 
 `Session.cwd` is the worktree path, or the project's `root_path` for folder projects, which have no worktree. Runtimes use it as the process working directory.
 

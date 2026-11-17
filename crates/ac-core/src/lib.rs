@@ -25,7 +25,10 @@ use events::EventSink;
 use hosts::HostService;
 use model::AppInfo;
 use projects::ProjectService;
-use sessions::{runtime::NoopRuntime, SessionService};
+use pty::PtyManager;
+use sessions::{
+    router::RuntimeRouter, runtime::NoopRuntime, terminal::TerminalRuntime, SessionService,
+};
 use settings::SettingsService;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
@@ -36,6 +39,8 @@ pub struct Core {
     pub projects: Arc<ProjectService>,
     pub hosts: Arc<HostService>,
     pub sessions: Arc<SessionService>,
+    pub pty: Arc<PtyManager>,
+    pub terminal: Arc<TerminalRuntime>,
     pub data_dir: PathBuf,
 }
 
@@ -49,19 +54,25 @@ impl Core {
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
+        let pty = PtyManager::new();
+        let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
+        let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
         let sessions = SessionService::new(
             db.clone(),
             sink,
-            Arc::new(NoopRuntime),
+            router,
             settings.clone(),
             Arc::clone(&projects),
         );
+        terminal.set_reporter(sessions.clone());
         Ok(Core {
             db,
             settings,
             projects,
             hosts,
             sessions,
+            pty,
+            terminal,
             data_dir: data_dir.to_path_buf(),
         })
     }

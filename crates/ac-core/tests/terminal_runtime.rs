@@ -1,0 +1,267 @@
+#![cfg(windows)]
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ac_core::agents::event::AgentEvent;
+use ac_core::events::{CoreEvent, RecordingSink};
+use ac_core::model::*;
+use ac_core::sessions::router::RuntimeRouter;
+use ac_core::sessions::runtime::{RuntimeReporter, SessionRuntime};
+use ac_core::testing::TestRepo;
+use ac_core::{Core, CoreError, Result};
+
+struct TestCore {
+    core: Core,
+    sink: Arc<RecordingSink>,
+    project: Project,
+    _data: tempfile::TempDir,
+    _repo: Option<TestRepo>,
+}
+
+impl Drop for TestCore {
+    fn drop(&mut self) {
+        self.core.pty.kill_all();
+        wait_until(Duration::from_secs(15), || {
+            self.core.sessions.list().unwrap().iter().all(|s| {
+                !self.core.pty.is_alive(&s.id)
+                    && !self.core.pty.is_alive(&format!("{}:shell", s.id))
+            })
+        });
+    }
+}
+
+fn test_core(repo: bool) -> TestCore {
+    let data = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(data.path(), sink.clone()).unwrap();
+    let repository = repo.then(TestRepo::new);
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repository
+                .as_ref()
+                .map_or(data.path(), |r| r.path.as_path())
+                .to_string_lossy()
+                .into_owned(),
+            mode: if repo { AddMode::Repo } else { AddMode::Folder },
+        })
+        .unwrap()
+        .remove(0);
+    TestCore {
+        core,
+        sink,
+        project,
+        _data: data,
+        _repo: repository,
+    }
+}
+
+fn create(t: &TestCore, agent: AgentKind, mode: SessionMode) -> Session {
+    t.core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.project.id.clone(),
+            agent,
+            mode,
+            ..Default::default()
+        })
+        .unwrap()
+}
+
+fn wait_until(timeout: Duration, condition: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !condition() {
+        assert!(
+            start.elapsed() < timeout,
+            "timed out waiting for terminal runtime"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn blank_terminal_session_runs_and_exits() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    assert!(t.core.terminal.is_running(&s.id));
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+    t.core.pty.write(&s.id, "exit\r\n").unwrap();
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::Exited
+    });
+    let items = t.core.sessions.open(&s.id).unwrap();
+    assert!(items
+        .iter()
+        .any(|i| matches!(i.event, AgentEvent::Exited { code: Some(0) })));
+}
+
+#[test]
+fn missing_program_reports_error() {
+    let t = test_core(true);
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("definitely-not-a-program-xyz.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let s = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    wait_until(Duration::from_secs(10), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
+    });
+    assert!(!t.core.terminal.is_running(&s.id));
+    let items = t.core.sessions.open(&s.id).unwrap();
+    assert!(items
+        .iter()
+        .any(|i| matches!(i.event, AgentEvent::Exited { code: None })));
+    assert!(items.iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("definitely-not-a-program-xyz.exe"))));
+}
+
+#[test]
+fn bell_marks_unread() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    t.core.sessions.mark_read(&s.id).unwrap();
+    t.core.pty.write(&s.id, "Write-Host \"`a\"\r\n").unwrap();
+    wait_until(Duration::from_secs(10), || {
+        t.core.sessions.get(&s.id).unwrap().unread
+    });
+}
+
+#[test]
+fn reporter_bell_respects_focus_and_exit_is_persisted() {
+    let t = test_core(false);
+    let s = create(&t, AgentKind::Claude, SessionMode::Chat);
+    t.core.sessions.open(&s.id).unwrap();
+    t.core.sessions.bell(&s.id);
+    assert!(!t.core.sessions.get(&s.id).unwrap().unread);
+    t.core.sessions.set_focused(None);
+    t.core.sessions.bell(&s.id);
+    assert!(t.core.sessions.get(&s.id).unwrap().unread);
+    t.core.sessions.exited(&s.id, Some(7));
+    assert_eq!(
+        t.core.sessions.get(&s.id).unwrap().state,
+        SessionState::Error
+    );
+    assert!(matches!(
+        t.core.sessions.open(&s.id).unwrap().last().unwrap().event,
+        AgentEvent::Exited { code: Some(7) }
+    ));
+}
+
+#[test]
+fn agent_path_overrides_run_shell_with_cwd_and_term() {
+    for agent in [AgentKind::Claude, AgentKind::Codex] {
+        let t = test_core(false);
+        t.core
+            .settings
+            .set(SettingsPatch {
+                claude_path: Some(Some("C:\\Windows\\System32\\cmd.exe".into())),
+                codex_path: Some(Some("C:\\Windows\\System32\\cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let s = create(&t, agent, SessionMode::Terminal);
+        assert!(t.core.terminal.is_running(&s.id));
+        wait_until(Duration::from_secs(15), || {
+            t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+        });
+        t.core
+            .pty
+            .write(&s.id, "echo %CD%&echo %TERM%\r\n")
+            .unwrap();
+        wait_until(Duration::from_secs(10), || {
+            let out = t.core.pty.subscribe(&s.id, Box::new(|_| {})).unwrap();
+            out.contains(&s.cwd) && out.contains("xterm-256color")
+        });
+        wait_until(Duration::from_secs(10), || {
+            t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+        });
+        let working = t
+            .sink
+            .events()
+            .iter()
+            .filter(
+                |e| matches!(e, CoreEvent::SessionChanged(s) if s.state == SessionState::Working),
+            )
+            .count();
+        assert!(
+            working >= 2,
+            "output after silence must start another busy period"
+        );
+        t.core.pty.write(&s.id, "exit 7\r\n").unwrap();
+        wait_until(Duration::from_secs(10), || {
+            t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
+        });
+    }
+}
+
+#[test]
+fn open_shell_keeps_chat_state_and_transcript() {
+    let t = test_core(false);
+    let s = create(&t, AgentKind::Claude, SessionMode::Chat);
+    t.core.terminal.open_shell(&s, 80, 24).unwrap();
+    let key = format!("{}:shell", s.id);
+    assert!(t.core.pty.is_alive(&key));
+    t.core
+        .pty
+        .write(&key, "Write-Host \"`a\"; exit 0\r\n")
+        .unwrap();
+    wait_until(Duration::from_secs(15), || !t.core.pty.is_alive(&key));
+    assert_eq!(t.core.sessions.get(&s.id).unwrap(), s);
+    assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct RecordingRuntime {
+    calls: Mutex<Vec<String>>,
+    running: bool,
+    stop_error: bool,
+}
+
+impl SessionRuntime for RecordingRuntime {
+    fn start(&self, s: &Session) -> Result<()> {
+        self.calls.lock().unwrap().push(format!("start:{}", s.id));
+        Ok(())
+    }
+    fn stop(&self, id: &str) -> Result<()> {
+        self.calls.lock().unwrap().push(format!("stop:{id}"));
+        if self.stop_error {
+            Err(CoreError::Process("stop failed".into()))
+        } else {
+            Ok(())
+        }
+    }
+    fn is_running(&self, id: &str) -> bool {
+        self.calls.lock().unwrap().push(format!("running:{id}"));
+        self.running
+    }
+}
+
+#[test]
+fn router_dispatches_start_and_checks_both_runtimes() {
+    let t = test_core(false);
+    let mut s = create(&t, AgentKind::Claude, SessionMode::Chat);
+    let terminal = Arc::new(RecordingRuntime {
+        running: true,
+        stop_error: true,
+        ..Default::default()
+    });
+    let chat = Arc::new(RecordingRuntime::default());
+    let router = RuntimeRouter::new(terminal.clone(), chat.clone());
+    router.start(&s).unwrap();
+    s.mode = SessionMode::Terminal;
+    router.start(&s).unwrap();
+    assert!(router.is_running(&s.id));
+    assert!(router.stop(&s.id).is_err());
+    let expected = vec![
+        format!("start:{}", s.id),
+        format!("running:{}", s.id),
+        format!("stop:{}", s.id),
+    ];
+    assert_eq!(*terminal.calls.lock().unwrap(), expected);
+    assert_eq!(*chat.calls.lock().unwrap(), expected);
+}
