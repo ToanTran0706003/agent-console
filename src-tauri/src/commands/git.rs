@@ -30,9 +30,21 @@ pub async fn git_diff(
     let core = state::core(&app)?;
     blocking(move || {
         let worktree = core.sessions.worktree_path(&session_id)?;
-        Ok(diff::diff_file(&worktree, &path, staged)?)
+        let preference = core.settings.get()?.source_control.compare_base;
+        Ok(diff::diff_file_with_base(
+            &worktree, &path, staged, preference,
+        )?)
     })
     .await
+}
+
+/// Suggests text only; recipe failures reject with a readable string.
+#[tauri::command]
+pub async fn commit_message_suggest(app: AppHandle, session_id: String) -> Result<String, String> {
+    state::core(&app)?
+        .commit_message_suggest(&session_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
