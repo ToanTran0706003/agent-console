@@ -13,6 +13,7 @@ import { useSettingsBlock } from "./useSettingsBlock";
 import { useSettings } from "../../state/settings";
 import css from "./settings.css?raw";
 import primitiveCss from "../../ui/primitives.css?raw";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 
 beforeEach(() => setLanguage("en"));
 
@@ -268,17 +269,18 @@ it("S-SE-2 openSettings remains an alias and closing restores the previous view"
 
 function BlockProbe() {
   const [value, patch] = useSettingsBlock("terminal");
-  return <><output aria-label="block">{JSON.stringify(value)}</output><button onClick={() => void patch({})}>Replace</button></>;
+  return <><output aria-label="block">{JSON.stringify(value)}</output><button onClick={() => void patch({ ...value, font_size: 14 })}>Replace</button></>;
 }
 
 // S-SE-2
 it("S-SE-2 useSettingsBlock writes a complete block and updates from the response", async () => {
   const { api, user } = renderWithApi(<BlockProbe />);
-  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { old: true } } as never));
-  expect(screen.getByLabelText("block")).toHaveTextContent('{"old":true}');
+  const terminal = { ...SETTINGS_BLOCK_DEFAULTS.terminal, font_size: 20 };
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal }));
+  expect(screen.getByLabelText("block")).toHaveTextContent('"font_size":20');
   await user.click(screen.getByRole("button", { name: "Replace" }));
-  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ terminal: {} }] });
-  expect(screen.getByLabelText("block")).toHaveTextContent('{}');
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ terminal: { ...terminal, font_size: 14 } }] });
+  expect(screen.getByLabelText("block")).toHaveTextContent('"font_size":14');
 });
 
 // S-SE-2
