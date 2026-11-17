@@ -280,3 +280,14 @@ fn the_filter_walks_a_folder_that_is_not_a_repository() {
         "the .git entry is not a match"
     );
 }
+
+// S-DT-5
+#[test]
+fn safety_filter_preserves_leading_space_in_first_git_path() {
+    let r = TestRepo::new();
+    r.commit_file(" leading.txt", "keep");
+    assert_eq!(
+        find_files(&r.path, "leading").unwrap().paths,
+        [" leading.txt"]
+    );
+}

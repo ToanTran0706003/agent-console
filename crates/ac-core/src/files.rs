@@ -62,7 +62,13 @@ fn ignored(root: &Path, keys: &[String]) -> HashSet<String> {
         return HashSet::new();
     }
     let input: String = keys.iter().flat_map(|key| [key.as_str(), "\0"]).collect();
-    match run_git_stdin_allow_codes(root, &["check-ignore", "-z", "--stdin"], &input, &[0, 1]) {
+    // check-ignore reads file names, but rejects the runner's implicit `literal` pathspec magic.
+    match run_git_stdin_allow_codes(
+        root,
+        &["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"],
+        &input,
+        &[0, 1],
+    ) {
         Ok(out) => out
             .split('\0')
             .filter(|key| !key.is_empty())

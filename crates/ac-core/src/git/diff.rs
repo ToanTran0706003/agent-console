@@ -76,15 +76,40 @@ pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
                 &["restore", "--worktree", "--source=HEAD", "--", path],
             )?;
         } else {
-            let result = if resolved.is_dir() {
+            let failed = |error: std::io::Error| GitError::Failed {
+                args: format!("discard {path}"),
+                stderr: error.to_string(),
+            };
+            // Resolve the parent, not the target: an outside link itself may be removed,
+            // but deleting one of its children must never reach outside the worktree.
+            let parent = resolved
+                .parent()
+                .ok_or_else(|| GitError::Invalid("Path must stay inside the worktree".into()))?;
+            let parent = std::fs::canonicalize(parent).map_err(&failed)?;
+            if !parent.starts_with(std::fs::canonicalize(worktree).map_err(&failed)?) {
+                return Err(GitError::Invalid(
+                    "Path must stay inside the worktree".into(),
+                ));
+            }
+            let meta = std::fs::symlink_metadata(&resolved).map_err(&failed)?;
+            let result = if meta.file_type().is_symlink() {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::FileTypeExt;
+                    if meta.file_type().is_symlink_dir() {
+                        std::fs::remove_dir(&resolved)
+                    } else {
+                        std::fs::remove_file(&resolved)
+                    }
+                }
+                #[cfg(not(windows))]
+                std::fs::remove_file(&resolved)
+            } else if meta.is_dir() {
                 std::fs::remove_dir_all(&resolved)
             } else {
                 std::fs::remove_file(&resolved)
             };
-            result.map_err(|error| GitError::Failed {
-                args: format!("discard {path}"),
-                stderr: error.to_string(),
-            })?;
+            result.map_err(failed)?;
         }
     }
     Ok(())

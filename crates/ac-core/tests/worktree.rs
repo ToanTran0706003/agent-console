@@ -13,7 +13,9 @@ fn add_new_branch_from_develop() {
     add_worktree(&r.path, &wt, "me/triton", "develop", true).unwrap();
     assert!(wt.join("README.md").exists());
     assert_eq!(
-        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .unwrap()
+            .trim(),
         "me/triton"
     );
 }
@@ -26,7 +28,9 @@ fn add_existing_branch_checks_it_out() {
     let wt = r.dir.path().join("wt2");
     add_worktree(&r.path, &wt, "feat/x", "ignored", false).unwrap();
     assert_eq!(
-        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+        run_git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .unwrap()
+            .trim(),
         "feat/x"
     );
 }

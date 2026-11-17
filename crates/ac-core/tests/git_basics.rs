@@ -1,10 +1,23 @@
 use ac_core::{git, testing::TestRepo};
 
+// S-CG-2
+#[test]
+fn safety_git_output_preserves_whitespace() {
+    let r = TestRepo::new();
+    r.commit_file("spaced.txt", " leading\n\n");
+    assert_eq!(
+        git::run_git(&r.path, &["show", "HEAD:spaced.txt"]).unwrap(),
+        " leading\n\n"
+    );
+}
+
 #[test]
 fn run_git_ok_and_error() {
     let r = TestRepo::new();
     assert_eq!(
-        git::run_git(&r.path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+        git::run_git(&r.path, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .unwrap()
+            .trim(),
         "main"
     );
     let err = git::run_git(&r.path, &["checkout", "no-such-branch"]).unwrap_err();
@@ -94,7 +107,9 @@ fn test_repo_helpers_commit_files_and_switch_branches() {
         "hello"
     );
     assert_eq!(
-        git::run_git(&r.path, &["log", "-1", "--format=%s"]).unwrap(),
+        git::run_git(&r.path, &["log", "-1", "--format=%s"])
+            .unwrap()
+            .trim(),
         "edit nested/file.txt"
     );
     r.branch("topic");

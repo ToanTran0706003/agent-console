@@ -219,8 +219,8 @@ impl ProjectService {
         let url = url.trim();
         let name = repo_name_from_url(url)
             .ok_or_else(|| CoreError::Invalid("Invalid Git URL".to_string()))?;
-        let target = free_target(dest_dir, &name)?;
         self.ensure_name_free(&name)?; // before the slow part
+        let target = free_target(dest_dir, &name)?;
         git::run_git(dest_dir, &["clone", "--", url, &target.to_string_lossy()])
             .inspect_err(|_| discard(&target))?;
         self.add_created(&target)
@@ -233,9 +233,8 @@ impl ProjectService {
         if !valid_project_name(name) {
             return Err(CoreError::Invalid("Invalid project name".to_string()));
         }
-        let target = free_target(parent_dir, name)?;
         self.ensure_name_free(name)?;
-        std::fs::create_dir(&target)?;
+        let target = free_target(parent_dir, name)?;
         git::run_git(&target, &["init", "-b", "main"])
             .and_then(|_| {
                 // `-c`: a signing key the user configured for real work must not block this bootstrap commit
@@ -426,7 +425,7 @@ fn valid_project_name(name: &str) -> bool {
             .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
 }
 
-/// `parent/name` for a folder this call is about to create: `parent` must exist, the folder must not.
+/// Exclusively claims `parent/name` for this call: `parent` must exist, the folder must not.
 fn free_target(parent: &Path, name: &str) -> Result<PathBuf> {
     if !parent.is_dir() {
         return Err(CoreError::Invalid(format!(
@@ -435,12 +434,13 @@ fn free_target(parent: &Path, name: &str) -> Result<PathBuf> {
         )));
     }
     let target = parent.join(name);
-    if target.exists() {
-        return Err(CoreError::Conflict(format!(
-            "Folder already exists: {}",
-            target.display()
-        )));
-    }
+    std::fs::create_dir(&target).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            CoreError::Conflict(format!("Folder already exists: {}", target.display()))
+        } else {
+            error.into()
+        }
+    })?;
     Ok(target)
 }
 
@@ -547,4 +547,53 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
         });
     }
     Ok(projects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // S-AP-3
+    #[test]
+    fn safety_free_target_claims_directory_before_returning() {
+        let parent = crate::testing::temp_dir();
+        let target = free_target(parent.path(), "repo").unwrap();
+        assert!(
+            target.is_dir(),
+            "the clone target must already be owned by this call"
+        );
+        std::fs::write(target.join("keep.txt"), "winner").unwrap();
+        assert!(matches!(
+            free_target(parent.path(), "repo"),
+            Err(CoreError::Conflict(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(target.join("keep.txt")).unwrap(),
+            "winner"
+        );
+    }
+
+    // S-AP-3
+    #[test]
+    fn safety_concurrent_target_claims_have_only_one_owner() {
+        let parent = crate::testing::temp_dir();
+        let barrier = std::sync::Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let claim = || {
+                barrier.wait();
+                free_target(parent.path(), "repo")
+            };
+            let first = scope.spawn(claim);
+            let second = scope.spawn(claim);
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|r| matches!(r, Err(CoreError::Conflict(_))))
+                .count(),
+            1
+        );
+    }
 }
