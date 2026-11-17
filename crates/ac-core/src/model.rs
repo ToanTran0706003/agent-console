@@ -116,6 +116,8 @@ pub struct Repo {
 #[serde(default)]
 #[ts(export)]
 pub struct ProjectConfig {
+    #[serde(default)]
+    pub workflow: crate::settings_blocks::ProjectWorkflow,
     pub branch_prefix: BranchPrefix,
     pub ticket_pattern: Option<String>,
     #[serde(default)]
@@ -657,6 +659,34 @@ impl Default for SidebarPrefs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Settings {
+    #[serde(default)]
+    pub terminal: crate::settings_blocks::TerminalSettings,
+    #[serde(default)]
+    pub network: crate::settings_blocks::NetworkSettings,
+    #[serde(default)]
+    pub agents_launch: crate::settings_blocks::AgentsLaunchSettings,
+    #[serde(default)]
+    pub chat: crate::settings_blocks::ChatSettings,
+    #[serde(default)]
+    pub appearance: crate::settings_blocks::AppearanceSettings,
+    #[serde(default)]
+    pub statusbar: crate::settings_blocks::StatusbarSettings,
+    #[serde(default)]
+    pub notifications: crate::settings_blocks::NotificationsSettings,
+    #[serde(default)]
+    pub general: crate::settings_blocks::GeneralSettings,
+    #[serde(default)]
+    pub quick_commands: crate::settings_blocks::QuickCommandsSettings,
+    #[serde(default)]
+    pub source_control: crate::settings_blocks::SourceControlSettings,
+    #[serde(default)]
+    pub worktree: crate::settings_blocks::WorktreeSettings,
+    #[serde(default)]
+    pub cleanup: crate::settings_blocks::CleanupSettings,
+    #[serde(default)]
+    pub usage: crate::settings_blocks::UsageSettings,
+    #[serde(default)]
+    pub shortcuts: crate::settings_blocks::ShortcutsSettings,
     pub default_branch_prefix: BranchPrefix,
     pub language: Language,
     pub theme: Theme,
@@ -687,6 +717,20 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            terminal: Default::default(),
+            network: Default::default(),
+            agents_launch: Default::default(),
+            chat: Default::default(),
+            appearance: Default::default(),
+            statusbar: Default::default(),
+            notifications: Default::default(),
+            general: Default::default(),
+            quick_commands: Default::default(),
+            source_control: Default::default(),
+            worktree: Default::default(),
+            cleanup: Default::default(),
+            usage: Default::default(),
+            shortcuts: Default::default(),
             orca_import_enabled: true,
             default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
@@ -723,6 +767,48 @@ fn default_orca_import_enabled() -> bool {
 #[serde(default)]
 #[ts(export)]
 pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub terminal: Option<crate::settings_blocks::TerminalSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub network: Option<crate::settings_blocks::NetworkSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agents_launch: Option<crate::settings_blocks::AgentsLaunchSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chat: Option<crate::settings_blocks::ChatSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub appearance: Option<crate::settings_blocks::AppearanceSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub statusbar: Option<crate::settings_blocks::StatusbarSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notifications: Option<crate::settings_blocks::NotificationsSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub general: Option<crate::settings_blocks::GeneralSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quick_commands: Option<crate::settings_blocks::QuickCommandsSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_control: Option<crate::settings_blocks::SourceControlSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<crate::settings_blocks::WorktreeSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cleanup: Option<crate::settings_blocks::CleanupSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub usage: Option<crate::settings_blocks::UsageSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shortcuts: Option<crate::settings_blocks::ShortcutsSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_branch_prefix: Option<BranchPrefix>,
@@ -793,6 +879,48 @@ where
 impl Settings {
     /// Overwrites every setting the patch names; leaves the others alone.
     pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.terminal {
+            self.terminal = v;
+        }
+        if let Some(v) = p.network {
+            self.network = v;
+        }
+        if let Some(v) = p.agents_launch {
+            self.agents_launch = v;
+        }
+        if let Some(v) = p.chat {
+            self.chat = v;
+        }
+        if let Some(v) = p.appearance {
+            self.appearance = v;
+        }
+        if let Some(v) = p.statusbar {
+            self.statusbar = v;
+        }
+        if let Some(v) = p.notifications {
+            self.notifications = v;
+        }
+        if let Some(v) = p.general {
+            self.general = v;
+        }
+        if let Some(v) = p.quick_commands {
+            self.quick_commands = v;
+        }
+        if let Some(v) = p.source_control {
+            self.source_control = v;
+        }
+        if let Some(v) = p.worktree {
+            self.worktree = v;
+        }
+        if let Some(v) = p.cleanup {
+            self.cleanup = v;
+        }
+        if let Some(v) = p.usage {
+            self.usage = v;
+        }
+        if let Some(v) = p.shortcuts {
+            self.shortcuts = v;
+        }
         if let Some(v) = p.orca_import_enabled {
             self.orca_import_enabled = v;
         }

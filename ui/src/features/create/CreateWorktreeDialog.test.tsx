@@ -238,7 +238,7 @@ const lastRepoBranchesCall = (api: FakeApi) => api.calls.filter(c => c.name === 
 // S-CW-2
 test("a single-repo project has no Repo picker; a folder project has no branch chip, no Branch tab and no branch name", async () => {
   const api = new FakeApi();
-  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null } });
+  api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: {} } });
   const { user } = await openDialog({ projectId: "b" }, api);
   expect(screen.queryByLabelText("Repo")).toBeNull();
   expect(screen.getByLabelText(/Từ nhánh/)).toBeInTheDocument();

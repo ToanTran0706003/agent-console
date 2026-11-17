@@ -84,7 +84,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: {} },
   };
 }
 
@@ -172,7 +172,7 @@ export function defaultSeed(): Seed {
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
     branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
-    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE },
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: {},
   };
   return {
     settings: {
@@ -195,6 +195,8 @@ export function defaultSeed(): Seed {
       orca_import_enabled: true,
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
+      // settings blocks (S-SE-2): each package fills its own; empty until then
+      terminal: {}, network: {}, agents_launch: {}, chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {}, source_control: {}, worktree: {}, cleanup: {}, usage: {}, shortcuts: {},
     },
     appInfo: {
       version: "0.1.0",

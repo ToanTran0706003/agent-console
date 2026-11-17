@@ -80,15 +80,7 @@ pub fn terminal_command(
                 .unwrap_or_default(),
         ),
         AgentKind::Codex => ("codex".into(), vec![]),
-        AgentKind::Blank => (
-            if which("pwsh.exe") {
-                "pwsh.exe"
-            } else {
-                "powershell.exe"
-            }
-            .into(),
-            vec![],
-        ),
+        AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
     }
 }
 
