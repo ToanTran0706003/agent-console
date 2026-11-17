@@ -60,16 +60,15 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
 
   return <fieldset className="source-control-recipe" aria-label={t("settings.g1.recipe", { name: title })} disabled={saving}>
     {!advanced && <>
-      <legend>{title}</legend>
-      <p className="settings-description">{t(`settings.g1.${recipe}Description`)}</p>
-      <SettingsRow id={`source_control.recipes.${recipe}.agent`} label={t("settings.g1.agent")}>
+      <div className="source-control-recipe-head"><h4>{title}</h4><p className="settings-description">{t(`settings.g1.${recipe}Description`)}</p></div>
+      <SettingsRow id={`source_control.recipes.${recipe}.agent`} label={t("settings.g1.agent")} description={t(`settings.g1.${recipe}AgentDescription`)}>
         {/* ponytail: Rust stores custom_command but does not execute it yet; hide custom agents and git.9. */}
         <select id={`source_control.recipes.${recipe}.agent`} value={value.agent === "custom" ? "" : value.agent} onChange={e => setDraft(old => ({ ...old, agent: e.target.value as Recipe["agent"] }))}>
           {value.agent === "custom" && <option value="" disabled>{t("settings.g1.chooseAgent")}</option>}
           <option value="none">{t("settings.g1.none")}</option><option value="claude">Claude</option><option value="codex">Codex</option>
         </select>
       </SettingsRow>
-      <SettingsRow id={`source_control.recipes.${recipe}.args`} label={t("settings.g1.args")}>
+      <SettingsRow id={`source_control.recipes.${recipe}.args`} label={t("settings.g1.args")} description={t(`settings.g1.${recipe}ArgsDescription`)}>
         <input id={`source_control.recipes.${recipe}.args`} spellCheck={false} value={value.args} onChange={e => setDraft(old => ({ ...old, args: e.target.value }))} />
       </SettingsRow>
     </>}
@@ -81,8 +80,8 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
     </div>
     <div className="source-control-draft-actions">
       <span role="status" className="settings-description">{t(dirty ? "settings.g1.unsaved" : "settings.g1.saved")}</span>
-      {dirty && <button type="button" className="btn btn-ghost btn-xs" disabled={saving} onClick={() => { setDraft({}); setError(""); }}>{t("settings.g1.discard")}</button>}
-      <button type="button" className="btn btn-secondary btn-xs" disabled={!dirty || saving} onClick={() => void save()}>{t(saving ? "settings.g1.saving" : "settings.g1.save")}</button>
+      {dirty && <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { setDraft({}); setError(""); }}>{t("settings.g1.discard")}</button>}
+      <button type="button" className={`btn btn-sm ${dirty ? "btn-default" : "btn-outline"}`} disabled={!dirty || saving} onClick={() => void save()}>{t(saving ? "settings.g1.saving" : "settings.g1.save")}</button>
     </div>
     {error && <p className="settings-error" role="alert">{error}</p>}
   </fieldset>;

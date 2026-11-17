@@ -37,7 +37,7 @@ it("AI suggestion uses the session id, disables duplicate requests, and fills th
   Object.assign(api, { commitMessageSuggest: suggest });
   const box = await screen.findByRole("textbox", { name: "Commit message" });
   await user.type(box, "old draft");
-  const button = screen.getByRole("button", { name: "Suggest commit message with AI" });
+  const button = screen.getByRole("button", { name: "Generate commit message with AI" });
   await user.click(button);
   expect(suggest).toHaveBeenCalledWith("s-run");
   expect(button).toBeDisabled();
@@ -53,7 +53,7 @@ it("AI errors stay inline and leave the commit draft untouched", async () => {
   Object.assign(api, { commitMessageSuggest: vi.fn().mockRejectedValue("Codex text generation is not supported") });
   const box = await screen.findByRole("textbox", { name: "Commit message" });
   await user.type(box, "my draft");
-  await user.click(screen.getByRole("button", { name: "Suggest commit message with AI" }));
+  await user.click(screen.getByRole("button", { name: "Generate commit message with AI" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Codex text generation is not supported");
   expect(box).toHaveValue("my draft");
 });
@@ -64,7 +64,7 @@ it("switching sessions does not apply the previous session's pending suggestion"
   let finish!: (message: string) => void;
   Object.assign(api, { commitMessageSuggest: vi.fn(() => new Promise<string>(resolve => { finish = resolve; })) });
   await screen.findByRole("textbox", { name: "Commit message" });
-  await user.click(screen.getByRole("button", { name: "Suggest commit message with AI" }));
+  await user.click(screen.getByRole("button", { name: "Generate commit message with AI" }));
   api.seed.gitStatusBySession["s-wait"] = structuredClone(api.seed.gitStatusBySession["s-run"]!);
   rerender(<ChangesView sessionId="s-wait" />);
   const box = await screen.findByRole("textbox", { name: "Commit message" });
@@ -77,5 +77,5 @@ it("switching sessions does not apply the previous session's pending suggestion"
 it.each([{ enabled: false, agent: "claude" as const }, { enabled: true, agent: "none" as const }])("hides AI actions for %j", async options => {
   setup(options);
   await screen.findByRole("textbox", { name: "Commit message" });
-  expect(screen.queryByRole("button", { name: "Suggest commit message with AI" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Generate commit message with AI" })).toBeNull();
 });
