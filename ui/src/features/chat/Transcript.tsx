@@ -3,7 +3,10 @@ import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
+import { useSettings } from "../../state/settings";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
@@ -67,6 +70,16 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
       return block.item.event.type === "error" ? <Line text={noticeText(block.item.event.message, t)} bad /> : null;
     case "tools":
       return <ToolRunGroup block={block} />;
+    case "turn-diff":
+      return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
+        <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>
+        <ul>{block.files.map(file => <li key={file.path}>
+          <Tooltip content={file.path}><span className="turn-diff-path" aria-label={file.path}>{file.path}</span></Tooltip>
+          {file.added !== null && file.removed !== null && <Tooltip content={t("chat.lineCounts", { added: file.added, removed: file.removed })}>
+            <span className="turn-diff-counts" aria-label={t("chat.lineCounts", { added: file.added, removed: file.removed })}><span>+{file.added}</span> <span>−{file.removed}</span></span>
+          </Tooltip>}
+        </li>)}</ul>
+      </section>;
     case "permission":
       return <PermissionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
     case "question":
@@ -102,22 +115,27 @@ export function ChatEmptyState({ transcript = false }: { transcript?: boolean })
  * (`groupTranscript`), then the agent's draft while it is still writing. It follows the end of the conversation while the
  * reader is at the bottom; a reader who scrolled up is left alone and gets a "Jump to latest" pill instead.
  */
-export function Transcript(props: { sessionId: string }) {
+export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const t = useT();
   const items = useTranscript(s => s.bySession[props.sessionId]) ?? NONE;
   const draft = useTranscript(s => s.drafts[props.sessionId]);
-  const blocks = useMemo(() => groupTranscript(items), [items]);
+  const chat = useSettings(s => s.settings?.chat) ?? SETTINGS_BLOCK_DEFAULTS.chat;
+  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs), [items, chat.turn_diffs]);
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState(false);
+  const sent = useRef(props.sendCount);
 
   // Anything new (an item, a longer draft): stay at the bottom, or tell the reader there is more.
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    if (following.current) list.scrollTop = list.scrollHeight - list.clientHeight;
+    const sending = sent.current !== props.sendCount;
+    sent.current = props.sendCount;
+    if (sending && chat.scroll_on_send) following.current = true;
+    if (following.current) { list.scrollTop = list.scrollHeight - list.clientHeight; setBehind(false); }
     else setBehind(true);
-  }, [blocks, draft?.text]);
+  }, [blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
 
   const onScroll = () => {
     const list = listRef.current;
