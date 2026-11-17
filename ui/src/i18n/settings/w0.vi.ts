@@ -134,7 +134,7 @@ export default {
   "settings.pane.accounts.description": "Quản lý đăng nhập các nhà cung cấp AI.",
   "settings.pane.appearance.description": "Chủ đề, ngôn ngữ và tỉ lệ giao diện.",
   "settings.pane.notifications.description": "Chọn sự kiện agent cần thông báo.",
-  "settings.pane.git.description": "Tiền tố nhánh và thư mục worktree.",
+  "settings.pane.git.description": "Tiền tố nhánh, thư mục worktree và quản lý mã nguồn.",
   "settings.pane.projects.description": "Tên dự án, nhánh và tuỳ chọn sổ công việc.",
   "settings.pane.hosts.description": "Máy chủ cục bộ và môi trường đã phát hiện.",
   "settings.pane.shortcuts.description": "Phím tắt cho các thao tác thường dùng.",

@@ -70,7 +70,7 @@
 .settings-color { width: 40px; flex: none; }
 .settings-searchable-select { display: flex; flex-direction: column; gap: 8px; }
 .settings-disclosure { border-top: 1px solid var(--border); }
-.settings-disclosure-toggle { width: 100%; justify-content: flex-start; }
+.settings-disclosure > .settings-disclosure-toggle { width: 100%; justify-content: flex-start; }
 .settings-disclosure-body { padding-left: 20px; }
 .settings-segmented { display: inline-flex; }
 .settings-segmented > button { flex: 1; }

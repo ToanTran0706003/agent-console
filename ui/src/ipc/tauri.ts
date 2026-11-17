@@ -306,6 +306,10 @@ export class TauriApi implements Api {
     return invoke<GitStatus>("git_commit", { sessionId, message });
   }
 
+  commitMessageSuggest(sessionId: string): Promise<string> {
+    return invoke<string>("commit_message_suggest", { sessionId });
+  }
+
   usageList(): Promise<UsageSnapshot[]> {
     return invoke<UsageSnapshot[]>("usage_list");
   }
