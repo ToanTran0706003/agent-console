@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 /// Windows `CREATE_NO_WINDOW`: a console program started by a GUI app gets no console window.
@@ -18,30 +19,80 @@ pub fn cmd(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
-/// The program and arguments that start `program args…` the way a person types it. On Windows a bare name goes through
-/// `cmd.exe /D /C`: an npm-installed CLI (Codex) is a `.cmd` shim, which `CreateProcess` does not find by its bare name.
-/// A path (a configured override) is started as it is.
-pub fn cli_argv(program: &str, args: &[&str]) -> (String, Vec<String>) {
-    let bare = !program.contains(['\\', '/']);
-    if cfg!(windows) && bare {
-        let argv = ["/D", "/C", program]
-            .into_iter()
-            .chain(args.iter().copied());
-        ("cmd.exe".into(), argv.map(String::from).collect())
+/// Finds a file on PATH, including npm's `.cmd` shims on Windows. Explicit paths are never searched on PATH.
+pub fn resolve_program(program: &str) -> Option<PathBuf> {
+    resolve_in(
+        program,
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("PATHEXT").as_deref(),
+    )
+}
+
+fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> Option<PathBuf> {
+    if program.contains(['\\', '/']) {
+        return Path::new(program).is_file().then(|| PathBuf::from(program));
+    }
+    if program.is_empty() {
+        return None;
+    }
+    #[cfg(windows)]
+    let extensions = _pathext
+        .unwrap_or_else(|| OsStr::new(".COM;.EXE;.BAT;.CMD"))
+        .to_string_lossy();
+    for dir in std::env::split_paths(path?) {
+        let candidate = dir.join(program);
+        if (!cfg!(windows) || Path::new(program).extension().is_some()) && candidate.is_file() {
+            return Some(candidate);
+        }
+        #[cfg(windows)]
+        for extension in extensions.split(';').filter(|ext| !ext.is_empty()) {
+            let mut name = std::ffi::OsString::from(program);
+            name.push(extension);
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// [`resolve_program`] for a configured path or a default name, or the "not found" error the chat shows as
+/// `notice.cli_missing` (its kind is `NotFound`).
+pub(crate) fn find_cli(program: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let name = program.as_ref().to_string_lossy();
+    resolve_program(&name).ok_or_else(|| cli_not_found(&name))
+}
+
+pub(crate) fn cli_not_found(program: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!("{program} CLI not found on PATH. Install it or set its path in Settings."),
+    )
+}
+
+/// portable-pty does not use std's batch-file handling. Only PTY login, with fixed literal arguments, needs a shell.
+pub fn pty_cli_argv(program: &Path, args: &[&str]) -> (String, Vec<String>) {
+    let program = program.to_string_lossy().into_owned();
+    let batch = cfg!(windows)
+        && Path::new(&program)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if batch {
+        (
+            "cmd.exe".into(),
+            ["/D", "/C", &program]
+                .into_iter()
+                .chain(args.iter().copied())
+                .map(String::from)
+                .collect(),
+        )
     } else {
-        (program.into(), args.iter().map(|a| (*a).into()).collect())
+        (program, args.iter().map(|arg| (*arg).into()).collect())
     }
 }
 
-/// [`cmd`] for [`cli_argv`]: how version probes and login checks start an agent CLI.
-pub fn cli(program: &str, args: &[&str]) -> Command {
-    let (program, args) = cli_argv(program, args);
-    let mut command = cmd(program);
-    command.args(args);
-    command
-}
-
-/// Ends a child together with what it started (on Windows `taskkill /T`: the `cmd.exe` wrapper of [`cli`] is not the CLI).
+/// Ends a child together with what it started (on Windows `taskkill /T`, including node children of CLI shims).
 pub fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
     let _ = cmd("taskkill")
@@ -94,39 +145,97 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
     })
 }
 
-/// Runs `program args…` and returns the first line of its stdout, trimmed.
-/// `None` when the program is missing, exits with an error, or prints nothing.
-pub fn first_line_of(program: &str, args: &[&str]) -> Option<String> {
-    let out = cli(program, args).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let line = stdout.lines().next()?.trim();
-    (!line.is_empty()).then(|| line.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // S-AC-6
     #[test]
-    fn first_line_of_reads_the_version_line() {
-        let v = first_line_of("git", &["--version"]).expect("git must be installed");
-        assert!(v.starts_with("git version"), "{v}");
+    fn resolve_in_respects_path_order_and_missing_programs() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) {
+            "fakecli.EXE"
+        } else {
+            "fakecli"
+        };
+        for dir in [&first, &second] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(
+            resolve_in("fakecli", Some(&path), None),
+            Some(first.path().join(name))
+        );
+        let reversed = std::env::join_paths([second.path(), first.path()]).unwrap();
+        assert_eq!(
+            resolve_in("fakecli", Some(&reversed), None),
+            Some(second.path().join(name))
+        );
+        assert_eq!(resolve_in("missing", Some(&path), None), None);
+        assert_eq!(resolve_in("fakecli", None, None), None);
+        #[cfg(windows)]
+        {
+            std::fs::remove_file(first.path().join(name)).unwrap();
+            std::fs::write(first.path().join("fakecli.CMD"), "").unwrap();
+            assert_eq!(
+                resolve_in("fakecli", Some(&path), None),
+                Some(first.path().join("fakecli.CMD"))
+            );
+        }
     }
 
+    // S-AC-6
     #[test]
-    fn first_line_of_is_none_for_a_missing_program() {
+    fn resolve_in_uses_explicit_paths_only_when_they_are_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("fakecli.cmd");
+        std::fs::write(&program, "").unwrap();
         assert_eq!(
-            first_line_of("agent-console-no-such-program", &["--version"]),
+            resolve_in(program.to_str().unwrap(), None, None),
+            Some(program.clone())
+        );
+        assert_eq!(resolve_in(dir.path().to_str().unwrap(), None, None), None);
+        std::fs::remove_file(&program).unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_in(program.to_str().unwrap(), Some(&path), None),
             None
         );
     }
 
+    // S-AC-6
+    #[cfg(windows)]
     #[test]
-    fn first_line_of_is_none_when_the_program_fails() {
-        assert_eq!(first_line_of("git", &["no-such-subcommand"]), None);
+    fn resolve_in_uses_pathext_order_defaults_and_existing_extensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        for name in ["fakecli.cmd", "fakecli.exe", "fakecli.cmd.exe", "fakecli"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        assert_eq!(
+            resolve_in("fakecli", Some(&path), Some(OsStr::new(".CMD;.EXE"))),
+            Some(dir.path().join("fakecli.CMD"))
+        );
+        assert_eq!(
+            resolve_in("fakecli", Some(&path), None),
+            Some(dir.path().join("fakecli.EXE"))
+        );
+        assert_eq!(
+            resolve_in("fakecli.cmd", Some(&path), Some(OsStr::new(".EXE"))),
+            Some(dir.path().join("fakecli.cmd"))
+        );
+    }
+
+    // S-AC-6
+    #[test]
+    fn missing_cli_error_is_actionable_and_keeps_the_not_found_kind() {
+        let error = cli_not_found("claude");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            error.to_string(),
+            "claude CLI not found on PATH. Install it or set its path in Settings."
+        );
     }
 
     // S-AC-6: the npm-installed Codex is `codex.cmd`; a bare `codex` must still start.
@@ -135,41 +244,26 @@ mod tests {
     fn a_cmd_shim_on_path_is_found_by_its_bare_name() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("fakecli.cmd"), "@echo fakecli 1.2.3\n").unwrap();
-        let path = format!(
-            "{};{}",
-            dir.path().display(),
-            std::env::var("PATH").unwrap()
-        );
-        let out = cli("fakecli", &[])
-            .env("PATH", path)
-            .output()
-            .expect("fakecli starts");
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        let resolved = resolve_in("fakecli", Some(&path), Some(OsStr::new(".CMD"))).unwrap();
+        let out = cmd(resolved).output().expect("fakecli starts");
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "fakecli 1.2.3");
     }
 
+    // S-AC-6
     #[test]
-    fn a_path_is_started_as_it_is_and_a_bare_name_through_cmd_on_windows() {
-        let (program, args) = cli_argv("D:\\tools\\codex.cmd", &["login"]);
-        assert_eq!(
-            (program.as_str(), args),
-            ("D:\\tools\\codex.cmd", vec!["login".to_string()])
-        );
-        let (program, args) = cli_argv("codex", &["login", "status"]);
-        if cfg!(windows) {
-            assert_eq!(
-                (program.as_str(), args),
-                (
-                    "cmd.exe",
-                    ["/D", "/C", "codex", "login", "status"]
-                        .map(String::from)
-                        .to_vec()
-                )
-            );
-        } else {
-            assert_eq!(
-                (program.as_str(), args),
-                ("codex", vec!["login".to_string(), "status".to_string()])
-            );
+    fn a_resolved_path_is_direct_and_only_pty_batch_login_uses_cmd() {
+        for name in ["codex.exe", "codex.cmd", "codex.BAT"] {
+            let path = std::env::temp_dir().join("tools with spaces").join(name);
+            assert_eq!(cmd(&path).get_program(), path.as_os_str());
+            let (program, args) = pty_cli_argv(&path, &["login"]);
+            if cfg!(windows) && name != "codex.exe" {
+                assert_eq!(program, "cmd.exe");
+                assert_eq!(args, vec!["/D", "/C", path.to_str().unwrap(), "login"]);
+            } else {
+                assert_eq!(program, path.to_string_lossy());
+                assert_eq!(args, vec!["login"]);
+            }
         }
     }
 }

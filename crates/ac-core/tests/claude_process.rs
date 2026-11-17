@@ -181,11 +181,66 @@ fn lossy_utf8_line_does_not_kill_reader() {
     assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
 }
 
+// S-AC-6
 #[test]
 fn missing_program_is_an_error() {
     let mut o = fake("claude-stream-json-permission.jsonl", Path::new("x"));
     o.program = Some("C:/nope/claude.exe".into());
-    assert!(ClaudeHandle::spawn(o, Arc::new(|_| {})).is_err());
+    let Err(CoreError::Io(error)) = ClaudeHandle::spawn(o, Arc::new(|_| {})) else {
+        panic!("missing CLI must return an I/O error");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(
+        error.to_string(),
+        "C:/nope/claude.exe CLI not found on PATH. Install it or set its path in Settings."
+    );
+}
+
+// S-AC-6: isolate PATH in a child test process so parallel tests never see the fake Claude.
+#[cfg(windows)]
+#[test]
+fn a_default_claude_cmd_on_path_starts_chat() {
+    const CHILD: &str = "AC_TEST_CLAUDE_CMD_PATH";
+    if std::env::var_os(CHILD).is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("claude.cmd"),
+            format!("@\"{}\" %*\r\n", env!("CARGO_BIN_EXE_fake-agent")),
+        )
+        .unwrap();
+        let out = ac_core::proc::cmd(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_default_claude_cmd_on_path_starts_chat",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("PATH", dir.path())
+            .env("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let log = NamedTempFile::new().unwrap();
+    let mut opts = fake("claude-stream-json-permission.jsonl", log.path());
+    opts.program = None;
+    let (tx, rx) = channel();
+    let mut handle = ClaudeHandle::spawn(
+        opts,
+        Arc::new(move |item| {
+            let _ = tx.send(item);
+        }),
+    )
+    .expect("the npm Claude shim must start with no configured path");
+    handle.send("hi", &[]).unwrap();
+    recv_until(&rx, |item| matches!(item, Inbound::PermissionAsk { .. }));
+    handle.shutdown();
 }
 
 #[test]

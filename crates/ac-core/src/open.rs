@@ -1,5 +1,6 @@
+use std::ffi::OsString;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -21,15 +22,13 @@ fn ensure_exists(path: &Path) -> Result<()> {
     }
 }
 
-/// The command line that opens `path` in VS Code. On Windows `code` is `code.cmd`, which `Command::new("code")` does not
-/// find even when VS Code is installed, so it goes through `cmd /C`.
-pub fn editor_command(path: &Path) -> (String, Vec<String>) {
-    let path = path.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        ("cmd".into(), vec!["/C".into(), "code".into(), path])
-    } else {
-        ("code".into(), vec![path])
-    }
+/// The command line that opens `path` in VS Code: the `code` launcher found on the PATH (`code.cmd` on Windows), started
+/// directly. Never through `cmd /C`: a folder named `x&md,y` would run `md` there, while std quotes a batch file's
+/// arguments safely.
+pub fn editor_command(path: &Path) -> Result<(PathBuf, Vec<OsString>)> {
+    let code = crate::proc::resolve_program("code")
+        .ok_or_else(|| CoreError::Invalid(CODE_NOT_FOUND.into()))?;
+    Ok((code, vec![path.as_os_str().to_owned()]))
 }
 
 /// What the end of `code` says. `cmd` reports a command it cannot find with exit code 9009, or with 1 and a line saying
@@ -49,31 +48,11 @@ pub fn interpret_editor_exit(code: Option<i32>, stderr: &str) -> Result<()> {
     }))
 }
 
-/// Windows only: is there a `code` launcher (`code.cmd`, `code.exe`…) on the PATH? `cmd` answers a missing command in the
-/// language of the system, so on a Vietnamese Windows the "not recognized" text of `interpret_editor_exit` would never match.
-#[cfg(windows)]
-fn code_on_path() -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    std::env::split_paths(&path).any(|dir| {
-        extensions
-            .split(';')
-            .filter(|ext| !ext.is_empty())
-            .any(|ext| dir.join(format!("code{ext}")).is_file())
-    })
-}
-
 /// Opens `path` in VS Code and waits up to five seconds to learn whether `code` started. Rejects, with the way to fix it,
 /// when `code` is not on the PATH.
 pub fn open_in_editor(path: &Path) -> Result<()> {
     ensure_exists(path)?;
-    #[cfg(windows)]
-    if !code_on_path() {
-        return Err(CoreError::Invalid(CODE_NOT_FOUND.into()));
-    }
-    let (program, args) = editor_command(path);
+    let (program, args) = editor_command(path)?;
     let mut child = cmd(program)
         .args(args)
         .stdout(Stdio::null())
@@ -148,18 +127,6 @@ mod tests {
     use super::*;
 
     const NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
-
-    #[test]
-    fn editor_command_uses_cmd_wrapper() {
-        let (prog, args) = editor_command(Path::new("C:\\w\\my repo"));
-        if cfg!(windows) {
-            assert_eq!(prog, "cmd");
-            assert_eq!(args, vec!["/C", "code", "C:\\w\\my repo"]);
-        } else {
-            assert_eq!(prog, "code");
-            assert_eq!(args, vec!["C:\\w\\my repo"]);
-        }
-    }
 
     #[test]
     fn interpret_editor_exit_maps_not_found() {

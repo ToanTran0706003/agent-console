@@ -53,7 +53,10 @@ pub fn detect(
 
 pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> HealthReport {
     detect(
-        |exe| version_of_command(crate::proc::cli(exe, &[]), Duration::from_secs(5)),
+        |exe| {
+            let program = crate::proc::resolve_program(exe)?;
+            version_of_command(crate::proc::cmd(program), Duration::from_secs(5))
+        },
         claude_path,
         codex_path,
     )

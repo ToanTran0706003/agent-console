@@ -526,23 +526,8 @@ impl CodexHandle {
             .program
             .as_deref()
             .unwrap_or_else(|| Path::new("codex"));
+        let program = crate::proc::find_cli(program)?;
         let args = vec!["app-server".to_owned()];
-        // The npm-installed Codex on Windows is a .cmd shim, which a bare
-        // CreateProcess("codex") cannot resolve. Explicit overrides stay direct.
-        #[cfg(windows)]
-        let (program, args) = if opts.program.is_none() {
-            (
-                Path::new("cmd.exe"),
-                vec![
-                    "/D".into(),
-                    "/C".into(),
-                    "codex".into(),
-                    "app-server".into(),
-                ],
-            )
-        } else {
-            (program, args)
-        };
         let mut env = opts
             .account
             .as_ref()
@@ -550,7 +535,7 @@ impl CodexHandle {
             .unwrap_or_default();
         env.extend(opts.extra_env);
         let child = LineProcess::spawn(
-            program,
+            &program,
             &args,
             &opts.cwd,
             &env,
