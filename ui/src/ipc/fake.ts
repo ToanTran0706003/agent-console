@@ -27,6 +27,9 @@ import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { UsageStats } from "../bindings/UsageStats";
+import type { UsageRange } from "../bindings/UsageRange";
+import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
@@ -1033,6 +1036,36 @@ export class FakeApi implements Api {
   async usageList(): Promise<UsageSnapshot[]> {
     this.log("usageList");
     return structuredClone(this.seed.usage);
+  }
+
+  async usageStats(range?: UsageRange): Promise<UsageStats> {
+    this.log("usageStats", range);
+    const usage = this.seed.settings.usage;
+    if (!usage.claude_enabled && !usage.codex_enabled) return { days: [] };
+    const count = { d7: 7, d30: 30, d90: 90, all: 120 }[range ?? usage.range];
+    const today = Date.parse(new Date().toISOString().slice(0, 10));
+    return { days: Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
+      .filter(provider => usage[`${provider}_enabled`])
+      .map(provider => {
+        const scale = usage.scope === "all" ? 2 : 1;
+        return { date: new Date(today - i * 86400000).toISOString().slice(0, 10), provider,
+          model: provider === "claude" ? "claude-sonnet-4-5" : "gpt-5.3-codex",
+          input: (12000 + (i % 7) * 1800) * scale, output: (2400 + (i % 5) * 320) * scale,
+          cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0 };
+      })).flat() };
+  }
+
+  async sessionSearch(query: string): Promise<Hit[]> {
+    this.log("sessionSearch", query);
+    const q = query.trim().toLocaleLowerCase();
+    if (!this.seed.settings.usage.session_search || !q) return [];
+    return this.seed.sessions.flatMap(session => {
+      const item = (this.seed.transcripts[session.id] ?? []).find(item =>
+        (item.event.type === "user_message" || item.event.type === "assistant_text") && item.event.text.toLocaleLowerCase().includes(q));
+      if (!item || !("text" in item.event)) return [];
+      const at = item.event.text.toLocaleLowerCase().indexOf(q);
+      return [{ session_id: session.id, title: session.title, snippet: item.event.text.slice(Math.max(0, at - 60), at + q.length + 100), at: item.at }];
+    }).slice(0, 50);
   }
 
   /** Nothing to tell: the fake has no toasts. A test checks `calls`. */

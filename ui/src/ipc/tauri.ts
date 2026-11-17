@@ -29,6 +29,9 @@ import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { UsageStats } from "../bindings/UsageStats";
+import type { UsageRange } from "../bindings/UsageRange";
+import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
@@ -300,6 +303,14 @@ export class TauriApi implements Api {
 
   usageList(): Promise<UsageSnapshot[]> {
     return invoke<UsageSnapshot[]>("usage_list");
+  }
+
+  usageStats(range?: UsageRange): Promise<UsageStats> {
+    return invoke<UsageStats>("usage_stats", { range });
+  }
+
+  sessionSearch(query: string): Promise<Hit[]> {
+    return invoke<Hit[]>("session_search", { query });
   }
 
   uiSetOpenSession(id: string | null): Promise<void> {
