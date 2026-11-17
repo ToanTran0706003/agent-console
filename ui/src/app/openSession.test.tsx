@@ -46,7 +46,7 @@ test("it tells the backend only when what is open changes, and not before the ap
   expect(reported(api)).toEqual([]); // still loading: nothing to report
   await screen.findByText("Xem song song");
   await waitFor(() => expect(reported(api)).toEqual([null]));
-  act(() => useUi.getState().setChatTab("terminal")); // not what the backend cares about
+  act(() => useUi.getState().setDetailsTab("changes")); // not what the backend cares about
   act(() => useUi.getState().setSidebarCollapsed(true));
   expect(reported(api)).toEqual([null]);
 });

@@ -17,7 +17,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in the title bar (VI | EN) and in Settings. Remembered. Users are addressed as "bạn". Developer terms (commit, push, merge, worktree, test, build) stay English in both languages; "branch" follows the interface language ("nhánh" in Vietnamese, "branch" in English; user decision 17/11/2026).
 - **S-GL-2** Theme: Light, Dark, System (default System, follows the OS live).
 - **S-GL-3** Product name lives in one constant (`APP_NAME = "Agent Console"`, placeholder until the user picks a name).
-- **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers. No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
+- **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers, Ctrl Shift G opens the Details pane on its Changes tab (S-DT-2). No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
 - **S-GL-5** No browser dialogs (`alert`, `confirm`, `prompt`). Destructive actions confirm inside the menu or dialog (two-step button).
 - **S-GL-6** Every icon-only button has an accessible name; every interactive element is reachable with Tab and shows a visible focus ring.
 - **S-GL-7** Status colours (Orca vocabulary), always paired with a text label or tooltip: Working = amber spinner; needs you (permission or unseen finished turn) = orange; Error = red; Done = green; Sleeping / Exited / Starting = grey ring.
@@ -49,9 +49,16 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-CW-4** "Agent [Optional]": Claude Code · Codex · Blank Terminal; "Set as default" checkbox (persisted); gear opens Settings › Agents; Messages | Terminal segmented control (persisted; hidden for Blank Terminal).
 - **S-CW-5** Advanced (collapsed): Branch name (placeholder `feature/my-branch`), Parent worktree (select of sessions in the same project), Note.
 - **S-CW-6** Nothing is required. Empty name → random marine-creature name (lowercase) used as title and branch slug. Branch = `<prefix>/<slug>` where prefix comes from project config (default: git `user.name` slugified).
-- **S-CW-7** Create: `git worktree add -b <branch> <path> <base>` at `<repo parent>/.worktrees/<repo name>/<slug>` (collision → append `-2`, `-3`). Then the session opens immediately in Starting state and the agent spawns. Errors (dirty base, branch exists, git missing) show inline in the dialog, the dialog stays open.
+- **S-CW-7** Create: `git worktree add -b <branch> <path> <base>` at `<repo parent>/.worktrees/<repo name>/<slug>` (collision → append `-2`, `-3`). Then the session opens immediately in Starting state and the agent spawns. Errors (dirty base, git missing, a branch git refuses) show inline in the dialog, the dialog stays open. A branch that already exists is not an error: S-CW-10 asks.
 - **S-CW-8** Keys: Enter in the name → focus Agent; Enter on Agent → Create; Ctrl Enter anywhere → Create; Esc closes.
-- **S-CW-9** First message rename: while `auto_named`, the first user message renames the session to its first ≤4 words and renames the branch (`git branch -m`) from the creature slug to the new slug; a Notice line records "Renamed branch a → b".
+- **S-CW-9** First message rename: while `auto_named`, the first user message renames the **session** to its first ≤4 words. The branch and the worktree are never renamed. A first message with no words (an attachment alone) names nothing; the next one does.
+  - *User decision 17/11/2026 ("Không tự đổi tên nhánh"):* until then the branch was renamed too (`git branch -m`, from the creature slug to the new slug) and a Notice line recorded "Renamed branch a → b". Transcripts written before still hold that line; the app shows it as any Notice.
+- **S-CW-10** Branch for this worktree (Orca's radio group). While the form leads to a branch that already exists (a typed name whose `<prefix>/<slug>` is taken, or a branch typed in the Branch tab, the Smart tab or Advanced), a group **"Branch for this worktree"** (vi "Nhánh cho worktree này") appears under the name field, with two radios:
+  - **New branch** ("Create a new local branch"): sub-field "New branch name", placeholder "Automatic name". Empty = the first free `<branch>-2`, `-3`… A typed name that exists blocks Create and says so; the Branch from chip applies.
+  - **Existing branch** ("New commits go on this branch."): the worktree is made on that branch (`git worktree add <path> <branch>`), the typed name stays the session title.
+  - Default: Existing when the user named the branch (Branch tab, Advanced, a Smart match); New when only a typed name collided. A branch that another worktree has checked out cannot get a second one (git): while Existing is on, the group says where it is checked out, and Create is disabled; New stays available.
+  - The dialog asks the core (`session_branch_plan`) 250 ms after the last keystroke, and again when Create is pressed before the answer came. It never sends a new branch that exists; the core still refuses one (git's own message, nothing created). With a name **and** a branch the worktree folder is named after the name.
+  - *User decision 17/11/2026 (Orca parity):* until then a typed name whose branch existed failed with "already exists".
 
 ## 5. Add project (1:1 with Orca, see DESIGN.md "Add a project")
 
@@ -63,7 +70,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 ## 6. Chat view (one session)
 
-- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), tabs Chat · Terminal · Changes, Details toggle. Stopping the running turn lives in the composer (S-CH-5).
+- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), Details toggle. Stopping the running turn lives in the composer (S-CH-5). **No tab strip** (user decision 17/11/2026, replacing the Chat · Terminal · Changes tabs): the body is only what the session was created as, the conversation with the message box for a chat session, the terminal for a terminal session; Changes moved into the Details pane (S-DT-2) and a file's diff opens in the main area (S-DT-3).
 - **S-CH-2** Transcript: user bubbles right, agent bubbles left; consecutive tool runs collapse into one line "Ran 3 commands, edited 2 files" that expands; Thinking shows "Thought" collapsed; FileChanged shows path + add/modify/delete with diff expandable; Notice lines centred grey; Error lines red with the message; TurnCompleted shows nothing except updating usage. Markdown in agent text (code blocks with copy button). Streaming deltas render live and are replaced by the final AssistantText.
 - **S-CH-3** Auto-scroll when at bottom; "Jump to latest" pill otherwise.
 - **S-CH-4** Composer: attach button (file dialog; drag and drop onto the composer; chips with remove), input (placeholder "Message <agent>…"; multiline with Shift Enter), Send button.
@@ -77,19 +84,28 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 ## 7. Terminal view
 
 - **S-TM-1** xterm.js full-size, fits on resize, copy on select, Ctrl V paste, scrollback 10 000 lines.
-- **S-TM-2** Terminal-mode sessions open on this tab by default; chat-mode sessions show a plain shell in the worktree on this tab (spawned on first open).
+- **S-TM-2** A terminal-mode session shows its terminal as its body. A chat-mode session has no terminal: until 17/11/2026 (user decision) it had a plain shell on a Terminal tab, spawned on first open; the tab is gone, the core still opens that shell if `pty_open` is called for a chat session (key `<id>:shell`), and nothing in the UI calls it.
 - **S-TM-3** Exiting the process shows "Process exited (code N) · Restart".
 
-## 8. Changes view
+## 8. Changes
+
+The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat view (user decision).
 
 - **S-CG-1** Lists files from `git status` of the worktree in groups: Staged, Changes, Untracked; each row: status letter, path, buttons stage/unstage, discard (two-step).
-- **S-CG-2** Clicking a file shows its unified diff (inline view, added/removed line colours, line numbers).
+- **S-CG-2** Clicking a file shows its unified diff (inline view, added/removed line colours, line numbers) in the main area (S-DT-3), not in the pane.
 - **S-CG-3** Commit box: message textarea + "Commit" (disabled when nothing staged or message empty) + "Copy git command" (copies the equivalent `git commit -m "…"`). No push/PR in v1.
-- **S-CG-4** Header shows branch, ahead/behind, and a refresh button; auto-refreshes when the tab opens and after each FileChanged event (debounced 1 s).
+- **S-CG-4** Header shows branch, ahead/behind, and a refresh button; auto-refreshes when the pane opens and after each FileChanged event (debounced 1 s), also while the diff is open in the main area and the pane is shut.
 
 ## 9. Details pane
 
-- **S-DT-1** Shows: project, repo, worktree path (copy), branch, base, host, agent, account, ticket, created time, note (editable), parent/children links. Buttons: Open in VS Code, Open folder.
+- **S-DT-1** Shows: project, repo, worktree path (copy), branch, base, host, agent, account, ticket, created time, note (editable), parent/children links. Buttons: Open in VS Code, Open folder. This is the pane's **Details** tab.
+- **S-DT-2** The pane has tabs **Details | Changes | Files** (S-DT-4; user decision 17/11/2026: Changes moved here from the chat view's tab strip, as Orca keeps Source Control in its right panel). The Changes tab carries the number of changed files (distinct paths of `git status`) in a badge, shown whichever tab is open and hidden at 0; its status is loaded when the pane opens, not when the tab does. **Ctrl Shift G** (Orca's Source Control key) opens the pane on the Changes tab for the open session, also while typing; pressing it again changes nothing.
+- **S-DT-3** A file picked in the Changes tab opens its diff in the **main area**, in place of the chat or terminal, under the session's header: a bar with "← Back to chat" ("← Back to terminal" for a terminal session) and the file's status letter and path, then the diff (S-CG-2). The row of the open diff is marked. The diff follows the file when it is staged (Changes → Staged) and is read again with every new status; it closes by itself when the file is no longer changed (committed, discarded, put back) and when any session is opened, the same one included. While it is open the chat is not on screen, so A and D do not answer a permission request (S-CH-7).
+- **S-DT-4** The pane's third tab, **Files** (user decision 17/11/2026, Orca's Explorer): the session's folder as a tree, that is its worktree, or the project's folder for a session of a folder project. Folders first, then files, each by name ignoring case. `.git` and what git ignores (`.gitignore`, `.git/info/exclude`, the global ignore file) are not listed, a tracked file always is; outside a repository nothing but `.git` is left out. A folder is read when it is **opened**, not before; the open folders are read again by the refresh button and when the worktree's changed files are no longer the same ones (one second after an agent file change, S-CG-4), and they stay open when the user changes tab or session. The tab is built only while it is open, so the other tabs ask for no files. An empty folder says so; a folder that cannot be read shows why in the tab.
+- **S-DT-5** A changed file shows its status letter and colour as in the Changes tab (S-CG-1), and a folder with a change somewhere inside it is marked. The **filter box** above the tree filters by name over the whole folder, not only the folders that are open: it shows the files whose path contains the text (ignoring case; at most 300, and it says so when there are more), as a tree with their folders open, asking the core once the typing has paused (200 ms). Clearing the box (or its clear button) brings the tree back as it was.
+- **S-DT-6** The tree is an ARIA tree: `role=tree` named "Session files", every row a `treeitem` with `aria-level`, a folder with `aria-expanded`, the open file with `aria-selected`; one Tab stop that follows the row last used; ↑ ↓ Home End move; → opens a shut folder, or goes into an open one; ← shuts an open folder, or goes out to the folder a row is in; Enter or Space opens a file or opens and shuts a folder; the menu key or Shift+F10 opens the row's menu (S-DT-8).
+- **S-DT-7** A file picked in the tree opens in the **main area**, read only, in place of the chat or terminal, under the bar of S-DT-3 ("← Back to chat", or terminal, and its path): code in monospace with a number for each line (the numbers are a column of their own, so copying takes only the code); Markdown (`.md`, `.markdown`) rendered as the chat renders it (no raw HTML, no image from the network, a link copies its address); a binary file (a NUL byte in its first 8 KB) or one over 1 MB is not shown, only a message with its size and an Open in VS Code button. The file is read again whenever the worktree's status is. The core reads and lists only inside the folder: `..`, an absolute path, a drive, and a symlink or junction that leads out of it are refused with "Path must stay inside the worktree".
+- **S-DT-8** Right-click on a row (or the menu key): **Copy path** (the full path) and **Open in VS Code** (`open_in_editor` with the full path), for a file and for a folder.
 
 ## 10. Split view
 

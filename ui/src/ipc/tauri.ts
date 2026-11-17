@@ -8,6 +8,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -32,6 +33,9 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { FileEntry } from "../bindings/FileEntry";
+import type { FileMatches } from "../bindings/FileMatches";
+import type { FileRead } from "../bindings/FileRead";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -145,6 +149,10 @@ export class TauriApi implements Api {
 
   repoBranches(repoId: string): Promise<string[]> {
     return invoke<string[]>("repo_branches", { repoId });
+  }
+
+  sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {
+    return invoke<BranchPlan | null>("session_branch_plan", { input });
   }
 
   openInEditor(path: string): Promise<void> {
@@ -316,5 +324,16 @@ export class TauriApi implements Api {
   // ---- slash commands (S-CH-10) ----
   sessionCommands(id: string): Promise<AgentCommand[]> {
     return invoke<AgentCommand[]>("session_commands", { id });
+  }
+
+  // ---- Files tab (S-DT-4..7) ----
+  filesList(sessionId: string, dir: string): Promise<FileEntry[]> {
+    return invoke<FileEntry[]>("files_list", { sessionId, dir });
+  }
+  filesRead(sessionId: string, path: string): Promise<FileRead> {
+    return invoke<FileRead>("files_read", { sessionId, path });
+  }
+  filesFind(sessionId: string, query: string): Promise<FileMatches> {
+    return invoke<FileMatches>("files_find", { sessionId, query });
   }
 }

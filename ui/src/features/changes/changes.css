@@ -1,7 +1,7 @@
 /*
- * The Changes tab: the mockup's `.chg` rows, `.diffbox` and `.commitcard` of the final "consumer" layer on tokens. A file
- * list with the commit box pinned under it on the left, the diff on the right; when the main area is narrow (the Details
- * pane is open) the diff goes under the list instead.
+ * The Changes tab of the Details pane (the mockup's `.chg` rows and `.commitcard` of the final "consumer" layer on tokens):
+ * a header, the file list, and the commit box pinned under it, all in the pane's 340 px column. The diff of the picked file
+ * (`.chg-diff`, `.dl`, the mockup's `.diffbox`) is drawn by DiffPage in the main area.
  */
 
 .changes {
@@ -10,7 +10,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  container-type: inline-size;
   background: var(--surface);
 }
 
@@ -92,21 +91,7 @@
   overflow-wrap: anywhere;
 }
 
-.chg-body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-
 /* ---- the file list and the commit box ---- */
-.chg-side {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: 360px;
-  min-height: 0;
-  border-right: 1px solid var(--line);
-}
 .chg-list {
   flex: 1;
   min-height: 0;
@@ -440,35 +425,9 @@
   cursor: pointer;
 }
 
-/* a narrower main area (the Details pane is open): a slimmer list and gutters; below that the diff goes under the list */
+/* a narrower main area (the Details pane is open): slimmer gutters */
 @container (max-width: 760px) {
-  .chg-side {
-    width: 290px;
-  }
   .dl {
     grid-template-columns: 40px 40px 16px minmax(0, 1fr);
-  }
-}
-@container (max-width: 520px) {
-  .chg-body {
-    flex-direction: column;
-  }
-  .chg-side {
-    flex: 0 1 auto;
-    width: auto;
-    max-height: 62%;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .chg-list {
-    min-height: 112px;
-  }
-  .chg-commit textarea {
-    min-height: 40px;
-    max-height: 72px;
-  }
-  .chg-diff {
-    flex: 1 1 0;
-    min-height: 110px;
   }
 }

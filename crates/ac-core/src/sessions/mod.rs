@@ -17,8 +17,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    CreateSessionInput, ProjectKind, Session, SessionMode, SessionPatch, SessionPeek, SessionState,
-    TranscriptItem, WorkStatus, Worktree,
+    BranchPlan, CreateSessionInput, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch,
+    SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -38,6 +38,19 @@ pub struct SessionService {
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     worktrees: Mutex<()>,
     first_message_prefixes: Mutex<HashMap<String, String>>,
+}
+
+/// The repo a session is made in: the one asked for, else the project's first. A folder project has none.
+fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&'a Repo>> {
+    if project.kind == ProjectKind::Folder {
+        return Ok(None);
+    }
+    match repo_id {
+        Some(id) => project.repos.iter().find(|r| r.id == id),
+        None => project.repos.first(),
+    }
+    .map(Some)
+    .ok_or_else(|| CoreError::NotFound("repository in project".into()))
 }
 
 impl RuntimeReporter for SessionService {
@@ -110,17 +123,7 @@ impl SessionService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let project = self.projects.get(&input.project_id)?;
-        let repo = if project.kind == ProjectKind::Folder {
-            None
-        } else {
-            Some(
-                match &input.repo_id {
-                    Some(id) => project.repos.iter().find(|r| &r.id == id),
-                    None => project.repos.first(),
-                }
-                .ok_or_else(|| CoreError::NotFound("repository in project".into()))?,
-            )
-        };
+        let repo = pick_repo(&project, input.repo_id.as_deref())?;
         let host_id = input.host_id.unwrap_or_else(|| "local".into());
         // Reject missing foreign keys before creating anything on disk.
         {
@@ -167,15 +170,14 @@ impl SessionService {
                 creature = pick_creature(&taken, seed);
             }
         }
-        let slug = match &input.branch {
-            Some(branch) => branch.clone(),
-            None => input
-                .name
-                .as_deref()
-                .map(slugify)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| creature.clone()),
-        };
+        // The folder is named after the name; without one, after the branch; without either, after the creature.
+        let slug = input
+            .name
+            .as_deref()
+            .map(slugify)
+            .filter(|s| !s.is_empty())
+            .or_else(|| input.branch.clone())
+            .unwrap_or_else(|| creature.clone());
         let mut cwd = project.root_path.clone();
         let worktree = if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
@@ -272,6 +274,40 @@ impl SessionService {
             }
         }
         self.get(&session.id)
+    }
+
+    /// What `create` would do about the branch of this input (S-CW-10), for the Create dialog to ask while the user types.
+    /// `None` while there is nothing to decide: a folder project has no branch, and with neither a name nor a branch the
+    /// creature name `create` picks is free by construction.
+    pub fn branch_plan(&self, input: &CreateSessionInput) -> Result<Option<BranchPlan>> {
+        let project = self.projects.get(&input.project_id)?;
+        let Some(repo) = pick_repo(&project, input.repo_id.as_deref())? else {
+            return Ok(None);
+        };
+        let repo_path = Path::new(&repo.path);
+        let branch = match (&input.branch, input.name.as_deref().map(slugify)) {
+            (Some(branch), _) => branch.clone(),
+            (None, Some(slug)) if !slug.is_empty() => branch_name(
+                &project.config.branch_prefix,
+                git::user_name(repo_path).as_deref(),
+                &slug,
+            ),
+            _ => return Ok(None),
+        };
+        let branches = worktree::list_branches(repo_path)?;
+        let mut free_name = branch.clone();
+        for n in 2u64.. {
+            if !branches.contains(&free_name) {
+                break;
+            }
+            free_name = format!("{branch}-{n}");
+        }
+        Ok(Some(BranchPlan {
+            exists: branches.contains(&branch),
+            checked_out_at: worktree::checked_out_at(repo_path, &branch)?,
+            branch,
+            free_name,
+        }))
     }
 
     pub fn list(&self) -> Result<Vec<Session>> {
@@ -583,53 +619,24 @@ impl SessionService {
         Ok(session)
     }
 
-    pub fn rename_from_first_message(
-        &self,
-        id: &str,
-        text: &str,
-    ) -> Result<Option<(String, String)>> {
-        let reservation = self
-            .worktrees
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let renamed = {
-            let mut conn = self.db.conn();
-            let tx = conn.transaction()?;
-            let mut session = queries::get(&tx, id)?;
-            if !session.auto_named {
-                return Ok(None);
+    /// The first message names a session that still has its creature name: the title becomes the message's first four
+    /// words (S-CW-9). The branch and the worktree keep the name they were created with (user decision 17/11/2026), and a
+    /// message with no words (an attachment alone) names nothing: the next one does.
+    pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
+        let title = first_words(text, 4);
+        let session = {
+            let conn = self.db.conn();
+            let mut session = queries::get(&conn, id)?;
+            if !session.auto_named || title.is_empty() {
+                return Ok(());
             }
-            session.title = first_words(text, 4);
-            let slug = slugify(&session.title);
-            let renamed = match &session.worktree {
-                Some(w) if !slug.is_empty() => {
-                    let new = w.branch.replace(&session.creature, &slug);
-                    worktree::rename_branch(Path::new(&session.cwd), &w.branch, &new)?;
-                    tx.execute(
-                        "UPDATE worktrees SET branch = ?2 WHERE id = ?1",
-                        rusqlite::params![w.id, new],
-                    )?;
-                    Some((w.branch.clone(), new))
-                }
-                _ => None,
-            };
+            session.title = title;
             session.auto_named = false;
             session.updated_at = now_rfc3339();
-            queries::save(&tx, &session)?;
-            tx.commit()?;
-            renamed
+            queries::save(&conn, &session)?;
+            session
         };
-        drop(reservation);
-        if let Some((old, new)) = &renamed {
-            self.append_event(
-                id,
-                AgentEvent::Notice {
-                    text: format!("Renamed branch {old} → {new}"),
-                },
-            )?;
-        } else {
-            self.sink.emit(CoreEvent::SessionChanged(self.get(id)?));
-        }
-        Ok(renamed)
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        Ok(())
     }
 }

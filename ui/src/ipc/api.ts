@@ -1,6 +1,7 @@
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -24,6 +25,9 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { FileEntry } from "../bindings/FileEntry";
+import type { FileMatches } from "../bindings/FileMatches";
+import type { FileRead } from "../bindings/FileRead";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -95,6 +99,12 @@ export interface Api {
   sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string): Promise<string[]>;
+  /**
+   * What `sessionCreate` would do about the branch of this input (only `project_id`, `repo_id`, `name` and `branch` count):
+   * the branch it uses, whether that exists, where it is checked out, and the first free name beside it. `null` when there is
+   * nothing to decide (a folder project, or neither a name nor a branch). The Create dialog asks while the user types.
+   */
+  sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
   /**
@@ -181,4 +191,16 @@ export interface Api {
   // ---- slash commands (S-CH-10) ----
   /** The commands the session's agent offers, in its order: `[]` for an agent that has none (Codex) and until its process has told the app. `commands-changed` brings every later list. */
   sessionCommands(id: string): Promise<AgentCommand[]>;
+
+  // ---- Files tab (S-DT-4..7) ----
+  /**
+   * What is directly inside `dir` of the session's folder (its worktree, or the project's folder for a folder session; `""` is the
+   * folder itself): folders first, then files, each in name order, without `.git` and what git ignores. `path` is from the root,
+   * with `/`. Rejects "Path must stay inside the worktree" for a path that leaves the folder.
+   */
+  filesList(sessionId: string, dir: string): Promise<FileEntry[]>;
+  /** One file for the viewer: its text, or `binary`, or `too_large` (over 1 MB) with its size. Rejects as `filesList` does, and for a folder or a file that is not there. */
+  filesRead(sessionId: string, path: string): Promise<FileRead>;
+  /** The files whose path contains `query` (ignoring case, at most 300, in path order); nothing for a blank query. */
+  filesFind(sessionId: string, query: string): Promise<FileMatches>;
 }

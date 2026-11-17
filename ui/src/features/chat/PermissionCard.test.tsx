@@ -177,15 +177,8 @@ test("the keys answer the latest request nobody has answered, and nothing once n
   expect(api.calls).toHaveLength(before);
 });
 
-test("the keys do not answer from the Terminal or Changes tab", async () => {
-  const { api, user } = await renderChat("s-perm");
-  await user.click(screen.getByRole("tab", { name: "Thay đổi" }));
-  await user.keyboard("a");
-  expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
-  await user.click(screen.getByRole("tab", { name: "Chat" }));
-  await user.keyboard("a");
-  expect(api.calls.at(-1)?.name).toBe("sessionPermission");
-});
+// "the keys do not answer from the Terminal or Changes tab" moved to ChatView.viewer.test.tsx: the tabs are gone (17/11/2026),
+// what hides the chat now is a diff in the main area, and the keys stay quiet behind it too.
 
 test("Esc in the reason box belongs to the box: it does not stop the agent", async () => {
   const { api, user } = await renderChat("s-perm");

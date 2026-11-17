@@ -91,6 +91,7 @@ fn main() {
             commands::sessions::session_sleep,
             commands::sessions::session_wake,
             commands::sessions::repo_branches,
+            commands::sessions::session_branch_plan,
             commands::sessions::session_send,
             commands::sessions::session_stop,
             commands::sessions::session_queue_list,
@@ -120,7 +121,10 @@ fn main() {
             commands::ledger::ledger_badges,
             commands::app::health_check,
             commands::app::logs_dir,
-            commands::sessions::session_commands
+            commands::sessions::session_commands,
+            commands::files::files_list,
+            commands::files::files_read,
+            commands::files::files_find
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

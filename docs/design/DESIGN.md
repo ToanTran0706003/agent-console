@@ -9,8 +9,9 @@ Consumer messaging world: Messenger-class polish on a conversation-first layout.
 | Title bar | 42px, same surface as the app, product name left, pill search centred |
 | Navigation rail | 232px labelled (collapses to 76px); 12px-radius items; Approvals carries the only red count badge; projects are coloured rounded monograms (project colour from data) |
 | Conversation list | 372px on the grouped ground; 24px project title, blue New session pill, filter pills (active = inverted); repo header, then one 16px-radius white card per branch; rows 44px round avatar + title + time + one preview line; inset separators start after the avatar |
-| Conversation | Header with group avatar, 16px bold title, state, branch pill, segmented Chat / Terminal / Changes; bubbles; quick replies as outlined pills; pill composer with round send button |
-| Chat info | Right pane: centred group avatar and title, pill tabs, soft grey boxes |
+| Conversation | Header with group avatar, 16px bold title, state, branch pill; no tab strip (a session shows only what it was created as: bubbles, quick replies as outlined pills and the pill composer with round send button for a chat, the terminal for a terminal session; user decision 17/11/2026). A picked file's diff takes the area under the header: a 44px bar with a pill **← Back to chat** (or terminal), the status letter and path, then the diff on `--bg2` |
+| Chat info | Right pane: pill tabs **Details \| Changes \| Files** (the Changes tab carries a `--blue-soft` count of changed files; each panel scrolls on its own), then on Details the centred group avatar and title and soft grey boxes, on Changes the branch row, the grouped file list and the commit box pinned under it, on Files a pill filter box with a refresh button and the folder as a tree (28px rows, 14px indent per level, chevron, folder or file icon, name; a changed file's name and letter take the Changes tab's colour, a folder with a change inside gets a small amber dot) |
+| File viewer | Takes the conversation's area under the header, like a diff: the 44px bar with the pill **← Back to chat**, then the path (folder part dimmed, name bold). Code on `--bg2` in 12.5px Cascadia Mono with a right-aligned line-number column that stays put when a long line scrolls sideways; Markdown on `--surface`, 760px measure, as in the chat; a binary or over-1 MB file shows one sentence and a pill **Open in VS Code** |
 
 ## Tokens
 
@@ -38,11 +39,12 @@ User decision 16/11/2026: replicate Orca's composer. Source of truth: Orca's own
 
 - Modal, 512px. Title "Tạo worktree / Create worktree". Opens from a project's + ("Tạo worktree mới cho {project}") or Ctrl N.
 - Order: **Project** (small + = Add project) | **Run on** (two columns) → **Create From [Optional]** with a compact "Branch from" chip on the label row, underline tabs Smart · {ticket source} · Branch · Name, one input (native datalist suggestions) → **Agent [Optional]** (Agent team / Claude Code / Codex / Blank Terminal, "Set as default", gear → settings) → **Advanced** toggle (Branch name `feature/my-branch`, Parent worktree, Note) → footer with only **Create  Ctrl ↵**.
-- Nothing is required. An empty name gets a random marine-creature name (Orca's pool, lowercase, never shown as a placeholder); the first message you send renames the session and branch from its first ≤4 words.
+- Nothing is required. An empty name gets a random marine-creature name (Orca's pool, lowercase, never shown as a placeholder); the first message you send renames the session (not its branch) from its first ≤4 words (user decision 17/11/2026: the branch keeps the name it was created with).
 - No prompt box: the agent opens and waits; you type the first message in the chat, as in Orca.
 - Keys: Enter in the name → Agent picker; Enter on the Agent picker → Create; Ctrl+Enter anywhere → Create; Esc closes.
 - Our only addition: the session form (Messages / Terminal) as a small segmented control on the Agent label row, remembered (`ac-nsmode`); hidden for Blank Terminal.
-- Left out on purpose: GitHub/Linear/GitLab tabs (not connected here), the source popover with "Use … as workspace name", setup-script block, sparse checkout, "Create more", existing-branch radio. Dropped from the old dialog: message box, attachments, AI account, run-after, plan approval, risk flag (project settings cover them).
+- **Branch for this worktree** (user decision 17/11/2026, Orca's radio group): appears under the name field only when the branch the form leads to already exists. Two outlined options on `--surface`, the chosen one on `--blue-soft` with a `--blue` border: **New branch** ("Create a new local branch", with the "New branch name" field, placeholder "Automatic name") and **Existing branch** ("New commits go on this branch."). A refusal (a branch another worktree has checked out, a new name that exists) is one line in `--bad` inside the option it belongs to, and Create is disabled while it stands. In Vietnamese "branch" is "nhánh" (S-GL-1).
+- Left out on purpose: GitHub/Linear/GitLab tabs (not connected here), the source popover with "Use … as workspace name", setup-script block, sparse checkout, "Create more". Dropped from the old dialog: message box, attachments, AI account, run-after, plan approval, risk flag (project settings cover them).
 
 ## Add a project (1:1 with Orca)
 

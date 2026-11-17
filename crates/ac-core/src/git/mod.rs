@@ -96,6 +96,16 @@ pub fn run_git_stdin(cwd: &Path, args: &[&str], stdin: &str) -> Result<String, G
     run(cwd, args, Some(stdin), &[0])
 }
 
+/// Like `run_git_stdin`, for a command whose exit code 1 is an answer too (`check-ignore`: nothing ignored).
+pub fn run_git_stdin_allow_codes(
+    cwd: &Path,
+    args: &[&str],
+    stdin: &str,
+    allowed_codes: &[i32],
+) -> Result<String, GitError> {
+    run(cwd, args, Some(stdin), allowed_codes)
+}
+
 pub fn git_version() -> Option<String> {
     let cwd = std::env::current_dir().ok()?;
     let version = run_git(&cwd, &["--version"]).ok()?;

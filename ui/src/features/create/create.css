@@ -260,6 +260,80 @@
   line-height: 1.4;
 }
 
+/* "Branch for this worktree" (S-CW-10): two options, the chosen one outlined, with the name field and the reasons inside */
+.cw-bf {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cw-bf legend {
+  padding: 0;
+  margin-bottom: 2px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+.cw-bf .cw-help {
+  margin: 0 0 2px;
+}
+.cw-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.cw-opt.on {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.cw-opt > input[type="radio"] {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+}
+.cw-opt-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cw-opt-t {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cw-opt-d {
+  color: var(--sub);
+  font-size: 12px;
+}
+.cw-opt-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.cw-opt-sub label {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+.cw-bad {
+  margin-top: 6px;
+  color: var(--bad);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* footer: the error above, then Create with its shortcut */
 .cw-foot {
   display: flex;

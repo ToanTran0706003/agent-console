@@ -112,7 +112,7 @@ export function Transcript(props: { sessionId: string }) {
   const kindAt = (i: number) => (i < blocks.length ? blocks[i]?.kind : draft ? "assistant" : undefined);
   return (
     <div className="tr" data-testid="transcript">
-      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.tabChat")} data-testid="transcript-list">
+      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <p className="chat-empty">{t("chat.empty")}</p> : null}
         {blocks.map((block, i) => (
           <BlockView key={keyOf(block)} sessionId={props.sessionId} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />

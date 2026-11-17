@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import { useT, type Key } from "../../i18n";
 import { Icon } from "../../ui/Icon";
-
-export type Group = "staged" | "changes" | "untracked";
-/** The file whose diff is open: a partly staged file is in two lists, so the list is part of the identity. */
-export type Selection = { group: Group; path: string };
+import type { Group, Selection } from "./diff";
 
 const GROUPS: { id: Group; label: Key }[] = [
   { id: "staged", label: "changes.group.staged" },
@@ -14,7 +11,7 @@ const GROUPS: { id: Group; label: Key }[] = [
 ];
 
 /** What a status letter looks like and says: `?` is an untracked file, which reads as a new one. */
-const LETTERS: Record<string, { look: string; word: Key }> = {
+export const LETTERS: Record<string, { look: string; word: Key }> = {
   M: { look: "mod", word: "changes.status.M" },
   T: { look: "mod", word: "changes.status.T" },
   A: { look: "add", word: "changes.status.A" },
