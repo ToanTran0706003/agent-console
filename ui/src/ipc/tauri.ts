@@ -214,4 +214,8 @@ export class TauriApi implements Api {
   notifyTest(): Promise<void> {
     return invoke<void>("notify_test");
   }
+
+  openFolder(path: string): Promise<void> {
+    return invoke<void>("open_folder", { path });
+  }
 }

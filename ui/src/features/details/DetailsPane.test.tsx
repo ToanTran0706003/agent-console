@@ -1,0 +1,201 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import App from "../../app/App";
+import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
+import { subscribeSessions, useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+import { useFlash } from "../../ui/flash";
+import { DetailsPane } from "./DetailsPane";
+
+const SID = "s-a1";
+const NOT_FOUND = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+/** The pane with the stores `App` would have loaded. */
+async function renderDetails(id: string, api = new FakeApi()) {
+  const r = renderWithApi(<DetailsPane sessionId={id} />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+  });
+  return r;
+}
+
+/** The text of the `<dd>` that goes with a `<dt>`. */
+const valueOf = (term: string) => screen.getByText(term, { selector: "dt" }).nextElementSibling!;
+const has = (term: string) => screen.queryByText(term, { selector: "dt" }) !== null;
+const pad = (n: number) => String(n).padStart(2, "0");
+
+test("details_shows_fields_and_copies_path", async () => {
+  const api = new FakeApi();
+  const session = api.sessions.find(s => s.id === SID)!;
+  const { user } = await renderDetails(SID, api);
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  expect(screen.getByRole("complementary", { name: "Chi tiết phiên" })).toBeInTheDocument();
+  expect(valueOf("Dự án")).toHaveTextContent("Project A");
+  expect(valueOf("Repo")).toHaveTextContent("api");
+  expect(valueOf("Worktree")).toHaveTextContent(session.worktree!.path);
+  expect(valueOf("Nhánh")).toHaveTextContent("demo/sua-loi-don-hang");
+  expect(valueOf("Nhánh gốc")).toHaveTextContent("main");
+  expect(valueOf("Máy chủ")).toHaveTextContent("Máy này");
+  expect(valueOf("Agent")).toHaveTextContent("Claude Code");
+  expect(valueOf("Tài khoản")).toHaveTextContent("Mặc định");
+  expect(valueOf("Ticket")).toHaveTextContent("–");
+  const created = new Date(session.created_at);
+  expect(valueOf("Tạo lúc")).toHaveTextContent(`${pad(created.getDate())}/${pad(created.getMonth() + 1)}/${created.getFullYear()} ${pad(created.getHours())}:${pad(created.getMinutes())}`);
+  await user.click(screen.getByRole("button", { name: "Sao chép đường dẫn" }));
+  expect(writeText).toHaveBeenCalledWith(session.worktree!.path);
+  await waitFor(() => expect(useFlash.getState().text).toBe("Đã sao chép đường dẫn"));
+});
+
+test("the worktree path is in monospace", async () => {
+  await renderDetails(SID);
+  expect(valueOf("Worktree").querySelector("code")).not.toBeNull();
+});
+
+test("the account is its label, the ticket is the ticket, the agent follows the session", async () => {
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { account_id: "acc-claude" });
+  await renderDetails("s-wait", api);
+  await waitFor(() => expect(valueOf("Tài khoản")).toHaveTextContent("Claude"));
+  expect(valueOf("Ticket")).toHaveTextContent("UAT-95");
+});
+
+test("a codex terminal session on another project", async () => {
+  await renderDetails("s-sleep");
+  expect(valueOf("Dự án")).toHaveTextContent("Project C");
+  expect(valueOf("Agent")).toHaveTextContent("Codex");
+});
+
+test("note_saves_on_blur_only_when_changed", async () => {
+  const { api, user } = await renderDetails(SID);
+  const note = await screen.findByRole("textbox", { name: /note|ghi chú/i });
+  await user.click(note);
+  await user.tab();
+  expect(api.calls.some(c => c.name === "sessionUpdate")).toBe(false);
+  await user.type(note, "x");
+  await user.tab();
+  expect(api.calls.find(c => c.name === "sessionUpdate")?.args).toEqual([SID, { note: "x" }]);
+});
+
+test("the note shows what the session has, follows a change from elsewhere and saves nothing for it", async () => {
+  const { api } = await renderDetails("s-wait");
+  const off = subscribeSessions(api); // what App's wireStores does
+  const note = screen.getByRole("textbox", { name: "Ghi chú" });
+  expect(note).toHaveValue("check totals");
+  await act(async () => {
+    await api.sessionUpdate("s-wait", { note: "from the menu" });
+  });
+  expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveValue("from the menu");
+  expect(api.calls.filter(c => c.name === "sessionUpdate")).toHaveLength(1); // only the one the test made
+  off();
+});
+
+test("a failed save of the note is flashed and the text stays", async () => {
+  const { api, user } = await renderDetails(SID);
+  const note = await screen.findByRole("textbox", { name: "Ghi chú" });
+  api.failNext("sessionUpdate", "database is locked");
+  await user.type(note, "keep");
+  await user.tab();
+  await waitFor(() => expect(useFlash.getState().text).toBe("database is locked"));
+  expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveValue("keep");
+});
+
+test("open_buttons_call_api_and_flash_errors", async () => {
+  const api = new FakeApi();
+  const path = api.sessions.find(s => s.id === SID)!.worktree!.path;
+  const { user } = await renderDetails(SID, api);
+  await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
+  expect(api.calls.at(-1)).toEqual({ name: "openInEditor", args: [path] });
+  await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
+  expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: [path] });
+  expect(useFlash.getState().text).toBeNull();
+  api.failNext("openInEditor", NOT_FOUND);
+  await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
+  await waitFor(() => expect(useFlash.getState().text).toBe(NOT_FOUND));
+  api.failNext("openFolder", "Path does not exist");
+  await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
+  await waitFor(() => expect(useFlash.getState().text).toBe("Path does not exist"));
+});
+
+test("children_links_open_child", async () => {
+  const { user } = await renderDetails(SID);
+  const children = screen.getByRole("group", { name: "Phiên con" });
+  expect(within(children).getAllByRole("button").map(b => b.textContent)).toEqual(["Báo cáo doanh thu", "Tài liệu API"]);
+  await user.click(within(children).getByRole("button", { name: "Báo cáo doanh thu" }));
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-a2" });
+});
+
+test("the parent is a link that opens it", async () => {
+  const { user } = await renderDetails("s-a2");
+  expect(screen.queryByRole("group", { name: "Phiên con" })).toBeNull();
+  await user.click(within(screen.getByRole("group", { name: "Phiên cha" })).getByRole("button", { name: "Sửa lỗi đơn hàng" }));
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-a1" });
+});
+
+test("a session with no parent and no children shows neither", async () => {
+  await renderDetails("s-run");
+  expect(screen.queryByRole("group", { name: "Phiên cha" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Phiên con" })).toBeNull();
+});
+
+test("no_worktree_hides_git_fields", async () => {
+  const api = new FakeApi();
+  api.sessions.find(s => s.id === "s-exit")!.worktree = null;
+  await renderDetails("s-exit", api);
+  expect(has("Dự án")).toBe(true);
+  expect(has("Máy chủ")).toBe(true);
+  expect(has("Agent")).toBe(true);
+  for (const hidden of ["Worktree", "Nhánh", "Nhánh gốc"]) expect(has(hidden), hidden).toBe(false);
+  expect(screen.queryByRole("button", { name: "Mở trong VS Code" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Mở thư mục" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sao chép đường dẫn" })).toBeNull();
+});
+
+test("a session that is gone, or not yet loaded, draws nothing", async () => {
+  const { container } = await renderDetails("nope");
+  expect(container).toBeEmptyDOMElement();
+});
+
+test("English labels", async () => {
+  setLanguage("en");
+  await renderDetails(SID);
+  expect(screen.getByRole("complementary", { name: "Session details" })).toBeInTheDocument();
+  expect(valueOf("Project")).toHaveTextContent("Project A");
+  expect(valueOf("Base")).toHaveTextContent("main");
+  expect(valueOf("Host")).toHaveTextContent("This computer");
+  expect(valueOf("Account")).toHaveTextContent("Default");
+  expect(valueOf("Created")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open in VS Code" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open folder" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy path" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Note" })).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Child sessions" })).toBeInTheDocument();
+});
+
+test("App puts the pane in the right column while Details is on and a chat is open, and takes it away elsewhere", async () => {
+  const { user } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  expect(screen.queryByRole("complementary", { name: "Chi tiết phiên" })).toBeNull();
+  await act(async () => useUi.getState().openSession(SID));
+  await user.click(await screen.findByRole("button", { name: "Chi tiết" }));
+  expect(await screen.findByRole("complementary", { name: "Chi tiết phiên" })).toBeInTheDocument();
+  expect(document.querySelector(".app")).toHaveClass("details-open");
+  act(() => useUi.getState().setView("grid"));
+  expect(screen.queryByRole("complementary", { name: "Chi tiết phiên" })).toBeNull();
+  expect(document.querySelector(".app")).not.toHaveClass("details-open");
+  act(() => useUi.getState().setView("chat"));
+  expect(await screen.findByRole("complementary", { name: "Chi tiết phiên" })).toBeInTheDocument();
+});
+
+test("the pane follows the open session", async () => {
+  const { user } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  await act(async () => useUi.getState().openSession(SID));
+  await user.click(await screen.findByRole("button", { name: "Chi tiết" }));
+  await waitFor(() => expect(valueOf("Nhánh")).toHaveTextContent("demo/sua-loi-don-hang"));
+  await act(async () => useUi.getState().openSession("s-wait"));
+  await waitFor(() => expect(valueOf("Ticket")).toHaveTextContent("UAT-95"));
+});

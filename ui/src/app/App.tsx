@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { DetailsPane } from "../features/details/DetailsPane";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { StatusBar } from "../features/statusbar/StatusBar";
@@ -30,6 +31,7 @@ export default function App() {
   const view = useUi(s => s.view);
   const dialog = useUi(s => s.dialog);
   const currentSessionId = useUi(s => s.currentSessionId);
+  const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -91,12 +93,14 @@ export default function App() {
   if (phase.name === "failed") return <StartupFailure message={phase.message} />;
   if (phase.name === "loading") return null;
 
+  // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
+  const showDetails = detailsOpen && view === "chat" && openSession !== undefined;
   return (
-    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${detailsOpen ? " details-open" : ""}`}>
+    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
       <main className="main">{view === "chat" && <ChatView />}</main>
-      {detailsOpen && <aside className="details" />}
+      {showDetails && <DetailsPane sessionId={openSession.id} />}
       <StatusBar />
       <Flash />
       <CreateWorktreeDialog />

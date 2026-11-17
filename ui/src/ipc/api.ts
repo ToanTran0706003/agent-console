@@ -77,7 +77,7 @@ export interface Api {
   sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string): Promise<string[]>;
-  /** Opens a folder in VS Code (`code <path>`). Rejects with "VS Code (code) not found on PATH" when it is not installed. */
+  /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
@@ -121,4 +121,6 @@ export interface Api {
   uiSetOpenSession(id: string | null): Promise<void>;
   /** Shows a test toast in the current language. Rejects with the reason when Windows refuses it. */
   notifyTest(): Promise<void>;
+  /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
+  openFolder(path: string): Promise<void>;
 }

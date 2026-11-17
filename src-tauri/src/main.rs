@@ -95,7 +95,8 @@ fn main() {
             commands::git::git_commit,
             commands::usage::usage_list,
             commands::notify::ui_set_open_session,
-            commands::notify::notify_test
+            commands::notify::notify_test,
+            commands::system::open_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");

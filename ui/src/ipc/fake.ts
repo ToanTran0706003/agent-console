@@ -618,6 +618,11 @@ export class FakeApi implements Api {
     this.log("notifyTest");
   }
 
+  /** Opens nothing; a test makes it fail with `failNext("openFolder", …)`. */
+  async openFolder(path: string): Promise<void> {
+    this.log("openFolder", path);
+  }
+
   /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
   private statusOf(sessionId: string): GitStatus {
     const session = this.sessionById(sessionId);

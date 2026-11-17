@@ -714,6 +714,10 @@ git commit -m "feat(M7-T05): Windows notifications for permission requests and f
 ### Task M7-T06: Details pane + Open in VS Code / Open folder
 
 > NOTE (M2-T08, 17/11): `crates/ac-core/src/open.rs` and `src-tauri/src/commands/system.rs` already exist, with `open_in_editor` (`code.cmd <path>`, spawn without waiting) and the private `open_with(program, path)`, and `Api.openInEditor` is wired end to end. This task edits those files (the `code.cmd` call becomes `editor_command` + `interpret_editor_exit`, and it adds `open_folder`) instead of creating them; its `lib.rs` line `pub mod open;` is already there.
+> NOTE (M7-T06, 17/11): done (implementer B, `m6/ui`). Core: `open.rs` now has `editor_command`, `interpret_editor_exit`, `open_in_editor` (checks the path, then `cmd /C code <path>` with `CREATE_NO_WINDOW`, waits up to 5 s), `explorer_should_report` and `open_folder`; `open_in_editor` and `open_folder` reject a missing path with `Path does not exist`. src-tauri: `open_folder` in `commands/system.rs` (the `open_in_editor` command already delegated). UI: `Api.openFolder`, `DetailsPane` (`aside.details`, so it sits in the grid cell `app/layout.css` gives it), `App` shows it only while Details is on, the chat view is showing and the open session exists (the `details-open` class follows), `details.*` keys, an `Icon` named `copy`. The note box is uncontrolled and keyed by the session's note, so a change made elsewhere (the Edit details dialog) replaces its text and a save does not loop. The pane hides Repo as well as Worktree, Branch and Base for a session without a worktree.
+> DEVIATION: this task changes `ac-core` (the `open.rs` the plan itself asks for; the other core code of M6/M7 was left as Codex wrote it). Beyond the plan: on Windows `open_in_editor` first looks for `code.cmd`/`code.exe`… on the PATH (`code_on_path`). Measured on this machine (en-US Windows 11): `cmd /C <missing command>` exits with **1**, not 9009, and prints "… is not recognized …" in the language of the system, so on a Vietnamese Windows the "not recognized" test of `interpret_editor_exit` would never match; the PATH look-up gives the one clear message whatever the language. `interpret_editor_exit` still maps 9009 and "not recognized", and any other failure says its exit code and what `code` printed.
+> DEVIATION: `open_folder` does not wait for Explorer's answer: a thread reaps the process and logs a code `explorer_should_report` finds unusual (anything but 0, 1 or none), so a success never shows as an error.
+> NOTE (M7-T06, 17/11): tests. `crates/ac-core/tests/open_editor.rs` (Windows only, one function because it changes the PATH of the process) puts a stand-in `code.cmd` first on the PATH: a folder named `thư mục & dự án` arrives as one argument, a launcher that fails gives its exit code and message, no `code` gives the "Install 'code' command in PATH" text, and a launcher that is slow to answer is given up on after 5 s. In the real desktop app (9 checks, VS Code removed from its PATH, nothing opened): the pane shows the real fields, Copy path puts the worktree path on the clipboard, a note typed in it is saved by the core, "Mở trong VS Code" flashes the fix-it message, both commands refuse a folder that is gone, and a child session is listed and opens. Not tried: the success path of either button (it would open VS Code and an Explorer window on the user's screen).
 
 **Files:**
 - Create: `crates/ac-core/src/open.rs`
@@ -759,7 +763,7 @@ Below the list:
 - **Buttons:** "Open in VS Code" and "Open folder". Errors show as `flash(message)`.
 - A session without a worktree (Blank Terminal in a folder project) hides Worktree/Branch/Base and both buttons.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn editor_command_uses_cmd_wrapper() {
@@ -798,23 +802,23 @@ test('children_links_open_child', async () => { /* click child link → currentS
 test('no_worktree_hides_git_fields', async () => { /* … */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features open::`, then `npm --prefix ui test -- src/features/details`. Expected: unresolved module / missing component.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `open.rs` (plus `explorer_should_report`), the commands, the Api/FakeApi methods, `DetailsPane`, the CSS (mockup `drawInfo` look, trimmed to one panel), the App mount, the context-menu wiring and the i18n keys.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run the same commands. Expected: every test passes.
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/ac-core/src/open.rs crates/ac-core/src/lib.rs src-tauri/src ui/src/features/details ui/src/app/App.tsx ui/src/features/sessions ui/src/ipc ui/src/i18n

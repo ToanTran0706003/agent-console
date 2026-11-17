@@ -1,0 +1,191 @@
+/* The Details pane: the mockup's `drawInfo` look (`.top`, `.box`, `.kv`) on tokens, trimmed to one panel. The column's own
+   place (grid cell, border, scrolling) is `.details` in app/layout.css. */
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px 20px;
+}
+
+.dt-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.dt-av {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+.dt-head h2 {
+  max-width: 100%;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  overflow-wrap: anywhere;
+}
+.dt-state {
+  margin: 0;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dt-state.work {
+  color: var(--warn);
+}
+.dt-state.attention {
+  color: var(--org);
+}
+.dt-state.fail {
+  color: var(--bad);
+}
+.dt-state.done {
+  color: var(--ok);
+}
+
+/* soft box with the fields */
+.dt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg2);
+}
+.dt-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.dt-row dt {
+  color: var(--sub);
+  font-size: 12.5px;
+}
+.dt-row dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dt-row code {
+  font: 12px var(--mono);
+}
+.dt-path {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.dt-path code {
+  flex: 1;
+  min-width: 0;
+}
+.dt-copy {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.dt-copy:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+
+.dt-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dt-note textarea {
+  width: 100%;
+  min-height: 70px;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.dt-note textarea:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-soft);
+  outline: none;
+}
+
+.dt-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dt-links h3 {
+  margin: 0 0 2px;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dt-links button {
+  display: block;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--acc);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dt-links button:hover {
+  background: var(--blue-soft);
+}
+
+.dt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dt-actions button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dt-actions button:hover {
+  background: var(--bg3);
+}
