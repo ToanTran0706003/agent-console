@@ -525,7 +525,9 @@ Lifecycle:
 
 ### Task M4-T06: Send / queue / steer / stop + rename on first message
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done. The core part came first; then the src-tauri commands `session_send`, `session_stop`, `session_queue_list`, `session_queue_remove`, `session_queue_send_now` and `session_queue_clear`, `Api` / `TauriApi` / `FakeApi`, and `queue-changed` in `EventPayload`. Every queue command resolves with the whole queue, so a UI never merges one. `session_permission` is M4-T07's.
+> DEVIATION (17/11): two small core accessors in `runtime_chat.rs`, `ChatRuntime::queue_remove(id, queued_id)` and `queue_clear(id)`: `QueueStore::remove` / `clear` alone announce nothing, and ARCHITECTURE §6.2 says `queue-changed` goes out when the queue is edited, so the commands go through the runtime (it takes the session's operation lock and calls `emit_queue`, like `queue_send_now`). Test `queue_remove_and_clear_announce_the_new_queue` in `chat_send.rs` (RED: `no method named queue_remove found for struct Arc<ChatRuntime>`; GREEN: 9 cases in the file). `session_queue_list` reads the store directly.
+> DEVIATION (17/11): `fake.send.test.ts` has 10 cases, the plan's one plus the rest of what the fake does. The fake follows the core where the UI can see it: a steer into a working turn is preceded by `notice.steered`; `sessionStop` appends `notice.stopped`, moves to `waiting_input`, appends `turn_completed` and then sends the next queued message (the real CLI answers an interrupt with a `result`, which drains the queue); a stop on a session that runs no turn does nothing; a message to a sleeping session wakes it; a seeded working session (`s-run`) has no timer, so its turn only ends on Stop. An internal send (the drain, send now) is not in `calls`, so `calls.at(-1)` stays the last thing a component asked for.
 
 - [x] Core Step 1: add all planned Rust send tests in `tests/chat_send.rs`, plus selective queue-send-now coverage; retain the existing QueueStore unit test from M4-T05.
 - [x] Core Step 2: observe the missing SendOutcome/send/interrupt/queue_send_now/QueueChanged compiler errors before implementation. QueueStore was already implemented and tested in M4-T05.
@@ -579,7 +581,7 @@ FakeApi `sessionSend`:
 - `working` → push to the queue and emit `queue-changed`;
 - otherwise append a `user_message` item, set state `working`, and after 800 ms append `assistant_text` "Received: <text>" + `turn_completed`, set `waiting_input`, then drain one queued message.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   #[test] fn queue_store_orders_and_pops() {
@@ -625,21 +627,22 @@ FakeApi `sessionSend`:
   });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_send` and `cargo test -p ac-core --all-features sessions::queue` → FAIL (`no method named send`). UI test → FAIL (`sessionSend` not a function).
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_send` and `cargo test -p ac-core --all-features sessions::queue` → FAIL (`no method named send`). UI test → FAIL (`sessionSend` not a function).
 
-- [ ] **Step 3: Implement** the signatures and rules above. Remove the `#[ignore]` from `first_turn_persists_transcript_and_states` only in M4-T07.
+- [x] **Step 3: Implement** the signatures and rules above. Remove the `#[ignore]` from `first_turn_persists_transcript_and_states` only in M4-T07.
 
-- [ ] **Step 4: Run to verify they pass** — the commands from Step 2 → PASS.
+- [x] **Step 4: Run to verify they pass** — the commands from Step 2 → PASS.
 
-- [ ] **Step 5: Full check** — `npm run check`.
+- [x] **Step 5: Full check** — `npm run check`.
 
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T06): send, queue, steer, interrupt and first-message rename for chat sessions"`
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T06): send, queue, steer, interrupt and first-message rename for chat sessions"`
 
 ---
 
 ### Task M4-T07: Permissions — forward, deadline, auto-deny, `session_permission`
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done. The core part came first; then the `session_permission` command (off the async workers: it writes to the agent's pipe), `Api.sessionPermission`, `TauriApi` (`requestId` is the camelCase argument) and `FakeApi`. The core answers "This request was already answered" for a request that is gone (answered, auto-denied, or never asked); the fake throws the same text, so a UI test sees what the real app shows.
+> DEVIATION (17/11): `FakeApi.sessionPermission` also lets the turn finish: 800 ms after the answer the agent says "Done." (allow) or "Understood, I will not run it." (deny), appends `turn_completed` and waits for input, then sends the next queued message, like a turn started by `sessionSend`. Without it the browser demo of `s-perm` would stay `working` for ever. The plan only has it append `permission_resolved` and move to `working`; both still hold right after the call. `FakeApi.sessionStop` resolves the pending requests first, as auto-denied with the reason `stopped` (the core's `cancel_pending`), then the notice. `fake.permission.test.ts` has 6 cases.
 
 - [x] Core Step 1: add all five planned permission tests, simultaneous-answer coverage, stopped/sleeping/exited cleanup, and Codex decline plus reason steering; remove both chat_runtime permission ignores.
 - [x] Core Step 2: observe missing answer_permission compiler errors and both un-ignored runtime permission tests timing out before forwarding is implemented.
@@ -680,7 +683,7 @@ FakeApi:
 - `sessionPermission` appends `permission_resolved` and sets the state to `working`;
 - the seed has one session in `needs_permission` with a `permission_requested` item whose deadline is now + 10 min.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   #[tokio::test] async fn user_allow_resolves_and_turn_finishes() { /* remove the #[ignore] from M4-T05's first_turn_persists_transcript_and_states and run it here too */ }
@@ -698,11 +701,11 @@ FakeApi:
   }
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_permission` → FAIL.
-- [ ] **Step 3: Implement** the rules above.
-- [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_permission --test chat_runtime` → PASS (the formerly ignored test included).
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T07): permission forwarding with deadline and single-answer guarantee"`
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_permission` → FAIL.
+- [x] **Step 3: Implement** the rules above.
+- [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_permission --test chat_runtime` → PASS (the formerly ignored test included).
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T07): permission forwarding with deadline and single-answer guarantee"`
 
 ---
 
@@ -711,6 +714,13 @@ FakeApi:
 > NOTE (M2-T09, 17/11): the chat tab is `<div class="chat-body" data-testid="chat-body"><p class="chat-empty">…</p></div>` in `ChatView`; replace the `<p>` with the transcript (and put the composer under it, M4-T09): `.chat-body` is a flex column with `min-height: 0`. `ChatHeader` has no Stop or Sleep yet; M4-T09 adds them next to the Details toggle (`.ch-details`). `useTranscript.append` ignores a `seq` it already has.
 
 > NOTE (M2-T05, 17/11): `FakeApi.seed.transcripts` (`ipc/seed.ts`) holds only `s-perm`'s transcript: `session_started`, `user_message`, `assistant_text`, then `permission_requested` `req-1` (tool `Bash`, input `{"command":"git push"}`) whose `deadline` is 10 minutes after the seed was built. `FakeApi.sessionOpen(id)` returns `seed.transcripts[id] ?? []`; this task adds transcripts for the other seeded sessions.
+
+> DEVIATION (17/11): dependencies `react-markdown` 10.1.0 and `remark-gfm` 4.0.1, the two ARCHITECTURE §1 lists and this plan names; nothing else installed. The agent's markdown renders without raw HTML. A link must not navigate the app window (there is no opener plugin), so a click on it copies the address (`session.copied`); an image would load from the network, so only its description shows. A code block's Copy puts the code on the clipboard without the line end markdown adds, and flashes `chat.copied`.
+> DEVIATION (17/11): `groupTranscript` goes a little beyond the rules above, each for what a real transcript does. (1) A tool that waits for permission writes `tool_started`, `permission_requested`, `permission_resolved`, `tool_finished`: the finish (and a `file_changed` with the tool's id) joins the block its start is in, so the card sits between two halves of one group instead of a second group that only holds a tick. (2) The Windows shell tool `PowerShell` counts as a command next to `Bash`. (3) `turn_completed` ends a run of tools, so two turns are two groups. (4) A group with nothing to count (a finish whose start is not in the transcript) still names itself `tools.used` with its item count, so its button is never empty. (5) A `permission_resolved` with no request before it shows nothing.
+> DEVIATION (17/11): the draft also ends on `turn_completed`, `error` and `exited`, not only on its final text (a stopped turn has none, and its draft would stay for ever), and `append` of a `seq` it already has still ends a matching draft. `noticeText` (in `group.ts`) translates `Error` messages that start with `notice.` too: `notice.cli_missing` arrives as an `Error`, not a `Notice`. Two keys beyond the table: `chat.copied`, and `notice.codex_permissions_unsupported` (M5-T02's notice has no key anywhere else).
+> DEVIATION (17/11): `Thought` is a button only when the agent gave a summary (it usually does not: PROTOCOLS §1); otherwise it is a plain line, since a button that opens nothing is an empty promise to a screen reader. `permission` blocks are drawn by M4-T10; until then `Transcript` renders nothing for them.
+> DEVIATION (17/11): the seed gets transcripts for `s-a1`, `s-a2` (ends in an error and an exit), `s-a3`, `s-run` and `s-wait`; `s-start` has not started and the two terminal sessions keep only their exits, so they stay empty. `s-run` holds exactly one fenced block and no inline code (the plan's test finds it with `findByRole('code')`); `s-wait` holds a table, inline code, a failed tool, a diff and a notice. Two existing tests counted on `s-run` having no transcript: `fake.pty.test.ts`'s exit case now uses `s-start`, and `ChatView.test.tsx`'s empty-state case opens `s-start`. The plan's `Transcript` test renders the component alone, which opens nothing, so the tests here load the store (`fetch` in `act`) first; `ChatView` gives `Transcript` a `key` per session so the scroll position and the open groups never carry over.
+> DEVIATION (17/11): the preview of a failed tool is clamped to two lines (the whole text is its tooltip). Found in the real window: the CLI answers a tool that was stopped with a paragraph addressed to the model, and it filled the row.
 
 **Files:**
 - Modify: `ui/src/state/transcript.ts` (from M2-T09)
@@ -764,7 +774,7 @@ i18n keys (vi / en):
 
 `toolSummary` joins the non-zero parts with ", " and capitalises the first letter (the en keys are already capitalised for the first part).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```ts
   test('groups consecutive tools with counts', () => {
@@ -789,17 +799,23 @@ i18n keys (vi / en):
   test('jump to latest appears when scrolled up', async () => { /* set scrollTop=0, scrollHeight=2000, clientHeight=500 on the list, fire scroll, append an item → the pill is visible; click → scrollTop === scrollHeight - clientHeight */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat` → FAIL (modules missing).
-- [ ] **Step 3: Implement** the store, `group.ts`, the components and the CSS.
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. Then look at the result: `npm --prefix ui run dev`, open a seeded session in light and dark, and compare with `docs/design/mockup.html` (chat of "UAT-95").
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T08): transcript view with tool grouping, markdown, streaming draft and jump to latest"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat` → FAIL (modules missing).
+- [x] **Step 3: Implement** the store, `group.ts`, the components and the CSS.
+- [x] **Step 4: Run to verify they pass** — same command → PASS. Then look at the result: `npm --prefix ui run dev`, open a seeded session in light and dark, and compare with `docs/design/mockup.html` (chat of "UAT-95").
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T08): transcript view with tool grouping, markdown, streaming draft and jump to latest"`
 
 ---
 
 ### Task M4-T09: UI composer
 
 > NOTE (M4-T05, 17/11): the header's Sleep / Wake buttons call `Api.sessionSleep` / `Api.sessionWake`, which already exist (`TauriApi`, `FakeApi`, and the menu's Sleep / Wake items as the example). Both resolve with the session; `FakeApi` moves it to `sleeping`, or to `starting` and then `waiting_input` after 300 ms, and announces each step with `session-changed`, so the header only has to read the state from `useSessions`. They work for terminal sessions too (`Core::sleep_session` / `wake_session` pick the runtime by mode). The menu offers neither in Error; the header's Wake also covers Error, which `ChatRuntime::wake` accepts (Spawned moves any state to Starting).
+
+> DEVIATION (17/11): the message box keeps what was typed per session in a store of its own, `ui/src/state/unsent.ts` (`useUnsent`, a file the plan does not list). With local state, opening the Terminal tab or another session and coming back threw away a half-written message, and `ChatView` shows only the selected tab's slot. The Esc hotkey, the chips and Edit from a queue card read the same store.
+> DEVIATION (17/11): the Esc hotkey is registered in `Composer`, not in `ChatView`: it needs to know the box is empty, and `Composer` exists only on the Chat tab, so Esc never stops the agent while the Terminal tab (where Esc belongs to the shell) is open. It is `enabled` exactly when the button is Stop, so it takes no Esc otherwise. Esc inside another field (the reason of a permission card, M4-T10) is left to that field. `ChatView` gives its two children distinct keys (`transcript-<id>`, `composer-<id>`): the same key on both made React keep the old session's transcript next to the new one (seen in the dev UI; the test `opening another session replaces the transcript and the box` fails without it).
+> DEVIATION (17/11): a session in terminal mode, and a blank one, get no message box (the core's `send` would start a chat agent in a terminal session, or refuse a blank one); the header's Sleep / Wake and the hint line follow the plan. `QueueCards`' `onEdit` is `(text, attachments) => void`: Edit brings the files back too, and puts the text after what is already in the box instead of replacing it. A queued outcome is also added to the queue store from the command's answer (once, by id) so the cards show where nothing listens to `queue-changed`; `QueueCards` loads the queue when it mounts (a queue survives a restart). The box clears at once and gets its text back, in front of anything typed since, when the send fails (the plan clears after success). An Enter that confirms an IME composition (Telex, VNI) is not a send. The text is trimmed; white space alone cannot be sent.
+> DEVIATION (17/11): outside the file list for a reason each: `ChatHeader.tsx` (the plan says `ChatView` for the header; the header is its own file since M2-T09) takes the Sleep / Wake button and puts the session the command resolves with into `useSessions`, so the button flips without waiting for the event; `ui/src/ui/Icon.tsx` gets the mockup's `send` arrow; `Composer.test.tsx` has 25 cases, the plan's ten plus IME, a failed send, Meta+Enter, trimming, attachments from the picker and from a drop, Edit's merge, queue events, a hint per state (the error one translated), Sleep / Wake per state, no box for terminal / blank sessions, drafts kept, and the regression above.
+> NOTE (17/11): not seen in the real window: the native file picker (`pickFiles`) and a file dropped on the window (`onFileDrop`, Tauri's `onDragDropEvent`); both need the OS. `dragDropEnabled` is on by default for the window, so HTML5 drop events do not fire for files, which is why the drop goes through Tauri.
 
 **Files:**
 - Create: `ui/src/state/queue.ts`, `ui/src/features/chat/Composer.tsx`, `QueueCards.tsx`, `HintLine.tsx`, `ui/src/features/chat/composer.css`
@@ -862,7 +878,7 @@ i18n keys (vi / en):
 | `header.sleep` | `Cho ngủ` | `Sleep` |
 | `header.wake` | `Đánh thức` | `Wake` |
 
-- [ ] **Step 1: Write the failing tests** (seed sessions: `s-run` working, `s-wait` waiting_input)
+- [x] **Step 1: Write the failing tests** (seed sessions: `s-run` working, `s-wait` waiting_input)
 
   ```ts
   test('send_is_a_button_in_tab_order', async () => {
@@ -899,15 +915,22 @@ i18n keys (vi / en):
   test('header shows sleep or wake by state', () => { /* s-run → Cho ngủ → sessionSleep; s-sleep → Đánh thức → sessionWake */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/Composer.test.tsx` → FAIL.
-- [ ] **Step 3: Implement** the stores, components, Api methods (`pickFiles` and `onFileDrop` in `tauri.ts` only) and CSS (mockup `.compose`, `.qc`, `.qch`, `.catts`, `button.ib.stop`).
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. In `npm --prefix ui run dev`, open a working session and try every key path once.
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T09): composer with attachments, send/stop, queue and steer, hint line, Esc stop"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/Composer.test.tsx` → FAIL.
+- [x] **Step 3: Implement** the stores, components, Api methods (`pickFiles` and `onFileDrop` in `tauri.ts` only) and CSS (mockup `.compose`, `.qc`, `.qch`, `.catts`, `button.ib.stop`).
+- [x] **Step 4: Run to verify they pass** — same command → PASS. In `npm --prefix ui run dev`, open a working session and try every key path once.
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T09): composer with attachments, send/stop, queue and steer, hint line, Esc stop"`
 
 ---
 
 ### Task M4-T10: UI permission card
+
+> DEVIATION (17/11): the reason is sent with a Deny only. The protocol has no field for an Allow's (PROTOCOLS §1: `behavior: allow` carries the input, `deny` carries `message`), so a reason typed before Allow is dropped; the resolved line shows a reason for any decision that has one (a deny always, an allow only if some transcript holds one).
+> DEVIATION (17/11): one key beyond the table, `perm.stopped` ("Đã dừng trước khi trả lời" / "Stopped before an answer"). Stop, Sleep and an exit make the core resolve every open request as `Deny { reason: "stopped" }, auto: true`; `perm.auto_denied` would say "Auto-denied after 10 min" for a request the user stopped after five seconds. An auto answer never repeats its own reason after the label. `min` is the deadline minus the time of the request, rounded, as the plan says; the countdown rounds up, so a started second still shows (`5:00` for the first second, never `4:59` at once).
+> DEVIATION (17/11): the card's buttons are disabled while their answer is on its way, and so are the keys (a ref in `ChatView`), so a double click or a double key press cannot answer twice and flash "already answered". The keys are enabled only on the Chat tab (the Terminal tab is the shell's, and an `a` on the Changes tab must not allow anything); `pendingRequestId` (in `group.ts`) finds the newest request nobody answered. The countdown is a `role="timer"`. Allow is `--ok` green as DESIGN.md says ("green stays the colour of allow"), with dark text on the lighter dark-theme green for contrast.
+> NOTE (17/11, real window): once, on the desktop app (`tauri dev` with its own identifier `com.agentconsole.e2e`, so its data and WebView2 profile were separate; WebView2 driven through its remote-debugging port with real key presses) and the real `claude` 2.1.326 on a throwaway repo, `ANTHROPIC_MODEL=haiku` set (the model that answered was not checked), two short turns. Turn 1, "create hello.txt containing hi": Working at once, the card for `Write` (input `{content, file_path}` as indented JSON) after about 3 s, `A` allowed it, the turn ended about 2 s later and `hello.txt` held `hi`; transcript `user_message, session_started, thinking, tool_started, permission_requested, permission_resolved, tool_finished, assistant_text, turn_completed` (the group "Sửa 1 file" keeps its end, which came after the card, inside it). Turn 2, `ping -n 30 127.0.0.1`: the tool is `PowerShell` with a `command`; after `A` and 4 s of running, Esc left `notice.stopped`, then `tool_finished` (an error, with the CLI's own paragraph) and `turn_completed`, the state was "Chờ bạn" two seconds later and `PING.EXE` was gone. Sleep gave "Đang ngủ", Wake "Đang khởi động" (it stays Starting until the first message: the CLI sends `system/init` only then). Closing the window with the title-bar button ended the app and its `claude` child (checked by PID). Not tried: Esc while a request is still waiting (against the real CLI), the native file picker and a dropped file, Codex.
+> NOTE (17/11, real window): after Enter the message box keeps focus, so `A` and `D` type a letter until the focus leaves the box (a click on the transcript will do); Esc in the empty box stops the agent, also while a permission waits. That is S-CH-7 and S-GL-4 as written; if it feels wrong in use, the place to change it is `ChatView` (blur the box when a request arrives and nothing is being typed).
+> DEVIATION (17/11): `PermissionCard.test.tsx` has 20 cases, the plan's six plus the card's content (command as is, other input as JSON), a deny with no or blank reason, a failed answer, buttons waiting for their answer, the latest of several requests, the Terminal and Changes tabs, Esc in the reason box, the card collapsing when the core resolves it, and the resolved variants including `stopped` and the reason of an allow.
 
 **Files:**
 - Create: `ui/src/features/chat/PermissionCard.tsx`, `ui/src/features/chat/permission.css`
@@ -948,7 +971,7 @@ i18n keys (vi / en):
 
 Look: mockup `.permcard` (1.5 px warn border, 14 px radius, `pre` on `--bg2`), `.preason`, `.pcd`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```ts
   test('formatCountdown', () => { expect(formatCountdown(299_000)).toBe('4:59'); expect(formatCountdown(-5)).toBe('0:00'); expect(formatCountdown(600_000)).toBe('10:00'); });
@@ -968,11 +991,11 @@ Look: mockup `.permcard` (1.5 px warn border, 14 px radius, `pre` on `--bg2`), `
   test('resolved variants', () => { /* allow with reason → 'Bạn đã cho phép · Bash · “ok”'; auto → 'Tự từ chối sau 10 phút không trả lời · Bash' */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/PermissionCard.test.tsx` → FAIL.
-- [ ] **Step 3: Implement** the component, hotkeys, CSS and i18n keys.
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. In the dev UI, check the card in both themes.
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T10): permission card with reason, countdown, A/D and answered states"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/PermissionCard.test.tsx` → FAIL.
+- [x] **Step 3: Implement** the component, hotkeys, CSS and i18n keys.
+- [x] **Step 4: Run to verify they pass** — same command → PASS. In the dev UI, check the card in both themes.
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T10): permission card with reason, countdown, A/D and answered states"`
 
 ---
 

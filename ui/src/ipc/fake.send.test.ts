@@ -1,0 +1,164 @@
+import { afterEach, expect, test, vi } from "vitest";
+import type { AgentEvent } from "../bindings/AgentEvent";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
+import { FakeApi } from "./fake";
+import { defaultSeed } from "./seed";
+
+afterEach(() => vi.useRealTimers());
+
+/** Every transcript item the fake announces for `id`, as the event, in order. */
+function watch(api: FakeApi, id: string): AgentEvent[] {
+  const seen: AgentEvent[] = [];
+  api.on("transcript-appended", e => {
+    if (e.session_id === id) seen.push(e.item.event);
+  });
+  return seen;
+}
+
+const stateOf = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!.state;
+
+test("fake send queues while working and drains after the echo", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi(defaultSeed());
+  const id = "s-wait";
+  expect((await api.sessionSend(id, "a", [], false)).type).toBe("sent");
+  expect((await api.sessionSend(id, "b", [], false)).type).toBe("queued");
+  expect(await api.sessionQueueList(id)).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(800);
+  expect(await api.sessionQueueList(id)).toHaveLength(0);
+});
+
+test("a send to an idle session logs the message, starts working, and answers 800 ms later", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const seen = watch(api, "s-wait");
+  const states: string[] = [];
+  api.on("session-changed", s => states.push(s.state));
+  expect(await api.sessionSend("s-wait", "hello", ["C:\\w\\a.png"], false)).toEqual({ type: "sent" });
+  expect(seen).toEqual([{ type: "user_message", text: "hello", attachments: ["C:\\w\\a.png"], steered: false }]);
+  expect(stateOf(api, "s-wait")).toBe("working");
+  await vi.advanceTimersByTimeAsync(799);
+  expect(seen).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(seen.map(e => e.type)).toEqual(["user_message", "assistant_text", "turn_completed"]);
+  expect(seen[1]).toMatchObject({ type: "assistant_text", text: "Received: hello" });
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+  expect(states).toEqual(["working", "waiting_input"]);
+  // the seqs run on from what the session already had, and the transcript `sessionOpen` returns holds the new items
+  const seqs = (await api.sessionOpen("s-wait")).map(i => i.seq);
+  expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  expect(new Set(seqs).size).toBe(seqs.length);
+  expect(api.calls.filter(c => c.name === "sessionSend")).toEqual([{ name: "sessionSend", args: ["s-wait", "hello", ["C:\\w\\a.png"], false] }]);
+});
+
+test("Enter on a working or waiting-for-permission session queues, in order, and says so", async () => {
+  const api = new FakeApi();
+  const announced: QueuedMessage[][] = [];
+  api.on("queue-changed", e => announced.push(e.items));
+  const first = await api.sessionSend("s-run", "one", [], false);
+  const second = await api.sessionSend("s-run", "two", ["C:\\w\\b.md"], false);
+  expect(first).toMatchObject({ type: "queued", queued: { session_id: "s-run", text: "one", position: 0, attachments: [] } });
+  expect(second).toMatchObject({ type: "queued", queued: { text: "two", position: 1, attachments: ["C:\\w\\b.md"] } });
+  expect(announced.map(items => items.map(m => m.text))).toEqual([["one"], ["one", "two"]]);
+  expect((await api.sessionQueueList("s-run")).map(m => m.text)).toEqual(["one", "two"]);
+  expect(await api.sessionSend("s-perm", "later", [], false)).toMatchObject({ type: "queued" });
+  expect(stateOf(api, "s-run")).toBe("working");
+  expect(api.seed.transcripts["s-run"]?.some(i => i.event.type === "user_message" && i.event.text === "one")).toBeFalsy();
+});
+
+test("Ctrl+Enter on a working session steers: a notice, then the message, and the turn goes on", async () => {
+  const api = new FakeApi();
+  const seen = watch(api, "s-run");
+  expect(await api.sessionSend("s-run", "now", [], true)).toEqual({ type: "sent" });
+  expect(seen).toEqual([
+    { type: "notice", text: "notice.steered" },
+    { type: "user_message", text: "now", attachments: [], steered: true },
+  ]);
+  expect(stateOf(api, "s-run")).toBe("working");
+  expect(await api.sessionQueueList("s-run")).toEqual([]);
+});
+
+test("sessionStop ends the turn: a notice, waiting for input, no echo; the next queued message goes out", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const seen = watch(api, "s-wait");
+  await api.sessionSend("s-wait", "first", [], false);
+  await api.sessionSend("s-wait", "second", [], false);
+  await api.sessionStop("s-wait");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionStop", args: ["s-wait"] });
+  expect(seen.map(e => e.type)).toEqual(["user_message", "notice", "turn_completed", "user_message"]);
+  expect(seen[1]).toEqual({ type: "notice", text: "notice.stopped" });
+  expect(seen[3]).toMatchObject({ type: "user_message", text: "second", steered: false });
+  expect(await api.sessionQueueList("s-wait")).toEqual([]);
+  expect(stateOf(api, "s-wait")).toBe("working"); // the queued message started a new turn
+  await vi.advanceTimersByTimeAsync(800);
+  // only the second message's echo: the first turn's timer was cancelled by the stop
+  expect(seen.filter(e => e.type === "assistant_text")).toEqual([expect.objectContaining({ text: "Received: second" })]);
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+});
+
+test("sessionStop on a session that is not running a turn does nothing; a working one with no timer (the seed's) just ends", async () => {
+  const api = new FakeApi();
+  const idle = watch(api, "s-wait");
+  const running = watch(api, "s-run");
+  await api.sessionStop("s-wait");
+  expect(idle).toEqual([]);
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+  await api.sessionStop("s-run");
+  expect(running.map(e => e.type)).toEqual(["notice", "turn_completed"]);
+  expect(stateOf(api, "s-run")).toBe("waiting_input");
+});
+
+test("queue commands answer with the queue and announce it: remove, send now (into the running turn), clear", async () => {
+  const api = new FakeApi();
+  const announced: number[] = [];
+  api.on("queue-changed", e => announced.push(e.items.length));
+  const seen = watch(api, "s-run");
+  const ids: string[] = [];
+  for (const text of ["a", "b", "c"]) {
+    const out = await api.sessionSend("s-run", text, [], false);
+    if (out.type === "queued") ids.push(out.queued.id);
+  }
+  expect(new Set(ids).size).toBe(3);
+  expect((await api.sessionQueueRemove("s-run", ids[0]!)).map(m => m.text)).toEqual(["b", "c"]);
+  expect((await api.sessionQueueSendNow("s-run", ids[2]!)).map(m => m.text)).toEqual(["b"]);
+  expect(seen.slice(-2)).toEqual([
+    { type: "notice", text: "notice.steered" },
+    { type: "user_message", text: "c", attachments: [], steered: true },
+  ]);
+  expect(await api.sessionQueueClear("s-run")).toEqual([]);
+  expect(announced).toEqual([1, 2, 3, 2, 1, 0]);
+  expect(api.calls.map(c => c.name).filter(n => n.startsWith("sessionQueue"))).toEqual(["sessionQueueRemove", "sessionQueueSendNow", "sessionQueueClear"]);
+  expect(api.calls.find(c => c.name === "sessionQueueSendNow")?.args).toEqual(["s-run", ids[2]]);
+});
+
+test("a queue command for a message that is not there: remove is a no-op, send now rejects", async () => {
+  const api = new FakeApi();
+  await api.sessionSend("s-run", "a", [], false);
+  expect(await api.sessionQueueRemove("s-run", "nope")).toHaveLength(1);
+  await expect(api.sessionQueueSendNow("s-run", "nope")).rejects.toThrow("not found: queued message nope");
+  expect(await api.sessionQueueList("s-run")).toHaveLength(1);
+});
+
+test("a message needs text or an attachment, an agent to talk to, and a session; a call can be made to fail", async () => {
+  const api = new FakeApi();
+  await expect(api.sessionSend("s-wait", "  \n", [], false)).rejects.toThrow("empty message");
+  expect(await api.sessionSend("s-wait", "", ["C:\\w\\a.png"], false)).toEqual({ type: "sent" });
+  await expect(api.sessionSend("s-exit", "hi", [], false)).rejects.toThrow("blank sessions have no agent");
+  await expect(api.sessionSend("nope", "hi", [], false)).rejects.toThrow("not found: session nope");
+  api.failNext("sessionSend", "agent exited");
+  await expect(api.sessionSend("s-a1", "hi", [], false)).rejects.toThrow("agent exited");
+  api.failNext("sessionStop", "no agent");
+  await expect(api.sessionStop("s-run")).rejects.toThrow("no agent");
+  expect(stateOf(api, "s-run")).toBe("working");
+});
+
+test("a sleeping session is woken by a send: the message goes out and the turn runs", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  await api.sessionSleep("s-wait");
+  expect(await api.sessionSend("s-wait", "wake up", [], false)).toEqual({ type: "sent" });
+  expect(stateOf(api, "s-wait")).toBe("working");
+  await vi.advanceTimersByTimeAsync(800);
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+});

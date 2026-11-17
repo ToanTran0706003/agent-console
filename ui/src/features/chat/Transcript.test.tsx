@@ -1,0 +1,244 @@
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { AgentEvent } from "../../bindings/AgentEvent";
+import type { TranscriptItem } from "../../bindings/TranscriptItem";
+import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { useTranscript } from "../../state/transcript";
+import { wireStores } from "../../state/wire";
+import { renderWithApi } from "../../test/render";
+import { Transcript } from "./Transcript";
+
+let off: (() => void) | undefined;
+beforeEach(() => setLanguage("en"));
+afterEach(() => {
+  off?.();
+  off = undefined;
+});
+
+let seq = 1000;
+const item = (event: AgentEvent): TranscriptItem => ({ seq: ++seq, at: "2026-11-17T09:00:00Z", event });
+const textItem = (id: string, text: string) => item({ type: "assistant_text", id, text });
+const userItem = (text: string, attachments: string[] = []) => item({ type: "user_message", text, attachments, steered: false });
+
+/** The transcript of `sessionId` with `items` already in the store, on a fake that is wired to the stores. */
+function show(items: TranscriptItem[], sessionId = "s-run") {
+  const api = new FakeApi();
+  const view = renderWithApi(<Transcript sessionId={sessionId} />, api);
+  off = wireStores(api);
+  act(() => useTranscript.getState().load(sessionId, items));
+  return view;
+}
+
+/** jsdom has no layout: give the list the geometry of a scrolled 2000 px transcript in a 500 px window. */
+function geometry(list: HTMLElement, scrollHeight = 2000) {
+  const size = { scrollHeight, clientHeight: 500 };
+  Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => size.scrollHeight });
+  Object.defineProperty(list, "clientHeight", { configurable: true, get: () => size.clientHeight });
+  return size;
+}
+
+test("renders markdown, notice keys and streaming draft", async () => {
+  const api = new FakeApi();
+  renderWithApi(<Transcript sessionId="s-run" />, api);
+  off = wireStores(api);
+  await act(() => useTranscript.getState().fetch(api, "s-run"));
+  expect(await screen.findByRole("code")).toBeInTheDocument(); // the seed has one fenced block
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: item({ type: "notice", text: "notice.steered" }) }));
+  expect(screen.getByText("Steered into the running turn")).toBeInTheDocument();
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "Hel" }));
+  expect(screen.getByText("Hel").closest('[aria-busy="true"]')).not.toBeNull();
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "lo" }));
+  expect(screen.getByText("Hello").closest('[aria-busy="true"]')).not.toBeNull();
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("msg_D:0", "Hello, done") }));
+  expect(screen.queryByText("Hello")).toBeNull();
+  expect(screen.getByText("Hello, done")).toBeInTheDocument();
+  expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+test("a Codex draft is replaced by a final text that has the same id", () => {
+  const { api } = show([userItem("hi")]);
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "item_1", delta: "Working on" }));
+  expect(screen.getByText("Working on")).toBeInTheDocument();
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("item_1", "Working on it") }));
+  expect(screen.queryByText("Working on")).toBeNull();
+  expect(screen.getByText("Working on it")).toBeInTheDocument();
+});
+
+test("a draft shows even before the session has any item, and is not the empty state", () => {
+  const { api } = show([]);
+  expect(screen.getByText("No messages yet")).toBeInTheDocument();
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: "first words" }));
+  expect(screen.queryByText("No messages yet")).toBeNull();
+  expect(screen.getByText("first words")).toBeInTheDocument();
+});
+
+test("user bubbles sit right, agent bubbles left, with the attachments of the message", () => {
+  show([userItem("Fix the total", ["C:\\work\\notes\\plan.md", "/home/me/shot.png"]), textItem("m:0", "On it.")]);
+  const mine = screen.getByText("Fix the total").closest(".tr-row");
+  expect(mine).toHaveClass("mine");
+  expect(within(mine as HTMLElement).getByText("plan.md")).toBeInTheDocument();
+  expect(within(mine as HTMLElement).getByText("shot.png")).toBeInTheDocument();
+  expect(screen.getByText("On it.").closest(".tr-row")).toHaveClass("other");
+});
+
+test("consecutive bubbles of one side are one group: only the first and last keep the full corner", () => {
+  show([textItem("a:0", "one"), textItem("a:1", "two"), textItem("a:2", "three")]);
+  const bubbles = ["one", "two", "three"].map(t => screen.getByText(t).closest(".bub")!);
+  expect(bubbles.map(b => [b.classList.contains("f"), b.classList.contains("l")])).toEqual([
+    [true, false],
+    [false, false],
+    [false, true],
+  ]);
+});
+
+test("a tool group says what ran, opens to its tools and closes again", async () => {
+  const { user } = show([
+    item({ type: "tool_started", id: "t1", name: "Bash", input: { command: "git status\n--short" } }),
+    item({ type: "tool_finished", id: "t1", ok: true, output_preview: "clean" }),
+    item({ type: "tool_started", id: "t2", name: "Write", input: { file_path: "C:\\work\\a.txt", content: "hi" } }),
+    item({ type: "tool_finished", id: "t2", ok: false, output_preview: "denied by policy\nsecond line" }),
+    item({ type: "tool_started", id: "t3", name: "Read", input: { file_path: "C:\\work\\b.txt" } }),
+  ]);
+  const head = screen.getByRole("button", { name: "Ran 1 commands, edited 1 files, used 1 tools, 1 failed" });
+  expect(head).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Write")).toBeNull();
+  await user.click(head);
+  expect(head).toHaveAttribute("aria-expanded", "true");
+  const rows = screen.getAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveTextContent("Bash");
+  expect(rows[0]).toHaveTextContent("git status"); // the first line of the input only
+  expect(rows[0]).not.toHaveTextContent("--short");
+  expect(rows[1]).toHaveTextContent("C:\\work\\a.txt");
+  expect(rows[1]).toHaveTextContent("1 failed");
+  expect(rows[1]).toHaveTextContent("denied by policy");
+  expect(rows[1]).not.toHaveTextContent("second line");
+  expect(rows[1]?.querySelector(".tg-out")).toHaveAttribute("title", "denied by policy"); // the tooltip holds what the two clamped lines may cut
+  expect(rows[2]).toHaveTextContent("Working"); // started, not finished: still running
+  await user.click(head);
+  expect(head).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+test("an opened tool group shows a file change with its path, kind and diff", async () => {
+  const diff = "@@ -1 +1 @@\n-old line\n+new line";
+  const { user } = show([item({ type: "file_changed", id: "f1", path: "lib/total.dart", kind: "update", diff })]);
+  await user.click(screen.getByRole("button", { name: "Edited 1 files" }));
+  const row = screen.getByRole("listitem");
+  expect(row).toHaveTextContent("lib/total.dart");
+  expect(row).toHaveTextContent("update");
+  const pre = row.querySelector("pre")!;
+  expect(pre.textContent).toBe(diff);
+  expect(pre.querySelector(".add")).toHaveTextContent("+new line");
+  expect(pre.querySelector(".del")).toHaveTextContent("-old line");
+});
+
+test("thinking is collapsed under its label; with a summary it opens", async () => {
+  const { user } = show([item({ type: "thinking", id: "m:0", summary: "Weighing two indexes" }), item({ type: "thinking", id: "n:0", summary: null })]);
+  const toggles = screen.getAllByText("Thought");
+  expect(toggles).toHaveLength(2);
+  const button = screen.getByRole("button", { name: "Thought" }); // only the one with something to show is a button
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Weighing two indexes")).toBeNull();
+  await user.click(button);
+  expect(screen.getByText("Weighing two indexes")).toBeInTheDocument();
+});
+
+test("notices are grey centred lines, an exit says so, an error is red and its key is translated", () => {
+  show([
+    item({ type: "notice", text: "notice.stopped" }),
+    item({ type: "notice", text: "Renamed branch a → b" }),
+    item({ type: "exited", code: 3 }),
+    item({ type: "exited", code: null }),
+    item({ type: "error", message: "notice.cli_missing" }),
+    item({ type: "error", message: "boom" }),
+  ]);
+  expect(screen.getByText("Stopped the running turn").closest(".tr-sys")).not.toHaveClass("err");
+  expect(screen.getByText("Renamed branch a → b")).toBeInTheDocument();
+  expect(screen.getByText("Process exited (code 3)")).toBeInTheDocument();
+  expect(screen.getByText("Process exited")).toBeInTheDocument();
+  expect(screen.getByText("Agent CLI not found. Install it, then set its path in Settings › Agents.").closest(".tr-sys")).toHaveClass("err");
+  expect(screen.getByText("boom").closest(".tr-sys")).toHaveClass("err");
+});
+
+test("the language of a notice follows the interface language", () => {
+  show([item({ type: "notice", text: "notice.steered" })]);
+  expect(screen.getByText("Steered into the running turn")).toBeInTheDocument();
+  act(() => setLanguage("vi"));
+  expect(screen.getByText("Chen vào lượt đang chạy, không ngắt agent")).toBeInTheDocument();
+});
+
+test("markdown: a code block has a Copy button that copies its text, a table is a table, a link only copies and never leaves the app", async () => {
+  const { user } = show([textItem("m:0", "Run:\n\n```sh\nnpm test\nnpm run build\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee [the docs](https://example.com/x?y=1).")]);
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  expect(screen.getByRole("code")).toHaveTextContent("npm test");
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(write).toHaveBeenCalledWith("npm test\nnpm run build");
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: "the docs" });
+  expect(fireEvent.click(link)).toBe(false); // default prevented: the window must not navigate
+  expect(write).toHaveBeenLastCalledWith("https://example.com/x?y=1");
+});
+
+test("markdown: raw HTML and remote images are not rendered", () => {
+  show([textItem("m:0", "<script>alert(1)</script><b>raw</b> ![pixel](https://example.com/p.gif)")]);
+  expect(document.querySelector("script")).toBeNull();
+  expect(document.querySelector("img")).toBeNull();
+  expect(screen.getByText(/raw/)).toBeInTheDocument();
+});
+
+test("a user message is plain text: markdown marks stay as typed", () => {
+  show([userItem("use **bold** and `code`")]);
+  expect(screen.getByText("use **bold** and `code`")).toBeInTheDocument();
+});
+
+test("the transcript follows new items while the reader is at the bottom", () => {
+  const { api } = show([userItem("a")]);
+  const list = screen.getByTestId("transcript-list");
+  const size = geometry(list);
+  list.scrollTop = 1500;
+  fireEvent.scroll(list);
+  size.scrollHeight = 2300;
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m:0", "b") }));
+  expect(list.scrollTop).toBe(1800);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+});
+
+test("jump to latest appears when scrolled up", async () => {
+  const { api, user } = show([userItem("a")]);
+  const list = screen.getByTestId("transcript-list");
+  geometry(list);
+  list.scrollTop = 0;
+  fireEvent.scroll(list);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull(); // nothing new yet
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m:0", "b") }));
+  const pill = screen.getByRole("button", { name: "Jump to latest" });
+  expect(list.scrollTop).toBe(0); // the reader is left where they were
+  await user.click(pill);
+  expect(list.scrollTop).toBe(1500);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+});
+
+test("scrolling back to the bottom by hand hides the pill, and a streaming draft counts as news", () => {
+  const { api } = show([userItem("a")]);
+  const list = screen.getByTestId("transcript-list");
+  geometry(list);
+  list.scrollTop = 0;
+  fireEvent.scroll(list);
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: "typing" }));
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  list.scrollTop = 1480; // within 40 px of the bottom
+  fireEvent.scroll(list);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+});
+
+test("every seeded session has a transcript that renders", async () => {
+  for (const id of ["s-a1", "s-a2", "s-a3", "s-run", "s-wait", "s-perm"]) {
+    const api = new FakeApi();
+    const { unmount } = renderWithApi(<Transcript sessionId={id} />, api);
+    await act(() => useTranscript.getState().fetch(api, id));
+    expect(screen.queryByText("No messages yet"), id).toBeNull();
+    unmount();
+  }
+});

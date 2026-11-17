@@ -1,4 +1,7 @@
-use ac_core::model::{CreateSessionInput, Session, SessionPatch, TranscriptItem};
+use ac_core::agents::event::PermissionDecision;
+use ac_core::model::{
+    CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch, TranscriptItem,
+};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -91,4 +94,75 @@ pub async fn session_wake(app: AppHandle, id: String) -> Result<Session, String>
 pub async fn repo_branches(app: AppHandle, repo_id: String) -> Result<Vec<String>, String> {
     let core = state::core(&app)?;
     blocking(move || core.projects.repo_branches(&repo_id)).await
+}
+
+/// Gives the session's agent a message: at once, queued behind the turn that is running (Enter), or injected into
+/// that turn (`steer`, Ctrl+Enter). Waking a sleeping session starts its agent and writing can wait on the pipe: off
+/// the async workers.
+#[tauri::command]
+pub async fn session_send(
+    app: AppHandle,
+    id: String,
+    text: String,
+    attachments: Vec<String>,
+    steer: bool,
+) -> Result<SendOutcome, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.send(&id, &text, attachments, steer)).await
+}
+
+/// Stops the running turn and keeps the agent process (the header's Sleep is what ends it).
+#[tauri::command]
+pub async fn session_stop(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.interrupt(&id)).await
+}
+
+#[tauri::command]
+pub async fn session_queue_list(app: AppHandle, id: String) -> Result<Vec<QueuedMessage>, String> {
+    state::core(&app)?
+        .queue
+        .list(&id)
+        .map_err(|e| e.to_string())
+}
+
+/// Every queue command answers with the queue as it is now (and announces it with `queue-changed`).
+#[tauri::command]
+pub async fn session_queue_remove(
+    app: AppHandle,
+    id: String,
+    queued_id: String,
+) -> Result<Vec<QueuedMessage>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.queue_remove(&id, &queued_id)).await
+}
+
+/// Sends a queued message now, into the running turn, and leaves the others queued.
+#[tauri::command]
+pub async fn session_queue_send_now(
+    app: AppHandle,
+    id: String,
+    queued_id: String,
+) -> Result<Vec<QueuedMessage>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.queue_send_now(&id, &queued_id)).await
+}
+
+#[tauri::command]
+pub async fn session_queue_clear(app: AppHandle, id: String) -> Result<Vec<QueuedMessage>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.queue_clear(&id)).await
+}
+
+/// The user's answer to a permission request. Rejects with "This request was already answered" when the request is
+/// gone: answered already, or auto-denied at its deadline.
+#[tauri::command]
+pub async fn session_permission(
+    app: AppHandle,
+    id: String,
+    request_id: String,
+    decision: PermissionDecision,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.answer_permission(&id, &request_id, decision)).await
 }

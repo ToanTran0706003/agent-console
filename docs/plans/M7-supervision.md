@@ -88,6 +88,8 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M7-T01: Split view + keys
 
+> NOTE (M4-T09/T10, 17/11): the chat view's keys are `ChatView`'s: `A` / `D` answer the newest unanswered request (`pendingRequestId` in `features/chat/group.ts`) and are idle while typing, with an overlay open, and off the Chat tab; Esc stops the agent from `Composer` while its box is empty (it ignores Esc typed in another field). A pane's reply box has the same trap the real run showed: after Enter the box keeps focus, so a pane's A / D do nothing until the focus is elsewhere.
+
 **Files:**
 - Create: `ui/src/features/grid/SplitView.tsx`, `ui/src/features/grid/GridPane.tsx`, `ui/src/features/grid/layout.ts`, `ui/src/features/grid/grid.css`
 - Create (core): `crates/ac-core/src/sessions/peek.rs`
