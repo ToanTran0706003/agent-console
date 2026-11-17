@@ -93,8 +93,9 @@ pub async fn run_draft(
     claude_path: Option<&str>,
     cwd: &Path,
 ) -> Result<String> {
-    let mut command =
-        tokio::process::Command::from(crate::proc::cmd(claude_path.unwrap_or("claude")));
+    let name = claude_path.unwrap_or("claude");
+    let program = crate::proc::find_cli(name)?;
+    let mut command = tokio::process::Command::from(crate::proc::cmd(program));
     command
         .args(["-p", "--output-format", "json"])
         .current_dir(cwd)

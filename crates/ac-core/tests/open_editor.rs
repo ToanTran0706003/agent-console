@@ -52,6 +52,21 @@ fn open_in_editor_runs_code_through_cmd() {
     // the stub checks that its first argument names the folder (it exists) and that there is no second one
     assert_eq!(fs::read_to_string(&seen).unwrap().trim(), "ok");
 
+    // 1b. an ampersand without spaces is not quoted by a plain command line: it must not run a second command
+    let sneaky = temp.path().join("x&md,injected");
+    fs::create_dir(&sneaky).unwrap();
+    fs::remove_file(&seen).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    std::env::set_current_dir(temp.path()).unwrap();
+    let opened = open_in_editor(&sneaky);
+    std::env::set_current_dir(cwd).unwrap();
+    opened.unwrap();
+    assert!(
+        !temp.path().join("injected").exists(),
+        "cmd ran the folder name"
+    );
+    assert_eq!(fs::read_to_string(&seen).unwrap().trim(), "ok");
+
     // 2. `code` fails: its exit code and what it said come back
     stub(&bin, "echo cannot open the folder 1>&2\r\nexit /b 7");
     let error = open_in_editor(&folder).unwrap_err().to_string();
