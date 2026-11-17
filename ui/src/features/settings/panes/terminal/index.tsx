@@ -117,7 +117,7 @@ export function TerminalPane() {
         {Object.keys(s.color_overrides).length > 0 && <button className="btn btn-ghost btn-sm" type="button" onClick={() => void change("color_overrides", {})}>{label("resetColours")}</button>}
       </SettingsRow>
       <div id={coloursId} hidden={!showColours} className="terminal-colour-grid">
-        {colourSlots.map(slot => <ColorField key={`${slot}-${revision}`} id={`terminal.color.${slot}`} label={t(`settings.t.color.${slot}`)} description={label("colourDescription")} value={s.color_overrides[slot] ?? ""} fallback={terminalColour(s, slot)}
+        {colourSlots.map(slot => <ColorField key={`${slot}-${revision}`} id={`terminal.color.${slot}`} label={t(`settings.t.color.${slot}`)} value={s.color_overrides[slot] ?? ""} fallback={terminalColour(s, slot)}
           onChange={v => void save(row("color_overrides"), latest => ({ color_overrides: { ...latest.color_overrides, [slot]: v } }))} />)}
       </div></div>
     </SettingsGroup>

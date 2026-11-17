@@ -77,7 +77,9 @@ it("no placeholder rows", async () => {
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].sort());
+  // rows that only appear for a choice (custom shell path: shell = Custom) are covered by their pane's own tests
+  const conditional = new Set(["terminal.shell_path"]);
+  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].filter(id => !conditional.has(id)).sort());
 });
 // S-SE-1
 it("search finds the provider accounts card", async () => {

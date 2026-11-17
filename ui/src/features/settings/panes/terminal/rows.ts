@@ -26,4 +26,4 @@ const rowKeys = ["font_family", "font_weight", "font_weight_bold", ...numbers.ma
 export const terminalEntries: SettingsEntry[] = rowKeys.map(key => ({ id: `terminal.${key}`, titleKey: `settings.t.${key}`,
   descKey: `settings.t.${key}Description`,
   keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "clipboard", "bảng nhớ tạm"] }));
-terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, descKey: "settings.t.colourDescription", keywords: ["colour", "color", "màu", slot] })));
+terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, keywords: ["colour", "color", "màu", slot] })));

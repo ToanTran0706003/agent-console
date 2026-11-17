@@ -171,7 +171,8 @@ test.each(["en", "vi"] as const)("every terminal search entry renders its descri
   const copy = language === "en" ? en : vi;
   await screen.findByLabelText(copy["settings.t.shell"]);
   await user.click(screen.getByRole("button", { name: language === "en" ? "Edit colours" : "Chỉnh màu" }));
-  for (const entry of terminalEntries) {
+  // colour cells are fields inside the "Custom colours" row, which carries the description
+  for (const entry of terminalEntries.filter(e => !e.id.startsWith("terminal.color."))) {
     expect(entry.descKey, entry.id).toBeTruthy();
     const row = container.querySelector(`[data-row="${entry.id}"]`);
     expect(row, entry.id).not.toBeNull();

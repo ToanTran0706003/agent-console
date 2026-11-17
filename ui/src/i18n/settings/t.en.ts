@@ -132,7 +132,6 @@ export default {
   "settings.t.theme_darkDescription": "Choose terminal colours for dark mode.",
   "settings.t.theme_lightDescription": "Choose terminal colours for light mode.",
   "settings.t.color_overridesDescription": "Override individual colours in the terminal palette.",
-  "settings.t.colourDescription": "Replace this palette colour with a custom value.",
   "settings.t.padding_xDescription": "Set left and right padding; leave empty for the default.",
   "settings.t.padding_yDescription": "Set top and bottom padding; leave empty for the default.",
   "settings.t.bell_notifyDescription": "Show a notification when the terminal rings its bell.",

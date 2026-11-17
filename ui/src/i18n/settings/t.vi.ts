@@ -132,7 +132,6 @@ export default {
   "settings.t.theme_darkDescription": "Chọn bảng màu terminal khi giao diện tối.",
   "settings.t.theme_lightDescription": "Chọn bảng màu terminal khi giao diện sáng.",
   "settings.t.color_overridesDescription": "Thay đổi từng màu riêng trong bảng màu terminal.",
-  "settings.t.colourDescription": "Thay màu này trong bảng màu bằng giá trị tùy chỉnh.",
   "settings.t.padding_xDescription": "Đặt khoảng đệm trái và phải; để trống để dùng mặc định.",
   "settings.t.padding_yDescription": "Đặt khoảng đệm trên và dưới; để trống để dùng mặc định.",
   "settings.t.bell_notifyDescription": "Hiện thông báo khi terminal phát tín hiệu chuông.",
