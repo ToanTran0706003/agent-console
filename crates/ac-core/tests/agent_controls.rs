@@ -10,6 +10,26 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::Duration;
 
+// S-MD-1: the "default" alias carries the concrete model it resolves to, so the chip can name it
+#[test]
+fn claude_initialize_keeps_the_resolved_model_of_each_entry() {
+    let reply = json!({"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{
+        "models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportedEffortLevels":[]},
+                  {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","supportedEffortLevels":[]}]
+    }}});
+    let items = claude::parse_line(&reply.to_string(), &mut Default::default());
+    let models = items
+        .iter()
+        .find_map(|i| match i {
+            Inbound::Models(models) => Some(models),
+            _ => None,
+        })
+        .expect("initialize must expose its catalog");
+    assert!(models[0].is_default);
+    assert_eq!(models[0].resolved_model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(models[1].resolved_model, models[0].resolved_model);
+}
+
 // S-MD-1
 #[test]
 fn claude_initialize_exposes_models_alongside_commands() {

@@ -662,4 +662,7 @@ export const en = {
   // --- P7 dialogs, menus, palette ---
   "p7.optional": "(optional)",
   "p7.namingMode": "Naming mode",
+  // --- model defaults (CEO review 22:55) ---
+  "controls.modelDefault": "Default model",
+  "controls.effortDefault": "Default effort",
 } as const;
