@@ -942,6 +942,19 @@ export class FakeApi implements Api {
   }
 
   /**
+   * The core's `rename_from_first_message` (S-CW-9): a session that still has its creature name is titled by the first four
+   * words of the message. Never the branch or the worktree (user decision 17/11/2026); a message with no words names nothing.
+   */
+  private nameFromFirstMessage(session: Session, text: string): void {
+    const title = text.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+    if (!session.auto_named || title === "") return;
+    session.title = title;
+    session.auto_named = false;
+    session.updated_at = new Date().toISOString();
+    this.emit("session-changed", structuredClone(session));
+  }
+
+  /**
    * The core's `ChatRuntime::send`. A busy agent queues the message unless `steer` injects it into the turn (a notice says
    * so while it works); an idle one (a sleeping one is woken) logs it, starts working and answers "Received: <text>" 800 ms later.
    */
@@ -949,6 +962,7 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     if (text.trim() === "" && attachments.length === 0) throw new Error("empty message");
     if (session.agent === "blank") throw new Error("blank sessions have no agent");
+    this.nameFromFirstMessage(session, text);
     const busy = this.busy(session);
     if (busy && !steer) {
       const queue = this.queues.get(id) ?? [];

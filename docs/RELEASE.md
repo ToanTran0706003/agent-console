@@ -26,7 +26,7 @@ npm run tauri icon assets/app-icon.svg
 1. Install the per-user build; the Start menu entry opens the app maximized on its first start. Later starts restore the window state left by the user through the window-state plugin.
 2. Add a project with Browse.
 3. Ctrl N, then create with an empty name → a creature-named session opens.
-4. Send a message to Claude → a reply arrives.
+4. Send a message to Claude → a reply arrives, and the session's title becomes the first words of that message. Its branch keeps the name it was created with.
 5. A permission prompt → Allow works.
 6. The Changes tab lists the agent's file.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.

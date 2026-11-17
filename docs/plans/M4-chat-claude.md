@@ -558,6 +558,7 @@ Rules (`send`):
    - each attachment goes through `Attachment::from_path` (error message names the path);
    - `agent == Blank` → Err.
 2. `rename_from_first_message(id, text)` is called on every send. It is a no-op once `auto_named` is false.
+   > DEVIATION (17/11/2026, user decision "Không tự đổi tên nhánh", S-CW-9): the call renames the **title** only (`-> Result<()>`, see the M2 plan); the interface line above (`-> Result<Option<(String, String)>>`, "renames title and branch") and the test `first_message_renames_auto_named_session` below are superseded: `first_message_renames_an_auto_named_session_but_never_its_branch` asserts the branch is what it was. A message with no words (an attachment alone) names nothing.
 3. Branch on the session's state:
    - **Working / NeedsPermission and `steer == false`** → `QueueStore::push`, emit `QueueChanged`, return `Queued`.
    - **No handle** (Sleeping / Exited / Error with a dead process) → `wake` first.

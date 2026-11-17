@@ -263,6 +263,7 @@ async fn send_to_sleeping_session_wakes_it() {
     assert!(t.core.chat.is_running(&t.session.id));
 }
 
+// S-CW-9: sending the first message names the session; its branch keeps the name it was created with (user decision 17/11/2026)
 #[tokio::test]
 async fn first_message_renames_an_auto_named_session_but_never_its_branch() {
     let t = setup("claude-steer.jsonl", true, false);
