@@ -1,13 +1,38 @@
-import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useProjects } from "../../state/projects";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
+import { useSettings } from "../../state/settings";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { stateKey, statusVisual } from "./status";
 import "./cards.css";
+
+/** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
+function CacheTimer({ session }: { session: Session }) {
+  const t = useT();
+  const ttl = useSettings(s => s.settings?.appearance.cache_timer_ttl_secs ?? 300);
+  const [idleAt] = useState(() => Date.parse(session.updated_at));
+  const until = idleAt + ttl * 1000;
+  const left = () => Number.isFinite(until) ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
+  const [seconds, setSeconds] = useState(left);
+  useEffect(() => {
+    setSeconds(left());
+    if (!left()) return;
+    const timer = window.setInterval(() => {
+      const next = left();
+      setSeconds(next);
+      if (!next) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [until]);
+  if (!seconds) return null;
+  const time = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const label = t("settings.u.cacheRemaining", { time });
+  return <Tooltip content={label}><span className="cache-timer" aria-label={label}>{time}</span></Tooltip>;
+}
 
 /**
  * A session in the sidebar (S-SB-6): the status icon, the title (semibold while unread, with "Unread:" for screen
@@ -28,6 +53,7 @@ export function SessionCard(props: {
 }) {
   const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, layout, onOpen, onContextMenu } = props;
   const t = useT();
+  const cacheTimer = useSettings(s => s.settings?.appearance.cache_timer ?? false) && s.agent === "claude" && s.mode === "chat";
   const badge = useLedger(l => l.badges[s.id]);
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
@@ -95,6 +121,7 @@ export function SessionCard(props: {
           </span>
         ) : null}
       </span>
+      {cacheTimer && <span className="cache-timer-slot">{s.state === "waiting_input" && <CacheTimer key={s.id} session={s} />}</span>}
     </button>
     </Tooltip>
   );

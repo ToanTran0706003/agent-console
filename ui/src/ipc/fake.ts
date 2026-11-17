@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
@@ -131,6 +132,7 @@ export class FakeApi implements Api {
   private failures = new Map<string, string>();
   /** Where each running pty's output goes: what its last `ptyOpen` was given. A pty that exited has none. */
   private ptys = new Map<string, (data: string) => void>();
+  private ptyInfos = new Map<string, PtyInfo>();
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
@@ -445,6 +447,11 @@ export class FakeApi implements Api {
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
+  async openIn(id: string, path: string): Promise<void> {
+    this.log("openIn", id, path);
+    if (!this.seed.settings.general.open_in.some(app => app.id === id)) throw new Error(`unknown open_in id: ${id}`);
+  }
+
   async openInEditor(path: string): Promise<void> {
     this.log("openInEditor", path);
   }
@@ -452,6 +459,11 @@ export class FakeApi implements Api {
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
   async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
     this.log("ptyOpen", sessionId, cols, rows, onData);
+    if (!this.ptys.has(sessionId)) {
+      const limit = this.seed.settings.terminal.max_terminals;
+      if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: this.seed.sessions.find(s => s.id === sessionId)?.title ?? null });
+    }
     this.ptys.set(sessionId, onData);
     onData("fake shell\r\n> ");
   }
@@ -463,6 +475,18 @@ export class FakeApi implements Api {
 
   async ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
     this.log("ptyResize", sessionId, cols, rows);
+  }
+
+  async ptyList(): Promise<PtyInfo[]> {
+    this.log("ptyList");
+    return structuredClone([...this.ptyInfos.values()]);
+  }
+
+  async ptyKill(id: string): Promise<void> {
+    this.log("ptyKill", id);
+    if (!this.ptys.has(id)) return;
+    if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
+    else { this.ptys.delete(id); this.ptyInfos.delete(id); }
   }
 
   async accountsList(): Promise<Account[]> {
@@ -656,6 +680,7 @@ export class FakeApi implements Api {
    * state moves to `exited` after it; the pty then says nothing until it is opened again. Not a command, so not in `calls`.
    */
   ptyExit(sessionId: string, code: number | null): void {
+    this.ptyInfos.delete(sessionId);
     const session = this.sessionById(sessionId);
     this.ptys.delete(sessionId);
     const items = (this.seed.transcripts[sessionId] ??= []);

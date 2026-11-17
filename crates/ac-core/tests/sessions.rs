@@ -72,6 +72,132 @@ fn folder_with(
     (dir, svc, sink, p, db)
 }
 
+// S-CH-1
+#[test]
+fn transcript_page_newest_and_walk_to_start() {
+    let (_dir, svc, _, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(svc
+        .transcript_page(&s.id, None, 2)
+        .unwrap()
+        .items
+        .is_empty());
+    for n in 1..=5 {
+        svc.append_event(
+            &s.id,
+            AgentEvent::Notice {
+                text: n.to_string(),
+            },
+        )
+        .unwrap();
+    }
+    let newest = svc.transcript_page(&s.id, None, 2).unwrap();
+    assert_eq!(
+        newest.items.iter().map(|i| i.seq).collect::<Vec<_>>(),
+        vec![4, 5]
+    );
+    assert!(newest.has_more);
+    let older = svc
+        .transcript_page(&s.id, Some(newest.items[0].seq), 2)
+        .unwrap();
+    assert_eq!(
+        older.items.iter().map(|i| i.seq).collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+    assert!(older.has_more);
+    let first = svc
+        .transcript_page(&s.id, Some(older.items[0].seq), 2)
+        .unwrap();
+    assert_eq!(
+        first.items.iter().map(|i| i.seq).collect::<Vec<_>>(),
+        vec![1]
+    );
+    assert!(!first.has_more);
+    let end = svc.transcript_page(&s.id, Some(1), 2).unwrap();
+    assert!(end.items.is_empty());
+    assert!(!end.has_more);
+    // Paging is read-only; the existing open still returns the entire transcript and marks read.
+    assert!(svc.get(&s.id).unwrap().unread);
+    assert_eq!(svc.open(&s.id).unwrap().len(), 5);
+    assert!(!svc.get(&s.id).unwrap().unread);
+    assert!(matches!(
+        svc.transcript_page("missing", None, 2),
+        Err(CoreError::NotFound(_))
+    ));
+    let json = serde_json::to_value(&newest).unwrap();
+    assert_eq!(json["has_more"], true);
+    assert_eq!(json["items"][0]["seq"], 4);
+    assert_eq!(
+        json["items"][0]["event"],
+        serde_json::json!({"type":"notice", "text":"4"})
+    );
+}
+
+// S-CH-1
+#[test]
+fn transcript_page_limit_clamp_and_session_isolation() {
+    let (_dir, svc, _, p, db) = folder_with(Arc::new(NoopRuntime));
+    let input = || CreateSessionInput {
+        project_id: p.id.clone(),
+        ..Default::default()
+    };
+    let s = svc.create(input()).unwrap();
+    let other = svc.create(input()).unwrap();
+    svc.append_event(
+        &other.id,
+        AgentEvent::Notice {
+            text: "other".into(),
+        },
+    )
+    .unwrap();
+    for n in 1..=1001 {
+        svc.append_event(
+            &s.id,
+            AgentEvent::Notice {
+                text: n.to_string(),
+            },
+        )
+        .unwrap();
+    }
+    for (limit, expected) in [
+        (0, 200),
+        (1, 1),
+        (1000, 1000),
+        (1001, 1000),
+        (u32::MAX, 1000),
+    ] {
+        let page = svc.transcript_page(&s.id, None, limit).unwrap();
+        assert_eq!(page.items.len(), expected);
+        assert_eq!(page.items.last().unwrap().seq, 1001);
+        assert!(page.has_more);
+    }
+    let page = svc.transcript_page(&s.id, Some(1001), 1000).unwrap();
+    assert_eq!(page.items.len(), 1000);
+    assert!(!page.has_more);
+    assert_eq!(
+        svc.transcript_page(&other.id, None, 1000)
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    let conn = db.conn();
+    let plan: String = conn.query_row(
+        "EXPLAIN QUERY PLAN SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3",
+        rusqlite::params![s.id, 1001, 1001], |row| row.get(3),
+    ).unwrap();
+    assert!(
+        plan.contains("INDEX") && plan.contains("session_id=? AND seq<?"),
+        "{plan}"
+    );
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}
+
 // S-CW-7
 #[test]
 fn create_defaults_to_creature_branch_from_default() {

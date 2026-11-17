@@ -1,9 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
-import { settingsRegistry, settingsPanes } from "./registry";
+import { paneEntries, settingsRegistry, settingsPanes } from "./registry";
 import { useProjects } from "../../state/projects";
 import { SHORTCUTS } from "./shortcuts";
 
@@ -11,7 +11,7 @@ beforeEach(() => setLanguage("en"));
 // S-SE-1
 it("changing theme saves immediately", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
-  await user.selectOptions(await screen.findByLabelText("Theme"), "dark");
+  await user.click(within(await screen.findByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dark" }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "dark" }] });
 });
 // S-SE-1
@@ -74,10 +74,14 @@ it("no placeholder rows", async () => {
   for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
     await user.click(screen.getByRole("button", { name: section.title ?? t(section.titleKey) }));
     if (section.id === "accounts") await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
+    // S-SE-8: duration is a real row, conditional on enabling the cache timer.
+    if (section.id === "appearance") await user.click(await screen.findByRole("switch", { name: "Cache timer" }));
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => p.entries.map(e => e.id)))].sort());
+  // rows that only appear for a choice (custom shell path: shell = Custom) are covered by their pane's own tests
+  const conditional = new Set(["terminal.shell_path"]);
+  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].filter(id => !conditional.has(id)).sort());
 });
 // S-SE-1
 it("search finds the provider accounts card", async () => {
@@ -108,4 +112,14 @@ it("Agents: the default agent and form save, a path saves when the box is left, 
   const before = api.calls.filter(c => c.name === "healthCheck").length;
   await user.click(screen.getByRole("button", { name: "Detect again" }));
   expect(api.calls.filter(c => c.name === "healthCheck").length).toBe(before + 1);
+});
+// S-SE-1 (CEO 00:22): a result shows its pane name only when it differs from the row title
+it("search results never repeat the title as the pane name", async () => {
+  const { user, container } = renderWithApi(<SettingsPage />);
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "Terminal");
+  await screen.findAllByRole("option");
+  for (const option of container.querySelectorAll(".settings-search-result")) {
+    const small = option.querySelector("small");
+    if (small) expect(small.textContent).not.toBe(option.querySelector("b")!.textContent);
+  }
 });

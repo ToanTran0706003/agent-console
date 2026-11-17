@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -113,6 +114,8 @@ export interface Api {
   sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
+  /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
+  openIn(id: string, path: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
@@ -122,6 +125,8 @@ export interface Api {
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
+  ptyList(): Promise<PtyInfo[]>;
+  ptyKill(id: string): Promise<void>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
   syncOrcaAccounts(): Promise<OrcaImportStatus>;
