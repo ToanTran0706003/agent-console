@@ -18,7 +18,6 @@ function lastError(items: TranscriptItem[] | undefined): string | null {
 function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode }) {
   return (
     <div className="cstate">
-      <i className={props.tone} aria-hidden="true" />
       {props.children}
     </div>
   );

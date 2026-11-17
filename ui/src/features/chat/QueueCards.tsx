@@ -6,6 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { useQueue } from "../../state/queue";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { baseName } from "./MessageBubble";
 import "./composer.css";
 
@@ -51,24 +52,24 @@ export function QueueCards(props: { sessionId: string; onEdit: (text: string, at
           <Icon name="clock" size={14} />
           {t("queue.header", { n: items.length })}
         </span>
-        <button type="button" className="qlink" onClick={() => void apply(api.sessionQueueClear(id))}>
+        <button type="button" className="btn btn-ghost btn-xs qlink" onClick={() => void apply(api.sessionQueueClear(id))}>
           {t("queue.clear")}
         </button>
       </div>
       {items.map(m => (
         <div className="qc" key={m.id}>
-          <span className="qt" title={preview(m)}>
+          <Tooltip content={preview(m)}><span className="qt">
             {preview(m)}
-          </span>
-          <button type="button" className="qb" onClick={() => void apply(api.sessionQueueSendNow(id, m.id))}>
+          </span></Tooltip>
+          <button type="button" className="btn btn-ghost btn-xs qb" onClick={() => void apply(api.sessionQueueSendNow(id, m.id))}>
             {t("queue.steer")}
           </button>
-          <button type="button" className="qb" onClick={() => void edit(m)}>
+          <button type="button" className="btn btn-ghost btn-xs qb" onClick={() => void edit(m)}>
             {t("queue.edit")}
           </button>
-          <button type="button" className="qb" aria-label={t("queue.delete")} onClick={() => void apply(api.sessionQueueRemove(id, m.id))}>
+          <Tooltip content={t("queue.delete")}><button type="button" className="btn btn-ghost btn-icon-xs qb" aria-label={t("queue.delete")} onClick={() => void apply(api.sessionQueueRemove(id, m.id))}>
             <Icon name="x" size={14} />
-          </button>
+          </button></Tooltip>
         </div>
       ))}
     </div>

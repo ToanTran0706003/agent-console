@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import { Icon, type IconName } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { toolSummary, type ToolsBlock } from "./group";
 
 type Row =
@@ -75,8 +76,8 @@ export function ToolRunGroup(props: { block: ToolsBlock }) {
   const rows = useMemo(() => toolRows(props.block), [props.block]);
   return (
     <div className="tr-tools">
-      <button type="button" className="tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={open ? "chevd" : "chevr"} size={14} />
+      <button type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chevr" size={12} />
         <span>{toolSummary(props.block, t)}</span>
       </button>
       {open ? (
@@ -86,9 +87,9 @@ export function ToolRunGroup(props: { block: ToolsBlock }) {
               <li key={row.key} className="tg-row">
                 <Icon name="diff" size={14} />
                 <b className="tg-name">{row.change}</b>
-                <span className="tg-in" title={row.path}>
+                <Tooltip content={row.path}><span className="tg-in">
                   {row.path}
-                </span>
+                </span></Tooltip>
                 {row.diff ? <Diff text={row.diff} /> : null}
               </li>
             ) : (
@@ -100,9 +101,9 @@ export function ToolRunGroup(props: { block: ToolsBlock }) {
                   {row.status === "ok" ? <Icon name="check" size={14} title={t("state.done")} /> : row.status === "failed" ? t("tools.failed", { n: 1 }) : t("state.working")}
                 </span>
                 {row.status === "failed" && row.preview !== "" ? (
-                  <span className="tg-out" title={row.preview}>
+                  <Tooltip content={row.preview}><span className="tg-out">
                     {row.preview}
-                  </span>
+                  </span></Tooltip>
                 ) : null}
               </li>
             ),

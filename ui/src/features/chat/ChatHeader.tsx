@@ -7,6 +7,7 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "./chat.css";
 
@@ -14,7 +15,7 @@ import "./chat.css";
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /**
- * The top of the chat view (S-CH-1): avatar, title, the state with its colour and its word, the branch (the tooltip
+ * The top of the chat view (S-CH-1): title, the state with its colour and its word, the branch (the tooltip
  * names the worktree folder and where it was branched from), the agent when it is not the default, Sleep or Wake and the
  * Details toggle. No tabs: a session shows what it was created as (user decision 17/11/2026). Stopping the running turn is
  * the message box's (S-CH-5).
@@ -38,14 +39,11 @@ export function ChatHeader(props: { session: Session }) {
 
   return (
     <header className="ch">
-      <span className="cav" aria-hidden="true">
-        <Icon name={s.mode === "terminal" ? "terminal" : "chat"} size={20} />
-      </span>
       <div className="chi">
         <div className="ct">
-          <h1 className="th" title={s.title}>
+          <Tooltip content={s.title}><h1 className="th">
             {s.title}
-          </h1>
+          </h1></Tooltip>
           <span className={`ch-state ${statusVisual(s)}`}>
             <span className={`wst ${statusVisual(s)}`} aria-hidden="true" />
             {t(stateKey(s.state))}
@@ -53,29 +51,33 @@ export function ChatHeader(props: { session: Session }) {
         </div>
         <div className="cst">
           {worktree ? (
-            <span className="brpill" title={`${s.cwd} · ${t("chat.from", { base: worktree.base_ref })}`}>
+            <Tooltip content={`${s.cwd} · ${t("chat.from", { base: worktree.base_ref })}`}><span className="brpill" aria-label={`${worktree.branch} · ${s.cwd} · ${t("chat.from", { base: worktree.base_ref })}`}>
               <Icon name="branch" size={12} />
-              {worktree.branch}
-            </span>
+              <span>{worktree.branch}</span>
+            </span></Tooltip>
           ) : (
-            <span className="brpill" title={s.cwd}>
+            <Tooltip content={s.cwd}><span className="brpill" aria-label={s.cwd}>
               <Icon name="folder" size={12} />
-              {folderName(s.cwd)}
-            </span>
+              <span>{folderName(s.cwd)}</span>
+            </span></Tooltip>
           )}
           {s.agent !== defaultAgent ? <span className="agpill">{t(`agent.${s.agent}`)}</span> : null}
         </div>
       </div>
       {sleeps || wakes ? (
-        <button type="button" className="ch-details" onClick={() => void rest()}>
+        <Tooltip content={t(sleeps ? "header.sleep" : "header.wake")}>
+        <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(sleeps ? "header.sleep" : "header.wake")} onClick={() => void rest()}>
           <Icon name={sleeps ? "moon" : "play"} size={16} />
-          {t(sleeps ? "header.sleep" : "header.wake")}
+          <span className="ch-action-label">{t(sleeps ? "header.sleep" : "header.wake")}</span>
         </button>
+        </Tooltip>
       ) : null}
-      <button type="button" className={`ch-details${detailsOpen ? " on" : ""}`} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+      <Tooltip content={t("chat.details")}>
+      <button type="button" className={`btn btn-ghost btn-sm ch-details${detailsOpen ? " on" : ""}`} aria-label={t("chat.details")} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
         <Icon name="info" size={16} />
-        {t("chat.details")}
+        <span className="ch-action-label">{t("chat.details")}</span>
       </button>
+      </Tooltip>
     </header>
   );
 }

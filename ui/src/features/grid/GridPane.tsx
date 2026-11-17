@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { Tooltip } from "../../ui/Tooltip";
 import { noticeText } from "../chat/group";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "../sidebar/cards.css";
@@ -70,9 +71,9 @@ export function GridPane(props: {
     need = (
       <>
         <span className="gp-tool">{pending.tool}</span>
-        <span className="gp-cmd" title={pending.input_summary}>
+        <Tooltip content={pending.input_summary}><span className="gp-cmd">
           {pending.input_summary}
-        </span>
+        </span></Tooltip>
       </>
     );
   } else if (peek?.last_error) {
@@ -84,9 +85,9 @@ export function GridPane(props: {
   return (
     <div role="group" aria-label={s.title} className={`gp${selected ? " sel" : ""}`} data-session-id={s.id} data-selected={selected} onPointerDown={onSelect}>
       <div className="gp-head">
-        <button type="button" className="gp-title" title={s.worktree?.branch ?? s.cwd} onClick={onOpen}>
-          {s.title}
-        </button>
+        <Tooltip content={`${s.title} · ${s.worktree?.branch ?? s.cwd}`}>
+          <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}><span>{s.title}</span></button>
+        </Tooltip>
         <span className={`gp-chip ${visual}`}>
           <span className={`wst ${visual}`} aria-hidden="true" />
           {t(stateKey(s.state))}
@@ -96,26 +97,25 @@ export function GridPane(props: {
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">
-            <button type="button" className="gp-btn ok" onClick={() => onAnswer({ type: "allow" })}>
+            <button type="button" className="btn btn-default btn-xs gp-btn ok" onClick={() => onAnswer({ type: "allow" })}>
               {t("perm.allow")}
             </button>
-            <button type="button" className="gp-btn no" onClick={() => onAnswer({ type: "deny", reason: null })}>
+            <button type="button" className="btn btn-outline btn-xs gp-btn no" onClick={() => onAnswer({ type: "deny", reason: null })}>
               {t("perm.deny")}
             </button>
           </div>
         ) : null}
-        <input
+        {chat ? <input
           ref={inputRef}
-          className="gp-reply"
+          className="input input-compact gp-reply"
           type="text"
           value={text}
-          disabled={!chat}
           aria-label={t("grid.replyTo", { title: s.title })}
           placeholder={chat ? t("grid.reply") : t("grid.noReply")}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={onSelect}
-        />
+        /> : <p className="gp-no-reply">{t("grid.noReply")}</p>}
       </div>
     </div>
   );
