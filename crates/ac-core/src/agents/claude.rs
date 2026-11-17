@@ -59,7 +59,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 });
             }
         }
-        // /compact, and the compaction the CLI starts by itself
+        // /compact (the automatic compaction is expected to send the same line)
         "system" if v["subtype"] == "compact_boundary" => out.push(AgentEvent::Notice {
             text: "notice.compacted".into(),
         }),
