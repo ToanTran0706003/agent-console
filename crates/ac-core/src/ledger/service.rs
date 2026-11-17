@@ -272,6 +272,10 @@ impl LedgerService {
                     CoreError::Invalid("Ledger is not configured for this project".into())
                 })?;
                 let cwd = Path::new(&session.cwd);
+                if let Some(w) = &session.worktree {
+                    crate::git::validate_ref_argument(&w.base_ref)
+                        .map_err(|error| CoreError::Invalid(error.to_string()))?;
+                }
                 let diff = session
                     .worktree
                     .as_ref()

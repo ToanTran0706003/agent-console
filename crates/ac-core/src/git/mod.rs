@@ -31,20 +31,27 @@ fn io_error(args: &[&str], error: io::Error) -> GitError {
     }
 }
 
-fn run(
-    cwd: &Path,
-    args: &[&str],
-    input: Option<&str>,
-    allowed_codes: &[i32],
-) -> Result<String, GitError> {
+fn command(cwd: &Path, args: &[&str]) -> std::process::Command {
     let mut command = proc::cmd("git");
     command
         .current_dir(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("LC_ALL", "C")
+        .env("LANGUAGE", "")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    command
+}
+
+fn run(
+    cwd: &Path,
+    args: &[&str],
+    input: Option<&str>,
+    allowed_codes: &[i32],
+) -> Result<String, GitError> {
+    let mut command = command(cwd, args);
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -83,6 +90,13 @@ fn run(
 
 pub fn run_git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
     run_git_allow_codes(cwd, args, &[0])
+}
+
+pub(crate) fn validate_ref_argument(reference: &str) -> Result<(), GitError> {
+    if reference.starts_with('-') {
+        return Err(GitError::Invalid("Git refs must not start with '-'".into()));
+    }
+    Ok(())
 }
 
 pub fn run_git_allow_codes(
@@ -148,6 +162,21 @@ pub fn user_name(repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-SE-5: Git diagnostics used by branch deletion must not depend on the UI locale.
+    #[test]
+    fn r8_git_pins_diagnostic_locale() {
+        let command = command(Path::new("."), &["--version"]);
+        let env: std::collections::HashMap<_, _> = command.get_envs().collect();
+        assert_eq!(
+            env.get(std::ffi::OsStr::new("LC_ALL")),
+            Some(&Some(std::ffi::OsStr::new("C")))
+        );
+        assert_eq!(
+            env.get(std::ffi::OsStr::new("LANGUAGE")),
+            Some(&Some(std::ffi::OsStr::new("")))
+        );
+    }
 
     #[test]
     fn run_git_stdin_passes_input() {
