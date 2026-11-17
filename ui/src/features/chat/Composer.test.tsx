@@ -1,0 +1,322 @@
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { FakeApi } from "../../ipc/fake";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
+import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useTranscript } from "../../state/transcript";
+import { wireStores } from "../../state/wire";
+import { renderWithApi } from "../../test/render";
+import { useFlash } from "../../ui/flash";
+import { useOverlayStore } from "../../ui/overlay";
+import { useUi } from "../../state/ui";
+import { ChatView } from "./ChatView";
+
+let off: (() => void) | undefined;
+afterEach(() => {
+  off?.();
+  off = undefined;
+});
+
+/** The chat view of `sessionId` with the stores `App` would have loaded; `wired` also gives it the core's events, as `App` does. */
+async function renderChat(sessionId: string, { api = new FakeApi(), wired = false } = {}) {
+  const view = renderWithApi(<ChatView sessionId={sessionId} />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useSettings.getState().set(await api.settingsGet());
+  });
+  if (wired) off = wireStores(api);
+  return view;
+}
+
+const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
+
+test("send_is_a_button_in_tab_order", async () => {
+  const { user } = await renderChat("s-wait");
+  await user.click(box());
+  await user.keyboard("hi");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Gửi" })).toHaveFocus();
+});
+
+test("the box is named after the agent, and a Codex session says so", async () => {
+  await renderChat("s-wait");
+  expect(box()).toHaveAttribute("placeholder", "Nhắn cho Claude Code…");
+  expect(screen.getByRole("button", { name: "Đính kèm file" })).toBeInTheDocument();
+});
+
+test("enter sends, shift+enter adds a newline, and the box is empty after", async () => {
+  const { api, user } = await renderChat("s-wait");
+  await user.type(box(), "a{Shift>}{Enter}{/Shift}b{Enter}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "a\nb", [], false] });
+  expect(box()).toHaveValue("");
+});
+
+test("enter_queues_when_working and ctrl_enter steers", async () => {
+  const { api, user } = await renderChat("s-run");
+  await user.type(box(), "later{Enter}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "later", [], false] });
+  expect(await screen.findByText("later")).toBeInTheDocument(); // the queue card
+  await user.type(box(), "now{Control>}{Enter}{/Control}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "now", [], true] });
+  await user.type(box(), "and this{Meta>}{Enter}{/Meta}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "and this", [], true] });
+});
+
+test("the text is trimmed, a message of white space is not sent, and the button says so", async () => {
+  const { api, user } = await renderChat("s-wait");
+  await user.type(box(), "   {Enter}");
+  expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
+  expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+  await user.type(box(), "  spaced out \n{Enter}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "spaced out", [], false] });
+});
+
+test("an Enter that confirms an IME composition (Telex, VNI) does not send", async () => {
+  const { api } = await renderChat("s-wait");
+  fireEvent.change(box(), { target: { value: "xin chào" } });
+  fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+  expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
+  expect(box()).toHaveValue("xin chào");
+});
+
+test("a send that fails keeps what was typed and says why", async () => {
+  const api = new FakeApi();
+  const { user } = await renderChat("s-wait", { api });
+  api.failNext("sessionSend", "agent exited");
+  await user.type(box(), "keep me{Enter}");
+  expect(box()).toHaveValue("keep me");
+  expect(useFlash.getState().text).toBe("agent exited");
+});
+
+test("send_becomes_stop_when_working_and_empty", async () => {
+  const { api, user } = await renderChat("s-run");
+  const stop = screen.getByRole("button", { name: "Dừng agent (Esc)" });
+  expect(stop).toHaveClass("stop");
+  await user.click(stop);
+  expect(api.calls.at(-1)?.name).toBe("sessionStop");
+  await user.type(box(), "x");
+  expect(screen.getByRole("button", { name: "Gửi" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
+});
+
+test("Stop is also there while the agent waits for a permission, and not while it waits for you", async () => {
+  const perm = await renderChat("s-perm");
+  expect(screen.getByRole("button", { name: "Dừng agent (Esc)" })).toBeInTheDocument();
+  perm.unmount();
+  await renderChat("s-wait");
+  expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
+});
+
+test("esc_stops_running_agent", async () => {
+  const { api, user } = await renderChat("s-run");
+  await user.keyboard("{Escape}");
+  expect(api.calls.some(c => c.name === "sessionStop" && c.args[0] === "s-run")).toBe(true);
+});
+
+test("esc stops it from inside the empty box too, and not a session that runs no turn", async () => {
+  const run = await renderChat("s-run");
+  await run.user.click(box());
+  await run.user.keyboard("{Escape}");
+  expect(run.api.calls.filter(c => c.name === "sessionStop")).toHaveLength(1);
+  run.unmount();
+  const wait = await renderChat("s-wait");
+  await wait.user.keyboard("{Escape}");
+  expect(wait.api.calls.some(c => c.name === "sessionStop")).toBe(false);
+});
+
+test("esc does nothing when a dialog is open or the composer has text", async () => {
+  const { api, user } = await renderChat("s-run");
+  act(() => useOverlayStore.getState().openOverlay("x"));
+  await user.keyboard("{Escape}");
+  expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
+  act(() => useOverlayStore.getState().closeOverlay("x"));
+  await user.type(box(), "a");
+  await user.keyboard("{Escape}");
+  expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
+  await user.clear(box());
+  await user.keyboard("{Escape}");
+  expect(api.calls.at(-1)).toEqual({ name: "sessionStop", args: ["s-run"] });
+});
+
+test("attachments add, show and remove", async () => {
+  const { api, user } = await renderChat("s-wait");
+  api.nextPickedFiles = ["C:\\w\\a.png"];
+  await user.click(screen.getByRole("button", { name: "Đính kèm file" }));
+  expect(await screen.findByText("a.png")).toBeInTheDocument();
+  act(() => api.dropFiles(["C:\\w\\b.md", "C:\\w\\a.png"])); // a file already attached is not added twice
+  expect(screen.getByText("b.md")).toBeInTheDocument();
+  expect(screen.getAllByText("a.png")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Bỏ a.png" }));
+  expect(screen.queryByText("a.png")).toBeNull();
+  await user.click(box());
+  await user.keyboard("{Enter}"); // the file alone is a message
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "", ["C:\\w\\b.md"], false] });
+  expect(screen.queryByText("b.md")).toBeNull(); // the chips clear with the box
+});
+
+test("picking nothing (the dialog was cancelled) attaches nothing", async () => {
+  const { api, user } = await renderChat("s-wait");
+  api.nextPickedFiles = [];
+  await user.click(screen.getByRole("button", { name: "Đính kèm file" }));
+  expect(document.querySelector(".fchip")).toBeNull();
+});
+
+test("queue card steer now, edit, delete, clear all", async () => {
+  const api = new FakeApi();
+  for (const text of ["one", "two", "three", "four"]) await api.sessionSend("s-run", text, text === "two" ? ["C:\\w\\q.md"] : [], false);
+  const [one, two, three] = (await api.sessionQueueList("s-run")).map(m => m.id);
+  const { user } = await renderChat("s-run", { api, wired: true });
+  expect(await screen.findByText("4 tin nhắn đang chờ, gửi khi agent xong lượt")).toBeInTheDocument();
+  const cards = () => [...document.querySelectorAll(".qc .qt")].map(e => e.textContent);
+  const card = (text: string) => screen.getByText(text, { selector: ".qt" }).closest(".qc") as HTMLElement;
+
+  await user.click(within(card("one")).getByRole("button", { name: "Chen ngay" }));
+  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueSendNow", args: ["s-run", one] });
+  expect(cards()).toEqual(["two", "three", "four"]); // the message itself is in the transcript now
+
+  await user.click(within(card("two")).getByRole("button", { name: "Sửa" }));
+  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueRemove", args: ["s-run", two] });
+  expect(box()).toHaveValue("two");
+  expect(screen.getByText("q.md")).toBeInTheDocument(); // what was attached comes back with the text
+  expect(cards()).toEqual(["three", "four"]);
+
+  await user.click(within(card("three")).getByRole("button", { name: "Xoá" }));
+  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueRemove", args: ["s-run", three] });
+  expect(cards()).toEqual(["four"]);
+
+  await user.click(screen.getByRole("button", { name: "Xoá hết" }));
+  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueClear", args: ["s-run"] });
+  expect(cards()).toEqual([]);
+  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+});
+
+test("Edit puts the queued text after what is already in the box instead of replacing it", async () => {
+  const api = new FakeApi();
+  await api.sessionSend("s-run", "queued", [], false);
+  const { user } = await renderChat("s-run", { api });
+  await user.type(box(), "my draft");
+  await user.click(await screen.findByRole("button", { name: "Sửa" }));
+  expect(box()).toHaveValue("my draft\nqueued");
+  expect(box()).toHaveFocus();
+});
+
+test("the cards follow queue-changed, and a message the agent sent from the queue goes from them", async () => {
+  const { api } = await renderChat("s-run", { wired: true });
+  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+  await act(async () => {
+    await api.sessionSend("s-run", "first", [], false);
+    await api.sessionSend("s-run", "second", [], false);
+  });
+  expect(screen.getByText("2 tin nhắn đang chờ, gửi khi agent xong lượt")).toBeInTheDocument();
+  act(() => api.emit("queue-changed", { session_id: "s-run", items: [] })); // the agent finished its turn and took them
+  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+  act(() => api.emit("queue-changed", { session_id: "s-wait", items: [{ id: "q", session_id: "s-wait", position: 0, text: "other session", attachments: [] }] }));
+  expect(screen.queryByText("other session")).toBeNull(); // another session's queue is not this one's
+});
+
+test("hint line per state", async () => {
+  const run = await renderChat("s-run");
+  expect(screen.getByText("Enter xếp hàng · Ctrl+Enter chen vào lượt · Esc để dừng")).toBeInTheDocument();
+  run.unmount();
+  const perm = await renderChat("s-perm");
+  expect(screen.getByText("Trả lời yêu cầu ở trên")).toBeInTheDocument();
+  perm.unmount();
+  const wait = await renderChat("s-wait");
+  expect(document.querySelector(".cstate")).toBeNull();
+  wait.unmount();
+  // an error says what it was, in the language of the interface
+  const api = new FakeApi();
+  const err = await renderChat("s-a2", { api });
+  await act(() => useTranscript.getState().fetch(api, "s-a2"));
+  expect(screen.getByText("The agent stopped: its connection was lost · Gửi tin nhắn để thử lại")).toBeInTheDocument();
+  err.unmount();
+});
+
+test("an error that is a notice key is translated in the hint", async () => {
+  const api = new FakeApi();
+  api.seed.transcripts["s-a2"] = [{ seq: 1, at: "t", event: { type: "error", message: "notice.cli_missing" } }];
+  await renderChat("s-a2", { api });
+  await act(() => useTranscript.getState().fetch(api, "s-a2"));
+  expect(screen.getByText(/Không tìm thấy CLI của agent.* · Gửi tin nhắn để thử lại/)).toBeInTheDocument();
+});
+
+test("header shows sleep or wake by state", async () => {
+  const run = await renderChat("s-run");
+  await run.user.click(screen.getByRole("button", { name: "Cho ngủ" }));
+  expect(run.api.calls.at(-1)).toEqual({ name: "sessionSleep", args: ["s-run"] });
+  expect(await screen.findByRole("button", { name: "Đánh thức" })).toBeInTheDocument(); // the answer moved the session to sleeping
+  await run.user.click(screen.getByRole("button", { name: "Đánh thức" }));
+  expect(run.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-run"] });
+  run.unmount();
+  const sleep = await renderChat("s-sleep");
+  expect(screen.queryByRole("button", { name: "Cho ngủ" })).toBeNull();
+  await sleep.user.click(screen.getByRole("button", { name: "Đánh thức" }));
+  expect(sleep.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-sleep"] });
+});
+
+test("sleep is offered while the agent works, waits for you or for a permission; wake when it sleeps, exited or failed; neither in between", async () => {
+  const offered = async (id: string) => {
+    const { unmount } = await renderChat(id);
+    const found = [screen.queryByRole("button", { name: "Cho ngủ" }) ? "sleep" : "", screen.queryByRole("button", { name: "Đánh thức" }) ? "wake" : ""].filter(Boolean);
+    unmount();
+    return found;
+  };
+  expect(await offered("s-run")).toEqual(["sleep"]); // working
+  expect(await offered("s-wait")).toEqual(["sleep"]); // waiting_input
+  expect(await offered("s-perm")).toEqual(["sleep"]); // needs_permission
+  expect(await offered("s-sleep")).toEqual(["wake"]); // sleeping
+  expect(await offered("s-exit")).toEqual(["wake"]); // exited
+  expect(await offered("s-a2")).toEqual(["wake"]); // error
+  expect(await offered("s-start")).toEqual([]); // starting
+  expect(await offered("s-a3")).toEqual([]); // done
+});
+
+test("a failed sleep says why and leaves the header as it was", async () => {
+  const api = new FakeApi();
+  const { user } = await renderChat("s-run", { api });
+  api.failNext("sessionSleep", "session service is closed");
+  await user.click(screen.getByRole("button", { name: "Cho ngủ" }));
+  expect(useFlash.getState().text).toBe("session service is closed");
+  expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
+});
+
+test("a terminal session, and a blank one, have no message box: the agent is not a chat agent", async () => {
+  const terminal = await renderChat("s-sleep"); // terminal, codex
+  expect(screen.queryByRole("textbox")).toBeNull();
+  terminal.unmount();
+  const blank = await renderChat("s-exit"); // blank terminal
+  expect(screen.queryByRole("textbox")).toBeNull();
+  blank.unmount();
+  await renderChat("s-wait");
+  expect(box()).toBeInTheDocument();
+});
+
+test("what is typed stays when the Terminal tab is opened and closed again, and belongs to its session", async () => {
+  const { user, rerender } = await renderChat("s-wait");
+  await user.type(box(), "half a thought");
+  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  expect(screen.queryByRole("textbox", { name: /nhắn/i })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "Chat" }));
+  expect(box()).toHaveValue("half a thought");
+  rerender(<ChatView sessionId="s-run" />);
+  expect(box()).toHaveValue("");
+  rerender(<ChatView sessionId="s-wait" />);
+  expect(box()).toHaveValue("half a thought");
+});
+
+test("opening another session replaces the transcript and the box, it does not add to them", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {}); // React says so when two siblings share a key
+  const api = new FakeApi();
+  renderWithApi(<ChatView />, api);
+  await act(async () => useSessions.getState().load(api));
+  await act(async () => useUi.getState().openSession("s-run"));
+  await act(async () => useUi.getState().openSession("s-a2"));
+  expect(document.querySelectorAll(".tr-list")).toHaveLength(1);
+  expect(document.querySelectorAll(".compose")).toHaveLength(1);
+  expect(screen.getByText("The agent stopped: its connection was lost")).toBeInTheDocument();
+  expect(screen.queryByText(/Truy vấn quét cả bảng/)).toBeNull();
+  expect(error).not.toHaveBeenCalled();
+  error.mockRestore();
+});

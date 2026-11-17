@@ -2,6 +2,7 @@
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
@@ -206,5 +207,22 @@ export class TauriApi implements Api {
 
   sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
     return invoke<void>("session_permission", { id, requestId, decision });
+  }
+
+  // ---- M4 composer: files ----
+  async pickFiles(): Promise<string[]> {
+    return (await open({ multiple: true, directory: false })) ?? [];
+  }
+
+  onFileDrop(handler: (paths: string[]) => void): () => void {
+    let cancelled = false;
+    // `onDragDropEvent` is async but callers need a synchronous unsubscribe, as in `on`
+    const pending = getCurrentWebview().onDragDropEvent(e => {
+      if (!cancelled && e.payload.type === "drop") handler(e.payload.paths);
+    });
+    return () => {
+      cancelled = true;
+      void pending.then(unlisten => unlisten());
+    };
   }
 }

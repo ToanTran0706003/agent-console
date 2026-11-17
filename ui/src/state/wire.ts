@@ -1,5 +1,6 @@
 import type { Api } from "../ipc/api";
 import { useProjects } from "./projects";
+import { useQueue } from "./queue";
 import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
 import { subscribeTranscript, useTranscript } from "./transcript";
@@ -21,6 +22,8 @@ export function wireStores(api: Api): () => void {
     subscribeTranscript(api),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
     api.on("assistant-delta", ({ session_id, id, delta }) => useTranscript.getState().delta(session_id, id, delta)),
+    // the messages waiting for the turn to end: queued, deleted, sent when the turn ended
+    api.on("queue-changed", ({ session_id, items }) => useQueue.getState().set(session_id, items)),
     // the session on screen was deleted: the chat has nothing to show
     api.on("session-removed", ({ id }) => {
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });

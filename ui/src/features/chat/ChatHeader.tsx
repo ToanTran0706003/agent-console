@@ -1,7 +1,11 @@
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi, type ChatTab } from "../../state/ui";
+import { flash } from "../../ui/flash";
 import { Icon, type IconName } from "../../ui/Icon";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "./chat.css";
@@ -12,17 +16,26 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) 
 /**
  * The top of the chat view (S-CH-1): avatar, title, the state with its colour and its word, the branch (the tooltip
  * names the worktree folder and where it was branched from), the agent when it is not the default, the Chat · Terminal ·
- * Changes tabs and the Details toggle. Stop and Sleep come with the chat runtime (M4).
+ * Changes tabs, Sleep or Wake and the Details toggle. Stopping the running turn is the message box's (S-CH-5).
  */
 export function ChatHeader(props: { session: Session }) {
   const { session: s } = props;
   const t = useT();
+  const api = useApi();
   const tab = useUi(u => u.chatTab);
   const setChatTab = useUi(u => u.setChatTab);
   const detailsOpen = useUi(u => u.detailsOpen);
   const setDetailsOpen = useUi(u => u.setDetailsOpen);
   const defaultAgent = useSettings(x => x.settings?.default_agent) ?? "claude";
   const worktree = s.worktree;
+  // a running agent can be put to sleep; one that is not running (asleep, exited, failed) can be woken. Starting and done offer neither.
+  const sleeps = s.state === "working" || s.state === "needs_permission" || s.state === "waiting_input";
+  const wakes = s.state === "sleeping" || s.state === "exited" || s.state === "error";
+  const rest = () =>
+    (sleeps ? api.sessionSleep(s.id) : api.sessionWake(s.id)).then(
+      session => useSessions.getState().upsert(session),
+      e => flash(errorText(e)),
+    );
   const tabs: { key: ChatTab; icon: IconName; label: string }[] = [
     { key: "chat", icon: "chat", label: t("chat.tabChat") },
     { key: "terminal", icon: "terminal", label: t("chat.tabTerminal") },
@@ -76,6 +89,12 @@ export function ChatHeader(props: { session: Session }) {
           </button>
         ))}
       </div>
+      {sleeps || wakes ? (
+        <button type="button" className="ch-details" onClick={() => void rest()}>
+          <Icon name={sleeps ? "moon" : "play"} size={16} />
+          {t(sleeps ? "header.sleep" : "header.wake")}
+        </button>
+      ) : null}
       <button type="button" className={`ch-details${detailsOpen ? " on" : ""}`} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
         <Icon name="info" size={16} />
         {t("chat.details")}

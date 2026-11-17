@@ -1,0 +1,188 @@
+/* the message box and what hangs on it (M4-T09): the mockup's `.compose`, `.qc`, `.catts`, `.cstate` on tokens */
+.composer {
+  flex: none;
+  background: var(--surface);
+}
+
+/* the messages waiting for the turn to end */
+.qcards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px 0;
+}
+.qch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.qch span {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+}
+.qlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
+  font-size: 12px;
+  cursor: pointer;
+}
+.qlink:hover {
+  text-decoration: underline;
+}
+.qc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg2);
+}
+.qc .qt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qc .qb {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--bg3);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.qc .qb:hover {
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+
+/* the files that go with the message */
+.catts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 16px 0;
+}
+.catts .fchip {
+  padding: 0 4px 0 9px;
+}
+.catts .fchip button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.catts .fchip button:hover {
+  background: var(--blue-soft);
+  color: var(--acc);
+}
+
+/* what Enter does now */
+.cstate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 20px 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.cstate i {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cstate i.work {
+  background: var(--warn);
+}
+.cstate i.attention {
+  background: var(--org);
+}
+.cstate i.fail {
+  background: var(--bad);
+}
+
+/* attach · the box · Send, which is Stop while the agent works and there is nothing to send */
+.compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 16px 16px;
+}
+.compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  max-height: 160px;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 19px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 20px;
+  resize: none;
+  field-sizing: content;
+}
+.compose textarea:focus {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--acc);
+}
+.compose button.ib {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--acc);
+  cursor: pointer;
+}
+.compose button.ib:hover {
+  background: var(--blue-soft);
+}
+.compose button.ib.send {
+  background: var(--blue);
+  color: #fff;
+}
+.compose button.ib.send:hover {
+  background: #174be0;
+}
+.compose button.ib.send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.compose button.ib.stop {
+  background: var(--text);
+  color: var(--surface);
+}
+.compose button.ib.stop:hover {
+  background: var(--bad);
+  color: #fff;
+}
+.compose button.ib.stop .i rect {
+  fill: currentColor;
+}

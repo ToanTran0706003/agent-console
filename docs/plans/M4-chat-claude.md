@@ -810,6 +810,12 @@ i18n keys (vi / en):
 
 > NOTE (M4-T05, 17/11): the header's Sleep / Wake buttons call `Api.sessionSleep` / `Api.sessionWake`, which already exist (`TauriApi`, `FakeApi`, and the menu's Sleep / Wake items as the example). Both resolve with the session; `FakeApi` moves it to `sleeping`, or to `starting` and then `waiting_input` after 300 ms, and announces each step with `session-changed`, so the header only has to read the state from `useSessions`. They work for terminal sessions too (`Core::sleep_session` / `wake_session` pick the runtime by mode). The menu offers neither in Error; the header's Wake also covers Error, which `ChatRuntime::wake` accepts (Spawned moves any state to Starting).
 
+> DEVIATION (17/11): the message box keeps what was typed per session in a store of its own, `ui/src/state/unsent.ts` (`useUnsent`, a file the plan does not list). With local state, opening the Terminal tab or another session and coming back threw away a half-written message, and `ChatView` shows only the selected tab's slot. The Esc hotkey, the chips and Edit from a queue card read the same store.
+> DEVIATION (17/11): the Esc hotkey is registered in `Composer`, not in `ChatView`: it needs to know the box is empty, and `Composer` exists only on the Chat tab, so Esc never stops the agent while the Terminal tab (where Esc belongs to the shell) is open. It is `enabled` exactly when the button is Stop, so it takes no Esc otherwise. Esc inside another field (the reason of a permission card, M4-T10) is left to that field. `ChatView` gives its two children distinct keys (`transcript-<id>`, `composer-<id>`): the same key on both made React keep the old session's transcript next to the new one (seen in the dev UI; the test `opening another session replaces the transcript and the box` fails without it).
+> DEVIATION (17/11): a session in terminal mode, and a blank one, get no message box (the core's `send` would start a chat agent in a terminal session, or refuse a blank one); the header's Sleep / Wake and the hint line follow the plan. `QueueCards`' `onEdit` is `(text, attachments) => void`: Edit brings the files back too, and puts the text after what is already in the box instead of replacing it. A queued outcome is also added to the queue store from the command's answer (once, by id) so the cards show where nothing listens to `queue-changed`; `QueueCards` loads the queue when it mounts (a queue survives a restart). The box clears at once and gets its text back, in front of anything typed since, when the send fails (the plan clears after success). An Enter that confirms an IME composition (Telex, VNI) is not a send. The text is trimmed; white space alone cannot be sent.
+> DEVIATION (17/11): outside the file list for a reason each: `ChatHeader.tsx` (the plan says `ChatView` for the header; the header is its own file since M2-T09) takes the Sleep / Wake button and puts the session the command resolves with into `useSessions`, so the button flips without waiting for the event; `ui/src/ui/Icon.tsx` gets the mockup's `send` arrow; `Composer.test.tsx` has 25 cases, the plan's ten plus IME, a failed send, Meta+Enter, trimming, attachments from the picker and from a drop, Edit's merge, queue events, a hint per state (the error one translated), Sleep / Wake per state, no box for terminal / blank sessions, drafts kept, and the regression above.
+> NOTE (17/11): not seen in the real window: the native file picker (`pickFiles`) and a file dropped on the window (`onFileDrop`, Tauri's `onDragDropEvent`); both need the OS. `dragDropEnabled` is on by default for the window, so HTML5 drop events do not fire for files, which is why the drop goes through Tauri.
+
 **Files:**
 - Create: `ui/src/state/queue.ts`, `ui/src/features/chat/Composer.tsx`, `QueueCards.tsx`, `HintLine.tsx`, `ui/src/features/chat/composer.css`
 - Modify:
@@ -871,7 +877,7 @@ i18n keys (vi / en):
 | `header.sleep` | `Cho ngủ` | `Sleep` |
 | `header.wake` | `Đánh thức` | `Wake` |
 
-- [ ] **Step 1: Write the failing tests** (seed sessions: `s-run` working, `s-wait` waiting_input)
+- [x] **Step 1: Write the failing tests** (seed sessions: `s-run` working, `s-wait` waiting_input)
 
   ```ts
   test('send_is_a_button_in_tab_order', async () => {
@@ -908,11 +914,11 @@ i18n keys (vi / en):
   test('header shows sleep or wake by state', () => { /* s-run → Cho ngủ → sessionSleep; s-sleep → Đánh thức → sessionWake */ });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/Composer.test.tsx` → FAIL.
-- [ ] **Step 3: Implement** the stores, components, Api methods (`pickFiles` and `onFileDrop` in `tauri.ts` only) and CSS (mockup `.compose`, `.qc`, `.qch`, `.catts`, `button.ib.stop`).
-- [ ] **Step 4: Run to verify they pass** — same command → PASS. In `npm --prefix ui run dev`, open a working session and try every key path once.
-- [ ] **Step 5: Full check** — `npm run check`.
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T09): composer with attachments, send/stop, queue and steer, hint line, Esc stop"`
+- [x] **Step 2: Run to verify they fail** — `npm --prefix ui test -- src/features/chat/Composer.test.tsx` → FAIL.
+- [x] **Step 3: Implement** the stores, components, Api methods (`pickFiles` and `onFileDrop` in `tauri.ts` only) and CSS (mockup `.compose`, `.qc`, `.qch`, `.catts`, `button.ib.stop`).
+- [x] **Step 4: Run to verify they pass** — same command → PASS. In `npm --prefix ui run dev`, open a working session and try every key path once.
+- [x] **Step 5: Full check** — `npm run check`.
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T09): composer with attachments, send/stop, queue and steer, hint line, Esc stop"`
 
 ---
 

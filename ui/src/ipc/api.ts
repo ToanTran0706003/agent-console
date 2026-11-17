@@ -121,4 +121,10 @@ export interface Api {
   sessionQueueClear(id: string): Promise<QueuedMessage[]>;
   /** The user's answer to a permission request. Rejects with "This request was already answered" when it is gone: answered, or auto-denied at its deadline. */
   sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void>;
+
+  // ---- M4 composer: files ----
+  /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
+  pickFiles(): Promise<string[]>;
+  /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
+  onFileDrop(handler: (paths: string[]) => void): () => void;
 }

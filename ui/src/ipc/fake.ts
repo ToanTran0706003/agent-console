@@ -685,4 +685,26 @@ export class FakeApi implements Api {
     items.push(item);
     this.emit("transcript-appended", { session_id: id, item: structuredClone(item) });
   }
+
+  // ---- M4 composer: files ----
+  /** What `pickFiles` resolves with. Stays set until a test changes it. */
+  nextPickedFiles: string[] = [];
+  private fileDropHandlers = new Set<(paths: string[]) => void>();
+
+  async pickFiles(): Promise<string[]> {
+    this.log("pickFiles");
+    return [...this.nextPickedFiles];
+  }
+
+  onFileDrop(handler: (paths: string[]) => void): () => void {
+    this.fileDropHandlers.add(handler);
+    return () => {
+      this.fileDropHandlers.delete(handler);
+    };
+  }
+
+  /** Test and dev helper: files are dropped on the window. Not a command, so not in `calls`. */
+  dropFiles(paths: string[]): void {
+    for (const handler of [...this.fileDropHandlers]) handler([...paths]);
+  }
 }

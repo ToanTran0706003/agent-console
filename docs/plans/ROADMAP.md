@@ -76,7 +76,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
 - [x] M4-T07 Xin quyền: chuyển tiếp, hạn chót, tự từ chối, lệnh `session_permission`
 - [x] M4-T08 UI transcript (bong bóng, gom lệnh, suy nghĩ, file đổi, markdown, stream, "Tới mới nhất")
-- [ ] M4-T09 UI ô soạn tin (đính kèm, Gửi↔Dừng, Enter/Ctrl Enter, thẻ tin chờ, dòng gợi ý, Esc)
+- [x] M4-T09 UI ô soạn tin (đính kèm, Gửi↔Dừng, Enter/Ctrl Enter, thẻ tin chờ, dòng gợi ý, Esc)
 - [ ] M4-T10 UI thẻ xin quyền (lý do, đếm ngược, A/D, trạng thái đã trả lời)
 
 ### M5 — Chat với Codex
