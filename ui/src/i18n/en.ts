@@ -372,7 +372,7 @@ export const en = {
   "palette.sessions": "Sessions",
   "palette.projects": "Projects",
   "palette.project": "Project",
-  "palette.actions": "Actions & Settings",
+  "palette.actions": "Actions & settings",
   "palette.action": "Action",
   "palette.createGroup": "Create",
   "palette.create": "Create worktree “{name}”",
@@ -626,4 +626,7 @@ export const en = {
   "files.contents": "Contents of {name}",
   "files.binary": "This is a binary file ({size}); it cannot be shown here.",
   "files.tooLarge": "This file is larger than 1 MB ({size}), so it is not opened here.",
+  // --- P7 dialogs, menus, palette ---
+  "p7.optional": "(optional)",
+  "p7.namingMode": "Naming mode",
 } as const;

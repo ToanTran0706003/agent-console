@@ -1,77 +1,38 @@
+/* @scale-checked */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: var(--z-dialog);
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--overlay);
 }
-
 .modal {
+  position: relative;
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 32px);
-  padding: 20px 20px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 22px;
-  background: var(--surface);
-  box-shadow: var(--shadow), 0 16px 48px rgba(0, 0, 0, 0.18);
+  gap: var(--space-4);
+  max-width: calc(100% - 2rem);
+  max-height: calc(100vh - 2rem);
+  padding: var(--space-6);
+  border: 1px solid var(--dialog-border);
+  border-radius: var(--radius-lg);
+  background: var(--popover); /* opaque: the 96% --dialog-surface let the window behind tint the form unevenly */
+  color: var(--foreground);
+  box-shadow: var(--shadow-dialog);
   outline: none;
-  animation: modal-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: modal-pop var(--dur-enter) var(--ease-out);
 }
-
-.modal-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-/* a header with a Back button before the title and/or a round ✕ after it */
-.modal-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 -8px 0 0;
-}
-.modal-head .modal-title {
-  flex: 1;
-  min-width: 0;
-}
-.modal-x {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--bg2);
-  color: var(--text);
-  cursor: pointer;
-}
-.modal-x:hover {
-  background: var(--bg3);
-}
-
-.modal-body {
-  min-height: 0;
-  margin: 0 -8px;
-  padding: 12px 8px 4px;
-  overflow-y: auto;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 16px;
-}
-
-@keyframes modal-pop {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-}
+.modal-title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
+.modal-head { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-6); }
+.modal-head .modal-title { flex: 1; min-width: 0; }
+.modal-x { position: absolute; top: var(--space-4); right: var(--space-4); opacity: .7; }
+.modal-x:hover { opacity: 1; background: transparent; }
+/* The dialog close uses a 16px glyph inside its 24px primitive hit area. */
+.modal .modal-x.btn-icon-xs .i { width: 16px; height: 16px; }
+.modal-body { min-height: 0; overflow-y: auto; }
+.modal-description { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.modal-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--h-xs); font-size: 14px; line-height: 20px; }
+.modal-footer { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.modal-error { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--destructive); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+@keyframes modal-pop { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: scale(1); } }

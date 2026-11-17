@@ -1,11 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi, type SettingsSection } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
+import { Modal } from "../../ui/Modal";
+import "../../ui/primitives.css";
 import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
@@ -67,6 +68,7 @@ function OpenPalette() {
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
   }, t);
   const items = groups.flatMap(g => g.items);
+  const mixedKinds = query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const run = (item = items[index]) => {
     if (!item) return;
@@ -77,32 +79,17 @@ function OpenPalette() {
   useHotkey("arrowdown", () => setSelected((index + 1) % Math.max(1, items.length)), options);
   useHotkey("arrowup", () => setSelected((index - 1 + items.length) % Math.max(1, items.length)), options);
   useHotkey("enter", () => run(), options);
-  useHotkey("escape", close, options);
-  // The input is the palette's only tab stop; keep focus inside the dialog.
-  useHotkey("tab", () => input.current?.focus(), options);
-  useHotkey("shift+tab", () => input.current?.focus(), options);
-
-  useLayoutEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    useOverlayStore.getState().openOverlay(id);
-    input.current?.focus();
-    return () => {
-      useOverlayStore.getState().closeOverlay(id);
-      if (before?.isConnected) before.focus();
-    };
-  }, [id]);
   // a block body: Chromium answers scrollIntoView() with a Promise, and an effect must return a clean-up function or nothing
   useEffect(() => {
     row.current?.scrollIntoView?.({ block: "nearest" });
   }, [index, query]);
 
   let next = 0;
-  return createPortal(
-    <div className="palette-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label={t("palette.title")}>
+  return (
+    <Modal id={id} variant="palette" title={t("palette.title")} onClose={close}>
         <div className="palette-input">
           <Icon name="search" size={20} />
-          <input ref={input} role="combobox" aria-label={t("palette.title")} aria-autocomplete="list" aria-expanded="true"
+          <input ref={input} autoFocus role="combobox" aria-label={t("palette.title")} aria-autocomplete="list" aria-expanded="true"
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
             placeholder={t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
@@ -114,12 +101,12 @@ function OpenPalette() {
                 const i = next++;
                 const session = byId[item.id];
                 return (
-                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index}
+                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")}
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
                     {item.status ? <span aria-hidden="true" className={`palette-status ${session ? statusVisual(session) : "idle"}`} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
-                    {item.kbd && <kbd>{item.kbd}</kbd>}<span className="palette-badge">{item.badge}</span>
+                    {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : t("palette.action")}</span>}
                   </div>
                 );
               })}
@@ -128,11 +115,10 @@ function OpenPalette() {
           {items.length === 0 && <div className="palette-empty">{t("palette.empty")}</div>}
         </div>
         <div className="palette-footer">
-          <span><kbd>↑</kbd> <kbd>↓</kbd> {t("palette.move")}</span>
-          <span><kbd>Enter</kbd> {t("palette.open")}</span>
-          <span><kbd>Esc</kbd> {t("palette.close")}</span>
+          <span><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> {t("palette.move")}</span>
+          <span><kbd className="kbd">Enter</kbd> {t("palette.open")}</span>
+          <span><kbd className="kbd">Esc</kbd> {t("palette.close")}</span>
         </div>
-      </div>
-    </div>, document.body,
+    </Modal>
   );
 }

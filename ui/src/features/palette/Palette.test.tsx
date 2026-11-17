@@ -114,6 +114,13 @@ test("the footer says which keys move, open and close", async () => {
   expect(footer).toHaveTextContent(`${t("palette.move")}`);
   expect(footer).toHaveTextContent(`${t("palette.open")}`);
   expect(footer).toHaveTextContent(`${t("palette.close")}`);
+  expect(footer.querySelectorAll(".kbd")).toHaveLength(4);
+});
+
+// S-PA-1: group labels already identify kinds until a search mixes results.
+test("P7 kind badges are absent from grouped browsing", async () => {
+  await open();
+  expect(document.querySelectorAll(".palette-badge")).toHaveLength(0);
 });
 
 // Chromium, and so the WebView2 the app runs in, now answers scrollIntoView() with a Promise. An effect that hands that

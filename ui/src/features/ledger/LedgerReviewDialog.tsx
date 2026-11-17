@@ -8,6 +8,8 @@ import { errorText } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
+import { Tabs } from "../../ui/Tabs";
+import { Icon } from "../../ui/Icon";
 import { flash } from "../../ui/flash";
 import "./ledger.css";
 
@@ -53,21 +55,19 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
     finally { setBusy(false); }
   }
 
-  return <Modal title={t("ledger.title", { ticket })} width={760} onClose={() => { if (!busy) onClose(); }} closeLabel={t("common.close")}
+  return <Modal title={t("ledger.title", { ticket })} size="list" onClose={() => { if (!busy) onClose(); }} closeLabel={t("common.close")}
     footer={<>
-      <button type="button" className="btn" disabled={!result || busy} onClick={() => void finish(false)}>{t("ledger.discard")}</button>
-      <button type="button" className="btn primary" disabled={!result || busy || !body.trim()} onClick={() => void finish(true)}>{t("ledger.write")}</button>
+      <button type="button" className="btn btn-outline" disabled={!result || busy} onClick={() => void finish(false)}>{t("ledger.discard")}</button>
+      <button type="button" className="btn btn-default" disabled={!result || busy || !body.trim()} onClick={() => void finish(true)}>{t("ledger.write")}</button>
     </>}>
     {drafting ? <p role="status" className="ledger-drafting"><span className="ledger-spinner" aria-hidden="true" />{t("ledger.drafting")}</p> : null}
     {result ? <div className="ledger-review">
       <p className={result.source === "template" ? "ledger-fallback" : ""}>{result.source === "agent" ? t("ledger.source.agent") : result.note ?? t("ledger.source.template")}</p>
-      <div className="ledger-tabs">
-        <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>{t("ledger.edit")}</button>
-        <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>{t("ledger.preview")}</button>
-      </div>
+      <Tabs className="ledger-tabs" label={t("ledger.title", { ticket })} value={preview ? "preview" : "edit"} onChange={value => setPreview(value === "preview")}
+        items={[{ value: "edit", label: t("ledger.edit") }, { value: "preview", label: t("ledger.preview") }]} />
       {preview ? <div className="ledger-preview"><ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown></div> :
-        <textarea aria-label={t("ledger.title", { ticket })} rows={18} value={body} disabled={busy} onChange={e => setBody(e.target.value)} />}
+        <textarea className="textarea ledger-editor" aria-label={t("ledger.title", { ticket })} rows={18} value={body} disabled={busy} onChange={e => setBody(e.target.value)} />}
     </div> : null}
-    {error ? <p role="alert" className="ledger-error">{error}</p> : null}
+    {error ? <p role="alert" className="modal-error"><Icon name="alert" size={16} />{error}</p> : null}
   </Modal>;
 }

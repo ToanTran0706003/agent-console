@@ -251,7 +251,7 @@ test("delete_error_is_flashed", async () => {
   );
   api.failNext("sessionDelete", "contains modified or untracked files");
   await user.click(screen.getByRole("button", { name: /^(Xoá|Delete)$/ }));
-  expect(await screen.findByRole("status")).toHaveTextContent("modified or untracked");
+  expect(await screen.findByRole("alert")).toHaveTextContent("modified or untracked");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 

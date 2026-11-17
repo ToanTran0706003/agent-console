@@ -52,10 +52,10 @@ it("previews edited Markdown and keeps the edit text", async () => {
   const box = await screen.findByRole("textbox");
   await user.clear(box);
   await user.type(box, "## Edited heading\n\n**fix**");
-  await user.click(screen.getByRole("button", { name: "Preview" }));
+  await user.click(screen.getByRole("tab", { name: "Preview" }));
   expect(screen.getByRole("heading", { name: "Edited heading" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.click(screen.getByRole("tab", { name: "Edit" }));
   expect(screen.getByRole("textbox")).toHaveValue("## Edited heading\n\n**fix**");
 });
 

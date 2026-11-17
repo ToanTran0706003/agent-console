@@ -627,4 +627,7 @@ export const vi: Record<keyof typeof en, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // --- P7 dialogs, menus, palette ---
+  "p7.optional": "(không bắt buộc)",
+  "p7.namingMode": "Chế độ đặt tên",
 };
