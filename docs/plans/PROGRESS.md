@@ -22,6 +22,11 @@ Cập nhật 17/11/2026. Trạng thái: **62/62 task của M0–M9 đã xong**, 
 - **S-SH-3 (nhớ cửa sổ):** 5/5 lần khôi phục đúng; 2 lần trước đó mở ở trạng thái phóng to, không tái hiện được.
 - Bấm vào toast để mở phiên: chỉ có unit test (Windows không trao focus cho cửa sổ khi thử).
 
+## Đang dở (tạm dừng 17/11 tối)
+
+- `feat/orca-create` (WIP `dec084e`, test chưa xanh): tên trùng nhánh → chọn Nhánh mới / Nhánh có sẵn như Orca; bỏ thanh tab Chat/Terminal/Thay đổi, "Thay đổi" vào bảng Chi tiết; không đổi tên nhánh theo tin nhắn đầu.
+- `feat/agent-controls` (chưa bắt đầu): mục 1–5 của `docs/research/feature-gaps-claude-codex.md` — agent hỏi lại, chế độ quyền (gồm bypass), model + effort, "Luôn cho phép", đồng hồ context.
+
 ## Ghi chú vận hành
 
 - Các `> DEVIATION` / `> NOTE` dưới từng task trong `docs/plans/M*.md` là nguồn sự thật về chỗ code khác plan.
