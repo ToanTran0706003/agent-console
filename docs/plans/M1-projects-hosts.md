@@ -600,7 +600,7 @@ test("host filter toggles and labels the header", async () => {
   - **create**: Name (placeholder `my-project`) + Location (read-only + "Đổi"); "Tạo dự án".
   - Every step except start has a Back button. Any rejected call shows its message in an inline `role="alert"` under the fields; the dialog stays open.
 
-- [ ] **Step 1: Write the failing tests** `AddProjectDialog.test.tsx`:
+- [x] **Step 1: Write the failing tests** `AddProjectDialog.test.tsx`:
 
 ```tsx
 import { screen } from "@testing-library/react";
@@ -663,9 +663,15 @@ test("create validates the name", async () => {
 
 (FakeApi exposes its mutable seed as the public `seed` field.)
 
-- [ ] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/features/projects` → FAIL: `Failed to resolve import "./AddProjectDialog"`.
-- [ ] **Step 3: Implement** per Interfaces; layout and copy follow DESIGN.md "Add a project" and the mockup's `openAddProj` (`grep -n "function apDraw" docs/design/mockup.html`).
-- [ ] **Step 4: Run.** → 4 passed.
-- [ ] **Step 5: Manual check in the desktop app** (`npm run tauri dev`): add a real repo folder, a folder with two repos (group), clone a public repo, create `scratch-project` under a temp folder; restart the app and see them persisted.
-- [ ] **Step 6:** `npm run check` → pass.
-- [ ] **Step 7: Commit.** `git add ui/src && git commit -m "feat(M1-T08): add project dialog"`
+- [x] **Step 2: Run and see it fail.** `npm --prefix ui test -- src/features/projects` → FAIL: `Failed to resolve import "./AddProjectDialog"`.
+- [x] **Step 3: Implement** per Interfaces; layout and copy follow DESIGN.md "Add a project" and the mockup's `openAddProj` (`grep -n "function apDraw" docs/design/mockup.html`).
+- [x] **Step 4: Run.** → 4 passed.
+- [x] **Step 5: Manual check in the desktop app** (`npm run tauri dev`): add a real repo folder, a folder with two repos (group), clone a public repo, create `scratch-project` under a temp folder; restart the app and see them persisted.
+- [x] **Step 6:** `npm run check` → pass.
+- [x] **Step 7: Commit.** `git add ui/src && git commit -m "feat(M1-T08): add project dialog"`
+
+> DEVIATION: M0's `Modal` gains two optional props, `headerStart` and `closeLabel` (`ui/src/ui/Modal.tsx`, `modal.css`, one test in `Modal.test.tsx`). The mockup's dialog header has a Back link before the title and a round ✕ after it, which a string `title` cannot express; nothing else uses them yet.
+> DEVIATION: the group and no-Git steps keep the title "Thêm dự án" instead of the mockup's "Gộp các repo này thành nhóm?" / "Thư mục chưa có Git": the plan's one sentence ("Tìm thấy {n} repo trong {name}. Gộp thành một nhóm?" / "Thư mục này chưa có Git.") already asks the question, a second title would say it twice.
+> Extras beyond the plan: the Clone / Create button sits inside the `<form>` (not in the `Modal` footer) so Enter in a field submits, and the error alert sits between the fields and that button as in the mockup; Create is disabled until a name and a location are set, like Clone. The picker, Back and option buttons are disabled while a call runs. A call that ends after the dialog closed does not call `onDone`. The folder fields are read-only inputs (the text can be selected); a multi-line git message keeps its line breaks (`white-space: pre-wrap`). `App` opens the first new project with `useUi.setState` (no new store action). `Icon.tsx` gains `download` (the Clone option, path from the mockup's `ICONS`). Extra i18n keys: `addProject.startSub`, `.cloneDesc`, `.browseDesc`, `.createDesc`, `.noFolder` and the rest of `addProject.*`. Extra tests: 9 in `AddProjectDialog.test.tsx` (single repo by its own path and a cancelled picker; group answered No; no-Git folder and "another folder"; a failing scan; clone and create arguments, Enter submits, inputs disabled while cloning; Esc / ✕ and a late result; the two App wirings, including `returnTo: "createWorktree"`), 1 in `Modal.test.tsx`.
+> Step 5 (desktop app), done with the debug build `target/debug/agent-console.exe` (real core, real SQLite) against the Vite dev server, WebView2 driven over the DevTools protocol; the OS folder picker cannot be driven, so the page answered `api.pickFolder` and everything after it was real (TauriApi, Rust, git). Results: `hosts_list` = `local` named `ADMIN`; `hosts_detect` added `wsl:Ubuntu` and `wsl:Ubuntu-22.04`, disabled; scan of `Dự án\app one` (Vietnamese and a space) = a repo named "app one", added with that name; a folder with two repos asked the group question and became one Group project of 2 repos; a plain folder opened as a Folder project; adding that folder again showed `A project named "notes" already exists` inline and the dialog stayed; cloning a path that is not a repository showed git's message inline and left no folder; cloning a local repo added `upstream`; creating `scratch-project` ran `git init -b main` plus "Initial commit" (branch `main`); colour, hide, "Hiện 1 dự án đã ẩn", un-hide and remove worked; a rename to a taken name and an unknown colour were refused; removing a project left its folder on disk; after the app was killed and started again the projects were still listed. The test app data (`%APPDATA%` and `%LOCALAPPDATA%` `com.agentconsole.app`), the fixture folders and the Edge profiles were deleted.
+> Visual check (Vite dev server and headless Edge, light and dark) of the start, group, no-Git, clone (empty and with an error) and create steps against the mockup's `openAddProj` states; computed styles of 18 element pairs equal except: M0's `Modal` border and shadow, the 1 px narrower content box that border causes, the longer Vietnamese button texts, and the spacing under the title (the dialog body already pads 12 px, so the subtitle has no top margin of its own).

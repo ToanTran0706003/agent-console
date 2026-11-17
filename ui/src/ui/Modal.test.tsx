@@ -52,3 +52,17 @@ test("with a menu open over the dialog, Esc closes only the menu", async () => {
   expect(closeMenu).toHaveBeenCalled();
   expect(closeModal).not.toHaveBeenCalled();
 });
+
+test("headerStart sits before the title and closeLabel adds a ✕ button that closes", async () => {
+  const close = vi.fn();
+  render(
+    <Modal title="Clone" onClose={close} headerStart={<button>Back</button>} closeLabel="Close">
+      <input aria-label="Url" />
+    </Modal>,
+  );
+  const head = screen.getByRole("heading", { name: "Clone" }).parentElement!;
+  expect([...head.children].map(c => c.textContent || c.getAttribute("aria-label"))).toEqual(["Back", "Clone", "Close"]);
+  expect(screen.getByRole("dialog", { name: "Clone" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(close).toHaveBeenCalledTimes(1);
+});

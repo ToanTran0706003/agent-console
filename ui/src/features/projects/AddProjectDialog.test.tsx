@@ -1,0 +1,225 @@
+import { act, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import App from "../../app/App";
+import { FakeApi } from "../../ipc/fake";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+import { AddProjectDialog } from "./AddProjectDialog";
+
+test("browse a multi-repo folder and import as group", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code\\suite";
+  api.seed.scans["C:\\code\\suite"] = {
+    kind: "multi_repo",
+    path: "C:\\code\\suite",
+    name: "suite",
+    repos: [
+      { name: "api", path: "C:\\code\\suite\\api", default_branch: "main" },
+      { name: "web", path: "C:\\code\\suite\\web", default_branch: "main" },
+    ],
+  };
+  const onDone = vi.fn();
+  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(await screen.findByText(/Tìm thấy 2 repo trong suite/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Có, nhập thành nhóm" }));
+  expect(api.calls).toContainEqual({ name: "projectAdd", args: [{ path: "C:\\code\\suite", mode: "group" }] });
+  expect(onDone).toHaveBeenCalled();
+});
+
+test("duplicate name error shows inline and keeps the dialog", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\elsewhere\\Project B";
+  api.seed.scans["C:\\elsewhere\\Project B"] = { kind: "no_git", path: "C:\\elsewhere\\Project B", name: "Project B", repos: [] };
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Mở như thư mục" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent('A project named "Project B" already exists');
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+test("clone needs url and destination, shows git errors", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code";
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
+  const go = screen.getByRole("button", { name: "Clone" });
+  expect(go).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Git URL"), "https://host/org/missing.git");
+  await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục" }));
+  expect(go).toBeEnabled();
+  await userEvent.click(go);
+  expect(await screen.findByRole("alert")).toHaveTextContent("repository not found");
+});
+
+test("create validates the name", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code";
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Tạo dự án mới/ }));
+  await userEvent.type(screen.getByLabelText("Tên"), "bad/name");
+  await userEvent.click(screen.getByRole("button", { name: "Đổi" }));
+  await userEvent.click(screen.getByRole("button", { name: "Tạo dự án" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Invalid project name");
+});
+
+// Extras beyond the plan.
+function suite(api: FakeApi) {
+  api.nextFolder = "C:\\code\\suite";
+  api.seed.scans["C:\\code\\suite"] = {
+    kind: "multi_repo",
+    path: "C:\\code\\suite",
+    name: "suite",
+    repos: [
+      { name: "api", path: "C:\\code\\suite\\api", default_branch: "main" },
+      { name: "web", path: "C:\\code\\suite\\web", default_branch: "main" },
+    ],
+  };
+}
+
+test("a folder that is one repo is added at once, by the repo's own path; a cancelled picker changes nothing", async () => {
+  const api = new FakeApi();
+  const repo = { name: "solo", path: "C:\\code\\wrapper\\solo", default_branch: "main" };
+  api.seed.scans["C:\\code\\wrapper"] = { kind: "repo", path: "C:\\code\\wrapper", name: "wrapper", repos: [repo] };
+  const onDone = vi.fn();
+  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(api.calls.map(c => c.name)).toEqual(["pickFolder"]);
+  expect(screen.getByRole("button", { name: /Duyệt thư mục/ })).toBeEnabled();
+  api.nextFolder = "C:\\code\\wrapper";
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(api.calls).toContainEqual({ name: "projectAdd", args: [{ path: repo.path, mode: "repo" }] });
+  expect(onDone.mock.calls[0]?.[0]).toMatchObject([{ name: "solo", kind: "repo" }]);
+});
+
+test("the group question can be answered No (separate) or Open as Folder; Back returns to the start", async () => {
+  const api = new FakeApi();
+  suite(api);
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(await screen.findByText("api")).toBeInTheDocument();
+  expect(screen.getByText("web")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Quay lại" }));
+  expect(screen.getByRole("button", { name: /Duyệt thư mục/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Không, nhập riêng từng repo" }));
+  expect(api.calls).toContainEqual({ name: "projectAdd", args: [{ path: "C:\\code\\suite", mode: "separate" }] });
+});
+
+test("a folder without Git offers Open as Folder and another folder", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code\\notes";
+  api.seed.scans["C:\\code\\notes"] = { kind: "no_git", path: "C:\\code\\notes", name: "notes", repos: [] };
+  api.seed.scans["C:\\code\\other"] = { kind: "no_git", path: "C:\\code\\other", name: "other", repos: [] };
+  const onDone = vi.fn();
+  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(await screen.findByText("Thư mục này chưa có Git.")).toBeInTheDocument();
+  api.nextFolder = "C:\\code\\other";
+  await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục khác" }));
+  await vi.waitFor(() => expect(api.calls.filter(c => c.name === "projectScanFolder")).toHaveLength(2));
+  await userEvent.click(screen.getByRole("button", { name: "Mở như thư mục" }));
+  expect(api.calls).toContainEqual({ name: "projectAdd", args: [{ path: "C:\\code\\other", mode: "folder" }] });
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+});
+
+test("a scan that fails shows its message on the start step", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\gone";
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Folder does not exist: C:\\gone");
+  expect(screen.getByRole("button", { name: /Clone từ URL/ })).toBeInTheDocument();
+});
+
+test("clone and create send what was typed, disable the form while running, and finish with the new project", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code";
+  let finish: () => void = () => {};
+  const real = api.projectClone.bind(api);
+  api.projectClone = (url, dest) => new Promise(resolve => (finish = () => resolve(real(url, dest))));
+  const onDone = vi.fn();
+  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
+  await userEvent.type(screen.getByLabelText("Git URL"), "  https://host/org/shiny.git ");
+  await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục" }));
+  expect(screen.getByLabelText("Thư mục đích")).toHaveValue("C:\\code");
+  await userEvent.click(screen.getByLabelText("Git URL"));
+  await userEvent.keyboard("{Enter}"); // Enter in the form submits like the Clone button
+  expect(await screen.findByRole("button", { name: "Đang clone…" })).toBeDisabled();
+  expect(screen.getByLabelText("Git URL")).toBeDisabled();
+  finish();
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(api.calls).toContainEqual({ name: "projectClone", args: ["https://host/org/shiny.git", "C:\\code"] });
+  expect(onDone.mock.calls[0]?.[0]).toMatchObject([{ name: "shiny", root_path: "C:\\code\\shiny" }]);
+});
+
+test("create passes the trimmed name and the chosen parent folder", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code";
+  const onDone = vi.fn();
+  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  await userEvent.click(screen.getByRole("button", { name: /Tạo dự án mới/ }));
+  expect(screen.getByRole("button", { name: "Tạo dự án" })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Tên"), " my-project ");
+  await userEvent.click(screen.getByRole("button", { name: "Đổi" }));
+  await userEvent.click(screen.getByRole("button", { name: "Tạo dự án" }));
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(api.calls).toContainEqual({ name: "projectCreate", args: ["my-project", "C:\\code"] });
+});
+
+test("Esc and the close button close the dialog, and a call that ends after it closed opens nothing", async () => {
+  const api = new FakeApi();
+  api.nextFolder = "C:\\code";
+  let finish: () => void = () => {};
+  const real = api.projectClone.bind(api);
+  api.projectClone = (url, dest) => new Promise(resolve => (finish = () => resolve(real(url, dest))));
+  const onClose = vi.fn();
+  const onDone = vi.fn();
+  const { unmount } = renderWithApi(<AddProjectDialog onDone={onDone} onClose={onClose} />, api);
+  await userEvent.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Đóng" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+  await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
+  await userEvent.type(screen.getByLabelText("Git URL"), "https://host/org/shiny.git");
+  await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clone" }));
+  unmount();
+  finish();
+  await new Promise(r => setTimeout(r, 20));
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+function oneRepoAt(api: FakeApi, path: string) {
+  api.nextFolder = path;
+  api.seed.scans[path] = { kind: "repo", path, name: "fresh", repos: [{ name: "fresh", path, default_branch: "main" }] };
+}
+
+test("in the app: the Workspaces button opens the dialog; a new project closes it and shows expanded", async () => {
+  const api = new FakeApi();
+  oneRepoAt(api, "C:\\code\\fresh");
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "Thêm dự án" }));
+  expect(screen.getByRole("dialog", { name: "Thêm dự án" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  expect(await screen.findByRole("button", { name: /^fresh/ })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(useUi.getState().dialog).toBeNull();
+  expect(useUi.getState().createDialog.open).toBe(false);
+});
+
+test("in the app: opened from Create worktree, it hands the new project back to that dialog", async () => {
+  const api = new FakeApi();
+  oneRepoAt(api, "C:\\code\\fresh");
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("button", { name: /^Project A/ });
+  act(() => useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" }));
+  await user.click(await screen.findByRole("button", { name: /Duyệt thư mục/ }));
+  await vi.waitFor(() => expect(useUi.getState().createDialog.open).toBe(true));
+  const fresh = (await api.projectsList()).find(p => p.name === "fresh");
+  expect(useUi.getState().createDialog).toEqual({ open: true, projectId: fresh?.id });
+  expect(useUi.getState().dialog).toBeNull();
+});

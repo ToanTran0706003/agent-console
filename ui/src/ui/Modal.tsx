@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
 import { isTopOverlay, useOverlayStore } from "./overlay";
 import "./modal.css";
 
@@ -9,9 +10,18 @@ const FOCUSABLE =
 /**
  * A modal dialog: backdrop (a press on it closes), focus goes in and stays in, Esc closes, and it
  * registers as an overlay so shortcuts stay silent behind it. Focus returns to where it was.
+ * `headerStart` (a Back button) sits before the title and `closeLabel` adds a round ✕ button after it.
  */
-export function Modal(props: { title: string; onClose: () => void; width?: number; children: ReactNode; footer?: ReactNode }) {
-  const { title, width = 512, children, footer } = props;
+export function Modal(props: {
+  title: string;
+  onClose: () => void;
+  width?: number;
+  children: ReactNode;
+  footer?: ReactNode;
+  headerStart?: ReactNode;
+  closeLabel?: string;
+}) {
+  const { title, width = 512, children, footer, headerStart, closeLabel } = props;
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const onClose = useRef(props.onClose);
@@ -62,6 +72,12 @@ export function Modal(props: { title: string; onClose: () => void; width?: numbe
     return () => document.removeEventListener("keydown", onKey, true);
   }, [id]);
 
+  const heading = (
+    <h2 id={`${id}-title`} className="modal-title">
+      {title}
+    </h2>
+  );
+
   return createPortal(
     <div
       className="modal-backdrop"
@@ -70,9 +86,19 @@ export function Modal(props: { title: string; onClose: () => void; width?: numbe
       }}
     >
       <div ref={dialog} className="modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1} style={{ width }}>
-        <h2 id={`${id}-title`} className="modal-title">
-          {title}
-        </h2>
+        {headerStart || closeLabel ? (
+          <div className="modal-head">
+            {headerStart}
+            {heading}
+            {closeLabel ? (
+              <button type="button" className="modal-x" aria-label={closeLabel} title={closeLabel} onClick={() => onClose.current()}>
+                <Icon name="x" size={20} />
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          heading
+        )}
         <div className="modal-body">{children}</div>
         {footer ? <div className="modal-footer">{footer}</div> : null}
       </div>

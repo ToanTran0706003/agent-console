@@ -1,0 +1,228 @@
+/* "Add a project": the mockup's `.modal.orc.ap` rules on tokens */
+
+.ap-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ap-back:hover {
+  color: var(--text);
+}
+.ap-back:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ap-sub {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* the three ways in */
+.ap-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+}
+.ap-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.ap-opt:hover:not(:disabled) {
+  border-color: var(--blue);
+  background: var(--bg2);
+}
+.ap-opt:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ap-opt > .i:first-child {
+  color: var(--acc);
+}
+.ap-opt > .i:last-child {
+  margin-left: auto;
+  color: var(--faint);
+}
+.ap-opt span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ap-opt b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ap-opt small {
+  color: var(--sub);
+  font-size: 12.5px;
+}
+
+/* the repositories found in a folder */
+.ap-repos {
+  max-height: 220px;
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ap-repos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  font: 13px var(--mono);
+}
+.ap-repos .i {
+  color: var(--sub);
+}
+
+/* clone and create forms */
+.ap-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 4px;
+}
+.ap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ap-label {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ap-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.ap-input:focus {
+  border-color: var(--blue);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--blue-soft);
+}
+.ap-input:disabled {
+  opacity: 0.6;
+}
+.ap-row {
+  display: flex;
+  gap: 8px;
+}
+.ap-row .ap-btn {
+  flex: none;
+}
+.ap-help {
+  color: var(--sub);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ap-err {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+  color: var(--bad);
+  font-size: 12.5px;
+  white-space: pre-wrap; /* git's message keeps its line breaks */
+  overflow-wrap: anywhere;
+}
+
+/* footer buttons: the clone and create forms keep theirs inside the form, so Enter submits */
+.ap-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ap-btn,
+.ap-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ap-btn {
+  background: var(--bg2);
+  color: var(--text);
+}
+.ap-btn:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.ap-primary {
+  padding: 0 16px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 12.5px;
+}
+.ap-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.ap-btn:disabled,
+.ap-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ap-link {
+  align-self: center;
+  margin-right: auto;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--acc);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ap-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

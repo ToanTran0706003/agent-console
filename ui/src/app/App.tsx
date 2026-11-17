@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { Project } from "../bindings/Project";
+import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -22,6 +24,7 @@ export default function App() {
   const collapsed = useUi(s => s.sidebarCollapsed);
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
+  const dialog = useUi(s => s.dialog);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -69,8 +72,21 @@ export default function App() {
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />
+      {dialog?.kind === "addProject" ? (
+        <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
+      ) : null}
     </div>
   );
+}
+
+/** "Add a project" finished: close it, expand the first new project, and go back to Create worktree if that is where it came from. */
+function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
+  const ui = useUi.getState();
+  ui.closeDialog();
+  const first = projects[0];
+  if (!first) return;
+  useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(first.id) }));
+  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id });
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */

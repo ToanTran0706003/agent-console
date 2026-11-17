@@ -289,6 +289,8 @@ Expected: 1 passed.
 
 ### Task M2-T04: `SessionService` and `SessionRuntime` / `NoopRuntime`
 
+> NOTE (M1-T04, 17/11): `Core::projects` is an `Arc<ProjectService>` and `ProjectService::clone(self: &Arc<Self>, …)` takes the name `clone` for that type. A bare `.clone()` on the `Arc` therefore means that method: write `Arc::clone(&projects)` when `Core::open` hands the service to `SessionService::new`. `Core` also has `hosts: Arc<HostService>` (`list()`, and `ensure_local()` runs in `Core::open`, so the `local` host row exists before any session is created).
+
 **Files:**
 - Create: `crates/ac-core/src/sessions/runtime.rs`, `crates/ac-core/src/db/sessions.rs` (typed queries)
 - Modify:
@@ -494,6 +496,8 @@ git commit -m "feat(M2-T04): SessionService with NoopRuntime"
 ---
 
 ### Task M2-T05: Session IPC commands, FakeApi, `useSessions` store
+
+> NOTE (M1-T05, 17/11): `FakeApi.projectRemove` drops only the project. When you add sessions to the seed, make it drop that project's sessions as well (the core's foreign keys do). `ProjectService::remove` deletes rows only; it does not stop the runtime of a running session, so M2/M3 must stop sessions of a project that is removed. `FakeApi` also has `hosts` in the seed (`local` named `DESKTOP-DEMO`, enabled; `wsl:Ubuntu`, disabled) and `ipc/errorText.ts` exports `errorText(e)` for showing a rejected call (Tauri rejects with a string, the fake with an `Error`).
 
 **Files:**
 - Create:
@@ -760,6 +764,8 @@ git commit -m "feat(M2-T06): Create worktree dialog with every field wired"
 ---
 
 ### Task M2-T07: Two-line session cards, Workspaces header, options menu
+
+> NOTE (M1-T07, 17/11): `App` loads `useProjects` and `useHosts`; `Sidebar` does not. Tests here that render `<Sidebar />` alone have to load them first (`await act(() => useProjects.getState().load(api))` and the same for `useHosts`) or render `<App />`. `ProjectRow` already takes `needsYou?: number` (renders nothing at 0) and `HostsSection` draws no count yet: add the `.hc` count there. Rows start collapsed (`useUi.openProjects` is empty).
 
 **Files:**
 - Create:
