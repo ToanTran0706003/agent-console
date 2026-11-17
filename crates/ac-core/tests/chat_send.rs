@@ -318,6 +318,32 @@ fn send_rejects_empty_and_missing_attachment() {
     assert!(messages(&t).is_empty());
 }
 
+// S-CH-4: reject oversized images before touching the transcript or session.
+#[test]
+fn oversized_image_does_not_change_session_or_transcript() {
+    let t = setup("claude-steer.jsonl", true, false);
+    let path = t._data.path().join("large.png");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(5 * 1024 * 1024 + 1)
+        .unwrap();
+    let before = t.core.sessions.get(&t.session.id).unwrap();
+    let transcript = t.core.sessions.open(&t.session.id).unwrap();
+    let error = t
+        .core
+        .chat
+        .send(
+            &t.session.id,
+            "image",
+            vec![path.to_string_lossy().into_owned()],
+            false,
+        )
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Image is larger than 5 MB: large.png");
+    assert_eq!(t.core.sessions.get(&t.session.id).unwrap(), before);
+    assert_eq!(t.core.sessions.open(&t.session.id).unwrap(), transcript);
+}
+
 #[tokio::test]
 async fn process_crash_sets_error_and_keeps_queue() {
     let t = setup("claude-steer.jsonl", false, true);

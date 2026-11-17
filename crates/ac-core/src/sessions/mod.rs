@@ -587,30 +587,48 @@ impl SessionService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let session = self.get(id)?;
-        self.runtime.stop(id)?;
         let mut branch_deleted = false;
-        if let Some(w) = &session.worktree {
-            let project = self.projects.get(&session.project_id)?;
-            let repo = project
-                .repos
-                .iter()
-                .find(|r| r.id == w.repo_id)
-                .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
-            worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
-            if delete_branch {
-                branch_deleted = worktree::delete_branch(Path::new(&repo.path), &w.branch)?;
+        self.runtime.stop_then(id, &mut || {
+            if let Some(w) = &session.worktree {
+                let project = self.projects.get(&session.project_id)?;
+                let repo = project
+                    .repos
+                    .iter()
+                    .find(|r| r.id == w.repo_id)
+                    .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
+                if delete_branch {
+                    branch_deleted = worktree::delete_branch(Path::new(&repo.path), &w.branch)?;
+                }
             }
-        }
+            {
+                let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+                queries::delete(&mut self.db.conn(), &session)?;
+                if focused.as_deref() == Some(id) {
+                    *focused = None;
+                }
+            }
+            Ok(())
+        })?;
+        drop(reservation);
+        self.forget_removed(id)?;
+        Ok(branch_deleted)
+    }
+
+    pub(crate) fn forget_removed(&self, id: &str) -> Result<()> {
+        self.runtime.forget(id)?;
+        self.first_message_prefixes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         {
             let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
-            queries::delete(&mut self.db.conn(), &session)?;
             if focused.as_deref() == Some(id) {
                 *focused = None;
             }
         }
-        drop(reservation);
         self.sink.emit(CoreEvent::SessionRemoved { id: id.into() });
-        Ok(branch_deleted)
+        Ok(())
     }
 
     pub fn open(&self, id: &str) -> Result<Vec<TranscriptItem>> {

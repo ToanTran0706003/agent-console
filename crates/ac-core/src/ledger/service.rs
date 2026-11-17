@@ -255,54 +255,67 @@ impl LedgerService {
     }
 
     pub async fn draft(&self, session_id: &str) -> Result<DraftResult> {
-        let session = self.sessions.get(session_id)?;
-        let ticket = session
-            .ticket
-            .as_deref()
-            .ok_or_else(|| CoreError::Invalid("Session has no ticket".into()))?;
-        let project = self.projects.get(&session.project_id)?;
-        let config = project.config.ledger.as_ref().ok_or_else(|| {
-            CoreError::Invalid("Ledger is not configured for this project".into())
-        })?;
-        let cwd = Path::new(&session.cwd);
-        let diff = session
-            .worktree
-            .as_ref()
-            .and_then(|w| run_git(cwd, &["diff", &w.base_ref]).ok())
-            .unwrap_or_default();
-        let mut commit = run_git(cwd, &["rev-parse", "--short", "HEAD"])
-            .map(|hash| hash.trim().to_string())
-            .unwrap_or_else(|_| "n/a".into());
-        if run_git(cwd, &["status", "--porcelain"]).is_ok_and(|s| !s.trim().is_empty()) {
-            commit.push_str(" + uncommitted changes");
-        }
-        let now = now_rfc3339();
-        let fields = DraftFields {
-            ticket: ticket.into(),
-            title: session.title.clone(),
-            date: now[..10].into(),
-            commit,
-            ..Default::default()
-        };
-        // Only these four known facts are substituted before the agent sees the template.
-        let pattern = regex::Regex::new(r"\{(ticket|title|date|commit)\}")
-            .map_err(|e| CoreError::Invalid(e.to_string()))?;
-        let template =
-            pattern.replace_all(&config.template, |c: &regex::Captures<'_>| match &c[1] {
-                "ticket" => fields.ticket.clone(),
-                "title" => fields.title.clone(),
-                "date" => fields.date.clone(),
-                _ => fields.commit.clone(),
-            });
-        let transcript = self.sessions.transcript_tail(session_id, 200)?;
-        let prompt = build_draft_prompt(&transcript, &diff, &template);
-        let account = self.accounts.default_for(Provider::Claude)?;
-        let settings = self.settings.get()?;
+        let sessions = self.sessions.clone();
+        let projects = Arc::clone(&self.projects);
+        let accounts = self.accounts.clone();
+        let settings = self.settings.clone();
+        let session_id = session_id.to_owned();
+        let (session, project, config, fields, prompt, account, settings) =
+            tokio::task::spawn_blocking(move || -> Result<_> {
+                let session = sessions.get(&session_id)?;
+                let ticket = session
+                    .ticket
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Invalid("Session has no ticket".into()))?;
+                let project = projects.get(&session.project_id)?;
+                let config = project.config.ledger.as_ref().ok_or_else(|| {
+                    CoreError::Invalid("Ledger is not configured for this project".into())
+                })?;
+                let cwd = Path::new(&session.cwd);
+                let diff = session
+                    .worktree
+                    .as_ref()
+                    .and_then(|w| run_git(cwd, &["diff", &w.base_ref]).ok())
+                    .unwrap_or_default();
+                let mut commit = run_git(cwd, &["rev-parse", "--short", "HEAD"])
+                    .map(|hash| hash.trim().to_string())
+                    .unwrap_or_else(|_| "n/a".into());
+                if run_git(cwd, &["status", "--porcelain"]).is_ok_and(|s| !s.trim().is_empty()) {
+                    commit.push_str(" + uncommitted changes");
+                }
+                let now = now_rfc3339();
+                let fields = DraftFields {
+                    ticket: ticket.into(),
+                    title: session.title.clone(),
+                    date: now[..10].into(),
+                    commit,
+                    ..Default::default()
+                };
+                // Only these four known facts are substituted before the agent sees the template.
+                let pattern = regex::Regex::new(r"\{(ticket|title|date|commit)\}")
+                    .map_err(|e| CoreError::Invalid(e.to_string()))?;
+                let template =
+                    pattern.replace_all(&config.template, |c: &regex::Captures<'_>| match &c[1] {
+                        "ticket" => fields.ticket.clone(),
+                        "title" => fields.title.clone(),
+                        "date" => fields.date.clone(),
+                        _ => fields.commit.clone(),
+                    });
+                let transcript = sessions.transcript_tail(&session_id, 200)?;
+                let prompt = build_draft_prompt(&transcript, &diff, &template);
+                let account = accounts.default_for(Provider::Claude)?;
+                let settings = settings.get()?;
+                let config = config.clone();
+                Ok((session, project, config, fields, prompt, account, settings))
+            })
+            .await
+            .map_err(|e| CoreError::Process(e.to_string()))??;
+        let ticket = fields.ticket.as_str();
         let (body, source, note) = match run_draft(
             &prompt,
             account.as_ref(),
             settings.claude_path.as_deref(),
-            cwd,
+            Path::new(&session.cwd),
         )
         .await
         {
@@ -323,10 +336,14 @@ impl LedgerService {
             created_at: now_rfc3339(),
             written_at: None,
         };
-        self.db.conn().execute(
-            "INSERT INTO ledger_drafts(id, session_id, project_id, ticket, body_md, status, created_at, written_at) VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, NULL)",
-            rusqlite::params![draft.id, draft.session_id, draft.project_id, draft.ticket, draft.body_md, draft.created_at],
-        )?;
+        let db = self.db.clone();
+        let draft = tokio::task::spawn_blocking(move || -> Result<_> {
+            db.conn().execute(
+                "INSERT INTO ledger_drafts(id, session_id, project_id, ticket, body_md, status, created_at, written_at) VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, NULL)",
+                rusqlite::params![draft.id, draft.session_id, draft.project_id, draft.ticket, draft.body_md, draft.created_at],
+            )?;
+            Ok(draft)
+        }).await.map_err(|e| CoreError::Process(e.to_string()))??;
         Ok(DraftResult {
             draft,
             source,

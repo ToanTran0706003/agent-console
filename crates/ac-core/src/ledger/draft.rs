@@ -107,6 +107,8 @@ pub async fn run_draft(
         command.envs(account_env(account));
     }
     let mut child = command.spawn()?;
+    #[cfg(windows)]
+    let _job = child.raw_handle().map(crate::proc::JobGuard::from_handle);
     let mut stdin = child
         .stdin
         .take()

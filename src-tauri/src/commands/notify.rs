@@ -20,11 +20,8 @@ pub async fn ui_set_open_session(
 /// Windows or the plugin refuses.
 #[tauri::command]
 pub async fn notify_test(app: AppHandle) -> Result<(), String> {
-    let language = state::core(&app)?
-        .settings
-        .get()
-        .map_err(|e| e.to_string())?
-        .language;
+    let core = state::core(&app)?;
+    let language = super::blocking(move || Ok(core.settings.get()?.language)).await?;
     let (title, body) = notify::test_text(language);
     notify::show(&app, &title, &body)
 }
