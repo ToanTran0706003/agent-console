@@ -41,7 +41,7 @@ pub fn spawn_agent(
 ) -> Result<Box<dyn AgentHandle>> {
     match kind {
         AgentKind::Claude => Ok(Box::new(claude::ClaudeHandle::spawn(opts, on_inbound)?)),
-        AgentKind::Codex => Err(CoreError::Invalid("codex chat arrives in M5".into())),
+        AgentKind::Codex => Ok(Box::new(codex::CodexHandle::spawn(opts, on_inbound)?)),
         AgentKind::Blank => Err(CoreError::Invalid("blank sessions have no agent".into())),
     }
 }

@@ -413,3 +413,88 @@ async fn first_turn_persists_transcript_and_states() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
 }
+
+#[tokio::test]
+#[ignore = "enabled in M4-T07 (permission forwarding)"]
+async fn codex_session_runs_through_chat_runtime() {
+    let data = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(data.path(), sink.clone()).unwrap();
+    let repo = TestRepo::new();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into_owned(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    core.chat.set_test_program(
+        AgentKind::Codex,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/protocol/codex-app-server-turn.jsonl")
+                .to_string_lossy()
+                .into_owned(),
+        )],
+    );
+    let session = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            name: Some("t".into()),
+            agent: AgentKind::Codex,
+            mode: SessionMode::Chat,
+            ..Default::default()
+        })
+        .unwrap();
+    let id = &session.id;
+    wait_until(|| core.sessions.agent_ref(id).unwrap().is_some()).await;
+    assert_eq!(
+        core.sessions.agent_ref(id).unwrap().as_deref(),
+        Some("01a1e4aa-a550-7443-916f-f463151a6e61")
+    );
+    core.chat
+        .send(
+            id,
+            "Create a file named hello2.txt containing the word hi. Do nothing else.",
+            vec![],
+            false,
+        )
+        .unwrap();
+    wait_state(&core, id, SessionState::NeedsPermission).await;
+    let request_id = core
+        .sessions
+        .open(id)
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|item| match &item.event {
+            AgentEvent::PermissionRequested { request_id, .. } => Some(request_id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    core.chat
+        .answer_permission(id, &request_id, PermissionDecision::Allow)
+        .unwrap();
+    // The replayer exits at EOF; verify the WaitingInput transition in history.
+    wait_until(|| sink.events().iter().any(|event| matches!(event, CoreEvent::SessionChanged(s) if &s.id == id && s.state == SessionState::WaitingInput && s.agent == AgentKind::Codex)) && transcript_kinds(&core, id).contains(&"turn_completed".into())).await;
+    let kinds: Vec<_> = transcript_kinds(&core, id)
+        .into_iter()
+        .filter(|kind| kind != "exited")
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "session_started",
+            "user_message",
+            "thinking",
+            "permission_requested",
+            "permission_resolved",
+            "file_changed",
+            "turn_completed"
+        ]
+    );
+}

@@ -1,11 +1,27 @@
-use super::{event::AgentEvent, preview, ts_to_rfc3339, Attachment, Inbound};
+use super::{
+    event::{AgentEvent, PermissionDecision},
+    preview,
+    process::LineProcess,
+    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, SpawnOptions,
+};
+use crate::{CoreError, Result};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub struct CodexParseState {
     pub thread_id: Option<String>,
     pub active_turn: Option<String>,
+    pub pending_rate_read: Option<u64>,
     items: HashMap<String, Value>,
     turn_in: u64,
     turn_out: u64,
@@ -68,6 +84,12 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             });
         } else if let Some(id) = v["result"]["turn"]["id"].as_str() {
             st.active_turn = Some(id.into());
+        } else if st.pending_rate_read.is_some()
+            && id.as_u64() == st.pending_rate_read
+            && v["result"].get("rateLimits").is_some()
+        {
+            st.pending_rate_read = None;
+            out.extend(rate_limit_events(&v["result"]["rateLimits"]));
         }
         return out.into_iter().map(Inbound::Event).collect();
     }
@@ -157,19 +179,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             );
         }
         "account/rateLimits/updated" => {
-            for name in ["primary", "secondary"] {
-                let window = &p["rateLimits"][name];
-                if let (Some(mins), Some(used)) = (
-                    window["windowDurationMins"].as_u64(),
-                    window["usedPercent"].as_f64(),
-                ) {
-                    out.push(AgentEvent::RateLimit {
-                        window: window_name(mins),
-                        used_percent: used,
-                        resets_at: window["resetsAt"].as_i64().map(ts_to_rfc3339),
-                    });
-                }
-            }
+            out.extend(rate_limit_events(&p["rateLimits"]));
         }
         "turn/completed" => {
             let turn = &p["turn"];
@@ -206,6 +216,20 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         _ => {}
     }
     out.into_iter().map(Inbound::Event).collect()
+}
+
+fn rate_limit_events(limits: &Value) -> Vec<AgentEvent> {
+    ["primary", "secondary"]
+        .into_iter()
+        .filter_map(|name| {
+            let window = &limits[name];
+            Some(AgentEvent::RateLimit {
+                window: window_name(window["windowDurationMins"].as_u64()?),
+                used_percent: window["usedPercent"].as_f64()?,
+                resets_at: window["resetsAt"].as_i64().map(ts_to_rfc3339),
+            })
+        })
+        .collect()
 }
 
 pub fn window_name(mins: u64) -> String {
@@ -255,8 +279,258 @@ pub fn user_input(text: &str, attachments: &[Attachment]) -> Value {
     json!(input)
 }
 
+pub struct CodexHandle {
+    process: Arc<Mutex<Option<LineProcess>>>,
+    state: Arc<Mutex<CodexParseState>>,
+    next_id: AtomicU64,
+    model: Option<String>,
+}
+
+impl CodexHandle {
+    pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
+        let state = Arc::new(Mutex::new(CodexParseState {
+            pending_rate_read: Some(3),
+            ..Default::default()
+        }));
+        // The reader also replies to server requests. Hold this lock through
+        // spawn so even an unsolicited startup request has a writable process.
+        let process = Arc::new(Mutex::new(None::<LineProcess>));
+        let mut slot = process.lock().unwrap();
+        let reader_process = Arc::downgrade(&process);
+        let reader_state = state.clone();
+        let reader_inbound = on_inbound.clone();
+        let program = opts
+            .program
+            .as_deref()
+            .unwrap_or_else(|| Path::new("codex"));
+        let args = vec!["app-server".to_owned()];
+        // The npm-installed Codex on Windows is a .cmd shim, which a bare
+        // CreateProcess("codex") cannot resolve. Explicit overrides stay direct.
+        #[cfg(windows)]
+        let (program, args) = if opts.program.is_none() {
+            (
+                Path::new("cmd.exe"),
+                vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "codex".into(),
+                    "app-server".into(),
+                ],
+            )
+        } else {
+            (program, args)
+        };
+        let mut env = opts
+            .account
+            .as_ref()
+            .map(crate::accounts::account_env)
+            .unwrap_or_default();
+        env.extend(opts.extra_env);
+        let child = LineProcess::spawn(
+            program,
+            &args,
+            &opts.cwd,
+            &env,
+            Box::new(move |line| {
+                let (inbound, rejects) = {
+                    let mut state = reader_state.lock().unwrap();
+                    let inbound = parse_line(&line, &mut state);
+                    (inbound, std::mem::take(&mut state.reject_now))
+                };
+                let unsupported_profile = inbound.iter().any(|i| matches!(i,
+                    Inbound::Event(AgentEvent::Notice { text }) if text == "notice.codex_permissions_unsupported"));
+                for id in rejects {
+                    if let Some(process) = reader_process.upgrade() {
+                        let message = if unsupported_profile {
+                            "agent-console does not support permission profiles"
+                        } else {
+                            "agent-console does not support this request"
+                        };
+                        let result = process
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .expect("spawned process")
+                            .write_line(&encode_error(&id, -32601, message));
+                        if let Err(error) = result {
+                            reader_inbound(Inbound::Event(AgentEvent::Error {
+                                message: error.to_string(),
+                            }));
+                        }
+                    }
+                }
+                for item in inbound {
+                    reader_inbound(item);
+                }
+            }),
+            Box::new(move |code| on_inbound(Inbound::Event(AgentEvent::Exited { code }))),
+        )?;
+        *slot = Some(child);
+        drop(slot);
+        let handle = Self {
+            process,
+            state,
+            next_id: AtomicU64::new(1),
+            model: opts.model,
+        };
+        handle.request("initialize", json!({
+            "clientInfo":{"name":"agent-console","title":null,"version":env!("CARGO_PKG_VERSION")},
+            "capabilities":{"experimentalApi":false}
+        }))?;
+        handle.write_line(&encode_notification("initialized"))?;
+        let mut params =
+            json!({"cwd":opts.cwd,"approvalPolicy":"untrusted","sandbox":"workspace-write"});
+        if let Some(model) = &handle.model {
+            params["model"] = json!(model);
+        }
+        let method = if let Some(resume) = opts.resume_ref {
+            params["threadId"] = json!(resume);
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        handle.request(method, params)?;
+        handle.request("account/rateLimits/read", Value::Null)?;
+        Ok(handle)
+    }
+
+    fn write_line(&self, line: &str) -> Result<()> {
+        self.process
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("spawned process")
+            .write_line(line)
+    }
+
+    fn request(&self, method: &str, params: Value) -> Result<()> {
+        self.write_line(&encode_request(
+            self.next_id.fetch_add(1, Ordering::Relaxed),
+            method,
+            params,
+        ))
+    }
+
+    fn thread_id(&self) -> Result<String> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(id) = self.state.lock().unwrap().thread_id.clone() {
+                return Ok(id);
+            }
+            if Instant::now() >= deadline {
+                return Err(CoreError::Invalid("Codex did not start a thread".into()));
+            }
+            // ponytail: polling; a Condvar if startup latency matters
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn turn(&self, text: &str, attachments: &[String], steer: bool) -> Result<()> {
+        let thread_id = self.thread_id()?;
+        let active_turn = self
+            .state
+            .lock()
+            .unwrap()
+            .active_turn
+            .clone()
+            .filter(|_| steer);
+        let attachments = attachments
+            .iter()
+            .map(|p| Attachment::from_path(p))
+            .collect::<Result<Vec<_>>>()?;
+        let mut params = json!({"threadId":thread_id,"input":user_input(text, &attachments)});
+        let method = if let Some(turn) = active_turn {
+            params["expectedTurnId"] = json!(turn);
+            "turn/steer"
+        } else {
+            if let Some(model) = &self.model {
+                params["model"] = json!(model);
+            }
+            "turn/start"
+        };
+        self.request(method, params)
+    }
+}
+
+impl AgentHandle for CodexHandle {
+    fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        self.turn(text, attachments, false)
+    }
+
+    fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        self.turn(text, attachments, true)
+    }
+
+    fn interrupt(&mut self) -> Result<()> {
+        let state = self.state.lock().unwrap();
+        let Some(turn) = &state.active_turn else {
+            return Ok(());
+        };
+        let params = json!({"threadId":state.thread_id,"turnId":turn});
+        drop(state);
+        self.request("turn/interrupt", params)
+    }
+
+    fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
+        let answer = match decision {
+            PermissionDecision::Allow => "accept",
+            PermissionDecision::Deny { .. } => "decline",
+        };
+        self.write_line(&encode_response(request_id, json!({"decision":answer})))?;
+        if let PermissionDecision::Deny {
+            reason: Some(reason),
+        } = decision
+        {
+            self.steer(&format!("Denied: {reason}"), &[])?;
+        }
+        Ok(())
+    }
+
+    fn shutdown(&mut self) {
+        self.process
+            .lock()
+            .unwrap()
+            .as_mut()
+            .expect("spawned process")
+            .kill_tree();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rate_limit_read_reply_maps_to_rate_limit() {
+        let mut st = CodexParseState {
+            pending_rate_read: Some(3),
+            ..Default::default()
+        };
+        let reply = json!({"id":3,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedPercent":12,"resetsAt":0},"secondary":{"windowDurationMins":10080,"usedPercent":16,"resetsAt":1795162073}}}});
+        let mut wrong_id = reply.clone();
+        wrong_id["id"] = json!(4);
+        assert!(parse_line(&wrong_id.to_string(), &mut st).is_empty());
+        assert_eq!(st.pending_rate_read, Some(3));
+        parse_line(r#"{"id":3,"result":{"turn":{"id":"t"}}}"#, &mut st);
+        assert_eq!(st.active_turn.as_deref(), Some("t"));
+        assert_eq!(st.pending_rate_read, Some(3));
+        assert_eq!(
+            parse_line(&reply.to_string(), &mut st),
+            vec![
+                Inbound::Event(AgentEvent::RateLimit {
+                    window: "five_hour".into(),
+                    used_percent: 12.0,
+                    resets_at: Some("1970-01-01T00:00:00Z".into()),
+                }),
+                Inbound::Event(AgentEvent::RateLimit {
+                    window: "seven_day".into(),
+                    used_percent: 16.0,
+                    resets_at: Some("2026-11-20T08:07:53Z".into()),
+                }),
+            ]
+        );
+        assert_eq!(st.pending_rate_read, None);
+        assert!(parse_line(&reply.to_string(), &mut st).is_empty());
+    }
+
     fn replay(name: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         cli_to_host(name)
             .iter()

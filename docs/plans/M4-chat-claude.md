@@ -625,6 +625,8 @@ FakeApi `sessionSend`:
 
 ### Task M4-T07: Permissions — forward, deadline, auto-deny, `session_permission`
 
+> NOTE (17/11): remove `#[ignore]` from both `chat_runtime.rs` permission tests (Claude one and `codex_session_runs_through_chat_runtime`); they must pass in this task.
+
 **Files:**
 - Modify: `crates/ac-core/src/sessions/runtime_chat.rs`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/{api.ts,tauri.ts,fake.ts}`
 - Test: `crates/ac-core/tests/chat_permission.rs`

@@ -187,6 +187,8 @@ Algorithm `parse_line` (JSON-RPC classification by fields, not by `jsonrpc`). In
 
 ### Task M5-T02: Codex process — `CodexHandle`, approvals, startup usage, wire into `spawn_agent`
 
+> NOTE (17/11): `codex_session_runs_through_chat_runtime` is `#[ignore]`d until M4-T07 forwards PermissionAsk into NeedsPermission; M4-T07 must remove that ignore (and the Claude one).
+
 **Files:**
 - Modify: `crates/ac-core/src/agents/codex.rs` (`CodexHandle`), `crates/ac-core/src/agents/mod.rs` (`spawn_agent` Codex arm), `crates/ac-core/src/bin/fake_agent.rs` (M4-T04 matches Claude rows by `type`; add the Codex shape here: a `host->cli` row matches a stdin line with the same `method`, or the same `id` presence for replies)
 - Test: `crates/ac-core/tests/codex_process.rs`, plus `crates/ac-core/tests/chat_runtime.rs` (one Codex case)
@@ -213,7 +215,7 @@ Internals, not determined by the signature:
 - **`shutdown()`:** `kill_tree`.
 - **`spawn_agent`:** `Codex` → `CodexHandle::spawn`. The program default is `"codex"`; args are `["app-server"]`.
 
-- [ ] **Step 1: Write the failing tests** (`fake()` as in M4-T04, `program = fake-agent`)
+- [x] **Step 1: Write the failing tests** (`fake()` as in M4-T04, `program = fake-agent`)
 
   ```rust
   #[test] fn replays_codex_turn_end_to_end() {
@@ -254,8 +256,8 @@ Internals, not determined by the signature:
 
   and that `agent_ref` = `01a1e4aa-a550-7443-916f-f463151a6e61`.
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test codex_process` → FAIL (`CodexHandle` not found). The chat_runtime Codex case fails with `codex chat arrives in M5`.
-- [ ] **Step 3: Implement** the internals above.
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test codex_process` → FAIL (`CodexHandle` not found). The chat_runtime Codex case fails with `codex chat arrives in M5`.
+- [x] **Step 3: Implement** the internals above.
 - [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test codex_process --test chat_runtime` → PASS.
 - [ ] **Step 5: Full check** — `npm run check`.
 - [ ] **Step 6: Commit** — `git commit -m "feat(M5-T02): codex app-server handle with approvals, steer fallback and startup usage"`
