@@ -14,7 +14,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 ## 1. Global
 
-- **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in the title bar (VI | EN) and in Settings. Remembered. Users are addressed as "bạn". Developer terms stay English (commit, push, merge, branch, worktree, test, build).
+- **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in the title bar (VI | EN) and in Settings. Remembered. Users are addressed as "bạn". Developer terms (commit, push, merge, worktree, test, build) stay English in both languages; "branch" follows the interface language ("nhánh" in Vietnamese, "branch" in English; user decision 17/11/2026).
 - **S-GL-2** Theme: Light, Dark, System (default System, follows the OS live).
 - **S-GL-3** Product name lives in one constant (`APP_NAME = "Agent Console"`, placeholder until the user picks a name).
 - **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers. No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
