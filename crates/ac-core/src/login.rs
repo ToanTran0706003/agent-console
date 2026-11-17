@@ -11,21 +11,20 @@ use crate::{
     events::{CoreEvent, EventSink},
     ids::new_id,
     model::Provider,
-    proc::cli_argv,
     pty::{PtyHooks, PtyManager, PtySpec},
     settings::SettingsService,
     CoreError, Result,
 };
 
 /// The program and arguments of the CLI's own sign-in: `claude auth login`, `codex login`.
-pub fn login_command(provider: Provider, program: Option<&str>) -> (String, Vec<String>) {
-    match provider {
-        Provider::Claude => cli_argv(
-            program.unwrap_or("claude"),
-            &["auth", "login", "--claudeai"],
-        ),
-        Provider::Codex => cli_argv(program.unwrap_or("codex"), &["login"]),
-    }
+pub fn login_command(provider: Provider, program: Option<&str>) -> Result<(PathBuf, Vec<String>)> {
+    let (default, args): (_, &[&str]) = match provider {
+        Provider::Claude => ("claude", &["auth", "login", "--claudeai"]),
+        Provider::Codex => ("codex", &["login"]),
+    };
+    let name = program.unwrap_or(default);
+    let program = crate::proc::find_cli(name)?;
+    Ok((program, args.iter().map(|arg| (*arg).into()).collect()))
 }
 
 fn key(id: &str) -> String {
@@ -279,7 +278,7 @@ impl LoginService {
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
                 }
-                let (program_name, args) = login_command(provider, program.as_deref());
+                let (program_name, args) = login_command(provider, program.as_deref())?;
                 let mut command = crate::proc::cmd(program_name);
                 command
                     .args(args)
@@ -374,7 +373,9 @@ impl LoginService {
             Provider::Claude => settings.claude_path,
             Provider::Codex => settings.codex_path,
         };
-        let (program, args) = login_command(provider, configured.as_deref());
+        let (program, args) = login_command(provider, configured.as_deref())?;
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (program, args) = crate::proc::pty_cli_argv(&program, &args);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.open_command(
             &program,

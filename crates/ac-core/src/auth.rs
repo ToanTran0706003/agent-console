@@ -145,19 +145,26 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(15);
 /// path of the CLI, when there is one. Never calls a model, never changes a login.
 pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>) -> AuthStatus {
     let env = config_env(provider, config_dir);
+    let name = program.unwrap_or(match provider {
+        Provider::Claude => "claude",
+        Provider::Codex => "codex",
+    });
+    let Some(program) = proc::resolve_program(name) else {
+        return AuthStatus::of(AuthState::Unknown);
+    };
     match provider {
         Provider::Claude => {
-            let mut command = proc::cli(program.unwrap_or("claude"), &["auth", "status"]);
-            command.envs(env);
+            let mut command = proc::cmd(&program);
+            command.args(["auth", "status"]).envs(env);
             // the JSON is on stdout whatever the exit code
             proc::run_capture(command, CLI_TIMEOUT)
                 .map_or(AuthStatus::of(AuthState::Unknown), |out| {
                     parse_claude(&out.stdout)
                 })
         }
-        Provider::Codex => codex_account(program, &env).unwrap_or_else(|| {
-            let mut command = proc::cli(program.unwrap_or("codex"), &["login", "status"]);
-            command.envs(env);
+        Provider::Codex => codex_account(&program, &env).unwrap_or_else(|| {
+            let mut command = proc::cmd(&program);
+            command.args(["login", "status"]).envs(env);
             // this one prints to stderr
             proc::run_capture(command, CLI_TIMEOUT)
                 .map_or(AuthStatus::of(AuthState::Unknown), |out| {
@@ -182,12 +189,11 @@ fn reply(rx: &mpsc::Receiver<Value>, id: u64, deadline: Instant) -> Option<Value
 
 /// `initialize`, `initialized`, `account/read` on a short-lived `codex app-server` (0.3 to 2 seconds). `None` when
 /// the server does not start or does not answer in time.
-fn codex_account(program: Option<&str>, env: &[(String, String)]) -> Option<AuthStatus> {
-    let (program, args) = proc::cli_argv(program.unwrap_or("codex"), &["app-server"]);
+fn codex_account(program: &Path, env: &[(String, String)]) -> Option<AuthStatus> {
     let (tx, rx) = mpsc::channel();
     let process = LineProcess::spawn(
-        Path::new(&program),
-        &args,
+        program,
+        &["app-server".into()],
         &std::env::temp_dir(),
         env,
         Box::new(move |line| {

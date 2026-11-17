@@ -88,29 +88,49 @@ fn what_is_typed_reaches_the_login_and_closing_ends_it_with_what_it_started() {
 #[test]
 fn the_login_command_is_the_clis_own_sign_in() {
     use ac_core::login::login_command;
-    let (program, args) = login_command(Provider::Claude, None);
-    assert_eq!(
-        (program.as_str(), args),
-        (
-            "cmd.exe",
-            ["/D", "/C", "claude", "auth", "login", "--claudeai"]
-                .map(String::from)
-                .to_vec()
-        )
+    let dir = temp_dir();
+    for name in ["agent.exe", "agent.cmd"] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "").unwrap();
+        let (program, args) = login_command(Provider::Claude, path.to_str()).unwrap();
+        assert_eq!(program, path);
+        assert_eq!(args, ["auth", "login", "--claudeai"]);
+        let (program, args) = login_command(Provider::Codex, path.to_str()).unwrap();
+        assert_eq!(program, path);
+        assert_eq!(args, ["login"]);
+    }
+    let error =
+        login_command(Provider::Codex, dir.path().join("missing.exe").to_str()).unwrap_err();
+    assert!(
+        matches!(error, ac_core::CoreError::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound)
     );
-    let (program, args) = login_command(Provider::Codex, None);
-    assert_eq!(
-        (program.as_str(), args),
-        (
-            "cmd.exe",
-            ["/D", "/C", "codex", "login"].map(String::from).to_vec()
-        )
-    );
-    let (program, args) = login_command(Provider::Codex, Some(r"D:\tools\codex.exe"));
-    assert_eq!(
-        (program.as_str(), args),
-        (r"D:\tools\codex.exe", vec!["login".to_string()])
-    );
+}
+
+// S-AC-6 S-AC-7: portable-pty needs the wrapper for a resolved batch file, even with spaces in its path.
+#[test]
+fn pty_login_starts_a_resolved_batch_file_with_fixed_arguments() {
+    let dir = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(dir.path(), sink.clone()).unwrap();
+    let program = dir.path().join("claude shim.CMD");
+    std::fs::write(&program, "@echo off\r\necho fixed-args:%*\r\nexit /b 0\r\n").unwrap();
+    core.settings
+        .set(ac_core::model::SettingsPatch {
+            claude_path: Some(Some(program.to_string_lossy().into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let (seen, on_data) = collector();
+    let id = core
+        .login
+        .open(Provider::Claude, None, 80, 24, on_data)
+        .unwrap();
+    wait_until("batch login exit", || ended(&sink, &id).is_some());
+    assert_eq!(ended(&sink, &id), Some(Some(0)));
+    assert!(seen
+        .lock()
+        .unwrap()
+        .contains("fixed-args:auth login --claudeai"));
 }
 
 #[test]
