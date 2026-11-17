@@ -9,6 +9,8 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80;
     rows = 24;
+    options = {};
+    parser = { registerOscHandler: () => ({ dispose() {} }) };
     loadAddon() {}
     open() {}
     write() {}
@@ -21,6 +23,8 @@ vi.mock("@xterm/xterm", () => ({
     attachCustomKeyEventHandler() {}
     onData() {}
     onSelectionChange() {}
+    onBell() { return { dispose() {} }; }
+    paste() {}
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
