@@ -422,4 +422,9 @@ export const en = {
   "settings.health.noAgent": "No agent CLI found: install Claude Code or Codex",
   "settings.health.issue": "{n} health issue",
   "settings.health.issues": "{n} health issues",
+  // slash commands (S-CH-10)
+  "composer.commands.label": "Agent commands",
+  "composer.commands.none": "No command list from this agent. What you type is sent as written.",
+  "notice.compacted": "Conversation compacted: the agent summarised the older messages",
+  "notice.cleared": "Conversation cleared: the agent starts again with an empty context",
 } as const;

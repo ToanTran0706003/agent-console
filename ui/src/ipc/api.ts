@@ -23,6 +23,7 @@ import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
+import type { AgentCommand } from "../bindings/AgentCommand";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -38,6 +39,9 @@ export type EventPayload = {
   // M4 chat
   "queue-changed": { session_id: string; items: QueuedMessage[] };
   "assistant-delta": { session_id: string; id: string; delta: string };
+  // slash commands (S-CH-10)
+  /** The agent of a session reported the commands it offers: sent each time its process starts. */
+  "commands-changed": { session_id: string; commands: AgentCommand[] };
 };
 export type EventName = keyof EventPayload;
 
@@ -172,4 +176,8 @@ export interface Api {
   // ---- M7 split view: peek ----
   /** What a pane shows of a session without opening it: the permission it waits for, its last words, its last error. Marks nothing read. */
   sessionPeek(id: string): Promise<SessionPeek>;
+
+  // ---- slash commands (S-CH-10) ----
+  /** The commands the session's agent offers, in its order: `[]` for an agent that has none (Codex) and until its process has told the app. `commands-changed` brings every later list. */
+  sessionCommands(id: string): Promise<AgentCommand[]>;
 }

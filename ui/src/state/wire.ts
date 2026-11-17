@@ -7,6 +7,7 @@ import { subscribeTranscript, useTranscript } from "./transcript";
 import { useUi } from "./ui";
 import { subscribeUsage } from "./usage";
 import { subscribeLedger } from "./ledger";
+import { useCommands } from "./commands";
 
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
@@ -32,6 +33,8 @@ export function wireStores(api: Api): () => void {
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
     subscribeUsage(api),
+    // what the agent of a session offers as slash commands, each time its process starts
+    api.on("commands-changed", ({ session_id, commands }) => useCommands.getState().set(session_id, commands)),
   ];
   return () => {
     for (const off of offs) off();

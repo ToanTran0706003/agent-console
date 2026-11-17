@@ -28,8 +28,10 @@ import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
+import type { AgentCommand } from "../bindings/AgentCommand";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
+import { FAKE_COMMANDS } from "./fake.commands";
 import { defaultSeed, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
@@ -1016,5 +1018,23 @@ export class FakeApi implements Api {
       else if (e.type === "user_message") userSpoke = true;
     }
     return peek;
+  }
+
+  // ---- slash commands (S-CH-10) ----
+  /** What each session's agent offers, once a test (or `setCommands`) has said so; a session that is not here gets the default of its agent. */
+  private commandLists = new Map<string, AgentCommand[]>();
+
+  /** The core's `ChatRuntime::commands`: a Claude chat session offers `FAKE_COMMANDS`, any other agent none (Codex's app-server has no list). */
+  async sessionCommands(id: string): Promise<AgentCommand[]> {
+    this.log("sessionCommands", id);
+    const session = this.sessionById(id);
+    const own = this.commandLists.get(id);
+    return structuredClone(own ?? (session.agent === "claude" && session.mode === "chat" ? FAKE_COMMANDS : []));
+  }
+
+  /** Test and dev helper: the agent of `id` reports `commands` (as a new process does) and the session is told with `commands-changed`. Not a command, so not in `calls`. */
+  setCommands(id: string, commands: AgentCommand[]): void {
+    this.commandLists.set(id, structuredClone(commands));
+    this.emit("commands-changed", { session_id: id, commands: structuredClone(commands) });
   }
 }

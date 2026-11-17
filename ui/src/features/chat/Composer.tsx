@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
+import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
 import { useSessions } from "../../state/sessions";
 import { useUnsent, type Unsent } from "../../state/unsent";
@@ -11,9 +13,12 @@ import { Icon } from "../../ui/Icon";
 import { HintLine } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { QueueCards } from "./QueueCards";
+import { filterCommands, isExact, slashQuery } from "./slash";
+import { SlashMenu } from "./SlashMenu";
 import "./composer.css";
 
 const NOTHING: Unsent = { text: "", attachments: [] };
+const NO_COMMANDS: AgentCommand[] = [];
 
 /** `files` added to `have`, each path once. */
 const withFiles = (have: string[], files: string[]) => [...have, ...files.filter((path, i) => !have.includes(path) && files.indexOf(path) === i)];
@@ -22,6 +27,8 @@ const withFiles = (have: string[], files: string[]) => [...have, ...files.filter
  * The message box of a chat session (S-CH-4…8): the files to attach, the text, and one round button that is Send, or Stop
  * while the agent works and there is nothing to send. Enter sends (while the agent works, it queues the message); Ctrl or
  * Meta+Enter steers it into the running turn; Shift+Enter is a new line; Esc stops the agent while the box is empty.
+ * A message that is one slash word (`/com`) opens the list of the agent's commands above the box (S-CH-10): ↑ ↓ move, Tab
+ * (or Enter, unless the word is a whole command) completes, Esc closes the list and nothing else. The text is sent as typed.
  */
 export function Composer(props: { sessionId: string }) {
   const { sessionId: id } = props;
@@ -35,6 +42,24 @@ export function Composer(props: { sessionId: string }) {
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
   const change = (patch: Partial<Unsent>) => useUnsent.getState().set(id, patch);
+
+  // S-CH-10: the list is open while the box has the cursor and its whole text is one slash word
+  const commands = useCommands(s => s.bySession[id]) ?? NO_COMMANDS;
+  const listId = useId();
+  const [focused, setFocused] = useState(false);
+  const [closed, setClosed] = useState(false); // Esc closed the list; the next key typed opens it again
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    void useCommands.getState().load(api, id).catch(() => {}); // no list is no list: the hint says so
+  }, [api, id]);
+  const word = focused && !closed ? slashQuery(text) : null;
+  const matches = word === null ? [] : filterCommands(commands, word);
+  const index = Math.min(active, Math.max(0, matches.length - 1));
+  const hint = word !== null && commands.length === 0;
+  const complete = (command: AgentCommand) => {
+    change({ text: `/${command.name} ` });
+    input.current?.focus();
+  };
   const current = () => useUnsent.getState().bySession[id] ?? NOTHING;
   const stopAgent = () => void api.sessionStop(id).catch(e => flash(errorText(e)));
 
@@ -75,8 +100,27 @@ export function Composer(props: { sessionId: string }) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // an Enter that confirms an IME composition (Telex, VNI) is not a send
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
+    if (e.nativeEvent.isComposing) return;
+    const picked = matches[index];
+    if (picked && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      setActive((index + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+      return;
+    }
+    // Tab always completes; Enter does unless the word is a whole command, which it sends (Ctrl+Enter steers what is typed)
+    if (picked && ((e.key === "Tab" && !e.shiftKey) || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !isExact(picked, word ?? "")))) {
+      e.preventDefault();
+      complete(picked);
+      return;
+    }
+    if (e.key === "Escape" && (picked || hint)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setClosed(true);
+      return;
+    }
+    if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
     void submit(e.ctrlKey || e.metaKey);
   };
@@ -107,6 +151,13 @@ export function Composer(props: { sessionId: string }) {
       ) : null}
       <HintLine sessionId={id} />
       <div className="compose">
+        {matches.length > 0 ? (
+          <SlashMenu id={listId} commands={matches} active={index} onActive={setActive} onPick={complete} />
+        ) : hint ? (
+          <div className="slash slash-none" role="status">
+            {t("composer.commands.none")}
+          </div>
+        ) : null}
         <button
           type="button"
           className="ib"
@@ -120,7 +171,24 @@ export function Composer(props: { sessionId: string }) {
         >
           <Icon name="clip" size={20} />
         </button>
-        <textarea ref={input} rows={1} value={text} aria-label={label} placeholder={label} onChange={e => change({ text: e.target.value })} onKeyDown={onKeyDown} />
+        <textarea
+          ref={input}
+          rows={1}
+          value={text}
+          aria-label={label}
+          placeholder={label}
+          aria-autocomplete={commands.length > 0 ? "list" : undefined}
+          aria-controls={matches.length > 0 ? listId : undefined}
+          aria-activedescendant={matches.length > 0 ? `${listId}-${index}` : undefined}
+          onChange={e => {
+            change({ text: e.target.value });
+            setActive(0);
+            setClosed(false);
+          }}
+          onKeyDown={onKeyDown}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+        />
         <button type="button" className={`ib send${stop ? " stop" : ""}`} aria-label={stop ? t("composer.stop") : t("composer.send")} disabled={!stop && empty} onClick={() => (stop ? stopAgent() : void submit(false))}>
           <Icon name={stop ? "stop" : "send"} size={stop ? 16 : 20} />
         </button>

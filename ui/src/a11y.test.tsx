@@ -145,6 +145,20 @@ describe("the chat view with a session open", () => {
     expect(audit()).toEqual([]);
   });
 
+  // S-CH-10
+  it("with the list of slash commands open: a named listbox of named options that the box points at", async () => {
+    const { user } = await ready();
+    await act(async () => useUi.getState().openSession("s-wait"));
+    await settle();
+    const box = screen.getByRole("textbox", { name: /nhắn/i });
+    await user.click(box);
+    await user.keyboard("/");
+    const list = screen.getByRole("listbox", { name: "Lệnh của agent" });
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(3);
+    expect(box).toHaveAttribute("aria-controls", list.id);
+    expect(audit()).toEqual([]);
+  });
+
   it("the page has one main region and a status bar", async () => {
     await ready();
     expect(document.querySelectorAll("main")).toHaveLength(1);

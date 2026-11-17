@@ -186,3 +186,62 @@
 .compose button.ib.stop .i rect {
   fill: currentColor;
 }
+
+/* the slash commands of the agent, above the box (S-CH-10); the box keeps the cursor, the list only shows */
+.compose {
+  position: relative;
+}
+.slash {
+  position: absolute;
+  z-index: 20;
+  right: 16px;
+  bottom: 100%;
+  left: 16px;
+  max-height: min(320px, 45vh);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 16px 48px rgba(0, 0, 0, 0.18);
+}
+.slash-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.slash-item.on {
+  background: var(--blue-soft);
+}
+.slash-name {
+  flex: none;
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.slash-item.on .slash-name {
+  color: var(--acc);
+}
+.slash-arg {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.slash-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sub);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash-none {
+  padding: 8px 14px;
+  color: var(--sub);
+  font-size: 12.5px;
+}

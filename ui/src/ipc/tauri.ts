@@ -31,6 +31,7 @@ import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
+import type { AgentCommand } from "../bindings/AgentCommand";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -306,5 +307,10 @@ export class TauriApi implements Api {
   // ---- M7 split view: peek ----
   sessionPeek(id: string): Promise<SessionPeek> {
     return invoke<SessionPeek>("session_peek", { sessionId: id });
+  }
+
+  // ---- slash commands (S-CH-10) ----
+  sessionCommands(id: string): Promise<AgentCommand[]> {
+    return invoke<AgentCommand[]>("session_commands", { id });
   }
 }
