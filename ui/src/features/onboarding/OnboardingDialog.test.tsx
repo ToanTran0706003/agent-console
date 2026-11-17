@@ -5,7 +5,34 @@ import { FakeApi } from "../../ipc/fake";
 import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
 import { OnboardingDialog } from "./OnboardingDialog";
+import accountsCss from "../accounts/accounts.css?raw";
 beforeEach(() => setLanguage("en"));
+
+// S-OB-3
+test("setup uses shared dialog and action primitives with one primary action", async () => {
+  renderWithApi(<OnboardingDialog onClose={vi.fn()} />);
+  const dialog = screen.getByRole("dialog", { name: "Set up your AI accounts" });
+  expect(dialog).toHaveAccessibleDescription(/Claude Code and Codex do the work/);
+  expect(dialog).toHaveStyle({ width: "520px" });
+  expect(within(dialog).getByRole("button", { name: "Finish" })).toHaveClass("btn", "btn-default");
+  expect(within(dialog).getByRole("button", { name: "Skip for now" })).toHaveClass("btn", "btn-outline");
+  expect(within(dialog).getByRole("button", { name: "Check again" })).toHaveClass("btn", "btn-outline", "btn-sm");
+  expect(within(dialog).getByRole("button", { name: "Close" })).toHaveClass("btn", "btn-ghost");
+  expect(dialog.querySelectorAll(".btn-default")).toHaveLength(1);
+  const tools = within(dialog).getByRole("list", { name: "Tools" });
+  expect((await within(tools).findByText("git version 2.54.0")).closest(".acc-status")).toHaveClass("badge", "badge-success");
+});
+
+// S-OB-3
+test("account styles use the design scale and reserve stable status width", () => {
+  expect(accountsCss.split("\n")[0]).toBe("/* @scale-checked */");
+  expect(accountsCss).not.toMatch(/var\(--(?:canvas|surface|shell|bg2|bg3|line|line-strong|text|sub|faint|blue|blue-soft|acc|acc-hover|on-acc|bub|badge|ok|ok-soft|warn|warn-soft|bad|bad-soft|org|org-soft|branch|r|mono|term|termtext|shadow)\)/);
+  expect(accountsCss).not.toMatch(/\.acc-btn|\.acc-form\s+(?:input|select)|\.account-badge/);
+  expect(accountsCss).toMatch(/\.acc-status\s*\{[^}]*width:\s*240px/);
+  expect(accountsCss).toMatch(/\.acc-status-text\s*\{[^}]*text-overflow:\s*ellipsis/);
+  expect(accountsCss).toMatch(/\.ob-row\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*20px/);
+  expect(accountsCss).not.toMatch(/text-transform:\s*uppercase/);
+});
 
 // S-OB-3
 test("welcome uses virtual System default and shared Add account, never creating a default record", async () => {

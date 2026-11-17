@@ -140,6 +140,7 @@ impl Service {
             .iter()
             .find(|r| r.id == w.repo_id)
             .ok_or(Cause::GitError)?;
+        crate::git::validate_ref_argument(&repo.default_branch).map_err(|_| Cause::GitError)?;
         let merged = run_git(
             Path::new(&w.path),
             &[
@@ -221,6 +222,7 @@ impl Service {
             return Err(Cause::UncommittedChanges);
         }
         let count = |base: &str| -> std::result::Result<u64, Cause> {
+            crate::git::validate_ref_argument(base).map_err(|_| Cause::GitError)?;
             git(&["rev-list", "--count", &format!("{base}..HEAD"), "--"])?
                 .trim()
                 .parse()
@@ -232,7 +234,29 @@ impl Service {
             &format!("refs/heads/{}", w.branch),
         ])?;
         let unpushed = if upstream.trim().is_empty() {
-            count(&w.base_ref)?
+            let base = match self
+                .sessions
+                .base_commit(&w.id)
+                .map_err(|_| Cause::GitError)?
+            {
+                Some(commit) => commit,
+                None => {
+                    // Legacy sessions have no creation snapshot. Resolve their base in the main
+                    // repository, never here where HEAD..HEAD would hide local commits.
+                    crate::git::validate_ref_argument(&w.base_ref).map_err(|_| Cause::GitError)?;
+                    run_git(
+                        Path::new(&repo.path),
+                        &[
+                            "rev-parse",
+                            "--verify",
+                            "--end-of-options",
+                            &format!("{}^{{commit}}", w.base_ref),
+                        ],
+                    )
+                    .map_err(|_| Cause::GitError)?
+                }
+            };
+            count(base.trim())?
         } else {
             count(upstream.trim())?
         };
@@ -444,13 +468,13 @@ impl Scheduler {
         let (stop, rx) = mpsc::channel();
         let (ready, started) = mpsc::channel();
         let handle = std::thread::spawn(move || {
+            let _ = ready.send(());
             if runner.settings.get().is_ok_and(|s| s.cleanup.enabled()) {
                 if let Err(error) = runner.run(Trigger::Startup, None) {
                     tracing::warn!(%error, "startup cleanup failed");
                 }
             }
             let mut last_run = Some(chrono::Utc::now().timestamp());
-            let _ = ready.send(());
             while let Err(mpsc::RecvTimeoutError::Timeout) =
                 rx.recv_timeout(Duration::from_secs(60))
             {
@@ -558,6 +582,149 @@ mod tests {
                 })
                 .unwrap();
         }
+    }
+
+    // S-SE-13: HEAD in old/per-session settings must be resolved in the main repo, not the worktree.
+    #[test]
+    fn r8_cleanup_keeps_unpushed_with_head_base() {
+        let f = Fixture::new();
+        let s = f
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: f.project.clone(),
+                base_ref: Some("HEAD".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        f.core
+            .db
+            .conn()
+            .execute("UPDATE sessions SET state='sleeping' WHERE id=?1", [&s.id])
+            .unwrap();
+        f.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE worktrees SET base_commit=NULL WHERE id=?1",
+                [&s.worktree.as_ref().unwrap().id],
+            )
+            .unwrap();
+        run_git(
+            Path::new(&s.cwd),
+            &["commit", "--allow-empty", "-m", "unpushed"],
+        )
+        .unwrap();
+        f.rules(CleanupSettings {
+            inactive: true,
+            inactive_days: 1,
+            ..Default::default()
+        });
+        f.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET updated_at='2000-01-01T00:00:00Z' WHERE id=?1",
+                [&s.id],
+            )
+            .unwrap();
+        let preview = candidates(&f.core).unwrap();
+        assert!(
+            preview.remove.is_empty(),
+            "unpushed work must be kept even though HEAD is the branch tip"
+        );
+        assert_eq!(preview.kept[0].cause, Cause::UnpushedCommits);
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        assert!(receipt.removed.is_empty());
+        assert!(Path::new(&s.cwd).exists());
+    }
+
+    // S-SE-13: a moving base branch cannot hide local commits made after session creation.
+    #[test]
+    fn r8_cleanup_keeps_unpushed_when_base_moves_to_branch_tip() {
+        let f = Fixture::new();
+        let s = f.session();
+        run_git(
+            Path::new(&s.cwd),
+            &["commit", "--allow-empty", "-m", "unpushed"],
+        )
+        .unwrap();
+        run_git(
+            &f.repo.path,
+            &["merge", "--ff-only", &s.worktree.as_ref().unwrap().branch],
+        )
+        .unwrap();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let preview = candidates(&f.core).unwrap();
+        assert!(
+            preview.remove.is_empty(),
+            "moving the base must not hide unpushed commits"
+        );
+        assert_eq!(preview.kept[0].cause, Cause::UnpushedCommits);
+    }
+
+    // S-SE-13: existing runtime seam blocks startup classification without depending on a shell script.
+    #[test]
+    fn r8_core_open_returns_while_startup_cleanup_is_blocked() {
+        struct Blocked {
+            entered: mpsc::Sender<()>,
+            release: Mutex<Option<mpsc::Receiver<()>>>,
+        }
+        impl crate::sessions::runtime::SessionRuntime for Blocked {
+            fn start(&self, _: &Session) -> Result<()> {
+                Ok(())
+            }
+            fn stop(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                if let Some(rx) = self.release.lock().unwrap().take() {
+                    self.entered.send(()).unwrap();
+                    rx.recv_timeout(Duration::from_secs(15)).unwrap();
+                }
+                false
+            }
+        }
+        let f = Fixture::new();
+        f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        f.core.shutdown();
+        let data = f._data.path().to_owned();
+        let (entered, entering) = mpsc::channel();
+        let (release, releasing) = mpsc::channel();
+        let (opened, opening) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let core = Core::open_with_runtime(
+                &data,
+                RecordingSink::new(),
+                Arc::new(Blocked {
+                    entered,
+                    release: Mutex::new(Some(releasing)),
+                }),
+            )
+            .unwrap();
+            opened
+                .send(core)
+                .unwrap_or_else(|_| panic!("receiver dropped"));
+        });
+        entering.recv_timeout(Duration::from_secs(10)).unwrap();
+        let result = opening.recv_timeout(Duration::from_secs(2));
+        release.send(()).unwrap();
+        let returned_while_blocked = result.is_ok();
+        let core =
+            result.unwrap_or_else(|_| opening.recv_timeout(Duration::from_secs(10)).unwrap());
+        handle.join().unwrap();
+        core.shutdown();
+        assert!(
+            returned_while_blocked,
+            "Core::open waited for startup cleanup"
+        );
     }
 
     // S-SE-13
@@ -945,6 +1112,15 @@ mod tests {
             Arc::new(crate::sessions::runtime::NoopRuntime),
         )
         .unwrap();
+        // S-SE-13: opening only waits for the scheduler, not the startup cleanup run.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while core.settings.get().unwrap().cleanup.runs.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "startup cleanup did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(core.sessions.get(&reviewed.id).is_err());
         assert!(core.sessions.get(&unseen.id).is_ok());
         assert_eq!(

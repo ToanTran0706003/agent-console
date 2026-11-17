@@ -207,6 +207,7 @@ impl SessionService {
             .or_else(|| input.branch.clone())
             .unwrap_or_else(|| creature.clone());
         let mut cwd = project.root_path.clone();
+        let mut base_commit = None;
         let worktree = if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
             let base_ref = match input
@@ -216,7 +217,7 @@ impl SessionService {
                 Some(base) => base,
                 None => git::default_branch(repo_path)?,
             };
-            hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
+            let commit = hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
             let existing = match &input.branch {
                 Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
                 None => false,
@@ -233,7 +234,8 @@ impl SessionService {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            worktree::add_worktree(repo_path, &path, &branch, &base_ref, !existing)?;
+            worktree::add_worktree(repo_path, &path, &branch, &commit, !existing)?;
+            base_commit = Some(commit);
             cwd = path.to_string_lossy().into_owned();
             Some(Worktree {
                 id: new_id(),
@@ -296,7 +298,7 @@ impl SessionService {
                 SessionMode::Terminal => PermissionMode::Ask,
             },
         };
-        queries::insert(&mut self.db.conn(), &session)?;
+        queries::insert(&mut self.db.conn(), &session, base_commit.as_deref())?;
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         if let Some(repo) = repo {
@@ -611,6 +613,14 @@ impl SessionService {
         self.runtime.is_running(id)
     }
 
+    pub(crate) fn base_commit(&self, worktree_id: &str) -> Result<Option<String>> {
+        Ok(self.db.conn().query_row(
+            "SELECT base_commit FROM worktrees WHERE id=?1",
+            [worktree_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Cleanup revalidates under the same worktree/runtime locks as normal deletion.
     pub(crate) fn delete_checked(
         &self,
@@ -653,10 +663,16 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
-                hooks::worktree::before_remove(&project, Path::new(&repo.path), &session);
+                hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
                 worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
                 if delete_branch {
-                    branch_deleted = worktree::delete_branch(Path::new(&repo.path), &w.branch)?;
+                    branch_deleted = match worktree::delete_branch(Path::new(&repo.path), &w.branch) {
+                        Ok(deleted) => deleted,
+                        Err(error) => {
+                            tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
+                            false
+                        }
+                    };
                 }
             }
             {

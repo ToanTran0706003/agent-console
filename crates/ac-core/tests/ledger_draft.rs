@@ -90,6 +90,29 @@ async fn draft_requires_ticket_and_config() {
     );
 }
 
+// S-SE-5: legacy/corrupt settings cannot turn a positional base into a diff option.
+#[tokio::test]
+async fn r8_ledger_rejects_option_base_before_drafting() {
+    let (core, _data, _repo, session) = setup(true, true);
+    core.db
+        .conn()
+        .execute(
+            "UPDATE worktrees SET base_ref='-R' WHERE id=?1",
+            [&session.worktree.as_ref().unwrap().id],
+        )
+        .unwrap();
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("missing-r8-cli.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(matches!(
+        core.ledger.draft(&session.id).await,
+        Err(ac_core::CoreError::Invalid(_))
+    ));
+}
+
 // S-LG-3: a busy DB must not stop the async runtime from polling timers.
 #[tokio::test(flavor = "current_thread")]
 async fn draft_database_collection_does_not_block_async_worker() {

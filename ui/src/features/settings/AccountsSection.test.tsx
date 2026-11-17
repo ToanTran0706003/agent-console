@@ -8,7 +8,7 @@ import { SettingsPage } from "./SettingsPage";
 beforeEach(() => setLanguage("en"));
 
 // S-AC-1 S-AC-10
-it("renders virtual System default first in both provider cards and the exact empty copy", async () => {
+it("renders virtual System default first in both provider cards without an extra empty-state paragraph (CEO 02:04)", async () => {
   const api = new FakeApi();
   api.seed.accounts = [];
   renderWithApi(<SettingsPage initialSection="accounts" />, api);
@@ -19,7 +19,7 @@ it("renders virtual System default first in both provider cards and the exact em
   for (const card of [claude, codex]) {
     expect(within(card).getByRole("button", { name: "Add account" })).toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Remove" })).toBeNull();
-    expect(within(card).getByText(/No managed .* accounts for Windows/)).toBeInTheDocument();
+    expect(within(card).queryByText(/No managed .* accounts for Windows/)).toBeNull();
   }
   expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
   expect(screen.queryByText("Accounts by provider")).toBeNull();
@@ -69,7 +69,7 @@ it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and
   expect(screen.getByText("Found 1 Claude and 0 Codex accounts already signed in on this computer; they are used without signing in again")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "syncOrcaAccounts")).toBe(true);
   const row = await screen.findByTestId("account-linked");
-  expect(within(row).getByText("Linked")).toHaveClass("account-badge");
+  expect(within(row).getByText("Linked")).toHaveClass("badge");
   await user.click(within(row).getByRole("button", { name: "Remove" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Remove it from Agent Console. Its sign-in folder stays where it is, untouched.")).toBeInTheDocument();
@@ -86,6 +86,7 @@ it("hides the import toggle when Orca is absent and interpolates the app name", 
   renderWithApi(<SettingsPage initialSection="accounts" />, new FakeApi());
   await screen.findByRole("region", { name: "Claude" });
   expect(screen.queryByRole("switch", { name: "Use accounts already signed in on this computer" })).toBeNull();
-  expect(screen.getByText(/Optional\. Agent Console can use your normal Claude login/)).toBeInTheDocument();
+  expect(screen.getByText("Optional. Add accounts to switch quickly between Claude logins.")).toBeInTheDocument();
+  expect(screen.getByText("Optional. Add accounts to switch quickly between Codex logins.")).toBeInTheDocument();
   expect(screen.queryByText(/\{app\}/)).toBeNull();
 });

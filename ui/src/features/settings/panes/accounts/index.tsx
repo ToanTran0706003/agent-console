@@ -10,6 +10,10 @@ import { useUi } from "../../../../state/ui";
 import { useSettings } from "../../../../state/settings";
 import { Modal } from "../../../../ui/Modal";
 import { Icon } from "../../../../ui/Icon";
+import { Tooltip } from "../../../../ui/Tooltip";
+import { Switch } from "../../../../ui/Switch";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SectionProps } from "../../controls";
 import "../../../accounts/accounts.css";
 
@@ -44,21 +48,17 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
     catch (e) { setError(`${t(`accounts.${provider}.failed`)} ${errorText(e).replace(/^invalid:\s*/i, "")}`); }
     finally { setBusy(false); }
   };
-  return <section id={`accounts-${provider}`} aria-label={name} className="provider-group" data-row={`accounts.${provider}`} data-settings-section={`accounts.${provider}`} data-settings-search-title={t(`accounts.${provider}.accounts`)}>
-    <header className="provider-heading"><h3><Icon name={provider === "claude" ? "claude" : "codex"} size={16} />{name}</h3>
-      <p>{t(`accounts.${provider}.optional`)}</p>
-      {provider === "codex" && <p>{t("accounts.codex.local")}</p>}
-    </header>
-    <div className="provider-card">
-      <div className="provider-setting"><strong>{t(`accounts.${provider}.accounts`)}</strong><p>{t(`accounts.${provider}.description`)}</p></div>
+  const systemLabel = systemEmail ? t("accounts.systemEmail", { email: systemEmail }) : t("accounts.system");
+  const systemHelp = systemNeedsSignIn ? t("accounts.codex.noLogin", { runtime: t("accounts.runtime") }) : provider === "codex" && typeof system === "object" && system.method === "api_key" ? t("accounts.codex.custom") : t(`accounts.${provider}.systemHelp`, { runtime: t("accounts.runtime") });
+  // P9b: one settings group per provider; rows are flat inside its card (no pills), state is a .badge, actions are icon buttons
+  return <section id={`accounts-${provider}`} aria-label={name} className="provider-accounts-group" data-row={`accounts.${provider}`} data-settings-section={`accounts.${provider}`} data-settings-search-title={t(`accounts.${provider}.accounts`)}>
+    <SettingsGroup title={name} description={t(`accounts.${provider}.optional`)} action={<div className="account-actions">
+      {pending && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
+      <button type="button" className="btn btn-outline btn-sm" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider))}>
+        {pending?.accountId === null ? <span className="account-spinner" /> : <Icon name="plus" size={16} />}{t("accounts.add")}
+      </button>
+    </div>}>
       {activeNeedsSignIn && <p role="alert" className="account-error">{t("accounts.codex.authWarning")}</p>}
-      <div className="provider-toolbar"><strong>{t("settings.section.accounts")}</strong><div>
-        <button type="button" className="btn btn-outline btn-sm" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider))}>
-          {pending?.accountId === null ? <span className="account-spinner" /> : <Icon name="plus" size={12} />}{t("accounts.add")}
-        </button>
-        {pending && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}><Icon name="x" size={12} />{t("common.cancel")}</button>}
-      </div></div>
-      <p className="provider-caption">{t("accounts.showing", { runtime: t("accounts.runtime") })}</p>
       {!installed && <p className="account-error" role="alert">{t("onboarding.notInstalled")}</p>}
       {error && <p className="account-error" role="alert">{error}</p>}
       {provider === "codex" && pending?.url && <div className="account-link" role="status">
@@ -69,12 +69,15 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
         }}>{t(copied ? "accounts.copied" : "accounts.copyLink")}</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(errorText(e)))}>{t("accounts.open")}</button>
       </div>}
-      {provider === "codex" && !active && typeof system === "object" && system.state === "logged_out" && <p role="alert" className="account-error">{t("accounts.codex.noLogin", { runtime: t("accounts.runtime") })}</p>}
-      <button type="button" className={`provider-account system ${!active ? "active" : ""} ${systemNeedsSignIn ? "needs-sign-in" : ""}`} disabled={disabled} onClick={() => void run(() => useAccounts.getState().select(provider, null))}>
-        <span className="account-main"><span className="account-title">{systemEmail ? t("accounts.systemEmail", { email: systemEmail }) : t("accounts.system")}{!active && <span className="account-badge">{t("accounts.active")}</span>}{systemNeedsSignIn && <span className="account-badge destructive">{t("accounts.needsSignIn")}</span>}</span>
-          <small>{systemNeedsSignIn ? t("accounts.codex.noLogin", { runtime: t("accounts.runtime") }) : provider === "codex" && typeof system === "object" && system.method === "api_key" ? t("accounts.codex.custom") : t(`accounts.${provider}.systemHelp`, { runtime: t("accounts.runtime") })}</small></span>
-      </button>
-      {own.length === 0 && <p className="account-empty">{t(`accounts.${provider}.empty`, { runtime: t("accounts.runtime") })}</p>}
+      <div className="settings-field account-row" data-active={!active || undefined}>
+        <button type="button" className="account-select" disabled={disabled} onClick={() => void run(() => useAccounts.getState().select(provider, null))}>
+          <span className="account-title">{systemLabel}</span><span className="settings-description">{systemHelp}</span>
+        </button>
+        <div className="account-actions">
+          {systemNeedsSignIn && <span className="badge badge-destructive">{t("accounts.needsSignIn")}</span>}
+          {!active && <span className="badge badge-outline">{t("accounts.active")}</span>}
+        </div>
+      </div>
       {own.map(a => {
         const entry = status[statusKey(provider, a.config_dir)];
         const needsSignIn = typeof entry === "object" && entry.state === "logged_out";
@@ -83,18 +86,24 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
         const email = typeof entry === "object" && entry.email ? entry.email : a.label;
         const date = a.last_authenticated_at ? new Date(a.last_authenticated_at).toLocaleString(language, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
         const detail = [accountDetail(a, own), needsReauth ? t("accounts.codex.outdated") : null, date].filter(Boolean).join(" · ");
-        return <div key={a.id} data-testid={`account-${a.id}`} role="group" aria-label={email} className={`provider-account ${a.is_default ? "active" : ""} ${needsReauth ? "needs-sign-in" : ""}`}>
+        const again = t(provider === "claude" ? "accounts.signInAgain" : "accounts.reauthenticate");
+        return <div key={a.id} data-testid={`account-${a.id}`} role="group" aria-label={email} className="settings-field account-row" data-active={a.is_default || undefined}>
           <button type="button" className="account-select" disabled={disabled || (provider === "claude" && (needsSignIn || reading))} onClick={() => void run(() => useAccounts.getState().select(provider, a.id))}>
-            <span className="account-main"><span className="account-title">{email}<span className="account-badge">{t("accounts.runtime")}</span>{a.source === "orca" && <span className="account-badge">{t("accounts.import.badge")}</span>}{a.is_default && <span className="account-badge">{t("accounts.active")}</span>}{needsReauth && <span className="account-badge destructive">{t("accounts.codex.needsReauth")}</span>}</span>
-              <small>{provider === "claude" && needsSignIn ? t("accounts.signInNeeded") : detail}</small></span>
+            <span className="account-title">{email}</span><span className="settings-description">{provider === "claude" && needsSignIn ? t("accounts.signInNeeded") : detail}</span>
           </button>
-          <div className="account-actions"><button type="button" className="btn btn-ghost btn-sm" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>
-            {pending?.accountId === a.id ? <span className="account-spinner" /> : <Icon name="refresh" size={12} />}{t(provider === "claude" ? "accounts.signInAgain" : "accounts.reauthenticate")}
-          </button><button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={() => setRemoving(a)}><Icon name="trash" size={12} />{t("accounts.remove")}</button></div>
+          <div className="account-actions">
+            {a.source === "orca" && <span className="badge badge-secondary">{t("accounts.import.badge")}</span>}
+            {needsReauth && <span className="badge badge-destructive">{t("accounts.codex.needsReauth")}</span>}
+            {a.is_default && <span className="badge badge-outline">{t("accounts.active")}</span>}
+            <Tooltip content={again}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={again} disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>
+              {pending?.accountId === a.id ? <span className="account-spinner" /> : <Icon name="refresh" size={16} />}
+            </button></Tooltip>
+            <Tooltip content={t("accounts.remove")}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("accounts.remove")} disabled={disabled} onClick={() => setRemoving(a)}><Icon name="trash" size={16} /></button></Tooltip>
+          </div>
         </div>;
       })}
-    </div>
-    {removing && <Modal title={t(`accounts.${provider}.removeTitle`)} width={480} onClose={() => { if (!busy) setRemoving(null); }} footer={<>
+    </SettingsGroup>
+    {removing && <Modal title={t(`accounts.${provider}.removeTitle`)} size="confirm" onClose={() => { if (!busy) setRemoving(null); }} footer={<>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => void run(async () => { await useAccounts.getState().remove(removing.id); setRemoving(null); })}>{t("accounts.removeAccount")}</button>
     </>}><p className="ob-sub">{t(removing.source === "orca" ? "accounts.import.removeBody" : `accounts.${provider}.removeBody`)}</p>{error && <p role="alert" className="account-error">{error}</p>}</Modal>}
@@ -116,22 +125,21 @@ export function AccountsSection({ visible }: SectionProps & { searching?: boolea
   }, [api, t]);
   useEffect(() => { if (target) root.current?.querySelector(`#accounts-${target}`)?.scrollIntoView?.({ block: "start" }); }, [target]);
   return <div className="provider-accounts" ref={root}>
-    <p className="accounts-intro">{t("accounts.optional")}</p>
-    {imported?.detected && visible("accounts.import") && <div className="provider-setting" data-row="accounts.import" data-settings-section="accounts.import" data-settings-search-title={t("accounts.import.label")}>
-      <label><input type="checkbox" role="switch" checked={enabled} disabled={syncing} onChange={e => {
-        const next = e.target.checked;
+    {imported?.detected && visible("accounts.import") && <SettingsGroup><SettingsRow id="accounts.import" label={t("accounts.import.label")} description={t("accounts.import.description", { claude: imported.claude, codex: imported.codex })}>
+      <Switch id="accounts.import" aria-label={t("accounts.import.label")} checked={enabled} disabled={syncing} onCheckedChange={next => {
         setSyncing(true); setLoadError("");
         void api.settingsSet({ orca_import_enabled: next }).then(async settings => {
           useSettings.getState().set(settings);
           await useAccounts.getState().syncOrca();
           await useAccounts.getState().checkAccounts();
         }).catch(e => setLoadError(errorText(e))).finally(() => setSyncing(false));
-      }} />{t("accounts.import.label")}</label>
-      <p>{t("accounts.import.description", { claude: imported.claude, codex: imported.codex })}</p>
-    </div>}
+      }} />
+    </SettingsRow></SettingsGroup>}
     {loadError && <p role="alert" className="account-error">{loadError}</p>}
     {(["claude", "codex"] as const).map(provider => visible(`accounts.${provider}`) && <ProviderAccounts key={provider} provider={provider} />)}
-    {visible("accounts.setup") && <div className="accounts-setup" data-row="accounts.setup" data-settings-section="accounts.setup" data-settings-search-title={t("settings.accounts.setup")}><button type="button" className="btn btn-ghost btn-sm" onClick={() => useAccounts.getState().openSetup()}>{t("settings.accounts.setup")}</button></div>}
+    {visible("accounts.setup") && <SettingsGroup><SettingsRow id="accounts.setup" label={t("settings.accounts.setupRow")} description={t("settings.accounts.setupDescription")}>
+      <button type="button" className="btn btn-outline btn-sm" onClick={() => useAccounts.getState().openSetup()}>{t("settings.accounts.setup")}</button>
+    </SettingsRow></SettingsGroup>}
   </div>;
 }
 
@@ -139,10 +147,10 @@ export const pane = {
   id: "accounts", group: "capabilities", icon: "users", order: 1,
   titleKey: "settings.section.accounts", descKey: "settings.pane.accounts.description",
   entries: [
-    { id: "accounts.import", titleKey: "accounts.import.label", keywords: ["import", "login"] },
+    { id: "accounts.import", titleKey: "accounts.import.label", descKey: "accounts.import.description", keywords: ["import", "login"] },
     { id: "accounts.claude", titleKey: "accounts.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
     { id: "accounts.codex", titleKey: "accounts.codex.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
-    { id: "accounts.setup", titleKey: "settings.accounts.setup", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
+    { id: "accounts.setup", titleKey: "settings.accounts.setupRow", descKey: "settings.accounts.setupDescription", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
   ],
   Component: AccountsSection,
 } satisfies SettingsPane;
