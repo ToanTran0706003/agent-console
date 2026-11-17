@@ -188,6 +188,114 @@ pub fn encode_user(text: &str, attachments: &[Attachment]) -> Result<String> {
     Ok(json!({"type":"user","message":{"role":"user","content":content}}).to_string())
 }
 
+pub struct ClaudeHandle {
+    process: super::process::LineProcess,
+    pending: std::sync::Arc<std::sync::Mutex<HashMap<String, Value>>>,
+    next_interrupt: u64,
+}
+
+impl ClaudeHandle {
+    pub fn spawn(opts: super::SpawnOptions, on_inbound: super::InboundFn) -> Result<ClaudeHandle> {
+        use std::sync::{Arc, Mutex};
+        let pending = Arc::new(Mutex::new(HashMap::new()));
+        let reader_pending = pending.clone();
+        let mut state = ClaudeParseState::default();
+        let reader_inbound = on_inbound.clone();
+        let mut args: Vec<String> = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "manual",
+            "--permission-prompt-tool",
+            "stdio",
+            "--include-partial-messages",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        if let Some(model) = opts.model {
+            args.extend(["--model".into(), model]);
+        }
+        if let Some(resume) = opts.resume_ref {
+            args.extend(["--resume".into(), resume]);
+        }
+        let mut env = opts
+            .account
+            .as_ref()
+            .map(crate::accounts::account_env)
+            .unwrap_or_default();
+        env.extend(opts.extra_env);
+        let process = super::process::LineProcess::spawn(
+            opts.program
+                .as_deref()
+                .unwrap_or_else(|| std::path::Path::new("claude")),
+            &args,
+            &opts.cwd,
+            &env,
+            Box::new(move |line| {
+                for inbound in parse_line(&line, &mut state) {
+                    if let Inbound::PermissionAsk {
+                        request_id, input, ..
+                    } = &inbound
+                    {
+                        reader_pending
+                            .lock()
+                            .unwrap()
+                            .insert(request_id.clone(), input.clone());
+                    }
+                    reader_inbound(inbound);
+                }
+            }),
+            Box::new(move |code| on_inbound(Inbound::Event(AgentEvent::Exited { code }))),
+        )?;
+        process.write_line(&encode_initialize("init-1"))?;
+        Ok(Self {
+            process,
+            pending,
+            next_interrupt: 0,
+        })
+    }
+}
+
+impl super::AgentHandle for ClaudeHandle {
+    fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        let attachments = attachments
+            .iter()
+            .map(|p| Attachment::from_path(p))
+            .collect::<Result<Vec<_>>>()?;
+        self.process.write_line(&encode_user(text, &attachments)?)
+    }
+
+    fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        self.send(text, attachments)
+    }
+
+    fn interrupt(&mut self) -> Result<()> {
+        self.next_interrupt += 1;
+        self.process
+            .write_line(&encode_interrupt(&format!("int-{}", self.next_interrupt)))
+    }
+
+    fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
+        let mut pending = self.pending.lock().unwrap();
+        let input = pending
+            .get(request_id)
+            .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
+        self.process
+            .write_line(&encode_permission(request_id, decision, input))?;
+        pending.remove(request_id);
+        Ok(())
+    }
+
+    fn shutdown(&mut self) {
+        self.process.kill_tree();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     fn replay(name: &str) -> Vec<Inbound> {

@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use crate::accounts::{account_env, AccountService};
 use crate::agents::event::AgentEvent;
-use crate::model::{AgentKind, Session, SessionMode};
+use crate::model::{Account, AgentKind, Provider, Session, SessionMode};
 use crate::pty::{PtyHooks, PtyManager, PtySpec};
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
@@ -98,9 +99,17 @@ pub fn terminal_key(session: &Session) -> String {
     }
 }
 
+pub fn terminal_env(agent: AgentKind, account: Option<&Account>) -> Vec<(String, String)> {
+    if agent == AgentKind::Blank {
+        return vec![];
+    }
+    account.map(account_env).unwrap_or_default()
+}
+
 pub struct TerminalRuntime {
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
+    accounts: OnceLock<Arc<AccountService>>,
     // SessionService owns the router and this runtime. A weak back-reference
     // avoids keeping that entire cycle (and its PTYs) alive after Core is dropped.
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
@@ -114,6 +123,7 @@ impl TerminalRuntime {
         let runtime = Arc::new_cyclic(|weak| Self {
             pty,
             settings,
+            accounts: OnceLock::new(),
             reporter: OnceLock::new(),
             trackers: Mutex::new(HashMap::new()),
             exited: Condvar::new(),
@@ -137,6 +147,10 @@ impl TerminalRuntime {
 
     pub fn set_reporter(&self, r: Arc<dyn RuntimeReporter>) {
         let _ = self.reporter.set(Arc::downgrade(&r));
+    }
+
+    pub fn set_accounts(&self, a: Arc<AccountService>) {
+        let _ = self.accounts.set(a);
     }
 
     fn reporter(&self) -> Option<Arc<dyn RuntimeReporter>> {
@@ -217,6 +231,17 @@ impl SessionRuntime for TerminalRuntime {
             if let Some(path) = override_path {
                 program = path;
             }
+            let account = match (session.agent, self.accounts.get()) {
+                (AgentKind::Blank, _) | (_, None) => None,
+                (agent, Some(accounts)) => match &session.account_id {
+                    Some(id) => Some(accounts.get(id)?),
+                    None => accounts.default_for(match agent {
+                        AgentKind::Claude => Provider::Claude,
+                        AgentKind::Codex => Provider::Codex,
+                        AgentKind::Blank => unreachable!(),
+                    })?,
+                },
+            };
             trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
@@ -228,7 +253,7 @@ impl SessionRuntime for TerminalRuntime {
                     program,
                     args,
                     cwd: PathBuf::from(&session.cwd),
-                    env: vec![],
+                    env: terminal_env(session.agent, account.as_ref()),
                     cols: 80,
                     rows: 24,
                 },
@@ -339,6 +364,28 @@ mod tests {
             terminal_command(AgentKind::Blank, None, |_| false).0,
             "powershell.exe"
         );
+    }
+
+    #[test]
+    fn terminal_env_uses_account_folder() {
+        let mut a = crate::model::Account {
+            id: "1".into(),
+            provider: crate::model::Provider::Claude,
+            label: "x".into(),
+            config_dir: Some("D:\\cfg".into()),
+            is_default: true,
+        };
+        assert_eq!(
+            terminal_env(AgentKind::Claude, Some(&a)),
+            vec![("CLAUDE_CONFIG_DIR".into(), "D:\\cfg".into())]
+        );
+        a.provider = crate::model::Provider::Codex;
+        assert_eq!(
+            terminal_env(AgentKind::Codex, Some(&a)),
+            vec![("CODEX_HOME".into(), "D:\\cfg".into())]
+        );
+        assert!(terminal_env(AgentKind::Blank, Some(&a)).is_empty());
+        assert!(terminal_env(AgentKind::Claude, None).is_empty());
     }
 
     #[test]

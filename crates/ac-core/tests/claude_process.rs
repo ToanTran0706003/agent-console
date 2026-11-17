@@ -1,0 +1,301 @@
+use std::{
+    path::Path,
+    sync::{
+        mpsc::{channel, Receiver},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
+use ac_core::{
+    agents::{
+        claude::ClaudeHandle,
+        event::{AgentEvent, PermissionDecision},
+        fixtures::fixture_path,
+        process::LineProcess,
+        spawn_agent, AgentHandle, Inbound, SpawnOptions,
+    },
+    model::AgentKind,
+    CoreError,
+};
+use serde_json::Value;
+use tempfile::NamedTempFile;
+
+fn fake(name: &str, log: &Path) -> SpawnOptions {
+    SpawnOptions {
+        session_id: "test".into(),
+        cwd: std::env::temp_dir(),
+        account: None,
+        resume_ref: None,
+        model: None,
+        program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
+        extra_env: vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                fixture_path(name).to_string_lossy().into_owned(),
+            ),
+            ("AC_FAKE_LOG".into(), log.to_string_lossy().into_owned()),
+        ],
+    }
+}
+
+fn recv_until(rx: &Receiver<Inbound>, predicate: impl Fn(&Inbound) -> bool) -> Inbound {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let i = rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap();
+        if predicate(&i) {
+            return i;
+        }
+    }
+}
+
+fn read_lines(path: &Path) -> Vec<Value> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn replays_permission_fixture_end_to_end() {
+    let (tx, rx) = channel();
+    let log = NamedTempFile::new().unwrap();
+    let mut h = ClaudeHandle::spawn(
+        fake("claude-stream-json-permission.jsonl", log.path()),
+        Arc::new(move |i| {
+            tx.send(i).unwrap();
+        }),
+    )
+    .unwrap();
+    h.send("Create a file named hello.txt containing the word hi. Use the Write tool. Do nothing else.", &[]).unwrap();
+    let Inbound::PermissionAsk {
+        request_id, input, ..
+    } = recv_until(&rx, |i| matches!(i, Inbound::PermissionAsk { .. }))
+    else {
+        unreachable!()
+    };
+    h.answer_permission(&request_id, &PermissionDecision::Allow)
+        .unwrap();
+    recv_until(&rx, |i| {
+        matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))
+    });
+    recv_until(&rx, |i| {
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+    });
+    let sent = read_lines(log.path());
+    assert_eq!(sent[0]["request"]["subtype"], "initialize");
+    assert_eq!(sent[2]["response"]["response"]["behavior"], "allow");
+    assert_eq!(
+        sent[2]["response"]["request_id"],
+        "1bba100b-5007-4d3b-b0c4-22a95212c02d"
+    );
+    assert_eq!(sent[2]["response"]["response"]["updatedInput"], input);
+}
+
+#[test]
+fn unknown_permission_id_is_rejected() {
+    let log = NamedTempFile::new().unwrap();
+    let mut h = ClaudeHandle::spawn(
+        fake("claude-stream-json-permission.jsonl", log.path()),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    assert!(matches!(
+        h.answer_permission("nope", &PermissionDecision::Allow),
+        Err(CoreError::NotFound(_))
+    ));
+    h.shutdown();
+}
+
+#[test]
+fn crash_reports_exit_code() {
+    let (tx, rx) = channel();
+    let log = NamedTempFile::new().unwrap();
+    let mut opts = fake("claude-stream-json-permission.jsonl", log.path());
+    opts.extra_env
+        .push(("AC_FAKE_CRASH_AFTER".into(), "2".into()));
+    let mut h = ClaudeHandle::spawn(
+        opts,
+        Arc::new(move |i| {
+            tx.send(i).unwrap();
+        }),
+    )
+    .unwrap();
+    h.send("hi", &[]).unwrap();
+    recv_until(&rx, |i| {
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(3) }))
+    });
+}
+
+#[test]
+fn lossy_utf8_line_does_not_kill_reader() {
+    let file = NamedTempFile::new().unwrap();
+    // Leading "x": `type` reads a leading FF FE as a UTF-16 BOM and converts the file.
+    std::fs::write(file.path(), b"x\xff\xfe\nsecond\n").unwrap();
+    let (tx, rx) = channel();
+    let (exit_tx, exit_rx) = channel();
+    #[cfg(windows)]
+    let (program, args) = (
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        vec![
+            "/c".into(),
+            "type".into(),
+            file.path().to_string_lossy().into_owned(),
+        ],
+    );
+    #[cfg(not(windows))]
+    let (program, args) = (
+        Path::new("cat"),
+        vec![file.path().to_string_lossy().into_owned()],
+    );
+    let _p = LineProcess::spawn(
+        program,
+        &args,
+        &std::env::temp_dir(),
+        &[],
+        Box::new(move |line| {
+            tx.send(line).unwrap();
+        }),
+        Box::new(move |code| {
+            exit_tx.send(code).unwrap();
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap().trim_end(),
+        "x\u{fffd}\u{fffd}"
+    );
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap().trim_end(),
+        "second"
+    );
+    assert_eq!(
+        exit_rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        Some(0)
+    );
+    assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+}
+
+#[test]
+fn missing_program_is_an_error() {
+    let mut o = fake("claude-stream-json-permission.jsonl", Path::new("x"));
+    o.program = Some("C:/nope/claude.exe".into());
+    assert!(ClaudeHandle::spawn(o, Arc::new(|_| {})).is_err());
+}
+
+#[test]
+fn kill_tree_ends_the_process() {
+    let (tx, rx) = channel();
+    let mut p = LineProcess::spawn(
+        Path::new(env!("CARGO_BIN_EXE_fake-agent")),
+        &[],
+        &std::env::temp_dir(),
+        &[(
+            "AC_FAKE_FIXTURE".into(),
+            fixture_path("claude-steer.jsonl")
+                .to_string_lossy()
+                .into_owned(),
+        )],
+        Box::new(|_| {}),
+        Box::new(move |code| {
+            tx.send(code).unwrap();
+        }),
+    )
+    .unwrap();
+    assert!(p.pid() > 0);
+    p.kill_tree();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+}
+
+#[test]
+fn steer_fixture_finishes_without_a_mid_turn_user_line() {
+    let (tx, rx) = channel();
+    let log = NamedTempFile::new().unwrap();
+    let mut h = ClaudeHandle::spawn(
+        fake("claude-steer.jsonl", log.path()),
+        Arc::new(move |i| {
+            tx.send(i).unwrap();
+        }),
+    )
+    .unwrap();
+    h.send("hi", &[]).unwrap();
+    loop {
+        match recv_until(&rx, |i| {
+            matches!(
+                i,
+                Inbound::PermissionAsk { .. } | Inbound::Event(AgentEvent::Exited { .. })
+            )
+        }) {
+            Inbound::PermissionAsk { request_id, .. } => h
+                .answer_permission(&request_id, &PermissionDecision::Allow)
+                .unwrap(),
+            Inbound::Event(AgentEvent::Exited { code }) => {
+                assert_eq!(code, Some(0));
+                break;
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn spawn_options_and_interrupt_reach_the_process() {
+    let (tx, rx) = channel();
+    let log = NamedTempFile::new().unwrap();
+    let args_log = NamedTempFile::new().unwrap();
+    let mut opts = fake("claude-interrupt.jsonl", log.path());
+    opts.model = Some("haiku".into());
+    opts.resume_ref = Some("previous".into());
+    opts.extra_env.push((
+        "AC_FAKE_ARGS_LOG".into(),
+        args_log.path().to_string_lossy().into_owned(),
+    ));
+    let mut h = spawn_agent(
+        AgentKind::Claude,
+        opts,
+        Arc::new(move |i| {
+            tx.send(i).unwrap();
+        }),
+    )
+    .unwrap();
+    h.steer("hi", &[]).unwrap();
+    let Inbound::PermissionAsk { request_id, .. } =
+        recv_until(&rx, |i| matches!(i, Inbound::PermissionAsk { .. }))
+    else {
+        unreachable!()
+    };
+    h.answer_permission(&request_id, &PermissionDecision::Allow)
+        .unwrap();
+    h.interrupt().unwrap();
+    recv_until(&rx, |i| {
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+    });
+    let args: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(args_log.path()).unwrap()).unwrap();
+    assert_eq!(
+        args,
+        [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "manual",
+            "--permission-prompt-tool",
+            "stdio",
+            "--include-partial-messages",
+            "--model",
+            "haiku",
+            "--resume",
+            "previous"
+        ]
+    );
+    let sent = read_lines(log.path());
+    assert_eq!(sent.last().unwrap()["request"]["subtype"], "interrupt");
+}

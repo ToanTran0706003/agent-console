@@ -3,6 +3,10 @@ name = "ac-core"
 edition.workspace = true
 version.workspace = true
 
+[[bin]]
+name = "fake-agent"
+path = "src/bin/fake_agent.rs"
+
 [features]
 testing = ["dep:tempfile"]
 

@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod agents;
 pub mod db;
 pub mod error;
@@ -20,6 +21,7 @@ use std::sync::Arc;
 
 pub use error::{CoreError, Result};
 
+use accounts::AccountService;
 use db::Db;
 use events::EventSink;
 use hosts::HostService;
@@ -35,6 +37,7 @@ use settings::SettingsService;
 /// and other services can hold clones of the ones they need.
 pub struct Core {
     pub db: Arc<Db>,
+    pub accounts: Arc<AccountService>,
     pub settings: Arc<SettingsService>,
     pub projects: Arc<ProjectService>,
     pub hosts: Arc<HostService>,
@@ -56,6 +59,8 @@ impl Core {
         hosts.ensure_local()?;
         let pty = PtyManager::new();
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
+        let accounts = Arc::new(AccountService::new(db.clone()));
+        terminal.set_accounts(accounts.clone());
         let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
         let sessions = SessionService::new(
             db.clone(),
@@ -67,6 +72,7 @@ impl Core {
         terminal.set_reporter(sessions.clone());
         Ok(Core {
             db,
+            accounts,
             settings,
             projects,
             hosts,

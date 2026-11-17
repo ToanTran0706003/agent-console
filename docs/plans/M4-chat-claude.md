@@ -129,6 +129,13 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
 
 ### Task M4-T02: Accounts (Claude/Codex + config folder → env)
 
+> NOTE (core-only worker, 17/11): Rust core is implemented and verified: AccountService, account_env, Account/Provider bindings, Core.accounts and TerminalRuntime account env. src-tauri commands and UI/FakeApi remain assigned to another worker; the mixed Rust/TS steps below stay unchecked until that work is complete.
+
+- [x] Core Step 1: Write the three Rust account tests and terminal_env_uses_account_folder.
+- [x] Core Step 2: Run the Rust tests and observe missing Account/Provider/AccountService/account_env/terminal_env compile errors.
+- [x] Core Step 3: Implement AccountService, account_env, model types and Core/TerminalRuntime wiring.
+- [x] Core Step 4: Regenerate bindings and pass the three account tests plus terminal_env_uses_account_folder.
+
 **Files:**
 - Create: `crates/ac-core/src/accounts.rs`
 - Modify: `crates/ac-core/src/model.rs` (add `Provider`, `Account`), `crates/ac-core/src/lib.rs` (`Core.accounts: Arc<AccountService>`), `crates/ac-core/src/sessions/terminal.rs` (terminal sessions get the account env too, see below), `src-tauri/src/commands/accounts.rs`, `src-tauri/src/main.rs` (register), `ui/src/ipc/{api.ts,tauri.ts,fake.ts,seed.ts}`
@@ -328,6 +335,11 @@ Algorithm `parse_line`, not determined by the signature:
 
 ### Task M4-T04: Claude process — `AgentHandle` (spawn, read/write, kill tree) + `fake-agent`
 
+> NOTE (17/11): CEO fixed the `lossy_utf8_line_does_not_kill_reader` harness (backslash cmd path; leading "x" so `type` does not treat FF FE as a BOM).
+
+> NOTE (17/11): LineProcess, ClaudeHandle, AgentHandle/SpawnOptions/InboundFn/spawn_agent and fake-agent are implemented. The fake skips subsequent Claude host user rows so the steer fixture completes without an injected user line, and logs argv as a JSON array to AC_FAKE_ARGS_LOG. taskkill /T /F /PID is denied in this sandbox ("ERROR: Access denied"); Child::kill fallback passes the exit test, but CEO must verify tree kill outside the sandbox. fmt, workspace clippy and cargo check -p agent-console pass. Existing git clone tests also fail with Git sh.exe CreateFileMapping Win32 error 5.
+
+
 **Files:**
 - Create: `crates/ac-core/src/agents/process.rs`, `crates/ac-core/src/bin/fake_agent.rs`
 - Modify: `crates/ac-core/src/agents/mod.rs` (`AgentHandle`, `SpawnOptions`, `InboundFn`, `spawn_agent`), `crates/ac-core/src/agents/claude.rs` (`ClaudeHandle`), `crates/ac-core/Cargo.toml` (`[[bin]] name = "fake-agent" path = "src/bin/fake_agent.rs"`)
@@ -361,7 +373,7 @@ Process details:
 - `on_exit` fires once, from the stdout thread at EOF, after `child.wait()`.
 - `ClaudeHandle` keeps `pending: Arc<Mutex<HashMap<String, Value>>>` (request_id → original input), filled when parsing a `PermissionAsk`. `answer_permission` looks it up; an unknown id returns `Err(CoreError::NotFound)`. `on_exit` sends `Inbound::Event(AgentEvent::Exited { code })`.
 
-- [ ] **Step 1: Write the failing tests** (`tests/claude_process.rs`; `fake()` builds `SpawnOptions` with `program = Some(env!("CARGO_BIN_EXE_fake-agent").into())` and `extra_env = [("AC_FAKE_FIXTURE", fixture_path(name)), ("AC_FAKE_LOG", log path)]`)
+- [x] **Step 1: Write the failing tests** (`tests/claude_process.rs`; `fake()` builds `SpawnOptions` with `program = Some(env!("CARGO_BIN_EXE_fake-agent").into())` and `extra_env = [("AC_FAKE_FIXTURE", fixture_path(name)), ("AC_FAKE_LOG", log path)]`)
 
   ```rust
   #[test] fn replays_permission_fixture_end_to_end() {
@@ -395,9 +407,9 @@ Process details:
   }
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test claude_process` → FAIL (`ClaudeHandle` not found / `CARGO_BIN_EXE_fake-agent` not defined).
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test claude_process` → FAIL (`ClaudeHandle` not found / `CARGO_BIN_EXE_fake-agent` not defined).
 
-- [ ] **Step 3: Implement** `LineProcess`, `fake_agent.rs`, `ClaudeHandle`, `spawn_agent`. Spawn args come from PROTOCOLS §1. `send(text, attachments)` and `steer(text, attachments)` both write `encode_user`; the queue-versus-steer difference lives in `ChatRuntime`. `interrupt` writes `encode_interrupt(format!("int-{n}"))`. `shutdown` = `kill_tree`.
+- [x] **Step 3: Implement** `LineProcess`, `fake_agent.rs`, `ClaudeHandle`, `spawn_agent`. Spawn args come from PROTOCOLS §1. `send(text, attachments)` and `steer(text, attachments)` both write `encode_user`; the queue-versus-steer difference lives in `ChatRuntime`. `interrupt` writes `encode_interrupt(format!("int-{n}"))`. `shutdown` = `kill_tree`.
 
 - [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test claude_process` → PASS (6 tests).
 
@@ -484,7 +496,7 @@ Lifecycle:
   - `sleep_then_wake_resumes_with_agent_ref`: after the fixture's `system/init`, `sleep` → state Sleeping and `is_running == false`; `wake` → the next spawn's args contain `--resume 71d3acf6-6e2e-4c8a-96a6-a90e239fcd4b`. Assert via `AC_FAKE_LOG` plus an `AC_FAKE_ARGS_LOG` env that the fake writes its argv to;
   - `process_crash_sets_error_and_keeps_queue`: `AC_FAKE_CRASH_AFTER=2` → state Error and transcript ends with `Exited { code: Some(3) }`. The queue part is asserted in M4-T06.
 
-  Add `AC_FAKE_ARGS_LOG` to `fake_agent.rs` in this task (one line: write `std::env::args()` joined by `\n`).
+  `AC_FAKE_ARGS_LOG` already exists (M4-T04): the fake writes its arguments (without argv[0]) as a JSON array of strings; parse it with `serde_json` in the test.
 
 - [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_runtime` → FAIL (`ChatRuntime` not found).
 
