@@ -70,7 +70,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 ### M4 — Chat với Claude
 - [x] M4-T01 Spike: script ghi lại giao thức (`tools/record-fixture.mjs`), ghi thêm mẫu interrupt / steer / deny / ảnh
 - [ ] M4-T02 Tài khoản (Claude/Codex + thư mục cấu hình → biến môi trường)
-- [ ] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
+- [x] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
 - [ ] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)
 - [ ] M4-T05 `ChatRuntime`: ghi transcript, máy trạng thái, sự kiện, resume, ngủ/đánh thức
 - [ ] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
@@ -80,7 +80,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M4-T10 UI thẻ xin quyền (lý do, đếm ngược, A/D, trạng thái đã trả lời)
 
 ### M5 — Chat với Codex
-- [ ] M5-T01 `codex.rs`: phân tích/mã hoá JSON-RPC thuần, test phát lại fixture
+- [x] M5-T01 `codex.rs`: phân tích/mã hoá JSON-RPC thuần, test phát lại fixture
 - [ ] M5-T02 Tiến trình Codex: client JSON-RPC, yêu cầu duyệt, đọc hạn mức lúc khởi động
 - [ ] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
 
