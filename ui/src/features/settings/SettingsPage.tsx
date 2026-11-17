@@ -102,6 +102,8 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
     useUi.setState({ settingsSection: next });
     content.current?.scrollTo?.({ top: 0 });
   };
+  // the pane name only when it says something the row title does not (CEO 00:22: no "Terminal / Terminal")
+  const paneTitle = (id: string) => { const p = panes.find(x => x.id === id)!; return p.title ?? t(p.titleKey); };
   const pick = (index: number) => {
     const result = results[index];
     if (result) useUi.getState().openSettingsTarget({ pane: result.pane, sectionId: result.sectionId });
@@ -136,7 +138,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
         {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : <kbd className="kbd">Ctrl F</kbd>}
       </div>
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
-        {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b><small>{panes.find(p => p.id === result.pane)?.title ?? t(panes.find(p => p.id === result.pane)!.titleKey)}</small></span></button>)}
+        {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
       </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} />}
     </aside>

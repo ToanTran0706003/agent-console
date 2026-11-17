@@ -184,16 +184,64 @@ impl Entry {
     }
 }
 
-pub struct PtyManager {
-    entries: Mutex<HashMap<String, Arc<Entry>>>,
-    settings: Option<Arc<crate::settings::SettingsService>>,
+enum Slot {
+    Starting(Arc<()>),
+    Ready(Arc<Entry>),
 }
+
+impl Slot {
+    fn entry(&self) -> Option<&Arc<Entry>> {
+        match self {
+            Self::Starting(_) => None,
+            Self::Ready(entry) => Some(entry),
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.entry()
+            .is_none_or(|entry| entry.alive.load(Ordering::Acquire))
+    }
+}
+
+// Remove only our own reservation on spawn failure or cancellation. A newer
+// open after forget must never be removed or overwritten by this operation.
+struct Reservation<'a> {
+    manager: &'a PtyManager,
+    key: &'a str,
+    token: Arc<()>,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        let mut entries = self
+            .manager
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if matches!(entries.get(self.key), Some(Slot::Starting(token)) if Arc::ptr_eq(token, &self.token))
+        {
+            entries.remove(self.key);
+        }
+    }
+}
+
+pub struct PtyManager {
+    entries: Mutex<HashMap<String, Slot>>,
+    settings: Option<Arc<crate::settings::SettingsService>>,
+    #[cfg(test)]
+    pub(crate) before_spawn: Mutex<Option<SpawnHook>>,
+}
+
+#[cfg(test)]
+type SpawnHook = Box<dyn FnOnce(&str) + Send>;
 
 impl PtyManager {
     pub fn new() -> Arc<PtyManager> {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: None,
+            #[cfg(test)]
+            before_spawn: Mutex::new(None),
         })
     }
 
@@ -201,6 +249,8 @@ impl PtyManager {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: Some(settings),
+            #[cfg(test)]
+            before_spawn: Mutex::new(None),
         })
     }
 
@@ -212,19 +262,25 @@ impl PtyManager {
             .transpose()?
             .unwrap_or(256);
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if entries
-            .get(key)
-            .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
-        {
+        if entries.get(key).is_some_and(Slot::active) {
             return Err(CoreError::Conflict(format!("PTY already alive: {key}")));
         }
-        if entries
-            .values()
-            .filter(|entry| entry.alive.load(Ordering::Acquire))
-            .count()
-            >= usize::from(limit)
-        {
+        if entries.values().filter(|slot| slot.active()).count() >= usize::from(limit) {
             return Err(CoreError::Invalid(format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
+        }
+        let reservation = Reservation {
+            manager: self,
+            key,
+            token: Arc::new(()),
+        };
+        entries.insert(key.to_owned(), Slot::Starting(reservation.token.clone()));
+        drop(entries);
+        #[cfg(test)]
+        {
+            let hook = self.before_spawn.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(key);
+            }
         }
         let pair = native_pty_system()
             .openpty(size(spec.cols, spec.rows))
@@ -263,7 +319,20 @@ impl PtyManager {
             subscriber: Mutex::new(None),
             alive: AtomicBool::new(true),
         });
-        entries.insert(key.to_owned(), entry.clone());
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if !matches!(entries.get(key), Some(Slot::Starting(token)) if Arc::ptr_eq(token, &reservation.token))
+        {
+            drop(entries);
+            entry.kill()?;
+            let _ = entry
+                .killer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .wait();
+            return Err(CoreError::Conflict(format!("PTY start cancelled: {key}")));
+        }
+        entries.insert(key.to_owned(), Slot::Ready(entry.clone()));
+        drop(entries);
         // ConPTY may keep the output pipe open until ClosePseudoConsole. Wait
         // separately so closing the master can run while the reader drains output.
         let waiting = entry.clone();
@@ -383,6 +452,7 @@ impl PtyManager {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let mut infos: Vec<_> = entries
             .values()
+            .filter_map(Slot::entry)
             .filter(|entry| entry.alive.load(Ordering::Acquire))
             .map(|entry| entry.info.clone())
             .collect();
@@ -393,7 +463,7 @@ impl PtyManager {
     /// Discard a closed terminal's backlog, subscriber and process handles.
     pub fn forget(&self, key: &str) -> Result<()> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(entry) = entries.get(key) {
+        if let Some(entry) = entries.get(key).and_then(Slot::entry) {
             entry.kill()?;
         }
         entries.remove(key);
@@ -405,17 +475,16 @@ impl PtyManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
+            .and_then(Slot::entry)
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
 
     pub fn kill_all(&self) {
-        let entries: Vec<_> = self
-            .entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
+        let entries: Vec<_> = {
+            let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            entries.retain(|_, slot| matches!(slot, Slot::Ready(_)));
+            entries.values().filter_map(Slot::entry).cloned().collect()
+        };
         for entry in entries {
             if let Err(error) = entry.kill() {
                 tracing::warn!(%error, "cannot kill PTY during shutdown");
@@ -428,6 +497,7 @@ impl PtyManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
+            .and_then(Slot::entry)
             .cloned()
             .ok_or_else(|| CoreError::NotFound(format!("PTY: {key}")))
     }
@@ -455,6 +525,57 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-TM-2
+    #[test]
+    fn slow_spawn_does_not_block_other_keys() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let spec = || PtySpec {
+            program: "definitely-missing-pty-program".into(),
+            args: vec![],
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        let manager = PtyManager::new();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *manager.before_spawn.lock().unwrap() = Some(Box::new(move |_| {
+            entered_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        }));
+        let opening = manager.clone();
+        let spawn = std::thread::spawn(move || opening.open("slow", spec(), PtyHooks::none()));
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let querying = manager.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let query = std::thread::spawn(move || {
+            assert!(matches!(
+                querying.open("slow", spec(), PtyHooks::none()),
+                Err(CoreError::Conflict(_))
+            ));
+            assert!(!querying.is_alive("other"));
+            assert!(matches!(
+                querying.write("other", ""),
+                Err(CoreError::NotFound(_))
+            ));
+            done_tx.send(()).unwrap();
+        });
+        let responsive = done_rx.recv_timeout(Duration::from_millis(500)).is_ok();
+        release_tx.send(()).unwrap();
+        assert!(spawn.join().unwrap().is_err());
+        query.join().unwrap();
+        assert!(responsive, "another key waited for the slow PTY spawn");
+        assert!(
+            matches!(
+                manager.open("slow", spec(), PtyHooks::none()),
+                Err(CoreError::Process(_))
+            ),
+            "failed spawn left its key reserved"
+        );
+    }
 
     // S-SE-3
     #[cfg(windows)]

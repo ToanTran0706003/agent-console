@@ -1,226 +1,67 @@
-@import "@xterm/xterm/css/xterm.css";
-
-.provider-accounts { display: flex; flex-direction: column; gap: 32px; }
-.accounts-intro { margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--line); color: var(--sub); font-size: 12px; }
-.provider-heading { padding: 0 4px; margin-bottom: 12px; }
-.provider-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 16px; font-weight: 600; }
-.provider-heading p { margin: 3px 0; color: var(--sub); font-size: 12px; line-height: 1.5; }
-.provider-card { padding: 0 20px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px #00000008; }
-.provider-setting { padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-.provider-setting p, .provider-caption { margin: 4px 0 12px; color: var(--sub); font-size: 12px; }
-.provider-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; font-size: 12px; }
-.provider-toolbar > div, .account-actions { display: flex; align-items: center; gap: 4px; }
-.provider-account { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); text-align: left; transition: background .15s, border-color .15s; }
-.provider-account:hover { background: var(--bg2); border-color: var(--line-strong); }
-.provider-account.active { background: var(--bg2); border-color: var(--line-strong); }
-.provider-account.needs-sign-in { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 5%, transparent); }
-.account-badge.destructive { border-color: var(--bad); color: var(--bad); }
-.account-select { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-.account-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
-.account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 500; }
-.account-main small { overflow: hidden; text-overflow: ellipsis; color: var(--sub); font-size: 11px; }
-.account-badge { height: 16px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--sub); font-size: 10px; font-weight: 500; line-height: 14px; }
-.account-empty { padding: 16px 12px; margin: 12px 0 0; border: 1px dashed var(--line-strong); border-radius: 6px; color: var(--sub); font-size: 12px; line-height: 1.5; }
-.account-error, .account-link { padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 12px; }
-.account-error { border-color: var(--bad); color: var(--bad); }
-.account-link { margin-top: 8px; background: var(--bg2); }
-.account-link p { margin: 0 0 8px; line-height: 1.5; }
-.account-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: account-spin .7s linear infinite; }
+/* @scale-checked */
+/* Account-specific layouts; controls, badges and dialogs use the shared primitives. */
+.provider-accounts { display: flex; flex-direction: column; }
+.account-error, .account-link { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.account-error { border-color: var(--destructive); color: var(--destructive); }
+.account-link { margin-top: var(--space-2); background: var(--muted); }
+.account-link p { margin: 0 0 var(--space-2); }
+.account-spinner { display: inline-block; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-full); animation: account-spin 800ms linear infinite; }
 @keyframes account-spin { to { transform: rotate(360deg); } }
-.provider-card .acc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 5px; font-size: 11px; font-weight: 500; }
-.provider-card .acc-btn.sm { height: 24px; padding: 0 8px; }
-.acc-btn.ghost { background: none; color: var(--sub); }
-.acc-btn.outline { border: 1px solid var(--line-strong); background: transparent; }
-.acc-btn.danger:hover { color: var(--bad); }
-.accounts-setup { border-top: 1px solid var(--line); padding-top: 12px; }
-.account-select:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 768px) { .provider-account { flex-wrap: wrap; } .account-actions { flex-basis: 100%; justify-content: flex-end; } }
+.accounts-setup { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 
-/* Accounts (S-AC-*, S-OB-*): the status text, the sign-in terminal and the buttons and rows of their dialogs, on tokens */
+/* A fixed badge box keeps short and long readings from moving neighbouring content (C1). */
 .acc-status {
-  font-size: 13px;
-}
-.acc-status.ok {
-  color: var(--ok);
-}
-.acc-status.warn {
-  color: var(--warn);
-}
-.acc-status.bad {
-  color: var(--bad);
-}
-.acc-status.muted {
-  color: var(--sub);
-}
-/* in a Settings row the status takes a line of its own, under the folder */
-.settings-account > .acc-status {
-  flex-basis: 100%;
-}
-
-/* a dark pane in both themes, as the session terminal; the margin is the room xterm fits its columns into */
-.login-term {
-  height: 280px;
-  padding: 10px 0 0 14px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--term);
-}
-.login-note {
-  margin: 10px 0 0;
-  color: var(--sub);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.login-note.bad {
-  color: var(--bad);
-}
-
-.acc-btn {
-  height: 34px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.acc-btn:hover:not(:disabled) {
-  background: var(--bg3);
-}
-.acc-btn.primary {
-  background: var(--blue);
-  color: #fff;
-}
-.acc-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-.acc-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.acc-btn.sm {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 12.5px;
-}
-
-/* the dialogs' text and forms */
-.ob-sub {
-  margin: 0 0 12px;
-  color: var(--sub);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.acc-form {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.acc-form label {
-  margin-top: 6px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.acc-form select,
-.acc-form input {
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-}
-
-/* the account picker: one row per account, the chosen one marked */
-.pick-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.pick-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  cursor: pointer;
-}
-.pick-row:hover {
-  background: var(--bg2);
-}
-.pick-row:has(input:checked) {
-  border-color: var(--blue);
-  background: var(--blue-soft);
-}
-.pick-row input {
-  accent-color: var(--blue);
-}
-.pick-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  width: 240px;
+  max-width: 100%;
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
-.pick-main b {
-  margin-right: 8px;
-  font-size: 13.5px;
+.acc-status > .i { flex: none; }
+.acc-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* the welcome flow: a list of tools and a list of logins */
-.ob-head {
+.login-note {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 14px 0 6px;
-}
-.ob-head h3 {
-  margin: 0;
-  color: var(--sub);
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
-.ob-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
+.login-note.bad { color: var(--destructive); }
+.login-note > .i { flex: none; }
+
+/* Removal-dialog prose is still shared with the Settings package. */
+.ob-sub { margin: 0 0 var(--space-3); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.ob-head { display: flex; align-items: center; justify-content: space-between; margin: var(--space-4) 0 var(--space-2); }
+.ob-head h3 { margin: 0; color: var(--foreground); font-size: 14px; line-height: 20px; font-weight: 500; }
+.ob-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-menu); }
 .ob-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
 }
-.ob-row:last-child {
-  border-bottom: 0;
-}
-.ob-name {
-  min-width: 96px;
-  font-size: 13.5px;
-}
-.ob-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-.ob-hint {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--sub);
-  font-size: 12px;
-}
-.ob-hint.bad {
-  color: var(--bad);
-}
+.ob-row:last-child { border-bottom: 0; }
+.ob-name { width: 96px; flex: none; font-weight: 500; }
+.ob-hint { flex-basis: 100%; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.ob-hint.bad { color: var(--destructive); }
+/* P9b: provider rows are settings rows; the label side is the select button */
+.account-row[data-active] .account-title { font-weight: 600; }
+.account-select { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--foreground); text-align: left; cursor: pointer; }
+.account-select:disabled { cursor: default; }
+.account-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.account-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
+.account-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+.account-empty { margin: 0; padding: 14px 0; border-top: 1px solid var(--border); }
+.provider-accounts-group .account-error, .provider-accounts-group .account-link { margin: var(--space-3) 0 0; }

@@ -1,0 +1,130 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { AgentEvent } from "../../bindings/AgentEvent";
+import type { ChatSettings } from "../../bindings/ChatSettings";
+import type { TranscriptItem } from "../../bindings/TranscriptItem";
+import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useTranscript } from "../../state/transcript";
+import { renderWithApi } from "../../test/render";
+import { wireStores } from "../../state/wire";
+import { SettingsEffects } from "../settings/SettingsEffects";
+import chatCss from "./chat.css?raw";
+import composerCss from "./composer.css?raw";
+import { ChatView } from "./ChatView";
+import { Transcript } from "./Transcript";
+
+async function show(patch: Partial<ChatSettings> = {}) {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.settings.chat = { ...api.seed.settings.chat, ...patch };
+  const view = renderWithApi(<><SettingsEffects /><ChatView sessionId="s-run" /></>, api);
+  await act(async () => {
+    await useSessions.getState().load(api);
+    useSettings.getState().set(await api.settingsGet());
+    useTranscript.getState().load("s-run", []);
+  });
+  return view;
+}
+
+// S-SE-7
+describe("S-SE-7 Chat consumers", () => {
+  it("applies live CSS variables on the chat root and CSS consumes them with existing defaults", async () => {
+    const { container } = await show();
+    const root = container.querySelector<HTMLElement>(".chat")!;
+    expect(root.style.getPropertyValue("--chat-contrast")).toBe("1");
+    expect(root.style.getPropertyValue("--chat-font")).toBe("var(--font-sans)");
+    expect(root.style.getPropertyValue("--chat-size")).toBe("14px");
+    expect(root.style.getPropertyValue("--chat-code-size")).toBe("12px");
+    expect(root.style.getPropertyValue("--chat-width")).toBe("var(--chat-max)");
+    act(() => {
+      const settings = useSettings.getState().settings!;
+      useSettings.getState().set({ ...settings, chat: { ...settings.chat, contrast: 75, font_family: "Consolas", font_size: 18, code_font_size: 16, width: "wide" } });
+    });
+    expect(root.style.getPropertyValue("--chat-contrast")).toBe("0.75");
+    expect(root.style.getPropertyValue("--chat-font")).toBe("Consolas");
+    expect(root.style.getPropertyValue("--chat-size")).toBe("18px");
+    expect(root.style.getPropertyValue("--chat-code-size")).toBe("16px");
+    expect(root.style.getPropertyValue("--chat-width")).not.toBe("var(--chat-max)");
+    expect(chatCss).toContain("var(--chat-size, 14px)");
+    expect(chatCss).toContain("var(--chat-code-size, 12px)");
+    expect(chatCss).toContain("var(--chat-width, var(--chat-max))");
+    expect(chatCss).toContain("var(--chat-contrast, 1)");
+    expect(composerCss).toContain("var(--chat-font, var(--font-sans))");
+    expect(composerCss).toContain("var(--chat-width, var(--chat-max))");
+  });
+
+  it("swaps Enter and Ctrl/Meta+Enter and the hint while retaining newline and IME guards", async () => {
+    const { api, user } = await show({ enter_queues: false });
+    expect(screen.getByText("Enter steers · Ctrl+Enter queues · Esc stops")).toBeInTheDocument();
+    const box = screen.getByRole("textbox", { name: /message/i });
+    fireEvent.change(box, { target: { value: "IME" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
+    await user.clear(box);
+    await user.type(box, "a{Shift>}{Enter}{/Shift}b{Enter}");
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "a\nb", [], true] });
+    await user.type(box, "later{Control>}{Enter}{/Control}");
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "later", [], false] });
+    await user.type(box, "also later{Meta>}{Enter}{/Meta}");
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "also later", [], false] });
+    act(() => setLanguage("vi"));
+    expect(screen.getByText("Enter chen vào lượt · Ctrl+Enter xếp hàng · Esc để dừng")).toBeInTheDocument();
+  });
+
+  it.each([true, false])("sending while reading older messages scrolls only when scroll_on_send=%s", async enabled => {
+    const { api, user, unmount } = await show({ scroll_on_send: enabled });
+    const off = wireStores(api);
+    try {
+      const list = screen.getByTestId("transcript-list");
+      Object.defineProperty(list, "scrollHeight", { configurable: true, value: 2000 });
+      Object.defineProperty(list, "clientHeight", { configurable: true, value: 500 });
+      list.scrollTop = 100;
+      fireEvent.scroll(list);
+      await user.type(screen.getByRole("textbox", { name: /message/i }), "send{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(list.scrollTop).toBe(enabled ? 1500 : 100));
+      act(() => useTranscript.getState().delta("s-run", "reply", "reply text"));
+      expect(list.scrollTop).toBe(enabled ? 1500 : 100);
+      expect(screen.queryByRole("button", { name: "Jump to latest" }) !== null).toBe(!enabled);
+    } finally { unmount(); off(); }
+  });
+
+  it("does not guess a New divider from unread when there is no last-seen sequence", async () => {
+    await show({ mark_new: true });
+    act(() => {
+      const session = useSessions.getState().byId["s-run"]!;
+      useSessions.getState().upsert({ ...session, unread: true });
+      useTranscript.getState().load("s-run", [{ seq: 2, at: "t", event: { type: "assistant_text", id: "a", text: "unread reply" } }]);
+    });
+    expect(screen.getByText("unread reply")).toBeInTheDocument();
+    expect(screen.queryByText(/^New$/)).toBeNull();
+    expect(screen.queryByRole("separator", { name: "New" })).toBeNull();
+  });
+
+  it("rolls file changes into completed turns only, uses actual diff counts, and follows turn_diffs", async () => {
+    setLanguage("en");
+    const { container } = renderWithApi(<Transcript sessionId="s-run" />);
+    const events: AgentEvent[] = [
+      { type: "file_changed", id: "f", path: "a.ts", kind: "update", diff: "--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,2 @@\n-old\n+new\n+++content" },
+      { type: "file_changed", id: "g", path: "a.ts", kind: "update", diff: "@@ -1 +1 @@\n-next\n+last" },
+      { type: "file_changed", id: "h", path: "b.ts", kind: "update", diff: null },
+      { type: "assistant_text", id: "reply", text: "Done" },
+      { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null },
+      { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null },
+      { type: "file_changed", id: "pending", path: "pending.ts", kind: "update", diff: "@@ -1 +1 @@\n-x\n+y" },
+    ];
+    const items: TranscriptItem[] = events.map((event, seq) => ({ seq, at: "t", event }));
+    act(() => useTranscript.getState().load("s-run", items));
+    const summary = screen.getByRole("region", { name: "Turn changes" });
+    expect(within(summary).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(summary).getByText("a.ts").closest("li")).toHaveTextContent("+3 −2");
+    expect(within(summary).getByText("b.ts").closest("li")).not.toHaveTextContent(/[+−]\d/);
+    expect(within(summary).queryByText("pending.ts")).toBeNull();
+    expect(container.querySelector(".tr-row.other")?.nextElementSibling).toBe(summary);
+    const api = new FakeApi();
+    act(() => useSettings.getState().set({ ...api.seed.settings, chat: { ...api.seed.settings.chat, turn_diffs: false } }));
+    expect(screen.queryByRole("region", { name: "Turn changes" })).toBeNull();
+  });
+});

@@ -41,6 +41,10 @@ export function violation(prop: string, value: string): string | null {
 }
 
 describe("design scale (C3)", () => {
+  it("accounts.css participates in the migrated stylesheet checks", () => {
+    expect(SHEETS["../features/accounts/accounts.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
+  });
+
   it("the checker rejects off-scale values and accepts tokens", () => {
     expect(violation("color", "#fff")).toMatch(/colour/);
     expect(violation("font-size", "13.5px")).toMatch(/font-size/);
@@ -60,4 +64,10 @@ describe("design scale (C3)", () => {
       .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
     expect(bad).toEqual([]);
   });
+});
+
+// P9b: every stylesheet is on the scale now (tokens.css defines it, fonts.css is @font-face only)
+it("every stylesheet carries the scale marker", () => {
+  const missing = Object.entries(SHEETS).filter(([file, text]) => !/\/(tokens|fonts)\.css$/.test(file) && !text.includes(MARKER)).map(([file]) => file);
+  expect(missing).toEqual([]);
 });

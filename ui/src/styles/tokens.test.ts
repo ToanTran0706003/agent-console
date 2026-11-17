@@ -27,14 +27,13 @@ describe("P1 design-system palette and compatibility", () => {
     }
   });
 
-  test("legacy neutrals resolve to semantic tokens while the blue family stays readable", () => {
-    for (const palette of Object.values(themes)) {
-      for (const [old, current] of Object.entries({ canvas: "background", surface: "card", shell: "sidebar", bg2: "muted", bg3: "sidebar-accent", hover: "sidebar-accent", line: "border", "line-strong": "input", text: "foreground", sub: "muted-foreground", faint: "muted-foreground", ok: "status-success", "ok-soft": "status-success-bg", warn: "status-warning-text", bad: "destructive", org: "agent-question-text", term: "terminal-bg", termtext: "terminal-fg", shadow: "shadow-xs", r: "radius-xl", mono: "font-mono" })) {
-        expect(palette[`--${old}`], old).toBe(`var(--${current})`);
-      }
-      expect(palette["--blue"]).toBe("#1f5eff");
-      expect(palette["--on-acc"]).toBe("#ffffff");
-    }
+  // P9b: the P1 compatibility aliases are gone; nothing may define or read them again (C10 tokens only)
+  test("no legacy alias tokens are defined or used", () => {
+    const legacy = ["canvas", "surface", "shell", "bg2", "bg3", "hover", "line", "line-strong", "text", "sub", "faint", "ok", "ok-soft", "warn", "warn-soft", "bad", "bad-soft", "org", "org-soft", "term", "termtext", "shadow", "r", "mono", "blue", "blue-soft", "acc", "acc-hover", "on-acc", "bub", "branch", "badge"];
+    for (const palette of Object.values(themes)) for (const name of legacy) expect(palette[`--${name}`], name).toBeUndefined();
+    const sources = import.meta.glob<string>(["../**/*.css", "../**/*.tsx", "!../**/*.test.tsx"], { query: "?raw", import: "default", eager: true });
+    const used = new RegExp(`var\\(--(${legacy.join("|")})\\)`);
+    for (const [file, text] of Object.entries(sources)) expect(used.test(text), file).toBe(false);
   });
 
   test("body, placeholders, selection and global focus use accessible semantic colours", () => {
