@@ -117,6 +117,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                     .unwrap_or_default(),
                                 default_effort: None,
                                 is_default: m["value"] == "default",
+                                resolved_model: m["resolvedModel"].as_str().map(Into::into),
                             })
                         })
                         .collect(),

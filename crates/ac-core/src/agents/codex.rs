@@ -127,6 +127,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                                 .unwrap_or_default(),
                             default_effort: m["defaultReasoningEffort"].as_str().map(Into::into),
                             is_default: m["isDefault"].as_bool().unwrap_or(false),
+                            resolved_model: None,
                         })
                     })
                     .collect(),
