@@ -1,9 +1,16 @@
 import { useT } from "../../i18n";
-import { SECTIONS, type SectionId } from "./rows";
+import { Icon } from "../../ui/Icon";
+import { SETTINGS_GROUPS, type SettingsPane } from "./registry";
 
-export function SettingsNav({ section, onSelect }: { section: SectionId; onSelect: (section: SectionId) => void }) {
+export function SettingsNav({ section, onSelect, panes }: { section: string; onSelect: (section: string) => void; panes: SettingsPane[] }) {
   const t = useT();
   return <nav className="settings-nav" aria-label={t("sidebar.settings")}>
-    {SECTIONS.map(s => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => onSelect(s.id)}>{t(s.labelKey)}</button>)}
+    {SETTINGS_GROUPS.map(group => {
+      const items = panes.filter(pane => pane.group === group);
+      return items.length ? <div className="settings-nav-group" key={group} role="group" aria-label={t(`settings.group.${group}`)}>
+        <p className="settings-nav-heading">{t(`settings.group.${group}`)}</p>
+        {items.map(pane => <button key={pane.id} className="settings-nav-item" type="button" aria-label={pane.title ?? t(pane.titleKey)} aria-current={section === pane.id ? "page" : undefined} onClick={() => onSelect(pane.id)}><Icon name={pane.icon} /><span>{pane.title ?? t(pane.titleKey)}</span></button>)}
+      </div> : null;
+    })}
   </nav>;
 }

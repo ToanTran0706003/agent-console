@@ -32,7 +32,8 @@ it("opens the logs folder using the backend path and reports failures", async ()
 
 it("finds health rows through settings search", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("searchbox"), "WebView2");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "WebView2");
+  await user.keyboard("{Enter}");
   expect(await screen.findByLabelText("WebView2")).toBeInTheDocument();
   expect(screen.queryByLabelText("Theme")).not.toBeInTheDocument();
 });
@@ -42,5 +43,5 @@ it("reports missing Git", async () => {
   api.health = { git: null, claude: "claude 1", codex: "codex 1", webview: null };
   renderWithApi(<SettingsPage initialSection="about" />, api);
   expect(await screen.findByText("Git not found: install Git")).toBeInTheDocument();
-  expect(within(screen.getByLabelText("Git")).getByText("Not found")).toBeInTheDocument();
+  expect(within(screen.getByLabelText("Git", { selector: "output" })).getByText("Not found")).toBeInTheDocument();
 });

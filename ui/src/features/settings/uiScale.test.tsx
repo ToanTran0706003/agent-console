@@ -12,7 +12,7 @@ async function openSettings(api = new FakeApi()) {
   api.seed.settings.language = "en";
   const result = renderWithApi(<App />, api);
   await screen.findByRole("navigation", { name: "Sidebar" });
-  act(() => useUi.getState().openSettings("general"));
+  act(() => useUi.getState().openSettings("appearance"));
   return result;
 }
 
@@ -28,15 +28,15 @@ it("applies the saved scale on startup, and the select saves and zooms", async (
   await user.selectOptions(select, "125");
   await waitFor(() => expect(api.calls).toContainEqual({ name: "setZoom", args: [1.25] }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ ui_scale: 125 }] });
-  await user.type(screen.getByRole("searchbox"), "scale");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "scale");
   expect(screen.getByLabelText("Interface scale")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Theme")).toBeNull();
+  expect(screen.getByLabelText("Theme")).toBeInTheDocument();
 });
 
 // S-SE-1
 it("hotkeys work in inputs, step through all six values, clamp, and reset to 100", async () => {
   const { api } = await openSettings();
-  const input = screen.getByRole("searchbox");
+  const input = screen.getByRole("combobox", { name: "Search settings" });
   input.focus();
   for (const [key, scale] of [["-", 90], ["-", 80], ["-", 80], ["=", 90], ["=", 100], ["=", 110], ["=", 125], ["=", 150], ["=", 150], ["0", 100]] as const) {
     fireEvent.keyDown(input, { key, ctrlKey: true });
@@ -57,7 +57,7 @@ it("settings-changed updates zoom even outside Settings", async () => {
 // S-SE-1
 it("rapid shortcuts each advance one step and a failed save keeps the current scale", async () => {
   const { api } = await openSettings();
-  const input = screen.getByRole("searchbox");
+  const input = screen.getByRole("combobox", { name: "Search settings" });
   for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: "=", ctrlKey: true });
   await waitFor(() => expect(screen.getByLabelText("Interface scale")).toHaveValue("150"));
   expect(api.calls.filter(c => c.name === "settingsSet").map(c => c.args[0])).toEqual([
