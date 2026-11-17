@@ -39,16 +39,21 @@ impl HealthReport {
 }
 
 pub fn detect(
-    version_of: impl Fn(&str) -> Option<String>,
+    version_of: impl Fn(&str) -> Option<String> + Sync,
     claude_path: Option<&str>,
     codex_path: Option<&str>,
 ) -> HealthReport {
-    HealthReport {
-        git: version_of("git"),
-        claude: version_of(claude_path.unwrap_or("claude")),
-        codex: version_of(codex_path.unwrap_or("codex")),
-        webview: None,
-    }
+    std::thread::scope(|scope| {
+        let git = scope.spawn(|| version_of("git"));
+        let claude = scope.spawn(|| version_of(claude_path.unwrap_or("claude")));
+        let codex = scope.spawn(|| version_of(codex_path.unwrap_or("codex")));
+        HealthReport {
+            git: git.join().unwrap(),
+            claude: claude.join().unwrap(),
+            codex: codex.join().unwrap(),
+            webview: None,
+        }
+    })
 }
 
 pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> HealthReport {
@@ -109,19 +114,18 @@ mod tests {
 
     #[test]
     fn detect_uses_configured_paths_and_reports_issues() {
-        let seen = std::cell::RefCell::new(vec![]);
+        let seen = std::sync::Mutex::new(vec![]);
         let r = detect(
             |exe| {
-                seen.borrow_mut().push(exe.to_string());
+                seen.lock().unwrap().push(exe.to_string());
                 (exe == "git").then(|| "git version 2.54.0".into())
             },
             Some("D:\\tools\\claude.exe"),
             None,
         );
-        assert_eq!(
-            *seen.borrow(),
-            vec!["git", "D:\\tools\\claude.exe", "codex"]
-        );
+        let mut seen = seen.into_inner().unwrap();
+        seen.sort();
+        assert_eq!(seen, vec!["D:\\tools\\claude.exe", "codex", "git"]);
         assert_eq!(r.issues(), vec![HealthIssue::NoAgentCli]);
         let ok = HealthReport {
             git: Some("g".into()),
@@ -135,6 +139,28 @@ mod tests {
             vec![HealthIssue::GitMissing, HealthIssue::NoAgentCli]
         );
         assert!(r.webview.is_none());
+    }
+
+    #[test]
+    fn slow_version_probes_run_in_parallel_and_keep_their_results() {
+        let start = Instant::now();
+        let report = detect(
+            |exe| {
+                std::thread::sleep(Duration::from_millis(300));
+                (exe != "codex").then(|| format!("{exe} version 1"))
+            },
+            Some("custom-claude"),
+            None,
+        );
+        assert!(
+            start.elapsed() < Duration::from_millis(750),
+            "three probes took {:?}; their delays should overlap",
+            start.elapsed()
+        );
+        assert_eq!(report.git.as_deref(), Some("git version 1"));
+        assert_eq!(report.claude.as_deref(), Some("custom-claude version 1"));
+        assert_eq!(report.codex, None);
+        assert_eq!(report.webview, None);
     }
 
     // S-AC-6: on Windows the npm-installed Codex is `codex.cmd`; the version check has to find it, as the agent does.
