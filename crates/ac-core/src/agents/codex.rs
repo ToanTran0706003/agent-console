@@ -512,6 +512,14 @@ pub struct CodexHandle {
 
 impl CodexHandle {
     pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
+        Self::spawn_with_args(opts, on_inbound, Vec::new())
+    }
+
+    pub(crate) fn spawn_with_args(
+        opts: SpawnOptions,
+        on_inbound: InboundFn,
+        extra_args: Vec<String>,
+    ) -> Result<CodexHandle> {
         let state = Arc::new(Mutex::new(CodexParseState {
             pending_rate_read: Some(3),
             ..Default::default()
@@ -528,7 +536,8 @@ impl CodexHandle {
             .as_deref()
             .unwrap_or_else(|| Path::new("codex"));
         let program = crate::proc::find_cli(program)?;
-        let args = vec!["app-server".to_owned()];
+        let mut args = vec!["app-server".to_owned()];
+        args.extend(extra_args);
         let mut env = opts
             .account
             .as_ref()

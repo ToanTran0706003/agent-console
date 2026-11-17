@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
 use crate::agents::event::{AgentEvent, AskQuestion, PermissionDecision};
-use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
+use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
@@ -1055,12 +1055,12 @@ impl ChatRuntime {
                 effort: session.effort.clone(),
                 permission_mode: session.permission_mode,
                 program: match session.agent {
-                    AgentKind::Claude => settings.claude_path,
-                    AgentKind::Codex => settings.codex_path,
+                    AgentKind::Claude => settings.claude_path.clone(),
+                    AgentKind::Codex => settings.codex_path.clone(),
                     AgentKind::Blank => None,
                 }
                 .map(PathBuf::from),
-                extra_env: Vec::new(),
+                extra_env: super::hooks::spawn::launch_env(&settings, session.agent),
             };
             #[cfg(any(test, feature = "testing"))]
             let opts = {
@@ -1081,7 +1081,8 @@ impl ChatRuntime {
             let id = session.id.clone();
             let callback_generation = generation.clone();
             let callback_agent = Arc::downgrade(&agent);
-            spawn_agent(
+            super::hooks::spawn::chat_agent(
+                &settings,
                 session.agent,
                 opts,
                 Arc::new(move |inbound| {

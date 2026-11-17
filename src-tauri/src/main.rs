@@ -115,6 +115,8 @@ fn main() {
             commands::pty::pty_open,
             commands::pty::pty_write,
             commands::pty::pty_resize,
+            commands::pty::pty_list,
+            commands::pty::pty_kill,
             commands::system::open_in_editor,
             commands::git::git_status,
             commands::git::git_diff,
