@@ -360,6 +360,7 @@ export const vi: Record<keyof typeof en, string> = {
   "settings.notify.permission": "Thông báo khi cần quyền",
   "settings.notify.done": "Thông báo khi xong lượt",
   "settings.notify.test": "Gửi thông báo thử",
+  "settings.notify.sent": "Đã gửi thông báo thử",
   "settings.git.prefix": "Tiền tố nhánh mặc định",
   "settings.git.root": "Thư mục gốc worktree",
   "settings.git.rootHelp": "Để trống dùng <thư mục cha repo>/.worktrees",

@@ -359,6 +359,7 @@ export const en = {
   "settings.notify.permission": "Needs permission",
   "settings.notify.done": "Turn finished",
   "settings.notify.test": "Send test notification",
+  "settings.notify.sent": "Test notification sent",
   "settings.git.prefix": "Default branch prefix",
   "settings.git.root": "Worktree root folder",
   "settings.git.rootHelp": "Empty uses <repo parent>/.worktrees",

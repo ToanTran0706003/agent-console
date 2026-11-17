@@ -7,17 +7,20 @@ import { SETTING_ROWS, SECTIONS } from "./rows";
 import { SHORTCUTS } from "./shortcuts";
 
 beforeEach(() => setLanguage("en"));
+// S-SE-1
 it("changing theme saves immediately", async () => {
   const { api, user } = renderWithApi(<SettingsPage />);
   await user.selectOptions(await screen.findByLabelText("Theme"), "dark");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "dark" }] });
 });
+// S-SE-1
 it("search shows matching rows across sections", async () => {
   const { user } = renderWithApi(<SettingsPage />);
   await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "notif");
   expect(await screen.findByRole("button", { name: "Send test notification" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Theme")).toBeNull();
 });
+// S-SE-1
 it("custom_prefix_requires_text", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
   await user.selectOptions(await screen.findByLabelText("Default branch prefix"), "custom");
@@ -26,16 +29,40 @@ it("custom_prefix_requires_text", async () => {
   expect(screen.getByText("Enter a prefix or choose another option")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "settingsSet" && "default_branch_prefix" in (c.args[0] as object))).toBe(false);
 });
-it("test notification control stays enabled while notifyTest is unavailable", async () => {
+// S-SE-1, S-NT-1
+it("Send test notification asks the core for a toast and says so; a refusal is shown, and the button stays usable", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="notifications" />);
   await user.click(await screen.findByRole("button", { name: "Send test notification" }));
+  expect(api.calls).toContainEqual({ name: "notifyTest", args: [] });
+  expect(await screen.findByRole("status")).toHaveTextContent("Test notification sent");
+  api.failNext("notifyTest", "Windows refused the toast");
+  await user.click(screen.getByRole("button", { name: "Send test notification" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Windows refused the toast");
+  expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("button", { name: "Send test notification" })).toBeEnabled();
-  expect(api.calls.some(c => c.name === "notifyTest")).toBe(false);
 });
+// S-NT-1: "Toggles per kind in Settings"
+it("the two notification toggles save their own setting", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="notifications" />);
+  await user.click(await screen.findByLabelText("Needs permission"));
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notify_permission: false }] });
+  expect(api.calls.some(c => c.name === "settingsSet" && "notify_turn_done" in (c.args[0] as object))).toBe(false);
+  await user.click(screen.getByLabelText("Turn finished"));
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notify_turn_done: false }] });
+});
+// S-GL-1: "Switch in the title bar and in Settings"
+it("the language chosen in General switches the interface and is saved", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+  await user.selectOptions(await screen.findByLabelText("Language"), "vi");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "vi" }] });
+  expect(await screen.findByLabelText("Ngôn ngữ")).toBeInTheDocument();
+});
+// S-SE-1
 it("shortcuts section lists every shortcut", async () => {
   renderWithApi(<SettingsPage initialSection="shortcuts" />);
   expect(await screen.findAllByRole("row")).toHaveLength(SHORTCUTS.length);
 });
+// S-SE-1
 it("no placeholder rows", async () => {
   const { container, user } = renderWithApi(<SettingsPage />);
   await screen.findByLabelText("Theme");
@@ -49,12 +76,14 @@ it("no placeholder rows", async () => {
   }
   expect([...ids].sort()).toEqual(SETTING_ROWS.map(r => r.id).sort());
 });
+// S-SE-1
 it("search finds account form fields without opening the form first", async () => {
   const { user } = renderWithApi(<SettingsPage />);
   await user.type(screen.getByRole("searchbox"), "Config folder");
   expect(await screen.findByLabelText("Config folder")).toBeInTheDocument();
   expect(screen.queryByLabelText("Label")).toBeNull();
 });
+// S-SE-1
 it("Ctrl F focuses search and empty results are explicit", async () => {
   const { user } = renderWithApi(<SettingsPage />);
   await user.keyboard("{Control>}f{/Control}");

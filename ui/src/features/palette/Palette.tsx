@@ -89,7 +89,10 @@ function OpenPalette() {
       if (before?.isConnected) before.focus();
     };
   }, [id]);
-  useEffect(() => row.current?.scrollIntoView?.({ block: "nearest" }), [index, query]);
+  // a block body: Chromium answers scrollIntoView() with a Promise, and an effect must return a clean-up function or nothing
+  useEffect(() => {
+    row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [index, query]);
 
   let next = 0;
   return createPortal(
