@@ -25,7 +25,7 @@ const cardIds = () => [...document.querySelectorAll<HTMLElement>("[data-session-
 const options = () => screen.getByRole("button", { name: /Tuỳ chọn workspace|Workspace options/ });
 
 // S-SB-6
-test("pinned sessions come first under a project, its child right under it", async () => {
+test("pinned sessions come first in Pinned, followed by the original project lists", async () => {
   await renderSidebar();
   await expandAll();
   expect(cardIds()).toEqual(["s-a1", "s-a2", "s-run", "s-perm", "s-wait", "s-start", "s-sleep", "s-exit"]);
@@ -38,10 +38,10 @@ test("options menu: group by status shows status headers with counts and persist
   await user.click(screen.getByRole("menuitemradio", { name: /Trạng thái|Status/ }));
   expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { sidebar: { group_by: string } }).sidebar.group_by === "status")).toBe(true);
   expect(await screen.findByText(/Đang làm|In progress/)).toBeInTheDocument();
-  // the work status of the seed: one todo, six in progress, one in review; the done session is hidden, so no Done header
+  // One of six in-progress sessions is in Pinned; five remain in the status group.
   const header = (name: RegExp) => screen.getByText(name).closest(".wgh") as HTMLElement;
   expect(header(/Cần làm|Todo/)).toHaveTextContent("1");
-  expect(header(/Đang làm|In progress/)).toHaveTextContent("6");
+  expect(header(/Đang làm|In progress/)).toHaveTextContent("5");
   expect(header(/Đang review|In review/)).toHaveTextContent("1");
   expect(screen.queryByText(/^Xong$|^Done$/)).toBeNull();
   expect(api.seed.settings.sidebar.group_by).toBe("status");
@@ -132,13 +132,14 @@ test("the options menu marks the current choices and keeps the rail's collapsed 
 });
 
 // S-SB-4
-test("Show finished brings the done session back under its parent; compact cards lose their second line", async () => {
+test("Show finished restores the done session in its project; compact cards lose their second line", async () => {
   const { user } = await renderSidebar();
   await expandAll();
   await user.click(options());
   await user.click(screen.getByRole("menuitemradio", { name: "Hiện phiên đã xong" }));
-  await waitFor(() => expect(cardIds().slice(0, 4)).toEqual(["s-a1", "s-a2", "s-a3", "s-run"]));
-  expect(document.querySelector('[data-session-id="s-a3"]')?.className).toMatch(/child/);
+  await waitFor(() => expect(cardIds().slice(0, 4)).toEqual(["s-a1", "s-a2", "s-run", "s-a3"]));
+  // Its pinned parent is in a different list, so the child is top-level in this list.
+  expect(document.querySelector('[data-session-id="s-a3"]')).not.toHaveClass("child");
   expect(document.querySelector('[data-session-id="s-a1"]')).toHaveTextContent("sua-loi-don-hang");
   await user.click(screen.getByRole("menuitemradio", { name: /Gọn/ }));
   await waitFor(() => expect(document.querySelector('[data-session-id="s-a1"]')).not.toHaveTextContent("sua-loi-don-hang"));
@@ -164,7 +165,7 @@ test("group by none lists every visible session flat with its project chip; grou
   const api = new FakeApi();
   api.seed.settings.sidebar.group_by = "none";
   await renderSidebar(api);
-  expect(cardIds()).toEqual(["s-a1", "s-a2", "s-perm", "s-wait", "s-run", "s-start", "s-sleep", "s-exit"]);
+  expect(cardIds()).toEqual(["s-a1", "s-perm", "s-wait", "s-a2", "s-run", "s-start", "s-sleep", "s-exit"]);
   const card = document.querySelector('[data-session-id="s-wait"]') as HTMLElement;
   expect(card).toHaveTextContent("Project B");
   expect(document.querySelector(".nprow")).toBeNull();

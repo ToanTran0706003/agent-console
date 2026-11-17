@@ -2,7 +2,7 @@
 .composer {
   flex: none;
   width: calc(100% - 48px);
-  max-width: var(--chat-max);
+  max-width: var(--chat-width, var(--chat-max));
   margin: 0 auto;
   padding: 0 0 16px;
   background: var(--background);
@@ -32,7 +32,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--foreground);
-  font: 400 14px/20px var(--font-sans);
+  font: 400 var(--chat-size, 14px)/20px var(--chat-font, var(--font-sans));
   resize: none;
   field-sizing: content;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
@@ -11,6 +11,7 @@ import { FilePage } from "../files/FilePage";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
+import useChatAppearance from "../settings/panes/chat/effects";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
@@ -31,6 +32,9 @@ export function ChatView(props: { sessionId?: string }) {
   const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
   const session = useSessions(s => (id ? s.byId[id] : undefined));
+  const root = useRef<HTMLElement>(null);
+  const [sendCount, setSendCount] = useState(0);
+  useChatAppearance(root, session?.id);
   const api = useApi();
   const pending = pendingRequestId(useTranscript(s => (id ? s.bySession[id] : undefined)));
   const answering = useRef(false);
@@ -78,7 +82,7 @@ export function ChatView(props: { sessionId?: string }) {
   if (!session) return <div className="main-empty"><ChatEmptyState /></div>;
 
   return (
-    <section className="chat" aria-label={session.title}>
+    <section ref={root} className="chat" aria-label={session.title}>
       <ChatHeader session={session} />
       <div className="chat-panel">
         {shownViewer?.kind === "diff" ? (
@@ -91,9 +95,9 @@ export function ChatView(props: { sessionId?: string }) {
           </div>
         ) : (
           <div className="chat-body" data-testid="chat-body">
-            <Transcript key={`transcript-${session.id}`} sessionId={session.id} />
+            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
             {/* a blank session has no agent: there is nobody to message */}
-            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} /> : null}
+            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} onSend={() => setSendCount(n => n + 1)} /> : null}
           </div>
         )}
       </div>

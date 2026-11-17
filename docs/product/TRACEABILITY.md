@@ -90,7 +90,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-SE-4 | **ACCEPTED GAP**: Agents pane is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
 | S-SE-5 | **ACCEPTED GAP**: Git prefix, worktree location, projects, session lifecycle is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
 | S-SE-6 | **ACCEPTED GAP**: Shortcuts: rebinding is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
-| S-SE-7 | **ACCEPTED GAP**: Chat UI is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
+| S-SE-7 | ui/src/features/chat/ChatSettings.test.tsx::S-SE-7 Chat consumers<br>ui/src/features/settings/panes/chat/chat.test.tsx::S-SE-7 Chat settings<br>crates/ac-core/src/settings_blocks/chat.rs::se_chat_defaults_round_trip_and_missing_keys<br>crates/ac-core/src/settings_blocks/chat.rs::se_chat_validation_bounds |
 | S-SE-8 | **ACCEPTED GAP**: Appearance, sidebar, status bar is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
 | S-SE-9 | **ACCEPTED GAP**: Notifications is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
 | S-SE-10 | **ACCEPTED GAP**: General: confirmations, Open in is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet. |
@@ -128,7 +128,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SE-4: Agents pane is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-5: Git prefix, worktree location, projects, session lifecycle is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-6: Shortcuts: rebinding is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-7: Chat UI is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
+- S-SE-7: Chat appearance, sending behavior and per-turn diff summaries are covered. The New divider awaits a last-seen sequence in the UI store; only the unread boolean is exposed today.
 - S-SE-8: Appearance, sidebar, status bar is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-9: Notifications is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-10: General: confirmations, Open in is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.

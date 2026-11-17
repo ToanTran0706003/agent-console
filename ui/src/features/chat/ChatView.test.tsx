@@ -26,7 +26,7 @@ import permissionCss from "./permission.css?raw";
 test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   for (const [css, selector] of [[chatCss, ".tr-list"], [composerCss, ".composer"]]) {
     const rule = css!.slice(css!.indexOf(`${selector} {`)).split("}")[0]!;
-    expect(rule).toContain("max-width: var(--chat-max)");
+    expect(rule).toContain("max-width: var(--chat-width, var(--chat-max))");
     expect(rule).toContain("width: calc(100% - 48px)");
     expect(rule).toContain("margin: 0 auto");
   }
