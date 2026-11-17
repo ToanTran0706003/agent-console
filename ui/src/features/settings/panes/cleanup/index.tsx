@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from "react";
+import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
+import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
+import { useT } from "../../../../i18n";
+import { useApi } from "../../../../ipc/context";
+import { errorText } from "../../../../ipc/errorText";
+import { useSessions } from "../../../../state/sessions";
+import { useSettings } from "../../../../state/settings";
+import { useUi } from "../../../../state/ui";
+import { Icon } from "../../../../ui/Icon";
+import { Switch } from "../../../../ui/Switch";
+import { ActivityList } from "../../../cleanup/ActivityList";
+import { CandidateDialog } from "../../../cleanup/CandidateDialog";
+import type { PreferenceProps } from "../../controls";
+import { NumberField } from "../../primitives/NumberField";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../registry";
+import { useSettingsBlock } from "../../useSettingsBlock";
+import "../../../cleanup/cleanup.css";
+
+/** S-SE-13: one operation at a time; block writes retain server-owned receipts and confirmation fields. */
+export function CleanupSection({ visible }: PreferenceProps) {
+  const api = useApi(), t = useT();
+  const language = useUi(s => s.language);
+  const [cleanup, setCleanup] = useSettingsBlock("cleanup");
+  const [preview, setPreview] = useState<CleanupPreview | null>(null);
+  const [review, setReview] = useState<CleanupPreview | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [rulesChanged, setRulesChanged] = useState(false);
+  const locked = useRef(true);
+  const enabled = cleanup.merged || cleanup.unchanged || cleanup.inactive;
+  const needsConfirmation = rulesChanged || (enabled && cleanup.confirmed_rules_hash === null);
+  const disabled = busy || review !== null;
+  const lastRun = cleanup.runs[0];
+
+  useEffect(() => {
+    let live = true;
+    const load = async () => {
+      try {
+        if (!useSessions.getState().loaded) await useSessions.getState().load(api);
+        const next = await api.cleanupPreview();
+        if (live) setPreview(next);
+      } catch (e) { if (live) setError(errorText(e)); }
+      finally { if (live) { locked.current = false; setBusy(false); } }
+    };
+    void load();
+    return () => { live = false; };
+  }, [api]);
+
+  const perform = async (action: () => Promise<void>) => {
+    if (locked.current) return;
+    locked.current = true; setBusy(true); setError("");
+    try { await action(); }
+    catch (e) { setError(errorText(e)); }
+    finally { locked.current = false; setBusy(false); }
+  };
+  const scan = async () => {
+    setPreview(null);
+    const next = await api.cleanupPreview();
+    setPreview(next);
+    return next;
+  };
+  const write = (patch: Partial<CleanupSettings>) => void perform(async () => {
+    await setCleanup({ ...cleanup, ...patch });
+    setRulesChanged(true);
+    await scan();
+  });
+  const openReview = () => void perform(async () => { setReview(await scan()); });
+  const refreshSettings = async () => { useSettings.getState().set(await api.settingsGet()); };
+  const keep = (id: string) => void perform(async () => {
+    await setCleanup({ ...cleanup, pinned: [...new Set([...cleanup.pinned, id])] });
+    setRulesChanged(true);
+    // Never add newly eligible worktrees to the already reviewed removal list.
+    const next = await scan();
+    const shown = new Set(review?.remove.map(c => c.session_id));
+    setReview({ ...next, remove: next.remove.filter(c => shown.has(c.session_id)) });
+  });
+  const confirm = () => void perform(async () => {
+    // Refresh the backend's confirmation snapshot, but stop if the list grew since the dialog opened.
+    const next = await scan();
+    const shown = new Set(review?.remove.map(c => c.session_id));
+    if (next.remove.some(c => !shown.has(c.session_id))) { setReview(next); return; }
+    await api.cleanupConfirmRules();
+    await refreshSettings();
+    setRulesChanged(false);
+    setReview(null);
+  });
+  const run = () => void perform(async () => {
+    if (!review?.remove.length) return;
+    await api.cleanupRun(review.remove.map(c => c.session_id));
+    await refreshSettings();
+    await useSessions.getState().load(api);
+    setReview(await scan());
+  });
+
+  return <>
+    {/* One group, rows like every other pane: status and the review action, then the rule-change notice (UI review G1 02:06). */}
+    {(visible("cleanup.status") || needsConfirmation) && <SettingsGroup>
+      {visible("cleanup.status") && <SettingsRow id="cleanup.status" label={t(!enabled ? "settings.wc.off" : needsConfirmation ? "settings.wc.paused" : "settings.wc.on")} description={[busy ? t("settings.wc.checking") : preview ? t("settings.wc.count", { count: preview.remove.length }) : "", lastRun ? t("settings.wc.lastRun", { when: new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(lastRun.at)) }) : t("settings.wc.never")].filter(Boolean).join(" · ")}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={disabled} onClick={openReview}>{t("settings.wc.review")}</button>
+      </SettingsRow>}
+      {needsConfirmation && <div className="cleanup-notice" role="status" aria-label={t("settings.wc.noticeLabel")}>
+        <p className="settings-description">{t("settings.wc.notice")}</p>
+        <button type="button" className="btn btn-default btn-sm" disabled={disabled} onClick={openReview}>{t("settings.wc.reviewNotice")}</button>
+      </div>}
+    </SettingsGroup>}
+    {error && !review && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
+    <SettingsGroup title={t("settings.wc.rules")} description={t("settings.wc.branchNote")}>
+      {(["merged", "unchanged", "inactive"] as const).map(rule => visible(`cleanup.${rule}`) && <SettingsRow key={rule} id={`cleanup.${rule}`} label={t(`settings.wc.${rule}`)} description={t(`settings.wc.${rule}Description`, { count: cleanup.inactive_days })}>
+        <Switch id={`cleanup.${rule}`} checked={cleanup[rule]} disabled={disabled} onCheckedChange={value => write({ [rule]: value })} />
+      </SettingsRow>)}
+      {cleanup.inactive && visible("cleanup.inactive_days") && <NumberField id="cleanup.inactive_days" label={t("settings.wc.days")} description={t("settings.wc.daysDescription")} value={cleanup.inactive_days} min={1} max={3650} integer suffix={t("settings.wc.daysUnit")} disabled={disabled} onChange={inactive_days => write({ inactive_days })} />}
+    </SettingsGroup>
+    {visible("cleanup.keep_when") && <SettingsGroup title={t("settings.wc.protection")} description={t("settings.wc.alwaysKept")}>
+      <SettingsRow id="cleanup.keep_when" label={t("settings.wc.keepWhen")} description={t("settings.wc.keepDescription")}>
+        <Segmented label={t("settings.wc.keepWhen")} value={cleanup.keep_when} disabled={disabled} options={[
+          { value: "uncommitted", label: t("settings.wc.keepUncommitted") },
+          { value: "any_local_files", label: t("settings.wc.keepLocal") },
+        ]} onChange={keep_when => write({ keep_when })} />
+      </SettingsRow>
+    </SettingsGroup>}
+    {visible("cleanup.activity") && <div data-settings-row data-row="cleanup.activity" data-settings-section="cleanup.activity" data-settings-search-title={t("settings.wc.activity")}><SettingsGroup title={t("settings.wc.activity")} description={t("settings.wc.activityDescription")}><ActivityList runs={cleanup.runs} /></SettingsGroup></div>}
+    {review && <CandidateDialog preview={review} busy={busy} error={error} needsConfirmation={needsConfirmation} onKeep={keep} onRun={run} onConfirm={confirm} onClose={() => setReview(null)} />}
+  </>;
+}
+
+export const pane = {
+  id: "cleanup", group: "setup", icon: "trash", order: 1,
+  titleKey: "settings.wc.title", descKey: "settings.wc.description",
+  entries: [
+    { id: "cleanup.status", titleKey: "settings.wc.review", descKey: "settings.wc.description", keywords: ["cleanup", "clean up now", "dọn dẹp", "xem lại", "worktree"] },
+    { id: "cleanup.merged", titleKey: "settings.wc.merged", descKey: "settings.wc.mergedDescription", keywords: ["merged", "gộp"] },
+    { id: "cleanup.unchanged", titleKey: "settings.wc.unchanged", descKey: "settings.wc.unchangedDescription", keywords: ["unchanged", "không thay đổi"] },
+    { id: "cleanup.inactive", titleKey: "settings.wc.inactive", descKey: "settings.wc.inactiveDescription", keywords: ["inactive", "days", "ngày", "không hoạt động"] },
+    { id: "cleanup.keep_when", titleKey: "settings.wc.protection", descKey: "settings.wc.keepDescription", keywords: ["protection", "ignored", ".env", "pinned", "bảo vệ", "ghim"] },
+    { id: "cleanup.activity", titleKey: "settings.wc.activity", descKey: "settings.wc.activityDescription", keywords: ["activity", "history", "runs", "lịch sử"] },
+  ],
+  Component: CleanupSection,
+} satisfies SettingsPane;

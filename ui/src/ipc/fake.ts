@@ -38,6 +38,11 @@ import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
+import type { CleanupPreview } from "../bindings/CleanupPreview";
+import type { CleanupRun } from "../bindings/CleanupRun";
+import type { CleanupSettings } from "../bindings/CleanupSettings";
+import type { Cause } from "../bindings/Cause";
+import type { Reason } from "../bindings/Reason";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
@@ -136,6 +141,7 @@ export class FakeApi implements Api {
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
+  private cleanupReview: { hash: string; ids: string[] } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
   /** The sign-ins that are open: where their output goes, and which login folder they are for. */
@@ -174,12 +180,84 @@ export class FakeApi implements Api {
   /** Same contract as the Rust side: an absent key keeps the value, `null` clears a path. */
   async settingsSet(patch: SettingsPatch): Promise<Settings> {
     this.log("settingsSet", patch);
+    if (patch.cleanup) {
+      const old = this.seed.settings.cleanup;
+      const next = { ...patch.cleanup, runs: old.runs, confirmed_rules_hash: old.confirmed_rules_hash, confirmed_session_ids: old.confirmed_session_ids };
+      if (this.cleanupRulesHash(next) !== this.cleanupRulesHash(old)) {
+        next.confirmed_rules_hash = null;
+        next.confirmed_session_ids = [];
+        this.cleanupReview = null;
+      }
+      patch = { ...patch, cleanup: next };
+    }
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
     return structuredClone(this.seed.settings);
+  }
+
+  private cleanupRulesHash(rules: CleanupSettings = this.seed.settings.cleanup): string {
+    return JSON.stringify([rules.merged, rules.unchanged, rules.inactive, rules.inactive_days, rules.keep_when, rules.pinned]);
+  }
+
+  /** Browser demo: clean worktrees are unchanged; done sessions simulate locally merged branches. No Git is run. */
+  private scanCleanup(): CleanupPreview {
+    const rules = this.seed.settings.cleanup;
+    const result: CleanupPreview = { remove: [], kept: [] };
+    for (const session of this.sessions) {
+      const worktree = session.worktree;
+      if (!worktree) continue;
+      const git = this.seed.gitStatusBySession[session.id];
+      let cause: Cause | undefined;
+      if (session.pinned || rules.pinned.includes(session.id)) cause = "pinned";
+      else if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state) || this.ptyInfos.has(session.id)) cause = "running";
+      else if (git?.files.length) cause = "uncommitted_changes";
+      else if (git && git.ahead > 0) cause = "unpushed_commits";
+      else if (rules.keep_when === "any_local_files" && Object.keys(this.seed.filesBySession[session.id] ?? {}).some(p => /(^|\/)\.env(?:\.|$)/.test(p))) cause = "ignored_files";
+      const reasons: Reason[] = [];
+      if (rules.merged && session.state === "done") reasons.push("merged");
+      if (rules.unchanged && !git?.ahead && !git?.files.length) reasons.push("unchanged");
+      if (rules.inactive && Date.now() - Date.parse(session.updated_at) > rules.inactive_days * 86400000) reasons.push("inactive");
+      if (!cause && !reasons.length) cause = "no_rule_matched";
+      if (cause) result.kept.push({ session_id: session.id, cause });
+      else result.remove.push({ session_id: session.id, worktree_path: worktree.path, branch: worktree.branch, reasons });
+    }
+    return result;
+  }
+
+  async cleanupPreview(): Promise<CleanupPreview> {
+    this.log("cleanupPreview");
+    const preview = this.scanCleanup();
+    this.cleanupReview = { hash: this.cleanupRulesHash(), ids: preview.remove.map(c => c.session_id) };
+    return structuredClone(preview);
+  }
+
+  async cleanupConfirmRules(): Promise<void> {
+    this.log("cleanupConfirmRules");
+    if (!this.cleanupReview || this.cleanupReview.hash !== this.cleanupRulesHash()) throw new Error("preview cleanup rules again before confirming");
+    const candidates = this.scanCleanup().remove;
+    this.seed.settings.cleanup = { ...this.seed.settings.cleanup, confirmed_rules_hash: this.cleanupReview.hash, confirmed_session_ids: this.cleanupReview.ids.filter(id => candidates.some(c => c.session_id === id)) };
+    this.emit("settings-changed", structuredClone(this.seed.settings));
+  }
+
+  async cleanupRun(ids: string[]): Promise<CleanupRun> {
+    this.log("cleanupRun", ids);
+    const preview = this.scanCleanup();
+    const run: CleanupRun = { at: new Date().toISOString(), trigger: "manual", removed: [], kept_count: preview.kept.length + preview.remove.length, errors: [] };
+    for (const candidate of preview.remove.filter(c => ids.includes(c.session_id))) {
+      try {
+        await this.sessionDelete(candidate.session_id, candidate.reasons.includes("merged"));
+        run.removed.push({ session_id: candidate.session_id, branch: candidate.branch });
+        run.kept_count--;
+      } catch (e) {
+        run.errors.push({ session_id: candidate.session_id, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    this.seed.settings.cleanup = { ...this.seed.settings.cleanup, runs: [run, ...this.seed.settings.cleanup.runs].slice(0, 20) };
+    this.emit("settings-changed", structuredClone(this.seed.settings));
+    return structuredClone(run);
   }
 
   async pickFolder(): Promise<string | null> {

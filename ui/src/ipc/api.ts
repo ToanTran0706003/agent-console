@@ -32,6 +32,8 @@ import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
+import type { CleanupPreview } from "../bindings/CleanupPreview";
+import type { CleanupRun } from "../bindings/CleanupRun";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -61,6 +63,10 @@ export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
+  /** S-SE-13: review candidates, remove only the shown ids that still qualify, or confirm automatic rules. */
+  cleanupPreview(): Promise<CleanupPreview>;
+  cleanupRun(ids: string[]): Promise<CleanupRun>;
+  cleanupConfirmRules(): Promise<void>;
   setZoom(factor: number): Promise<void>;
   /** The native folder picker; `null` when the user cancels. */
   pickFolder(): Promise<string | null>;

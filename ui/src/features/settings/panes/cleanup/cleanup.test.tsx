@@ -1,0 +1,197 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
+import type { CleanupRun } from "../../../../bindings/CleanupRun";
+import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
+import { setLanguage } from "../../../../i18n";
+import { FakeApi } from "../../../../ipc/fake";
+import { renderWithApi } from "../../../../test/render";
+import { SettingsPage } from "../../SettingsPage";
+
+beforeEach(() => setLanguage("en"));
+const preview: CleanupPreview = {
+  remove: [
+    { session_id: "s-a1", branch: "feature/orders", worktree_path: "C:\\trees\\orders", reasons: ["merged", "unchanged"] },
+    { session_id: "s-a2", branch: "feature/reports", worktree_path: "C:\\trees\\reports", reasons: ["inactive"] },
+  ],
+  kept: [{ session_id: "s-run", cause: "running" }, { session_id: "s-wait", cause: "unpushed_commits" }],
+};
+const run: CleanupRun = { at: "2026-11-18T01:00:00Z", trigger: "manual", removed: [{ session_id: "s-a1", branch: "feature/orders" }], kept_count: 3, errors: [{ session_id: "s-a2", error: "Git refused removal" }] };
+function setup() {
+  const api = new FakeApi();
+  api.seed.settings.cleanup = structuredClone(api.seed.settings.cleanup);
+  api.seed.settings.cleanup.merged = true;
+  for (const session of api.sessions) {
+    if (session.id === "s-a1") session.title = "Order totals";
+    if (session.id === "s-a2") session.title = "Report filters";
+    if (session.id === "s-run") session.title = "Query performance";
+  }
+  const cleanupPreview = vi.fn(async () => structuredClone(preview));
+  const cleanupRun = vi.fn(async (_ids: string[]) => {
+    api.seed.settings.cleanup.runs.unshift(structuredClone(run));
+    return structuredClone(run);
+  });
+  const cleanupConfirmRules = vi.fn(async () => {
+    api.seed.settings.cleanup.confirmed_rules_hash = "confirmed-by-backend";
+    api.seed.settings.cleanup.confirmed_session_ids = preview.remove.map(c => c.session_id);
+  });
+  Object.assign(api, { cleanupPreview, cleanupRun, cleanupConfirmRules });
+  return { api, cleanupPreview, cleanupRun, cleanupConfirmRules };
+}
+const lastBlock = (api: FakeApi) => (api.calls.filter(c => c.name === "settingsSet" && "cleanup" in (c.args[0] as object)).at(-1)?.args[0] as { cleanup: CleanupSettings }).cleanup;
+
+it("S-SE-13 rule switch saves the whole block and preserves backend confirmation fields", async () => {
+  const { api } = setup();
+  api.seed.settings.cleanup.confirmed_rules_hash = "old-confirmation";
+  api.seed.settings.cleanup.confirmed_session_ids = ["s-a1"];
+  const before = structuredClone(api.seed.settings.cleanup);
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const toggle = await screen.findByRole("switch", { name: "Delete unchanged worktrees" });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  await user.click(toggle);
+  await waitFor(() => expect(lastBlock(api)).toEqual({ ...before, unchanged: true }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("S-SE-13 Review lists candidates with titles, branches, reasons and kept causes", async () => {
+  const { api, cleanupRun, cleanupConfirmRules } = setup();
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await user.click(await screen.findByRole("button", { name: "Review worktrees" }));
+  const dialog = await screen.findByRole("dialog", { name: "Review worktrees" });
+  for (const text of ["Order totals", "feature/orders", "Merged", "Unchanged", "Inactive", "Query performance", "Agent or terminal running", "Unpushed commits"]) expect(within(dialog).getByText(text)).toBeInTheDocument();
+  expect(within(dialog).queryByText("s-a1")).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(cleanupRun).not.toHaveBeenCalled();
+  expect(cleanupConfirmRules).not.toHaveBeenCalled();
+});
+
+it("S-SE-13 Keep pins a candidate and Clean up now sends exactly the remaining shown ids", async () => {
+  const { api, cleanupPreview, cleanupRun } = setup();
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await user.click(await screen.findByRole("button", { name: "Review worktrees" }));
+  const dialog = await screen.findByRole("dialog");
+  cleanupPreview.mockResolvedValue({ remove: [preview.remove[1]!], kept: [...preview.kept, { session_id: "s-a1", cause: "pinned" }] });
+  await user.click(within(dialog).getByRole("button", { name: "Keep Order totals" }));
+  await waitFor(() => expect(lastBlock(api).pinned).toEqual(["s-a1"]));
+  await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Keep Order totals" })).not.toBeInTheDocument());
+  expect(within(dialog).getByText("Pinned")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Clean up now" }));
+  await waitFor(() => expect(cleanupRun).toHaveBeenCalledExactlyOnceWith(["s-a2"]));
+  await waitFor(() => expect(api.calls.filter(c => c.name === "settingsGet").length).toBeGreaterThan(1));
+});
+
+it("S-SE-13 rule-change notice reviews then confirms through the dedicated command", async () => {
+  const { api, cleanupConfirmRules, cleanupRun } = setup();
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const toggle = await screen.findByRole("switch", { name: "Delete unchanged worktrees" });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  await user.click(toggle);
+  const notice = await screen.findByRole("status", { name: "Rule review required" });
+  expect(notice).toHaveTextContent("Rules changed — review before automatic cleanup resumes.");
+  await user.click(within(notice).getByRole("button", { name: "Review" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm rules" }));
+  await waitFor(() => expect(cleanupConfirmRules).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.queryByRole("status", { name: "Rule review required" })).not.toBeInTheDocument());
+  expect(cleanupRun).not.toHaveBeenCalled();
+});
+
+it("S-SE-13 activity opens only the newest run and shows branches and errors", async () => {
+  const { api } = setup();
+  api.seed.settings.cleanup.runs = [run, { ...run, at: "2026-11-17T01:00:00Z", trigger: "hourly", removed: [{ session_id: "gone", branch: "older/branch" }], errors: [] }];
+  renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  expect(await screen.findByRole("button", { name: /Clean up now.*1 removed.*3 kept.*1 failed/ })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: /Hourly/ })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("feature/orders")).toBeVisible();
+  expect(screen.getByText("Git refused removal")).toBeVisible();
+  expect(screen.getByText("older/branch")).not.toBeVisible();
+});
+
+it("S-SE-13 days clamp to 1–3650 and protection choice saves without altering confirmation fields", async () => {
+  const { api } = setup();
+  api.seed.settings.cleanup.inactive = true;
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const days = await screen.findByRole("spinbutton", { name: "Inactive for" });
+  await waitFor(() => expect(days).toBeEnabled());
+  await user.clear(days); await user.type(days, "4000"); await user.tab();
+  await waitFor(() => expect(lastBlock(api).inactive_days).toBe(3650));
+  await waitFor(() => expect(days).toBeEnabled());
+  await user.click(screen.getByRole("radio", { name: "Uncommitted" }));
+  await waitFor(() => expect(lastBlock(api).keep_when).toBe("uncommitted"));
+});
+
+it("S-SE-13 preview errors are visible and retry succeeds; an empty preview cannot run", async () => {
+  const { api, cleanupPreview, cleanupRun } = setup();
+  cleanupPreview.mockRejectedValueOnce(new Error("Cannot read Git status"));
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot read Git status");
+  cleanupPreview.mockResolvedValue({ remove: [], kept: [] });
+  await user.click(screen.getByRole("button", { name: "Review worktrees" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("No worktrees match the current rules.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Clean up now" })).toBeDisabled();
+  expect(cleanupRun).not.toHaveBeenCalled();
+});
+
+it("S-SE-13 disables rules and cleanup actions during a pending preview", async () => {
+  const { api, cleanupPreview } = setup();
+  let resolve!: (value: CleanupPreview) => void;
+  cleanupPreview.mockImplementationOnce(() => new Promise<CleanupPreview>(done => { resolve = done; }));
+  renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const toggle = await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  expect(toggle).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Review worktrees" })).toBeDisabled();
+  await act(async () => resolve(preview));
+  await waitFor(() => expect(toggle).toBeEnabled());
+});
+
+it("S-SE-13 manual cleanup sends all shown ids, retains errors, and does not confirm automatic rules", async () => {
+  const { api, cleanupRun, cleanupConfirmRules } = setup();
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await user.click(await screen.findByRole("button", { name: "Review worktrees" }));
+  const dialog = await screen.findByRole("dialog");
+  cleanupRun.mockRejectedValueOnce(new Error("Worktree is locked"));
+  await user.click(within(dialog).getByRole("button", { name: "Clean up now" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Worktree is locked");
+  expect(cleanupRun).toHaveBeenCalledExactlyOnceWith(["s-a1", "s-a2"]);
+  expect(cleanupConfirmRules).not.toHaveBeenCalled();
+});
+
+it("S-SE-13 newly eligible worktrees require reviewing the enlarged list before confirming", async () => {
+  const { api, cleanupPreview, cleanupConfirmRules } = setup();
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await user.click(await screen.findByRole("button", { name: "Review worktrees" }));
+  const dialog = await screen.findByRole("dialog");
+  cleanupPreview.mockResolvedValue({ ...preview, remove: [...preview.remove, { session_id: "s-a3", branch: "new/candidate", worktree_path: "C:\\trees\\new", reasons: ["merged"] }] });
+  await user.click(within(dialog).getByRole("button", { name: "Confirm rules" }));
+  expect(await within(dialog).findByText("new/candidate")).toBeVisible();
+  expect(cleanupConfirmRules).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole("button", { name: "Confirm rules" }));
+  await waitFor(() => expect(cleanupConfirmRules).toHaveBeenCalledOnce());
+});
+
+it("S-SE-13 FakeApi previews protected worktrees and only removes requested current candidates", async () => {
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
+  const candidates = await api.cleanupPreview();
+  expect(candidates.kept).toContainEqual({ session_id: "s-a1", cause: "pinned" });
+  expect(candidates.kept).toContainEqual({ session_id: "s-run", cause: "running" });
+  const first = candidates.remove[0]!;
+  expect(first).toBeDefined();
+  const receipt = await api.cleanupRun([first.session_id, "s-a1", "s-run", "unknown"]);
+  expect(receipt.removed).toEqual([{ session_id: first.session_id, branch: first.branch }]);
+  expect(api.seed.settings.cleanup.runs[0]).toEqual(receipt);
+  expect(api.sessions.some(s => s.id === "s-a1")).toBe(true);
+});
+
+it("S-SE-13 FakeApi invalidates confirmation on a rule change and caps activity at 20", async () => {
+  const api = new FakeApi();
+  await expect(api.cleanupConfirmRules()).rejects.toThrow("preview cleanup rules again");
+  await api.cleanupPreview();
+  await api.cleanupConfirmRules();
+  expect(api.seed.settings.cleanup.confirmed_rules_hash).not.toBeNull();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, inactive_days: 31 } });
+  expect(api.seed.settings.cleanup.confirmed_rules_hash).toBeNull();
+  await expect(api.cleanupConfirmRules()).rejects.toThrow("preview cleanup rules again");
+  for (let i = 0; i < 22; i++) await api.cleanupRun([]);
+  expect(api.seed.settings.cleanup.runs).toHaveLength(20);
+});
