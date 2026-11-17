@@ -5,7 +5,7 @@ pub mod runtime_chat;
 pub mod state;
 pub mod terminal;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,8 +16,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    CreateSessionInput, ProjectKind, Session, SessionPatch, SessionState, TranscriptItem,
-    WorkStatus, Worktree,
+    CreateSessionInput, ProjectKind, Session, SessionMode, SessionPatch, SessionState,
+    TranscriptItem, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -36,6 +36,7 @@ pub struct SessionService {
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     worktrees: Mutex<()>,
+    first_message_prefixes: Mutex<HashMap<String, String>>,
 }
 
 impl RuntimeReporter for SessionService {
@@ -98,6 +99,7 @@ impl SessionService {
             projects,
             focused: Mutex::new(None),
             worktrees: Mutex::new(()),
+            first_message_prefixes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -259,6 +261,71 @@ impl SessionService {
 
     pub fn list(&self) -> Result<Vec<Session>> {
         queries::list(&self.db.conn())
+    }
+
+    pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
+        let changed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let mut changed = Vec::new();
+            for mut session in queries::list(&tx)? {
+                let state = match (&session.mode, &session.state) {
+                    (
+                        SessionMode::Chat,
+                        SessionState::Working
+                        | SessionState::NeedsPermission
+                        | SessionState::Starting,
+                    ) => SessionState::Sleeping,
+                    (
+                        SessionMode::Terminal,
+                        SessionState::Working
+                        | SessionState::NeedsPermission
+                        | SessionState::Starting
+                        | SessionState::WaitingInput,
+                    ) => SessionState::Exited,
+                    _ => continue,
+                };
+                session.state = state;
+                session.updated_at = now_rfc3339();
+                queries::save(&tx, &session)?;
+                changed.push(session);
+            }
+            tx.commit()?;
+            changed
+        };
+        for session in &changed {
+            self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        }
+        Ok(changed)
+    }
+
+    pub(crate) fn stop_running(&self) {
+        match self.list() {
+            Ok(sessions) => {
+                for session in sessions {
+                    if self.runtime.is_running(&session.id) {
+                        if let Err(error) = self.runtime.stop(&session.id) {
+                            tracing::warn!(id = %session.id, %error, "cannot stop session during shutdown");
+                        }
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(%error, "cannot list sessions during shutdown"),
+        }
+    }
+
+    pub fn set_first_message_prefix(&self, id: &str, prefix: String) {
+        self.first_message_prefixes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.into(), prefix);
+    }
+
+    pub(crate) fn take_first_message_prefix(&self, id: &str) -> Option<String> {
+        self.first_message_prefixes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
     }
 
     pub fn get(&self, id: &str) -> Result<Session> {

@@ -594,6 +594,14 @@ git commit -m "feat(M8-T04): ledger review dialog, write to ledger file, logged/
 
 ### Task M8-T05: Prior attempts on new sessions + "tried N" chip
 
+> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): `ledger_prior` passes all 4 tests, including fake-agent input capture (prefix once; original user text persisted). Full offline core suite has only the 3 known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5); workspace all-targets/all-features clippy, desktop cargo check and format check pass.
+
+- [x] Core step 1: write `ledger_prior.rs` tests.
+- [x] Core step 2: observe missing `prior_context`, `prior`, `prior_for_text`, `create_session` compilation failures before implementation.
+- [x] Core step 3: implement prior lookup/context, session notice and first-message prefix, `Core::create_session`, and generated `PriorAttempts` binding.
+- [x] Core step 4: run `cargo test -p ac-core --all-features --offline --test ledger_prior` (4 passed).
+
 **Files:**
 - Modify: `crates/ac-core/src/ledger/service.rs` (`prior`, `prior_for_text`, `on_session_created`)
 - Modify: `crates/ac-core/src/sessions/mod.rs` (`set_first_message_prefix` + use it in the M4-T06 send path)

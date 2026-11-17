@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
 
@@ -144,13 +144,20 @@ impl Entry {
                 .output()
                 .is_ok_and(|output| output.status.success());
             // The child can already have exited after taskkill succeeds.
-            let fallback = self.killer.lock().unwrap().kill();
+            let fallback = self
+                .killer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kill();
             if tree_killed {
                 return Ok(());
             }
             return fallback.map_err(CoreError::from);
         }
-        self.killer.lock().unwrap().kill()?;
+        self.killer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .kill()?;
         Ok(())
     }
 }
@@ -296,9 +303,17 @@ impl PtyManager {
     }
 
     pub fn kill_all(&self) {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
         for entry in entries {
-            let _ = entry.kill();
+            if let Err(error) = entry.kill() {
+                tracing::warn!(%error, "cannot kill PTY during shutdown");
+            }
         }
     }
 

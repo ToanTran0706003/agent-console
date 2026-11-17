@@ -120,6 +120,13 @@ pub struct LedgerSection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct PriorAttempts {
+    pub ticket: String,
+    pub section: LedgerSection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Rejected {
     pub approach: String,
     pub evidence: Option<String>,
