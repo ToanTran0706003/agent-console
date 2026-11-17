@@ -1,0 +1,63 @@
+// Consistency contract C3 (docs/design/DESIGN_SYSTEM.md §0.1): a stylesheet that says `/* @scale-checked */` may only use
+// values from the design scale. A package adds the marker to each CSS file it migrates; P9 makes it apply to every file.
+import { describe, expect, it } from "vitest";
+
+// Every stylesheet under src/, as text (vite.config: `?raw` CSS is kept in tests).
+const SHEETS = import.meta.glob("../**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const MARKER = "@scale-checked";
+
+const FONT_SIZES = new Set(["10px", "11px", "12px", "12.5px", "13px", "14px", "15px", "18px", "20px"]);
+const LINE_HEIGHTS = new Set(["14px", "16px", "17px", "18px", "20px", "21px", "22px", "28px", "1", "normal"]);
+const RADII = new Set(["0", "2px", "4px", "6px", "8px", "10px", "12px", "14px", "999px", "9999px", "50%", "inherit"]);
+const ok = (v: string) => v.startsWith("var(") || v === "inherit" || v === "initial" || v === "unset";
+
+/** Every `property: value` of a stylesheet, comments removed, with its line. */
+function declarations(text: string): { prop: string; value: string; line: number }[] {
+  const clean = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const out: { prop: string; value: string; line: number }[] = [];
+  const re = /([a-z-]+)\s*:\s*([^;{}]+);/g;
+  for (let m = re.exec(clean); m; m = re.exec(clean)) {
+    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length });
+  }
+  return out;
+}
+
+/** Why a declaration breaks the scale, or null. Custom properties (tokens) are the scale itself and are not checked. */
+export function violation(prop: string, value: string): string | null {
+  if (prop.startsWith("--")) return null;
+  const v = value.replace(/\s*!important$/, "");
+  if (/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i.test(v)) return "raw colour: use a token";
+  if (prop === "font-size" && !ok(v) && !FONT_SIZES.has(v)) return "font-size off the §4 scale";
+  if (prop === "line-height" && !ok(v) && !LINE_HEIGHTS.has(v)) return "line-height off the §4 scale";
+  if (prop === "border-radius" && !v.split(/\s+/).every((p) => ok(p) || RADII.has(p))) return "radius off the §5 scale";
+  if (prop === "z-index" && !ok(v) && !["0", "1", "-1", "auto"].includes(v)) return "z-index: use a --z-* token";
+  if (/^(margin|padding|gap|row-gap|column-gap)(-|$)/.test(prop)) {
+    for (const px of v.match(/-?\d+(\.\d+)?px/g) ?? []) {
+      const n = Math.abs(parseFloat(px));
+      if (n > 3 && n % 2 !== 0) return `spacing ${px} off the 2 px grid (Orca's Tailwind half steps)`;
+    }
+  }
+  return null;
+}
+
+describe("design scale (C3)", () => {
+  it("the checker rejects off-scale values and accepts tokens", () => {
+    expect(violation("color", "#fff")).toMatch(/colour/);
+    expect(violation("font-size", "13.5px")).toMatch(/font-size/);
+    expect(violation("border-radius", "7px")).toMatch(/radius/);
+    expect(violation("padding", "0 5px")).toMatch(/grid/);
+    expect(violation("z-index", "50")).toMatch(/z-index/);
+    expect(violation("padding", "2px 8px")).toBeNull();
+    expect(violation("font-size", "var(--text-sm)")).toBeNull();
+    expect(violation("--card", "#ffffff")).toBeNull();
+  });
+
+  const checked = Object.entries(SHEETS).filter(([, text]) => text.includes(MARKER));
+  it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (_name, text) => {
+    const bad = declarations(text)
+      .map((d) => ({ ...d, why: violation(d.prop, d.value) }))
+      .filter((d) => d.why)
+      .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
+    expect(bad).toEqual([]);
+  });
+});

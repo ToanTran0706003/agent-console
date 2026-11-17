@@ -8,6 +8,9 @@ const PATHS = {
   chevl: '<path d="m15 18-6-6 6-6"/>',
   chevr: '<path d="m9 18 6-6-6-6"/>',
   chevd: '<path d="m6 9 6 6 6-6"/>',
+  "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+  "external-link": '<path d="M15 3h6v6M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -52,7 +55,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon({ name, size = 16, title }: { name: IconName; size?: 12 | 14 | 16 | 20; title?: string }) {
+export function Icon({ name, size = 16, title, strokeWidth = 2 }: { name: IconName; size?: 12 | 14 | 15 | 16 | 20 | 32; title?: string; strokeWidth?: 1.5 | 2 }) {
   return (
     <svg
       className={`i s${size}`}
@@ -61,7 +64,7 @@ export function Icon({ name, size = 16, title }: { name: IconName; size?: 12 | 1
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       {...(title ? { role: "img", "aria-label": title } : { "aria-hidden": true })}

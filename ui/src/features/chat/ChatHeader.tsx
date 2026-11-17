@@ -46,7 +46,7 @@ export function ChatHeader(props: { session: Session }) {
           <h1 className="th" title={s.title}>
             {s.title}
           </h1>
-          <span className={`cchip ${statusVisual(s)}`}>
+          <span className={`ch-state ${statusVisual(s)}`}>
             <span className={`wst ${statusVisual(s)}`} aria-hidden="true" />
             {t(stateKey(s.state))}
           </span>

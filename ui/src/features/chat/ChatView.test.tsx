@@ -15,6 +15,8 @@ import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
+import chatCss from "./chat.css?raw";
+import toolbarCss from "./toolbar.css?raw";
 
 // S-CH-9, S-TM-2
 test("opening a session loads its transcript and marks it read; it shows what the session was made as: a terminal session its terminal, a chat session its chat", async () => {
@@ -37,6 +39,29 @@ test("header shows title, state label, branch tooltip with base", async () => {
   expect(screen.getByRole("heading", { name: "UAT-95" })).toBeInTheDocument();
   expect(screen.getByText(/Cần quyền|Needs permission/)).toBeInTheDocument();
   expect(screen.getByText("fix/total").closest("[title]")).toHaveAttribute("title", expect.stringContaining("develop"));
+});
+
+test("H1 header state does not acquire the composer's background, hover or pointer cursor", () => {
+  const stylesheet = document.createElement("style");
+  stylesheet.textContent = chatCss + toolbarCss;
+  document.head.appendChild(stylesheet);
+  try {
+    renderWithApi(<ChatHeader session={mkSession({ state: "working" })} />);
+    const state = screen.getByText("Đang làm");
+    expect(state).toHaveClass("ch-state");
+    expect(state).not.toHaveClass("cchip");
+    expect(getComputedStyle(state).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(getComputedStyle(state).cursor).toBe("auto");
+    expect(chatCss).not.toMatch(/\.ch-state[^{}]*:hover/);
+    const composer = document.createElement("button");
+    composer.className = "cchip";
+    document.body.appendChild(composer);
+    expect(getComputedStyle(composer).cursor).toBe("pointer");
+    expect(getComputedStyle(composer).height).toBe("26px");
+    composer.remove();
+  } finally {
+    stylesheet.remove();
+  }
 });
 
 // S-CH-1
@@ -137,7 +162,7 @@ test("each state shows its label with the status colour", () => {
   ] as const;
   for (const [state, label, look] of cases) {
     const { unmount } = renderWithApi(<ChatHeader session={mkSession({ state })} />);
-    const chip = screen.getByText(label).closest(".cchip");
+    const chip = screen.getByText(label).closest(".ch-state");
     expect(chip, state).not.toBeNull();
     expect(chip?.querySelector(`.wst.${look}`), state).not.toBeNull();
     unmount();
