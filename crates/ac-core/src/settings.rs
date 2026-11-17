@@ -171,6 +171,7 @@ impl SettingsService {
         let previous_search = next.usage.session_search;
         next.apply(patch);
         let search_enabled = next.usage.session_search;
+        let usage = next.usage.clone();
         let next = to_map(&next)?;
         {
             let mut conn = self.db.conn();
@@ -188,6 +189,9 @@ impl SettingsService {
                 || (touched.contains_key("usage") && !search_enabled)
             {
                 crate::session_index::set_enabled(&tx, search_enabled)?;
+            }
+            if touched.contains_key("usage") {
+                crate::usage_analytics::UsageAnalytics::purge_disabled(&tx, &usage)?;
             }
             tx.commit()?;
         }

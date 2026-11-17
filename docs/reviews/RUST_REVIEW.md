@@ -23,7 +23,7 @@ Status column: package that fixes it (see bottom), or `open`.
 | 8 | `codex.rs:568-648`, `claude.rs:575-582` | Codex: writer holds the process mutex across `write_line`; the stdout reader needs that mutex to send rejects → both pipes full = deadlock. Claude: `answer_permission` holds `pending` across the write; reader needs `pending`. | Release locks before I/O; reader enqueues protocol replies to a writer instead of writing. | **fixed** 89c41dc |
 | 9 | `agents/process.rs:104`, `ledger/draft.rs:104` | `kill_tree` returns early when the root process already exited → its node/tool children are orphaned. Draft timeout uses `kill_on_drop` (root only). Nothing survives an app **crash** cleanup. | Windows Job Object with `KILL_ON_JOB_CLOSE` per spawned agent tree (windows-sys feature `Win32_System_JobObjects`, already a dependency). | **fixed** 63956fb |
 | 10 | `proc.rs:92-93`, `login.rs:139` | `run_capture` deadline only covers the root; `join` on the pipe readers waits forever if a grandchild inherited stdout. | Deadline on the readers too (channel + `recv_timeout`), kill tree on expiry. | **fixed** 63956fb |
-| 11 | `sessions/terminal.rs:223-350` | Terminal `wake` and `sleep` are not serialized: sleep during a start sees no PTY, returns OK, then the shell starts anyway. | Per-session operation lock like ChatRuntime. | open |
+| 11 | `sessions/terminal.rs:223-350` | Terminal `wake` and `sleep` are not serialized: sleep during a start sees no PTY, returns OK, then the shell starts anyway. | Per-session operation lock like ChatRuntime. | **fixed** 9c4929c |
 | 12 | `sessions/mod.rs:590` | `delete` stops the agent and releases the lock before deleting; a concurrent `send` restarts the agent, then the row and worktree go. | Hold the chat `operation` across stop+delete (`sleep_then`-style), refuse send on a deleting session. | **fixed** 63956fb |
 | 13 | `pty.rs:226,274` | PTY entries are never removed: each deleted terminal session/login keeps its 256 KiB backlog, child handle and subscriber until exit. | `PtyManager::forget(key)` on session delete / login close / exit after drain. | **fixed** 63956fb |
 | 14 | `pty.rs` (13× `.lock().unwrap()`) | A panic in a subscriber callback poisons the entry locks; every later write/resize/is_alive panics the IPC thread. Rest of the core uses `unwrap_or_else(PoisonError::into_inner)`. | Same pattern in pty.rs. | **fixed** 63956fb |
@@ -45,9 +45,9 @@ Status column: package that fixes it (see bottom), or `open`.
 | 25 | `db/mod.rs:52-56` | Migrations 5–6 are inline strings while 1–4 are files. Move to `0005_*.sql`/`0006_*.sql` (same text, same order). | **fixed** f0db761 |
 | 26 | `db/mod.rs:25` | WAL with default `synchronous=FULL`: one fsync per transcript event. `synchronous=NORMAL` is the standard WAL setting (durable against crashes, may lose the last commit on power loss). | **fixed** f0db761 |
 | 27 | `runtime_chat.rs:330` | `handles` map (`entry().or_default()`) never shrinks; remove on session delete. | **fixed** 63956fb |
-| 28 | `pty.rs:186` | `open` holds the `entries` lock across the PTY spawn: every terminal's is_alive/write waits for a slow spawn. | open |
-| 29 | `ledger/ticket.rs:42` | Ledger path is checked by components only; a junction in a user-configured path writes outside the project. User controls the path, so low risk. | open |
-| 30 | `db/sessions.rs:159` | `session_open` returns the whole transcript; needs paging with the UI (newest first). | open (UI contract) |
+| 28 | `pty.rs:186` | `open` holds the `entries` lock across the PTY spawn: every terminal's is_alive/write waits for a slow spawn. | **fixed** 9c4929c |
+| 29 | `ledger/ticket.rs:42` | Ledger path is checked by components only; a junction in a user-configured path writes outside the project. User controls the path, so low risk. | **fixed** 9c4929c |
+| 30 | `db/sessions.rs:159` | `session_open` returns the whole transcript; needs paging with the UI (newest first). | **fixed** 9c4929c (`session_transcript_page`; UI switches later) |
 | 31 | `health.rs` | git/claude/codex version probes run sequentially (~1–2 s with node); run the three in parallel threads. | **fixed** f0db761 |
 
 ## Fix packages
@@ -58,3 +58,14 @@ Status column: package that fixes it (see bottom), or `open`.
 - **R4 `rust/process-io`** — #6, #9, #10, #15, #16, #17.
 - **R5 `rust/agent-io`** — #7, #8 (writer that never blocks stop; needs a careful design pass).
 - Open items go to round 2+ in this order: #11, #21, #22, #26, #25, #28, #31, #29, #30.
+
+## Security review follow-up (R8, rust/hardening)
+
+| Finding | Fix | Status |
+|---|---|---|
+| A junction inside a worktree (linked path, or one the agent made) pointing into the main repo could be followed by `git worktree remove` and delete the main repo's files | Linked-path junctions are unlinked (not traversed) before removal; after Git removes a worktree, leftover links are unlinked with `remove_dir_all`, which never follows them. Measured on Git 2.54 for Windows: Git does not cross the junction (the main repo survived even without the fix) but left the worktree folder behind. Test `r8_delete_and_cleanup_preserve_linked_source` covers manual delete and cleanup, linked path and agent-made junction to the main repo root | **fixed** (this branch) |
+| Branch-delete result parsed from localized git output | `LC_ALL=C`, `LANGUAGE=` for every git call; a failed `branch -d` after a successful worktree removal no longer fails the delete | **fixed** (this branch) |
+| `base_ref` stored as text; HEAD-relative refs weaken the unpushed check | Base resolved to a commit at creation (`worktrees.base_commit`, migration 0010); relative refs (`HEAD`, `@`, `~`, `^`, `@{`) rejected in `ProjectWorkflow::validate` | **fixed** (this branch) |
+| Usage file cache kept after opt-out | Rows of a provider are cleared when it is switched off, including an in-flight refresh | **fixed** (this branch) |
+| Startup cleanup blocks `Core::open` | Scheduler signals ready before the startup run | **fixed** (this branch) |
+| A ref starting with `-` is passed to git as a positional argument | Rejected wherever refs reach git positionally | **fixed** (this branch) |
