@@ -239,7 +239,7 @@ test.each(["vi", "en"] as const)("%s account choices use left-aligned menu rows 
   const { user } = renderWithApi(<StatusBar />);
   await user.click(await screen.findByRole("button", { name: /Claude/ }));
   const menu = await screen.findByRole("menu");
-  const system = within(menu).getByRole("menuitemradio", { name: "Mặc định của hệ thống" });
+  const system = within(menu).getByRole("menuitemradio", { name: language === "vi" ? "Mặc định của hệ thống" : "System default" });
   expect(system).toHaveClass("menu-item");
   expect(system).not.toHaveClass("btn");
   expect(system.firstElementChild).toHaveClass("ck");
