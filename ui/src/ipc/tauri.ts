@@ -53,6 +53,14 @@ export class TauriApi implements Api {
     return invoke<Project[]>("project_add", { input });
   }
 
+  projectClone(url: string, destDir: string): Promise<Project> {
+    return invoke<Project>("project_clone", { url, destDir });
+  }
+
+  projectCreate(name: string, parentDir: string): Promise<Project> {
+    return invoke<Project>("project_create", { name, parentDir });
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     let cancelled = false;
     const pending = listen<EventPayload[E]>(event, e => {

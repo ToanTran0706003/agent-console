@@ -10,6 +10,18 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
 
+/** Mirror of `repo_name_from_url` in `crates/ac-core/src/projects.rs`: the last segment of a URL or path, without `.git`. */
+function repoNameFromUrl(url: string): string | null {
+  const last = url.trim().replace(/[/\\]+$/, "").split(/[/:\\]/).pop() ?? "";
+  const name = last.endsWith(".git") ? last.slice(0, -4) : last;
+  return name === "" ? null : name;
+}
+
+/** Mirror of the core's check: not empty, no `<>:"/\|?*` or control characters, not ending in a dot. */
+function validProjectName(name: string): boolean {
+  return name !== "" && !name.endsWith(".") && !/[<>:"/\\|?*\u0000-\u001f]/.test(name);
+}
+
 /**
  * In-memory `Api`: the browser dev server (`npm --prefix ui run dev`) and every UI test run on it.
  * Each command is appended to `calls`; subscriptions (`on`) and the `emit` helper are not commands, so
@@ -97,6 +109,22 @@ export class FakeApi implements Api {
     return this.insertProjects(drafts);
   }
 
+  /** A URL with "missing" in it fails like a repository that does not exist; any other becomes a Repo project named after the URL. */
+  async projectClone(url: string, destDir: string): Promise<Project> {
+    this.log("projectClone", url, destDir);
+    const name = repoNameFromUrl(url);
+    if (!name) throw new Error("Invalid Git URL");
+    if (url.includes("missing")) throw new Error("fatal: repository not found");
+    return this.insertNewRepo(name, `${destDir}\\${name}`);
+  }
+
+  async projectCreate(name: string, parentDir: string): Promise<Project> {
+    this.log("projectCreate", name, parentDir);
+    const clean = name.trim();
+    if (!validProjectName(clean)) throw new Error("Invalid project name");
+    return this.insertNewRepo(clean, `${parentDir}\\${clean}`);
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
@@ -120,6 +148,11 @@ export class FakeApi implements Api {
       if (repo) return { kind: "repo", path, name: repo.name, repos: [repo] };
     }
     throw new Error(`Folder does not exist: ${path}`);
+  }
+
+  private insertNewRepo(name: string, path: string): Project {
+    const [added] = this.insertProjects([{ name, root_path: path, kind: "repo", repos: [{ name, path, default_branch: "main" }] }]);
+    return added!;
   }
 
   /** All or nothing, like the core: a taken name rejects the whole call. Announces the new list. */

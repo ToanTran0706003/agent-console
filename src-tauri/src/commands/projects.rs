@@ -34,3 +34,23 @@ pub async fn project_add(app: AppHandle, input: AddProjectInput) -> Result<Vec<P
     let core = state::core(&app)?;
     blocking(move || core.projects.add(input)).await
 }
+
+#[tauri::command]
+pub async fn project_clone(
+    app: AppHandle,
+    url: String,
+    dest_dir: String,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.projects.clone(&url, &PathBuf::from(dest_dir))).await
+}
+
+#[tauri::command]
+pub async fn project_create(
+    app: AppHandle,
+    name: String,
+    parent_dir: String,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.projects.create(&name, &PathBuf::from(parent_dir))).await
+}

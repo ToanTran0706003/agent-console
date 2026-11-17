@@ -299,7 +299,7 @@ test("load fills the store and projects-changed replaces it", async () => {
   - `ProjectService::create(&self, name: &str, parent_dir: &Path) -> Result<Project>` — name trimmed; empty or containing any of `<>:"/\|?*` or ending with `.`/space → `Invalid("Invalid project name")`; target exists → `Conflict`; creates the folder, `git init -b main`, `git commit --allow-empty -m "Initial commit"`; git identity missing → `CoreError::Git` with git's message ("Please tell me who you are…") kept intact; then `add(Repo)`.
   - Commands `project_clone(url, dest_dir)`, `project_create(name, parent_dir)`; Api `projectClone(url: string, destDir: string): Promise<Project>`, `projectCreate(name: string, parentDir: string): Promise<Project>`; FakeApi: clone fails with `"fatal: repository not found"` when the URL contains `missing`, otherwise adds a Repo project named by the URL; create applies the same name validation.
 
-- [ ] **Step 1: Write the failing tests** `crates/ac-core/tests/project_clone_create.rs`:
+- [x] **Step 1: Write the failing tests** `crates/ac-core/tests/project_clone_create.rs`:
 
 ```rust
 use ac_core::{events::NullSink, projects::repo_name_from_url, testing::{temp_dir, TestRepo}, Core};
@@ -359,11 +359,14 @@ fn create_new_project() {
 }
 ```
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_clone_create` → FAIL: `cannot find function repo_name_from_url`.
-- [ ] **Step 3: Implement** per Interfaces, then commands and Api/Fake.
-- [ ] **Step 4: Run.** → 5 passed.
-- [ ] **Step 5:** `npm run check` → pass.
-- [ ] **Step 6: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T04): clone and create projects"`
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_clone_create` → FAIL: `cannot find function repo_name_from_url`.
+- [x] **Step 3: Implement** per Interfaces, then commands and Api/Fake.
+- [x] **Step 4: Run.** → 5 passed.
+- [x] **Step 5:** `npm run check` → pass.
+- [x] **Step 6: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T04): clone and create projects"`
+
+> DEVIATION: `ProjectService::clone` takes `self: &Arc<Self>`, not `&self`. `Core::projects` is an `Arc<ProjectService>` and the plan's test calls `core.projects.clone(url, dest)`; with `&self` that resolves to `Arc::clone` (RED: `E0061 this method takes 0 arguments but 2 arguments were supplied`), because Rust takes the first step of the receiver's deref chain that has a method of that name and `Arc<T>: Clone` comes before the deref to `ProjectService`. Consequence for M2+: a bare `.clone()` on an `Arc<ProjectService>` now means this method, so pass the service on as `Arc::clone(&projects)` (for example when `Core::open` builds `SessionService` in M2-T04).
+> Extras beyond the plan: `repo_name_from_url` also trims a trailing `\`. `clone` and `create` refuse before running git when the project name is taken (ignoring case), the parent folder is missing (`Folder does not exist: …`) or the target exists (`Folder already exists: <target>`); an unusable URL says `Invalid Git URL`. A folder this call made is removed again when git fails or when adding the project fails (a clone that fails leaves nothing, and a retry is not blocked by a leftover). `create` also refuses control characters, and its first commit runs with `-c commit.gpgsign=false` so a signing key configured for real work cannot block it. Extra tests: Rust `repo_name_from_url_edges`, `create_refuses_bad_names_and_taken_names_without_touching_disk`, `clone_refuses_a_taken_project_name_before_cloning`; two more cases in `ui/src/ipc/fake.projects.test.ts` (clone adds / fails on "missing" / refuses a taken name; create trims and validates).
 
 ---
 

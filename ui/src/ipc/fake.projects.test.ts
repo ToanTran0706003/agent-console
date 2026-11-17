@@ -67,3 +67,21 @@ test("projectAdd repo takes a repo that sits inside a scanned folder by its own 
   const [added] = await api.projectAdd({ path: repo.path, mode: "repo" });
   expect(added).toMatchObject({ name: "solo", kind: "repo", root_path: repo.path });
 });
+
+test("projectClone adds a Repo project named after the URL; a URL with 'missing' fails like git", async () => {
+  const api = new FakeApi();
+  const p = await api.projectClone("https://host/org/shiny.git", "C:\\code");
+  expect(p).toMatchObject({ name: "shiny", kind: "repo", root_path: "C:\\code\\shiny" });
+  expect(await api.projectsList()).toHaveLength(4);
+  await expect(api.projectClone("https://host/org/missing.git", "C:\\code")).rejects.toThrow("fatal: repository not found");
+  await expect(api.projectClone("https://host/org/shiny", "C:\\code")).rejects.toThrow('A project named "shiny" already exists');
+  expect(await api.projectsList()).toHaveLength(4);
+});
+
+test("projectCreate trims the name and refuses names Windows cannot use", async () => {
+  const api = new FakeApi();
+  expect((await api.projectCreate("  my-project ", "C:\\code")).name).toBe("my-project");
+  for (const bad of ["", "a/b", "a\\b", "a:b", "ends."]) {
+    await expect(api.projectCreate(bad, "C:\\code")).rejects.toThrow("Invalid project name");
+  }
+});

@@ -105,6 +105,80 @@ impl ProjectService {
         Ok(all.into_iter().filter(|p| ids.contains(&p.id)).collect())
     }
 
+    /// `git clone`s `url` into `dest_dir/<repo name>` and adds the clone as a Repo project. Nothing is
+    /// cloned over an existing folder; a failed clone leaves no folder behind.
+    ///
+    /// The receiver is `&Arc<Self>` on purpose. `Core::projects` is an `Arc<ProjectService>`, and for a plain
+    /// `&self` method `core.projects.clone(url, dir)` resolves to `Arc::clone` first and then fails on the
+    /// argument count. The price: `.clone()` with no arguments on an `Arc<ProjectService>` names this method,
+    /// so clone the `Arc` as `Arc::clone(&projects)`.
+    pub fn clone(self: &Arc<Self>, url: &str, dest_dir: &Path) -> Result<Project> {
+        let url = url.trim();
+        let name = repo_name_from_url(url)
+            .ok_or_else(|| CoreError::Invalid("Invalid Git URL".to_string()))?;
+        let target = free_target(dest_dir, &name)?;
+        self.ensure_name_free(&name)?; // before the slow part
+        git::run_git(dest_dir, &["clone", "--", url, &target.to_string_lossy()])
+            .inspect_err(|_| discard(&target))?;
+        self.add_created(&target)
+    }
+
+    /// Makes `parent_dir/<name>` a new Git repository (`git init -b main` plus an empty first commit)
+    /// and adds it as a Repo project. A failure leaves no folder behind.
+    pub fn create(&self, name: &str, parent_dir: &Path) -> Result<Project> {
+        let name = name.trim();
+        if !valid_project_name(name) {
+            return Err(CoreError::Invalid("Invalid project name".to_string()));
+        }
+        let target = free_target(parent_dir, name)?;
+        self.ensure_name_free(name)?;
+        std::fs::create_dir(&target)?;
+        git::run_git(&target, &["init", "-b", "main"])
+            .and_then(|_| {
+                // `-c`: a signing key the user configured for real work must not block this bootstrap commit
+                git::run_git(
+                    &target,
+                    &[
+                        "-c",
+                        "commit.gpgsign=false",
+                        "commit",
+                        "--allow-empty",
+                        "-m",
+                        "Initial commit",
+                    ],
+                )
+            })
+            .inspect_err(|_| discard(&target))?;
+        self.add_created(&target)
+    }
+
+    /// Adds a repo this call has just made; if that fails, the folder goes again.
+    fn add_created(&self, target: &Path) -> Result<Project> {
+        let added = self.add(AddProjectInput {
+            path: target.to_string_lossy().into_owned(),
+            mode: AddMode::Repo,
+        });
+        match added {
+            Ok(mut projects) if !projects.is_empty() => Ok(projects.remove(0)),
+            Ok(_) => Err(CoreError::Invalid("No project was added".to_string())),
+            Err(e) => {
+                discard(target);
+                Err(e)
+            }
+        }
+    }
+
+    fn ensure_name_free(&self, name: &str) -> Result<()> {
+        let taken = column(&self.db.conn(), "SELECT name FROM projects")?;
+        if taken
+            .iter()
+            .any(|n| n.to_lowercase() == name.to_lowercase())
+        {
+            return Err(name_taken(name));
+        }
+        Ok(())
+    }
+
     fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
@@ -222,6 +296,52 @@ fn drafts(scan: ScanResult, mode: AddMode) -> Result<Vec<Draft>> {
             kind: ProjectKind::Folder,
             repos: Vec::new(),
         }]),
+    }
+}
+
+/// The repository name a Git URL or local path ends in: `https://h/org/repo.git`, `https://h/org/repo/`,
+/// `git@h:org/repo.git` and `C:\code\repo` all give `repo`. `None` when nothing is left.
+pub fn repo_name_from_url(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches(['/', '\\']);
+    let last = url.rsplit(['/', ':', '\\']).next()?;
+    let name = last.strip_suffix(".git").unwrap_or(last);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// A folder name Windows accepts and a project can be called: not empty, none of `<>:"/\|?*`
+/// or control characters, not ending in a dot.
+fn valid_project_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.ends_with('.')
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+}
+
+/// `parent/name` for a folder this call is about to create: `parent` must exist, the folder must not.
+fn free_target(parent: &Path, name: &str) -> Result<PathBuf> {
+    if !parent.is_dir() {
+        return Err(CoreError::Invalid(format!(
+            "Folder does not exist: {}",
+            parent.display()
+        )));
+    }
+    let target = parent.join(name);
+    if target.exists() {
+        return Err(CoreError::Conflict(format!(
+            "Folder already exists: {}",
+            target.display()
+        )));
+    }
+    Ok(target)
+}
+
+/// Removes a folder this call created (best effort); never used on anything the user had.
+fn discard(created: &Path) {
+    if created.exists() {
+        if let Err(e) = std::fs::remove_dir_all(created) {
+            tracing::warn!("could not remove {}: {e}", created.display());
+        }
     }
 }
 

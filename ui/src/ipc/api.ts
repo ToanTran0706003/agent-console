@@ -26,6 +26,10 @@ export interface Api {
   projectScanFolder(path: string): Promise<ScanResult>;
   /** Creates the project(s) `input.mode` asks for; resolves with the new ones. */
   projectAdd(input: AddProjectInput): Promise<Project[]>;
+  /** `git clone`s `url` into `destDir/<repo name>` and adds it. Rejects with git's message when the clone fails. */
+  projectClone(url: string, destDir: string): Promise<Project>;
+  /** Makes `parentDir/<name>` a Git repository (branch main, one empty commit) and adds it. */
+  projectCreate(name: string, parentDir: string): Promise<Project>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

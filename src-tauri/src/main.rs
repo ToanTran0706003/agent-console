@@ -32,7 +32,9 @@ fn main() {
             commands::app::settings_set,
             commands::projects::projects_list,
             commands::projects::project_scan_folder,
-            commands::projects::project_add
+            commands::projects::project_add,
+            commands::projects::project_clone,
+            commands::projects::project_create
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");
