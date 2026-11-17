@@ -1,5 +1,7 @@
 # Design: Agent Console
 
+> Superseded by [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Kept as historical context; the current tokens, controls and user decisions are defined there.
+
 Consumer messaging world: Messenger-class polish on a conversation-first layout. Chosen by the user on 16/11/2026, replacing a same-day VS Code + GitHub direction (not kept in this repo). Reference implementation: the final CSS layer "CONSUMER MESSAGING" plus the "redesign 16/11: Orca parity" layer in `docs/design/mockup.html`, plus conversation rows with role avatar, presence dot and one preview line (`drawList`).
 
 ## Layout

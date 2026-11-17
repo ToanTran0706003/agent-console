@@ -1,69 +1,213 @@
-/* Design tokens (docs/design/DESIGN.md). Light is the default; `applyTheme` sets <html data-theme>. */
+/* DESIGN_SYSTEM.md sections 2.1-2.3. applyTheme resolves system on <html data-theme>. */
 :root,
 [data-theme="light"] {
-  --canvas: #f2f2f7;
-  --surface: #ffffff;
-  --shell: #ffffff; /* title bar and sidebar (mockup `--shell`) */
-  --hover: #f2f2f7; /* hovered row, pill background (mockup `--hover`) */
-  --bg2: #f2f2f7;
-  --bg3: #e9e9eb;
-  --line: #e5e5ea;
-  --line-strong: #d1d1d6;
-  --text: #111113;
-  --sub: #636366;
-  --faint: #6e6e73;
+  color-scheme: light;
+  /* surfaces */
+  --background: #ffffff;          /* main pane (chat, files, settings page) */
+  --foreground: #0a0a0a;
+  --card: #ffffff;                /* details pane, settings group, dialog base */
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;             /* menus, popovers, palette */
+  --popover-foreground: #0a0a0a;
+  --sidebar: #f5f5f5;             /* title bar, sidebar, status bar (the shell) */
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-accent: #eaeaea;      /* selected row in the shell */
+  --sidebar-accent-foreground: #171717;
+  --sidebar-border: #e5e5e5;
+  /* actions */
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;               /* fields, code blocks, table heads */
+  --muted-foreground: #696969;    /* secondary text */
+  --accent: #f5f5f5;              /* ghost hover, menu hover */
+  --accent-foreground: #171717;
+  --hover-fill: #f5f5f5;          /* row hover on --background / --card (shell rows use --sidebar-accent) */
+  --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (Orca black/8) */
+  /* lines and rings */
+  --border: #e5e5e5;
+  --input: #e5e5e5;
+  --control-border: #8c8c8c;      /* [dev] checkbox, switch-off, radio edge: 3.36:1 on white */
+  --ring: #8c8c8c;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.36:1 */
+  --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
+  --split-divider: #868690;       /* Orca; 3.6:1 on white */
+  /* state */
+  --destructive: #e40014;
+  --destructive-foreground: #ffffff;
+  --status-success: #147638;
+  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
+  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
+  --status-warning: #ca8a04;
+  --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
+  --agent-working: #a16207;       /* [dev] Orca yellow-500 is ~1.9:1 on white; 4.92:1 */
+  --agent-question: #ea580c;      /* dot / icon, 3.56:1 on white */
+  --agent-question-text: #c2410c; /* text, 5.18:1 */
+  --unread: #3b82f6;
+  --link: #0969da;                /* 5.19:1 */
+  /* chat */
+  --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
+  --diff-add-bg: color-mix(in srgb, var(--status-success) 12%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --terminal-bg: #0f1720;
+  --terminal-fg: #d8dee9;
+  /* overlays and elevation */
+  --overlay: rgb(0 0 0 / 0.55);
+  --dialog-surface: color-mix(in srgb, var(--background) 96%, transparent);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-menu: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
+  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
+  --shadow-dialog: 0 20px 60px rgb(0 0 0 / 0.28);
+  --menu-border: rgb(0 0 0 / 0.07);
+  --dialog-border: rgb(0 0 0 / 0.14);
+  --focus-fill-menu: rgb(0 0 0 / 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #f0f0f0;
+  --card: #171717;
+  --card-foreground: #f0f0f0;
+  --popover: #171717;
+  --popover-foreground: #f0f0f0;
+  --sidebar: #2a2a2a;             /* Orca "lifted worktree sidebar": 1.38:1 vs --background */
+  --sidebar-foreground: #f0f0f0;
+  --sidebar-accent: #353535;
+  --sidebar-accent-foreground: #f0f0f0;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --primary: #e5e5e5;
+  --primary-foreground: #171717;
+  --secondary: #262626;
+  --secondary-foreground: #f0f0f0;
+  --muted: #262626;
+  --muted-foreground: #acacac;
+  --accent: #404040;
+  --accent-foreground: #f0f0f0;
+  --hover-fill: color-mix(in srgb, #404040 50%, transparent);   /* Orca ghost: dark:hover:bg-accent/50 */
+  --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
+  --border: rgb(255 255 255 / 0.07);
+  --input: rgb(255 255 255 / 0.15);
+  --control-border: #737373;      /* 3.78:1 on card, 3.03:1 on sidebar */
+  --ring: #737373;
+  --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
+  --split-divider: #71717a;
+  --destructive: #ff6568;
+  --destructive-foreground: #450a0a;
+  --status-success: #86efac;
+  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
+  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
+  --status-warning: #eab308;
+  --status-warning-text: #eab308;
+  --agent-working: #eab308;       /* 9.35:1 on card */
+  --agent-question: #f97316;
+  --agent-question-text: #fdba74; /* 10.63:1 on card */
+  --unread: #60a5fa;
+  --link: #4493f8;                /* 5.78:1 on card */
+  --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
+  --diff-add-bg: color-mix(in srgb, var(--status-success) 12%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--destructive) 14%, transparent);
+  --terminal-bg: #0a0e14;
+  --terminal-fg: #d4dae3;
+  --overlay: rgb(0 0 0 / 0.55);
+  --dialog-surface: rgb(23 23 23 / 0.96);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5);
+  --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45);
+  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.5);
+  --shadow-dialog: 0 24px 72px rgb(0 0 0 / 0.55);
+  --menu-border: rgb(255 255 255 / 0.09);
+  --dialog-border: rgb(255 255 255 / 0.14);
+  --focus-fill-menu: rgb(255 255 255 / 0.14);
+}
+
+:root {
+  /* font */
+  --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* radius (Orca: --radius .625rem and calc multipliers) */
+  --radius: 10px;
+  --radius-sm: 6px;   /* 0.6 x */
+  --radius-md: 8px;   /* 0.8 x: buttons, inputs, rows, menu items, tabs */
+  --radius-lg: 10px;  /* dialog, user message, option tile */
+  --radius-xl: 14px;  /* settings group, composer, permission card */
+  --radius-menu: 12px;/* Orca menu-surface */
+  --radius-full: 9999px;
+  /* spacing, 4 px base */
+  --space-0: 0; --space-1: 4px; --space-1h: 6px; --space-2: 8px; --space-2h: 10px; --space-3: 12px;
+  --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  /* control heights */
+  --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-lg: 40px; --h-field-compact: 28px;
+  /* layout */
+  --chat-max: 46rem;          /* 736 px, Orca --chat-content-max-width */
+  --settings-max: 49rem;      /* 784 px */
+  --z-sticky: 10; --z-dialog: 50; --z-popover: 60; --z-menu: 70; --z-tooltip: 90; --z-toast: 100;
+  /* motion */
+  --dur-fast: 120ms;   /* hover colour, icon fade */
+  --dur-base: 150ms;   /* default state transition (Tailwind default) */
+  --dur-enter: 200ms;  /* dialog, popover, menu enter (Orca duration-200) */
+  --dur-exit: 140ms;   /* about 70% of enter */
+  --dur-slow: 300ms;   /* panel slide, never longer */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* P1 compatibility (section 2.4); removed only after consumers migrate in P9. */
+:root,
+[data-theme="light"],
+[data-theme="dark"] {
+  --canvas: var(--background);
+  --surface: var(--card);
+  --shell: var(--sidebar);
+  --bg2: var(--muted);
+  --bg3: var(--sidebar-accent);
+  --hover: var(--sidebar-accent);
+  --line: var(--border);
+  --line-strong: var(--input);
+  --text: var(--foreground);
+  --sub: var(--muted-foreground);
+  --faint: var(--muted-foreground);
+  --ok: var(--status-success);
+  --ok-soft: var(--status-success-bg);
+  --warn: var(--status-warning-text);
+  --warn-soft: color-mix(in srgb, var(--status-warning) 12%, transparent);
+  --bad: var(--destructive);
+  --bad-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --org: var(--agent-question-text);
+  --org-soft: color-mix(in srgb, var(--agent-question) 12%, transparent);
+  --term: var(--terminal-bg);
+  --termtext: var(--terminal-fg);
+  --shadow: var(--shadow-xs);
+  --r: var(--radius-xl);
+  --mono: var(--font-mono);
+}
+
+/* Keep the legacy blue family until each owning package migrates its consumers. */
+:root,
+[data-theme="light"] {
   --blue: #1f5eff;
   --blue-soft: #e8efff;
   --acc: #1650f0;
   --acc-hover: #1243c8;
   --on-acc: #ffffff;
   --bub: #e9e9eb;
-  --ok: #1a7f37;
-  --ok-soft: #e7f4ea;
-  --warn: #8a5a00;
-  --warn-soft: #fff5dd;
-  --bad: #c42b1c;
-  --bad-soft: #fdeceb;
-  --org: #b54708;
-  --org-soft: #fff1e6;
   --branch: #1f5eff;
   --badge: #ff3b30;
-  --term: #0f1720;
-  --termtext: #d8dee9;
-  --shadow: 0 1px 2px rgba(17, 17, 19, 0.06);
-  --r: 12px;
 }
 
 [data-theme="dark"] {
-  --canvas: #000000;
-  --surface: #1c1c1e;
-  --shell: #0e0e10;
-  --hover: #2c2c2e;
-  --bg2: #0e0e10;
-  --bg3: #2c2c2e;
-  --line: #2c2c2e;
-  --line-strong: #3a3a3c;
-  --text: #f2f2f7;
-  --sub: #aeaeb2;
-  --faint: #98989d;
   --blue: #1f5eff;
   --blue-soft: rgba(76, 141, 255, 0.18);
   --acc: #4c8dff;
   --acc-hover: #6ea2ff;
   --on-acc: #ffffff;
   --bub: #2c2c2e;
-  --ok: #3fb950;
-  --ok-soft: rgba(63, 185, 80, 0.14);
-  --warn: #d6a243;
-  --warn-soft: rgba(214, 162, 67, 0.13);
-  --bad: #f47067;
-  --bad-soft: rgba(244, 112, 103, 0.13);
-  --org: #e8935a;
-  --org-soft: rgba(232, 147, 90, 0.13);
   --branch: #7fb0ff;
   --badge: #ff3b30;
-  --term: #0a0e14;
-  --termtext: #d4dae3;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --r: 12px;
 }

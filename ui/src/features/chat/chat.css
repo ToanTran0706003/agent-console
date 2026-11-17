@@ -53,7 +53,7 @@
 }
 
 /* the state: its colour and its word (S-GL-7) */
-.cchip {
+.ch-state {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -62,17 +62,18 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: auto;
 }
-.cchip.work {
+.ch-state.work {
   color: var(--warn);
 }
-.cchip.attention {
+.ch-state.attention {
   color: var(--org);
 }
-.cchip.fail {
+.ch-state.fail {
   color: var(--bad);
 }
-.cchip.done {
+.ch-state.done {
   color: var(--ok);
 }
 

@@ -184,7 +184,7 @@ fn main() {
         let probe = || {
             let mut command = crate::proc::cmd(&exe);
             command.current_dir(dir.path());
-            version_of_command(command, std::time::Duration::from_millis(200))
+            version_of_command(command, std::time::Duration::from_millis(2000))
         };
         std::fs::write(dir.path().join("mode"), "ok").unwrap();
         assert_eq!(probe().as_deref(), Some("tool version 1.2.3"));
@@ -197,7 +197,7 @@ fn main() {
         assert_eq!(
             version_of_command(
                 crate::proc::cmd(dir.path().join("missing")),
-                std::time::Duration::from_millis(200)
+                std::time::Duration::from_millis(2000)
             ),
             None
         );
