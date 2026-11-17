@@ -32,6 +32,8 @@ type UiData = {
   currentSessionId: string | null;
   viewer: Viewer | null;
   sidebarCollapsed: boolean;
+  sidebarNarrow: boolean;
+  sidebarPinnedOpen: boolean;
   hostFilter: string | null;
   theme: Theme;
   language: Language;
@@ -83,6 +85,8 @@ const initial = (): UiData => ({
   currentSessionId: null,
   viewer: null,
   sidebarCollapsed: false,
+  sidebarNarrow: false,
+  sidebarPinnedOpen: false,
   hostFilter: null,
   theme: "system",
   language: "vi",
@@ -141,7 +145,7 @@ export const useUi = create<UiState>()((set, get) => ({
   openViewer: viewer => set({ viewer }),
   closeViewer: () => set({ viewer: null }),
   setSidebarCollapsed: collapsed => {
-    set({ sidebarCollapsed: collapsed });
+    set({ sidebarCollapsed: collapsed, sidebarPinnedOpen: !collapsed });
     // `settings.sidebar` is saved whole, so start from what is stored now: it also holds the M2 list options.
     const api = currentApi();
     api
@@ -178,3 +182,7 @@ export const useUi = create<UiState>()((set, get) => ({
 }));
 
 resetters.push(() => useUi.getState().reset());
+
+/** Auto-collapse is presentation only: it must never overwrite the saved preference. */
+export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen">) =>
+  s.sidebarCollapsed || (s.sidebarNarrow && !s.sidebarPinnedOpen);

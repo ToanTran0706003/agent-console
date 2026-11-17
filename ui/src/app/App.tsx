@@ -18,10 +18,11 @@ import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
 import { UI_SCALES, useSettings } from "../state/settings";
-import { useUi } from "../state/ui";
+import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
 import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
+import { Icon } from "../ui/Icon";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
@@ -38,7 +39,7 @@ function AppBody() {
   const api = useApi();
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
-  const collapsed = useUi(s => s.sidebarCollapsed);
+  const collapsed = useUi(sidebarIsCollapsed);
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
   const dialog = useUi(s => s.dialog);
@@ -48,6 +49,14 @@ function AppBody() {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
   const scale = useSettings(s => s.settings?.ui_scale);
   const scaleSaves = useRef(Promise.resolve());
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 999px)");
+    const update = () => useUi.setState({ sidebarNarrow: media.matches });
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(errorText(e)));
@@ -95,7 +104,7 @@ function AppBody() {
     "mod+b",
     () => {
       const ui = useUi.getState();
-      ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+      ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     },
     { enabled: phase.name === "ready" },
   );
@@ -144,7 +153,7 @@ function AppBody() {
       <TitleBar />
       <Sidebar />
       <main className="main">
-        {view === "chat" && <ErrorBoundary key="chat"><ChatView /></ErrorBoundary>}
+        {view === "chat" && <ErrorBoundary key="chat">{openSession ? <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings"><SettingsPage /></ErrorBoundary>}
       </main>
@@ -181,9 +190,20 @@ function StartupFailure({ message }: { message: string }) {
       <h1>{t("app.startupError")}</h1>
       <p>{message}</p>
       {/* the window has no frame: without this the only way out would be Alt+F4 */}
-      <button type="button" onClick={() => void api.windowClose()}>
+      <button type="button" className="btn btn-default btn-sm" onClick={() => void api.windowClose()}>
         {t("common.close")}
       </button>
     </div>
   );
+}
+
+function ShellEmpty() {
+  const t = useT();
+  return <div className="main-empty" data-testid="shell-empty">
+    <Icon name="chat" size={32} strokeWidth={1.5} />
+    <h1>{t("shell.emptyTitle")}</h1>
+    <p>{t("main.empty")}</p>
+    <button type="button" className="btn btn-default btn-sm" onClick={() => useUi.getState().openCreate()}>{t("shell.newSession")}</button>
+    <kbd className="kbd">Ctrl N</kbd>
+  </div>;
 }
