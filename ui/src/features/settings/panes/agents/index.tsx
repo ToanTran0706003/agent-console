@@ -63,15 +63,14 @@ export function AgentsSection(props: PreferenceProps) {
   }, [api]);
 
   return <>
-    <SettingsGroup title={t("settings.a.openAs")}>
+    {/* single-row settings share one untitled group: a title would only repeat the row label */}
+    <SettingsGroup>
       {visible("agents.mode") && <SettingsRow id="agents.mode" label={t("settings.a.openAs")} description={t("settings.a.openAsDescription")} error={errors["agents.mode"]}>
         <Segmented label={t("settings.a.openAs")} value={s.default_mode} options={[
           { value: "chat", label: t("settings.a.chat") },
           { value: "terminal", label: t("create.modeTerminal") },
         ]} onChange={default_mode => void save("agents.mode", { default_mode })} />
       </SettingsRow>}
-    </SettingsGroup>
-    <SettingsGroup title={t("settings.agent")}>
       {visible("agents.default") && <SettingsRow id="agents.default" label={t("settings.agent")} description={t("settings.a.defaultDescription")} error={errors["agents.default"]}>
         <select id="agents.default" className="select" value={s.default_agent} onChange={e => void save("agents.default", { default_agent: e.target.value as AgentKind })}>
           {AGENTS.map(agent => <option key={agent} value={agent}>{t(`agent.${agent}`)}</option>)}

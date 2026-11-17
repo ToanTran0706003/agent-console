@@ -11,11 +11,11 @@ import css from "./agents.css?raw";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-4
-it("renders the six Agents groups in order, with a searchable anchor and description on every row", async () => {
+it("renders the Agents groups in order (single-row settings share one untitled group), with a searchable anchor and description on every row", async () => {
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
   await screen.findByLabelText("Default agent");
   expect([...container.querySelectorAll("[data-settings-group-heading]")].map(node => node.textContent)).toEqual([
-    "Open agents as", "Default agent", "Permissions", "Installed", "Executable paths", "Keep computer awake",
+    "Permissions", "Installed", "Executable paths", "Keep computer awake",
   ]);
   for (const entry of pane.entries) {
     expect(entry.descKey, entry.id).toBeTruthy();
