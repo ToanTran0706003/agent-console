@@ -426,6 +426,52 @@ fn blocked_handle_does_not_block_another_session() {
     );
 }
 
+// S-CH-1: sending to a CLI that never reads stdin must leave Sleep responsive.
+#[tokio::test]
+async fn nonreading_agent_does_not_block_send_or_sleep() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = dir.path().join("stdin.gate");
+    let t = rt(
+        "claude-steer.jsonl",
+        vec![(
+            "AC_FAKE_STDIN_GATE".into(),
+            gate.to_string_lossy().into_owned(),
+        )],
+    );
+    wait_until(|| gate.exists()).await;
+    assert!(t.core.chat.is_running(&t.session.id));
+    let chat = t.core.chat.clone();
+    let id = t.session.id.clone();
+    let (send_tx, send_rx) = std::sync::mpsc::channel();
+    let (sleep_tx, sleep_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let sent = chat.send(&id, &"x".repeat(2 * 1024 * 1024), vec![], false);
+        send_tx.send(sent).unwrap();
+        let start = std::time::Instant::now();
+        let slept = chat.sleep(&id);
+        sleep_tx.send((slept, start.elapsed())).unwrap();
+    });
+    let sent = send_rx.recv_timeout(Duration::from_secs(1));
+    if sent.is_err() {
+        std::fs::write(gate.with_extension("release"), b"release").unwrap();
+    }
+    let slept = sleep_rx.recv_timeout(Duration::from_secs(5));
+    worker.join().unwrap();
+    assert_eq!(
+        sent.expect("send blocked on the agent's full stdin pipe")
+            .unwrap(),
+        ac_core::model::SendOutcome::Sent
+    );
+    let (session, elapsed) = slept.expect("sleep blocked behind a stdin write");
+    assert!(elapsed < Duration::from_secs(5));
+    assert_eq!(session.unwrap().state, SessionState::Sleeping);
+    assert_eq!(
+        t.core.sessions.get(&t.session.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!t.core.chat.is_running(&t.session.id));
+}
+
 #[test]
 fn poisoned_handle_does_not_disable_runtime() {
     let t = rt("claude-stream-json-permission.jsonl", vec![]);

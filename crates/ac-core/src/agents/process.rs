@@ -1,13 +1,13 @@
 use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Child, ChildStdin, Stdio},
-    sync::{Arc, Mutex},
+    process::{Child, Stdio},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::Duration,
 };
 
-use crate::{proc, Result};
+use crate::{proc, CoreError, Result};
 
 const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -60,7 +60,7 @@ fn read_lines(mut reader: impl BufRead, cap: usize, mut on_line: impl FnMut(Stri
 pub struct LineProcess {
     child: Arc<Mutex<Child>>,
     job: proc::JobGuard,
-    stdin: Mutex<ChildStdin>,
+    stdin: mpsc::Sender<String>,
     pid: u32,
 }
 
@@ -83,7 +83,23 @@ impl LineProcess {
             .spawn()?;
         let pid = child.id();
         let job = proc::JobGuard::new(&child);
-        let stdin = Mutex::new(child.stdin.take().expect("piped stdin"));
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        // The queue is unbounded; its size is bounded by what the user sends.
+        let (input_tx, input_rx) = mpsc::channel::<String>();
+        // Detached: shutdown kills the process to break a blocked pipe write,
+        // and must never wait for this thread.
+        thread::spawn(move || {
+            for line in input_rx {
+                if let Err(e) = stdin
+                    .write_all(line.as_bytes())
+                    .and_then(|_| stdin.write_all(b"\n"))
+                    .and_then(|_| stdin.flush())
+                {
+                    tracing::debug!(%e, "agent pipe write failed");
+                    break;
+                }
+            }
+        });
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let child = Arc::new(Mutex::new(child));
@@ -115,17 +131,15 @@ impl LineProcess {
         Ok(Self {
             child,
             job,
-            stdin,
+            stdin: input_tx,
             pid,
         })
     }
 
     pub fn write_line(&self, line: &str) -> Result<()> {
-        let mut stdin = self.stdin.lock().unwrap();
-        stdin.write_all(line.as_bytes())?;
-        stdin.write_all(b"\n")?;
-        stdin.flush()?;
-        Ok(())
+        self.stdin
+            .send(line.to_owned())
+            .map_err(|_| CoreError::Process("agent input is closed".into()))
     }
 
     pub fn pid(&self) -> u32 {
