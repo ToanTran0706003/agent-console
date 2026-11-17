@@ -20,12 +20,14 @@ pub mod power;
 pub mod proc;
 pub mod projects;
 pub mod pty;
+pub mod session_index;
 pub mod sessions;
 pub mod settings;
 pub mod settings_blocks;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod usage;
+pub mod usage_analytics;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -77,6 +79,19 @@ pub struct Core {
 }
 
 impl Core {
+    /// Local opt-in token analytics. SQLite caches survive service and application restarts.
+    pub fn usage_stats(
+        &self,
+        range: Option<settings_blocks::usage::UsageRange>,
+    ) -> Result<usage_analytics::UsageStats> {
+        usage_analytics::UsageAnalytics::new(self.db.clone(), self.settings.clone()).stats(range)
+    }
+
+    pub fn session_search(&self, query: &str, limit: usize) -> Result<Vec<session_index::Hit>> {
+        session_index::SessionIndex::new(self.db.clone(), self.settings.clone())
+            .search(query, limit)
+    }
+
     pub fn create_session(&self, input: model::CreateSessionInput) -> Result<model::Session> {
         let session = self.sessions.create(input)?;
         self.ledger.on_session_created(&session)?;

@@ -113,7 +113,7 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let identity: (String, String) = conn
             .query_row(
                 "SELECT organization,last_authenticated_at FROM accounts WHERE id='a'",

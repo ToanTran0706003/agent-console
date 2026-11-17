@@ -45,7 +45,8 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
     default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
     auto_resume_on_restart: false, idle_sleep_minutes: null,
   },
-  source_control: {}, cleanup: {}, usage: {},
+  source_control: {}, cleanup: {},
+  usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
 };
 
 
