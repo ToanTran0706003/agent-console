@@ -30,6 +30,7 @@ type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message
 export default function App() {
   const api = useApi();
   const theme = useUi(s => s.theme);
+  const language = useUi(s => s.language);
   const collapsed = useUi(s => s.sidebarCollapsed);
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
@@ -40,6 +41,10 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
+  // a screen reader speaks the text in the language the page says it is in (index.html starts as `vi`)
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
