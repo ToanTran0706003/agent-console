@@ -574,4 +574,7 @@ export const en = {
   "a2a.claudeMissing": "Claude Code is not installed on this computer.",
   "a2a.codexMissing": "Codex is not installed on this computer.",
   "a2a.gitMissing": "Git was not found. Install Git to create worktrees.",
+  // --- A2-B sidebar density ---
+  "sidebar.a2b.showMore": "Show {n} more",
+  "sidebar.a2b.showLess": "Show less",
 } as const;

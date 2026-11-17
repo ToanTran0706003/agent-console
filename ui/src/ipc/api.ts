@@ -21,6 +21,9 @@ import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
+import type { UsageStats } from "../bindings/UsageStats";
+import type { UsageRange } from "../bindings/UsageRange";
+import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
 import type { PriorAttempts } from "../bindings/PriorAttempts";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
@@ -194,6 +197,10 @@ export interface Api {
   commitMessageSuggest(sessionId: string): Promise<string>;
   /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
   usageList(): Promise<UsageSnapshot[]>;
+  /** S-SE-14: local token analytics, empty until a provider is opted in. */
+  usageStats(range?: UsageRange): Promise<UsageStats>;
+  /** S-SE-14: at most 50 transcript hits; empty when search is disabled. */
+  sessionSearch(query: string): Promise<Hit[]>;
   /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */
   uiSetOpenSession(id: string | null): Promise<void>;
   /** Shows a test toast in the current language. Rejects with the reason when Windows refuses it. */

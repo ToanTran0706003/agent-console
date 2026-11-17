@@ -66,8 +66,8 @@ export function Modal(props: {
   useEffect(() => {
     const el = dialog.current!;
     const before = opener.current;
-    // keep focus a child already took (autoFocus); otherwise the first focusable, or the dialog itself
-    if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus();
+    // keep focus a child already took (autoFocus); otherwise the first focusable past the X (its tooltip would open), or the dialog itself
+    if (!el.contains(document.activeElement)) ([...el.querySelectorAll<HTMLElement>(FOCUSABLE)].find(e => !e.classList.contains("modal-x")) ?? el).focus();
     return () => {
       exiting.current?.cancel();
       if (before?.isConnected) before.focus();

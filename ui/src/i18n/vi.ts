@@ -575,4 +575,7 @@ export const vi: Record<keyof typeof en, string> = {
   "a2a.claudeMissing": "Claude Code chưa được cài trên máy này.",
   "a2a.codexMissing": "Codex chưa được cài trên máy này.",
   "a2a.gitMissing": "Không tìm thấy Git. Cài Git để tạo worktree.",
+  // --- A2-B sidebar density ---
+  "sidebar.a2b.showMore": "Hiện thêm {n} phiên",
+  "sidebar.a2b.showLess": "Thu gọn",
 };
