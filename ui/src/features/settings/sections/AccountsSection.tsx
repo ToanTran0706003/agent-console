@@ -1,92 +1,119 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../../bindings/Account";
 import type { Provider } from "../../../bindings/Provider";
 import { useT } from "../../../i18n";
 import { useApi } from "../../../ipc/context";
 import { errorText } from "../../../ipc/errorText";
-import { statusKey, useAccounts } from "../../../state/accounts";
-import { AccountStatus } from "../../accounts/AccountStatus";
-import { Field } from "../Field";
+import { accountDetail, statusKey, useAccounts } from "../../../state/accounts";
+import { useUi } from "../../../state/ui";
+import { Modal } from "../../../ui/Modal";
+import { Icon } from "../../../ui/Icon";
 import type { SectionProps } from "../controls";
+import "../../accounts/accounts.css";
 
-/** Reads the tools and who is logged in under each account (S-AC-10): when the page opens and on "Check again". */
-async function refresh() {
-  const store = useAccounts.getState();
-  await store.load();
-  await Promise.all([store.refreshHealth(), store.checkAccounts()]);
+/** Shared by Settings and the welcome flow: one provider, one selection, one hidden login. */
+export function ProviderAccounts({ provider }: { provider: Provider }) {
+  const t = useT();
+  const api = useApi();
+  const list = useAccounts(s => s.list);
+  const status = useAccounts(s => s.status);
+  const pending = useAccounts(s => s.pending[provider]);
+  const health = useAccounts(s => s.health);
+  const language = useUi(s => s.language);
+  const [removing, setRemoving] = useState<Account | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [pending?.url]);
+  const own = list.filter(a => a.provider === provider);
+  const active = own.find(a => a.is_default);
+  const system = status[statusKey(provider, null)];
+  const systemEmail = typeof system === "object" ? system.email : null;
+  const systemNeedsSignIn = provider === "codex" && !active && typeof system === "object" && system.state === "logged_out";
+  const activeStatus = active ? status[statusKey(provider, active.config_dir)] : undefined;
+  const activeNeedsSignIn = provider === "codex" && typeof activeStatus === "object" && activeStatus.state === "logged_out";
+  const disabled = busy || !!pending;
+  const installed = health === null || health[provider] !== null;
+  const name = t(`status.provider.${provider}`);
+  const run = async (action: () => Promise<unknown>) => {
+    if (disabled) return;
+    setBusy(true); setError("");
+    try { await action(); }
+    catch (e) { setError(`${t(`orca.${provider}.failed`)} ${errorText(e).replace(/^invalid:\s*/i, "")}`); }
+    finally { setBusy(false); }
+  };
+  return <section id={`accounts-${provider}`} aria-label={name} className="provider-group" data-row={`accounts.${provider}`}>
+    <header className="provider-heading"><h3><Icon name={provider === "claude" ? "claude" : "codex"} size={16} />{name}</h3>
+      <p>{t(`orca.${provider}.optional`)}</p>
+      {provider === "codex" && <p>{t("orca.codex.local")}</p>}
+    </header>
+    <div className="provider-card">
+      <div className="provider-setting"><strong>{t(`orca.${provider}.accounts`)}</strong><p>{t(`orca.${provider}.description`)}</p></div>
+      {activeNeedsSignIn && <p role="alert" className="account-error">{t("orca.codex.authWarning")}</p>}
+      <div className="provider-toolbar"><strong>{t("settings.section.accounts")}</strong><div>
+        <button type="button" className="acc-btn sm outline" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider))}>
+          {pending?.accountId === null ? <span className="account-spinner" /> : <Icon name="plus" size={12} />}{t("orca.add")}
+        </button>
+        {pending && <button type="button" className="acc-btn sm ghost" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}><Icon name="x" size={12} />{t("common.cancel")}</button>}
+      </div></div>
+      <p className="provider-caption">{t("orca.showing", { runtime: t("orca.runtime") })}</p>
+      {!installed && <p className="account-error" role="alert">{t("onboarding.notInstalled")}</p>}
+      {error && <p className="account-error" role="alert">{error}</p>}
+      {provider === "codex" && pending?.url && <div className="account-link" role="status">
+        <p>{t("orca.codex.linkNotice")}</p>
+        <button type="button" className="acc-btn sm ghost" onClick={() => {
+          if (!navigator.clipboard) { setError(t("orca.copyFailed")); return; }
+          void navigator.clipboard.writeText(pending.url!).then(() => setCopied(true), () => setError(t("orca.copyFailed")));
+        }}>{t(copied ? "orca.copied" : "orca.copyLink")}</button>
+        <button type="button" className="acc-btn sm ghost" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(errorText(e)))}>{t("orca.open")}</button>
+      </div>}
+      {provider === "codex" && !active && typeof system === "object" && system.state === "logged_out" && <p role="alert" className="account-error">{t("orca.codex.noLogin", { runtime: t("orca.runtime") })}</p>}
+      <button type="button" className={`provider-account system ${!active ? "active" : ""} ${systemNeedsSignIn ? "needs-sign-in" : ""}`} disabled={disabled} onClick={() => void run(() => useAccounts.getState().select(provider, null))}>
+        <span className="account-main"><span className="account-title">{systemEmail ? t("orca.systemEmail", { email: systemEmail }) : t("orca.system")}{!active && <span className="account-badge">{t("orca.active")}</span>}{systemNeedsSignIn && <span className="account-badge destructive">{t("orca.needsSignIn")}</span>}</span>
+          <small>{systemNeedsSignIn ? t("orca.codex.noLogin", { runtime: t("orca.runtime") }) : provider === "codex" && typeof system === "object" && system.method === "api_key" ? t("orca.codex.custom") : t(`orca.${provider}.systemHelp`, { runtime: t("orca.runtime") })}</small></span>
+      </button>
+      {own.length === 0 && <p className="account-empty">{t(`orca.${provider}.empty`, { runtime: t("orca.runtime") })}</p>}
+      {own.map(a => {
+        const entry = status[statusKey(provider, a.config_dir)];
+        const needsSignIn = typeof entry === "object" && entry.state === "logged_out";
+        const needsReauth = provider === "codex" && a.is_default && needsSignIn;
+        const reading = !entry || entry === "checking" || entry === "failed" || (typeof entry === "object" && entry.state === "unknown");
+        const email = typeof entry === "object" && entry.email ? entry.email : a.label;
+        const date = a.last_authenticated_at ? new Date(a.last_authenticated_at).toLocaleString(language, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+        const detail = [accountDetail(a, own), needsReauth ? t("orca.codex.outdated") : null, date].filter(Boolean).join(" · ");
+        return <div key={a.id} data-testid={`account-${a.id}`} role="group" aria-label={email} className={`provider-account ${a.is_default ? "active" : ""} ${needsReauth ? "needs-sign-in" : ""}`}>
+          <button type="button" className="account-select" disabled={disabled || (provider === "claude" && (needsSignIn || reading))} onClick={() => void run(() => useAccounts.getState().select(provider, a.id))}>
+            <span className="account-main"><span className="account-title">{email}<span className="account-badge">{t("orca.runtime")}</span>{a.is_default && <span className="account-badge">{t("orca.active")}</span>}{needsReauth && <span className="account-badge destructive">{t("orca.codex.needsReauth")}</span>}</span>
+              <small>{provider === "claude" && needsSignIn ? t("orca.signInNeeded") : detail}</small></span>
+          </button>
+          <div className="account-actions"><button type="button" className="acc-btn sm ghost" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>
+            {pending?.accountId === a.id ? <span className="account-spinner" /> : <Icon name="refresh" size={12} />}{t(provider === "claude" ? "orca.signInAgain" : "orca.reauthenticate")}
+          </button><button type="button" className="acc-btn sm ghost danger" disabled={disabled} onClick={() => setRemoving(a)}><Icon name="trash" size={12} />{t("orca.remove")}</button></div>
+        </div>;
+      })}
+    </div>
+    {removing && <Modal title={t(`orca.${provider}.removeTitle`)} width={480} onClose={() => { if (!busy) setRemoving(null); }} footer={<>
+      <button type="button" className="acc-btn" disabled={busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</button>
+      <button type="button" className="acc-btn danger" disabled={busy} onClick={() => void run(async () => { await useAccounts.getState().remove(removing.id); setRemoving(null); })}>{t("orca.removeAccount")}</button>
+    </>}><p className="ob-sub">{t(`orca.${provider}.removeBody`)}</p>{error && <p role="alert" className="account-error">{error}</p>}</Modal>}
+  </section>;
 }
 
-export function AccountsSection({ visible, searching = false }: SectionProps & { searching?: boolean }) {
+export function AccountsSection({ visible }: SectionProps & { searching?: boolean }) {
   const api = useApi();
   const t = useT();
-  const accounts = useAccounts(s => s.list);
-  const health = useAccounts(s => s.health);
-  const status = useAccounts(s => s.status);
-  const [adding, setAdding] = useState(false);
-  const [provider, setProvider] = useState<Provider>("claude");
-  const [label, setLabel] = useState("");
-  const [folder, setFolder] = useState("");
-  const [confirm, setConfirm] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState(false);
+  const target = useAccounts(s => s.targetProvider);
+  const root = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState("");
   useEffect(() => {
-    refresh().catch(e => setErrors({ list: errorText(e) }));
-  }, [api]);
-  const run = async (id: string, action: () => Promise<unknown>) => {
-    if (pending) return;
-    setPending(true);
-    try { await action(); setErrors(e => ({ ...e, [id]: "" })); setConfirm(null); }
-    catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); }
-    finally { setPending(false); }
-  };
-  const open = useAccounts.getState().openDialog;
-  const row = (a: Account) => {
-    const entry = status[statusKey(a.provider, a.config_dir)];
-    const installed = health === null || health[a.provider] !== null;
-    const loggedIn = typeof entry === "object" && entry.state === "logged_in";
-    return <div className="settings-account" key={a.id} data-testid={`account-${a.id}`} role="group" aria-label={a.label}>
-      {renaming?.id === a.id
-        ? <form onSubmit={e => { e.preventDefault(); void run(a.id, async () => { useAccounts.getState().set(await api.accountRename(a.id, renaming.draft)); setRenaming(null); }); }}>
-          <input aria-label={t("settings.accounts.renameLabel")} autoFocus value={renaming.draft}
-            onChange={e => setRenaming({ id: a.id, draft: e.target.value })}
-            onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setRenaming(null); } }} />
-          <button type="submit" disabled={pending || !renaming.draft.trim()}>{t("common.save")}</button>
-          <button type="button" onClick={() => setRenaming(null)}>{t("common.cancel")}</button>
-        </form>
-        : <strong>{a.label}</strong>}
-      <span>{a.config_dir ?? t("settings.accounts.signIn")}</span>
-      <AccountStatus provider={a.provider} configDir={a.config_dir} />
-      {installed && <button type="button" onClick={() => open({ kind: "login", provider: a.provider, configDir: a.config_dir, label: a.label })}>{t(loggedIn ? "settings.accounts.logInAgain" : "settings.accounts.logIn")}</button>}
-      {a.is_default ? <span className="settings-badge">{t("settings.accounts.default")}</span> : <button type="button" disabled={pending} onClick={() => void run(a.id, () => useAccounts.getState().setDefault(a.id))}>{t("settings.accounts.setDefault")}</button>}
-      {renaming?.id !== a.id && <button type="button" disabled={pending} onClick={() => setRenaming({ id: a.id, draft: a.label })}>{t("settings.accounts.rename")}</button>}
-      <button type="button" disabled={pending} onBlur={() => setConfirm(null)} onClick={() => { if (confirm !== a.id) setConfirm(a.id); else void run(a.id, () => useAccounts.getState().remove(a.id)); }}>{t(confirm === a.id ? "settings.accounts.removeConfirm" : "settings.accounts.remove")}</button>
-      {errors[a.id] && <p role="alert" className="settings-error">{errors[a.id]}</p>}
-    </div>;
-  };
-  return <>
-    {visible("accounts.list") && <Field id="accounts.list" label={t("settings.accounts.list")} error={errors.list}>
-      {(["claude", "codex"] as const).map(p => <div key={p}><h3>{t(`agent.${p}`)}</h3>{accounts.filter(a => a.provider === p).map(row)}</div>)}
-      <button type="button" onClick={() => void refresh().catch(e => setErrors(old => ({ ...old, list: errorText(e) })))}>{t("settings.accounts.refresh")}</button>
-    </Field>}
-    {visible("accounts.login") && <Field id="accounts.login" label={t("settings.accounts.signInOther")} description={t("settings.accounts.signInOtherHelp")}>
-      <button id="accounts.login" type="button" onClick={() => open({ kind: "add" })}>{t("settings.accounts.signInOther")}</button>
-    </Field>}
-    {visible("accounts.add") && <Field id="accounts.add" label={t("settings.accounts.add")}>
-      <button id="accounts.add" type="button" onClick={() => setAdding(!adding)}>{t("settings.accounts.add")}</button>
-    </Field>}
-      {(adding || searching) && <form onSubmit={e => {
-        e.preventDefault();
-        void run("add", async () => { useAccounts.getState().set(await api.accountAdd(provider, label.trim(), folder.trim() || null)); setAdding(false); setLabel(""); setFolder(""); });
-      }}>
-        {visible("accounts.provider") && <Field id="accounts.provider" label={t("settings.accounts.provider")}><select id="accounts.provider" value={provider} onChange={e => setProvider(e.target.value as Provider)}><option value="claude">{t("agent.claude")}</option><option value="codex">{t("agent.codex")}</option></select></Field>}
-        {visible("accounts.label") && <Field id="accounts.label" label={t("settings.accounts.label")}><input id="accounts.label" required value={label} onChange={e => setLabel(e.target.value)} /></Field>}
-        {visible("accounts.folder") && <Field id="accounts.folder" label={t("settings.accounts.folder")} description={t("settings.accounts.folderHelp")} error={errors.folder}><input id="accounts.folder" value={folder} onChange={e => setFolder(e.target.value)} /><button type="button" onClick={async () => { try { const path = await api.pickFolder(); if (path !== null) setFolder(path); setErrors(e => ({ ...e, folder: "" })); } catch (e) { setErrors(old => ({ ...old, folder: errorText(e) })); } }}>{t("settings.browse")}</button></Field>}
-        {errors.add && <p role="alert" className="settings-error">{errors.add}</p>}
-        {visible("accounts.save") && <Field id="accounts.save" label={t("settings.accounts.save")}><button id="accounts.save" type="submit" disabled={pending || !label.trim()}>{t("settings.accounts.save")}</button></Field>}
-      </form>}
-    {visible("accounts.setup") && <Field id="accounts.setup" label={t("settings.accounts.setup")} description={t("settings.accounts.setupHelp")}>
-      <button id="accounts.setup" type="button" onClick={() => useAccounts.getState().openSetup()}>{t("settings.accounts.setup")}</button>
-    </Field>}
-  </>;
+    const store = useAccounts.getState();
+    void store.load().then(() => Promise.all([store.refreshHealth(), store.checkAccounts()])).catch(() => setLoadError(t("orca.loadFailed")));
+  }, [api, t]);
+  useEffect(() => { if (target) root.current?.querySelector(`#accounts-${target}`)?.scrollIntoView?.({ block: "start" }); }, [target]);
+  return <div className="provider-accounts" ref={root}>
+    <p className="accounts-intro">{t("orca.optional")}</p>
+    {loadError && <p role="alert" className="account-error">{loadError}</p>}
+    {(["claude", "codex"] as const).map(provider => visible(`accounts.${provider}`) && <ProviderAccounts key={provider} provider={provider} />)}
+    {visible("accounts.setup") && <div className="accounts-setup" data-row="accounts.setup"><button type="button" className="acc-btn sm ghost" onClick={() => useAccounts.getState().openSetup()}>{t("settings.accounts.setup")}</button></div>}
+  </div>;
 }

@@ -52,6 +52,9 @@ pub struct AuthStatus {
     pub method: Option<AuthMethod>,
     pub email: Option<String>,
     pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub organization: Option<String>,
 }
 
 impl AuthStatus {
@@ -61,6 +64,7 @@ impl AuthStatus {
             method: None,
             email: None,
             plan: None,
+            organization: None,
         }
     }
 
@@ -70,6 +74,7 @@ impl AuthStatus {
             method: Some(method),
             email,
             plan,
+            organization: None,
         }
     }
 }
@@ -90,7 +95,10 @@ pub fn parse_claude(stdout: &str) -> AuthStatus {
             } else {
                 AuthMethod::Account
             };
-            AuthStatus::logged_in(method, text(&v["email"]), text(&v["subscriptionType"]))
+            let mut status =
+                AuthStatus::logged_in(method, text(&v["email"]), text(&v["subscriptionType"]));
+            status.organization = text(&v["orgName"]);
+            status
         }
         Some(false) => AuthStatus::of(AuthState::LoggedOut),
         None => AuthStatus::of(AuthState::Unknown),
@@ -107,7 +115,10 @@ pub fn parse_codex_account(result: &Value) -> AuthStatus {
             } else {
                 AuthMethod::Account
             };
-            AuthStatus::logged_in(method, text(&account["email"]), text(&account["planType"]))
+            let mut status =
+                AuthStatus::logged_in(method, text(&account["email"]), text(&account["planType"]));
+            status.organization = text(&account["workspaceName"]);
+            status
         }
         _ => AuthStatus::of(AuthState::Unknown),
     }

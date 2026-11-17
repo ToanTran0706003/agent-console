@@ -26,13 +26,27 @@ impl UsageTracker {
         used_percent: f64,
         resets_at: Option<String>,
     ) -> Result<()> {
-        self.db.conn().execute(
-            "INSERT INTO usage_snapshots(account_id, window, used_percent, resets_at, observed_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(account_id, window) DO UPDATE SET \
+        let conn = self.db.conn();
+        let provider_key = match provider {
+            Provider::Claude => "claude",
+            Provider::Codex => "codex",
+        };
+        let valid: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1 AND provider = ?2)",
+            params![account_id, provider_key],
+            |r| r.get(0),
+        )?;
+        if !valid && account_id != format!("system:{provider_key}") {
+            return Err(crate::CoreError::NotFound(account_id.into()));
+        }
+        conn.execute(
+            "INSERT INTO usage_snapshots(account_id, window, used_percent, resets_at, observed_at, provider) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(account_id, window) DO UPDATE SET \
              used_percent = excluded.used_percent, resets_at = excluded.resets_at, \
              observed_at = excluded.observed_at",
-            params![account_id, window, used_percent, resets_at, Utc::now().to_rfc3339()],
+            params![account_id, window, used_percent, resets_at, Utc::now().to_rfc3339(), provider_key],
         )?;
+        drop(conn);
         self.sink.emit(CoreEvent::UsageChanged(UsageSnapshot {
             account_id: account_id.into(),
             provider,
@@ -46,8 +60,8 @@ impl UsageTracker {
     pub fn list(&self) -> Result<Vec<UsageSnapshot>> {
         let conn = self.db.conn();
         let mut stmt = conn.prepare(
-            "SELECT u.account_id, a.provider, u.window, u.used_percent, u.resets_at \
-             FROM usage_snapshots u JOIN accounts a ON a.id = u.account_id \
+            "SELECT u.account_id, u.provider, u.window, u.used_percent, u.resets_at \
+             FROM usage_snapshots u \
              ORDER BY u.account_id, u.window",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -97,6 +111,8 @@ mod tests {
             label: id.into(),
             config_dir: None,
             is_default,
+            organization: None,
+            last_authenticated_at: None,
         }
     }
 
@@ -212,5 +228,17 @@ mod tests {
             .record("missing", Provider::Claude, "seven_day", 50.0, None)
             .is_err());
         assert!(sink.events().is_empty());
+    }
+
+    // S-AC-1 S-ST-1
+    #[test]
+    fn orca_virtual_system_default_usage_needs_no_account_record() {
+        let sink = RecordingSink::new();
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let u = UsageTracker::new(db.clone(), sink);
+        u.record("system:claude", Provider::Claude, "seven_day", 42.0, None)
+            .unwrap();
+        assert_eq!(u.list().unwrap()[0].account_id, "system:claude");
+        assert!(AccountService::new(db).list().unwrap().is_empty());
     }
 }

@@ -59,9 +59,10 @@ test("the worktree path is in monospace", async () => {
 // S-DT-1
 test("the account is its label, the ticket is the ticket, the agent follows the session", async () => {
   const api = new FakeApi();
+  api.seed.accounts.push({ id: "acc-claude", provider: "claude", label: "ada@example.com", config_dir: "D:/managed", is_default: true });
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { account_id: "acc-claude" });
   await renderDetails("s-wait", api);
-  await waitFor(() => expect(valueOf("Tài khoản")).toHaveTextContent("Claude"));
+  await waitFor(() => expect(valueOf("Tài khoản")).toHaveTextContent("ada@example.com"));
   expect(valueOf("Ticket")).toHaveTextContent("UAT-95");
 });
 

@@ -189,22 +189,31 @@ impl Core {
     /// End agents using this login before removing its account and isolated login folder (S-AC-9).
     pub fn remove_account(&self, id: &str) -> Result<Vec<model::Account>> {
         let account = self.accounts.get(id)?;
-        let agent = match account.provider {
-            model::Provider::Claude => model::AgentKind::Claude,
-            model::Provider::Codex => model::AgentKind::Codex,
-        };
         for session in self.sessions.list()? {
-            let uses_account = session.account_id.as_deref() == Some(id)
-                || (account.is_default && session.account_id.is_none() && session.agent == agent);
-            if session.mode == SessionMode::Chat
-                && uses_account
-                && self.chat.is_running(&session.id)
-            {
-                self.chat.sleep(&session.id)?;
+            if session.account_id.as_deref() == Some(id) {
+                if session.mode == SessionMode::Chat && self.chat.is_running(&session.id) {
+                    self.chat.sleep(&session.id)?;
+                } else if session.mode == SessionMode::Terminal
+                    && self.terminal.is_running(&session.id)
+                {
+                    self.sleep_session(&session.id)?;
+                }
             }
         }
+        let root = self.data_dir.join("accounts");
+        accounts::forget_folder(&account, &root);
+        if account
+            .config_dir
+            .as_deref()
+            .map(std::path::Path::new)
+            .is_some_and(|dir| dir.parent() == Some(root.as_path()) && !matches!(std::fs::symlink_metadata(dir), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
+        {
+            return Err(CoreError::Invalid(match account.provider {
+                model::Provider::Claude => "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.",
+                model::Provider::Codex => "Orca couldn't delete this Codex account's folder. Quit any Codex running in this account, then remove it again.",
+            }.into()));
+        }
         self.accounts.remove(id)?;
-        accounts::forget_folder(&account, &self.data_dir.join("accounts"));
         self.accounts.list()
     }
 
@@ -235,6 +244,7 @@ impl Core {
             return Ok(session);
         }
         self.chat.sleep_then(id, || {
+            self.accounts.select(provider, Some(account_id))?;
             self.sessions.set_account(id, account_id)?;
             self.sessions.append_event(
                 id,

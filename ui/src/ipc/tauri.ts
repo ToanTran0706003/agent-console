@@ -191,8 +191,22 @@ export class TauriApi implements Api {
     return invoke<Account[]>("account_set_default", { id });
   }
 
-  accountRename(id: string, label: string): Promise<Account[]> {
-    return invoke<Account[]>("account_rename", { id, label });
+  accountSelect(provider: Provider, id: string | null): Promise<Account[]> {
+    return invoke<Account[]>("account_select", { provider, id });
+  }
+
+  accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
+    const channel = new Channel<{ data: string }>();
+    channel.onmessage = chunk => onUrl(chunk.data);
+    return invoke<Account[]>("account_login", { provider, accountId, requestId, onUrl: channel });
+  }
+
+  accountLoginCancel(requestId: string): Promise<void> {
+    return invoke<void>("account_login_cancel", { requestId });
+  }
+
+  openLoginUrl(url: string): Promise<void> {
+    return invoke<void>("open_login_url", { url });
   }
 
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {

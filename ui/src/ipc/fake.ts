@@ -126,6 +126,7 @@ export class FakeApi implements Api {
   /** The sign-ins that are open: where their output goes, and which login folder they are for. */
   private logins = new Map<string, { provider: Provider; configDir: string | null; onData: (data: string) => void }>();
   private nextLoginId = 1;
+  private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
@@ -453,52 +454,71 @@ export class FakeApi implements Api {
 
   async accountsList(): Promise<Account[]> {
     this.log("accountsList");
+    const legacy = new Set(this.seed.accounts.filter(a => a.config_dir === null).map(a => a.id));
+    this.seed.accounts = this.seed.accounts.filter(a => a.config_dir !== null);
+    for (const session of this.seed.sessions) if (session.account_id && legacy.has(session.account_id)) session.account_id = null;
     return structuredClone(this.seed.accounts);
   }
 
-  /** The core's `AccountService::add` without its folder check (the fake has no disk): the label is trimmed, unique per provider, and the provider's first account is its default. */
+  /** Registration without a disk: Claude stays unselected, Codex selects. */
   async accountAdd(provider: Provider, label: string, configDir: string | null, log = true): Promise<Account[]> {
     if (log) this.log("accountAdd", provider, label, configDir);
     const clean = label.trim();
     if (clean === "") throw new Error("account label is empty");
-    if (this.seed.accounts.some(a => a.provider === provider && a.label === clean)) throw new Error("account label already exists");
-    const first = !this.seed.accounts.some(a => a.provider === provider);
-    this.seed.accounts.push({ id: `new-acc-${this.nextAccountId++}`, provider, label: clean, config_dir: configDir, is_default: first });
+    if (provider === "claude" && this.seed.accounts.some(a => a.provider === provider && a.label.toLowerCase() === clean.toLowerCase())) throw new Error("This Claude account is already added.");
+    if (provider === "codex") for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = false;
+    this.seed.accounts.push({ id: `new-acc-${this.nextAccountId++}`, provider, label: clean, config_dir: configDir, is_default: provider === "codex" });
     return structuredClone(this.seed.accounts);
   }
 
-  /** The provider's default moves to its first remaining account, and sessions that used the account lose it, as the core's `ON DELETE SET NULL` does (without an event, like the core). */
+  /** Removing the selection returns to System default; sessions and usage lose the removed identity. */
   async accountRemove(id: string): Promise<Account[]> {
     this.log("accountRemove", id);
     const account = this.accountById(id);
     this.seed.accounts.splice(this.seed.accounts.indexOf(account), 1);
-    if (account.is_default) {
-      const next = this.seed.accounts.find(a => a.provider === account.provider);
-      if (next) next.is_default = true;
-    }
+    this.seed.usage = this.seed.usage.filter(reading => reading.account_id !== id);
     for (const session of this.seed.sessions) if (session.account_id === id) session.account_id = null;
     return structuredClone(this.seed.accounts);
   }
 
-  /** As the core: a session that followed the old default stays on it by name (S-AC-9), without an event. */
+  /** Select without rewriting snapshots of running sessions. */
   async accountSetDefault(id: string): Promise<Account[]> {
     this.log("accountSetDefault", id);
     const account = this.accountById(id);
-    const old = this.seed.accounts.find(a => a.provider === account.provider && a.is_default);
-    if (old && old.id !== id) for (const s of this.seed.sessions) if (s.account_id === null && s.agent === account.provider) s.account_id = old.id;
     for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === id;
     return structuredClone(this.seed.accounts);
   }
 
-  /** The core's `AccountService::rename`: trimmed, not empty, unique within the provider (its own name is not a clash). */
-  async accountRename(id: string, label: string): Promise<Account[]> {
-    this.log("accountRename", id, label);
-    const account = this.accountById(id);
-    const clean = label.trim();
-    if (clean === "") throw new Error("account label is empty");
-    if (this.seed.accounts.some(a => a.id !== id && a.provider === account.provider && a.label === clean)) throw new Error("account label already exists");
-    account.label = clean;
+  async accountSelect(provider: Provider, id: string | null): Promise<Account[]> {
+    this.log("accountSelect", provider, id);
+    if (id !== null) {
+      const account = this.accountById(id);
+      if (account.provider !== provider) throw new Error("the account belongs to another provider");
+      if (provider === "claude" && this.seed.auth[statusKey(provider, account.config_dir)]?.state !== "logged_in") throw new Error("Sign in to this Claude account again before selecting it.");
+    }
+    for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = account.id === id;
     return structuredClone(this.seed.accounts);
+  }
+
+  accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
+    this.log("accountLogin", provider, accountId, requestId);
+    const account = accountId ? this.accountById(accountId) : null;
+    const configDir = account?.config_dir ?? `C:\\fake\\accounts\\${requestId}`;
+    return new Promise((resolve, reject) => {
+      this.managedLogins.set(requestId, { provider, accountId, configDir, resolve, reject });
+      if (provider === "codex") onUrl(`https://auth.openai.com/oauth/authorize?state=${requestId}`);
+    });
+  }
+
+  async accountLoginCancel(requestId: string): Promise<void> {
+    this.log("accountLoginCancel", requestId);
+    const pending = this.managedLogins.get(requestId);
+    this.managedLogins.delete(requestId);
+    pending?.reject(new Error("cancelled"));
+  }
+
+  async openLoginUrl(url: string): Promise<void> {
+    this.log("openLoginUrl", url);
   }
 
   /** As `accountAdd` on a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
@@ -544,6 +564,29 @@ export class FakeApi implements Api {
    * from then on logged in as that person, which is what a sign-in that worked leaves behind.
    */
   finishLogin(options: { id?: string; code?: number; as?: AuthStatus } = {}): void {
+    const requestId = options.id ?? [...this.managedLogins.keys()].at(-1);
+    const pending = requestId ? this.managedLogins.get(requestId) : undefined;
+    if (pending && requestId) {
+      this.managedLogins.delete(requestId);
+      const identity = options.as;
+      if ((options.code ?? 0) !== 0 || identity?.state !== "logged_in" || !identity.email) {
+        pending.reject(new Error(`${pending.provider === "claude" ? "Claude" : "Codex"} sign-in failed. Please try again.`)); return;
+      }
+      const saved = pending.accountId ? this.accountById(pending.accountId) : null;
+      if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
+        pending.reject(new Error("This Claude account is already added.")); return;
+      }
+      const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
+      account.label = identity.email;
+      account.organization = identity.organization;
+      account.last_authenticated_at = new Date().toISOString();
+      if (!saved) {
+        if (pending.provider === "codex") for (const a of this.seed.accounts) if (a.provider === "codex") a.is_default = false;
+        this.seed.accounts.push(account);
+      }
+      this.seed.auth[statusKey(pending.provider, pending.configDir)] = identity;
+      pending.resolve(structuredClone(this.seed.accounts)); return;
+    }
     const id = options.id ?? [...this.logins.keys()].at(-1);
     const login = id === undefined ? undefined : this.logins.get(id);
     if (id === undefined || !login) throw new Error("no sign-in is open");
@@ -564,6 +607,7 @@ export class FakeApi implements Api {
     if (account.provider !== session.agent) throw new Error("the account belongs to another agent");
     const current = session.account_id ?? this.seed.accounts.find(a => a.provider === account.provider && a.is_default)?.id ?? null;
     if (current === accountId) return structuredClone(session);
+    for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === accountId;
     if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state)) session.state = "sleeping";
     session.account_id = accountId;
     session.updated_at = new Date().toISOString();

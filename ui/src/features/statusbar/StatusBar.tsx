@@ -49,22 +49,25 @@ export function StatusBar() {
   return (
     <footer className="statusbar" role="contentinfo" aria-label={t("statusbar.label")}>
       <div className="slot" data-slot="left">
-        {chips.map(chip => (
+        {(["claude", "codex"] as const).map(provider => {
+          const chip = chips.find(chip => chip.provider === provider);
+          return (
           <button
-            key={chip.provider}
+            key={provider}
             type="button"
-            className={`sbi ${chip.level}`}
+            className={`sbi ${chip?.level ?? ""}`}
             title={t("status.chipTip")}
             aria-haspopup="menu"
-            aria-expanded={open?.provider === chip.provider}
+            aria-expanded={open?.provider === provider}
+            aria-label={t("orca.chipAria", { provider: t(`status.provider.${provider}`) })}
             onClick={e => {
               const anchor = e.currentTarget;
-              setOpen(o => (o?.provider === chip.provider ? null : { provider: chip.provider, anchor }));
+              setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
             }}
           >
-            {t(`status.provider.${chip.provider}`)} <b>{chip.percent}%</b>
+            {t(`status.provider.${provider}`)} {chip && <b>{chip.percent}%</b>}
           </button>
-        ))}
+        ); })}
       </div>
       <div className="sp" />
       <div className="slot" data-slot="right">

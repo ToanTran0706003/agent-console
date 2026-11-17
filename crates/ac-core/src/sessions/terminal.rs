@@ -265,6 +265,17 @@ impl SessionRuntime for TerminalRuntime {
         }
         let result = (|| {
             let settings = self.settings.get()?;
+            let account = match (session.agent, self.accounts.get()) {
+                (AgentKind::Blank, _) | (_, None) => None,
+                (agent, Some(accounts)) => accounts.default_for(match agent {
+                    AgentKind::Claude => Provider::Claude,
+                    AgentKind::Codex => Provider::Codex,
+                    AgentKind::Blank => unreachable!(),
+                })?,
+            };
+            if let Some(reporter) = reporter.as_ref() {
+                reporter.bind_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
+            }
             let resume_ref = reporter
                 .as_ref()
                 .map(|r| r.agent_ref(&session.id))
@@ -280,17 +291,6 @@ impl SessionRuntime for TerminalRuntime {
             if let Some(path) = override_path {
                 program = path;
             }
-            let account = match (session.agent, self.accounts.get()) {
-                (AgentKind::Blank, _) | (_, None) => None,
-                (agent, Some(accounts)) => match &session.account_id {
-                    Some(id) => Some(accounts.get(id)?),
-                    None => accounts.default_for(match agent {
-                        AgentKind::Claude => Provider::Claude,
-                        AgentKind::Codex => Provider::Codex,
-                        AgentKind::Blank => unreachable!(),
-                    })?,
-                },
-            };
             trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
@@ -428,6 +428,8 @@ mod tests {
             label: "x".into(),
             config_dir: Some("D:\\cfg".into()),
             is_default: true,
+            organization: None,
+            last_authenticated_at: None,
         };
         assert_eq!(
             terminal_env(AgentKind::Claude, Some(&a)),

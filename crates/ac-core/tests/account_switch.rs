@@ -35,6 +35,7 @@ fn fixture() -> Fixture {
         .unwrap()
         .remove(0);
     let claude_a = core.accounts.add(Provider::Claude, "a", None).unwrap();
+    core.accounts.set_default(&claude_a.id).unwrap();
     let claude_b = core.accounts.add(Provider::Claude, "b", None).unwrap();
     let codex = core.accounts.add(Provider::Codex, "c", None).unwrap();
     let session = core
@@ -149,6 +150,7 @@ async fn a_running_session_ends_and_the_next_message_starts_on_the_new_account()
         .accounts
         .add(Provider::Claude, "a", Some(&folder_a.to_string_lossy()))
         .unwrap();
+    core.accounts.set_default(&a.id).unwrap();
     let b = core
         .accounts
         .add(Provider::Claude, "b", Some(&folder_b.to_string_lossy()))

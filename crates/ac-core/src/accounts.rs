@@ -32,10 +32,12 @@ fn row_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         label: row.get(2)?,
         config_dir: row.get(3)?,
         is_default: row.get(4)?,
+        organization: row.get(5)?,
+        last_authenticated_at: row.get(6)?,
     })
 }
 
-const SELECT: &str = "SELECT id, provider, label, config_dir, is_default FROM accounts";
+const SELECT: &str = "SELECT id, provider, label, config_dir, is_default, organization, last_authenticated_at FROM accounts";
 
 impl AccountService {
     pub fn new(db: Arc<Db>) -> Self {
@@ -90,46 +92,93 @@ impl AccountService {
             params![provider_key, label],
             |r| r.get(0),
         )?;
-        if duplicate {
+        if duplicate && provider == Provider::Claude {
             return Err(CoreError::Conflict("account label already exists".into()));
         }
-        let is_default = !conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1)",
-            [provider_key],
-            |r| r.get::<_, bool>(0),
-        )?;
+        let is_default = provider == Provider::Codex;
         let account = Account {
             id: new_id(),
             provider,
             label: label.into(),
             config_dir: config_dir.map(str::to_owned),
             is_default,
+            organization: None,
+            last_authenticated_at: None,
         };
+        if is_default {
+            conn.execute(
+                "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
+                [provider_key],
+            )?;
+        }
         conn.execute("INSERT INTO accounts(id, provider, label, config_dir, is_default) VALUES (?1, ?2, ?3, ?4, ?5)", params![account.id, provider_key, account.label, account.config_dir, is_default])?;
         Ok(account)
     }
 
-    /// The label is what a person sees in the pickers; it stays unique within its provider, as on `add`.
-    pub fn rename(&self, id: &str, label: &str) -> Result<()> {
-        let label = label.trim();
-        if label.is_empty() {
-            return Err(CoreError::Invalid("account label is empty".into()));
-        }
-        let account = self.get(id)?;
-        let conn = self.db.conn();
-        let taken: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND label = ?2 AND id <> ?3)",
-            params![provider_name(account.provider), label, id],
-            |r| r.get(0),
-        )?;
-        if taken {
-            return Err(CoreError::Conflict("account label already exists".into()));
-        }
-        conn.execute(
-            "UPDATE accounts SET label = ?2 WHERE id = ?1",
-            params![id, label],
+    /// Identity belongs to the CLI login, never a user-entered display name.
+    pub fn authenticated(&self, id: &str, email: &str, organization: Option<&str>) -> Result<()> {
+        self.get(id)?;
+        self.db.conn().execute(
+            "UPDATE accounts SET label = ?2, organization = ?3, last_authenticated_at = ?4 WHERE id = ?1",
+            params![id, email, organization, crate::ids::now_rfc3339()],
         )?;
         Ok(())
+    }
+
+    /// Commit the CLI identity and Codex selection together, only after a successful sign-in.
+    pub fn add_authenticated(
+        &self,
+        provider: Provider,
+        email: &str,
+        dir: &Path,
+        organization: Option<&str>,
+    ) -> Result<Account> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let provider_key = provider_name(provider);
+        if provider == Provider::Claude {
+            let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND lower(label) = lower(?2) AND organization IS ?3)", params![provider_key, email, organization], |r| r.get(0))?;
+            if duplicate {
+                return Err(CoreError::Conflict(
+                    "This Claude account is already added.".into(),
+                ));
+            }
+        }
+        let account = Account {
+            id: new_id(),
+            provider,
+            label: email.into(),
+            config_dir: Some(dir.to_string_lossy().into()),
+            is_default: provider == Provider::Codex,
+            organization: organization.map(str::to_owned),
+            last_authenticated_at: Some(crate::ids::now_rfc3339()),
+        };
+        if account.is_default {
+            tx.execute(
+                "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
+                [provider_key],
+            )?;
+        }
+        tx.execute("INSERT INTO accounts(id,provider,label,config_dir,is_default,organization,last_authenticated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![account.id, provider_key, account.label, account.config_dir, account.is_default, account.organization, account.last_authenticated_at])?;
+        tx.commit()?;
+        Ok(account)
+    }
+
+    pub fn select(&self, provider: Provider, id: Option<&str>) -> Result<Vec<Account>> {
+        if let Some(id) = id {
+            if self.get(id)?.provider != provider {
+                return Err(CoreError::Invalid(
+                    "the account belongs to another provider".into(),
+                ));
+            }
+            self.set_default(id)
+        } else {
+            self.db.conn().execute(
+                "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
+                [provider_name(provider)],
+            )?;
+            self.list()
+        }
     }
 
     /// An account on a folder of its own under `root`, made here: the second login of a provider, which must not
@@ -152,26 +201,16 @@ impl AccountService {
     pub fn remove(&self, id: &str) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
-        let account = tx
-            .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
+        tx.query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
             .optional()?
             .ok_or_else(|| CoreError::NotFound(id.into()))?;
-        // A conversation lives in the folder of its account: after this, neither the sessions on it nor (when it was the
-        // default) the ones that follow the default can resume it.
+        // Only conversations launched under this account lose their resume reference.
         tx.execute(
             "UPDATE sessions SET agent_ref = NULL WHERE account_id = ?1",
             [id],
         )?;
-        if account.is_default {
-            tx.execute(
-                "UPDATE sessions SET agent_ref = NULL WHERE account_id IS NULL AND agent = ?1",
-                [provider_name(account.provider)],
-            )?;
-        }
         tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
-        if account.is_default {
-            tx.execute("UPDATE accounts SET is_default = 1 WHERE id = (SELECT id FROM accounts WHERE provider = ?1 ORDER BY id LIMIT 1)", [provider_name(account.provider)])?;
-        }
+        tx.execute("DELETE FROM usage_snapshots WHERE account_id = ?1", [id])?;
         tx.commit()?;
         Ok(())
     }
@@ -185,21 +224,7 @@ impl AccountService {
                 .optional()?
                 .ok_or_else(|| CoreError::NotFound(id.into()))?;
             let provider = provider_name(account.provider);
-            let old: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM accounts WHERE provider = ?1 AND is_default = 1",
-                    [provider],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            // A session that follows the default is on the folder of the account that is the default now: moving the
-            // default must not move it, or its conversation could not be resumed. It stays on `old`, by name.
-            if let Some(old) = old.filter(|old| old != id) {
-                tx.execute(
-                    "UPDATE sessions SET account_id = ?1 WHERE account_id IS NULL AND agent = ?2",
-                    params![old, provider],
-                )?;
-            }
+            // Running processes retain their environment. Selection only affects future launches.
             tx.execute(
                 "UPDATE accounts SET is_default = (id = ?1) WHERE provider = ?2",
                 params![id, provider],
@@ -285,7 +310,7 @@ mod tests {
         let a = s
             .add(Provider::Claude, "p1", Some(dir.path().to_str().unwrap()))
             .unwrap();
-        assert!(a.is_default);
+        assert!(!a.is_default);
         assert!(s.add(Provider::Claude, "p1", None).is_err());
         assert!(s.add(Provider::Codex, "p1", None).is_ok());
     }
@@ -304,7 +329,8 @@ mod tests {
         );
         assert_eq!(s.default_for(Provider::Claude).unwrap().unwrap().id, b.id);
         s.remove(&b.id).unwrap();
-        assert_eq!(s.default_for(Provider::Claude).unwrap().unwrap().id, a.id);
+        assert!(s.default_for(Provider::Claude).unwrap().is_none());
+        assert!(!s.get(&a.id).unwrap().is_default);
     }
 
     /// A session row with just what the account rules look at. `agent_ref` is what a resume would use.
@@ -342,21 +368,17 @@ mod tests {
 
     // S-AC-4
     #[test]
-    fn rename_keeps_labels_unique_within_a_provider() {
+    fn authentication_updates_email_organization_and_time() {
         let s = svc();
         let a = s.add(Provider::Claude, "work", None).unwrap();
-        s.add(Provider::Claude, "home", None).unwrap();
-        s.add(Provider::Codex, "work", None).unwrap();
-        s.rename(&a.id, "  office ").unwrap();
-        assert_eq!(s.get(&a.id).unwrap().label, "office");
-        s.rename(&a.id, "office").unwrap(); // its own name is not a clash
+        s.authenticated(&a.id, "work@example.com", Some("Org"))
+            .unwrap();
+        let updated = s.get(&a.id).unwrap();
+        assert_eq!(updated.label, "work@example.com");
+        assert_eq!(updated.organization.as_deref(), Some("Org"));
+        assert!(updated.last_authenticated_at.is_some());
         assert!(matches!(
-            s.rename(&a.id, "home"),
-            Err(CoreError::Conflict(_))
-        ));
-        assert!(matches!(s.rename(&a.id, "   "), Err(CoreError::Invalid(_))));
-        assert!(matches!(
-            s.rename("missing", "x"),
+            s.authenticated("missing", "x@example.com", None),
             Err(CoreError::NotFound(_))
         ));
     }
@@ -381,7 +403,7 @@ mod tests {
             .unwrap()
             .count();
         assert!(s
-            .add_isolated(Provider::Codex, "second", &root.path().join("accounts"))
+            .add_isolated(Provider::Codex, "", &root.path().join("accounts"))
             .is_err());
         assert_eq!(
             std::fs::read_dir(root.path().join("accounts"))
@@ -391,9 +413,9 @@ mod tests {
         );
     }
 
-    // S-AC-9: a conversation lives in its account's folder; the default moving must not strand the sessions that follow it.
+    // S-AC-2 S-AC-9: selection does not mutate running sessions or their resume references.
     #[test]
-    fn a_session_that_follows_the_default_stays_on_its_account_when_the_default_moves() {
+    fn selection_does_not_rewrite_running_session_accounts_or_resume_references() {
         let s = svc();
         let a = s.add(Provider::Claude, "a", None).unwrap();
         let b = s.add(Provider::Claude, "b", None).unwrap();
@@ -402,10 +424,7 @@ mod tests {
         seed_session(&s, "pinned", "claude", Some(&b.id), Some("ref-2"));
         seed_session(&s, "codex", "codex", None, Some("ref-3"));
         s.set_default(&b.id).unwrap();
-        assert_eq!(
-            session_row(&s, "follows"),
-            (Some(a.id.clone()), Some("ref-1".into()))
-        );
+        assert_eq!(session_row(&s, "follows"), (None, Some("ref-1".into())));
         assert_eq!(
             session_row(&s, "pinned"),
             (Some(b.id.clone()), Some("ref-2".into()))
@@ -415,7 +434,7 @@ mod tests {
         seed_session(&s, "later", "claude", None, None);
         s.set_default(&b.id).unwrap();
         assert_eq!(session_row(&s, "later").0, None);
-        let _ = other;
+        let _ = (other, a);
     }
 
     // S-AC-9: the conversation of a removed account cannot be resumed under another one.
@@ -424,12 +443,13 @@ mod tests {
         let s = svc();
         let a = s.add(Provider::Claude, "a", None).unwrap();
         let b = s.add(Provider::Claude, "b", None).unwrap();
+        s.set_default(&a.id).unwrap();
         seed_session(&s, "on-b", "claude", Some(&b.id), Some("ref-b"));
         seed_session(&s, "on-a", "claude", Some(&a.id), Some("ref-a"));
         seed_session(&s, "follows-a", "claude", None, Some("ref-f"));
         s.remove(&a.id).unwrap(); // `a` was the default
         assert_eq!(session_row(&s, "on-a"), (None, None));
-        assert_eq!(session_row(&s, "follows-a"), (None, None));
+        assert_eq!(session_row(&s, "follows-a"), (None, Some("ref-f".into())));
         assert_eq!(
             session_row(&s, "on-b"),
             (Some(b.id.clone()), Some("ref-b".into()))
@@ -476,6 +496,8 @@ mod tests {
             label: "x".into(),
             config_dir: Some("D:\\cfg".into()),
             is_default: true,
+            organization: None,
+            last_authenticated_at: None,
         };
         assert_eq!(
             account_env(&a),

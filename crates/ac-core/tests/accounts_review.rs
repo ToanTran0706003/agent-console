@@ -24,6 +24,8 @@ fn forget_folder_rejects_parent_components_and_the_root_itself() {
         label: "a".into(),
         config_dir: Some(root.join("..").to_string_lossy().into()),
         is_default: true,
+        organization: None,
+        last_authenticated_at: None,
     };
     forget_folder(&account, &root);
     assert!(
@@ -66,6 +68,194 @@ fn add_rejects_parent_components_even_when_the_folder_exists() {
 }
 
 type Pause = (String, mpsc::Sender<()>, mpsc::Receiver<()>);
+
+// S-AC-3
+#[test]
+fn orca_claude_add_does_not_select_and_codex_add_does() {
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let root = data.path().join("accounts");
+    let claude = core
+        .accounts
+        .add_isolated(Provider::Claude, "c@example.com", &root)
+        .unwrap();
+    assert!(
+        !claude.is_default,
+        "Claude add must leave System default selected"
+    );
+    let codex = core
+        .accounts
+        .add_isolated(Provider::Codex, "x@example.com", &root)
+        .unwrap();
+    assert!(codex.is_default, "Codex add must select the new account");
+}
+
+// S-AC-9
+#[test]
+fn orca_remove_selected_falls_back_to_virtual_system_default() {
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let root = data.path().join("accounts");
+    core.accounts
+        .add_isolated(Provider::Codex, "first@example.com", &root)
+        .unwrap();
+    let selected = core
+        .accounts
+        .add_isolated(Provider::Codex, "second@example.com", &root)
+        .unwrap();
+    core.accounts.set_default(&selected.id).unwrap();
+    core.remove_account(&selected.id).unwrap();
+    assert!(
+        core.accounts
+            .default_for(Provider::Codex)
+            .unwrap()
+            .is_none(),
+        "Removing the selection must never select another managed account"
+    );
+}
+
+// S-AC-9
+#[cfg(windows)]
+#[test]
+fn orca_folder_in_use_keeps_the_account_and_selection() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let account = core
+        .accounts
+        .add_isolated(
+            Provider::Codex,
+            "work@example.com",
+            &data.path().join("accounts"),
+        )
+        .unwrap();
+    let locked = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .share_mode(0)
+        .open(std::path::Path::new(account.config_dir.as_deref().unwrap()).join("locked"))
+        .unwrap();
+    assert!(core.remove_account(&account.id).is_err());
+    assert!(core.accounts.get(&account.id).is_ok());
+    assert_eq!(
+        core.accounts
+            .default_for(Provider::Codex)
+            .unwrap()
+            .unwrap()
+            .id,
+        account.id
+    );
+    drop(locked);
+    core.remove_account(&account.id).unwrap();
+}
+
+// S-AC-1
+#[test]
+fn orca_migrates_legacy_system_records_and_session_references() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("legacy.sqlite");
+    {
+        let db = ac_core::db::Db::open(&db_path).unwrap();
+        db.conn().execute_batch("INSERT INTO accounts(id,provider,label,config_dir,is_default) VALUES ('legacy','claude','Default',NULL,1); INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/p','folder','red','t'); INSERT INTO hosts(id,kind,name) VALUES ('local','local','pc'); INSERT INTO sessions(id,project_id,host_id,account_id,title,creature,agent,mode,state,created_at,updated_at) VALUES ('s','p','local','legacy','t','triton','claude','chat','sleeping','t','t');").unwrap();
+    }
+    let db = Arc::new(ac_core::db::Db::open(&db_path).unwrap());
+    let accounts = ac_core::accounts::AccountService::new(db.clone());
+    assert!(
+        accounts.list().unwrap().is_empty(),
+        "System default must be virtual, not a stored account"
+    );
+    let account: Option<String> = db
+        .conn()
+        .query_row("SELECT account_id FROM sessions WHERE id='s'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(account, None);
+}
+
+// S-AC-2 S-AC-9
+#[tokio::test]
+async fn orca_global_selection_changes_future_launches_but_not_running_agents() {
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let repo = TestRepo::new();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let root = data.path().join("accounts");
+    let a = core
+        .accounts
+        .add_isolated(Provider::Claude, "a@example.com", &root)
+        .unwrap();
+    let b = core
+        .accounts
+        .add_isolated(Provider::Claude, "b@example.com", &root)
+        .unwrap();
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/protocol/claude-steer.jsonl"
+            )
+            .into(),
+        )],
+    );
+    core.accounts.select(Provider::Claude, Some(&a.id)).unwrap();
+    let first = core
+        .create_session(CreateSessionInput {
+            project_id: project.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    core.chat.send(&first.id, "first", vec![], false).unwrap();
+    assert_eq!(
+        core.sessions.get(&first.id).unwrap().account_id.as_deref(),
+        Some(a.id.as_str())
+    );
+    core.accounts.select(Provider::Claude, Some(&b.id)).unwrap();
+    assert!(core.chat.is_running(&first.id));
+    assert_eq!(
+        core.sessions.get(&first.id).unwrap().account_id.as_deref(),
+        Some(a.id.as_str())
+    );
+    let second = core
+        .create_session(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap();
+    core.chat.send(&second.id, "second", vec![], false).unwrap();
+    assert_eq!(
+        core.sessions.get(&second.id).unwrap().account_id.as_deref(),
+        Some(b.id.as_str())
+    );
+    // Waking an existing session is also a new launch: the current provider selection wins.
+    core.chat.sleep(&first.id).unwrap();
+    core.chat.wake(&first.id).unwrap();
+    assert_eq!(
+        core.sessions.get(&first.id).unwrap().account_id.as_deref(),
+        Some(b.id.as_str())
+    );
+    core.accounts.select(Provider::Claude, None).unwrap();
+    core.chat.sleep(&first.id).unwrap();
+    core.chat.wake(&first.id).unwrap();
+    assert!(core.sessions.get(&first.id).unwrap().account_id.is_none());
+    core.remove_account(&b.id).unwrap();
+    assert!(
+        core.chat.is_running(&first.id),
+        "System default launch must survive removal of the previous account"
+    );
+    assert!(!core.chat.is_running(&second.id));
+}
 
 #[derive(Default)]
 struct PauseAccountChange(Mutex<Option<Pause>>);
@@ -167,6 +357,7 @@ async fn removing_an_account_stops_pinned_and_default_agents_before_deleting_the
         .accounts
         .add_isolated(Provider::Claude, "a", &data.path().join("accounts"))
         .unwrap();
+    core.accounts.set_default(&account.id).unwrap();
     let folder = std::path::PathBuf::from(account.config_dir.as_ref().unwrap());
     let mut sessions = Vec::new();
     let mut logs = Vec::new();
