@@ -28,11 +28,13 @@ export const SETTING_ROWS: SettingRow[] = [
   { id: "about.data", section: "about", labelKey: "settings.about.data", keywords: ["folder", "path"] },
   // M9-T02
   { id: "accounts.list", section: "accounts", labelKey: "settings.accounts.list", keywords: ["provider", "default", "remove"] },
+  { id: "accounts.login", section: "accounts", labelKey: "settings.accounts.signInOther", keywords: ["login", "log in", "sign in", "separate", "isolated"] },
   { id: "accounts.add", section: "accounts", labelKey: "settings.accounts.add" },
   { id: "accounts.provider", section: "accounts", labelKey: "settings.accounts.provider" },
   { id: "accounts.label", section: "accounts", labelKey: "settings.accounts.label" },
   { id: "accounts.folder", section: "accounts", labelKey: "settings.accounts.folder", keywords: ["browse"] },
   { id: "accounts.save", section: "accounts", labelKey: "settings.accounts.save" },
+  { id: "accounts.setup", section: "accounts", labelKey: "settings.accounts.setup", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
   { id: "projects.name", section: "projects", labelKey: "settings.projects.name" },
   { id: "projects.color", section: "projects", labelKey: "settings.projects.color" },
   { id: "projects.prefix", section: "projects", labelKey: "settings.projects.prefix", keywords: ["branch"] },

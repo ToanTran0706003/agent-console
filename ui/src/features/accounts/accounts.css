@@ -1,0 +1,190 @@
+@import "@xterm/xterm/css/xterm.css";
+
+/* Accounts (S-AC-*, S-OB-*): the status text, the sign-in terminal and the buttons and rows of their dialogs, on tokens */
+.acc-status {
+  font-size: 13px;
+}
+.acc-status.ok {
+  color: var(--ok);
+}
+.acc-status.warn {
+  color: var(--warn);
+}
+.acc-status.bad {
+  color: var(--bad);
+}
+.acc-status.muted {
+  color: var(--sub);
+}
+/* in a Settings row the status takes a line of its own, under the folder */
+.settings-account > .acc-status {
+  flex-basis: 100%;
+}
+
+/* a dark pane in both themes, as the session terminal; the margin is the room xterm fits its columns into */
+.login-term {
+  height: 280px;
+  padding: 10px 0 0 14px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--term);
+}
+.login-note {
+  margin: 10px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.login-note.bad {
+  color: var(--bad);
+}
+
+.acc-btn {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.acc-btn:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.acc-btn.primary {
+  background: var(--blue);
+  color: #fff;
+}
+.acc-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.acc-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.acc-btn.sm {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* the dialogs' text and forms */
+.ob-sub {
+  margin: 0 0 12px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.acc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acc-form label {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.acc-form select,
+.acc-form input {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* the account picker: one row per account, the chosen one marked */
+.pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.pick-row:hover {
+  background: var(--bg2);
+}
+.pick-row:has(input:checked) {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.pick-row input {
+  accent-color: var(--blue);
+}
+.pick-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pick-main b {
+  margin-right: 8px;
+  font-size: 13.5px;
+}
+
+/* the welcome flow: a list of tools and a list of logins */
+.ob-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 6px;
+}
+.ob-head h3 {
+  margin: 0;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ob-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ob-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.ob-row:last-child {
+  border-bottom: 0;
+}
+.ob-name {
+  min-width: 96px;
+  font-size: 13.5px;
+}
+.ob-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.ob-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.ob-hint.bad {
+  color: var(--bad);
+}

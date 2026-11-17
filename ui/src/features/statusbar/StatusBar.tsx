@@ -74,7 +74,7 @@ export function StatusBar() {
         </button>
         {counts.working + counts.needYou > 0 ? <span className="sbi static">{t("status.counts", counts)}</span> : null}
       </div>
-      {open ? <UsagePopover anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
+      {open ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
+import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DetailsPane } from "../features/details/DetailsPane";
@@ -146,6 +147,7 @@ function AppBody() {
       <Flash />
       <Palette />
       <CreateWorktreeDialog />
+      <AccountDialogs />
       {reviewSessionId ? <LedgerReviewDialog sessionId={reviewSessionId} onClose={() => useLedger.getState().closeReview()} /> : null}
       {dialog?.kind === "addProject" ? (
         <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
