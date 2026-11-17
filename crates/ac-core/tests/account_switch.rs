@@ -6,7 +6,7 @@ use ac_core::{
     agents::event::AgentEvent,
     events::RecordingSink,
     model::*,
-    sessions::runtime::NoopRuntime,
+    sessions::runtime::{NoopRuntime, SessionRuntime},
     testing::{temp_dir, TestRepo},
     Core, CoreError,
 };
@@ -125,6 +125,60 @@ fn only_an_account_of_the_sessions_own_provider_will_do() {
         Err(CoreError::NotFound(_))
     ));
     assert_eq!(f.core.sessions.get(&f.session.id).unwrap().account_id, None);
+}
+
+// S-AC-8
+#[test]
+fn switching_a_system_launch_uses_its_bound_account_after_the_global_default_changes() {
+    for sleep_first in [false, true] {
+        let f = fixture();
+        f.core.accounts.select(Provider::Claude, None).unwrap();
+        f.core.chat.set_test_program(
+            AgentKind::Claude,
+            env!("CARGO_BIN_EXE_fake-agent").into(),
+            vec![(
+                "AC_FAKE_FIXTURE".into(),
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../fixtures/protocol/claude-steer.jsonl"
+                )
+                .into(),
+            )],
+        );
+        f.core
+            .chat
+            .send(&f.session.id, "first", vec![], false)
+            .unwrap();
+        assert!(f
+            .core
+            .sessions
+            .get(&f.session.id)
+            .unwrap()
+            .account_id
+            .is_none());
+        f.core
+            .sessions
+            .set_agent_ref(&f.session.id, "system-conversation")
+            .unwrap();
+        if sleep_first {
+            f.core.chat.sleep(&f.session.id).unwrap();
+        }
+        f.core.accounts.set_default(&f.claude_b.id).unwrap();
+        let moved = f
+            .core
+            .switch_session_account(&f.session.id, &f.claude_b.id)
+            .unwrap();
+        let running = f.core.chat.is_running(&f.session.id);
+        f.core.shutdown();
+        assert_eq!(
+            moved.account_id.as_deref(),
+            Some(f.claude_b.id.as_str()),
+            "the process launched on System default, not the new global default"
+        );
+        assert!(!running);
+        assert_eq!(f.core.sessions.agent_ref(&f.session.id).unwrap(), None);
+        assert_eq!(notices(&f), vec!["notice.account_switched"]);
+    }
 }
 
 // S-AC-8: a session that runs is ended by the switch, and the next message starts a new conversation on the new account.
