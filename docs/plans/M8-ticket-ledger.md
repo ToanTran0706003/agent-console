@@ -446,7 +446,7 @@ git commit -m "feat(M8-T03): draft ledger entries with one-shot claude call and 
 
 ### Task M8-T04: Review dialog + write to ledger + "logged" / "not logged" chips
 
-> NOTE (17/11): Details pane "Draft ledger entry" button waits for M7-T06.
+> NOTE (17/11): done: Details pane "Draft ledger entry" button opens the existing ledger review when the session has a ticket and its project has a ledger config.
 > NOTE (17/11): Core write/discard/badges, atomic writes, LedgerChanged and generated LedgerBadge binding implemented; ledger_write passes 7 tests. Tauri commands use the existing generic bridge (CoreEvent::name/payload). UI implementation and tests are on disk but dialog-dependent checks cannot pass until the dependency blocker is resolved. The new tests were corrected to use the existing menuitemradio role and valid getByRole options; pre-existing tests are unchanged.
 
 (`LedgerBadge.tried` is computed here; its chip is drawn in M8-T05.)

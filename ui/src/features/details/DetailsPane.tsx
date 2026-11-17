@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
+import { useLedger } from "../../state/ledger";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
@@ -158,6 +159,13 @@ export function DetailsPane(props: { sessionId: string }) {
           <button type="button" onClick={() => void api.openFolder(worktree.path).catch(fail)}>
             <Icon name="folder" size={14} />
             {t("details.openFolder")}
+          </button>
+        </div>
+      ) : null}
+      {session.ticket && project?.config.ledger ? (
+        <div className="dt-actions">
+          <button type="button" onClick={() => useLedger.getState().openReview(session.id)}>
+            {t("ledger.draftButton")}
           </button>
         </div>
       ) : null}
