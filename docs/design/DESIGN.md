@@ -9,8 +9,8 @@ Consumer messaging world: Messenger-class polish on a conversation-first layout.
 | Title bar | 42px, same surface as the app, product name left, pill search centred |
 | Navigation rail | 232px labelled (collapses to 76px); 12px-radius items; Approvals carries the only red count badge; projects are coloured rounded monograms (project colour from data) |
 | Conversation list | 372px on the grouped ground; 24px project title, blue New session pill, filter pills (active = inverted); repo header, then one 16px-radius white card per branch; rows 44px round avatar + title + time + one preview line; inset separators start after the avatar |
-| Conversation | Header with group avatar, 16px bold title, state, branch pill, segmented Chat / Terminal / Changes; bubbles; quick replies as outlined pills; pill composer with round send button |
-| Chat info | Right pane: centred group avatar and title, pill tabs, soft grey boxes |
+| Conversation | Header with group avatar, 16px bold title, state, branch pill; no tab strip (a session shows only what it was created as: bubbles, quick replies as outlined pills and the pill composer with round send button for a chat, the terminal for a terminal session; user decision 17/11/2026). A picked file's diff takes the area under the header: a 44px bar with a pill **← Back to chat** (or terminal), the status letter and path, then the diff on `--bg2` |
+| Chat info | Right pane: pill tabs **Details \| Changes** (the Changes tab carries a `--blue-soft` count of changed files; each panel scrolls on its own), then on Details the centred group avatar and title and soft grey boxes, on Changes the branch row, the grouped file list and the commit box pinned under it |
 
 ## Tokens
 

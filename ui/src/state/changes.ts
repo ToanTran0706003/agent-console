@@ -1,0 +1,116 @@
+import { create } from "zustand";
+import type { GitStatus } from "../bindings/GitStatus";
+import type { Api } from "../ipc/api";
+import { errorText } from "../ipc/errorText";
+import { resetters } from "./registry";
+
+/** How long after the last `file_changed` event the list refreshes (S-CG-4): an agent writes files in bursts. */
+const REFRESH_AFTER_MS = 1000;
+
+/** What the app knows about one session's worktree: its `git status`, and what is going on with it. */
+export type ChangesEntry = { status: GitStatus | null; error: string | null; loading: boolean; busy: boolean };
+
+type ChangesState = {
+  bySession: Record<string, ChangesEntry | undefined>;
+  /** `git status` of the session's worktree. A failure is the entry's `error`, not a throw. */
+  load(api: Api, id: string): Promise<void>;
+  /** Runs one git command and keeps the status it answers with. Rejects with git's message; callers decide where it is shown. */
+  run(id: string, command: () => Promise<GitStatus>): Promise<void>;
+  fail(id: string, error: string | null): void;
+  reset(): void;
+};
+
+// Which request may still change a session's entry: every status request and every git command takes the next number, so a
+// slow answer that was overtaken (by a click, or by a newer refresh) is dropped instead of undoing it.
+const latest = new Map<string, number>();
+const next = (id: string) => {
+  const n = (latest.get(id) ?? 0) + 1;
+  latest.set(id, n);
+  return n;
+};
+
+/** Who wants a session's changes kept fresh: one status request and one timer for all of them, however many views there are. */
+const watching = new Map<string, { views: number; stop(): void }>();
+
+/** What a session that was never asked about has. One object, so a selector that returns it does not re-render. */
+export const EMPTY_ENTRY: ChangesEntry = { status: null, error: null, loading: false, busy: false };
+
+/**
+ * The Details pane's Changes tab, the tab's count and the diff in the main area all read the same status, so it lives
+ * here: per session, kept while the app runs (a stale list is replaced by the load that every view starts with).
+ */
+export const useChanges = create<ChangesState>()(set => {
+  const patch = (id: string, change: Partial<ChangesEntry>) =>
+    set(s => ({ bySession: { ...s.bySession, [id]: { ...(s.bySession[id] ?? EMPTY_ENTRY), ...change } } }));
+  return {
+    bySession: {},
+    load: async (api, id) => {
+      const mine = next(id);
+      patch(id, { loading: true });
+      try {
+        const status = await api.gitStatus(id);
+        if (mine === latest.get(id)) patch(id, { status, error: null });
+      } catch (e) {
+        if (mine === latest.get(id)) patch(id, { error: errorText(e) });
+      } finally {
+        if (mine === latest.get(id)) patch(id, { loading: false });
+      }
+    },
+    run: async (id, command) => {
+      next(id); // an older status request is stale from now on
+      patch(id, { busy: true });
+      try {
+        const status = await command();
+        next(id); // and so is one that started while this ran
+        patch(id, { status, error: null, loading: false });
+      } finally {
+        patch(id, { busy: false });
+      }
+    },
+    fail: (id, error) => patch(id, { error }),
+    reset: () => {
+      for (const { stop } of watching.values()) stop();
+      watching.clear();
+      latest.clear();
+      set({ bySession: {} });
+    },
+  };
+});
+
+resetters.push(() => useChanges.getState().reset());
+
+/**
+ * Keep `id`'s changes fresh while a view needs them (S-CG-4): load now, and again one second after the last file the
+ * agent changed. Views of one session share the request and the timer; the last one to let go stops them. Call the
+ * returned function to let go.
+ */
+export function watchChanges(api: Api, id: string): () => void {
+  let entry = watching.get(id);
+  if (!entry) {
+    void useChanges.getState().load(api, id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = api.on("transcript-appended", ({ session_id, item }) => {
+      if (session_id !== id || item.event.type !== "file_changed") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void useChanges.getState().load(api, id), REFRESH_AFTER_MS);
+    });
+    entry = {
+      views: 0,
+      stop: () => {
+        off();
+        clearTimeout(timer);
+      },
+    };
+    watching.set(id, entry);
+  }
+  const mine = entry;
+  mine.views++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--mine.views > 0) return;
+    mine.stop();
+    if (watching.get(id) === mine) watching.delete(id);
+  };
+}

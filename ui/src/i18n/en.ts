@@ -172,10 +172,7 @@ export const en = {
   "create.creating": "Creating…",
   "main.empty": "Pick a session on the left or press Ctrl N to create one",
   "chat.empty": "No messages yet",
-  "chat.tabs": "View",
-  "chat.tabChat": "Chat",
-  "chat.tabTerminal": "Terminal",
-  "chat.tabChanges": "Changes",
+  "chat.transcript": "Chat",
   "chat.details": "Details",
   "chat.from": "from {base}",
   "chat.copy": "Copy",
@@ -441,4 +438,11 @@ export const en = {
   "composer.commands.none": "No command list from this agent. What you type is sent as written.",
   "notice.compacted": "Conversation compacted: the agent summarised the older messages",
   "notice.cleared": "Conversation cleared: the agent starts again with an empty context",
+  // the Details pane's tabs and the viewer that takes the main area (S-DT-2, S-DT-3)
+  "details.tabs": "Details pane sections",
+  "details.tab.details": "Details",
+  "details.tab.changes": "Changes",
+  "viewer.backChat": "Back to chat",
+  "viewer.backTerminal": "Back to terminal",
+  "settings.shortcut.changes": "Open the session's changes",
 } as const;

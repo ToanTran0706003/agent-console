@@ -39,9 +39,11 @@ function lastExit(items: TranscriptItem[] | undefined): { seq: number; code: num
 }
 
 /**
- * The Terminal tab (S-TM-1): xterm.js on the session's PTY. A terminal session's PTY is the session itself, so when
- * it has exited a banner offers Restart; a chat session shows a plain shell, whose end is not reported (its state must
- * stay the agent's). Unmounting leaves the PTY running: the next mount attaches again and gets the backlog.
+ * The body of a terminal session (S-TM-1): xterm.js on the session's PTY. That PTY is the session itself, so when it has
+ * exited a banner offers Restart. A chat session's plain shell (the core still opens one for `pty_open` on a chat session,
+ * key `<id>:shell`) has no UI since 17/11/2026, when the tabs went (S-TM-2); if one is ever shown its end is not reported,
+ * because the session's state must stay the agent's. Unmounting leaves the PTY running: the next mount attaches again and
+ * gets the backlog.
  */
 export function TerminalView(props: { session: Session }) {
   const { session } = props;

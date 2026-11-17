@@ -4,6 +4,7 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "Ctrl K", labelKey: "settings.shortcut.palette" },
   { combo: "Ctrl N", labelKey: "settings.shortcut.create" },
   { combo: "Ctrl B", labelKey: "settings.shortcut.sidebar" },
+  { combo: "Ctrl Shift G", labelKey: "settings.shortcut.changes" },
   { combo: "Esc", labelKey: "settings.shortcut.escape" },
   { combo: "Enter", labelKey: "settings.shortcut.send" },
   { combo: "Ctrl Enter", labelKey: "settings.shortcut.steer" },

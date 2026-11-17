@@ -1,11 +1,68 @@
-/* The Details pane: the mockup's `drawInfo` look (`.top`, `.box`, `.kv`) on tokens, trimmed to one panel. The column's own
-   place (grid cell, border, scrolling) is `.details` in app/layout.css. */
+/* The Details pane: a strip of tabs over panels. The Details panel is the mockup's `drawInfo` look (`.top`, `.box`, `.kv`) on
+   tokens, trimmed to one panel; the Changes panel is the Changes tab (features/changes). The column's own place (grid cell,
+   border) is `.details` in app/layout.css; each panel scrolls on its own. */
 
 .details {
   display: flex;
   flex-direction: column;
+}
+
+/* the mockup's final-layer `.itabs`: pill tabs on a hairline */
+.dt-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.dt-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dt-tabs button:hover {
+  color: var(--text);
+}
+.dt-tabs button.on {
+  background: var(--bg2);
+  color: var(--text);
+}
+/* how many files changed */
+.dt-n {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--acc);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+.dt-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.dt-panel[hidden] {
+  display: none;
+}
+.dt-info {
   gap: 14px;
   padding: 18px 16px 20px;
+  overflow-y: auto;
 }
 
 .dt-head {

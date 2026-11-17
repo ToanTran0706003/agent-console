@@ -17,7 +17,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-GL-1** Interface languages: Vietnamese (default) and English. Switch in the title bar (VI | EN) and in Settings. Remembered. Users are addressed as "bạn". Developer terms (commit, push, merge, worktree, test, build) stay English in both languages; "branch" follows the interface language ("nhánh" in Vietnamese, "branch" in English; user decision 17/11/2026).
 - **S-GL-2** Theme: Light, Dark, System (default System, follows the OS live).
 - **S-GL-3** Product name lives in one constant (`APP_NAME = "Agent Console"`, placeholder until the user picks a name).
-- **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers. No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
+- **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers, Ctrl Shift G opens the Details pane on its Changes tab (S-DT-2). No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
 - **S-GL-5** No browser dialogs (`alert`, `confirm`, `prompt`). Destructive actions confirm inside the menu or dialog (two-step button).
 - **S-GL-6** Every icon-only button has an accessible name; every interactive element is reachable with Tab and shows a visible focus ring.
 - **S-GL-7** Status colours (Orca vocabulary), always paired with a text label or tooltip: Working = amber spinner; needs you (permission or unseen finished turn) = orange; Error = red; Done = green; Sleeping / Exited / Starting = grey ring.
@@ -70,7 +70,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 ## 6. Chat view (one session)
 
-- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), tabs Chat · Terminal · Changes, Details toggle. Stopping the running turn lives in the composer (S-CH-5).
+- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), Details toggle. Stopping the running turn lives in the composer (S-CH-5). **No tab strip** (user decision 17/11/2026, replacing the Chat · Terminal · Changes tabs): the body is only what the session was created as, the conversation with the message box for a chat session, the terminal for a terminal session; Changes moved into the Details pane (S-DT-2) and a file's diff opens in the main area (S-DT-3).
 - **S-CH-2** Transcript: user bubbles right, agent bubbles left; consecutive tool runs collapse into one line "Ran 3 commands, edited 2 files" that expands; Thinking shows "Thought" collapsed; FileChanged shows path + add/modify/delete with diff expandable; Notice lines centred grey; Error lines red with the message; TurnCompleted shows nothing except updating usage. Markdown in agent text (code blocks with copy button). Streaming deltas render live and are replaced by the final AssistantText.
 - **S-CH-3** Auto-scroll when at bottom; "Jump to latest" pill otherwise.
 - **S-CH-4** Composer: attach button (file dialog; drag and drop onto the composer; chips with remove), input (placeholder "Message <agent>…"; multiline with Shift Enter), Send button.
@@ -84,19 +84,23 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 ## 7. Terminal view
 
 - **S-TM-1** xterm.js full-size, fits on resize, copy on select, Ctrl V paste, scrollback 10 000 lines.
-- **S-TM-2** Terminal-mode sessions open on this tab by default; chat-mode sessions show a plain shell in the worktree on this tab (spawned on first open).
+- **S-TM-2** A terminal-mode session shows its terminal as its body. A chat-mode session has no terminal: until 17/11/2026 (user decision) it had a plain shell on a Terminal tab, spawned on first open; the tab is gone, the core still opens that shell if `pty_open` is called for a chat session (key `<id>:shell`), and nothing in the UI calls it.
 - **S-TM-3** Exiting the process shows "Process exited (code N) · Restart".
 
-## 8. Changes view
+## 8. Changes
+
+The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat view (user decision).
 
 - **S-CG-1** Lists files from `git status` of the worktree in groups: Staged, Changes, Untracked; each row: status letter, path, buttons stage/unstage, discard (two-step).
-- **S-CG-2** Clicking a file shows its unified diff (inline view, added/removed line colours, line numbers).
+- **S-CG-2** Clicking a file shows its unified diff (inline view, added/removed line colours, line numbers) in the main area (S-DT-3), not in the pane.
 - **S-CG-3** Commit box: message textarea + "Commit" (disabled when nothing staged or message empty) + "Copy git command" (copies the equivalent `git commit -m "…"`). No push/PR in v1.
-- **S-CG-4** Header shows branch, ahead/behind, and a refresh button; auto-refreshes when the tab opens and after each FileChanged event (debounced 1 s).
+- **S-CG-4** Header shows branch, ahead/behind, and a refresh button; auto-refreshes when the pane opens and after each FileChanged event (debounced 1 s), also while the diff is open in the main area and the pane is shut.
 
 ## 9. Details pane
 
-- **S-DT-1** Shows: project, repo, worktree path (copy), branch, base, host, agent, account, ticket, created time, note (editable), parent/children links. Buttons: Open in VS Code, Open folder.
+- **S-DT-1** Shows: project, repo, worktree path (copy), branch, base, host, agent, account, ticket, created time, note (editable), parent/children links. Buttons: Open in VS Code, Open folder. This is the pane's **Details** tab.
+- **S-DT-2** The pane has tabs **Details | Changes** (user decision 17/11/2026: Changes moved here from the chat view's tab strip, as Orca keeps Source Control in its right panel). The Changes tab carries the number of changed files (distinct paths of `git status`) in a badge, shown whichever tab is open and hidden at 0; its status is loaded when the pane opens, not when the tab does. **Ctrl Shift G** (Orca's Source Control key) opens the pane on the Changes tab for the open session, also while typing; pressing it again changes nothing.
+- **S-DT-3** A file picked in the Changes tab opens its diff in the **main area**, in place of the chat or terminal, under the session's header: a bar with "← Back to chat" ("← Back to terminal" for a terminal session) and the file's status letter and path, then the diff (S-CG-2). The row of the open diff is marked. The diff follows the file when it is staged (Changes → Staged) and is read again with every new status; it closes by itself when the file is no longer changed (committed, discarded, put back) and when any session is opened, the same one included. While it is open the chat is not on screen, so A and D do not answer a permission request (S-CH-7).
 
 ## 10. Split view
 

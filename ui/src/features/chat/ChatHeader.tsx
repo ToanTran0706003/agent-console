@@ -4,9 +4,9 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
-import { useUi, type ChatTab } from "../../state/ui";
+import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "./chat.css";
 
@@ -15,15 +15,14 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) 
 
 /**
  * The top of the chat view (S-CH-1): avatar, title, the state with its colour and its word, the branch (the tooltip
- * names the worktree folder and where it was branched from), the agent when it is not the default, the Chat · Terminal ·
- * Changes tabs, Sleep or Wake and the Details toggle. Stopping the running turn is the message box's (S-CH-5).
+ * names the worktree folder and where it was branched from), the agent when it is not the default, Sleep or Wake and the
+ * Details toggle. No tabs: a session shows what it was created as (user decision 17/11/2026). Stopping the running turn is
+ * the message box's (S-CH-5).
  */
 export function ChatHeader(props: { session: Session }) {
   const { session: s } = props;
   const t = useT();
   const api = useApi();
-  const tab = useUi(u => u.chatTab);
-  const setChatTab = useUi(u => u.setChatTab);
   const detailsOpen = useUi(u => u.detailsOpen);
   const setDetailsOpen = useUi(u => u.setDetailsOpen);
   const defaultAgent = useSettings(x => x.settings?.default_agent) ?? "claude";
@@ -36,11 +35,6 @@ export function ChatHeader(props: { session: Session }) {
       session => useSessions.getState().upsert(session),
       e => flash(errorText(e)),
     );
-  const tabs: { key: ChatTab; icon: IconName; label: string }[] = [
-    { key: "chat", icon: "chat", label: t("chat.tabChat") },
-    { key: "terminal", icon: "terminal", label: t("chat.tabTerminal") },
-    { key: "changes", icon: "diff", label: t("chat.tabChanges") },
-  ];
 
   return (
     <header className="ch">
@@ -71,23 +65,6 @@ export function ChatHeader(props: { session: Session }) {
           )}
           {s.agent !== defaultAgent ? <span className="agpill">{t(`agent.${s.agent}`)}</span> : null}
         </div>
-      </div>
-      <div className="ch-tabs" role="tablist" aria-label={t("chat.tabs")}>
-        {tabs.map(x => (
-          <button
-            key={x.key}
-            type="button"
-            role="tab"
-            id={`tab-${s.id}-${x.key}`}
-            aria-selected={tab === x.key}
-            aria-controls={`panel-${s.id}`}
-            className={tab === x.key ? "on" : ""}
-            onClick={() => setChatTab(x.key)}
-          >
-            <Icon name={x.icon} size={16} />
-            {x.label}
-          </button>
-        ))}
       </div>
       {sleeps || wakes ? (
         <button type="button" className="ch-details" onClick={() => void rest()}>

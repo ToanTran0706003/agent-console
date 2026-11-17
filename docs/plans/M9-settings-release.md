@@ -498,7 +498,7 @@ Manual smoke test (also listed in `docs/RELEASE.md`), on the installed app:
 3. Ctrl N, then create with an empty name → a creature-named session opens.
 4. Send a message to Claude → a reply arrives.
 5. A permission prompt → Allow works.
-6. The Changes tab lists the agent's file.
+6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you.
 8. Uninstall from Settings › Apps.
 

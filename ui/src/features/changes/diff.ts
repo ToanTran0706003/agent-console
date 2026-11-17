@@ -58,3 +58,22 @@ export function groupFiles(s: GitStatus): { staged: GitFileStatus[]; changes: Gi
     untracked: s.files.filter(f => f.index === "?"),
   };
 }
+
+export type Group = "staged" | "changes" | "untracked";
+/** The file whose diff is open: a partly staged file is in two lists, so the list is part of the identity. */
+export type Selection = { group: Group; path: string };
+
+const GROUP_IDS: Group[] = ["staged", "changes", "untracked"];
+
+/**
+ * After a new status: keep the picked file, follow it to the list it moved to (staging a file moves it from Changes to
+ * Staged), or let go of it (`null`) when it is no longer changed (committed, discarded, reverted by the agent). Returns the
+ * same object when nothing moved, so a caller can tell.
+ */
+export function reconcile(selected: Selection | null, status: GitStatus): Selection | null {
+  if (selected === null) return null;
+  const groups = groupFiles(status);
+  if (groups[selected.group].some(f => f.path === selected.path)) return selected;
+  const moved = GROUP_IDS.find(id => groups[id].some(f => f.path === selected.path));
+  return moved ? { group: moved, path: selected.path } : null;
+}

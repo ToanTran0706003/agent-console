@@ -173,10 +173,7 @@ export const vi: Record<keyof typeof en, string> = {
   "create.creating": "Đang tạo…",
   "main.empty": "Chọn một phiên bên trái hoặc nhấn Ctrl N để tạo mới",
   "chat.empty": "Chưa có tin nhắn",
-  "chat.tabs": "Dạng xem",
-  "chat.tabChat": "Chat",
-  "chat.tabTerminal": "Terminal",
-  "chat.tabChanges": "Thay đổi",
+  "chat.transcript": "Chat",
   "chat.details": "Chi tiết",
   "chat.from": "tách từ {base}",
   "chat.copy": "Sao chép",
@@ -442,4 +439,11 @@ export const vi: Record<keyof typeof en, string> = {
   "composer.commands.none": "Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.",
   "notice.compacted": "Đã nén cuộc trò chuyện: agent đã tóm tắt các tin cũ",
   "notice.cleared": "Đã xóa cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống",
+  // the Details pane's tabs and the viewer that takes the main area (S-DT-2, S-DT-3)
+  "details.tabs": "Mục của bảng chi tiết",
+  "details.tab.details": "Chi tiết",
+  "details.tab.changes": "Thay đổi",
+  "viewer.backChat": "Quay lại chat",
+  "viewer.backTerminal": "Quay lại terminal",
+  "settings.shortcut.changes": "Mở các thay đổi của phiên",
 };
