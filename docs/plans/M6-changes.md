@@ -190,6 +190,8 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 
 ### Task M6-T02: Diff, stage, unstage, discard, commit
 
+> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> DEVIATION: The Rust tests live in `crates/ac-core/tests/git_changes.rs` (including the pure quoting assertions). `discard_rejects_paths_outside_worktree` creates its outside file at `r.dir.path().join("keep-me.txt")`, the actual target of `../keep-me.txt` from `r.path`; the snippet below uses the parent of `r.dir` instead. Core verification passes except the three existing sandbox-only clone failures (`sh.exe` CreateFileMapping, Win32 error 5) in `git_basics` and `project_clone_create`; CEO must rerun those outside the sandbox. No Tauri/UI implementation, ROADMAP edit or commit is included in this core-only handoff.
 
 **Files:**
 - Create: `crates/ac-core/src/git/diff.rs`
@@ -211,7 +213,7 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
   - Tauri: `git_diff(session_id, path, staged) -> String`. `git_stage`, `git_unstage` and `git_discard` take `(session_id, paths)`, and `git_commit(session_id, message)`. Each mutation returns the fresh `GitStatus`.
   - TS: `gitDiff(sessionId, path, staged): Promise<string>`, `gitStage(sessionId, paths): Promise<GitStatus>`, `gitUnstage`, `gitDiscard`, `gitCommit(sessionId, message): Promise<GitStatus>`, plus a pure TS mirror `commitCommandText(message: string): string` in `ui/src/features/changes/commitCommand.ts`. It is used by the Copy button; the same cases are tested on both sides.
 
-- [ ] **Step 1: Write the failing tests** (`crates/ac-core/tests/git_changes.rs` and unit tests)
+- [x] **Step 1: Write the failing tests** (`crates/ac-core/tests/git_changes.rs` and unit tests)
 
 ```rust
 #[test] fn commit_command_text_escapes_for_powershell() {
@@ -280,7 +282,11 @@ UI (`ui/src/features/changes/commitCommand.test.ts`): the same two assertions as
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes/commitCommand.test.ts`
 Expected: compile error, unresolved `ac_core::git::diff`; Vitest fails because `Cannot find module './commitCommand'`.
 
+- [x] Core: ran `cargo test -p ac-core --all-features --offline --test git_changes` before implementation and confirmed the unresolved `ac_core::git::diff` error.
+
 - [ ] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
+
+- [x] Core: all seven public functions in `git/diff.rs`, `pub mod diff`, and `run_git_allow_codes` are implemented with the specified signatures.
 
 FakeApi keeps the seeded status per session in memory:
 - `gitStage` moves the worktree letter into the index letter.
@@ -294,10 +300,14 @@ FakeApi keeps the seeded status per session in memory:
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes`
 Expected: 8 Rust tests pass, 1 UI test passes.
 
+- [x] Core: all 8 required Rust tests and 4 additional regressions pass (Unicode/space/leading-dash paths, HEAD versus index on discard, untracked directories, Git failures, and validation before mutation).
+
 - [ ] **Step 5: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
+
+- [x] Core: `cargo check -p agent-console --offline`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, and `cargo fmt --all -- --check` pass. `cargo test -p ac-core --all-features --offline --no-fail-fast` completes with only the three sandbox clone failures noted above; all M6 tests pass.
 
 - [ ] **Step 6: Commit**
 

@@ -1,3 +1,4 @@
+pub mod diff;
 pub mod status;
 pub mod worktree;
 
@@ -30,7 +31,12 @@ fn io_error(args: &[&str], error: io::Error) -> GitError {
     }
 }
 
-fn run(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String, GitError> {
+fn run(
+    cwd: &Path,
+    args: &[&str],
+    input: Option<&str>,
+    allowed_codes: &[i32],
+) -> Result<String, GitError> {
     let mut command = proc::cmd("git");
     command
         .current_dir(cwd)
@@ -60,7 +66,11 @@ fn run(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String, GitErro
         (child.wait_with_output(), Ok(()))
     };
     let output = output.map_err(|error| io_error(args, error))?;
-    if !output.status.success() {
+    if !output
+        .status
+        .code()
+        .is_some_and(|code| allowed_codes.contains(&code))
+    {
         return Err(GitError::Failed {
             args: args.join(" "),
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
@@ -71,11 +81,19 @@ fn run(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String, GitErro
 }
 
 pub fn run_git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
-    run(cwd, args, None)
+    run_git_allow_codes(cwd, args, &[0])
+}
+
+pub fn run_git_allow_codes(
+    cwd: &Path,
+    args: &[&str],
+    allowed_codes: &[i32],
+) -> Result<String, GitError> {
+    run(cwd, args, None, allowed_codes)
 }
 
 pub fn run_git_stdin(cwd: &Path, args: &[&str], stdin: &str) -> Result<String, GitError> {
-    run(cwd, args, Some(stdin))
+    run(cwd, args, Some(stdin), &[0])
 }
 
 pub fn git_version() -> Option<String> {
