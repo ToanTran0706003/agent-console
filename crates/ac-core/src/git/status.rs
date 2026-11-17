@@ -85,6 +85,24 @@ pub fn status(worktree: &Path) -> Result<GitStatus, GitError> {
     .map(|output| parse_porcelain_v2(&output))
 }
 
+/// None preserves today's index/worktree diff. Prefer the actual full upstream
+/// ref, avoiding ambiguity between a local and remote branch of the same name.
+pub fn compare_base(
+    worktree: &Path,
+    preference: crate::settings_blocks::source_control::CompareBase,
+) -> Result<Option<String>, GitError> {
+    if preference == crate::settings_blocks::source_control::CompareBase::Upstream
+        && status(worktree)?.upstream.is_some()
+    {
+        return run_git(
+            worktree,
+            &["rev-parse", "--symbolic-full-name", "@{upstream}"],
+        )
+        .map(|value| Some(value.trim().to_string()));
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

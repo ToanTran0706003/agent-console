@@ -45,8 +45,16 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
     default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
     auto_resume_on_restart: false, idle_sleep_minutes: null,
   },
-  source_control: {}, usage: {},
+  source_control: {
+    group_order: "changes_first", compare_base: "repository_default", auto_rename_branch: true,
+    auto_name_session: true, ai_enabled: true, custom_command: "",
+    recipes: {
+      commit_message: { agent: "none", args: "", template: "{basePrompt}" },
+      branch_name: { agent: "none", args: "", template: "{basePrompt}" },
+    },
+  },
   cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  usage: {},
 };
 
 

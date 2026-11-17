@@ -40,6 +40,21 @@ pub fn diff_file(worktree: &Path, path: &str, staged: bool) -> Result<String, Gi
     }
 }
 
+pub fn diff_file_with_base(
+    worktree: &Path,
+    path: &str,
+    staged: bool,
+    preference: crate::settings_blocks::source_control::CompareBase,
+) -> Result<String, GitError> {
+    ensure_inside(worktree, path)?;
+    if !staged && is_tracked(worktree, path)? {
+        if let Some(base) = super::status::compare_base(worktree, preference)? {
+            return run_git(worktree, &["diff", &base, "--", path]);
+        }
+    }
+    diff_file(worktree, path, staged)
+}
+
 pub fn stage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     let mut args = vec!["add", "--"];
     for path in paths {
