@@ -6,6 +6,8 @@ import { errorText } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
 import { Modal } from "../../ui/Modal";
+import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { ProviderAccounts } from "../settings/sections/AccountsSection";
 import "../accounts/accounts.css";
 
@@ -63,23 +65,25 @@ export function OnboardingDialog(props: { onClose: () => void }) {
   return (
     <Modal
       title={t("onboarding.title")}
-      width={560}
+      size="list"
+      description={t("onboarding.intro")}
+      closeLabel={t("common.close")}
       onClose={() => void finish()}
       footer={
         <>
-          <button type="button" className="acc-btn" disabled={busy} onClick={() => void finish()}>
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void finish()}>
             {t("onboarding.skip")}
           </button>
-          <button type="button" className="acc-btn primary" disabled={busy} onClick={() => void finish()}>
+          <button type="button" className="btn btn-default" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
             {t("onboarding.finish")}
           </button>
         </>
       }
     >
-      <p className="ob-sub">{t("onboarding.intro")}</p>
       <div className="ob-head">
         <h3>{t("onboarding.tools")}</h3>
-        <button type="button" className="acc-btn sm" onClick={() => void checkEverything()}>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => void checkEverything()}>
+          <Icon name="refresh" />
           {t("settings.accounts.refresh")}
         </button>
       </div>
@@ -88,12 +92,20 @@ export function OnboardingDialog(props: { onClose: () => void }) {
           const version = health?.[tool.id] ?? null;
           return (
             <li key={tool.id} aria-label={t(tool.name)} className="ob-row">
-              <b className="ob-name">{t(tool.name)}</b>
+              <span className="ob-name">{t(tool.name)}</span>
               {version !== null ? (
-                <span className="acc-status ok">{version}</span>
+                <Tooltip content={version}>
+                  <span className="acc-status ok badge badge-success" aria-label={version}>
+                    <Icon name="check" size={12} />
+                    <span className="acc-status-text">{version}</span>
+                  </span>
+                </Tooltip>
               ) : health !== null ? (
                 <>
-                  <span className="acc-status bad">{t("onboarding.notInstalled")}</span>
+                  <span className="acc-status bad badge badge-destructive">
+                    <Icon name="alert" size={12} />
+                    <span className="acc-status-text">{t("onboarding.notInstalled")}</span>
+                  </span>
                   <small className="ob-hint">{t(tool.hint)}</small>
                 </>
               ) : null}
@@ -107,6 +119,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       <div className="provider-accounts">{PROVIDERS.map(provider => <ProviderAccounts key={provider} provider={provider} />)}</div>
       {error ? (
         <p role="alert" className="login-note bad">
+          <Icon name="alert" size={12} />
           {error}
         </p>
       ) : null}
