@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { Tooltip } from "./Tooltip";
 import { isTopOverlay, useOverlayStore } from "./overlay";
 import "./modal.css";
 
@@ -10,23 +11,51 @@ const FOCUSABLE =
 /**
  * A modal dialog: backdrop (a press on it closes), focus goes in and stays in, Esc closes, and it
  * registers as an overlay so shortcuts stay silent behind it. Focus returns to where it was.
- * `headerStart` (a Back button) sits before the title and `closeLabel` adds a round ✕ button after it.
+ * `headerStart` (a Back button) sits before the title; `closeLabel` adds the shared icon close button.
  */
 export function Modal(props: {
   title: string;
   onClose: () => void;
   width?: number;
+  size?: "confirm" | "form" | "list";
+  description?: string;
+  role?: "dialog" | "alertdialog";
   children: ReactNode;
   footer?: ReactNode;
   headerStart?: ReactNode;
   closeLabel?: string;
+  /** Palette keeps its specialized list geometry while sharing overlay and focus behavior. */
+  variant?: "palette";
+  id?: string;
 }) {
-  const { title, width = 512, children, footer, headerStart, closeLabel } = props;
-  const id = useId();
+  const { title, width = props.size ? { confirm: 420, form: 480, list: 520 }[props.size] : 512, children, footer, headerStart, closeLabel, description, role = "dialog" } = props;
+  const ownId = useId();
+  const id = props.id ?? ownId;
+  const palette = props.variant === "palette";
   const dialog = useRef<HTMLDivElement>(null);
   const onClose = useRef(props.onClose);
+  const opener = useRef(document.activeElement as HTMLElement | null);
+  const exiting = useRef<Animation | null>(null);
+  function close() {
+    if (exiting.current) return;
+    const el = dialog.current;
+    if (!el?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose.current();
+      return;
+    }
+    const style = getComputedStyle(el);
+    const animation = el.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.95)" }], {
+      duration: parseFloat(style.getPropertyValue("--dur-exit")) || 140,
+      easing: style.getPropertyValue("--ease-in").trim() || "ease-in",
+      fill: "forwards",
+    });
+    exiting.current = animation;
+    animation.finished.then(() => { animation.cancel(); exiting.current = null; onClose.current(); }, () => { exiting.current = null; });
+  }
+  const requestClose = useRef(close);
   useLayoutEffect(() => {
     onClose.current = props.onClose;
+    requestClose.current = close;
   });
 
   useEffect(() => {
@@ -36,10 +65,11 @@ export function Modal(props: {
 
   useEffect(() => {
     const el = dialog.current!;
-    const before = document.activeElement as HTMLElement | null;
+    const before = opener.current;
     // keep focus a child already took (autoFocus); otherwise the first focusable, or the dialog itself
     if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus();
     return () => {
+      exiting.current?.cancel();
       if (before?.isConnected) before.focus();
     };
   }, []);
@@ -52,10 +82,10 @@ export function Modal(props: {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose.current();
+        requestClose.current();
       } else if (e.key === "Tab") {
         const el = dialog.current!;
-        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !item.closest("[hidden], [inert]"));
         const first = items[0] ?? el;
         const last = items.at(-1) ?? el;
         const active = document.activeElement;
@@ -80,27 +110,31 @@ export function Modal(props: {
 
   return createPortal(
     <div
-      className="modal-backdrop"
+      className={palette ? "palette-backdrop" : "modal-backdrop"}
       onMouseDown={e => {
-        if (e.target === e.currentTarget) onClose.current();
+        if (e.target === e.currentTarget) requestClose.current();
       }}
     >
-      <div ref={dialog} className="modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1} style={{ width }}>
-        {headerStart || closeLabel ? (
+      <div ref={dialog} className={palette ? "palette" : "modal"} role={role} aria-modal="true" aria-label={palette ? title : undefined} aria-labelledby={palette ? undefined : `${id}-title`} aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1} style={palette ? undefined : { width }}>
+        {palette ? children : <>{headerStart || closeLabel ? (
           <div className="modal-head">
             {headerStart}
             {heading}
             {closeLabel ? (
-              <button type="button" className="modal-x" aria-label={closeLabel} title={closeLabel} onClick={() => onClose.current()}>
-                <Icon name="x" size={20} />
-              </button>
+              <Tooltip content={closeLabel}>
+                <button type="button" className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} onClick={() => requestClose.current()}>
+                  <Icon name="x" size={16} />
+                </button>
+              </Tooltip>
             ) : null}
           </div>
         ) : (
           heading
         )}
+        {description ? <p id={`${id}-description`} className="modal-description">{description}</p> : null}
         <div className="modal-body">{children}</div>
         {footer ? <div className="modal-footer">{footer}</div> : null}
+        </>}
       </div>
     </div>,
     document.body,

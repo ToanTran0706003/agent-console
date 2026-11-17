@@ -90,8 +90,8 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
   const asFolder = () => (scan ? add({ path: scan.path, mode: "folder" }) : undefined);
   const ready = step === "clone" ? url.trim() !== "" && dest !== "" : name.trim() !== "" && loc !== "";
   const alert = error ? (
-    <div className="ap-err" role="alert">
-      {error}
+    <div className="modal-error ap-err" role="alert">
+      <Icon name="alert" size={16} />{error}
     </div>
   ) : null;
 
@@ -127,17 +127,17 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
       </>
     );
     footer = (
-      <>
-        <button type="button" className="ap-link" disabled={busy} onClick={() => void asFolder()}>
+      <div className="ap-group-footer">
+        <button type="button" className="btn btn-link btn-sm ap-link" disabled={busy} onClick={() => void asFolder()}>
           {t("addProject.asFolder")}
         </button>
-        <button type="button" className="ap-btn" disabled={busy} onClick={() => void add({ path: scan.path, mode: "separate" })}>
+        <div className="ap-group-choice"><button type="button" className="btn btn-outline" disabled={busy} onClick={() => void add({ path: scan.path, mode: "separate" })}>
           {t("addProject.groupNo")}
         </button>
-        <button type="button" className="ap-primary" disabled={busy} autoFocus onClick={() => void add({ path: scan.path, mode: "group" })}>
+        <button type="button" className="btn btn-default" disabled={busy} autoFocus onClick={() => void add({ path: scan.path, mode: "group" })}>
           {t("addProject.groupYes")}
-        </button>
-      </>
+        </button></div>
+      </div>
     );
   } else if (step === "nogit" && scan) {
     body = (
@@ -148,10 +148,10 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
     );
     footer = (
       <>
-        <button type="button" className="ap-link" disabled={busy} onClick={() => void browse()}>
+        <button type="button" className="btn btn-link btn-sm ap-link" disabled={busy} onClick={() => void browse()}>
           {t("addProject.otherFolder")}
         </button>
-        <button type="button" className="ap-primary" disabled={busy} autoFocus onClick={() => void asFolder()}>
+        <button type="button" className="btn btn-default ap-submit" disabled={busy} autoFocus onClick={() => void asFolder()}>
           {t("addProject.asFolder")}
         </button>
       </>
@@ -172,7 +172,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
             <Field label={t("addProject.url")} id={`${uid}-url`}>
               <input
                 id={`${uid}-url`}
-                className="ap-input"
+                className="input"
                 value={url}
                 placeholder={t("addProject.urlPlaceholder")}
                 autoFocus
@@ -191,7 +191,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
             <Field label={t("addProject.name")} id={`${uid}-name`}>
               <input
                 id={`${uid}-name`}
-                className="ap-input"
+                className="input"
                 value={name}
                 placeholder={t("addProject.namePlaceholder")}
                 autoFocus
@@ -209,7 +209,8 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
         )}
         {alert}
         <div className="ap-foot">
-          <button type="submit" className="ap-primary" disabled={!ready || busy}>
+          <button type="submit" className="btn btn-default ap-submit" disabled={!ready || busy} aria-busy={busy}>
+            <Icon name={cloning ? "download" : "plus"} />
             {cloning ? (busy ? t("addProject.cloning") : t("addProject.cloneGo")) : t("addProject.createGo")}
           </button>
         </div>
@@ -220,11 +221,12 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
   return (
     <Modal
       title={title}
+      size={step === "group" ? "list" : "form"}
       onClose={onClose}
       closeLabel={t("common.close")}
       headerStart={
         step === "start" ? undefined : (
-          <button type="button" className="ap-back" disabled={busy} onClick={() => goTo("start")}>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => goTo("start")}>
             <Icon name="chevl" size={14} />
             {t("addProject.back")}
           </button>
@@ -239,7 +241,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
 
 function Option(props: { icon: IconName; title: string; text: string; disabled: boolean; autoFocus?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="ap-opt" disabled={props.disabled} autoFocus={props.autoFocus} onClick={props.onClick}>
+    <button type="button" className="btn btn-outline ap-opt" disabled={props.disabled} autoFocus={props.autoFocus} onClick={props.onClick}>
       <Icon name={props.icon} size={20} />
       <span>
         <b>{props.title}</b>
@@ -266,8 +268,8 @@ function FolderRow(props: { id: string; value: string; button: string; busy: boo
   const t = useT();
   return (
     <div className="ap-row">
-      <input id={props.id} className="ap-input" readOnly value={props.value} placeholder={t("addProject.noFolder")} spellCheck={false} />
-      <button type="button" className="ap-btn" disabled={props.busy} onClick={props.onPick}>
+      <input id={props.id} className="input" readOnly value={props.value} placeholder={t("addProject.noFolder")} spellCheck={false} />
+      <button type="button" className="btn btn-outline" disabled={props.busy} onClick={props.onPick}>
         <Icon name="folder" />
         {props.button}
       </button>

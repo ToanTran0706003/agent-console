@@ -103,7 +103,7 @@ describe.each(["chat", "grid", "settings"] as const satisfies readonly View[])("
 
 // S-GL-6, S-SV-3
 describe("the split view", () => {
-  it("every pane is a named group with a named reply box, and the keyboard button has a name", async () => {
+  it("every pane is named, chat replies are labelled, and terminal hints replace disabled inputs", async () => {
     await ready();
     act(() => useUi.setState({ view: "grid" }));
     await settle();
@@ -112,8 +112,8 @@ describe("the split view", () => {
     for (const pane of panes) {
       expect(computeAccessibleName(pane).trim(), short(pane)).not.toBe("");
       const reply = pane.querySelector("input.gp-reply");
-      expect(reply, short(pane)).not.toBeNull();
-      expect(computeAccessibleName(reply!).trim(), short(reply!)).not.toBe("");
+      if (reply) expect(computeAccessibleName(reply).trim(), short(reply)).not.toBe("");
+      else expect(pane.querySelector(".gp-no-reply"), short(pane)).toHaveTextContent("Phiên terminal: mở phiên để gõ");
     }
     expect(screen.getByRole("button", { name: "Phím tắt" })).toBeInTheDocument();
     expect(audit()).toEqual([]);
@@ -206,9 +206,11 @@ describe("the chat view with a session open", () => {
   it("the page language follows the interface language, so a screen reader speaks it right (S-GL-1)", async () => {
     const { user } = await ready();
     expect(document.documentElement.lang).toBe("vi");
-    await user.click(screen.getByRole("button", { name: "EN" }));
+    await user.click(screen.getByRole("button", { name: /Tìm phiên/ }));
+    await user.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
     await waitFor(() => expect(document.documentElement.lang).toBe("en"));
-    await user.click(screen.getByRole("button", { name: "VI" }));
+    await user.click(screen.getByRole("button", { name: /Search sessions/ }));
+    await user.click(screen.getByRole("option", { name: /Switch to Vietnamese/ }));
     await waitFor(() => expect(document.documentElement.lang).toBe("vi"));
   });
 });

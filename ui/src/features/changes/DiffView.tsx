@@ -39,7 +39,7 @@ function Lines({ text }: { text: string }) {
       {shown.length < lines.length ? (
         <div className="chg-more">
           <span>{t("changes.diffTruncated", { n: lines.length - shown.length })}</span>
-          <button type="button" onClick={() => setAll(true)}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAll(true)}>
             {t("changes.showAll")}
           </button>
         </div>

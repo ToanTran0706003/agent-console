@@ -1,156 +1,66 @@
+/* @scale-checked */
 .titlebar {
-  --pill: var(--hover);
-  --pill-hover: var(--bg3);
   grid-column: 1 / -1;
   grid-row: 1;
-  /* brand | search, centred on the window | language, theme, window buttons */
   display: grid;
-  grid-template-columns: 1fr minmax(0, 520px) 1fr;
+  grid-template-columns: 1fr minmax(0, 480px) 1fr;
   align-items: center;
   column-gap: 8px;
-  background: var(--shell);
-  border-bottom: 1px solid var(--line);
+  height: 42px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--sidebar-border);
   user-select: none;
 }
-[data-theme="dark"] .titlebar {
-  --pill-hover: var(--line-strong);
-}
-
 .brand {
   justify-self: start;
   margin-left: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-  white-space: nowrap;
-}
-.brand .logo {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--blue);
-  color: #fff;
-}
-
-.gsearch {
-  height: 30px;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 999px;
-  background: var(--pill);
-  color: var(--sub);
   font-size: 13px;
-  text-align: left;
+  line-height: 16px;
+  font-weight: 600;
   white-space: nowrap;
-  cursor: pointer;
 }
-.gsearch:hover {
-  background: var(--pill-hover);
-}
-.gsearch .gtext {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gsearch .kbd {
-  flex: none;
-  margin-left: auto;
-  padding: 0 4px;
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--sub);
-  font: 12px/15px var(--mono);
-}
-
-.tb-right {
-  justify-self: end;
-  align-self: stretch;
+.brand .logo { display: grid; place-items: center; width: 20px; height: 20px; color: var(--foreground); }
+.gsearch {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.langsw {
-  display: flex;
-  gap: 2px;
-  margin-right: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--pill);
-}
-.langsw button {
-  min-width: 34px;
-  height: 24px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--sub);
-  font-size: 14px;
+  height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
   cursor: pointer;
+  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
 }
-.langsw button:hover {
-  color: var(--text);
-}
-.langsw button[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-}
-[data-theme="dark"] .langsw button[aria-pressed="true"] {
-  background: var(--bg2);
-}
-
-.tbtn {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--sub);
-  cursor: pointer;
-}
-.tbtn:hover {
-  background: var(--pill);
-  color: var(--text);
-}
-
-/* minimize / maximize / close: full-height 46 px targets, as Windows draws them */
-.winctl {
-  align-self: stretch;
-  display: flex;
-  margin-left: 4px;
-}
+[data-theme="dark"] .gsearch { background: var(--accent); }
+.gsearch:hover { background: var(--sidebar-accent); }
+.gsearch:active { background: var(--active-fill); }
+.gsearch .gtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch kbd { flex: none; margin-left: auto; }
+.tb-right { justify-self: end; align-self: stretch; display: flex; align-items: center; gap: 8px; }
+.winctl { align-self: stretch; display: flex; }
 .winbtn {
   display: grid;
   place-items: center;
   width: 46px;
+  height: 42px;
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--sub);
+  background: transparent;
+  color: var(--muted-foreground);
   cursor: pointer;
+  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
 }
-.winbtn:hover {
-  background: var(--pill);
-  color: var(--text);
-}
-.winbtn.close:hover {
-  background: #e81123;
-  color: #fff;
-}
-.winbtn:focus-visible {
-  outline-offset: -2px;
-}
+.winbtn:hover { background: var(--sidebar-accent); color: var(--foreground); }
+.winbtn:active { background: var(--active-fill); }
+.winbtn.close:hover { background: var(--window-close-hover); color: var(--window-close-foreground); }
+.winbtn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }

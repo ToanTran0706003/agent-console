@@ -34,7 +34,7 @@ async function openDialog(api = new FakeApi()) {
     useSettings.getState().set(await api.settingsGet());
     useUi.getState().openCreate({ projectId: "a" });
   });
-  await screen.findByRole("option", { name: /develop/ });
+  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
   return r;
 }
 
@@ -133,7 +133,8 @@ test("a branch typed in the Branch tab that exists offers the same choice with E
   await again.user.type(nameInput(), "feat/login");
   const box2 = await group();
   await again.user.click(within(box2).getByRole("radio", { name: "Nhánh mới" }));
-  await again.user.selectOptions(screen.getByLabelText("Từ nhánh"), "main");
+  await again.user.click(screen.getByRole("button", { name: /Từ nhánh/ }));
+  await again.user.selectOptions(screen.getByRole("combobox", { name: "Từ nhánh" }), "main");
   await submit(again.user);
   expect(lastCreate(api)).toMatchObject({ branch: "feat/login-2", base_ref: "main" });
 });

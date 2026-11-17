@@ -7,6 +7,8 @@ import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { Tooltip } from "../../ui/Tooltip";
+import { ChipLabel } from "./AgentControls";
 
 /** The modes an agent can be put in (S-PM-1): Codex has no plan mode. */
 export const modesOf = (agent: Session["agent"]): PermissionMode[] => (agent === "claude" ? ["ask", "accept_edits", "plan", "bypass"] : ["ask", "accept_edits", "bypass"]);
@@ -31,33 +33,34 @@ export function ModeChip({ session }: { session: Session }) {
   const agent = t(`agent.${session.agent}`);
   const items: MenuItem[] = [
     { kind: "head", label: t("mode.label") },
-    ...modesOf(session.agent).map(
-      (m): MenuItem => ({
+    ...modesOf(session.agent).flatMap(
+      (m): MenuItem[] => [...(m === "bypass" ? [{ kind: "sep" as const }] : []), {
         kind: "item",
         label: t(`mode.${m}`),
         checked: m === mode,
         danger: m === "bypass",
         confirmLabel: m === "bypass" && mode !== "bypass" ? t("mode.bypass.confirm", { agent }) : undefined,
         onSelect: () => void api.sessionSetPermissionMode(session.id, m).catch(e => flash(errorText(e))),
-      }),
+      }],
     ),
   ];
   return (
     <>
+      <Tooltip content={`${t("mode.label")}: ${t(`mode.${mode}`)} · ${modeHint(t, mode, session.agent)}`}>
       <button
         ref={anchor}
         type="button"
-        className={`cchip mode-${mode}`}
+        className={`btn btn-ghost btn-xs cchip cchip-mode mode-${mode}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${t("mode.label")}: ${t(`mode.${mode}`)}`}
-        title={modeHint(t, mode, session.agent)}
         onClick={() => setOpen(o => !o)}
       >
-        {mode === "bypass" ? <Icon name="alert" size={14} /> : null}
-        <span>{t(`mode.${mode}`)}</span>
+        <Icon name={mode === "bypass" ? "alert" : "sliders"} size={14} />
+        <ChipLabel value={t(`mode.${mode}`)} options={modesOf(session.agent).map(m => t(`mode.${m}`))} />
         <Icon name="chevd" size={12} />
       </button>
+      </Tooltip>
       {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={t("mode.label")} onClose={() => setOpen(false)} /> : null}
     </>
   );

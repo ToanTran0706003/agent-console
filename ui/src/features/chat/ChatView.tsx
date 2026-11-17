@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
-import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
@@ -15,7 +14,7 @@ import { TerminalView } from "../terminal/TerminalView";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
-import { Transcript } from "./Transcript";
+import { ChatEmptyState, Transcript } from "./Transcript";
 import "./chat.css";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
@@ -28,7 +27,6 @@ const GRACE_MS = 600;
  * otherwise it shows the open session. With none (or one that is gone) it shows the empty message.
  */
 export function ChatView(props: { sessionId?: string }) {
-  const t = useT();
   const open = useUi(s => s.currentSessionId);
   const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
@@ -77,7 +75,7 @@ export function ChatView(props: { sessionId?: string }) {
   useHotkey("a", () => answer({ type: "allow" }), keys);
   useHotkey("d", () => answer({ type: "deny", reason: null }), keys);
 
-  if (!session) return <div className="main-empty">{t("main.empty")}</div>;
+  if (!session) return <div className="main-empty"><ChatEmptyState /></div>;
 
   return (
     <section className="chat" aria-label={session.title}>

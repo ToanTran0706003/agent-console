@@ -1,312 +1,61 @@
-/* Session cards, the status icon and the Status group headers: the mockup's "redesign 16/11: Orca parity" rules on tokens */
-
-/* status look (S-GL-7): working = amber spinner · needs you = orange · failed = red · done = green · the rest a grey ring */
-.wst {
-  display: inline-block;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-.wst.work {
-  border: 2px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  border-top-color: var(--warn);
-  animation: wspin 0.9s linear infinite;
-}
-.wst.attention {
-  background: var(--org);
-}
-.wst.fail {
-  background: var(--bad);
-}
-.wst.done {
-  background: var(--ok);
-}
-.wst.idle {
-  border: 1.5px solid var(--faint);
-}
-@keyframes wspin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wst.work {
-    animation: none;
-    border-color: var(--warn);
-  }
-}
-
-/* the card: two lines (title; branch and chips), one in the compact layout */
+/* @scale-checked */
+.wst { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+.wst.work { border: 2px solid color-mix(in srgb, var(--agent-working) 30%, transparent); border-top-color: var(--agent-working); animation: wspin 900ms linear infinite; }
+.wst.attention { background: var(--agent-question); }
+.wst.fail { background: var(--destructive); }
+.wst.done { background: var(--status-success); }
+.wst.idle { border: 1.5px solid var(--muted-foreground); }
+@keyframes wspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wst.work { animation: none; border-color: var(--agent-working); } }
 .ns {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 9px;
-  background: none;
-  color: var(--text);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--sidebar-foreground);
   font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard);
 }
-.ns:hover {
-  background: var(--bg3);
-}
-.ns.on {
-  background: var(--blue-soft);
-  color: var(--acc);
-  font-weight: 600;
-}
-.ns:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: -2px;
-}
-.ns.wc {
-  align-items: flex-start;
-  min-height: 30px;
-  padding: 6px 10px;
-}
-.ns.wc .wst {
-  margin-top: 4px;
-}
-.wtx {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.w1 {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.w1 .i {
-  flex: none;
-  color: var(--faint);
-}
-.wt {
-  overflow: hidden;
-  color: color-mix(in srgb, var(--text) 82%, transparent);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ns.wc.unread .wt {
-  color: var(--text);
-  font-weight: 600;
-}
-.ns.wc.on .wt {
-  color: var(--acc);
-  font-weight: 600;
-}
-.w2 {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: var(--sub);
-  font-size: 11px;
-  line-height: 14px;
-}
-.wbr {
-  min-width: 0;
-  overflow: hidden;
-  font-family: var(--mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wck {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--bg3);
-  color: var(--sub);
-  font-size: 10.5px;
-}
-.wpj {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--text);
-  font-weight: 600;
-}
-.wpj::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--pc);
-}
-
-/* a child hangs under its parent on a connector */
-.ns.wc.child {
-  position: relative;
-  width: calc(100% - 16px);
-  margin-left: 16px;
-}
-.ns.wc.child::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 50%;
-  left: -9px;
-  width: 8px;
-  border-bottom: 1px solid var(--line);
-  border-bottom-left-radius: 6px;
-  border-left: 1px solid var(--line);
-}
-
-/* read by screen readers only */
-.srx {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-/* Group by Status (and None): the list is not under a project, so it is not indented */
-.nss.flat {
-  margin-left: 4px;
-  padding-left: 0;
-  border-left: 0;
-}
-.wgh {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 4px 2px 12px;
-  color: var(--sub);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-.wgh b {
-  color: var(--faint);
-  font-weight: 500;
-}
-
-/* "Edit details" and "Delete" dialogs of a session */
-.sd-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.sd-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.sd-field label {
-  color: var(--sub);
-  font-size: 12px;
-  font-weight: 500;
-}
-.sd-input {
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-}
-.sd-input:focus {
-  border-color: var(--blue);
-  outline: none;
-  box-shadow: 0 0 0 3px var(--blue-soft);
-}
-.sd-ta {
-  height: auto;
-  min-height: 36px;
-  padding: 8px 12px;
-  line-height: 1.4;
-  resize: vertical;
-}
-.sd-text {
-  margin: 0;
-  color: var(--text);
-  font-size: 13.5px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.sd-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-.sd-check input {
-  margin: 0;
-  accent-color: var(--blue);
-}
-.sd-btn,
-.sd-primary,
-.sd-danger {
-  height: 34px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.sd-btn {
-  background: var(--bg2);
-  color: var(--text);
-}
-.sd-btn:hover {
-  background: var(--bg3);
-}
-.sd-primary {
-  background: var(--blue);
-  color: #fff;
-}
-.sd-danger {
-  background: var(--bad);
-  color: var(--surface); /* white on the light red, dark on the pale one: both read */
-}
-.sd-primary:hover:not(:disabled),
-.sd-danger:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-.sd-primary:disabled,
-.sd-danger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* a session whose agent never asks (S-PM-2): red on every card, in both layouts */
-.wbp {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--bad-soft);
-  color: var(--bad);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-transform: uppercase;
-}
+.ns:hover { background: var(--sidebar-accent); }
+.ns:active { background: var(--active-fill); }
+.ns.on { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
+.ns:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.ns.has-meta { height: 44px; }
+.wtx { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.w1 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.w1 .i { color: var(--muted-foreground); }
+.wt { overflow: hidden; font-size: 13px; line-height: 18px; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.ns.unread .wt { font-weight: 600; }
+.w2 { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: 11px; line-height: 14px; white-space: nowrap; }
+.wbr { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
+.wbr.redundant { display: none; }
+.ns:is(:hover, :focus-visible, .on) .wbr.redundant { display: inline; }
+.ns.branch-only .w2 { display: none; }
+.ns.branch-only:is(:hover, :focus-visible, .on) .w2 { display: flex; }
+/* Revealing redundant metadata never changes the row's box. */
+.ns.branch-only:is(:hover, :focus-visible, .on) .wtx { flex-direction: row; align-items: center; gap: 4px; }
+.ns.branch-only:is(:hover, :focus-visible, .on) .w1 { flex: 1; }
+.ns.branch-only .w2 { flex: 1; }
+.wmeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wpj { color: var(--muted-foreground); }
+.ns.child { position: relative; width: calc(100% - var(--thread-depth) * 12px); margin-left: calc(var(--thread-depth) * 12px); }
+.ns.child::before { content: ""; position: absolute; top: 0; bottom: 50%; left: -6px; width: 4px; border-bottom: 1px solid var(--sidebar-border); border-left: 1px solid var(--sidebar-border); border-bottom-left-radius: 4px; }
+.srx { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.wgh { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.wgh b { width: 24px; overflow: hidden; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sd-fields { display: flex; flex-direction: column; gap: 16px; }
+.sd-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sd-field label { color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.sd-input { width: 100%; min-width: 0; }
+.sd-ta { min-height: 36px; resize: vertical; }
+.wbp { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--destructive); font-size: 11px; line-height: 16px; font-weight: 500; }

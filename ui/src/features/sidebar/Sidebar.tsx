@@ -9,9 +9,10 @@ import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
+import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon, type IconName } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
@@ -27,25 +28,27 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
   const t = useT();
   const badgeId = useId();
   const healthId = useId();
+  const collapsed = useUi(sidebarIsCollapsed);
   return (
+    <Tooltip content={props.label} side="right">
     <button
       type="button"
-      className={props.active ? "nv on" : "nv"}
-      title={props.label}
+      className={`nv${props.active ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
       aria-label={props.label}
       aria-current={props.active ? "page" : undefined}
       aria-describedby={props.healthIssues ? healthId : props.badge ? badgeId : undefined}
       onClick={props.onClick}
     >
-      <Icon name={props.icon} size={20} />
+      <Icon name={props.icon} size={16} />
       <span className="nl">{props.label}</span>
-      {props.healthIssues ? <><span className="sd" data-testid="settings-health-dot" aria-hidden="true" style={{ background: "var(--badge)", position: "absolute", right: 12, top: 8 }} /><span id={healthId} hidden>{t(props.healthIssues === 1 ? "settings.health.issue" : "settings.health.issues", { n: props.healthIssues })}</span></> : null}
+      {props.healthIssues ? <><span className="sd settings-health" data-testid="settings-health-dot" aria-hidden="true" /><span id={healthId} hidden>{t(props.healthIssues === 1 ? "settings.health.issue" : "settings.health.issues", { n: props.healthIssues })}</span></> : null}
       {props.badge ? (
-        <span id={badgeId} className="ncount" data-testid={props.badgeTestId} title={t("sidebar.needsYou", { n: props.badge })}>
+        <span id={badgeId} className="ncount chip-count" data-testid={props.badgeTestId} aria-label={t("sidebar.needsYou", { n: props.badge })}>
           {props.badge}
         </span>
       ) : null}
     </button>
+    </Tooltip>
   );
 }
 
@@ -58,7 +61,7 @@ export function Sidebar() {
   const t = useT();
   const api = useApi();
   const view = useUi(s => s.view);
-  const collapsed = useUi(s => s.sidebarCollapsed);
+  const collapsed = useUi(sidebarIsCollapsed);
   const hostFilter = useUi(s => s.hostFilter);
   const showDoneProjects = useUi(s => s.showDoneProjects);
   const setView = useUi(s => s.setView);
@@ -88,11 +91,12 @@ export function Sidebar() {
 
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
   function cards(list: Session[], showProject: boolean): ReactNode {
-    return cardTree(list).map(({ session, child }) => (
+    return cardTree(list).map(({ session, child, depth }) => (
       <SessionCard
         key={session.id}
         session={session}
         child={child}
+        depth={depth}
         showProject={showProject}
         childCount={list.filter(s => s.parent_id === session.id).length}
         layout={prefs.layout}
@@ -110,7 +114,7 @@ export function Sidebar() {
       hostFilter,
     );
     return (
-      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(list)}>
+      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(list)} sessionCount={list.length}>
         {list.length > 0 ? cards(list, false) : null}
       </ProjectRow>
     );
@@ -158,7 +162,7 @@ export function Sidebar() {
           {hidden.length > 0 ? (
             <button
               type="button"
-              className="nhid"
+              className="nhid btn btn-ghost btn-xs"
               onClick={() => {
                 for (const p of hidden) api.projectUpdate(p.id, { hidden: false }).catch(e => flash(errorText(e)));
               }}

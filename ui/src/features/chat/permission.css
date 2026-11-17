@@ -1,125 +1,74 @@
-/* the permission card (M4-T10): the mockup's `.permcard`, `.preason`, `.pcd` and `.btn-s` on tokens */
+/* @scale-checked */
 .permcard {
-  align-self: flex-start;
-  width: min(580px, 92%);
-  min-width: 300px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1.5px solid var(--warn);
+  flex: none;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--agent-question) 14%, var(--border));
   border-radius: 14px;
-  background: var(--surface);
+  background: var(--background);
+  color: var(--foreground);
+}
+[data-theme="dark"] .permcard {
+  border-color: color-mix(in srgb, var(--agent-question) 16%, var(--border));
 }
 .permcard .ph {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
-  color: var(--warn);
+  margin-bottom: 12px;
+  color: var(--agent-question-text);
   font-size: 13px;
+  line-height: 18px;
 }
 .permcard .ph b {
-  color: var(--text);
   font-weight: 600;
 }
 .permcard pre {
   max-height: 200px;
-  margin: 0 0 8px;
-  padding: 8px 10px;
+  margin: 0 0 12px;
+  padding: 12px;
   overflow: auto;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg2);
-  font: 12px/1.5 var(--mono);
+  background: var(--muted);
+  font: 400 12px/18px var(--font-mono);
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .permcard pre.plan {
   max-height: 320px;
-  font-family: inherit;
+  font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: normal;
-  overflow-wrap: anywhere;
+  line-height: 18px;
 }
 .permcard .preason {
   width: 100%;
-  height: 32px;
-  margin: 0 0 8px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-}
-.permcard .preason:focus {
-  border-color: var(--blue);
-  outline: 0;
-  box-shadow: 0 0 0 3px var(--blue-soft);
+  margin: 0 0 12px;
 }
 .permcard .acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-}
-.permcard .btn-s {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg2);
-  color: var(--text);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.permcard .btn-s:hover:not(:disabled) {
-  background: var(--bg3);
-}
-.permcard .btn-s:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.permcard .btn-s.ok {
-  background: var(--ok);
-  color: #fff;
-}
-.permcard .btn-s.ok:hover:not(:disabled) {
-  background: var(--ok);
-  filter: brightness(1.08);
-}
-[data-theme="dark"] .permcard .btn-s.ok {
-  color: #06210d;
-}
-.permcard .btn-s.no {
-  color: var(--bad);
-}
-.permcard kbd {
-  padding: 0 5px;
-  border-radius: 5px;
-  background: rgba(127, 127, 127, 0.22);
-  font: 600 11px var(--mono);
+  gap: 8px;
 }
 .permcard .pcd {
+  min-width: 160px;
   margin-left: auto;
-  color: var(--sub);
+  color: var(--muted-foreground);
   font-size: 12px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
-
-/* once answered: one line, green for what was allowed, red for what was not */
-.tr-sys.ok span {
-  color: var(--ok);
+.tr-sys.ok > span {
+  color: var(--status-success);
 }
-.tr-sys.no span {
-  color: var(--bad);
+.tr-sys.no > span {
+  color: var(--destructive);
 }
-.tr-sys.ok span .i,
-.tr-sys.no span .i {
-  margin-right: 5px;
-  vertical-align: -1px;
+.tr-sys.ok .i, .tr-sys.no .i {
+  margin-right: 4px;
+  vertical-align: middle;
 }

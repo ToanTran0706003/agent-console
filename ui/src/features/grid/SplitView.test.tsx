@@ -112,7 +112,10 @@ test("letters_in_reply_box_do_not_trigger_shortcuts", async () => {
 test("reply_box_always_visible_and_enter_sends", async () => {
   const { api, user } = await renderGrid();
   const list = await panes();
-  list.forEach(p => expect(within(p).getByRole("textbox")).toBeVisible());
+  list.forEach(p => {
+    if (["s-sleep", "s-exit"].includes(p.dataset.sessionId!)) expect(within(p).queryByRole("textbox")).toBeNull();
+    else expect(within(p).getByRole("textbox")).toBeVisible();
+  });
   await user.type(within(list[0]!).getByRole("textbox"), "go on{Enter}");
   expect(api.calls.find(c => c.name === "sessionSend")?.args).toEqual([PANE0_SID, "go on", [], false]);
 });
@@ -327,14 +330,13 @@ test("an Enter that confirms an IME composition is not a send", async () => {
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });
 
-test("a terminal session's reply box is there but switched off: it has no chat to answer", async () => {
+test("a terminal session shows a muted hint instead of a faux reply input", async () => {
   const { api, user } = await renderGrid();
   const list = await panes();
   for (const id of ["s-sleep", "s-exit"]) {
-    const box = within(paneOf(list, id)).getByRole("textbox");
-    expect(box).toBeVisible();
-    expect(box).toBeDisabled();
-    await user.type(box, "hello{Enter}");
+    const pane = paneOf(list, id);
+    expect(within(pane).queryByRole("textbox")).toBeNull();
+    expect(pane.querySelector(".gp-no-reply")).toBeVisible();
   }
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
   // and the reply keys have nothing to focus there
@@ -387,7 +389,7 @@ test("a pane whose peek fails still has its title and its reply box", async () =
   await renderGrid(api);
   const list = await panes();
   expect(list).toHaveLength(8);
-  list.forEach(p => expect(within(p).getByRole("textbox")).toBeInTheDocument());
+  list.forEach(p => expect(p.querySelector(".gp-reply, .gp-no-reply")).toBeInTheDocument());
   await waitFor(() => expect(api.calls.filter(c => c.name === "sessionPeek").length).toBeGreaterThanOrEqual(8));
 });
 
@@ -413,10 +415,11 @@ test("with no session at all the grid says so", async () => {
 test("the keyboard button lists the keys in its tooltip", async () => {
   await renderGrid();
   const keys = screen.getByRole("button", { name: "Phím tắt" });
-  const tip = keys.getAttribute("title")!;
+  act(() => keys.focus());
+  const tip = screen.getByRole("tooltip").textContent!;
   for (const part of ["J K", "A cho phép", "D từ chối", "R hoặc Enter", "Esc thoát ô gõ", "O mở phiên"]) expect(tip).toContain(part);
   act(() => setLanguage("en"));
-  const english = screen.getByRole("button", { name: "Shortcuts" }).getAttribute("title")!;
+  const english = screen.getByRole("tooltip").textContent!;
   for (const part of ["J K", "A allow", "D deny", "R or Enter", "Esc leave the box", "O open the session"]) expect(english).toContain(part);
 });
 

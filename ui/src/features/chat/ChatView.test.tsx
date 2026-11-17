@@ -17,6 +17,38 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 import chatCss from "./chat.css?raw";
 import toolbarCss from "./toolbar.css?raw";
+import primitivesCss from "../../ui/primitives.css?raw";
+import tokensCss from "../../styles/tokens.css?raw";
+import composerCss from "./composer.css?raw";
+import permissionCss from "./permission.css?raw";
+
+// S-CH-1, S-CH-2: P4 column, Messenger D3 override and compact header.
+test("P4 chat keeps a shared centred column and quiet assistant output", () => {
+  for (const [css, selector] of [[chatCss, ".tr-list"], [composerCss, ".composer"]]) {
+    const rule = css!.slice(css!.indexOf(`${selector} {`)).split("}")[0]!;
+    expect(rule).toContain("max-width: var(--chat-max)");
+    expect(rule).toContain("width: calc(100% - 48px)");
+    expect(rule).toContain("margin: 0 auto");
+  }
+  expect(permissionCss).toMatch(/\.permcard\s*\{[^}]*width: 100%/);
+  expect(chatCss).toMatch(/\.ch\s*\{[^}]*height: 48px/);
+  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-end/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 85%/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: 10px/);
+  expect(chatCss.match(/\.bub\s*\{([^}]+)\}/)?.[1]).not.toContain("background:");
+  expect(chatCss).not.toContain("tr-in");
+  expect(composerCss).toContain("box-shadow: 0 0 0 3px var(--ring-halo)");
+});
+
+// S-CH-4: empty transcript has actions and the session shortcut.
+test("the empty transcript offers a primary action that focuses its composer", async () => {
+  const { user } = await renderChat(<ChatView sessionId="s-start" />);
+  const write = screen.getByRole("button", { name: "Viết tin nhắn" });
+  expect(write).toHaveClass("btn-default");
+  expect(screen.getByText("Ctrl N", { selector: ".chat-empty .kbd" })).toBeInTheDocument();
+  await user.click(write);
+  expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
+});
 
 // S-CH-9, S-TM-2
 test("opening a session loads its transcript and marks it read; it shows what the session was made as: a terminal session its terminal, a chat session its chat", async () => {
@@ -38,12 +70,12 @@ test("header shows title, state label, branch tooltip with base", async () => {
   renderWithApi(<ChatHeader session={s} />);
   expect(screen.getByRole("heading", { name: "UAT-95" })).toBeInTheDocument();
   expect(screen.getByText(/Cần quyền|Needs permission/)).toBeInTheDocument();
-  expect(screen.getByText("fix/total").closest("[title]")).toHaveAttribute("title", expect.stringContaining("develop"));
+  expect(screen.getByText("fix/total").closest(".brpill")).toHaveAttribute("aria-label", expect.stringContaining("develop"));
 });
 
 test("H1 header state does not acquire the composer's background, hover or pointer cursor", () => {
   const stylesheet = document.createElement("style");
-  stylesheet.textContent = chatCss + toolbarCss;
+  stylesheet.textContent = tokensCss + primitivesCss + chatCss + toolbarCss;
   document.head.appendChild(stylesheet);
   try {
     renderWithApi(<ChatHeader session={mkSession({ state: "working" })} />);
@@ -54,10 +86,10 @@ test("H1 header state does not acquire the composer's background, hover or point
     expect(getComputedStyle(state).cursor).toBe("auto");
     expect(chatCss).not.toMatch(/\.ch-state[^{}]*:hover/);
     const composer = document.createElement("button");
-    composer.className = "cchip";
+    composer.className = "btn btn-ghost btn-xs cchip";
     document.body.appendChild(composer);
     expect(getComputedStyle(composer).cursor).toBe("pointer");
-    expect(getComputedStyle(composer).height).toBe("26px");
+    expect(getComputedStyle(composer).height).toBe("24px");
     composer.remove();
   } finally {
     stylesheet.remove();
@@ -148,7 +180,7 @@ test("the header has no tabs and still offers Sleep and Details; a worktree-less
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ", "Chi tiết"]);
-  expect(screen.getByText("ideas").closest("[title]")).toHaveAttribute("title", "C:\\notes\\ideas");
+  expect(screen.getByText("ideas").closest(".brpill")).toHaveAttribute("aria-label", "C:\\notes\\ideas");
 });
 
 // S-GL-7

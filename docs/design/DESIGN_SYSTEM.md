@@ -11,7 +11,7 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 |---|---|---|---|
 | D1 | Accent | Neutral monochrome primary (Orca): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
 | D2 | Font | Geist variable, bundled (SIL OFL), 69,560 bytes, Vietnamese verified. | Delete the `@font-face`; the fallback stack keeps `Segoe UI Variable`. |
-| D3 | Chat alignment | One centred 46 rem column, assistant text unboxed, user message as a filled block, both left aligned. | Keep `justify-content:flex-end` for user rows (`chat.css:190`). |
+| D3 | Chat alignment | **Decided (user): Messenger kept** — one centred 46 rem column, assistant text unboxed on the left, user message a neutral filled bubble on the RIGHT (max 85% of the column). | n/a (implemented in P4) |
 | D4 | VI/EN switch in the title bar | Move to Settings > Chung and the palette (needs spec `S-SH-1` amendment, test `spec.test.tsx:73-82`). | Skip; keep it, quieter (ghost xs). |
 | D5 | Resizable sidebar/details | Not in the packages (spec `S-SH-2` fixes 272 / 340 px). Handle spec in section 7.14 if approved. | n/a |
 | D6 | Density | Orca's: forms and dialogs 36 px controls, toolbars 32 px, inline chips 24 px. | One CSS variable block (section 6). |
@@ -37,7 +37,7 @@ The user's verdict on the shipped UI: "values that don't match Orca, not uniform
 P1 creates it; each later package adds the CSS files it migrated to its `MIGRATED` list (so unmigrated files do not fail yet; P9 replaces the list with "all files"). For every declaration in a migrated file it fails when: `font-size`/`line-height` not in the §4 scale; `border-radius` not in {0, 4, 6, 8, 10, 12, 14, 9999px, 50%} or a `--radius-*` var; `height`/`min-height` of a control-like selector not in {24, 28, 32, 36}px or a var; any `#hex`/`rgb(`/`hsl(` literal; `z-index` not a `--z-*` var; margin/padding/gap px values not multiples of 2 (and not > 4 unless multiple of 4). Allowed exceptions are listed inline in the test with a reason.
 
 ### Composer toolbar (applies C1–C8; owner P4)
-Inside the single composer container (radius 14, padding 12): row 1 textarea; row 2 (h32) = left: attach `btn-icon-sm` ghost; then chips `[mode] [model] [effort]` as `btn-ghost btn-xs` (h24, radius 6, padding 0 8, gap 4, 12/16 500, icon 14 + chevron 12) with fixed widths — mode 132, model 168, effort 104 (ellipsis + tooltip beyond); right: context meter (h24, tabular-nums, fixed 64, hidden until first reading, tooltip with tokens/cost), then send `btn-icon-sm` filled `--primary` (32). Bypass mode: same chip, `--destructive` text+icon (+ soft fill), never larger. Model chip value = CLI display name without "(recommended)"; effort value translated ("Mặc định"/"Default", "Thấp"/"Low"…).
+Inside the single composer container (radius 14, padding 12): row 1 textarea; row 2 (h32) = left: attach `btn-icon-sm` ghost; then chips `[mode] [model] [effort]` as `btn-ghost btn-xs` (h24, radius 6, padding 0 8, gap 4, 12/16 500, icon 14 + chevron 12), each as wide as its LONGEST option (hidden `::after { content: attr(data-longest) }` sizer, `ChipLabel` in `AgentControls.tsx`), capped at mode 200 / model 200 / effort 140 with ellipsis + tooltip beyond (amended in P4: fixed 132/168/104 truncated the default value); right: context meter (h24, tabular-nums, fixed 64, hidden until first reading, tooltip with tokens/cost), then send `btn-icon-sm` filled `--primary` (32). Bypass mode: same chip, `--destructive` text+icon (+ soft fill), never larger. Model chip value = CLI display name without "(recommended)"; effort value translated ("Mặc định"/"Default", "Thấp"/"Low"…).
 
 ## 1. Principles
 
@@ -429,7 +429,7 @@ Column: `max-width: var(--chat-max); margin: 0 auto; padding: 16px 24px` for lis
 | Part | Spec |
 |---|---|
 | Assistant message | no bubble, 14/22 `--foreground`, paragraphs gap 12, lists `padding-left 20`, links `--link` underline |
-| User message | `background: var(--chat-user-bg); border: 1px solid var(--chat-user-border); radius 10; padding 8 12; 14/22`, max-width 100% of column, left aligned (D3) |
+| User message | `background: var(--chat-user-bg); border: 1px solid var(--chat-user-border); radius 10; padding 8 12; 14/22`, max-width 85% of column, right aligned (D3: Messenger kept) |
 | Inline code | `--muted` bg, 1 px `--border`, radius 4, `px 4`, 12.5 mono |
 | Code block | `--muted` bg, 1 px `--border`, radius 8, `padding 12`, 12/18 mono, header row (language, copy ghost xs) |
 | Table | `border-collapse`, outer 1 px `--border` radius 8, th `--muted` 12/16 600, cells `6 10` |

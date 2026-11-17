@@ -477,10 +477,13 @@ impl ClaudeHandle {
             .map(crate::accounts::account_env)
             .unwrap_or_default();
         env.extend(opts.extra_env);
+        let program = opts
+            .program
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new("claude"));
+        let program = crate::proc::find_cli(program)?;
         let process = super::process::LineProcess::spawn(
-            opts.program
-                .as_deref()
-                .unwrap_or_else(|| std::path::Path::new("claude")),
+            &program,
             &args,
             &opts.cwd,
             &env,

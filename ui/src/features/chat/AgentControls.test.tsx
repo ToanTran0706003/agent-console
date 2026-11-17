@@ -7,9 +7,72 @@ import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { PermissionCard } from "./PermissionCard";
+import toolbarCss from "./toolbar.css?raw";
+import tokensCss from "../../styles/tokens.css?raw";
+import primitivesCss from "../../ui/primitives.css?raw";
 
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; });
+
+// S-MD-1, S-PM-1: P4 consistency C1/C2/C5, including both ends of changing values.
+test("toolbar values keep fixed boxes, use primitives and show only translated values", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const { container } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  await act(() => useSessions.getState().load(api));
+  const original = useSessions.getState().byId["s-wait"]!;
+  const stylesheet = document.createElement("style");
+  stylesheet.textContent = tokensCss + primitivesCss + toolbarCss;
+  document.head.appendChild(stylesheet);
+  let firstShapes: string[][] | undefined;
+  try {
+  for (const values of [
+    { model: "a", effort: "low", permission_mode: "ask" as const },
+    { model: "a very long CLI model display name (recommended)", effort: "medium", permission_mode: "bypass" as const },
+  ]) {
+    act(() => useSessions.getState().upsert({ ...original, ...values }));
+    const mode = container.querySelector(".cchip-mode")!;
+    const model = container.querySelector(".cchip-model")!;
+    const effort = container.querySelector(".cchip-effort")!;
+    for (const chip of [mode, model, effort]) {
+      expect(chip).not.toBeNull();
+      expect(chip).toHaveClass("cchip", "btn", "btn-ghost", "btn-xs");
+      expect(chip.textContent).not.toContain(":");
+      expect(chip.textContent).not.toContain("(recommended)");
+      expect(chip).toHaveAttribute("aria-label");
+      expect(chip).not.toHaveAttribute("title");
+    }
+    expect(effort).toHaveTextContent(values.effort === "low" ? "Thấp" : "Trung bình");
+    // C1: the box is sized by the longest option (the `data-longest` sizer), so it is the same whatever value is shown
+    const shapes = [mode, model, effort].map(chip => {
+      const style = getComputedStyle(chip);
+      return [chip.querySelector(".cchip-label")!.getAttribute("data-longest") ?? "", style.height, style.borderRadius, style.padding, style.fontSize, style.lineHeight, style.fontWeight, style.gap];
+    });
+    expect(shapes.map(shape => shape.slice(1))).toEqual([shapes[0]!.slice(1), shapes[0]!.slice(1), shapes[0]!.slice(1)]);
+    if (firstShapes) expect(shapes.map(s => s.slice(1))).toEqual(firstShapes.map(s => s.slice(1)));
+    if (firstShapes) expect(shapes[0]![0]).toBe(firstShapes[0]![0]); // the mode sizer does not follow the value
+    firstShapes = shapes;
+  }
+  } finally { stylesheet.remove(); }
+  for (const [name, width] of [["mode", 200], ["model", 200], ["effort", 140]] as const) {
+    expect(toolbarCss).toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width:\\s*${width}px`));
+  }
+  expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*64px/);
+  expect(toolbarCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
+});
+
+// S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
+test("context is absent until data and displays zero as a real reading", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: null });
+  const { container } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  await act(() => useSessions.getState().load(api));
+  expect(screen.queryByRole("button", { name: /^Context:/ })).toBeNull();
+  expect(container.textContent).not.toContain("—");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, context_usage: { used_tokens: 0, max_tokens: 1000, percent: 0 } }));
+  expect(screen.getByRole("button", { name: "Context: 0%" })).toBeInTheDocument();
+});
 
 // S-MD-1
 test("the toolbar shows saved model and effort before an agent offers its catalog", async () => {
@@ -19,7 +82,7 @@ test("the toolbar shows saved model and effort before an agent offers its catalo
   renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
   await act(() => useSessions.getState().load(api));
   expect(screen.getByRole("button", { name: "Model: saved-model" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Effort: high" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Effort: High" })).toBeInTheDocument();
 });
 
 // S-PM-4
@@ -29,6 +92,9 @@ test("the existing permission card offers always allow only when supplied", asyn
     type: "permission_requested", request_id: "p", tool: "Write", input: {}, reason: null,
     deadline: new Date(Date.now() + 60000).toISOString(), ...{ choices: [{ type: "allow_always" }] },
   } }} />);
+  expect(document.querySelectorAll(".permcard .btn-default")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /^Deny/ })).toHaveClass("btn-outline");
+  expect(screen.getByRole("button", { name: "Always allow" })).toHaveClass("btn-ghost");
   await user.click(screen.getByRole("button", { name: "Always allow" }));
   expect(api.calls.filter(c => c.name === "sessionPermission").at(-1)?.args).toEqual(["s-perm", "p", { type: "allow_always" }]);
 });
@@ -46,17 +112,17 @@ test("the catalog limits efforts and changing model clears an unsupported effort
   off = wireStores(api);
   await act(() => useSessions.getState().load(api));
   await screen.findByRole("button", { name: "Model: Fast" });
-  await user.click(screen.getByRole("button", { name: "Effort: medium" }));
-  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "low", "medium"]);
+  await user.click(screen.getByRole("button", { name: "Effort: Medium" }));
+  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "Low", "Medium"]);
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Model: Fast" }));
   await user.click(screen.getByRole("menuitemradio", { name: "Deep" }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
   await screen.findByRole("button", { name: "Effort: Default" });
   await user.click(screen.getByRole("button", { name: "Effort: Default" }));
-  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "high"]);
-  await user.click(screen.getByRole("menuitemradio", { name: "high" }));
-  await screen.findByRole("button", { name: "Effort: high" });
+  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "High"]);
+  await user.click(screen.getByRole("menuitemradio", { name: "High" }));
+  await screen.findByRole("button", { name: "Effort: High" });
 });
 
 // S-PM-4
@@ -109,8 +175,9 @@ test("context at 80 percent warns, shows estimated cost, and offers compact", as
   await act(() => useSessions.getState().load(api));
   const chip = screen.getByRole("button", { name: "Context: 80%" });
   expect(chip).toHaveClass("context-warning");
-  expect(chip.getAttribute("title")).toContain("160000 / 200000");
-  expect(chip.getAttribute("title")).toContain("$0.25 (estimated)");
+  act(() => chip.focus());
+  expect(screen.getByRole("tooltip")).toHaveTextContent("160000 / 200000");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("$0.25 (estimated)");
   await user.click(chip);
   await user.click(within(screen.getByRole("menu", { name: "Context" })).getByRole("menuitem", { name: "Compact now" }));
   expect(api.calls.filter(c => c.name === "sessionCompact")).toHaveLength(1);

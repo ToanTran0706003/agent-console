@@ -37,7 +37,7 @@ use events::EventSink;
 use hosts::HostService;
 use ledger::service::LedgerService;
 use login::LoginService;
-use model::{AppInfo, Session, SessionMode};
+use model::{Session, SessionMode};
 use power::{KeepAwakeGuard, PowerSink};
 use projects::ProjectService;
 use pty::PtyManager;
@@ -315,18 +315,6 @@ impl Core {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .release();
-    }
-
-    /// App and tool versions for the About page; a tool that is missing or fails is `None`.
-    pub fn app_info(&self) -> AppInfo {
-        AppInfo {
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            data_dir: self.data_dir.to_string_lossy().into_owned(),
-            git_version: proc::first_line_of("git", &["--version"]),
-            claude_version: proc::first_line_of("claude", &["--version"]),
-            codex_version: proc::first_line_of("codex", &["--version"]),
-            default_ledger_template: ledger::DEFAULT_LEDGER_TEMPLATE.into(),
-        }
     }
 }
 

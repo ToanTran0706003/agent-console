@@ -11,9 +11,9 @@ import { useSessions } from "../../state/sessions";
 import { useUi, type DetailsTab } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { ChangesView } from "../changes/ChangesView";
 import { FilesView } from "../files/FilesView";
-import { stateKey, statusVisual } from "../sidebar/status";
 import "./details.css";
 
 const TABS: { key: DetailsTab; label: Key }[] = [
@@ -69,8 +69,13 @@ export function DetailsPane(props: { sessionId: string }) {
     .filter(s => s.parent_id === session.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const account =
-    session.account_id === null ? t("details.accountDefault") : accounts === null ? "…" : (accounts.find(a => a.id === session.account_id)?.label ?? session.account_id);
+    session.account_id === null ? t("details.accountDefault") : accounts === null ? t("details.loading") : (accounts.find(a => a.id === session.account_id)?.label ?? session.account_id);
   const fail = (e: unknown) => flash(errorText(e));
+  const value = (text: string | null | undefined, mono = false) => {
+    const label = text?.trim() ? text : t("details.none");
+    return <Tooltip content={label}><span className={`dt-value${mono ? " dt-mono" : ""}${text?.trim() ? "" : " empty"}`}>{label}</span></Tooltip>;
+  };
+  const slash = worktree ? Math.max(worktree.path.lastIndexOf("/"), worktree.path.lastIndexOf("\\")) + 1 : 0;
 
   async function copyPath() {
     if (!worktree) return;
@@ -83,35 +88,42 @@ export function DetailsPane(props: { sessionId: string }) {
   }
 
   const rows: { term: string; value: ReactNode }[] = [
-    { term: t("details.project"), value: project?.name ?? "–" },
-    ...(worktree ? [{ term: t("details.repo"), value: repo?.name ?? "–" }] : []),
+    { term: t("details.project"), value: value(project?.name) },
+    ...(worktree ? [{ term: t("details.repo"), value: value(repo?.name) }] : []),
     ...(worktree
       ? [
           {
             term: t("details.worktree"),
             value: (
               <span className="dt-path">
-                <code title={worktree.path}>{worktree.path}</code>
-                <button type="button" className="dt-copy" aria-label={t("details.copy")} title={t("details.copy")} onClick={() => void copyPath()}>
+                <Tooltip content={worktree.path}>
+                  <code aria-label={worktree.path}>
+                    <span className="dir">{worktree.path.slice(0, slash)}</span>
+                    <span className="name">{worktree.path.slice(slash)}</span>
+                  </code>
+                </Tooltip>
+                <Tooltip content={t("details.copy")}>
+                <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("details.copy")} onClick={() => void copyPath()}>
                   <Icon name="copy" size={14} />
                 </button>
+                </Tooltip>
               </span>
             ),
           },
-          { term: t("details.branch"), value: <code>{worktree.branch}</code> },
-          { term: t("details.base"), value: <code>{worktree.base_ref}</code> },
+          { term: t("details.branch"), value: value(worktree.branch, true) },
+          { term: t("details.base"), value: value(worktree.base_ref, true) },
         ]
       : []),
-    { term: t("details.host"), value: host ? (host.kind === "local" ? t("host.local") : host.name) : session.host_id },
-    { term: t("details.agent"), value: t(`agent.${session.agent}`) },
-    { term: t("details.account"), value: account },
-    { term: t("details.ticket"), value: session.ticket ?? "–" },
-    { term: t("details.created"), value: formatCreated(session.created_at) },
+    { term: t("details.host"), value: value(host ? (host.kind === "local" ? t("host.local") : host.name) : session.host_id) },
+    { term: t("details.agent"), value: value(t(`agent.${session.agent}`)) },
+    { term: t("details.account"), value: value(account) },
+    { term: t("details.ticket"), value: value(session.ticket) },
+    { term: t("details.created"), value: value(formatCreated(session.created_at)) },
   ];
 
   return (
     <aside className="details" aria-label={t("details.title")}>
-      <div className="dt-tabs" role="tablist" aria-label={t("details.tabs")}>
+      <div className="dt-tabs tab-line" role="tablist" aria-label={t("details.tabs")}>
         {TABS.map(x => (
           <button
             key={x.key}
@@ -120,24 +132,27 @@ export function DetailsPane(props: { sessionId: string }) {
             id={`dt-tab-${x.key}`}
             aria-selected={tab === x.key}
             aria-controls={`dt-panel-${x.key}`}
-            className={tab === x.key ? "on" : ""}
+            tabIndex={tab === x.key ? 0 : -1}
             onClick={() => useUi.getState().setDetailsTab(x.key)}
+            onKeyDown={event => {
+              const index = TABS.findIndex(item => item.key === x.key);
+              const next = event.key === "ArrowRight" ? (index + 1) % TABS.length
+                : event.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length
+                : event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : null;
+              if (next === null) return;
+              event.preventDefault();
+              const key = TABS[next]!.key;
+              useUi.getState().setDetailsTab(key);
+              document.getElementById(`dt-tab-${key}`)?.focus();
+            }}
           >
             {t(x.label)}
-            {x.key === "changes" && changed > 0 ? <span className="dt-n">{changed}</span> : null}
+            {x.key === "changes" && changed > 0 ? <span className="chip-count" aria-label={String(changed)}>{changed}</span> : null}
           </button>
         ))}
       </div>
 
       <div className="dt-panel dt-info" role="tabpanel" id="dt-panel-details" aria-labelledby="dt-tab-details" hidden={tab !== "details"}>
-        <header className="dt-head">
-          <span className="dt-av" aria-hidden="true">
-            <Icon name={session.mode === "terminal" ? "terminal" : "chat"} size={20} />
-          </span>
-          <h2 title={session.title}>{session.title}</h2>
-          <p className={`dt-state ${statusVisual(session)}`}>{t(stateKey(session.state))}</p>
-        </header>
-
         <dl className="dt-list">
           {rows.map(row => (
             <div className="dt-row" key={row.term}>
@@ -151,6 +166,7 @@ export function DetailsPane(props: { sessionId: string }) {
           <span>{t("details.note")}</span>
           {/* uncontrolled: the key starts it over when the note changes elsewhere (the Edit details menu) */}
           <textarea
+            className="textarea"
             key={`${session.id}:${session.note}`}
             defaultValue={session.note}
             rows={3}
@@ -166,8 +182,8 @@ export function DetailsPane(props: { sessionId: string }) {
         {parent ? (
           <div className="dt-links" role="group" aria-label={t("details.parent")}>
             <h3>{t("details.parent")}</h3>
-            <button type="button" onClick={() => useUi.getState().openSession(parent.id)}>
-              {parent.title}
+            <button type="button" className="btn btn-ghost btn-sm" aria-label={parent.title} onClick={() => useUi.getState().openSession(parent.id)}>
+              <Tooltip content={parent.title}><span className="dt-value">{parent.title}</span></Tooltip>
             </button>
           </div>
         ) : null}
@@ -175,8 +191,8 @@ export function DetailsPane(props: { sessionId: string }) {
           <div className="dt-links" role="group" aria-label={t("details.children")}>
             <h3>{t("details.children")}</h3>
             {children.map(child => (
-              <button key={child.id} type="button" onClick={() => useUi.getState().openSession(child.id)}>
-                {child.title}
+              <button key={child.id} type="button" className="btn btn-ghost btn-sm" aria-label={child.title} onClick={() => useUi.getState().openSession(child.id)}>
+                <Tooltip content={child.title}><span className="dt-value">{child.title}</span></Tooltip>
               </button>
             ))}
           </div>
@@ -184,11 +200,11 @@ export function DetailsPane(props: { sessionId: string }) {
 
         {worktree ? (
           <div className="dt-actions">
-            <button type="button" onClick={() => void api.openInEditor(worktree.path).catch(fail)}>
-              <Icon name="file" size={14} />
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openInEditor(worktree.path).catch(fail)}>
+              <Icon name="code" size={14} />
               {t("details.openCode")}
             </button>
-            <button type="button" onClick={() => void api.openFolder(worktree.path).catch(fail)}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openFolder(worktree.path).catch(fail)}>
               <Icon name="folder" size={14} />
               {t("details.openFolder")}
             </button>
@@ -196,7 +212,7 @@ export function DetailsPane(props: { sessionId: string }) {
         ) : null}
         {session.ticket && project?.config.ledger ? (
           <div className="dt-actions">
-            <button type="button" onClick={() => useLedger.getState().openReview(session.id)}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => useLedger.getState().openReview(session.id)}>
               {t("ledger.draftButton")}
             </button>
           </div>
