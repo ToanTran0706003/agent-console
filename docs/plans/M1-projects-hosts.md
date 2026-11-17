@@ -195,7 +195,7 @@ fn scan_handles_unicode_and_spaces() {
   The seed also gains `scans: Record<string, ScanResult>` (what `projectScanFolder` returns per path; unknown path → reject `"Folder does not exist: <path>"`). Fake `projectAdd` enforces the duplicate-name rule with the same message.
   - `ui/src/state/projects.ts`: `useProjects = create<{ projects: Project[]; loaded: boolean; load(api: Api): Promise<void>; setAll(p: Project[]): void; reset(): void }>()`; `App` calls `load` on start and subscribes `api.on("projects-changed", setAll)`.
 
-- [ ] **Step 1: Write the failing Rust tests** `crates/ac-core/tests/project_add.rs`:
+- [x] **Step 1: Write the failing Rust tests** `crates/ac-core/tests/project_add.rs`:
 
 ```rust
 use ac_core::{events::RecordingSink, model::*, testing::{temp_dir, TestRepo}, Core};
@@ -255,10 +255,10 @@ fn folder_mode_has_no_repos_and_mismatch_is_invalid() {
 }
 ```
 
-- [ ] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_add` → FAIL: `no field projects on type Core`.
-- [ ] **Step 3: Implement** core types, `ProjectService`, event variant, `Core.projects`; then commands.
-- [ ] **Step 4: Run.** → 4 passed.
-- [ ] **Step 5: Write the failing UI test** `ui/src/state/projects.test.ts`:
+- [x] **Step 2: Run and see it fail.** `cargo test -p ac-core --all-features --test project_add` → FAIL: `no field projects on type Core`.
+- [x] **Step 3: Implement** core types, `ProjectService`, event variant, `Core.projects`; then commands.
+- [x] **Step 4: Run.** → 4 passed.
+- [x] **Step 5: Write the failing UI test** `ui/src/state/projects.test.ts`:
 
 ```ts
 import { expect, test } from "vitest";
@@ -276,9 +276,12 @@ test("load fills the store and projects-changed replaces it", async () => {
 });
 ```
 
-- [ ] **Step 6: Run** `npm --prefix ui test -- src/state/projects.test.ts` → FAIL (`./projects` missing), then implement Api/Fake/seed/store and run → pass.
-- [ ] **Step 7:** `npm run check` → pass.
-- [ ] **Step 8: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T03): add projects, list and projects store"`
+- [x] **Step 6: Run** `npm --prefix ui test -- src/state/projects.test.ts` → FAIL (`./projects` missing), then implement Api/Fake/seed/store and run → pass.
+- [x] **Step 7:** `npm run check` → pass.
+- [x] **Step 8: Commit.** `git add -A crates src-tauri ui/src && git commit -m "feat(M1-T03): add projects, list and projects store"`
+
+> DEVIATION: `ui/src/features/sidebar/colors.ts` (the UI mirror of `PROJECT_COLORS`, which T07 lists as a consumed name) is created here, because `seed.ts` and `FakeApi.projectAdd` already need the palette. T07 imports it and does not create it.
+> Extras beyond the plan: `ProjectService::new` returns the bare service and `Core` wraps it in `Arc` (same as `SettingsService`). `list` orders by `sort`, then `created_at`, then `rowid`; a new project's `sort` is `max(sort) + 1` (`created_at` has one-second precision, so projects added by one `Separate` call would tie). The repo-path conflict is checked before the name conflict (adding one folder twice says "Repository already added: …", not "A project named …") and paths are compared ignoring case and a trailing slash on Windows. Mode/scan mismatches say `Not a single Git repository: <path>` / `Not a folder with several Git repositories: <path>`. `project_scan_folder` and `project_add` run in `spawn_blocking` (they start git). `App` shows the start-up error panel when `projectsList` rejects. `FakeApi` mirrors the mode, duplicate-name (ignoring case) and all-or-nothing rules but not the repo-path rule. Extra tests: Rust `duplicate_name_ignores_case_and_adding_a_repo_twice_names_the_repo` and `separate_makes_one_project_per_repo_and_colours_follow_the_count`; `ui/src/ipc/fake.projects.test.ts` (5 tests pinning the seed ids/kinds/colours M2 relies on and the fake's scan/add rules).
 
 ---
 

@@ -1,12 +1,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::model::Settings;
+use crate::model::{Project, Settings};
 
 /// Something the core tells the UI about. Each milestone adds its own variants
-/// (ARCHITECTURE §6.2); M0 has only the settings one.
+/// (ARCHITECTURE §6.2): M0 the settings one, M1 the project list.
 #[derive(Debug, Clone)]
 pub enum CoreEvent {
     SettingsChanged(Settings),
+    ProjectsChanged(Vec<Project>),
 }
 
 impl CoreEvent {
@@ -14,6 +15,7 @@ impl CoreEvent {
     pub fn name(&self) -> &'static str {
         match self {
             CoreEvent::SettingsChanged(_) => "settings-changed",
+            CoreEvent::ProjectsChanged(_) => "projects-changed",
         }
     }
 
@@ -21,6 +23,7 @@ impl CoreEvent {
     pub fn payload(&self) -> serde_json::Value {
         match self {
             CoreEvent::SettingsChanged(s) => to_json(s),
+            CoreEvent::ProjectsChanged(p) => to_json(p),
         }
     }
 }

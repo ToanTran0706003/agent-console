@@ -22,6 +22,7 @@ pub use error::{CoreError, Result};
 use db::Db;
 use events::EventSink;
 use model::AppInfo;
+use projects::ProjectService;
 use settings::SettingsService;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
@@ -29,6 +30,7 @@ use settings::SettingsService;
 pub struct Core {
     pub db: Arc<Db>,
     pub settings: Arc<SettingsService>,
+    pub projects: Arc<ProjectService>,
     pub data_dir: PathBuf,
 }
 
@@ -38,10 +40,12 @@ impl Core {
     pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
-        let settings = Arc::new(SettingsService::new(db.clone(), sink));
+        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        let projects = Arc::new(ProjectService::new(db.clone(), sink));
         Ok(Core {
             db,
             settings,
+            projects,
             data_dir: data_dir.to_path_buf(),
         })
     }

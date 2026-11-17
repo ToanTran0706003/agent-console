@@ -29,7 +29,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::settings_get,
-            commands::app::settings_set
+            commands::app::settings_set,
+            commands::projects::projects_list,
+            commands::projects::project_scan_folder,
+            commands::projects::project_add
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");

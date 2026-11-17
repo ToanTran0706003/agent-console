@@ -1,7 +1,17 @@
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use rusqlite::{params, Connection};
+
+use crate::db::Db;
+use crate::events::{CoreEvent, EventSink};
 use crate::git;
-use crate::model::{ScanKind, ScanResult, ScannedRepo};
+use crate::ids::{new_id, now_rfc3339};
+use crate::model::{
+    AddMode, AddProjectInput, Project, ProjectConfig, ProjectKind, Repo, ScanKind, ScanResult,
+    ScannedRepo, PROJECT_COLORS,
+};
 use crate::{CoreError, Result};
 
 fn folder_name(path: &Path) -> String {
@@ -55,4 +65,258 @@ pub fn scan_folder(path: &Path) -> Result<ScanResult> {
         path: path.to_string_lossy().into_owned(),
         repos,
     })
+}
+
+/// Adds, lists, changes and removes projects. Every change ends with one
+/// `ProjectsChanged(list())` event. Project names are unique ignoring case; a repo folder
+/// belongs to at most one project.
+pub struct ProjectService {
+    db: Arc<Db>,
+    sink: Arc<dyn EventSink>,
+}
+
+impl ProjectService {
+    pub fn new(db: Arc<Db>, sink: Arc<dyn EventSink>) -> ProjectService {
+        ProjectService { db, sink }
+    }
+
+    /// Visible and hidden projects, ordered by `sort`, then by creation.
+    pub fn list(&self) -> Result<Vec<Project>> {
+        load_all(&self.db.conn())
+    }
+
+    pub fn get(&self, id: &str) -> Result<Project> {
+        self.list()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
+    }
+
+    pub fn scan_folder(&self, path: &Path) -> Result<ScanResult> {
+        scan_folder(path)
+    }
+
+    /// Scans the folder and creates the projects `mode` asks for (see [`AddMode`]); returns them.
+    /// Either all of them are added or none (one transaction).
+    pub fn add(&self, input: AddProjectInput) -> Result<Vec<Project>> {
+        let scan = scan_folder(Path::new(&input.path))?;
+        let ids = self.insert(drafts(scan, input.mode)?)?;
+        let all = self.announce()?;
+        Ok(all.into_iter().filter(|p| ids.contains(&p.id)).collect())
+    }
+
+    fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let (count, max_sort): (i64, i64) = tx.query_row(
+            "SELECT count(*), COALESCE(MAX(sort), -1) FROM projects",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let mut names: HashSet<String> = column(&tx, "SELECT name FROM projects")?
+            .iter()
+            .map(|n| n.to_lowercase())
+            .collect();
+        let mut paths: HashSet<String> = column(&tx, "SELECT path FROM repos")?
+            .iter()
+            .map(|p| path_key(p))
+            .collect();
+        let config = serde_json::to_string(&ProjectConfig::default())
+            .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
+        let mut ids = Vec::new();
+        for (i, d) in drafts.into_iter().enumerate() {
+            // The repo check comes first: adding the same folder twice should say so, not complain about the name.
+            if let Some(r) = d.repos.iter().find(|r| !paths.insert(path_key(&r.path))) {
+                return Err(CoreError::Conflict(format!(
+                    "Repository already added: {}",
+                    r.path
+                )));
+            }
+            if !names.insert(d.name.to_lowercase()) {
+                return Err(name_taken(&d.name));
+            }
+            let id = new_id();
+            tx.execute(
+                "INSERT INTO projects(id, name, root_path, kind, color, hidden, sort, config_json, created_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8)",
+                params![
+                    id,
+                    d.name,
+                    d.root_path,
+                    kind_to_db(d.kind),
+                    PROJECT_COLORS[(count as usize + i) % PROJECT_COLORS.len()],
+                    max_sort + 1 + i as i64,
+                    config,
+                    now_rfc3339(),
+                ],
+            )?;
+            for r in &d.repos {
+                tx.execute(
+                    "INSERT INTO repos(id, project_id, name, path, default_branch) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![new_id(), id, r.name, r.path, r.default_branch],
+                )?;
+            }
+            ids.push(id);
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// Tells the UI the list changed; returns the new list.
+    fn announce(&self) -> Result<Vec<Project>> {
+        let all = self.list()?;
+        self.sink.emit(CoreEvent::ProjectsChanged(all.clone()));
+        Ok(all)
+    }
+}
+
+/// What one `add` creates, worked out from the scan and the mode before the database is touched.
+struct Draft {
+    name: String,
+    root_path: String,
+    kind: ProjectKind,
+    repos: Vec<ScannedRepo>,
+}
+
+fn drafts(scan: ScanResult, mode: AddMode) -> Result<Vec<Draft>> {
+    let path = scan.path.clone();
+    match (mode, scan.kind) {
+        (AddMode::Repo, ScanKind::Repo) => {
+            let repo = scan
+                .repos
+                .into_iter()
+                .next()
+                .ok_or_else(|| CoreError::Invalid(format!("Not a Git repository: {path}")))?;
+            Ok(vec![Draft {
+                name: repo.name.clone(),
+                root_path: repo.path.clone(),
+                kind: ProjectKind::Repo,
+                repos: vec![repo],
+            }])
+        }
+        (AddMode::Repo, _) => Err(CoreError::Invalid(format!(
+            "Not a single Git repository: {path}"
+        ))),
+        (AddMode::Group, ScanKind::MultiRepo) => Ok(vec![Draft {
+            name: scan.name,
+            root_path: scan.path,
+            kind: ProjectKind::Group,
+            repos: scan.repos,
+        }]),
+        (AddMode::Separate, ScanKind::MultiRepo) => Ok(scan
+            .repos
+            .into_iter()
+            .map(|r| Draft {
+                name: r.name.clone(),
+                root_path: r.path.clone(),
+                kind: ProjectKind::Repo,
+                repos: vec![r],
+            })
+            .collect()),
+        (AddMode::Group | AddMode::Separate, _) => Err(CoreError::Invalid(format!(
+            "Not a folder with several Git repositories: {path}"
+        ))),
+        (AddMode::Folder, _) => Ok(vec![Draft {
+            name: scan.name,
+            root_path: scan.path,
+            kind: ProjectKind::Folder,
+            repos: Vec::new(),
+        }]),
+    }
+}
+
+fn name_taken(name: &str) -> CoreError {
+    CoreError::Conflict(format!("A project named \"{name}\" already exists"))
+}
+
+/// A path as a comparison key: separators and trailing slash normalised, case folded on Windows.
+fn path_key(path: &str) -> String {
+    let normalized: PathBuf = Path::new(path).components().collect();
+    let key = normalized.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+fn column(conn: &Connection, sql: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn kind_to_db(kind: ProjectKind) -> &'static str {
+    match kind {
+        ProjectKind::Repo => "repo",
+        ProjectKind::Group => "group",
+        ProjectKind::Folder => "folder",
+    }
+}
+
+fn kind_from_db(kind: &str) -> Result<ProjectKind> {
+    match kind {
+        "repo" => Ok(ProjectKind::Repo),
+        "group" => Ok(ProjectKind::Group),
+        "folder" => Ok(ProjectKind::Folder),
+        other => Err(CoreError::Invalid(format!(
+            "unknown project kind {other:?}"
+        ))),
+    }
+}
+
+fn load_all(conn: &Connection) -> Result<Vec<Project>> {
+    let mut repos: HashMap<String, Vec<Repo>> = HashMap::new();
+    let mut stmt = conn
+        .prepare("SELECT id, project_id, name, path, default_branch FROM repos ORDER BY rowid")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Repo {
+            id: r.get(0)?,
+            project_id: r.get(1)?,
+            name: r.get(2)?,
+            path: r.get(3)?,
+            default_branch: r.get(4)?,
+        })
+    })?;
+    for repo in rows {
+        let repo = repo?;
+        repos.entry(repo.project_id.clone()).or_default().push(repo);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, name, root_path, kind, color, hidden, sort, config_json \
+         FROM projects ORDER BY sort, created_at, rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, bool>(5)?,
+            r.get::<_, i64>(6)?,
+            r.get::<_, String>(7)?,
+        ))
+    })?;
+    let mut projects = Vec::new();
+    for row in rows {
+        let (id, name, root_path, kind, color, hidden, sort, config_json) = row?;
+        // A config this build cannot read (written by a newer one) must not hide the project.
+        let config = serde_json::from_str(&config_json).unwrap_or_else(|e| {
+            tracing::warn!("project {name:?}: unreadable config, using defaults: {e}");
+            ProjectConfig::default()
+        });
+        projects.push(Project {
+            repos: repos.remove(&id).unwrap_or_default(),
+            id,
+            name,
+            root_path,
+            kind: kind_from_db(&kind)?,
+            color,
+            hidden,
+            sort,
+            config,
+        });
+    }
+    Ok(projects)
 }

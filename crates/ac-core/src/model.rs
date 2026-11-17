@@ -37,6 +37,74 @@ pub struct ScanResult {
     pub repos: Vec<ScannedRepo>,
 }
 
+/// The colours a project can take, in the order new projects get them (`project_count % 6`).
+/// The UI offers only these; `ui/src/features/sidebar/colors.ts` mirrors the list.
+pub const PROJECT_COLORS: [&str; 6] = [
+    "#b45309", "#2563eb", "#4d7c5f", "#7c3aed", "#be185d", "#475569",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProjectKind {
+    Repo,
+    Group,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Repo {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub path: String,
+    pub default_branch: String,
+}
+
+/// Per-project settings, stored as JSON in `projects.config_json`. M8 adds `ledger`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct ProjectConfig {
+    pub branch_prefix: BranchPrefix,
+    pub ticket_pattern: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub kind: ProjectKind,
+    pub color: String,
+    pub hidden: bool,
+    #[ts(type = "number")]
+    pub sort: i64,
+    pub repos: Vec<Repo>,
+    pub config: ProjectConfig,
+}
+
+/// How a scanned folder becomes projects: one repo, one group of repos, one project per repo,
+/// or a plain folder without Git.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AddMode {
+    Repo,
+    Group,
+    Separate,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AddProjectInput {
+    pub path: String,
+    pub mode: AddMode,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AppInfo {

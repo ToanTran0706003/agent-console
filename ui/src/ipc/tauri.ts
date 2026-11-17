@@ -4,7 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Project } from "../bindings/Project";
+import type { ScanResult } from "../bindings/ScanResult";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Api, EventName, EventPayload } from "./api";
@@ -36,6 +39,18 @@ export class TauriApi implements Api {
 
   windowClose(): Promise<void> {
     return getCurrentWindow().close();
+  }
+
+  projectsList(): Promise<Project[]> {
+    return invoke<Project[]>("projects_list");
+  }
+
+  projectScanFolder(path: string): Promise<ScanResult> {
+    return invoke<ScanResult>("project_scan_folder", { path });
+  }
+
+  projectAdd(input: AddProjectInput): Promise<Project[]> {
+    return invoke<Project[]>("project_add", { input });
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {

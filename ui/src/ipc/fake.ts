@@ -1,6 +1,12 @@
+import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Project } from "../bindings/Project";
+import type { ProjectKind } from "../bindings/ProjectKind";
+import type { ScanResult } from "../bindings/ScanResult";
+import type { ScannedRepo } from "../bindings/ScannedRepo";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
 
@@ -15,6 +21,7 @@ export class FakeApi implements Api {
   /** What `pickFolder` resolves with. Stays set until a test changes it. */
   nextFolder: string | null = null;
   private listeners = new Map<EventName, Set<(payload: never) => void>>();
+  private nextProjectId = 1;
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
@@ -58,6 +65,38 @@ export class FakeApi implements Api {
     this.log("windowClose");
   }
 
+  async projectsList(): Promise<Project[]> {
+    this.log("projectsList");
+    return structuredClone(this.seed.projects);
+  }
+
+  async projectScanFolder(path: string): Promise<ScanResult> {
+    this.log("projectScanFolder", path);
+    return structuredClone(this.scanOf(path));
+  }
+
+  /** The same rules as the Rust `ProjectService::add`: mode must fit the scan, names are unique ignoring case. */
+  async projectAdd(input: AddProjectInput): Promise<Project[]> {
+    this.log("projectAdd", input);
+    const scan = this.scanOf(input.path);
+    const several = scan.kind === "multi_repo";
+    const draft = (name: string, root_path: string, kind: ProjectKind, repos: ScannedRepo[]) => ({ name, root_path, kind, repos });
+    if (input.mode === "repo" && scan.kind !== "repo") throw new Error(`Not a single Git repository: ${scan.path}`);
+    if ((input.mode === "group" || input.mode === "separate") && !several) {
+      throw new Error(`Not a folder with several Git repositories: ${scan.path}`);
+    }
+    const [first] = scan.repos;
+    const drafts =
+      input.mode === "repo" && first
+        ? [draft(first.name, first.path, "repo", [first])]
+        : input.mode === "group"
+          ? [draft(scan.name, scan.path, "group", scan.repos)]
+          : input.mode === "separate"
+            ? scan.repos.map(r => draft(r.name, r.path, "repo", [r]))
+            : [draft(scan.name, scan.path, "folder", [])];
+    return this.insertProjects(drafts);
+  }
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);
@@ -70,6 +109,43 @@ export class FakeApi implements Api {
   /** Test and dev helper: deliver a core event to every subscriber, as the Tauri bridge would. */
   emit<E extends EventName>(event: E, payload: EventPayload[E]): void {
     for (const handler of [...(this.listeners.get(event) ?? [])]) handler(payload as never);
+  }
+
+  /** The scan the seed holds for `path`; a repo inside a scanned folder can also be asked for by its own path. */
+  private scanOf(path: string): ScanResult {
+    const scan = this.seed.scans[path];
+    if (scan) return scan;
+    for (const other of Object.values(this.seed.scans)) {
+      const repo = other.repos.find(r => r.path === path);
+      if (repo) return { kind: "repo", path, name: repo.name, repos: [repo] };
+    }
+    throw new Error(`Folder does not exist: ${path}`);
+  }
+
+  /** All or nothing, like the core: a taken name rejects the whole call. Announces the new list. */
+  private insertProjects(drafts: { name: string; root_path: string; kind: ProjectKind; repos: ScannedRepo[] }[]): Project[] {
+    const taken = new Set(this.seed.projects.map(p => p.name.toLowerCase()));
+    for (const d of drafts) {
+      if (taken.has(d.name.toLowerCase())) throw new Error(`A project named "${d.name}" already exists`);
+      taken.add(d.name.toLowerCase());
+    }
+    const made = drafts.map((d, i): Project => {
+      const id = `new-${this.nextProjectId++}`;
+      return {
+        id,
+        name: d.name,
+        root_path: d.root_path,
+        kind: d.kind,
+        color: PROJECT_COLORS[(this.seed.projects.length + i) % PROJECT_COLORS.length]!,
+        hidden: false,
+        sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
+        repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
+        config: { branch_prefix: "git_username", ticket_pattern: null },
+      };
+    });
+    this.seed.projects.push(...made);
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+    return structuredClone(made);
   }
 
   private log(name: string, ...args: unknown[]): void {

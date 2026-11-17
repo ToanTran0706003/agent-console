@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
+import { useProjects } from "../state/projects";
 import { useUi } from "../state/ui";
 import { Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
@@ -50,10 +51,14 @@ export default function App() {
     }, fail);
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
     api.appInfo().catch(fail);
+    useProjects.getState().load(api).catch(fail);
     return () => {
       live = false;
     };
   }, [api]);
+
+  // M2-T05 moves this into `wireStores`.
+  useEffect(() => api.on("projects-changed", useProjects.getState().setAll), [api]);
 
   if (phase.name === "failed") return <StartupFailure message={phase.message} />;
   if (phase.name === "loading") return null;

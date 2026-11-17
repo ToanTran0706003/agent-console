@@ -1,8 +1,37 @@
 import type { AppInfo } from "../bindings/AppInfo";
+import type { Project } from "../bindings/Project";
+import type { ProjectKind } from "../bindings/ProjectKind";
+import type { ScanResult } from "../bindings/ScanResult";
 import type { Settings } from "../bindings/Settings";
+import { PROJECT_COLORS } from "../features/sidebar/colors";
 
-/** What `FakeApi` starts from. Later milestones add `projects`, `hosts`, `sessions`, … */
-export type Seed = { settings: Settings; appInfo: AppInfo };
+/**
+ * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
+ * path rejects). Later milestones add `hosts`, `sessions`, …
+ */
+export type Seed = { settings: Settings; appInfo: AppInfo; projects: Project[]; scans: Record<string, ScanResult> };
+
+/** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
+function project(id: string, name: string, kind: ProjectKind, colour: number, repos: [id: string, name: string][]): Project {
+  const root = `C:\\code\\${name.toLowerCase().replace(" ", "-")}`;
+  return {
+    id,
+    name,
+    root_path: root,
+    kind,
+    color: PROJECT_COLORS[colour]!,
+    hidden: false,
+    sort: colour,
+    repos: repos.map(([repoId, repoName]) => ({
+      id: repoId,
+      project_id: id,
+      name: repoName,
+      path: kind === "group" ? `${root}\\${repoName}` : root,
+      default_branch: "main",
+    })),
+    config: { branch_prefix: "git_username", ticket_pattern: null },
+  };
+}
 
 /** `settings` equals the Rust `Settings::default()`. */
 export function defaultSeed(): Seed {
@@ -28,5 +57,11 @@ export function defaultSeed(): Seed {
       claude_version: "2.1.0 (Claude Code)",
       codex_version: "codex-cli 0.5.0",
     },
+    projects: [
+      project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
+      project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
+      project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
+    ],
+    scans: {},
   };
 }
