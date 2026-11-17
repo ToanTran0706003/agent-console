@@ -1,5 +1,9 @@
+pub mod queue;
+pub mod router;
 pub mod runtime;
+pub mod runtime_chat;
 pub mod state;
+pub mod terminal;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -20,7 +24,7 @@ use crate::projects::ProjectService;
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
 
-use runtime::SessionRuntime;
+use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
 
 pub struct SessionService {
@@ -32,6 +36,50 @@ pub struct SessionService {
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     worktrees: Mutex<()>,
+}
+
+impl RuntimeReporter for SessionService {
+    fn agent_ref(&self, session_id: &str) -> Result<Option<String>> {
+        SessionService::agent_ref(self, session_id)
+    }
+
+    fn report(&self, session_id: &str, input: StateInput<'_>) {
+        if let Err(error) = self.set_state_input(session_id, input) {
+            tracing::warn!(%session_id, %error, "cannot report runtime state");
+        }
+    }
+
+    fn bell(&self, session_id: &str) {
+        // Use the same focus/DB lock order as open and append_event. Keep the
+        // focus check atomic with marking unread, but emit after releasing locks.
+        let result = (|| -> Result<Option<Session>> {
+            let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            if focused.as_deref() == Some(session_id) {
+                return Ok(None);
+            }
+            let conn = self.db.conn();
+            queries::mark_read(&conn, session_id, true)?;
+            Ok(Some(queries::get(&conn, session_id)?))
+        })();
+        match result {
+            Ok(Some(session)) => self.sink.emit(CoreEvent::SessionChanged(session)),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%session_id, %error, "cannot report terminal bell"),
+        }
+    }
+
+    fn exited(&self, session_id: &str, code: Option<i32>) {
+        if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code }) {
+            tracing::warn!(%session_id, %error, "cannot append terminal exit");
+        }
+        self.report(
+            session_id,
+            StateInput::ProcessExited {
+                code,
+                terminal: true,
+            },
+        );
+    }
 }
 
 impl SessionService {
@@ -179,12 +227,19 @@ impl SessionService {
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         if let Err(error) = self.runtime.start(&session) {
-            self.append_event(
-                &session.id,
-                AgentEvent::Error {
-                    message: error.to_string(),
-                },
-            )?;
+            // ChatRuntime reports its own translated spawn error. Terminal and
+            // other runtimes may only report Exited or return an error.
+            let already_reported = queries::transcript(&self.db.conn(), &session.id)?
+                .last()
+                .is_some_and(|item| matches!(item.event, AgentEvent::Error { .. }));
+            if !already_reported {
+                self.append_event(
+                    &session.id,
+                    AgentEvent::Error {
+                        message: error.to_string(),
+                    },
+                )?;
+            }
         }
         self.get(&session.id)
     }
@@ -195,6 +250,30 @@ impl SessionService {
 
     pub fn get(&self, id: &str) -> Result<Session> {
         queries::get(&self.db.conn(), id)
+    }
+
+    pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {
+        let changed = self.db.conn().execute(
+            "UPDATE sessions SET agent_ref = ?2 WHERE id = ?1",
+            rusqlite::params![id, agent_ref],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound(id.into()));
+        }
+        Ok(())
+    }
+
+    pub fn agent_ref(&self, id: &str) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        self.db
+            .conn()
+            .query_row(
+                "SELECT agent_ref FROM sessions WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(id.into()))
     }
 
     pub fn update(&self, id: &str, patch: SessionPatch) -> Result<Session> {

@@ -63,7 +63,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 ### M3 — Terminal
 - [x] M3-T01 `PtyManager` (mở, ghi, đổi cỡ, kill, đọc luồng)
-- [ ] M3-T02 `TerminalRuntime`: chạy claude/codex/shell, suy trạng thái theo hoạt động, BEL → chưa đọc, thoát → Exited
+- [x] M3-T02 `TerminalRuntime`: chạy claude/codex/shell, suy trạng thái theo hoạt động, BEL → chưa đọc, thoát → Exited
 - [ ] M3-T03 Lệnh `pty_open` (Channel), `pty_write`, `pty_resize` + FakeApi
 - [ ] M3-T04 UI TerminalView (xterm, fit, dán, thoát → Khởi động lại)
 
@@ -71,7 +71,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M4-T01 Spike: script ghi lại giao thức (`tools/record-fixture.mjs`), ghi thêm mẫu interrupt / steer / deny / ảnh
 - [ ] M4-T02 Tài khoản (Claude/Codex + thư mục cấu hình → biến môi trường)
 - [x] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
-- [ ] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)
+- [x] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)
 - [ ] M4-T05 `ChatRuntime`: ghi transcript, máy trạng thái, sự kiện, resume, ngủ/đánh thức
 - [ ] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
 - [ ] M4-T07 Xin quyền: chuyển tiếp, hạn chót, tự từ chối, lệnh `session_permission`
@@ -81,7 +81,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 ### M5 — Chat với Codex
 - [x] M5-T01 `codex.rs`: phân tích/mã hoá JSON-RPC thuần, test phát lại fixture
-- [ ] M5-T02 Tiến trình Codex: client JSON-RPC, yêu cầu duyệt, đọc hạn mức lúc khởi động
+- [x] M5-T02 Tiến trình Codex: client JSON-RPC, yêu cầu duyệt, đọc hạn mức lúc khởi động
 - [ ] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
 
 ### M6 — Thay đổi

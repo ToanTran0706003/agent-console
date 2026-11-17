@@ -3,6 +3,10 @@ name = "ac-core"
 edition.workspace = true
 version.workspace = true
 
+[[bin]]
+name = "fake-agent"
+path = "src/bin/fake_agent.rs"
+
 [features]
 testing = ["dep:tempfile"]
 
@@ -18,6 +22,7 @@ rusqlite_migration = "1"
 tracing = "0.1"
 ts-rs = { version = "10", features = ["serde-compat", "no-serde-warnings"] }
 portable-pty = "0.9"
+tokio = { version = "1", features = ["full"] }
 
 [dev-dependencies]
 ac-core = { path = ".", features = ["testing"] }

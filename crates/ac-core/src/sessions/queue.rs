@@ -1,0 +1,133 @@
+use std::sync::Arc;
+
+use rusqlite::{params, OptionalExtension};
+
+use crate::{db::Db, ids::new_id, model::QueuedMessage, Result};
+
+pub struct QueueStore {
+    db: Arc<Db>,
+}
+
+const SELECT: &str = "SELECT id, session_id, position, text, attachments_json FROM queued_messages";
+
+fn row_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedMessage> {
+    let attachments: String = row.get(4)?;
+    Ok(QueuedMessage {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        position: row.get(2)?,
+        text: row.get(3)?,
+        attachments: serde_json::from_str(&attachments).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                4,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
+    })
+}
+
+impl QueueStore {
+    pub fn new(db: Arc<Db>) -> Self {
+        Self { db }
+    }
+
+    pub fn push(
+        &self,
+        session_id: &str,
+        text: &str,
+        attachments: &[String],
+    ) -> Result<QueuedMessage> {
+        let conn = self.db.conn();
+        let position = conn.query_row(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM queued_messages WHERE session_id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )?;
+        let queued = QueuedMessage {
+            id: new_id(),
+            session_id: session_id.into(),
+            position,
+            text: text.into(),
+            attachments: attachments.to_vec(),
+        };
+        conn.execute(
+            "INSERT INTO queued_messages(id, session_id, position, text, attachments_json) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![queued.id, session_id, position, text, serde_json::to_string(attachments).expect("string array")],
+        )?;
+        Ok(queued)
+    }
+
+    pub fn list(&self, session_id: &str) -> Result<Vec<QueuedMessage>> {
+        let conn = self.db.conn();
+        let mut statement =
+            conn.prepare(&format!("{SELECT} WHERE session_id = ?1 ORDER BY position"))?;
+        let messages = statement
+            .query_map([session_id], row_message)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(messages)
+    }
+
+    pub fn remove(&self, session_id: &str, id: &str) -> Result<()> {
+        self.db.conn().execute(
+            "DELETE FROM queued_messages WHERE session_id = ?1 AND id = ?2",
+            params![session_id, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn pop_front(&self, session_id: &str) -> Result<Option<QueuedMessage>> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let message = tx
+            .query_row(
+                &format!("{SELECT} WHERE session_id = ?1 ORDER BY position LIMIT 1"),
+                [session_id],
+                row_message,
+            )
+            .optional()?;
+        if let Some(message) = &message {
+            tx.execute("DELETE FROM queued_messages WHERE id = ?1", [&message.id])?;
+        }
+        tx.commit()?;
+        Ok(message)
+    }
+
+    pub fn clear(&self, session_id: &str) -> Result<()> {
+        self.db.conn().execute(
+            "DELETE FROM queued_messages WHERE session_id = ?1",
+            [session_id],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_store_orders_and_pops() {
+        let q = QueueStore::new(Arc::new(Db::open_in_memory().unwrap()));
+        q.db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','.','folder','red','now');
+            INSERT INTO hosts(id,kind,name) VALUES ('local','local','Local');
+            INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES
+            ('s1','p','local','one','one','claude','chat','starting','now','now'),
+            ('s2','p','local','two','two','claude','chat','starting','now','now');").unwrap();
+        let a = q.push("s1", "one", &["C:/work/ế.md".into()]).unwrap();
+        let b = q.push("s1", "two", &[]).unwrap();
+        let other = q.push("s2", "other", &[]).unwrap();
+        assert_eq!(b.position, a.position + 1);
+        assert_eq!(q.list("s1").unwrap(), [a.clone(), b.clone()]);
+        q.remove("s2", &a.id).unwrap();
+        assert_eq!(q.pop_front("s1").unwrap(), Some(a));
+        let c = q.push("s1", "three", &[]).unwrap();
+        assert_eq!(c.position, b.position + 1);
+        q.remove("s1", &b.id).unwrap();
+        assert_eq!(q.list("s1").unwrap(), [c]);
+        q.clear("s1").unwrap();
+        assert!(q.pop_front("s1").unwrap().is_none());
+        assert_eq!(q.pop_front("s2").unwrap(), Some(other));
+        assert!(q.push("missing", "no orphan", &[]).is_err());
+    }
+}

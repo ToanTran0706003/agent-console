@@ -4,11 +4,47 @@ pub mod codex;
 pub mod event;
 #[cfg(any(test, feature = "testing"))]
 pub mod fixtures;
+pub mod process;
 
+use crate::model::{Account, AgentKind};
 use crate::{CoreError, Result};
 use event::AgentEvent;
+use event::PermissionDecision;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+pub type InboundFn = Arc<dyn Fn(Inbound) + Send + Sync>;
+
+pub trait AgentHandle: Send {
+    fn send(&mut self, text: &str, attachments: &[String]) -> Result<()>;
+    fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()>;
+    fn interrupt(&mut self) -> Result<()>;
+    fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()>;
+    fn shutdown(&mut self);
+}
+
+pub struct SpawnOptions {
+    pub session_id: String,
+    pub cwd: PathBuf,
+    pub account: Option<Account>,
+    pub resume_ref: Option<String>,
+    pub model: Option<String>,
+    pub program: Option<PathBuf>,
+    pub extra_env: Vec<(String, String)>,
+}
+
+pub fn spawn_agent(
+    kind: AgentKind,
+    opts: SpawnOptions,
+    on_inbound: InboundFn,
+) -> Result<Box<dyn AgentHandle>> {
+    match kind {
+        AgentKind::Claude => Ok(Box::new(claude::ClaudeHandle::spawn(opts, on_inbound)?)),
+        AgentKind::Codex => Ok(Box::new(codex::CodexHandle::spawn(opts, on_inbound)?)),
+        AgentKind::Blank => Err(CoreError::Invalid("blank sessions have no agent".into())),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inbound {

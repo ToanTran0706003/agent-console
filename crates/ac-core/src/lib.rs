@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod agents;
 pub mod db;
 pub mod error;
@@ -21,22 +22,33 @@ use std::sync::Arc;
 
 pub use error::{CoreError, Result};
 
+use accounts::AccountService;
 use db::Db;
 use events::EventSink;
 use hosts::HostService;
 use model::AppInfo;
 use projects::ProjectService;
-use sessions::{runtime::NoopRuntime, SessionService};
+use pty::PtyManager;
+use sessions::{
+    queue::QueueStore, router::RuntimeRouter, runtime::NoopRuntime, runtime_chat::ChatRuntime,
+    terminal::TerminalRuntime, SessionService,
+};
 use settings::SettingsService;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
     pub db: Arc<Db>,
+    pub accounts: Arc<AccountService>,
     pub settings: Arc<SettingsService>,
     pub projects: Arc<ProjectService>,
     pub hosts: Arc<HostService>,
     pub sessions: Arc<SessionService>,
+    pub pty: Arc<PtyManager>,
+    pub terminal: Arc<TerminalRuntime>,
+    pub chat: Arc<ChatRuntime>,
+    pub queue: Arc<QueueStore>,
+    pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
 }
 
@@ -50,19 +62,47 @@ impl Core {
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
+        let pty = PtyManager::new();
+        let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
+        let accounts = Arc::new(AccountService::new(db.clone()));
+        terminal.set_accounts(accounts.clone());
+        let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
         let sessions = SessionService::new(
             db.clone(),
-            sink,
-            Arc::new(NoopRuntime),
+            sink.clone(),
+            router.clone(),
             settings.clone(),
             Arc::clone(&projects),
         );
+        terminal.set_reporter(sessions.clone());
+        let rt = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()?,
+        );
+        let queue = Arc::new(QueueStore::new(db.clone()));
+        let chat = ChatRuntime::new(
+            sessions.clone(),
+            accounts.clone(),
+            settings.clone(),
+            queue.clone(),
+            sink,
+            rt.handle().clone(),
+        );
+        router.set_chat(chat.clone());
         Ok(Core {
             db,
+            accounts,
             settings,
             projects,
             hosts,
             sessions,
+            pty,
+            terminal,
+            chat,
+            queue,
+            rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
         })
     }
@@ -75,6 +115,14 @@ impl Core {
             git_version: proc::first_line_of("git", &["--version"]),
             claude_version: proc::first_line_of("claude", &["--version"]),
             codex_version: proc::first_line_of("codex", &["--version"]),
+        }
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
+            rt.shutdown_background();
         }
     }
 }

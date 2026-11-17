@@ -211,7 +211,7 @@ git commit -m "feat(M3-T01): PtyManager with UTF-8-safe streaming and backlog"
     - `bell` → `mark_unread` unless the session is focused;
     - `exited` → `append_event(Exited { code })`, then `set_state_input(ProcessExited { code, terminal: true })`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // unit
@@ -263,21 +263,23 @@ git commit -m "feat(M3-T01): PtyManager with UTF-8-safe streaming and backlog"
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features sessions::terminal` and `cargo test -p ac-core --all-features --test terminal_runtime`
 Expected: compile error ``cannot find type `ActivityTracker` ``.
 
-- [ ] **Step 3: Implement** `terminal.rs`, `router.rs`, the reporter impl and the `Core::open` wiring.
+- [x] **Step 3: Implement** `terminal.rs`, `router.rs`, the reporter impl and the `Core::open` wiring.
   - If spawning fails (e.g. the program is missing), `start` must still end in Error: call `exited(None)`. With `terminal: true` and no code, `next_state` gives Error. Also append an `Error { message }` event with the spawn error.
   - Apply amendments 1 and 2.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features sessions::terminal && cargo test -p ac-core --all-features --test terminal_runtime`
 Expected: 5 + 3 passed.
 
 - [ ] **Step 5: `npm run check`, then commit**
+
+> DEVIATION (M3-T02 worker): the assignment requires offline Rust checks and forbids git writes, so npm run check, the commit and ROADMAP updates are left to the CEO. Five unit tests and seven terminal integration tests pass (the four extra cases cover reporter focus, both agent-path overrides, the hook-free chat shell and router dispatch). The full core run is blocked only by existing Git clone tests: git_basics::default_branch_prefers_origin_head and project_clone_create::{clone_local_repo, clone_refuses_a_taken_project_name_before_cloning}, all with sh.exe CreateFileMapping / Win32 error 5 in this sandbox. No tests were weakened or skipped.
 
 ```bash
 git add crates/ac-core docs/architecture/ARCHITECTURE.md

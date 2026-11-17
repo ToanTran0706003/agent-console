@@ -17,6 +17,11 @@ pub enum CoreEvent {
         session_id: String,
         item: TranscriptItem,
     },
+    AssistantDelta {
+        session_id: String,
+        id: String,
+        delta: String,
+    },
 }
 
 impl CoreEvent {
@@ -28,6 +33,7 @@ impl CoreEvent {
             CoreEvent::SessionChanged(_) => "session-changed",
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
+            CoreEvent::AssistantDelta { .. } => "assistant-delta",
         }
     }
 
@@ -40,6 +46,13 @@ impl CoreEvent {
             CoreEvent::SessionRemoved { id } => serde_json::json!({ "id": id }),
             CoreEvent::TranscriptAppended { session_id, item } => {
                 serde_json::json!({ "session_id": session_id, "item": item })
+            }
+            CoreEvent::AssistantDelta {
+                session_id,
+                id,
+                delta,
+            } => {
+                serde_json::json!({ "session_id": session_id, "id": id, "delta": delta })
             }
         }
     }

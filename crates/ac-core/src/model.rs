@@ -1,6 +1,24 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Provider {
+    Claude,
+    Codex,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Account {
+    pub id: String,
+    pub provider: Provider,
+    pub label: String,
+    pub config_dir: Option<String>,
+    pub is_default: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -321,6 +339,17 @@ pub struct TranscriptItem {
     pub seq: i64,
     pub at: String,
     pub event: crate::agents::event::AgentEvent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct QueuedMessage {
+    pub id: String,
+    pub session_id: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    pub text: String,
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
