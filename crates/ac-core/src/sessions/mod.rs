@@ -252,6 +252,13 @@ impl SessionService {
         queries::get(&self.db.conn(), id)
     }
 
+    pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
+        self.get(id)?
+            .worktree
+            .map(|worktree| PathBuf::from(worktree.path))
+            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))
+    }
+
     pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {
         let changed = self.db.conn().execute(
             "UPDATE sessions SET agent_ref = ?2 WHERE id = ?1",

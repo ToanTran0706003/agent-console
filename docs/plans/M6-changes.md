@@ -48,6 +48,9 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M6-T01: Parse `git status --porcelain=v2` and the `git_status` command
 
+> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> DEVIATION: `worktree_path` regression tests live in `crates/ac-core/tests/git_status.rs`, because this worker may only add `worktree_path` in `sessions/mod.rs`. Core checks pass except the existing sandbox-only git clone failures (`sh.exe` CreateFileMapping, Win32 error 5); see worker report.
+
 **Files:**
 - Create: `crates/ac-core/src/git/status.rs`
 - Modify: `crates/ac-core/src/git/mod.rs` (add `pub mod status;`)
@@ -74,7 +77,7 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 - `branch` is `branch.head`. A detached HEAD reads `(detached)`.
 - `ahead` / `behind` come from `# branch.ab +A -B`; both are 0 when that header is missing.
 
-- [ ] **Step 1: Write the failing parser tests**
+- [x] **Step 1: Write the failing parser tests**
 
 ```rust
 #[test]
@@ -122,12 +125,12 @@ fn partially_staged_file_has_both_columns() {
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features git::status`
 Expected: compile error `cannot find function parse_porcelain_v2`.
 
-- [ ] **Step 3: Implement `parse_porcelain_v2` and `status` in `git/status.rs`**
+- [x] **Step 3: Implement `parse_porcelain_v2` and `status` in `git/status.rs`**
 
 Approach:
 - Split on `\0`, walking the records with an index.
@@ -135,12 +138,12 @@ Approach:
 - Fields are space-separated, and the path is everything after the fixed field count: 8 fields before the path for `1`, 9 for `2`, 10 for `u`. Use `splitn(n + 1, ' ')`; never `split_whitespace`, which breaks paths that contain spaces.
 - Strip a trailing `\r` from each record.
 
-- [ ] **Step 4: Run the parser tests and confirm they pass**
+- [x] **Step 4: Run the parser tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features git::status`
 Expected: 4 passed.
 
-- [ ] **Step 5: Write the failing integration test against a real temp repo** (`crates/ac-core/tests/git_status.rs`)
+- [x] **Step 5: Write the failing integration test against a real temp repo** (`crates/ac-core/tests/git_status.rs`)
 
 ```rust
 #[test]
@@ -159,12 +162,14 @@ fn status_on_real_repo_with_spaces() {
 }
 ```
 
-- [ ] **Step 6: Run it and confirm it fails, then passes**
+- [x] **Step 6: Run it and confirm it fails, then passes**
 
 Run: `cargo test -p ac-core --all-features --test git_status`
 Expected before Step 3 is wired: FAIL (unresolved `git::status`). After: PASS.
 
 - [ ] **Step 7: Add `worktree_path`, the `git_status` command, the Api method and the FakeApi implementation**
+
+- [x] Core: `SessionService::worktree_path`, missing-worktree and valid-worktree regression tests, generated `GitFileStatus` / `GitStatus` bindings.
 
 - Test `ui/src/ipc/fake.git.test.ts`: `new FakeApi(defaultSeed()).gitStatus(seededId)` resolves with 3 files, and one of them has `index === '?'`.
 - Rust unit test in `sessions/mod.rs`: `worktree_path_errors_without_worktree`. A session inserted with `worktree_id = NULL` returns `Err` whose message contains `"no worktree"`.
@@ -184,6 +189,7 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 ---
 
 ### Task M6-T02: Diff, stage, unstage, discard, commit
+
 
 **Files:**
 - Create: `crates/ac-core/src/git/diff.rs`

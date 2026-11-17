@@ -247,6 +247,27 @@ pub enum WorkStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct GitFileStatus {
+    pub path: String,
+    pub index: char,
+    pub worktree: char,
+    pub renamed_from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GitStatus {
+    pub branch: String,
+    pub upstream: Option<String>,
+    #[ts(type = "number")]
+    pub ahead: i64,
+    #[ts(type = "number")]
+    pub behind: i64,
+    pub files: Vec<GitFileStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Worktree {
     pub id: String,
     pub repo_id: String,
