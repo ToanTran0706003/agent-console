@@ -201,7 +201,9 @@ mod tests {
 pub struct LoginService {
     pending:
         std::sync::Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
-    // ponytail: an ended login keeps its (capped) backlog in the PTY table until the app exits; a handful per run.
+    running: std::sync::Mutex<usize>,
+    finished: std::sync::Condvar,
+    shutting_down: std::sync::atomic::AtomicBool,
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
     sink: Arc<dyn EventSink>,
@@ -217,6 +219,9 @@ impl LoginService {
     ) -> Self {
         Self {
             pending: Default::default(),
+            running: Default::default(),
+            finished: Default::default(),
+            shutting_down: Default::default(),
             pty,
             settings,
             sink,
@@ -234,6 +239,13 @@ impl LoginService {
         on_url: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Vec<crate::model::Account>> {
         use std::sync::atomic::{AtomicBool, Ordering};
+        let mut running = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(CoreError::Invalid("cancelled".into()));
+        }
         let cancelled = self
             .pending
             .lock()
@@ -241,6 +253,8 @@ impl LoginService {
             .entry(request_id.into())
             .or_insert_with(|| Arc::new(AtomicBool::new(false)))
             .clone();
+        *running += 1;
+        drop(running);
         let result = (|| {
             let settings = self.settings.get()?;
             let program = match provider {
@@ -341,7 +355,33 @@ impl LoginService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(request_id);
+        *self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
+        self.finished.notify_all();
         result
+    }
+
+    /// Cancel hidden CLIs and give their owning calls at most three seconds to reap them.
+    pub fn shutdown(&self) {
+        use std::sync::{atomic::Ordering, PoisonError};
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        self.shutting_down.store(true, Ordering::SeqCst);
+        for flag in self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+        let _ = self
+            .finished
+            .wait_timeout_while(running, std::time::Duration::from_secs(3), |running| {
+                *running != 0
+            })
+            .unwrap_or_else(PoisonError::into_inner);
     }
 
     pub fn cancel_account_login(&self, request_id: &str) {
@@ -398,6 +438,13 @@ impl LoginService {
     ) -> Result<String> {
         let id = new_id();
         let (sink, ended) = (self.sink.clone(), id.clone());
+        let pty = Arc::downgrade(&self.pty);
+        // Preserve a fast login's backlog until its first watcher has received it.
+        let attached = Arc::new(std::sync::Mutex::new(()));
+        let attaching = attached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let exit_attached = attached.clone();
         self.pty.open(
             &key(&id),
             PtySpec {
@@ -411,6 +458,14 @@ impl LoginService {
             PtyHooks {
                 on_bytes: Box::new(|_| {}),
                 on_exit: Box::new(move |code| {
+                    let _attached = exit_attached
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if let Some(pty) = pty.upgrade() {
+                        if let Err(error) = pty.forget(&key(&ended)) {
+                            tracing::warn!(%error, "cannot forget ended login PTY");
+                        }
+                    }
                     sink.emit(CoreEvent::LoginEnded {
                         login_id: ended,
                         code,
@@ -419,6 +474,7 @@ impl LoginService {
             },
         )?;
         self.pty.watch(&key(&id), on_data)?;
+        drop(attaching);
         Ok(id)
     }
 
@@ -432,6 +488,6 @@ impl LoginService {
 
     /// Cancels a login that still runs (the whole tree: `cmd.exe` is not the CLI); one that is over is left alone.
     pub fn close(&self, id: &str) -> Result<()> {
-        self.pty.kill(&key(id))
+        self.pty.forget(&key(id))
     }
 }

@@ -61,6 +61,10 @@ fn the_login_shows_its_output_and_reports_how_it_ended() {
     assert_eq!(ended(&sink, &id), Some(Some(3)));
     assert!(seen.lock().unwrap().contains("signed-in-ok"));
     core.login.close(&id).unwrap(); // already over: nothing to do, no error
+    assert!(matches!(
+        core.login.write(&id, "late"),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
 }
 
 #[test]
@@ -80,6 +84,10 @@ fn what_is_typed_reaches_the_login_and_closing_ends_it_with_what_it_started() {
     });
     assert_eq!(ended(&sink, &id), None);
     core.login.close(&id).unwrap();
+    assert!(matches!(
+        core.login.write(&id, "late"),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
     wait_until("the end of the closed login", || {
         ended(&sink, &id).is_some()
     });
@@ -249,6 +257,52 @@ fn orca_cancel_before_spawn_removes_the_unfinished_folder() {
             .count(),
         0
     );
+}
+
+// S-AC-7
+#[test]
+fn shutdown_cancels_hidden_login_and_waits_for_its_process() {
+    let dir = temp_dir();
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    let program = dir.path().join("waiting.cmd");
+    let marker = dir.path().join("running");
+    // A fake CLI waits indefinitely with a file handle, so exclusive access proves exit.
+    std::fs::write(&program, "@echo off\r\ncall :wait >held\r\nexit /b\r\n:wait\r\necho running>running\r\n:loop\r\ngoto loop\r\n").unwrap();
+    core.settings
+        .set(ac_core::model::SettingsPatch {
+            codex_path: Some(Some(program.to_string_lossy().into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let login = core.login.clone();
+    let accounts = core.accounts.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        tx.send(login.account_login(&accounts, Provider::Codex, None, "shutdown", |_| {}))
+            .unwrap();
+    });
+    wait_until("hidden login startup", || marker.exists());
+    let start = Instant::now();
+    core.shutdown();
+    let returned = rx.recv_timeout(Duration::from_millis(100));
+    use std::os::windows::fs::OpenOptionsExt;
+    let process_gone = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(dir.path().join("held"))
+        .is_ok();
+    let elapsed = start.elapsed();
+    // Clean up even on the red path.
+    core.login.cancel_account_login("shutdown");
+    thread.join().unwrap();
+    assert!(elapsed < Duration::from_secs(3));
+    assert!(returned
+        .expect("shutdown left account_login running")
+        .unwrap_err()
+        .to_string()
+        .contains("cancelled"));
+    assert!(process_gone, "shutdown left the login process alive");
 }
 
 // S-AC-3 S-AC-4 S-AC-7

@@ -112,6 +112,27 @@ fn blank_terminal_session_runs_and_exits() {
         .any(|i| matches!(i.event, AgentEvent::Exited { code: Some(0) })));
 }
 
+// S-SB-7, S-TM-2
+#[test]
+fn deleting_terminal_session_forgets_its_pty() {
+    let t = test_core(false);
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("cmd.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let s = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    assert!(t.core.pty.is_alive(&s.id));
+    t.core.sessions.delete(&s.id, false).unwrap();
+    assert!(!t.core.pty.is_alive(&s.id));
+    assert!(matches!(
+        t.core.pty.write(&s.id, "late"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
 #[test]
 fn missing_program_reports_error() {
     let t = test_core(true);

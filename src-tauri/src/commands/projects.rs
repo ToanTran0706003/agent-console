@@ -60,8 +60,6 @@ pub async fn project_update(
 
 #[tauri::command]
 pub async fn project_remove(app: AppHandle, id: String) -> Result<(), String> {
-    state::core(&app)?
-        .projects
-        .remove(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.remove_project(&id)).await
 }

@@ -20,6 +20,13 @@ pub trait RuntimeReporter: Send + Sync {
 pub trait SessionRuntime: Send + Sync {
     fn start(&self, session: &Session) -> Result<()>;
     fn stop(&self, session_id: &str) -> Result<()>;
+    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        self.stop(session_id)?;
+        change()
+    }
+    fn forget(&self, _session_id: &str) -> Result<()> {
+        Ok(())
+    }
     fn is_running(&self, session_id: &str) -> bool;
 }
 
