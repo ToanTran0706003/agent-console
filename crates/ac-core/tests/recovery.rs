@@ -1,0 +1,389 @@
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use ac_core::{
+    agents::event::AgentEvent,
+    events::{CoreEvent, RecordingSink},
+    model::*,
+    power::{KeepAwakeGuard, PowerBackend},
+    sessions::runtime::SessionRuntime,
+    Core, CoreError, Result,
+};
+
+#[derive(Default)]
+struct FakeRuntime {
+    running: Mutex<HashSet<String>>,
+    stopped: Mutex<Vec<String>>,
+    fail: Option<String>,
+}
+
+impl FakeRuntime {
+    fn running(ids: &[&str], fail: Option<&str>) -> Arc<Self> {
+        Arc::new(Self {
+            running: Mutex::new(ids.iter().map(|id| (*id).into()).collect()),
+            fail: fail.map(str::to_owned),
+            ..Default::default()
+        })
+    }
+    fn stopped(&self) -> Vec<String> {
+        self.stopped.lock().unwrap().clone()
+    }
+}
+
+impl SessionRuntime for FakeRuntime {
+    fn start(&self, _: &Session) -> Result<()> {
+        Ok(())
+    }
+    fn stop(&self, id: &str) -> Result<()> {
+        self.stopped.lock().unwrap().push(id.into());
+        self.running.lock().unwrap().remove(id);
+        if self.fail.as_deref() == Some(id) {
+            return Err(CoreError::Process("stop failed".into()));
+        }
+        Ok(())
+    }
+    fn is_running(&self, id: &str) -> bool {
+        self.running.lock().unwrap().contains(id)
+    }
+}
+
+fn core_with_runtime(rt: Arc<FakeRuntime>) -> (Core, tempfile::TempDir, Arc<RecordingSink>) {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), rt).unwrap();
+    core.db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/p','folder','blue','now');").unwrap();
+    (core, dir, sink)
+}
+
+fn insert(core: &Core, id: &str, mode: &str, state: &str) {
+    core.db.conn().execute(
+        "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p','local',?1,?1,'claude',?2,?3,'now','now')",
+        [id, mode, state],
+    ).unwrap();
+}
+
+#[test]
+fn recover_marks_running_chat_sessions_sleeping() {
+    let (core, _dir, sink) = core_with_runtime(FakeRuntime::running(&[], None));
+    for (id, mode, state) in [
+        ("chat_working", "chat", "working"),
+        ("chat_perm", "chat", "needs_permission"),
+        ("chat_waiting", "chat", "waiting_input"),
+        ("term_working", "terminal", "working"),
+        ("chat_done", "chat", "done"),
+    ] {
+        insert(&core, id, mode, state);
+    }
+    let changed = core.sessions.recover_after_restart().unwrap();
+    for (id, state) in [
+        ("chat_working", SessionState::Sleeping),
+        ("chat_perm", SessionState::Sleeping),
+        ("chat_waiting", SessionState::WaitingInput),
+        ("term_working", SessionState::Exited),
+        ("chat_done", SessionState::Done),
+    ] {
+        assert_eq!(core.sessions.get(id).unwrap().state, state);
+    }
+    assert_eq!(changed.len(), 3);
+    assert_eq!(
+        sink.events()
+            .iter()
+            .filter(|e| matches!(e, CoreEvent::SessionChanged(_)))
+            .count(),
+        3
+    );
+    assert!(core.sessions.recover_after_restart().unwrap().is_empty());
+}
+
+#[test]
+fn open_recovers_every_state_without_starting_processes() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _sink) = core_with_runtime(rt.clone());
+    let states = [
+        "starting",
+        "working",
+        "needs_permission",
+        "waiting_input",
+        "error",
+        "done",
+        "sleeping",
+        "exited",
+    ];
+    for mode in ["chat", "terminal"] {
+        for state in states {
+            insert(&core, &format!("{mode}-{state}"), mode, state);
+        }
+    }
+    core.sessions
+        .set_agent_ref("chat-working", "resume-me")
+        .unwrap();
+    core.queue.push("chat-working", "queued", &[]).unwrap();
+    drop(core);
+    let sink = RecordingSink::new();
+    let core = Core::open(dir.path(), sink.clone()).unwrap();
+    for mode in ["chat", "terminal"] {
+        for state in states {
+            let expected = if ["starting", "working", "needs_permission"].contains(&state) {
+                if mode == "chat" {
+                    "sleeping"
+                } else {
+                    "exited"
+                }
+            } else if mode == "terminal" && state == "waiting_input" {
+                "exited"
+            } else {
+                state
+            };
+            let s = core.sessions.get(&format!("{mode}-{state}")).unwrap();
+            assert_eq!(serde_json::to_value(s.state).unwrap(), expected);
+        }
+    }
+    assert_eq!(
+        sink.events()
+            .iter()
+            .filter(|e| matches!(e, CoreEvent::SessionChanged(_)))
+            .count(),
+        7
+    );
+    assert_eq!(
+        core.sessions.agent_ref("chat-working").unwrap().as_deref(),
+        Some("resume-me")
+    );
+    assert_eq!(core.queue.list("chat-working").unwrap().len(), 1);
+    assert!(rt.stopped().is_empty());
+}
+
+#[test]
+fn recovery_is_one_transaction() {
+    let (core, _dir, sink) = core_with_runtime(FakeRuntime::running(&[], None));
+    insert(&core, "s1", "chat", "working");
+    insert(&core, "s2", "chat", "working");
+    core.db.conn().execute_batch("CREATE TRIGGER fail_recover BEFORE UPDATE ON sessions WHEN OLD.id = 's2' BEGIN SELECT RAISE(ABORT, 'injected failure'); END;").unwrap();
+    assert!(core.sessions.recover_after_restart().is_err());
+    assert_eq!(
+        core.sessions.get("s1").unwrap().state,
+        SessionState::Working
+    );
+    assert_eq!(
+        core.sessions.get("s2").unwrap().state,
+        SessionState::Working
+    );
+    assert!(!sink
+        .events()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::SessionChanged(_))));
+}
+
+#[test]
+fn shutdown_stops_every_running_session() {
+    let rt = FakeRuntime::running(&["s1", "s2"], None);
+    let (core, _dir, _) = core_with_runtime(rt.clone());
+    for id in ["s1", "s2", "s3"] {
+        insert(&core, id, "chat", "waiting_input");
+    }
+    core.shutdown();
+    core.shutdown();
+    assert_eq!(rt.stopped(), ["s1", "s2"]);
+}
+
+#[test]
+fn shutdown_continues_after_a_stop_error() {
+    let rt = FakeRuntime::running(&["s1", "s2"], Some("s1"));
+    let (core, _dir, _) = core_with_runtime(rt.clone());
+    for id in ["s1", "s2"] {
+        insert(&core, id, "chat", "working");
+    }
+    core.shutdown();
+    assert_eq!(rt.stopped(), ["s1", "s2"]);
+}
+
+struct PowerLog(Arc<Mutex<Vec<bool>>>);
+impl PowerBackend for PowerLog {
+    fn hold(&mut self, on: bool) {
+        self.0.lock().unwrap().push(on);
+    }
+}
+
+#[test]
+fn shutdown_releases_power_even_after_stop_error_and_poison() {
+    let rt = FakeRuntime::running(&["s1"], Some("s1"));
+    let (mut core, _dir, _) = core_with_runtime(rt);
+    insert(&core, "s1", "chat", "working");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    core.power = Arc::new(Mutex::new(KeepAwakeGuard::new(Box::new(PowerLog(
+        log.clone(),
+    )))));
+    let power = core.power.clone();
+    let _ = std::thread::spawn(move || {
+        let mut guard = power.lock().unwrap();
+        guard.set(KeepAwake::On, true);
+        panic!("poison power lock");
+    })
+    .join();
+    core.shutdown();
+    core.shutdown();
+    assert_eq!(*log.lock().unwrap(), [true, false]);
+}
+
+fn wait_until(condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(Instant::now() < deadline, "timeout waiting for shutdown");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn shutdown_stops_chat_agents_without_answering_pending_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
+    let pid = core
+        .projects
+        .add(AddProjectInput {
+            path: dir.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0)
+        .id;
+    let log = dir.path().join("stdin.jsonl");
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/protocol/claude-stream-json-permission.jsonl")
+                    .to_string_lossy()
+                    .into(),
+            ),
+            ("AC_FAKE_LOG".into(), log.to_string_lossy().into()),
+        ],
+    );
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: pid,
+            name: Some("fake".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    core.chat.send(&s.id, "go", vec![], false).unwrap();
+    wait_until(|| {
+        core.sessions
+            .transcript_tail(&s.id, 100)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::PermissionRequested { .. }))
+    });
+    core.shutdown();
+    core.shutdown();
+    assert!(!core.chat.is_running(&s.id));
+    assert!(!std::fs::read_to_string(&log)
+        .unwrap()
+        .contains("\"type\":\"control_response\""));
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&log)
+                .is_ok(),
+            "fake process still owns stdin log"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn shutdown_kills_terminal_and_chat_shell_ptys() {
+    use ac_core::pty::{PtyHooks, PtySpec};
+    let (core, _dir, _) = core_with_runtime(FakeRuntime::running(&[], None));
+    for key in ["terminal", "chat:shell"] {
+        core.pty
+            .open(
+                key,
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: std::env::temp_dir(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks::none(),
+            )
+            .unwrap();
+        assert!(core.pty.is_alive(key));
+    }
+    core.shutdown();
+    wait_until(|| !core.pty.is_alive("terminal") && !core.pty.is_alive("chat:shell"));
+    core.shutdown();
+}
+
+#[test]
+fn clean_shutdown_keeps_running_chat_recoverable_as_sleeping() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(&dir.path().join("data"), sink.clone()).unwrap();
+    let pid = core
+        .projects
+        .add(AddProjectInput {
+            path: dir.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0)
+        .id;
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/protocol/claude-stream-json-permission.jsonl")
+                .to_string_lossy()
+                .into(),
+        )],
+    );
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: pid,
+            name: Some("fake".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    core.chat.send(&s.id, "go", vec![], false).unwrap();
+    wait_until(|| core.sessions.get(&s.id).unwrap().state == SessionState::NeedsPermission);
+    core.shutdown();
+    wait_until(|| {
+        core.sessions
+            .transcript_tail(&s.id, 100)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::Exited { .. }))
+    });
+    // The exit callback must not turn a cleanly stopped chat into Error.
+    let state = core.sessions.get(&s.id).unwrap().state;
+    assert!(
+        matches!(
+            state,
+            SessionState::Working | SessionState::NeedsPermission | SessionState::Sleeping
+        ),
+        "state after shutdown: {state:?}"
+    );
+    drop(core);
+    let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
+    assert_eq!(
+        core.sessions.get(&s.id).unwrap().state,
+        SessionState::Sleeping
+    );
+}

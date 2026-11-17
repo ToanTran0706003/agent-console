@@ -4,6 +4,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod git;
+pub mod health;
 pub mod hosts;
 pub mod ids;
 pub mod ledger;
@@ -22,7 +23,7 @@ pub mod testing;
 pub mod usage;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub use error::{CoreError, Result};
 
@@ -67,9 +68,32 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn create_session(&self, input: model::CreateSessionInput) -> Result<model::Session> {
+        let session = self.sessions.create(input)?;
+        self.ledger.on_session_created(&session)?;
+        self.sessions.get(&session.id)
+    }
+
     /// Opens the app data: creates `data_dir` and `agent-console.db` inside it, migrates the
     /// schema. Fails with a readable error (never a panic) when the folder or database is unusable.
     pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
+        Self::open_inner(data_dir, sink, None)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn open_with_runtime(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        runtime: Arc<dyn SessionRuntime>,
+    ) -> Result<Core> {
+        Self::open_inner(data_dir, sink, Some(runtime))
+    }
+
+    fn open_inner(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        runtime: Option<Arc<dyn SessionRuntime>>,
+    ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
         #[cfg(windows)]
@@ -90,7 +114,7 @@ impl Core {
         let sessions = SessionService::new(
             db.clone(),
             sink.clone(),
-            router.clone(),
+            runtime.unwrap_or_else(|| router.clone()),
             settings.clone(),
             Arc::clone(&projects),
         );
@@ -120,6 +144,7 @@ impl Core {
             accounts.clone(),
             settings.clone(),
         ));
+        sessions.recover_after_restart()?;
         Ok(Core {
             db,
             accounts,
@@ -161,6 +186,19 @@ impl Core {
                 self.sessions.get(id)
             }
         }
+    }
+
+    pub fn shutdown(&self) {
+        // A deliberate exit is not a chat crash; leave its state for restart recovery.
+        self.chat.begin_shutdown();
+        self.sessions.stop_running();
+        // Also close inactive handles and any chat started directly through Core::chat.
+        self.chat.shutdown();
+        self.pty.kill_all();
+        self.power
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .release();
     }
 
     /// App and tool versions for the About page; a tool that is missing or fails is `None`.

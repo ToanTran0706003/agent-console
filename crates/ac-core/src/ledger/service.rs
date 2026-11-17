@@ -5,7 +5,10 @@ use crate::{
     db::Db,
     git::run_git,
     ids::{new_id, now_rfc3339},
-    model::{DraftFields, DraftResult, DraftSource, DraftStatus, LedgerDraft, Provider},
+    model::{
+        DraftFields, DraftResult, DraftSource, DraftStatus, LedgerDraft, LedgerSection,
+        PriorAttempts, Provider, Session,
+    },
     projects::ProjectService,
     sessions::SessionService,
     settings::SettingsService,
@@ -14,8 +17,30 @@ use crate::{
 
 use super::{
     draft::{build_draft_prompt, normalize_draft, run_draft},
-    file::render_template,
+    file::{parse_ledger, render_template},
+    ticket::{detect_ticket, validate_ledger_path},
 };
+
+pub fn prior_context(p: &PriorAttempts) -> String {
+    let mut text = format!(
+        "Prior work on {} (from the project ledger):\nLast retest: {}\n",
+        p.ticket,
+        p.section.last_retest.as_deref().unwrap_or("none recorded")
+    );
+    if p.section.rejected.is_empty() {
+        text.push_str("Tried, rejected: none recorded");
+    } else {
+        text.push_str("Tried, rejected — do not retry these without new evidence:");
+        for rejected in &p.section.rejected {
+            text.push_str(&format!(
+                "\n- {} (evidence: {})",
+                rejected.approach,
+                rejected.evidence.as_deref().unwrap_or("not recorded")
+            ));
+        }
+    }
+    text
+}
 
 pub struct LedgerService {
     db: Arc<Db>,
@@ -26,6 +51,52 @@ pub struct LedgerService {
 }
 
 impl LedgerService {
+    pub fn prior(&self, project_id: &str, ticket: &str) -> Result<Option<LedgerSection>> {
+        let project = self.projects.get(project_id)?;
+        let Some(config) = project.config.ledger else {
+            return Ok(None);
+        };
+        let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+        let md = match std::fs::read_to_string(path) {
+            Ok(md) => md,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(parse_ledger(&md).into_iter().find(|s| s.ticket == ticket))
+    }
+
+    pub fn prior_for_text(&self, project_id: &str, text: &str) -> Result<Option<PriorAttempts>> {
+        let project = self.projects.get(project_id)?;
+        let Some(ticket) = project
+            .config
+            .ticket_pattern
+            .as_deref()
+            .and_then(|pattern| detect_ticket(pattern, text, "", None))
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .prior(project_id, &ticket)?
+            .map(|section| PriorAttempts { ticket, section }))
+    }
+
+    pub fn on_session_created(&self, s: &Session) -> Result<()> {
+        if let Some(ticket) = &s.ticket {
+            if let Some(section) = self.prior(&s.project_id, ticket)? {
+                let text = prior_context(&PriorAttempts {
+                    ticket: ticket.clone(),
+                    section,
+                });
+                self.sessions.append_event(
+                    &s.id,
+                    crate::agents::event::AgentEvent::Notice { text: text.clone() },
+                )?;
+                self.sessions.set_first_message_prefix(&s.id, text);
+            }
+        }
+        Ok(())
+    }
+
     pub fn new(
         db: Arc<Db>,
         projects: Arc<ProjectService>,

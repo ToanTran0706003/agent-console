@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
@@ -60,6 +61,7 @@ pub struct ChatRuntime {
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     usage: OnceLock<Arc<UsageTracker>>,
+    shutting_down: AtomicBool,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
 }
@@ -84,6 +86,7 @@ impl ChatRuntime {
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             usage: OnceLock::new(),
+            shutting_down: AtomicBool::new(false),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
         })
@@ -97,6 +100,26 @@ impl ChatRuntime {
 
     pub fn set_usage(&self, u: Arc<UsageTracker>) {
         let _ = self.usage.set(u);
+    }
+
+    pub(crate) fn shutdown(&self) {
+        let ids: Vec<_> = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
+        // Snapshot the registry first; shutdown can block on a session's writer.
+        for id in ids {
+            if let Err(error) = self.stop(&id) {
+                tracing::warn!(%id, %error, "cannot stop chat agent during shutdown");
+            }
+        }
+    }
+
+    pub(crate) fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -239,6 +262,10 @@ impl ChatRuntime {
         let handle = handle
             .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
+        let prefixed = sessions
+            .take_first_message_prefix(id)
+            .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
+        let text = prefixed.as_deref().unwrap_or(text);
         if steer {
             handle.steer(text, &attachments)?;
         } else {
@@ -650,11 +677,11 @@ impl ChatRuntime {
 
     fn stop_locked(&self, id: &str) -> Result<()> {
         let agent = self.agent(id);
-        {
+        let pending = {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.active = false;
-            self.cancel_pending(id)?;
-        }
+            self.cancel_pending(id)
+        };
         let taken = {
             agent
                 .handle
@@ -666,7 +693,7 @@ impl ChatRuntime {
             let mut handle = handle;
             handle.shutdown();
         }
-        Ok(())
+        pending
     }
 
     pub fn sleep(&self, id: &str) -> Result<Session> {
@@ -734,7 +761,9 @@ impl ChatRuntime {
                 Inbound::Event(event @ AgentEvent::Exited { code }) => {
                     self.cancel_pending(session_id)?;
                     sessions.append_event(session_id, event)?;
-                    if sessions.get(session_id)?.state != SessionState::Sleeping {
+                    if !self.shutting_down.load(Ordering::Acquire)
+                        && sessions.get(session_id)?.state != SessionState::Sleeping
+                    {
                         sessions.set_state_input(
                             session_id,
                             StateInput::ProcessExited {
