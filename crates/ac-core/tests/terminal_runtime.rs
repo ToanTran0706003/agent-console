@@ -277,7 +277,8 @@ fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
         .terminal
         .write(&s, "Write-Output ('shell'+'-ok')\r\n")
         .unwrap();
-    wait_until(Duration::from_secs(10), || {
+    // a PowerShell can take well over 10 s to start on a loaded machine
+    wait_until(Duration::from_secs(30), || {
         out.lock().unwrap().contains("shell-ok")
     });
     // longer than the 2 s idle time: a shell wired to the state would have reported by now

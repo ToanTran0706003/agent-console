@@ -6,6 +6,7 @@ import type { AuthStatus } from "../bindings/AuthStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -29,7 +30,21 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   },
   network: { proxy_url: null, proxy_bypass: null },
   agents_launch: { claude: { args: "", env: [] }, codex: { args: "", env: [] }, trust_workspace: true },
-  chat: {}, appearance: {}, statusbar: {}, notifications: {}, general: {}, quick_commands: {},
+  chat: {
+    contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable", turn_diffs: true,
+    enter_queues: true, scroll_on_send: true, mark_new: true,
+  },
+  appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300 },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  notifications: { enabled: true, suppress_when_focused: true },
+  general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
+  quick_commands: { items: [] },
+  shortcuts: { bindings: {}, terminal_policy: "app_first" },
+  worktree: {
+    nest_by_project: true, refresh_local_base: false,
+    default_model: { claude: null, codex: null }, default_effort: { claude: null, codex: null },
+    auto_resume_on_restart: false, idle_sleep_minutes: null,
+  },
   source_control: {
     group_order: "changes_first", compare_base: "repository_default", auto_rename_branch: true,
     auto_name_session: true, ai_enabled: true, custom_command: "",
@@ -38,12 +53,20 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
       branch_name: { agent: "none", args: "", template: "{basePrompt}" },
     },
   },
-  worktree: {}, cleanup: {}, usage: {}, shortcuts: {},
+  cleanup: {}, usage: {},
 };
 
 
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
+
+export function defaultProjectWorkflow(): ProjectWorkflow {
+  return {
+    icon: null, base_ref: null, worktree_root: null, setup_script: "",
+    setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
+    linked_paths: [], trust_workspace: null,
+  };
+}
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
@@ -111,7 +134,7 @@ function project(id: string, name: string, kind: ProjectKind, colour: number, re
       path: kind === "group" ? `${root}\\${repoName}` : root,
       default_branch: "main",
     })),
-    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: {} },
+    config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
   };
 }
 
@@ -199,7 +222,7 @@ export function defaultSeed(): Seed {
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
     branch_prefix: "git_username", ticket_pattern: "TICKET-\\d+",
-    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: {},
+    ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: defaultProjectWorkflow(),
   };
   return {
     settings: {

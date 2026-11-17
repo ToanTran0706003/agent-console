@@ -274,15 +274,22 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(10));
         }
-        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        // the file can exist before its content: wait for a whole pid
+        let pid: u32 = loop {
+            let text = std::fs::read_to_string(dir.path().join("pid")).unwrap_or_default();
+            if let Ok(pid) = text.trim().parse() {
+                break pid;
+            }
+            assert!(std::time::Instant::now() < deadline, "no pid");
+            thread::sleep(Duration::from_millis(10));
+        };
         use windows_sys::Win32::{
             Foundation::CloseHandle,
             System::Threading::{
                 GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
             },
         };
-        let handle =
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid.parse().unwrap()) };
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         assert!(
             !handle.is_null(),
             "descendant is not running: {}",

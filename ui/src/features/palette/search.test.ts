@@ -1,7 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { defaultSeed } from "../../ipc/seed";
-import { buildResults, fold, type PaletteData } from "./search";
+import { useUi } from "../../state/ui";
+import { buildResults, fold, registerPaletteSource, type PaletteData } from "./search";
+import { buildSettingsIndex, searchSettings } from "../settings/filter";
+import { settingsPanes, settingsRegistry } from "../settings/registry";
 
 beforeEach(() => setLanguage("en"));
 
@@ -24,7 +27,7 @@ test("fold_matches_composed_decomposed_and_d_bar", () => {
 
 test("empty_query_shows_recent_projects_actions", () => {
   const g = buildResults("", data(), t);
-  expect(g.map(x => x.id)).toEqual(["recent", "projects", "actions"]);
+  expect(g.map(x => x.id)).toEqual(["recent", "projects", "actions", "settings"]);
   expect(g[0]!.items.map(i => i.id)).toEqual(["s-perm", "s-wait", "s-a2", "s-start", "s-run", "s-a1"]);
 });
 
@@ -70,9 +73,31 @@ test("limits_empty_groups_and_excludes_hidden_projects", () => {
   const d = data();
   d.projects = Array.from({ length: 10 }, (_, i) => ({ ...d.projects[0]!, id: `p-${i}`, name: `Project ${i}`, hidden: i === 0 }));
   d.actions = Array.from({ length: 12 }, (_, i) => ({ ...d.actions[0]!, id: `a-${i}`, title: `Action ${i}` }));
-  expect(buildResults(" ", d, t).map(g => g.items.length)).toEqual([6, 6, 6]);
+  expect(buildResults(" ", d, t).filter(g => g.id !== "settings").map(g => g.items.length)).toEqual([6, 6, 6]);
   expect(buildResults("project", d, t).find(g => g.id === "projects")!.items).toHaveLength(9);
   expect(buildResults("action", d, t).find(g => g.id === "actions")!.items).toHaveLength(8);
   expect(buildResults("unmatched", d, t).map(g => g.id)).toEqual(["create"]);
-  expect(buildResults("", { ...d, sessions: [], projects: [], actions: [] }, t)).toEqual([]);
+  expect(buildResults("", { ...d, sessions: [], projects: [], actions: [] }, t).map(g => g.id)).toEqual(["settings"]);
+});
+
+// S-SE-2
+test("S-SE-2 palette settings results use the sidebar index and preserve row targets", () => {
+  const d = data();
+  const expected = searchSettings("font", buildSettingsIndex(settingsPanes(settingsRegistry, d.projects), settingsRegistry, t));
+  const results = buildResults("font", d, t).find(group => group.id === "settings")!.items;
+  expect(results.map(result => result.id)).toEqual(expected.map(result => `settings-${result.id}`));
+  results[0]!.run();
+  expect(useUi.getState().settingsTarget).toEqual({ pane: expected[0]!.pane, sectionId: expected[0]!.sectionId });
+});
+
+// S-SE-2
+test("S-SE-2 palette sources can register results and unregister without editing the palette", () => {
+  const d = data();
+  const source = vi.fn(() => [{ id: "package-source", label: "Package", items: [{ id: "package-item", title: "Package result", badge: "", run: vi.fn() }] }]);
+  const unregister = registerPaletteSource(source);
+  try {
+    expect(buildResults("package", d, t).find(group => group.id === "package-source")?.items[0]?.id).toBe("package-item");
+    expect(source).toHaveBeenCalledWith("package", d, t);
+  } finally { unregister(); }
+  expect(buildResults("package", d, t).some(group => group.id === "package-source")).toBe(false);
 });

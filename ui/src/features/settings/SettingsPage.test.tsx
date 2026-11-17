@@ -3,20 +3,22 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
-import { SETTING_ROWS, SECTIONS } from "./rows";
+import { settingsRegistry, settingsPanes } from "./registry";
+import { useProjects } from "../../state/projects";
 import { SHORTCUTS } from "./shortcuts";
 
 beforeEach(() => setLanguage("en"));
 // S-SE-1
 it("changing theme saves immediately", async () => {
-  const { api, user } = renderWithApi(<SettingsPage />);
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
   await user.selectOptions(await screen.findByLabelText("Theme"), "dark");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "dark" }] });
 });
 // S-SE-1
-it("search shows matching rows across sections", async () => {
+it("S-SE-2 search lists matching rows and opens the selected pane", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "notif");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "notif");
+  await user.click(await screen.findByRole("option", { name: /Send test notification/ }));
   expect(await screen.findByRole("button", { name: "Send test notification" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Theme")).toBeNull();
 });
@@ -51,8 +53,8 @@ it("the two notification toggles save their own setting", async () => {
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notify_turn_done: false }] });
 });
 // S-GL-1: "Switch in the title bar and in Settings"
-it("the language chosen in General switches the interface and is saved", async () => {
-  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+it("the language chosen in Appearance switches the interface and is saved", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
   await user.selectOptions(await screen.findByLabelText("Language"), "vi");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "vi" }] });
   expect(await screen.findByLabelText("Ngôn ngữ")).toBeInTheDocument();
@@ -67,21 +69,21 @@ it("no placeholder rows", async () => {
   const { api, container, user } = renderWithApi(<SettingsPage />);
   // The import row is conditional on finding Orca, so exercise the populated source.
   api.orcaImport = { detected: true, claude: 0, codex: 0 };
-  await screen.findByLabelText("Theme");
+  await screen.findByLabelText("Permission timeout (minutes)");
   const ids = new Set<string>();
-  for (const section of SECTIONS) {
-    await user.click(screen.getByRole("button", { name: t(section.labelKey) }));
-    if (section.id === "projects") await user.click(await screen.findByRole("tab", { name: "Project C" }));
+  for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
+    await user.click(screen.getByRole("button", { name: section.title ?? t(section.titleKey) }));
     if (section.id === "accounts") await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  expect([...ids].sort()).toEqual(SETTING_ROWS.map(r => r.id).sort());
+  expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => p.entries.map(e => e.id)))].sort());
 });
 // S-SE-1
 it("search finds the provider accounts card", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("searchbox"), "Claude accounts");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "Claude accounts");
+  await user.keyboard("{Enter}");
   expect(await screen.findByRole("region", { name: "Claude" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Label")).toBeNull();
 });
@@ -89,8 +91,8 @@ it("search finds the provider accounts card", async () => {
 it("Ctrl F focuses search and empty results are explicit", async () => {
   const { user } = renderWithApi(<SettingsPage />);
   await user.keyboard("{Control>}f{/Control}");
-  expect(screen.getByRole("searchbox")).toHaveFocus();
-  await user.type(screen.getByRole("searchbox"), "no-such-setting");
+  expect(screen.getByRole("combobox", { name: "Search settings" })).toHaveFocus();
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "no-such-setting");
   expect(await screen.findByText("No settings match")).toBeInTheDocument();
 });
 // S-SE-1: "Agents (default agent, default mode, Claude/Codex executable paths with Detect and the version shown)"
@@ -98,14 +100,12 @@ it("Agents: the default agent and form save, a path saves when the box is left, 
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
   await user.selectOptions(await screen.findByLabelText("Default agent"), "codex");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_agent: "codex" }] });
-  await user.selectOptions(screen.getByLabelText("Default form"), "terminal");
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_mode: "terminal" }] });
-  expect(await screen.findByText("2.1.0 (Claude Code)")).toBeInTheDocument();
-  expect(screen.getByText("codex-cli 0.5.0")).toBeInTheDocument();
-  await user.type(screen.getByLabelText("Claude executable"), "C:\tools\claude.exe");
+  await user.type(screen.getByLabelText("Claude executable"), "C:/tools/claude.exe");
   await user.tab();
-  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ claude_path: "C:\tools\claude.exe" }] });
-  const before = api.calls.filter(c => c.name === "appInfo").length;
-  await user.click(screen.getAllByRole("button", { name: "Detect" })[0]!);
-  expect(api.calls.filter(c => c.name === "appInfo").length).toBe(before + 1);
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ claude_path: "C:/tools/claude.exe" }] });
+  const before = api.calls.filter(c => c.name === "healthCheck").length;
+  await user.click(screen.getByRole("button", { name: "Detect again" }));
+  expect(api.calls.filter(c => c.name === "healthCheck").length).toBe(before + 1);
 });

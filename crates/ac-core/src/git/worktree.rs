@@ -8,6 +8,59 @@ fn path_arg(path: &Path) -> Result<&str, GitError> {
         .ok_or_else(|| GitError::Invalid("worktree path is not valid UTF-8".into()))
 }
 
+/// Fetch without a force refspec: Git rejects a non-FF update or a branch checked out anywhere.
+/// Remote selection follows the local branch's tracking configuration, falling back to origin.
+pub fn refresh_local_base(repo: &Path, base: &str) -> Result<(), GitError> {
+    let local = base.strip_prefix("refs/heads/").unwrap_or(base);
+    if run_git(
+        repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{local}"),
+        ],
+    )
+    .is_err()
+    {
+        return Ok(()); // A remote ref or commit has no local branch to advance.
+    }
+    let remote = run_git(
+        repo,
+        &["config", "--get", &format!("branch.{local}.remote")],
+    )
+    .ok()
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| "origin".into());
+    let source = run_git(repo, &["config", "--get", &format!("branch.{local}.merge")])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("refs/heads/{local}"));
+    if !source.starts_with("refs/heads/") {
+        return Err(GitError::Invalid(format!(
+            "Invalid base upstream: {source}"
+        )));
+    }
+    run_git(repo, &["check-ref-format", &source])?;
+    if checked_out_at(repo, local)?.is_some() {
+        // An empty refmap prevents custom remote fetch settings from moving other local refs.
+        return run_git(repo, &["fetch", "--refmap=", "--", &remote, &source]).map(|_| ());
+    }
+    run_git(
+        repo,
+        &[
+            "fetch",
+            "--refmap=",
+            "--",
+            &remote,
+            &format!("{source}:refs/heads/{local}"),
+        ],
+    )
+    .map(|_| ())
+}
+
 pub fn add_worktree(
     repo: &Path,
     path: &Path,

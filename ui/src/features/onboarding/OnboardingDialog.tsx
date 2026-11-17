@@ -6,7 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
 import { Modal } from "../../ui/Modal";
-import { ProviderAccounts } from "../settings/sections/AccountsSection";
+import { ProviderAccounts } from "../settings/panes/accounts";
 import "../accounts/accounts.css";
 
 const PROVIDERS: Provider[] = ["claude", "codex"];
