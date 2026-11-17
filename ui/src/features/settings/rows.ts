@@ -18,6 +18,8 @@ export const SETTING_ROWS: SettingRow[] = [
   { id: "agents.mode", section: "agents", labelKey: "settings.mode" },
   { id: "agents.claude", section: "agents", labelKey: "settings.claude", keywords: ["path", "version", "detect"] },
   { id: "agents.codex", section: "agents", labelKey: "settings.codex", keywords: ["path", "version", "detect"] },
+  { id: "agents.claude.mode", section: "agents", labelKey: "settings.startMode.claude", keywords: ["permission", "bypass", "plan", "default"] },
+  { id: "agents.codex.mode", section: "agents", labelKey: "settings.startMode.codex", keywords: ["permission", "bypass", "default"] },
   { id: "notify.permission", section: "notifications", labelKey: "settings.notify.permission", keywords: ["notification"] },
   { id: "notify.done", section: "notifications", labelKey: "settings.notify.done", keywords: ["notification"] },
   { id: "notify.test", section: "notifications", labelKey: "settings.notify.test" },

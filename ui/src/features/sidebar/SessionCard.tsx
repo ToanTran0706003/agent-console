@@ -58,6 +58,11 @@ export function SessionCard(props: {
           {s.unread ? <span className="srx">{t("sidebar.unread")}</span> : null}
           <span className="wt">{s.title}</span>
           {s.pinned ? <Icon name="pin" size={12} /> : null}
+          {s.permission_mode === "bypass" ? (
+            <span className="wbp" title={t("mode.bypass.badgeTitle")}>
+              {t("mode.bypass.badge")}
+            </span>
+          ) : null}
         </span>
         {layout === "detailed" ? (
           <span className="w2">

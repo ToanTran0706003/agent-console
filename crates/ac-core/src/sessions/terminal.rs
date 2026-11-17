@@ -398,6 +398,7 @@ mod tests {
             unread: false,
             created_at: String::new(),
             updated_at: String::new(),
+            permission_mode: Default::default(),
         }
     }
 

@@ -71,6 +71,7 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
             model: Some(model),
             program: None,
             extra_env: Vec::new(),
+            permission_mode: Default::default(),
         },
         Arc::new(move |inbound| {
             let _ = tx.send(inbound);
@@ -96,8 +97,9 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
                     .answer_question(&request_id, None)
                     .expect("the refusal is written");
             }
-            // the commands of the agent are not part of what a turn does
-            Ok(Inbound::Commands(_)) | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
+            // the commands and the mode of the agent are not part of what a turn does
+            Ok(Inbound::Commands(_) | Inbound::Mode(_))
+            | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
             Ok(Inbound::Event(event)) => {
                 let over = matches!(
                     event,

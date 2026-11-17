@@ -5,11 +5,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::accounts::AccountService;
 use crate::agents::event::{AgentEvent, AskQuestion, PermissionDecision};
-use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, SpawnOptions};
+use crate::agents::{spawn_agent, AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
-    AgentCommand, AgentKind, Provider, QueuedMessage, SendOutcome, Session, SessionState,
+    AgentCommand, AgentKind, PermissionMode, Provider, QueuedMessage, SendOutcome, Session,
+    SessionState,
 };
 use crate::settings::SettingsService;
 use crate::usage::{account_for_usage, UsageTracker};
@@ -336,6 +337,54 @@ impl ChatRuntime {
             .unwrap_or_else(PoisonError::into_inner);
         self.queue.clear(id)?;
         self.emit_queue(id)
+    }
+
+    /// Puts the session's agent in that permission mode (S-PM-1). A running agent is asked, and the session changes when it
+    /// says it took the mode (`Inbound::Mode`) or, for an agent with nothing to confirm, at once; an agent that is not
+    /// running has nobody to ask, so the mode is kept and the next start applies it.
+    pub fn set_permission_mode(&self, id: &str, mode: PermissionMode) -> Result<Session> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        // refuse what the session cannot have before the agent hears of it
+        super::check_permission_mode(&session, mode)?;
+        if session.permission_mode == mode {
+            return Ok(session);
+        }
+        let change = if self.is_running(id) {
+            let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+            handle
+                .as_mut()
+                .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+                .set_permission_mode(mode)?
+        } else {
+            ModeChange::Applied
+        };
+        match change {
+            ModeChange::Applied => self.apply_mode(id, mode),
+            ModeChange::Asked => Ok(session),
+        }
+    }
+
+    /// Makes `mode` the session's and says so in the transcript, unless it already is.
+    fn apply_mode(&self, id: &str, mode: PermissionMode) -> Result<Session> {
+        let sessions = self.sessions()?;
+        let before = sessions.get(id)?;
+        if before.permission_mode == mode {
+            return Ok(before);
+        }
+        let session = sessions.set_permission_mode(id, mode)?;
+        sessions.append_event(
+            id,
+            AgentEvent::Notice {
+                text: format!("notice.mode.{}", mode.name()),
+            },
+        )?;
+        Ok(session)
     }
 
     pub fn interrupt(&self, id: &str) -> Result<()> {
@@ -756,6 +805,7 @@ impl ChatRuntime {
                 account,
                 resume_ref: sessions.agent_ref(&session.id)?,
                 model: None,
+                permission_mode: session.permission_mode,
                 program: match session.agent {
                     AgentKind::Claude => settings.claude_path,
                     AgentKind::Codex => settings.codex_path,
@@ -968,6 +1018,9 @@ impl ChatRuntime {
                     questions,
                 } => {
                     self.question_ask(session_id, request_id, questions)?;
+                }
+                Inbound::Mode(mode) => {
+                    self.apply_mode(session_id, mode)?;
                 }
                 Inbound::Commands(commands) => {
                     self.commands

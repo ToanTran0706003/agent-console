@@ -322,4 +322,8 @@ export class TauriApi implements Api {
   sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void> {
     return invoke<void>("session_answer_question", { id, requestId, answers });
   }
+
+  sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session> {
+    return invoke<Session>("session_set_permission_mode", { id, mode });
+  }
 }

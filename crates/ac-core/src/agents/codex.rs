@@ -2,8 +2,9 @@ use super::{
     event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview,
     process::LineProcess,
-    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, SpawnOptions,
+    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions,
 };
+use crate::model::PermissionMode;
 use crate::{CoreError, Result};
 use serde_json::{json, Value};
 use std::{
@@ -359,6 +360,28 @@ pub fn encode_elicitation_decline(request_id: &str) -> String {
     )
 }
 
+/// What a mode comes to for Codex when a thread starts (S-PM-1): when it asks, and how far it can reach. `on-request` with a
+/// workspace sandbox is Codex's own "Auto" preset; `never` with full access is its "Full Access". Codex has no plan mode here,
+/// so that one asks as much as `Ask` does rather than ever something looser.
+fn thread_policy(mode: PermissionMode) -> Value {
+    let (approval, sandbox) = match mode {
+        PermissionMode::Ask | PermissionMode::Plan => ("untrusted", "workspace-write"),
+        PermissionMode::AcceptEdits => ("on-request", "workspace-write"),
+        PermissionMode::Bypass => ("never", "danger-full-access"),
+    };
+    json!({"approvalPolicy":approval,"sandbox":sandbox})
+}
+
+/// The same for `turn/start`, whose override stays in force for the next turns too: so every turn says it.
+fn turn_policy(mode: PermissionMode) -> Value {
+    let (approval, sandbox) = match mode {
+        PermissionMode::Ask | PermissionMode::Plan => ("untrusted", "workspaceWrite"),
+        PermissionMode::AcceptEdits => ("on-request", "workspaceWrite"),
+        PermissionMode::Bypass => ("never", "dangerFullAccess"),
+    };
+    json!({"approvalPolicy":approval,"sandboxPolicy":{"type":sandbox}})
+}
+
 pub fn user_input(text: &str, attachments: &[Attachment]) -> Value {
     let mut text = text.to_owned();
     for a in attachments {
@@ -380,6 +403,8 @@ pub struct CodexHandle {
     state: Arc<Mutex<CodexParseState>>,
     next_id: AtomicU64,
     model: Option<String>,
+    /// What each new turn is started with (S-PM-1).
+    mode: PermissionMode,
 }
 
 impl CodexHandle {
@@ -487,14 +512,15 @@ impl CodexHandle {
             state,
             next_id: AtomicU64::new(1),
             model: opts.model,
+            mode: opts.permission_mode,
         };
         handle.request("initialize", json!({
             "clientInfo":{"name":"agent-console","title":null,"version":env!("CARGO_PKG_VERSION")},
             "capabilities":{"experimentalApi":false}
         }))?;
         handle.write_line(&encode_notification("initialized"))?;
-        let mut params =
-            json!({"cwd":opts.cwd,"approvalPolicy":"untrusted","sandbox":"workspace-write"});
+        let mut params = thread_policy(handle.mode);
+        params["cwd"] = json!(opts.cwd);
         if let Some(model) = &handle.model {
             params["model"] = json!(model);
         }
@@ -561,6 +587,12 @@ impl CodexHandle {
             if let Some(model) = &self.model {
                 params["model"] = json!(model);
             }
+            if let Value::Object(policy) = turn_policy(self.mode) {
+                params
+                    .as_object_mut()
+                    .expect("params is an object")
+                    .extend(policy);
+            }
             "turn/start"
         };
         self.request(method, params)
@@ -610,6 +642,12 @@ impl AgentHandle for CodexHandle {
             .remove(request_id)
             .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
         self.write_line(&encode_question_answer(request_id, &ids, answers))
+    }
+
+    /// Nothing to ask: the policy goes with the next `turn/start`, so the change is the session's at once.
+    fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange> {
+        self.mode = mode;
+        Ok(ModeChange::Applied)
     }
 
     fn shutdown(&mut self) {
@@ -1121,6 +1159,80 @@ mod tests {
         assert_eq!(
             reply["result"],
             json!({"action":"decline","content":null,"_meta":null})
+        );
+    }
+    // S-PM-1
+    #[test]
+    fn each_mode_is_an_approval_policy_and_a_sandbox() {
+        assert_eq!(
+            thread_policy(PermissionMode::Ask),
+            json!({"approvalPolicy":"untrusted","sandbox":"workspace-write"})
+        );
+        assert_eq!(
+            thread_policy(PermissionMode::AcceptEdits),
+            json!({"approvalPolicy":"on-request","sandbox":"workspace-write"})
+        );
+        assert_eq!(
+            thread_policy(PermissionMode::Bypass),
+            json!({"approvalPolicy":"never","sandbox":"danger-full-access"})
+        );
+        assert_eq!(
+            turn_policy(PermissionMode::Bypass),
+            json!({"approvalPolicy":"never","sandboxPolicy":{"type":"dangerFullAccess"}})
+        );
+        // Codex has no plan mode here: the mode falls back to what asks the most, never to something looser
+        assert_eq!(
+            thread_policy(PermissionMode::Plan),
+            thread_policy(PermissionMode::Ask)
+        );
+        assert_eq!(
+            turn_policy(PermissionMode::Plan),
+            turn_policy(PermissionMode::Ask)
+        );
+    }
+    // S-PM-1
+    #[test]
+    fn the_thread_and_the_turns_carry_the_policy_as_the_recording_did() {
+        let rows = host_to_cli("codex-mode.jsonl");
+        let thread = rows.iter().find(|m| m["method"] == "thread/start").unwrap();
+        for (key, value) in thread_policy(PermissionMode::Ask).as_object().unwrap() {
+            assert_eq!(&thread["params"][key], value, "thread/start {key}");
+        }
+        let turns: Vec<&Value> = rows
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .collect();
+        assert_eq!(turns.len(), 2);
+        for (turn, mode) in turns
+            .iter()
+            .zip([PermissionMode::Bypass, PermissionMode::Ask])
+        {
+            for (key, value) in turn_policy(mode).as_object().unwrap() {
+                assert_eq!(
+                    &turn["params"][key], value,
+                    "turn/start {key} under {mode:?}"
+                );
+            }
+        }
+    }
+    // S-PM-1
+    #[test]
+    fn nothing_is_asked_under_never_and_the_next_turn_asks_again() {
+        let all = replay("codex-mode.jsonl", &mut Default::default());
+        let at = |f: fn(&Inbound) -> bool| -> Vec<usize> {
+            all.iter()
+                .enumerate()
+                .filter(|(_, i)| f(i))
+                .map(|(n, _)| n)
+                .collect()
+        };
+        let asks = at(|i| matches!(i, Inbound::PermissionAsk { .. }));
+        let done = at(|i| matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. })));
+        assert_eq!(done.len(), 2);
+        assert_eq!(asks.len(), 1, "one approval in the whole run");
+        assert!(
+            done[0] < asks[0] && asks[0] < done[1],
+            "it belongs to the second turn"
         );
     }
 }

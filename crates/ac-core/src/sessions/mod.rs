@@ -17,8 +17,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    CreateSessionInput, ProjectKind, Session, SessionMode, SessionPatch, SessionPeek, SessionState,
-    TranscriptItem, WorkStatus, Worktree,
+    CreateSessionInput, PermissionMode, ProjectKind, Session, SessionMode, SessionPatch,
+    SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -81,6 +81,18 @@ impl RuntimeReporter for SessionService {
                 terminal: true,
             },
         );
+    }
+}
+
+/// A chat session can be put in the modes its agent has; a terminal has no such control (S-PM-1).
+pub(crate) fn check_permission_mode(session: &Session, mode: PermissionMode) -> Result<()> {
+    if session.mode == SessionMode::Chat && mode.supported_by(session.agent) {
+        Ok(())
+    } else {
+        Err(CoreError::Invalid(format!(
+            "This session cannot be put in {} mode",
+            mode.name()
+        )))
     }
 }
 
@@ -252,6 +264,16 @@ impl SessionService {
             unread: false,
             created_at: now.clone(),
             updated_at: now,
+            // only a chat session has an agent to ask less of
+            permission_mode: match input.mode {
+                SessionMode::Chat => {
+                    self.settings
+                        .get()?
+                        .defaults_for(input.agent)
+                        .permission_mode
+                }
+                SessionMode::Terminal => PermissionMode::Ask,
+            },
         };
         queries::insert(&mut self.db.conn(), &session)?;
         drop(reservation);
@@ -434,6 +456,26 @@ impl SessionService {
             s.updated_at = now_rfc3339();
             queries::save(&conn, &s)?;
             s
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    /// Keeps the permission mode of a chat session (S-PM-1) and announces it. It does not reach the agent: that is
+    /// `ChatRuntime::set_permission_mode`, which calls this once the agent has the mode.
+    pub fn set_permission_mode(&self, id: &str, mode: PermissionMode) -> Result<Session> {
+        let session = {
+            let conn = self.db.conn();
+            let session = queries::get(&conn, id)?;
+            check_permission_mode(&session, mode)?;
+            if session.permission_mode == mode {
+                return Ok(session);
+            }
+            queries::set_permission_mode(&conn, id, mode)?;
+            Session {
+                permission_mode: mode,
+                ..session
+            }
         };
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         Ok(session)

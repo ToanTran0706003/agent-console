@@ -207,6 +207,7 @@ mod tests {
             unread,
             created_at: "2026-11-17T09:00:00Z".into(),
             updated_at: "2026-11-17T09:00:00Z".into(),
+            permission_mode: Default::default(),
         }
     }
 

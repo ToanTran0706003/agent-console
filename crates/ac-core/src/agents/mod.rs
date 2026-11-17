@@ -6,7 +6,7 @@ pub mod event;
 pub mod fixtures;
 pub mod process;
 
-use crate::model::{Account, AgentCommand, AgentKind};
+use crate::model::{Account, AgentCommand, AgentKind, PermissionMode};
 use crate::{CoreError, Result};
 use event::{AgentEvent, AskQuestion, PermissionDecision};
 use serde_json::Value;
@@ -23,7 +23,18 @@ pub trait AgentHandle: Send {
     /// Answers a question the agent asked (`Inbound::QuestionAsk`): per question the labels picked or the text typed,
     /// `None` to refuse (S-CH-11).
     fn answer_question(&mut self, request_id: &str, answers: Option<&[Vec<String>]>) -> Result<()>;
+    /// Puts the agent in that permission mode (S-PM-1) and says whether it is done or still to be confirmed.
+    fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange>;
     fn shutdown(&mut self);
+}
+
+/// What `AgentHandle::set_permission_mode` achieved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeChange {
+    /// The adapter applies it itself (Codex: from the next turn): the new mode is the session's now.
+    Applied,
+    /// The agent was asked and will report the mode it took with `Inbound::Mode`; the session keeps its mode until then.
+    Asked,
 }
 
 pub struct SpawnOptions {
@@ -34,6 +45,8 @@ pub struct SpawnOptions {
     pub model: Option<String>,
     pub program: Option<PathBuf>,
     pub extra_env: Vec<(String, String)>,
+    /// What the agent starts in (S-PM-1): the one the session had when it slept.
+    pub permission_mode: PermissionMode,
 }
 
 pub fn spawn_agent(
@@ -63,6 +76,9 @@ pub enum Inbound {
         request_id: String,
         questions: Vec<AskQuestion>,
     },
+    /// The permission mode the agent says it is in (S-PM-1): the answer to our request, or a change of its own
+    /// (it leaves plan mode when the plan is approved). Modes the app has no name for are not reported.
+    Mode(PermissionMode),
 }
 
 #[derive(Debug, Clone, PartialEq)]

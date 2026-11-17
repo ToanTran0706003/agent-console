@@ -286,6 +286,7 @@ export class FakeApi implements Api {
       unread: false,
       created_at: now,
       updated_at: now,
+      permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
@@ -1090,6 +1091,26 @@ export class FakeApi implements Api {
       id,
       setTimeout(() => this.finishTurn(id, answers ? `Got it: ${answers.map(a => a.join(", ")).join("; ")}.` : "Understood, I will go on without an answer."), 800),
     );
+  }
+
+  /** What a new session starts in: the default of its agent in Settings (S-PM-3); a terminal has no such control. */
+  private startingMode(agent: Session["agent"], mode: Session["mode"]): Session["permission_mode"] {
+    const defaults = agent === "claude" ? this.seed.settings.claude_defaults : agent === "codex" ? this.seed.settings.codex_defaults : undefined;
+    return mode === "chat" && defaults ? defaults.permission_mode : "ask";
+  }
+
+  /** A mode the session cannot have is refused, as the core does; otherwise it is kept, noted on the transcript and announced at once (the real Claude confirms a few milliseconds later). */
+  async sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session> {
+    this.log("sessionSetPermissionMode", id, mode);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank" || (mode === "plan" && session.agent !== "claude")) {
+      throw new Error(`This session cannot be put in ${mode} mode`);
+    }
+    if (session.permission_mode === mode) return structuredClone(session);
+    session.permission_mode = mode;
+    this.appendItem(id, { type: "notice", text: `notice.mode.${mode}` });
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
   }
 
   /** Test and dev helper: the agent of `id` reports `commands` (as a new process does) and the session is told with `commands-changed`. Not a command, so not in `calls`. */

@@ -185,4 +185,8 @@ export interface Api {
   // ---- agent questions (S-CH-11) ----
   /** The user's answer to a question of the agent: per question what was picked or typed, `null` to skip. Rejects with "This request was already answered" when it is gone, and with "every question needs an answer" when one has none. */
   sessionAnswerQuestion(id: string, requestId: string, answers: string[][] | null): Promise<void>;
+
+  // ---- permission mode (S-PM-1) ----
+  /** Puts the session's agent in a permission mode; `bypass` never asks. A running Claude is asked and the session changes when it confirms (`session-changed`). Rejects for a mode the agent lacks (Codex has no `plan`). */
+  sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session>;
 }

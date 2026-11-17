@@ -41,5 +41,6 @@ fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("migrations/0001_init.sql")),
         M::up(include_str!("migrations/0002_ledger.sql")),
+        M::up(include_str!("migrations/0003_permission_mode.sql")),
     ])
 }

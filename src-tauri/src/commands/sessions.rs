@@ -1,7 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, CreateSessionInput, QueuedMessage, SendOutcome, Session, SessionPatch,
-    SessionPeek, TranscriptItem,
+    AgentCommand, CreateSessionInput, PermissionMode, QueuedMessage, SendOutcome, Session,
+    SessionPatch, SessionPeek, TranscriptItem,
 };
 use tauri::AppHandle;
 
@@ -196,4 +196,17 @@ pub async fn session_answer_question(
 ) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || core.chat.answer_question(&id, &request_id, answers)).await
+}
+
+/// Puts the session's agent in a permission mode (S-PM-1); `bypass` never asks. A running Claude is asked and the
+/// session changes when it confirms (`session-changed`); rejects with "cannot be put in <mode> mode" for a mode its
+/// agent lacks.
+#[tauri::command]
+pub async fn session_set_permission_mode(
+    app: AppHandle,
+    id: String,
+    mode: PermissionMode,
+) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.set_permission_mode(&id, mode)).await
 }

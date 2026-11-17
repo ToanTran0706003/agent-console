@@ -37,6 +37,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
             ),
             ("AC_FAKE_LOG".into(), log.to_string_lossy().into_owned()),
         ],
+        permission_mode: Default::default(),
     }
 }
 

@@ -1,9 +1,9 @@
 use super::{
     b64::b64_encode,
     event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
-    preview, ts_to_rfc3339, Attachment, Inbound,
+    preview, ts_to_rfc3339, Attachment, Inbound, ModeChange, SpawnOptions,
 };
-use crate::model::AgentCommand;
+use crate::model::{AgentCommand, PermissionMode};
 use crate::Result;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -41,13 +41,41 @@ fn commands(list: &[Value]) -> Vec<AgentCommand> {
         .collect()
 }
 
+/// The name the CLI knows a mode by in `set_permission_mode`.
+fn mode_name(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::Ask => "default",
+        PermissionMode::AcceptEdits => "acceptEdits",
+        PermissionMode::Plan => "plan",
+        PermissionMode::Bypass => "bypassPermissions",
+    }
+}
+
+/// The mode a name the CLI reports stands for; `None` for the modes the app has no name for (`auto`, `dontAsk`).
+fn reported_mode(name: &Value) -> Option<PermissionMode> {
+    match name.as_str()? {
+        "default" | "manual" => Some(PermissionMode::Ask),
+        "acceptEdits" => Some(PermissionMode::AcceptEdits),
+        "plan" => Some(PermissionMode::Plan),
+        "bypassPermissions" => Some(PermissionMode::Bypass),
+        _ => None,
+    }
+}
+
+/// The ids of our `set_permission_mode` requests are this and a number, so a refusal can be told from any other error reply.
+const MODE_REQUEST: &str = "mode";
+
 pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return vec![];
     };
     let mut out = Vec::new();
+    // The CLI tells its mode in the answer to a request, in each `init` and in the `status` lines (S-PM-1).
+    let mut mode = None;
     match v["type"].as_str().unwrap_or("") {
+        "system" if v["subtype"] == "status" => mode = reported_mode(&v["permissionMode"]),
         "system" if v["subtype"] == "init" => {
+            mode = reported_mode(&v["permissionMode"]);
             if let Some(id) = v["session_id"]
                 .as_str()
                 .filter(|id| st.session_id.as_deref() != Some(id))
@@ -71,6 +99,16 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         "control_response" => {
             if let Some(list) = v["response"]["response"]["commands"].as_array() {
                 return vec![Inbound::Commands(commands(list))];
+            }
+            mode = reported_mode(&v["response"]["response"]["mode"]);
+            if v["response"]["subtype"] == "error"
+                && v["response"]["request_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with(MODE_REQUEST))
+            {
+                out.push(AgentEvent::Notice {
+                    text: "notice.permission_mode_refused".into(),
+                });
             }
         }
         "assistant" => {
@@ -194,7 +232,9 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         }
         _ => {}
     }
-    out.into_iter().map(Inbound::Event).collect()
+    let mut inbound: Vec<Inbound> = out.into_iter().map(Inbound::Event).collect();
+    inbound.extend(mode.map(Inbound::Mode));
+    inbound
 }
 
 pub fn encode_initialize(request_id: &str) -> String {
@@ -205,6 +245,45 @@ pub fn encode_initialize(request_id: &str) -> String {
 pub fn encode_interrupt(request_id: &str) -> String {
     json!({"type":"control_request","request_id":request_id,"request":{"subtype":"interrupt"}})
         .to_string()
+}
+
+/// Asks the CLI to switch mode (S-PM-1); it answers with the mode it took, or an error (`bypass_not_launched`).
+pub fn encode_set_permission_mode(request_id: &str, mode: PermissionMode) -> String {
+    json!({"type":"control_request","request_id":request_id,"request":{"subtype":"set_permission_mode","mode":mode_name(mode)}})
+        .to_string()
+}
+
+/// The command line of the CLI. `--allow-dangerously-skip-permissions` only makes bypass possible later: without it the
+/// CLI refuses `set_permission_mode bypassPermissions` (`bypass_not_launched`); the mode itself is `--permission-mode`.
+fn spawn_args(opts: &SpawnOptions) -> Vec<String> {
+    let mode = match opts.permission_mode {
+        PermissionMode::Ask => "manual",
+        other => mode_name(other),
+    };
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        mode,
+        "--allow-dangerously-skip-permissions",
+        "--permission-prompt-tool",
+        "stdio",
+        "--include-partial-messages",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    if let Some(model) = &opts.model {
+        args.extend(["--model".into(), model.clone()]);
+    }
+    if let Some(resume) = &opts.resume_ref {
+        args.extend(["--resume".into(), resume.clone()]);
+    }
+    args
 }
 
 pub fn encode_permission(
@@ -308,11 +387,17 @@ pub struct ClaudeHandle {
     pending: std::sync::Arc<std::sync::Mutex<HashMap<String, Value>>>,
     /// The questions not answered yet, by request id: the answers are keyed by their text.
     asked: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<AskQuestion>>>>,
-    next_interrupt: u64,
+    /// Counts our control requests: their ids are `<kind>-<n>`.
+    next_request: u64,
 }
 
 impl ClaudeHandle {
-    pub fn spawn(opts: super::SpawnOptions, on_inbound: super::InboundFn) -> Result<ClaudeHandle> {
+    fn request_id(&mut self, kind: &str) -> String {
+        self.next_request += 1;
+        format!("{kind}-{}", self.next_request)
+    }
+
+    pub fn spawn(opts: SpawnOptions, on_inbound: super::InboundFn) -> Result<ClaudeHandle> {
         use std::sync::{Arc, Mutex};
         let pending = Arc::new(Mutex::new(HashMap::new()));
         let reader_pending = pending.clone();
@@ -320,28 +405,7 @@ impl ClaudeHandle {
         let reader_asked = asked.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
-        let mut args: Vec<String> = [
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--permission-mode",
-            "manual",
-            "--permission-prompt-tool",
-            "stdio",
-            "--include-partial-messages",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-        if let Some(model) = opts.model {
-            args.extend(["--model".into(), model]);
-        }
-        if let Some(resume) = opts.resume_ref {
-            args.extend(["--resume".into(), resume]);
-        }
+        let args = spawn_args(&opts);
         let mut env = opts
             .account
             .as_ref()
@@ -387,7 +451,7 @@ impl ClaudeHandle {
             process,
             pending,
             asked,
-            next_interrupt: 0,
+            next_request: 0,
         })
     }
 }
@@ -406,9 +470,15 @@ impl super::AgentHandle for ClaudeHandle {
     }
 
     fn interrupt(&mut self) -> Result<()> {
-        self.next_interrupt += 1;
+        let id = self.request_id("int");
+        self.process.write_line(&encode_interrupt(&id))
+    }
+
+    fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<ModeChange> {
+        let id = self.request_id(MODE_REQUEST);
         self.process
-            .write_line(&encode_interrupt(&format!("int-{}", self.next_interrupt)))
+            .write_line(&encode_set_permission_mode(&id, mode))?;
+        Ok(ModeChange::Asked)
     }
 
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()> {
@@ -600,7 +670,7 @@ mod tests {
         fixtures::{cli_to_host, host_to_cli, kind_name},
         Attachment, Inbound,
     };
-    use crate::model::AgentCommand;
+    use crate::model::{AgentCommand, PermissionMode};
     use serde_json::{json, Value};
     fn ev(lines: &[String], i: usize, st: &mut ClaudeParseState) -> Vec<Inbound> {
         parse_line(&lines[i], st)
@@ -613,17 +683,26 @@ mod tests {
         assert!(ev(&l, 0, &mut st).is_empty()); // control_response ack ignored
         assert_eq!(
             ev(&l, 1, &mut st),
-            vec![Inbound::Event(AgentEvent::SessionStarted {
-                agent_ref: "71d3acf6-6e2e-4c8a-96a6-a90e239fcd4b".into(),
-                model: Some("claude-haiku-5-5".into())
-            })]
+            vec![
+                Inbound::Event(AgentEvent::SessionStarted {
+                    agent_ref: "71d3acf6-6e2e-4c8a-96a6-a90e239fcd4b".into(),
+                    model: Some("claude-haiku-5-5".into())
+                }),
+                // S-PM-1: the init line tells the mode the CLI is in
+                Inbound::Mode(PermissionMode::Ask)
+            ]
         );
     }
     #[test]
     fn tool_use_then_permission_then_result() {
         let l = cli_to_host("claude-stream-json-permission.jsonl");
         let mut st = Default::default();
-        let all: Vec<Inbound> = l.iter().flat_map(|x| parse_line(x, &mut st)).collect();
+        // the mode the CLI reports is checked on its own (S-PM-1); this is the flow of a tool use
+        let all: Vec<Inbound> = l
+            .iter()
+            .flat_map(|x| parse_line(x, &mut st))
+            .filter(|i| !matches!(i, Inbound::Mode(_)))
+            .collect();
         let kinds: Vec<&str> = all.iter().map(kind_name).collect(); // kind_name: test helper → snake_case variant name, "permission_ask" for PermissionAsk
         assert_eq!(
             kinds,
@@ -916,5 +995,141 @@ mod tests {
 "
         );
         assert!(plan["planFilePath"].as_str().unwrap().ends_with(".md"));
+    }
+    fn spawn_options(mode: PermissionMode) -> crate::agents::SpawnOptions {
+        crate::agents::SpawnOptions {
+            session_id: "s".into(),
+            cwd: ".".into(),
+            account: None,
+            resume_ref: None,
+            model: None,
+            program: None,
+            extra_env: vec![],
+            permission_mode: mode,
+        }
+    }
+    fn value_of<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .map(String::as_str)
+    }
+    // S-PM-1
+    #[test]
+    fn the_spawn_line_carries_the_mode_and_always_allows_bypass() {
+        for (mode, flag) in [
+            (PermissionMode::Ask, "manual"),
+            (PermissionMode::AcceptEdits, "acceptEdits"),
+            (PermissionMode::Plan, "plan"),
+            (PermissionMode::Bypass, "bypassPermissions"),
+        ] {
+            let args = spawn_args(&spawn_options(mode));
+            assert_eq!(value_of(&args, "--permission-mode"), Some(flag), "{mode:?}");
+            // without this flag the CLI refuses to switch to bypass later (error bypass_not_launched)
+            assert!(
+                args.iter()
+                    .any(|a| a == "--allow-dangerously-skip-permissions"),
+                "{mode:?}: {args:?}"
+            );
+        }
+    }
+    // S-PM-1
+    #[test]
+    fn set_permission_mode_is_what_the_recording_sent() {
+        let sent: Vec<Value> = host_to_cli("claude-mode.jsonl")
+            .into_iter()
+            .filter(|m| m["request"]["subtype"] == "set_permission_mode")
+            .collect();
+        assert_eq!(sent.len(), 3);
+        for (recorded, mode) in sent.iter().zip([
+            PermissionMode::AcceptEdits,
+            PermissionMode::Ask,
+            PermissionMode::Bypass,
+        ]) {
+            let mine: Value = serde_json::from_str(&encode_set_permission_mode(
+                recorded["request_id"].as_str().unwrap(),
+                mode,
+            ))
+            .unwrap();
+            assert_eq!(&mine, recorded, "{mode:?}");
+        }
+        let plan = host_to_cli("claude-plan.jsonl")
+            .into_iter()
+            .find(|m| m["request"]["subtype"] == "set_permission_mode")
+            .unwrap();
+        let mine: Value =
+            serde_json::from_str(&encode_set_permission_mode("mode1", PermissionMode::Plan))
+                .unwrap();
+        assert_eq!(mine, plan);
+    }
+    fn modes(of: Vec<Inbound>) -> Vec<PermissionMode> {
+        of.into_iter()
+            .filter_map(|i| match i {
+                Inbound::Mode(mode) => Some(mode),
+                _ => None,
+            })
+            .collect()
+    }
+    // S-PM-1
+    #[test]
+    fn the_mode_follows_the_answers_the_status_lines_and_the_init_of_each_turn() {
+        // each change is reported three ways: the answer to the request, a status line a request later, the next init
+        let mut seen = modes(replay("claude-mode.jsonl"));
+        assert_eq!(seen.len(), 7, "{seen:?}");
+        seen.dedup();
+        assert_eq!(
+            seen,
+            [
+                PermissionMode::AcceptEdits,
+                PermissionMode::Ask,
+                PermissionMode::Bypass
+            ]
+        );
+        // approving the plan makes the CLI leave plan mode by itself: the app must hear it
+        let plan = modes(replay("claude-plan.jsonl"));
+        assert_eq!(plan.first(), Some(&PermissionMode::Plan));
+        assert!(plan.contains(&PermissionMode::Ask), "{plan:?}");
+    }
+    // S-PM-1
+    #[test]
+    fn the_answer_to_set_permission_mode_is_the_mode_the_cli_took() {
+        let ack = r#"{"type":"control_response","response":{"subtype":"success","request_id":"mode-1","response":{"mode":"bypassPermissions"}}}"#;
+        assert_eq!(
+            parse_line(ack, &mut Default::default()),
+            vec![Inbound::Mode(PermissionMode::Bypass)]
+        );
+    }
+    // S-PM-1
+    #[test]
+    fn a_refused_mode_is_a_notice_and_no_mode_but_other_error_replies_stay_silent() {
+        // recorded: the CLI started without --allow-dangerously-skip-permissions, asked for bypass
+        let refused = r#"{"type":"control_response","response":{"subtype":"error","request_id":"mode-3","error":"Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions","error_code":"bypass_not_launched"}}"#;
+        assert_eq!(
+            parse_line(refused, &mut Default::default()),
+            vec![Inbound::Event(AgentEvent::Notice {
+                text: "notice.permission_mode_refused".into()
+            })]
+        );
+        let other = r#"{"type":"control_response","response":{"subtype":"error","request_id":"int-1","error":"x"}}"#;
+        assert!(parse_line(other, &mut Default::default()).is_empty());
+    }
+    // S-PM-1
+    #[test]
+    fn a_mode_with_no_name_in_the_app_is_not_reported() {
+        let mut st = Default::default();
+        for line in [
+            r#"{"type":"system","subtype":"status","status":null,"permissionMode":"dontAsk"}"#,
+            r#"{"type":"system","subtype":"status","status":"requesting"}"#,
+            r#"{"type":"system","subtype":"status","status":null,"permissionMode":null}"#,
+        ] {
+            assert!(modes(parse_line(line, &mut st)).is_empty(), "{line}");
+        }
+        assert_eq!(
+            modes(parse_line(
+                r#"{"type":"system","subtype":"status","status":null,"permissionMode":"default"}"#,
+                &mut st
+            )),
+            [PermissionMode::Ask]
+        );
     }
 }

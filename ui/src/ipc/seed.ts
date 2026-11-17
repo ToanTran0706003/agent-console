@@ -101,6 +101,7 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     unread: false,
     created_at: at(8),
     updated_at: at(8),
+    permission_mode: "ask",
     ...rest,
   };
 }
@@ -168,6 +169,8 @@ export function defaultSeed(): Seed {
       codex_path: null,
       worktree_root: null,
       sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+      claude_defaults: { permission_mode: "ask" },
+      codex_defaults: { permission_mode: "ask" },
     },
     appInfo: {
       version: "0.1.0",

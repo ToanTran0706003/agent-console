@@ -121,7 +121,8 @@ fn main() {
             commands::app::health_check,
             commands::app::logs_dir,
             commands::sessions::session_commands,
-            commands::sessions::session_answer_question
+            commands::sessions::session_answer_question,
+            commands::sessions::session_set_permission_mode
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

@@ -35,6 +35,7 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
         Inbound::PermissionAsk { .. } => "permission_ask",
         Inbound::Commands(_) => "commands",
         Inbound::QuestionAsk { .. } => "question_ask",
+        Inbound::Mode(_) => "mode",
         Inbound::Event(event) => match event {
             AgentEvent::SessionStarted { .. } => "session_started",
             AgentEvent::UserMessage { .. } => "user_message",
