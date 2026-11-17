@@ -373,3 +373,33 @@ async fn queue_send_now_removes_only_the_selected_message() {
         .iter()
         .any(|e| matches!(e, CoreEvent::QueueChanged { items, .. } if items.len() == 1)));
 }
+
+#[tokio::test]
+async fn queue_remove_and_clear_announce_the_new_queue() {
+    let t = setup("claude-steer.jsonl", false, false);
+    t.core
+        .chat
+        .send(&t.session.id, "first", vec![], false)
+        .unwrap();
+    let SendOutcome::Queued { queued: a } =
+        t.core.chat.send(&t.session.id, "a", vec![], false).unwrap()
+    else {
+        panic!("not queued")
+    };
+    let SendOutcome::Queued { queued: b } =
+        t.core.chat.send(&t.session.id, "b", vec![], false).unwrap()
+    else {
+        panic!("not queued")
+    };
+    let announced = |len: usize| {
+        t.sink.events().iter().rev().find_map(|e| match e {
+            CoreEvent::QueueChanged { items, .. } => Some(items.len() == len),
+            _ => None,
+        }) == Some(true)
+    };
+    assert_eq!(t.core.chat.queue_remove(&t.session.id, &a.id).unwrap(), [b]);
+    assert!(announced(1), "Delete tells the UI the new queue");
+    assert_eq!(t.core.chat.queue_clear(&t.session.id).unwrap(), []);
+    assert!(announced(0), "Clear all tells the UI the new queue");
+    assert!(t.core.queue.list(&t.session.id).unwrap().is_empty());
+}

@@ -525,7 +525,9 @@ Lifecycle:
 
 ### Task M4-T06: Send / queue / steer / stop + rename on first message
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done. The core part came first; then the src-tauri commands `session_send`, `session_stop`, `session_queue_list`, `session_queue_remove`, `session_queue_send_now` and `session_queue_clear`, `Api` / `TauriApi` / `FakeApi`, and `queue-changed` in `EventPayload`. Every queue command resolves with the whole queue, so a UI never merges one. `session_permission` is M4-T07's.
+> DEVIATION (17/11): two small core accessors in `runtime_chat.rs`, `ChatRuntime::queue_remove(id, queued_id)` and `queue_clear(id)`: `QueueStore::remove` / `clear` alone announce nothing, and ARCHITECTURE §6.2 says `queue-changed` goes out when the queue is edited, so the commands go through the runtime (it takes the session's operation lock and calls `emit_queue`, like `queue_send_now`). Test `queue_remove_and_clear_announce_the_new_queue` in `chat_send.rs` (RED: `no method named queue_remove found for struct Arc<ChatRuntime>`; GREEN: 9 cases in the file). `session_queue_list` reads the store directly.
+> DEVIATION (17/11): `fake.send.test.ts` has 10 cases, the plan's one plus the rest of what the fake does. The fake follows the core where the UI can see it: a steer into a working turn is preceded by `notice.steered`; `sessionStop` appends `notice.stopped`, moves to `waiting_input`, appends `turn_completed` and then sends the next queued message (the real CLI answers an interrupt with a `result`, which drains the queue); a stop on a session that runs no turn does nothing; a message to a sleeping session wakes it; a seeded working session (`s-run`) has no timer, so its turn only ends on Stop. An internal send (the drain, send now) is not in `calls`, so `calls.at(-1)` stays the last thing a component asked for.
 
 - [x] Core Step 1: add all planned Rust send tests in `tests/chat_send.rs`, plus selective queue-send-now coverage; retain the existing QueueStore unit test from M4-T05.
 - [x] Core Step 2: observe the missing SendOutcome/send/interrupt/queue_send_now/QueueChanged compiler errors before implementation. QueueStore was already implemented and tested in M4-T05.
@@ -579,7 +581,7 @@ FakeApi `sessionSend`:
 - `working` → push to the queue and emit `queue-changed`;
 - otherwise append a `user_message` item, set state `working`, and after 800 ms append `assistant_text` "Received: <text>" + `turn_completed`, set `waiting_input`, then drain one queued message.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   #[test] fn queue_store_orders_and_pops() {
@@ -625,15 +627,15 @@ FakeApi `sessionSend`:
   });
   ```
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_send` and `cargo test -p ac-core --all-features sessions::queue` → FAIL (`no method named send`). UI test → FAIL (`sessionSend` not a function).
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_send` and `cargo test -p ac-core --all-features sessions::queue` → FAIL (`no method named send`). UI test → FAIL (`sessionSend` not a function).
 
-- [ ] **Step 3: Implement** the signatures and rules above. Remove the `#[ignore]` from `first_turn_persists_transcript_and_states` only in M4-T07.
+- [x] **Step 3: Implement** the signatures and rules above. Remove the `#[ignore]` from `first_turn_persists_transcript_and_states` only in M4-T07.
 
-- [ ] **Step 4: Run to verify they pass** — the commands from Step 2 → PASS.
+- [x] **Step 4: Run to verify they pass** — the commands from Step 2 → PASS.
 
-- [ ] **Step 5: Full check** — `npm run check`.
+- [x] **Step 5: Full check** — `npm run check`.
 
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T06): send, queue, steer, interrupt and first-message rename for chat sessions"`
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T06): send, queue, steer, interrupt and first-message rename for chat sessions"`
 
 ---
 

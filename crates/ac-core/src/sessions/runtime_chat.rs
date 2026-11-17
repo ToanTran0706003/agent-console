@@ -300,6 +300,28 @@ impl ChatRuntime {
         self.emit_queue(id)
     }
 
+    /// Deletes one queued message (the UI's Delete and Edit) and announces the new queue.
+    pub fn queue_remove(&self, id: &str, queued_id: &str) -> Result<Vec<QueuedMessage>> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.queue.remove(id, queued_id)?;
+        self.emit_queue(id)
+    }
+
+    /// Empties the session's queue (the UI's Clear all) and announces it.
+    pub fn queue_clear(&self, id: &str) -> Result<Vec<QueuedMessage>> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.queue.clear(id)?;
+        self.emit_queue(id)
+    }
+
     pub fn interrupt(&self, id: &str) -> Result<()> {
         let agent = self.agent(id);
         let _operation = agent

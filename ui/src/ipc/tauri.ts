@@ -13,7 +13,9 @@ import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
@@ -174,5 +176,30 @@ export class TauriApi implements Api {
       cancelled = true;
       void pending.then(unlisten => unlisten());
     };
+  }
+
+  // ---- M4 chat: send, queue, stop ----
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
+    return invoke<SendOutcome>("session_send", { id, text, attachments, steer });
+  }
+
+  sessionStop(id: string): Promise<void> {
+    return invoke<void>("session_stop", { id });
+  }
+
+  sessionQueueList(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_list", { id });
+  }
+
+  sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_remove", { id, queuedId });
+  }
+
+  sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_send_now", { id, queuedId });
+  }
+
+  sessionQueueClear(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_clear", { id });
   }
 }

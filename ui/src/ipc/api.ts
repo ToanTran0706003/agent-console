@@ -6,7 +6,9 @@ import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
@@ -20,6 +22,8 @@ export type EventPayload = {
   "session-changed": Session;
   "session-removed": { id: string };
   "transcript-appended": { session_id: string; item: TranscriptItem };
+  // M4 chat
+  "queue-changed": { session_id: string; items: QueuedMessage[] };
 };
 export type EventName = keyof EventPayload;
 
@@ -96,4 +100,21 @@ export interface Api {
   accountSetDefault(id: string): Promise<Account[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
+
+  // ---- M4 chat: send, queue, stop ----
+  /**
+   * Gives the session's agent a message. `sent`: it went out now (a sleeping session is woken first). `queued`: the agent was
+   * busy and `steer` was off, so it waits and is sent when the turn ends. `steer` injects it into the running turn instead.
+   * Rejects, sending nothing, on an empty message, an attachment that is not a file, or a session without an agent.
+   */
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome>;
+  /** Stops the running turn; the agent process stays and the session waits for input. Whatever is queued goes out next. */
+  sessionStop(id: string): Promise<void>;
+  /** The messages waiting for the turn to end, oldest first. */
+  sessionQueueList(id: string): Promise<QueuedMessage[]>;
+  /** Deletes one queued message. Every queue command resolves with the queue as it is now. */
+  sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]>;
+  /** Sends a queued message at once, into the running turn, and leaves the others queued. */
+  sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]>;
+  sessionQueueClear(id: string): Promise<QueuedMessage[]>;
 }

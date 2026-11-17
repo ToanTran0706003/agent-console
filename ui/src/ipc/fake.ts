@@ -1,5 +1,6 @@
 import type { Account } from "../bindings/Account";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
+import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -8,8 +9,10 @@ import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
+import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { ScannedRepo } from "../bindings/ScannedRepo";
+import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
@@ -517,5 +520,144 @@ export class FakeApi implements Api {
       this.failures.delete(name);
       throw new Error(message);
     }
+  }
+
+  // ---- M4 chat: send, queue, stop ----
+  /** The messages waiting for each session's turn to end. */
+  private queues = new Map<string, QueuedMessage[]>();
+  /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
+  private turns = new Map<string, ReturnType<typeof setTimeout>>();
+  private nextQueuedId = 1;
+  private nextMessageId = 1;
+
+  async sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
+    this.log("sessionSend", id, text, attachments, steer);
+    return this.deliver(id, text, attachments, steer);
+  }
+
+  /** The core's `ChatRuntime::interrupt`: the notice says why, the state waits for the user, and the next queued message goes out. A session that runs no turn is left alone. */
+  async sessionStop(id: string): Promise<void> {
+    this.log("sessionStop", id);
+    if (!this.busy(this.sessionById(id))) return;
+    this.cancelTurn(id);
+    this.appendItem(id, { type: "notice", text: "notice.stopped" });
+    this.moveTo(id, "waiting_input");
+    this.endTurn(id);
+  }
+
+  async sessionQueueList(id: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueList", id);
+    this.sessionById(id);
+    return structuredClone(this.queues.get(id) ?? []);
+  }
+
+  /** Like the core, deleting a message that is not there is not an error. */
+  async sessionQueueRemove(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueRemove", id, queuedId);
+    this.sessionById(id);
+    this.queues.set(
+      id,
+      (this.queues.get(id) ?? []).filter(m => m.id !== queuedId),
+    );
+    return this.announceQueue(id);
+  }
+
+  async sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueSendNow", id, queuedId);
+    this.sessionById(id);
+    const message = (this.queues.get(id) ?? []).find(m => m.id === queuedId);
+    if (!message) throw new Error(`not found: queued message ${queuedId}`);
+    this.deliver(id, message.text, message.attachments, true);
+    this.queues.set(
+      id,
+      (this.queues.get(id) ?? []).filter(m => m.id !== queuedId),
+    );
+    return this.announceQueue(id);
+  }
+
+  async sessionQueueClear(id: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueClear", id);
+    this.sessionById(id);
+    this.queues.set(id, []);
+    return this.announceQueue(id);
+  }
+
+  /** A turn is on while the agent works or waits for a permission answer. */
+  private busy(session: Session): boolean {
+    return session.state === "working" || session.state === "needs_permission";
+  }
+
+  /**
+   * The core's `ChatRuntime::send`. A busy agent queues the message unless `steer` injects it into the turn (a notice says
+   * so while it works); an idle one (a sleeping one is woken) logs it, starts working and answers "Received: <text>" 800 ms later.
+   */
+  private deliver(id: string, text: string, attachments: string[], steer: boolean): SendOutcome {
+    const session = this.sessionById(id);
+    if (text.trim() === "" && attachments.length === 0) throw new Error("empty message");
+    if (session.agent === "blank") throw new Error("blank sessions have no agent");
+    const busy = this.busy(session);
+    if (busy && !steer) {
+      const queue = this.queues.get(id) ?? [];
+      const queued: QueuedMessage = {
+        id: `fake-q-${this.nextQueuedId++}`,
+        session_id: id,
+        position: Math.max(-1, ...queue.map(m => m.position)) + 1,
+        text,
+        attachments: [...attachments],
+      };
+      this.queues.set(id, [...queue, queued]);
+      this.announceQueue(id);
+      return { type: "queued", queued: structuredClone(queued) };
+    }
+    if (steer && session.state === "working") this.appendItem(id, { type: "notice", text: "notice.steered" });
+    this.appendItem(id, { type: "user_message", text, attachments: [...attachments], steered: steer });
+    if (!busy) {
+      this.moveTo(id, "working");
+      this.cancelTurn(id);
+      this.turns.set(
+        id,
+        setTimeout(() => this.finishTurn(id, `Received: ${text}`), 800),
+      );
+    }
+    return { type: "sent" };
+  }
+
+  /** The agent is done with `reply`, unless the turn was stopped, the session put to sleep or removed meanwhile. */
+  private finishTurn(id: string, reply: string): void {
+    this.turns.delete(id);
+    if (this.seed.sessions.find(s => s.id === id)?.state !== "working") return;
+    this.appendItem(id, { type: "assistant_text", id: `fake-msg-${this.nextMessageId++}:0`, text: reply });
+    this.moveTo(id, "waiting_input");
+    this.endTurn(id);
+  }
+
+  /** `turn_completed`, then one queued message goes out: one per finished turn. */
+  private endTurn(id: string): void {
+    this.appendItem(id, { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
+    const [next, ...rest] = this.queues.get(id) ?? [];
+    if (!next) return;
+    this.queues.set(id, rest);
+    this.announceQueue(id);
+    this.deliver(id, next.text, next.attachments, false);
+  }
+
+  private cancelTurn(id: string): void {
+    clearTimeout(this.turns.get(id));
+    this.turns.delete(id);
+  }
+
+  /** Tells the UI the queue as it is now (`queue-changed`) and returns it. */
+  private announceQueue(id: string): QueuedMessage[] {
+    const items = structuredClone(this.queues.get(id) ?? []);
+    this.emit("queue-changed", { session_id: id, items: structuredClone(items) });
+    return items;
+  }
+
+  /** What the core's `append_event` does: the next `seq`, the item on the transcript `sessionOpen` returns, and `transcript-appended`. */
+  private appendItem(id: string, event: AgentEvent): void {
+    const items = (this.seed.transcripts[id] ??= []);
+    const item: TranscriptItem = { seq: (items.at(-1)?.seq ?? 0) + 1, at: new Date().toISOString(), event };
+    items.push(item);
+    this.emit("transcript-appended", { session_id: id, item: structuredClone(item) });
   }
 }
