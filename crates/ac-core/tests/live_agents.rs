@@ -1,0 +1,190 @@
+//! Opt-in tests against the real CLIs (`claude`, `codex`), logged in on this machine. They catch the protocol drift that
+//! recorded fixtures cannot, and they cost tokens: one short turn each, on the cheapest model. They run only with
+//! `AC_LIVE=1` and `-- --ignored`:
+//!
+//! ```text
+//! $env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture
+//! ```
+//!
+//! The models are `haiku` (Claude) and `gpt-6-luna` (Codex, "fast and affordable"); `AC_LIVE_CLAUDE_MODEL` and
+//! `AC_LIVE_CODEX_MODEL` choose others. Codex's reasoning effort is the one in the user's `config.toml` (the adapter
+//! sends none), `low` on the machine these were written on.
+
+use std::path::Path;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+use ac_core::agents::event::{AgentEvent, PermissionDecision};
+use ac_core::agents::{spawn_agent, Inbound, SpawnOptions};
+use ac_core::model::AgentKind;
+use ac_core::testing::TestRepo;
+
+const PROMPT: &str = "Create a file named live.txt containing the word ok. Do nothing else.";
+const TURN_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Both tests start here: without `AC_LIVE=1` they say so and pass.
+fn live() -> bool {
+    let on = std::env::var("AC_LIVE").as_deref() == Ok("1");
+    if !on {
+        println!("skipped: set AC_LIVE=1");
+    }
+    on
+}
+
+/// A file as text. Windows PowerShell writes UTF-16 (with a byte order mark) when it redirects, and some editors add a
+/// UTF-8 one: neither is a reason to fail a test about what the file says.
+fn read_text(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    if let [0xFF, 0xFE, rest @ ..] = bytes.as_slice() {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return Some(String::from_utf16_lossy(&units));
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// What one live turn did.
+struct Turn {
+    /// Every event, in order; the streaming deltas are left out.
+    events: Vec<AgentEvent>,
+    /// The tool of each permission request that was answered with Allow.
+    asked: Vec<String>,
+    /// `live.txt` in the repo after the turn, if there is one.
+    file: Option<String>,
+}
+
+/// Spawns the real agent in a throwaway repo (no program path, no account: as the app does for a session without
+/// either), sends [`PROMPT`], allows every permission request, waits for the turn to end and looks at the file.
+fn run_turn(kind: AgentKind, model: String) -> Turn {
+    let repo = TestRepo::new();
+    let (tx, rx) = mpsc::channel();
+    let mut agent = spawn_agent(
+        kind,
+        SpawnOptions {
+            session_id: "live".into(),
+            cwd: repo.path.clone(),
+            account: None,
+            resume_ref: None,
+            model: Some(model),
+            program: None,
+            extra_env: Vec::new(),
+        },
+        Arc::new(move |inbound| {
+            let _ = tx.send(inbound);
+        }),
+    )
+    .expect("the CLI starts: is it installed and on PATH?");
+    agent.send(PROMPT, &[]).expect("the message is written");
+    let deadline = Instant::now() + TURN_TIMEOUT;
+    let (mut events, mut asked) = (Vec::new(), Vec::new());
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Inbound::PermissionAsk {
+                request_id, tool, ..
+            }) => {
+                asked.push(tool);
+                agent
+                    .answer_permission(&request_id, &PermissionDecision::Allow)
+                    .expect("the answer is written");
+            }
+            Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
+            Ok(Inbound::Event(event)) => {
+                let over = matches!(
+                    event,
+                    AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. }
+                );
+                events.push(event);
+                if over {
+                    break;
+                }
+            }
+            Err(_) => {
+                agent.shutdown();
+                panic!("no end of turn within {TURN_TIMEOUT:?}; events so far: {events:#?}");
+            }
+        }
+    }
+    let file = read_text(&repo.path.join("live.txt"));
+    agent.shutdown();
+    Turn {
+        events,
+        asked,
+        file,
+    }
+}
+
+/// The assertions both agents share, then a line for the record (`--nocapture`).
+fn check(name: &str, turn: &Turn) {
+    let started = turn.events.first();
+    assert!(
+        matches!(started, Some(AgentEvent::SessionStarted { .. })),
+        "{name}: SessionStarted must come first, got {started:?}; events: {:#?}",
+        turn.events
+    );
+    assert!(
+        turn.events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::TurnCompleted { .. })),
+        "{name}: the turn did not complete; events: {:#?}",
+        turn.events
+    );
+    assert!(
+        !turn
+            .events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Error { .. })),
+        "{name}: an Error arrived; events: {:#?}",
+        turn.events
+    );
+    assert!(
+        !turn.asked.is_empty(),
+        "{name}: nothing was asked, so nothing was allowed; events: {:#?}",
+        turn.events
+    );
+    assert_eq!(
+        turn.file.as_deref().map(str::trim),
+        Some("ok"),
+        "{name}: live.txt"
+    );
+    let Some(AgentEvent::SessionStarted { agent_ref, model }) = started else {
+        unreachable!()
+    };
+    println!(
+        "{name}: pass. model {model:?}, session {agent_ref}, asked {:?}, {} events",
+        turn.asked,
+        turn.events.len()
+    );
+}
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_claude_permission_turn() {
+    if !live() {
+        return;
+    }
+    let model = std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
+    let turn = run_turn(AgentKind::Claude, model);
+    check("claude", &turn);
+}
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_codex_permission_turn() {
+    if !live() {
+        return;
+    }
+    let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
+    let turn = run_turn(AgentKind::Codex, model);
+    check("codex", &turn);
+    // the startup read of the account's limits (`account/rateLimits/read`)
+    assert!(
+        turn.events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::RateLimit { .. })),
+        "codex: no RateLimit from the startup read; events: {:#?}",
+        turn.events
+    );
+}
