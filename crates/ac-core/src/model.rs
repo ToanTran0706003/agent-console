@@ -485,6 +485,9 @@ pub struct CreateSessionInput {
     pub account_id: Option<String>,
     pub parent_id: Option<String>,
     pub note: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub run_setup: Option<bool>,
 }
 
 impl Default for CreateSessionInput {
@@ -501,6 +504,7 @@ impl Default for CreateSessionInput {
             account_id: None,
             parent_id: None,
             note: None,
+            run_setup: None,
         }
     }
 }

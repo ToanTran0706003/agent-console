@@ -37,6 +37,10 @@ impl RuntimeRouter {
 }
 
 impl SessionRuntime for RuntimeRouter {
+    fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        self.chat().sleep_if(session_id, prepare)
+    }
+
     fn start(&self, session: &Session) -> Result<()> {
         match session.mode {
             SessionMode::Terminal => {

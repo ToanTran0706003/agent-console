@@ -7,6 +7,20 @@ use super::blocking;
 use crate::state;
 
 #[tauri::command]
+pub async fn branch_prefix_check(prefix: String) -> Result<Option<String>, String> {
+    blocking(move || Ok(ac_core::projects::branch_prefix_check(&prefix))).await
+}
+
+#[tauri::command]
+pub async fn branch_name_preview(
+    app: AppHandle,
+    project_id: Option<String>,
+) -> Result<String, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.projects.branch_name_preview(project_id.as_deref())).await
+}
+
+#[tauri::command]
 pub async fn projects_list(app: AppHandle) -> Result<Vec<Project>, String> {
     let core = state::core(&app)?;
     blocking(move || core.projects.list()).await
