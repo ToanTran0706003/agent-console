@@ -435,3 +435,28 @@ These are binding and override anything above that disagrees. They came from wri
 - `useSettings` (`ui/src/state/settings.ts`, M2-T06): `settings: Settings | null`, filled by `App` and kept by `settings-changed` (`wireStores`). Read settings from it; change them through `Api.settingsSet`.
 - `statusVisual(s)` returns `'work' | 'attention' | 'fail' | 'done' | 'idle'` (`ui/src/features/sidebar/status.ts`, M2-T05).
 - Flash toast lives in ONE file `ui/src/ui/flash.tsx` (exports `flash()`, `useFlash`, `Flash`); `flash.ts` + `Flash.tsx` cannot coexist on Windows (case-insensitive paths). Import from `"../ui/flash"`. (M0-T08, 16/11)
+
+## 10. Slash commands (S-CH-10, decided 2026-11-17)
+
+An amendment, binding like §9. The agent's own commands come from the agent; the app only lists them and sends the text unchanged. What each CLI offers is in [PROTOCOLS.md](PROTOCOLS.md) "Slash commands".
+
+**Core**
+- `model.rs`: `pub struct AgentCommand { name: String, description: String, argument_hint: Option<String>, aliases: Vec<String> }` (ts-rs). `name` has no slash; `argument_hint` is `None` when the agent gave an empty one.
+- `Inbound` (§5.2) gains `Commands(Vec<AgentCommand>)`: the adapter's way to say "this is what the agent offers", next to `Event` and `PermissionAsk`. Claude sends it when the reply to its `initialize` arrives (names starting with `__` are dropped, a name listed twice is kept once, the agent's order is kept). Codex never does: its app-server has none.
+- `ChatRuntime` keeps the last list of each session in memory (`commands(id) -> Vec<AgentCommand>`, `[]` when it never had one). The list outlives the process, so a sleeping session still has it; every new process (wake, restart of the app) sends it again and it replaces the old one. A change is announced with `CoreEvent::CommandsChanged { session_id, commands }`.
+- Claude's `/compact` (`system/compact_boundary`) is `Notice { text: "notice.compacted" }`, `/clear` (`conversation_reset`) is `Notice { text: "notice.cleared" }`, and the new `session_id` that `/clear` brings is a new `SessionStarted`, so `agent_ref` follows it (§5.1, PROTOCOLS).
+
+**IPC**
+
+| Command | Args | Returns |
+|---|---|---|
+| `session_commands` | `id` | `Vec<AgentCommand>` (`[]` for a session that has none: Codex, or an agent not started since the app opened) |
+
+| Event | Payload |
+|---|---|
+| `commands-changed` | `{ session_id, commands: Vec<AgentCommand> }` |
+
+**UI**
+- `Api.sessionCommands(id)`, `EventPayload["commands-changed"]`, a `FakeApi` that lists commands for Claude sessions and none for Codex ones.
+- `useCommands` (`ui/src/state/commands.ts`): `bySession`, `set(id, list)`, `load(api, id)`; `wireStores` feeds it from `commands-changed`; the Composer loads it when it mounts.
+- The Composer opens the list (`SlashMenu`, `role="listbox"`) while the text is `/` followed by letters and nothing else, so only the first word of the message can be a command. The textarea stays a `textbox` and says what it controls with `aria-controls`, `aria-activedescendant` and `aria-autocomplete="list"` while the list is open. The list is not an overlay of `overlay.ts`: the keys it takes (↑ ↓ Tab Enter Esc) are handled by the textarea itself, and every other shortcut works as before.
