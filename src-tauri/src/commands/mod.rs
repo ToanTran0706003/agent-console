@@ -1,3 +1,14 @@
 pub mod app;
 pub mod hosts;
 pub mod projects;
+pub mod sessions;
+
+/// Runs a core call that touches git or the disk off the async workers.
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> ac_core::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}

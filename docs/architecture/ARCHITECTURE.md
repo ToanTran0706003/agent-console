@@ -297,9 +297,10 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
-| `session_delete` | `id, delete_branch: bool` | `()` | M2 |
-| `session_open` | `id` | `Vec<TranscriptItem>` (marks seen) | M2 |
-| `session_mark_unread` | `id` | `()` | M2 |
+| `session_delete` | `id, delete_branch: bool` | `bool` (whether the branch was deleted) | M2 |
+| `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
+| `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
+| `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
 | `session_stop` | `id` | `()` | M4 |

@@ -92,6 +92,18 @@ impl ProjectService {
             .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
     }
 
+    /// The branches of one repo for the Create dialog: the default branch first, then the other local
+    /// branches, then remote-only ones.
+    pub fn repo_branches(&self, repo_id: &str) -> Result<Vec<String>> {
+        let repo = self
+            .list()?
+            .into_iter()
+            .flat_map(|p| p.repos)
+            .find(|r| r.id == repo_id)
+            .ok_or_else(|| CoreError::NotFound(format!("repository {repo_id}")))?;
+        Ok(git::worktree::list_branches(Path::new(&repo.path))?)
+    }
+
     pub fn scan_folder(&self, path: &Path) -> Result<ScanResult> {
         scan_folder(path)
     }

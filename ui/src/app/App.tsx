@@ -7,7 +7,9 @@ import { useApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
+import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
+import { wireStores } from "../state/wire";
 import { Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { StatusBar } from "./StatusBar";
@@ -53,13 +55,14 @@ export default function App() {
     api.appInfo().catch(fail);
     useProjects.getState().load(api).catch(fail);
     useHosts.getState().load(api).catch(fail);
+    useSessions.getState().load(api).catch(fail);
     return () => {
       live = false;
     };
   }, [api]);
 
-  // M2-T05 moves this into `wireStores`.
-  useEffect(() => api.on("projects-changed", useProjects.getState().setAll), [api]);
+  // every store's core events, in one place (state/wire.ts)
+  useEffect(() => wireStores(api), [api]);
 
   if (phase.name === "failed") return <StartupFailure message={phase.message} />;
   if (phase.name === "loading") return null;

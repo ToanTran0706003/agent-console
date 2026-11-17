@@ -659,6 +659,8 @@ FakeApi:
 
 ### Task M4-T08: UI transcript
 
+> NOTE (M2-T05, 17/11): `FakeApi.seed.transcripts` (`ipc/seed.ts`) holds only `s-perm`'s transcript: `session_started`, `user_message`, `assistant_text`, then `permission_requested` `req-1` (tool `Bash`, input `{"command":"git push"}`) whose `deadline` is 10 minutes after the seed was built. `FakeApi.sessionOpen(id)` returns `seed.transcripts[id] ?? []`; this task adds transcripts for the other seeded sessions.
+
 **Files:**
 - Modify: `ui/src/state/transcript.ts` (from M2-T09)
 - Create: `ui/src/features/chat/group.ts`, `ui/src/features/chat/Transcript.tsx`, `MessageBubble.tsx`, `ToolRunGroup.tsx`, `ui/src/features/chat/chat.css`

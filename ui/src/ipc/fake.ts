@@ -1,16 +1,43 @@
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { BranchPrefix } from "../bindings/BranchPrefix";
+import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { ScannedRepo } from "../bindings/ScannedRepo";
+import type { Session } from "../bindings/Session";
+import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
+
+/** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
+const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
+
+/** Mirror of `names::slugify`: Vietnamese letters to ASCII, anything else to `-`, at most 40 characters. */
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+}
+
+/** Mirror of `names::branch_name`; the fake has no git user, so `git_username` gives `demo`. */
+function branchName(prefix: BranchPrefix, slug: string): string {
+  if (prefix === "none") return slug;
+  return `${prefix === "git_username" ? "demo" : prefix.custom}/${slug}`;
+}
 
 /** Mirror of `repo_name_from_url` in `crates/ac-core/src/projects.rs`: the last segment of a URL or path, without `.git`. */
 function repoNameFromUrl(url: string): string | null {
@@ -35,10 +62,22 @@ export class FakeApi implements Api {
   /** What `pickFolder` resolves with. Stays set until a test changes it. */
   nextFolder: string | null = null;
   private listeners = new Map<EventName, Set<(payload: never) => void>>();
+  private failures = new Map<string, string>();
   private nextProjectId = 1;
+  private nextSessionId = 1;
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
+  }
+
+  /** Test helper: the next call of `method` rejects with `message` (and is still logged); later calls work again. */
+  failNext(method: keyof Api, message: string): void {
+    this.failures.set(method, message);
+  }
+
+  /** Test helper: the sessions the fake holds, live (a test can change them directly). */
+  get sessions(): Session[] {
+    return this.seed.sessions;
   }
 
   async appInfo(): Promise<AppInfo> {
@@ -159,11 +198,126 @@ export class FakeApi implements Api {
     return structuredClone(project);
   }
 
-  /** Later milestones also drop the project's sessions here, as the foreign keys do in the core. */
+  /** The project's sessions go with it, as the core's foreign keys drop them (and, like the core, it says nothing about them). */
   async projectRemove(id: string): Promise<void> {
     this.log("projectRemove", id);
     this.seed.projects.splice(this.seed.projects.indexOf(this.projectById(id)), 1);
+    this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
+  }
+
+  async sessionsList(): Promise<Session[]> {
+    this.log("sessionsList");
+    return structuredClone(this.seed.sessions);
+  }
+
+  /**
+   * Follows the core's `SessionService::create`: a creature name no live session of the project has, a worktree
+   * at `<repo parent>\.worktrees\<repo name>\<slug>` (`-2`, `-3` on a clash), the branch from the project's prefix
+   * (or the one asked for: an existing one is checked out), state `starting`. A branch that is taken fails like git.
+   */
+  async sessionCreate(input: CreateSessionInput): Promise<Session> {
+    this.log("sessionCreate", input);
+    const project = this.projectById(input.project_id);
+    const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
+    let creature = "";
+    for (let n = 1; !creature; n++) {
+      creature = FAKE_CREATURES.map(c => (n === 1 ? c : `${c}-${n}`)).find(c => !taken.has(c)) ?? "";
+    }
+    const slug = input.branch ?? (slugify(input.name ?? "") || creature);
+    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
+    let cwd = project.root_path;
+    let worktree: Session["worktree"] = null;
+    if (repo) {
+      const base = input.base_ref ?? repo.default_branch;
+      const existing = input.branch != null && this.branchesOf(repo.id).includes(input.branch);
+      const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
+      const holder = this.seed.sessions.find(s => s.worktree?.branch === branch);
+      if (holder && !existing) throw new Error(`fatal: a branch named '${branch}' already exists`);
+      if (holder) throw new Error(`fatal: '${branch}' is already checked out at '${holder.cwd}'`);
+      const folder = `${repo.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
+      cwd = folder;
+      for (let n = 2; this.seed.sessions.some(s => s.cwd === cwd); n++) cwd = `${folder}-${n}`;
+      worktree = { id: `new-wt-${this.nextSessionId}`, repo_id: repo.id, path: cwd, branch, base_ref: base };
+    }
+    const now = new Date().toISOString();
+    const session: Session = {
+      id: `new-s-${this.nextSessionId++}`,
+      project_id: project.id,
+      worktree,
+      cwd,
+      host_id: input.host_id ?? "local",
+      account_id: input.account_id ?? null,
+      parent_id: input.parent_id ?? null,
+      title: input.name ?? creature,
+      creature,
+      auto_named: input.name == null && input.branch == null,
+      agent: input.agent ?? "claude",
+      mode: input.mode ?? "chat",
+      state: "starting",
+      work_status: "in_progress",
+      note: input.note ?? "",
+      pinned: false,
+      ticket: null,
+      unread: false,
+      created_at: now,
+      updated_at: now,
+    };
+    this.seed.sessions.push(session);
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async sessionUpdate(id: string, patch: SessionPatch): Promise<Session> {
+    this.log("sessionUpdate", id, patch);
+    const session = this.sessionById(id);
+    if (patch.title !== undefined) {
+      session.title = patch.title;
+      session.auto_named = false;
+    }
+    if (patch.note !== undefined) session.note = patch.note;
+    if (patch.pinned !== undefined) session.pinned = patch.pinned;
+    if (patch.work_status !== undefined) session.work_status = patch.work_status;
+    session.updated_at = new Date().toISOString();
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  /** Removes the session and, like the core's `ON DELETE SET NULL`, frees its children. Says the branch went when asked to and there is one. */
+  async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
+    this.log("sessionDelete", id, deleteBranch);
+    const session = this.sessionById(id);
+    this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
+    this.emit("session-removed", { id });
+    return deleteBranch && session.worktree !== null;
+  }
+
+  async sessionOpen(id: string): Promise<TranscriptItem[]> {
+    this.log("sessionOpen", id);
+    const session = this.sessionById(id);
+    session.unread = false;
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(this.seed.transcripts[id] ?? []);
+  }
+
+  async sessionMarkRead(id: string): Promise<void> {
+    this.log("sessionMarkRead", id);
+    this.setUnread(id, false);
+  }
+
+  async sessionMarkUnread(id: string): Promise<void> {
+    this.log("sessionMarkUnread", id);
+    this.setUnread(id, true);
+  }
+
+  async sessionFocus(id: string | null): Promise<void> {
+    this.log("sessionFocus", id);
+  }
+
+  async repoBranches(repoId: string): Promise<string[]> {
+    this.log("repoBranches", repoId);
+    return this.branchesOf(repoId);
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
@@ -197,6 +351,25 @@ export class FakeApi implements Api {
     return project;
   }
 
+  /** The repo's default branch first, then a few others the demo can pick. */
+  private branchesOf(repoId: string): string[] {
+    const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
+    if (!repo) throw new Error(`not found: repository ${repoId}`);
+    return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch)];
+  }
+
+  private sessionById(id: string): Session {
+    const session = this.seed.sessions.find(s => s.id === id);
+    if (!session) throw new Error(`not found: session ${id}`);
+    return session;
+  }
+
+  private setUnread(id: string, unread: boolean): void {
+    const session = this.sessionById(id);
+    session.unread = unread;
+    this.emit("session-changed", structuredClone(session));
+  }
+
   private insertNewRepo(name: string, path: string): Project {
     const [added] = this.insertProjects([{ name, root_path: path, kind: "repo", repos: [{ name, path, default_branch: "main" }] }]);
     return added!;
@@ -228,7 +401,13 @@ export class FakeApi implements Api {
     return structuredClone(made);
   }
 
+  /** Every command starts here: it is logged, then fails if a test asked for that (see `failNext`). */
   private log(name: string, ...args: unknown[]): void {
     this.calls.push({ name, args });
+    const message = this.failures.get(name);
+    if (message !== undefined) {
+      this.failures.delete(name);
+      throw new Error(message);
+    }
   }
 }

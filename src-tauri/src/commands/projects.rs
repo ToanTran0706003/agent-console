@@ -3,17 +3,8 @@ use std::path::PathBuf;
 use ac_core::model::{AddProjectInput, Project, ProjectPatch, ScanResult};
 use tauri::AppHandle;
 
+use super::blocking;
 use crate::state;
-
-/// Runs a core call that touches git or the disk off the async workers.
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> ac_core::Result<T> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
-}
 
 #[tauri::command]
 pub async fn projects_list(app: AppHandle) -> Result<Vec<Project>, String> {

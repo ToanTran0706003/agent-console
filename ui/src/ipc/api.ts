@@ -1,14 +1,24 @@
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { ScanResult } from "../bindings/ScanResult";
+import type { Session } from "../bindings/Session";
+import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import type { TranscriptItem } from "../bindings/TranscriptItem";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
-export type EventPayload = { "settings-changed": Settings; "projects-changed": Project[] };
+export type EventPayload = {
+  "settings-changed": Settings;
+  "projects-changed": Project[];
+  "session-changed": Session;
+  "session-removed": { id: string };
+  "transcript-appended": { session_id: string; item: TranscriptItem };
+};
 export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
@@ -40,6 +50,22 @@ export interface Api {
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */
   hostsDetect(): Promise<Host[]>;
+  /** Every session with its worktree; `unread` is already worked out. */
+  sessionsList(): Promise<Session[]>;
+  /** Makes the worktree and the session. Rejects with git's message, creating nothing, when git refuses (the branch exists, a bad base…). */
+  sessionCreate(input: CreateSessionInput): Promise<Session>;
+  /** Rename, re-note, pin or change the work status. A new title also stops the automatic rename from the first message. */
+  sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
+  /** Removes the worktree and the session; resolves with whether the branch went too (only when asked and fully merged). Rejects, keeping the session, when git refuses (uncommitted changes). */
+  sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
+  /** The saved transcript. Marks the session read and makes it the focused one. */
+  sessionOpen(id: string): Promise<TranscriptItem[]>;
+  sessionMarkRead(id: string): Promise<void>;
+  sessionMarkUnread(id: string): Promise<void>;
+  /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */
+  sessionFocus(id: string | null): Promise<void>;
+  /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
+  repoBranches(repoId: string): Promise<string[]>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 }

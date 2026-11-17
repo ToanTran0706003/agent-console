@@ -129,7 +129,7 @@ Expected: compile error ``cannot find function `slugify` in this scope``.
 Run: `cargo test -p ac-core --all-features names::`
 Expected: 7 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add crates/ac-core/src/names.rs crates/ac-core/src/lib.rs
@@ -214,7 +214,7 @@ Expected: compile error ``unresolved import `ac_core::git::worktree` ``.
 Run: `cargo test -p ac-core --all-features --test worktree`
 Expected: 6 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add crates/ac-core/src/git crates/ac-core/tests/worktree.rs
@@ -283,7 +283,7 @@ Expected: compile error ``cannot find function `next_state` ``.
 Run: `cargo test -p ac-core --all-features sessions::state`
 Expected: 1 passed.
 
-- [ ] **Step 5: `npm run check`, then commit** with `feat(M2-T03): session state machine`.
+- [x] **Step 5: `npm run check`, then commit** with `feat(M2-T03): session state machine`.
 
 ---
 
@@ -486,7 +486,7 @@ Expected: compile error ``cannot find type `SessionService` ``.
 Run: `cargo test -p ac-core --all-features --test sessions`
 Expected: 12 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add crates/ac-core docs/architecture/ARCHITECTURE.md
@@ -498,6 +498,10 @@ git commit -m "feat(M2-T04): SessionService with NoopRuntime"
 ### Task M2-T05: Session IPC commands, FakeApi, `useSessions` store
 
 > NOTE (M1-T05, 17/11): `FakeApi.projectRemove` drops only the project. When you add sessions to the seed, make it drop that project's sessions as well (the core's foreign keys do). `ProjectService::remove` deletes rows only; it does not stop the runtime of a running session, so M2/M3 must stop sessions of a project that is removed. `FakeApi` also has `hosts` in the seed (`local` named `DESKTOP-DEMO`, enabled; `wsl:Ubuntu`, disabled) and `ipc/errorText.ts` exports `errorText(e)` for showing a rejected call (Tauri rejects with a string, the fake with an `Error`).
+> DEVIATION: `repo_branches` is the core method `ProjectService::repo_branches(repo_id)` (`projects.rs`, two cases in `tests/repo_branches.rs`) and the command calls it; the plan lists no core file, but the repo lookup and its "unknown repo" error belong in core and are tested there. Same reason for moving the `blocking` helper (git work off the async workers) from `commands/projects.rs` to `commands/mod.rs`, so `commands/sessions.rs` and later command files share it.
+> DEVIATION: `EventPayload` gets `transcript-appended` here, not in T09: T09's file list has no `ipc/api.ts` and its test emits that event.
+> DEVIATION: `useSessions` also has `loaded`, `reset()` (registered with the store registry) and `prune(projectIds)`. `wireStores` calls `prune` on `projects-changed`: the core deletes a removed project's sessions with it and emits no `session-removed`, so without it they would stay in the store and in `needsYouCount`. `App` loads sessions next to projects and hosts, and `FakeApi.projectRemove` drops the project's sessions the same way (no events).
+> NOTE (M2-T05, 17/11): `FakeApi.failNext(method, message)` works for every method because all of them start with `this.log(...)`, which throws after logging; a method that does not log cannot be failed. `FakeApi.sessionCreate` follows the core (creature, `<repo parent>\.worktrees\<repo>\<slug>`, branch `demo/<slug>` for `git_username`, `a branch named … already exists` / `is already checked out` errors, folder projects have no worktree); `repoBranches` answers `[default, develop, feat/login, fix/rounding]` minus duplicates.
 
 **Files:**
 - Create:
@@ -563,7 +567,7 @@ git commit -m "feat(M2-T04): SessionService with NoopRuntime"
     - `Done` → done;
     - everything else → idle.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // ui/src/state/sessions.test.ts
@@ -612,12 +616,12 @@ test('FakeApi create → list → delete round trip and failNext', async () => {
 });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `npm --prefix ui test -- src/state/sessions.test.ts src/ipc/fake.sessions.test.ts`
 Expected: `Failed to resolve import "./sessions"`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - The commands (each one line into `state.core.sessions`).
   - Regenerate the bindings.
   - The `Api` and `TauriApi` methods.
@@ -625,12 +629,12 @@ Expected: `Failed to resolve import "./sessions"`.
   - The store, selectors and `wireStores`.
   - `ui/src/test/factories.ts` `mkSession`, `mkWorktree`.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `npm --prefix ui test -- src/state/sessions.test.ts src/ipc/fake.sessions.test.ts`
 Expected: 5 passed.
 
-- [ ] **Step 5: `npm run check`, then commit**
+- [x] **Step 5: `npm run check`, then commit**
 
 ```bash
 git add src-tauri ui/src docs/architecture/ARCHITECTURE.md
@@ -764,6 +768,8 @@ git commit -m "feat(M2-T06): Create worktree dialog with every field wired"
 ---
 
 ### Task M2-T07: Two-line session cards, Workspaces header, options menu
+
+> NOTE (M2-T05, 17/11): the seed sessions are in `ipc/seed.ts`: `s-a1`, `s-a2`, `s-a3`, `s-run` (project a), `s-wait`, `s-perm` (b), `s-sleep`, `s-start`, `s-exit` (c). `s-a1` is the pinned one; the sketch below that calls `s-a3` pinned is wrong (`s-a3` is `done`, so hidden unless `show_done`). `s-wait` has ticket `UAT-95` and note "check totals". `App` loads `useSessions` too, so a test that renders `<Sidebar />` alone must load it (`await act(() => useSessions.getState().load(api))`), like projects and hosts.
 
 > NOTE (M1-T07, 17/11): `App` loads `useProjects` and `useHosts`; `Sidebar` does not. Tests here that render `<Sidebar />` alone have to load them first (`await act(() => useProjects.getState().load(api))` and the same for `useHosts`) or render `<App />`. `ProjectRow` already takes `needsYou?: number` (renders nothing at 0) and `HostsSection` draws no count yet: add the `.hc` count there. Rows start collapsed (`useUi.openProjects` is empty).
 
