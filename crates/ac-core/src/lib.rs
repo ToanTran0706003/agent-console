@@ -134,7 +134,10 @@ impl Core {
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         terminal.set_accounts(accounts.clone());
-        let router = Arc::new(RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime)));
+        let router = Arc::new(
+            RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
+                .with_accounts(accounts.clone()),
+        );
         let sessions = SessionService::new(
             db.clone(),
             sink.clone(),
@@ -240,6 +243,7 @@ impl Core {
 
     /// End agents using this login before removing its account and isolated login folder (S-AC-9).
     pub fn remove_account(&self, id: &str) -> Result<Vec<model::Account>> {
+        let _removal = self.accounts.begin_removal(id)?;
         let account = self.accounts.get(id)?;
         for session in self.sessions.list()? {
             if session.account_id.as_deref() == Some(id) {
@@ -290,7 +294,10 @@ impl Core {
         }
         let current = match &session.account_id {
             Some(current) => Some(current.clone()),
-            None => self.accounts.default_for(provider)?.map(|a| a.id),
+            None => match self.chat.launch_account(id) {
+                Some(bound) => bound,
+                None => self.accounts.default_for(provider)?.map(|a| a.id),
+            },
         };
         if current.as_deref() == Some(account_id) {
             return Ok(session);
@@ -326,6 +333,7 @@ impl Core {
         match session.mode {
             SessionMode::Chat => self.chat.wake(id),
             SessionMode::Terminal => {
+                let _launch = self.accounts.launch_guard();
                 self.terminal.start(&session)?;
                 self.sessions.get(id)
             }
