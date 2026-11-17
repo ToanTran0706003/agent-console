@@ -1,0 +1,5 @@
+/* @scale-checked */
+.agents-detect { width: 156px; }
+.agents-installation { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
+.agents-installation > .tooltip-trigger { flex: 1; min-width: 0; }
+.agents-version { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }

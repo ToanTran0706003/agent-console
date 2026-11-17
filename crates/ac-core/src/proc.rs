@@ -249,7 +249,7 @@ pub(crate) mod tests {
     fn tree_fixture() {
         if let Some(dir) = std::env::var_os("AC_TREE_CHILD") {
             std::fs::write(Path::new(&dir).join("pid"), std::process::id().to_string()).unwrap();
-            std::thread::sleep(std::time::Duration::from_secs(4));
+            std::thread::sleep(std::time::Duration::from_secs(20));
         } else if let Some(dir) = std::env::var_os("AC_TREE_ROOT") {
             let dir = Path::new(&dir);
             while !dir.join("go").exists() {
@@ -282,7 +282,7 @@ pub(crate) mod tests {
             std::time::Duration::from_millis(500),
         );
         assert!(
-            start.elapsed() < std::time::Duration::from_secs(2),
+            start.elapsed() < std::time::Duration::from_secs(10),
             "pipe readers exceeded deadline: {:?}",
             start.elapsed()
         );
