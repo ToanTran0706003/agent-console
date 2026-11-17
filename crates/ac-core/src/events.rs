@@ -1,13 +1,22 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::model::{Project, Settings};
+use crate::model::{Project, Session, Settings, TranscriptItem};
 
 /// Something the core tells the UI about. Each milestone adds its own variants
-/// (ARCHITECTURE §6.2): M0 the settings one, M1 the project list.
+/// (ARCHITECTURE §6.2): settings, projects, sessions and persisted transcript items.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // The shared event contract requires SessionChanged(Session).
 pub enum CoreEvent {
     SettingsChanged(Settings),
     ProjectsChanged(Vec<Project>),
+    SessionChanged(Session),
+    SessionRemoved {
+        id: String,
+    },
+    TranscriptAppended {
+        session_id: String,
+        item: TranscriptItem,
+    },
 }
 
 impl CoreEvent {
@@ -16,6 +25,9 @@ impl CoreEvent {
         match self {
             CoreEvent::SettingsChanged(_) => "settings-changed",
             CoreEvent::ProjectsChanged(_) => "projects-changed",
+            CoreEvent::SessionChanged(_) => "session-changed",
+            CoreEvent::SessionRemoved { .. } => "session-removed",
+            CoreEvent::TranscriptAppended { .. } => "transcript-appended",
         }
     }
 
@@ -24,6 +36,11 @@ impl CoreEvent {
         match self {
             CoreEvent::SettingsChanged(s) => to_json(s),
             CoreEvent::ProjectsChanged(p) => to_json(p),
+            CoreEvent::SessionChanged(s) => to_json(s),
+            CoreEvent::SessionRemoved { id } => serde_json::json!({ "id": id }),
+            CoreEvent::TranscriptAppended { session_id, item } => {
+                serde_json::json!({ "session_id": session_id, "item": item })
+            }
         }
     }
 }

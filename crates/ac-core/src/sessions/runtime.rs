@@ -1,0 +1,25 @@
+use crate::model::Session;
+use crate::Result;
+
+/// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
+pub trait SessionRuntime: Send + Sync {
+    fn start(&self, session: &Session) -> Result<()>;
+    fn stop(&self, session_id: &str) -> Result<()>;
+    fn is_running(&self, session_id: &str) -> bool;
+}
+
+pub struct NoopRuntime;
+
+impl SessionRuntime for NoopRuntime {
+    fn start(&self, _session: &Session) -> Result<()> {
+        Ok(())
+    }
+
+    fn stop(&self, _session_id: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn is_running(&self, _session_id: &str) -> bool {
+        false
+    }
+}

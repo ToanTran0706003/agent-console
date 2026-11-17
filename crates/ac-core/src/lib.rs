@@ -25,6 +25,7 @@ use events::EventSink;
 use hosts::HostService;
 use model::AppInfo;
 use projects::ProjectService;
+use sessions::{runtime::NoopRuntime, SessionService};
 use settings::SettingsService;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
@@ -34,6 +35,7 @@ pub struct Core {
     pub settings: Arc<SettingsService>,
     pub projects: Arc<ProjectService>,
     pub hosts: Arc<HostService>,
+    pub sessions: Arc<SessionService>,
     pub data_dir: PathBuf,
 }
 
@@ -44,14 +46,22 @@ impl Core {
         std::fs::create_dir_all(data_dir)?;
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
         let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
-        let projects = Arc::new(ProjectService::new(db.clone(), sink));
+        let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
+        let sessions = SessionService::new(
+            db.clone(),
+            sink,
+            Arc::new(NoopRuntime),
+            settings.clone(),
+            Arc::clone(&projects),
+        );
         Ok(Core {
             db,
             settings,
             projects,
             hosts,
+            sessions,
             data_dir: data_dir.to_path_buf(),
         })
     }

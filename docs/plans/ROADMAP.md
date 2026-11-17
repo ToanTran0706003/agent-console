@@ -54,7 +54,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M2-T01 Tên sinh vật biển, slug (bỏ dấu tiếng Việt), tên nhánh, đường dẫn worktree không trùng
 - [x] M2-T02 Worktree: tạo (nhánh mới / nhánh có sẵn), xoá, đổi tên nhánh, liệt kê nhánh
 - [x] M2-T03 Máy trạng thái phiên (hàm thuần + bảng test)
-- [ ] M2-T04 `SessionService` + `SessionRuntime`/`NoopRuntime`: tạo, liệt kê, sửa, xoá, mở (đánh dấu đã đọc), đánh dấu chưa đọc
+- [x] M2-T04 `SessionService` + `SessionRuntime`/`NoopRuntime`: tạo, liệt kê, sửa, xoá, mở (đánh dấu đã đọc), đánh dấu chưa đọc
 - [ ] M2-T05 Lệnh IPC phiên + FakeApi + store `useSessions` nối sự kiện
 - [ ] M2-T06 UI hộp thoại Tạo worktree (1:1 Orca, mọi trường có tác dụng)
 - [ ] M2-T07 UI thẻ phiên 2 dòng + tiêu đề Workspaces + menu tuỳ chọn (nhóm, sắp xếp, kiểu thẻ, hiện đã xong)

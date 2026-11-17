@@ -361,7 +361,7 @@ On a git error in step 7, nothing is inserted and the git error is returned. Its
 3. If `delete_branch`, call `delete_branch`.
 4. Delete the row and emit `SessionRemoved`.
 
-- [ ] **Step 1: Write the failing tests** (helper `fn core_with(r: &TestRepo) -> (Arc<SessionService>, Arc<RecordingSink>, Project)` builds an in-memory Db, adds the repo as a project, and uses `NoopRuntime`)
+- [x] **Step 1: Write the failing tests** (helper `fn core_with(r: &TestRepo) -> (Arc<SessionService>, Arc<RecordingSink>, Project)` builds an in-memory Db, adds the repo as a project, and uses `NoopRuntime`)
 
 ```rust
 #[test] fn create_defaults_to_creature_branch_from_default() {
@@ -467,12 +467,12 @@ On a git error in step 7, nothing is inserted and the git error is returned. Its
 }
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features --test sessions`
 Expected: compile error ``cannot find type `SessionService` ``.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - The trait and `NoopRuntime` in `runtime.rs`.
   - Typed queries in `db/sessions.rs`.
   - `SessionService` in `sessions/mod.rs`, following the `create`/`delete` algorithms above.
@@ -481,7 +481,7 @@ Expected: compile error ``cannot find type `SessionService` ``.
   - Wire `Core::open` to build `SessionService` with `Arc::new(NoopRuntime)`.
   - Apply ARCHITECTURE amendments 1 and 2.
 
-- [ ] **Step 4: Run the tests and confirm they pass**
+- [x] **Step 4: Run the tests and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features --test sessions`
 Expected: 12 passed.

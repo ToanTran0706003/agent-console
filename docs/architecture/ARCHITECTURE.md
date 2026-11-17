@@ -161,7 +161,7 @@ pub enum AgentKind { Claude, Codex, Blank }
 pub enum SessionMode { Chat, Terminal }
 pub enum SessionState { Starting, Working, NeedsPermission, WaitingInput, Error, Done, Sleeping, Exited }
 pub enum WorkStatus { Todo, InProgress, InReview, Done }
-pub struct Session { id, project_id, worktree: Option<Worktree>, host_id, account_id: Option<String>, parent_id: Option<String>,
+pub struct Session { id, project_id, worktree: Option<Worktree>, cwd: String, host_id, account_id: Option<String>, parent_id: Option<String>,
   title, creature, auto_named: bool, agent: AgentKind, mode: SessionMode, state: SessionState, work_status: WorkStatus,
   note, pinned: bool, ticket: Option<String>, unread: bool, created_at, updated_at }
 pub struct CreateSessionInput { project_id, repo_id: Option<String>, host_id: Option<String>, name: Option<String>,
@@ -189,6 +189,10 @@ pub trait SessionRuntime: Send + Sync {
 ```
 
 M2 ships `NoopRuntime` (does nothing, used by tests and until M3). M3 adds `TerminalRuntime` and `RuntimeRouter` (`crates/ac-core/src/sessions/router.rs`, built by `Core::open`, dispatches on `session.mode`); M4 plugs `ChatRuntime` into the router. Runtimes report back through `trait RuntimeReporter { fn report(&self, id, StateInput); fn bell(&self, id); fn exited(&self, id, code: Option<i32>); }`, implemented by `SessionService` (see M3 plan).
+
+`Session.cwd` is the worktree path, or the project's `root_path` for folder projects, which have no worktree. Runtimes use it as the process working directory.
+
+`SessionService::mark_read(id)` sets `seen_seq = last_seq`. `set_focused(id: Option<String>)` tracks the focused session; while it is focused, `append_event` keeps `seen_seq = last_seq`. `open(id)` marks read and focuses the session.
 
 ### 4.1 Session state machine (`sessions/state.rs`, pure function)
 

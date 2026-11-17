@@ -227,6 +227,102 @@ pub enum WorkStatus {
     Done,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Worktree {
+    pub id: String,
+    pub repo_id: String,
+    pub path: String,
+    pub branch: String,
+    pub base_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Session {
+    pub id: String,
+    pub project_id: String,
+    pub worktree: Option<Worktree>,
+    pub cwd: String,
+    pub host_id: String,
+    pub account_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub title: String,
+    pub creature: String,
+    pub auto_named: bool,
+    pub agent: AgentKind,
+    pub mode: SessionMode,
+    pub state: SessionState,
+    pub work_status: WorkStatus,
+    pub note: String,
+    pub pinned: bool,
+    pub ticket: Option<String>,
+    pub unread: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CreateSessionInput {
+    pub project_id: String,
+    pub repo_id: Option<String>,
+    pub host_id: Option<String>,
+    pub name: Option<String>,
+    pub base_ref: Option<String>,
+    pub branch: Option<String>,
+    pub agent: AgentKind,
+    pub mode: SessionMode,
+    pub account_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub note: Option<String>,
+}
+
+impl Default for CreateSessionInput {
+    fn default() -> Self {
+        Self {
+            project_id: String::new(),
+            repo_id: None,
+            host_id: None,
+            name: None,
+            base_ref: None,
+            branch: None,
+            agent: AgentKind::Claude,
+            mode: SessionMode::Chat,
+            account_id: None,
+            parent_id: None,
+            note: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct SessionPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pinned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub work_status: Option<WorkStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TranscriptItem {
+    #[ts(type = "number")]
+    pub seq: i64,
+    pub at: String,
+    pub event: crate::agents::event::AgentEvent,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

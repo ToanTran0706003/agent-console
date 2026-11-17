@@ -1,1 +1,391 @@
+pub mod runtime;
 pub mod state;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::agents::event::AgentEvent;
+use crate::db::{sessions as queries, Db};
+use crate::events::{CoreEvent, EventSink};
+use crate::git::{self, worktree};
+use crate::ids::{new_id, now_rfc3339};
+use crate::model::{
+    CreateSessionInput, ProjectKind, Session, SessionPatch, SessionState, TranscriptItem,
+    WorkStatus, Worktree,
+};
+use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
+use crate::projects::ProjectService;
+use crate::settings::SettingsService;
+use crate::{CoreError, Result};
+
+use runtime::SessionRuntime;
+use state::{next_state, StateInput};
+
+pub struct SessionService {
+    db: Arc<Db>,
+    sink: Arc<dyn EventSink>,
+    runtime: Arc<dyn SessionRuntime>,
+    settings: Arc<SettingsService>,
+    projects: Arc<ProjectService>,
+    focused: Mutex<Option<String>>,
+    // Reserve creature names and paths until the new row exists, including concurrent creates.
+    worktrees: Mutex<()>,
+}
+
+impl SessionService {
+    pub fn new(
+        db: Arc<Db>,
+        sink: Arc<dyn EventSink>,
+        runtime: Arc<dyn SessionRuntime>,
+        settings: Arc<SettingsService>,
+        projects: Arc<ProjectService>,
+    ) -> Arc<SessionService> {
+        Arc::new(Self {
+            db,
+            sink,
+            runtime,
+            settings,
+            projects,
+            focused: Mutex::new(None),
+            worktrees: Mutex::new(()),
+        })
+    }
+
+    pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
+        let reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let project = self.projects.get(&input.project_id)?;
+        let repo = if project.kind == ProjectKind::Folder {
+            None
+        } else {
+            Some(
+                match &input.repo_id {
+                    Some(id) => project.repos.iter().find(|r| &r.id == id),
+                    None => project.repos.first(),
+                }
+                .ok_or_else(|| CoreError::NotFound("repository in project".into()))?,
+            )
+        };
+        let host_id = input.host_id.unwrap_or_else(|| "local".into());
+        // Reject missing foreign keys before creating anything on disk.
+        {
+            let conn = self.db.conn();
+            for (table, id) in [
+                ("hosts", Some(host_id.as_str())),
+                ("accounts", input.account_id.as_deref()),
+                ("sessions", input.parent_id.as_deref()),
+            ] {
+                if let Some(id) = id {
+                    let exists: bool = conn.query_row(
+                        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
+                        [id],
+                        |r| r.get(0),
+                    )?;
+                    if !exists {
+                        return Err(CoreError::NotFound(format!("{table} {id}")));
+                    }
+                }
+            }
+        }
+        let taken: HashSet<String> = self
+            .list()?
+            .into_iter()
+            .filter(|s| s.project_id == project.id)
+            .map(|s| s.creature)
+            .collect();
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        let creature = pick_creature(&taken, seed);
+        let slug = match &input.branch {
+            Some(branch) => branch.clone(),
+            None => input
+                .name
+                .as_deref()
+                .map(slugify)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| creature.clone()),
+        };
+        let mut cwd = project.root_path.clone();
+        let worktree = if let Some(repo) = repo {
+            let repo_path = Path::new(&repo.path);
+            let base_ref = match input.base_ref {
+                Some(base) => base,
+                None => git::default_branch(repo_path)?,
+            };
+            let existing = match &input.branch {
+                Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
+                None => false,
+            };
+            let branch = input.branch.clone().unwrap_or_else(|| {
+                branch_name(
+                    &project.config.branch_prefix,
+                    git::user_name(repo_path).as_deref(),
+                    &slug,
+                )
+            });
+            let root = self
+                .settings
+                .get()?
+                .worktree_root
+                .map(PathBuf::from)
+                .unwrap_or_else(|| repo_path.parent().unwrap_or(repo_path).join(".worktrees"));
+            let path = unique_worktree_path(&root, &repo.name, &slug);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            worktree::add_worktree(repo_path, &path, &branch, &base_ref, !existing)?;
+            cwd = path.to_string_lossy().into_owned();
+            Some(Worktree {
+                id: new_id(),
+                repo_id: repo.id.clone(),
+                path: cwd.clone(),
+                branch,
+                base_ref,
+            })
+        } else {
+            None
+        };
+        let auto_named = input.name.is_none() && input.branch.is_none();
+        let now = now_rfc3339();
+        let session = Session {
+            id: new_id(),
+            project_id: project.id,
+            worktree,
+            cwd,
+            host_id,
+            account_id: input.account_id,
+            parent_id: input.parent_id,
+            title: input.name.unwrap_or_else(|| creature.clone()),
+            creature,
+            auto_named,
+            agent: input.agent,
+            mode: input.mode,
+            state: SessionState::Starting,
+            work_status: WorkStatus::InProgress,
+            note: input.note.unwrap_or_default(),
+            pinned: false,
+            ticket: None,
+            unread: false,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        queries::insert(&mut self.db.conn(), &session)?;
+        drop(reservation);
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        if let Err(error) = self.runtime.start(&session) {
+            self.append_event(
+                &session.id,
+                AgentEvent::Error {
+                    message: error.to_string(),
+                },
+            )?;
+        }
+        self.get(&session.id)
+    }
+
+    pub fn list(&self) -> Result<Vec<Session>> {
+        queries::list(&self.db.conn())
+    }
+
+    pub fn get(&self, id: &str) -> Result<Session> {
+        queries::get(&self.db.conn(), id)
+    }
+
+    pub fn update(&self, id: &str, patch: SessionPatch) -> Result<Session> {
+        let session = {
+            let conn = self.db.conn();
+            let mut s = queries::get(&conn, id)?;
+            if let Some(title) = patch.title {
+                s.title = title;
+                s.auto_named = false;
+            }
+            if let Some(note) = patch.note {
+                s.note = note;
+            }
+            if let Some(pinned) = patch.pinned {
+                s.pinned = pinned;
+            }
+            if let Some(status) = patch.work_status {
+                s.work_status = status;
+            }
+            s.updated_at = now_rfc3339();
+            queries::save(&conn, &s)?;
+            s
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    pub fn delete(&self, id: &str, delete_branch: bool) -> Result<bool> {
+        let reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let session = self.get(id)?;
+        self.runtime.stop(id)?;
+        let mut branch_deleted = false;
+        if let Some(w) = &session.worktree {
+            let project = self.projects.get(&session.project_id)?;
+            let repo = project
+                .repos
+                .iter()
+                .find(|r| r.id == w.repo_id)
+                .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+            worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
+            if delete_branch {
+                branch_deleted = worktree::delete_branch(Path::new(&repo.path), &w.branch)?;
+            }
+        }
+        {
+            let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            queries::delete(&mut self.db.conn(), &session)?;
+            if focused.as_deref() == Some(id) {
+                *focused = None;
+            }
+        }
+        drop(reservation);
+        self.sink.emit(CoreEvent::SessionRemoved { id: id.into() });
+        Ok(branch_deleted)
+    }
+
+    pub fn open(&self, id: &str) -> Result<Vec<TranscriptItem>> {
+        let (items, session) = {
+            let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            let conn = self.db.conn();
+            queries::get(&conn, id)?;
+            let items = queries::transcript(&conn, id)?;
+            queries::mark_read(&conn, id, false)?;
+            *focused = Some(id.into());
+            (items, queries::get(&conn, id)?)
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        Ok(items)
+    }
+
+    pub fn set_focused(&self, id: Option<String>) {
+        *self.focused.lock().unwrap_or_else(PoisonError::into_inner) = id;
+    }
+
+    pub fn mark_read(&self, id: &str) -> Result<()> {
+        self.set_unread(id, false)
+    }
+
+    pub fn mark_unread(&self, id: &str) -> Result<()> {
+        self.set_unread(id, true)
+    }
+
+    fn set_unread(&self, id: &str, unread: bool) -> Result<()> {
+        let session = {
+            let conn = self.db.conn();
+            queries::mark_read(&conn, id, unread)?;
+            queries::get(&conn, id)?
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        Ok(())
+    }
+
+    pub fn append_event(&self, id: &str, ev: AgentEvent) -> Result<TranscriptItem> {
+        let (item, session) = {
+            let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let mut session = queries::get(&tx, id)?;
+            let last_seq: i64 =
+                tx.query_row("SELECT last_seq FROM sessions WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            session.state = next_state(session.state, &StateInput::Agent(&ev));
+            session.updated_at = now_rfc3339();
+            let item = TranscriptItem {
+                seq: last_seq + 1,
+                at: session.updated_at.clone(),
+                event: ev,
+            };
+            queries::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
+            let session = queries::get(&tx, id)?;
+            tx.commit()?;
+            (item, session)
+        };
+        self.sink.emit(CoreEvent::TranscriptAppended {
+            session_id: id.into(),
+            item: item.clone(),
+        });
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        Ok(item)
+    }
+
+    pub fn set_state_input(&self, id: &str, input: StateInput<'_>) -> Result<Session> {
+        let (session, changed) = {
+            let conn = self.db.conn();
+            let mut session = queries::get(&conn, id)?;
+            let state = next_state(session.state, &input);
+            let changed = state != session.state;
+            if changed {
+                session.state = state;
+                session.updated_at = now_rfc3339();
+                queries::save(&conn, &session)?;
+            }
+            (session, changed)
+        };
+        if changed {
+            self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        }
+        Ok(session)
+    }
+
+    pub fn rename_from_first_message(
+        &self,
+        id: &str,
+        text: &str,
+    ) -> Result<Option<(String, String)>> {
+        let reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let renamed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let mut session = queries::get(&tx, id)?;
+            if !session.auto_named {
+                return Ok(None);
+            }
+            session.title = first_words(text, 4);
+            let slug = slugify(&session.title);
+            let renamed = match &session.worktree {
+                Some(w) if !slug.is_empty() => {
+                    let new = w.branch.replace(&session.creature, &slug);
+                    worktree::rename_branch(Path::new(&session.cwd), &w.branch, &new)?;
+                    tx.execute(
+                        "UPDATE worktrees SET branch = ?2 WHERE id = ?1",
+                        rusqlite::params![w.id, new],
+                    )?;
+                    Some((w.branch.clone(), new))
+                }
+                _ => None,
+            };
+            session.auto_named = false;
+            session.updated_at = now_rfc3339();
+            queries::save(&tx, &session)?;
+            tx.commit()?;
+            renamed
+        };
+        drop(reservation);
+        if let Some((old, new)) = &renamed {
+            self.append_event(
+                id,
+                AgentEvent::Notice {
+                    text: format!("Renamed branch {old} → {new}"),
+                },
+            )?;
+        } else {
+            self.sink.emit(CoreEvent::SessionChanged(self.get(id)?));
+        }
+        Ok(renamed)
+    }
+}

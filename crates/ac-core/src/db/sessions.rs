@@ -1,0 +1,182 @@
+use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
+use serde::{de::DeserializeOwned, Serialize};
+
+use crate::model::{Session, TranscriptItem, Worktree};
+use crate::{CoreError, Result};
+
+const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
+    s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
+    s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
+    w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path) \
+    FROM sessions s JOIN projects p ON p.id = s.project_id \
+    LEFT JOIN worktrees w ON w.id = s.worktree_id";
+
+fn decode<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
+    let text: String = row.get(index)?;
+    serde_json::from_value(serde_json::Value::String(text))
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(e)))
+}
+
+fn encode<T: Serialize>(value: &T) -> Result<String> {
+    match serde_json::to_value(value).map_err(invalid)? {
+        serde_json::Value::String(text) => Ok(text),
+        _ => Err(CoreError::Invalid("expected a session enum string".into())),
+    }
+}
+
+fn invalid(e: serde_json::Error) -> CoreError {
+    CoreError::Invalid(format!("session data: {e}"))
+}
+
+fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
+    let worktree = match row.get::<_, Option<String>>(18)? {
+        Some(id) => Some(Worktree {
+            id,
+            repo_id: row.get(19)?,
+            path: row.get(20)?,
+            branch: row.get(21)?,
+            base_ref: row.get(22)?,
+        }),
+        None => None,
+    };
+    Ok(Session {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        host_id: row.get(2)?,
+        account_id: row.get(3)?,
+        parent_id: row.get(4)?,
+        title: row.get(5)?,
+        creature: row.get(6)?,
+        auto_named: row.get(7)?,
+        agent: decode(row, 8)?,
+        mode: decode(row, 9)?,
+        state: decode(row, 10)?,
+        work_status: decode(row, 11)?,
+        note: row.get(12)?,
+        pinned: row.get(13)?,
+        ticket: row.get(14)?,
+        unread: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
+        worktree,
+        cwd: row.get(23)?,
+    })
+}
+
+pub(crate) fn list(conn: &Connection) -> Result<Vec<Session>> {
+    let mut stmt = conn.prepare(&format!("{SELECT} ORDER BY s.created_at, s.rowid"))?;
+    let rows = stmt.query_map([], session)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn get(conn: &Connection, id: &str) -> Result<Session> {
+    conn.query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], session)
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound(format!("session {id}")))
+}
+
+pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
+    let tx = conn.transaction()?;
+    if let Some(w) = &s.worktree {
+        tx.execute(
+            "INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![w.id, w.repo_id, w.path, w.branch, w.base_ref, s.created_at],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO sessions(id, project_id, worktree_id, host_id, account_id, parent_id, \
+         title, creature, auto_named, agent, mode, state, work_status, note, pinned, ticket, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+        params![s.id, s.project_id, s.worktree.as_ref().map(|w| &w.id), s.host_id,
+            s.account_id, s.parent_id, s.title, s.creature, s.auto_named,
+            encode(&s.agent)?, encode(&s.mode)?, encode(&s.state)?, encode(&s.work_status)?,
+            s.note, s.pinned, s.ticket, s.created_at, s.updated_at],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Caller keeps the connection guard across reading and saving the session.
+pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
+    conn.execute(
+        "UPDATE sessions SET title = ?2, auto_named = ?3, state = ?4, work_status = ?5, \
+         note = ?6, pinned = ?7, updated_at = ?8 WHERE id = ?1",
+        params![
+            s.id,
+            s.title,
+            s.auto_named,
+            encode(&s.state)?,
+            encode(&s.work_status)?,
+            s.note,
+            s.pinned,
+            s.updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM sessions WHERE id = ?1", [&s.id])?;
+    if let Some(w) = &s.worktree {
+        tx.execute("DELETE FROM worktrees WHERE id = ?1", [&w.id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
+    let mut stmt = conn
+        .prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
+    let rows = stmt.query_map([id], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut items = Vec::new();
+    for row in rows {
+        let (seq, at, json) = row?;
+        items.push(TranscriptItem {
+            seq,
+            at,
+            event: serde_json::from_str(&json).map_err(invalid)?,
+        });
+    }
+    Ok(items)
+}
+
+pub(crate) fn mark_read(conn: &Connection, id: &str, unread: bool) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE sessions SET seen_seq = last_seq - ?2 WHERE id = ?1",
+        params![id, i64::from(unread)],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("session {id}")));
+    }
+    Ok(())
+}
+
+pub(crate) fn append(
+    conn: &Connection,
+    s: &Session,
+    item: &TranscriptItem,
+    focused: bool,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO transcript(session_id, seq, at, event_json) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            s.id,
+            item.seq,
+            item.at,
+            serde_json::to_string(&item.event).map_err(invalid)?
+        ],
+    )?;
+    conn.execute(
+        "UPDATE sessions SET last_seq = ?2, seen_seq = CASE WHEN ?3 THEN ?2 ELSE seen_seq END WHERE id = ?1",
+        params![s.id, item.seq, focused],
+    )?;
+    save(conn, s)
+}
