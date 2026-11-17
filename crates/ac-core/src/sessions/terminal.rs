@@ -169,19 +169,19 @@ impl TerminalRuntime {
     }
 
     pub fn open_shell(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
+        let settings = self.settings.get()?;
         let (program, args) = terminal_command(AgentKind::Blank, None, on_path);
-        self.pty.open(
-            &terminal_key(session),
-            PtySpec {
-                program,
-                args,
-                cwd: PathBuf::from(&session.cwd),
-                env: vec![],
-                cols,
-                rows,
-            },
-            PtyHooks::none(),
-        )
+        let mut spec = PtySpec {
+            program,
+            args,
+            cwd: PathBuf::from(&session.cwd),
+            env: vec![],
+            cols,
+            rows,
+        };
+        super::hooks::spawn::command_spec(&settings, AgentKind::Blank, &mut spec)?;
+        self.pty
+            .open(&terminal_key(session), spec, PtyHooks::none())
     }
 
     /// What `pty_open` does: start the session's PTY when none is running (a terminal session after its exit, or
@@ -281,13 +281,22 @@ impl SessionRuntime for TerminalRuntime {
             let (mut program, args) =
                 terminal_command(session.agent, resume_ref.as_deref(), on_path);
             let override_path = match session.agent {
-                AgentKind::Claude => settings.claude_path,
-                AgentKind::Codex => settings.codex_path,
+                AgentKind::Claude => settings.claude_path.clone(),
+                AgentKind::Codex => settings.codex_path.clone(),
                 AgentKind::Blank => None,
             };
             if let Some(path) = override_path {
                 program = path;
             }
+            let mut spec = PtySpec {
+                program,
+                args,
+                cwd: PathBuf::from(&session.cwd),
+                env: terminal_env(session.agent, account.as_ref()),
+                cols: 80,
+                rows: 24,
+            };
+            super::hooks::spawn::command_spec(&settings, session.agent, &mut spec)?;
             trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
@@ -295,14 +304,7 @@ impl SessionRuntime for TerminalRuntime {
             let exit_id = session.id.clone();
             self.pty.open(
                 &session.id,
-                PtySpec {
-                    program,
-                    args,
-                    cwd: PathBuf::from(&session.cwd),
-                    env: terminal_env(session.agent, account.as_ref()),
-                    cols: 80,
-                    rows: 24,
-                },
+                spec,
                 PtyHooks {
                     on_bytes: Box::new(move |bytes| {
                         let Some(runtime) = bytes_runtime.upgrade() else {

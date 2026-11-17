@@ -130,7 +130,7 @@ impl Core {
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
-        let pty = PtyManager::new();
+        let pty = PtyManager::with_settings(settings.clone());
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         terminal.set_accounts(accounts.clone());
