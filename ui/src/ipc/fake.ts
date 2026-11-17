@@ -108,6 +108,10 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.settings);
   }
 
+  async setZoom(factor: number): Promise<void> {
+    this.log("setZoom", factor);
+  }
+
   /** Same contract as the Rust side: an absent key keeps the value, `null` clears a path. */
   async settingsSet(patch: SettingsPatch): Promise<Settings> {
     this.log("settingsSet", patch);

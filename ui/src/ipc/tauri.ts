@@ -34,6 +34,10 @@ import type { HealthReport } from "../bindings/HealthReport";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
+  setZoom(factor: number): Promise<void> {
+    return getCurrentWebview().setZoom(factor);
+  }
+
   appInfo(): Promise<AppInfo> {
     return invoke<AppInfo>("app_info");
   }

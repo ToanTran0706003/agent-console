@@ -23,7 +23,7 @@ npm run tauri icon assets/app-icon.svg
 
 ## Manual smoke checklist
 
-1. Install the per-user build; the Start menu entry opens the app.
+1. Install the per-user build; the Start menu entry opens the app maximized on its first start. Later starts restore the window state left by the user through the window-state plugin.
 2. Add a project with Browse.
 3. Ctrl N, then create with an empty name → a creature-named session opens.
 4. Send a message to Claude → a reply arrives.

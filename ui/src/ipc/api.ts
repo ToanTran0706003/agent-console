@@ -46,6 +46,7 @@ export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
+  setZoom(factor: number): Promise<void>;
   /** The native folder picker; `null` when the user cancels. */
   pickFolder(): Promise<string | null>;
   /** Title-bar buttons: the window has no native frame. */

@@ -9,6 +9,7 @@ export const SECTIONS: { id: SectionId; labelKey: Key }[] = [
 ].map(id => ({ id: id as SectionId, labelKey: `settings.section.${id}` as Key }));
 
 export const SETTING_ROWS: SettingRow[] = [
+  { id: "general.scale", section: "general", labelKey: "settings.uiScale", keywords: ["zoom", "scale"] },
   { id: "general.language", section: "general", labelKey: "settings.language" },
   { id: "general.theme", section: "general", labelKey: "settings.theme", keywords: ["appearance"] },
   { id: "general.awake", section: "general", labelKey: "settings.awake" },

@@ -1,0 +1,16 @@
+.error-panel {
+  margin: auto;
+  padding: 24px;
+  max-width: 640px;
+  color: var(--text);
+  background: var(--surface);
+}
+.error-panel h1 { font-size: 18px; }
+.error-panel p {
+  color: var(--bad);
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.error-panel > div { display: flex; gap: 8px; }
+.error-panel button { padding: 6px 12px; cursor: pointer; }

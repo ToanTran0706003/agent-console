@@ -47,6 +47,13 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        if let Some(scale) = patch.ui_scale {
+            if ![80, 90, 100, 110, 125, 150].contains(&scale) {
+                return Err(CoreError::Invalid(
+                    "ui_scale must be one of 80, 90, 100, 110, 125, 150".into(),
+                ));
+            }
+        }
         if let Some(crate::model::BranchPrefix::Custom(text)) = &patch.default_branch_prefix {
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid(

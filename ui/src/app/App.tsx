@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
@@ -16,19 +16,24 @@ import { errorText } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
-import { useSettings } from "../state/settings";
+import { UI_SCALES, useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
-import { Flash } from "../ui/flash";
+import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
 export default function App() {
+  return <ErrorBoundary><AppBody /></ErrorBoundary>;
+}
+
+function AppBody() {
   const api = useApi();
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
@@ -40,6 +45,26 @@ export default function App() {
   const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
   const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
+  const scale = useSettings(s => s.settings?.ui_scale);
+  const scaleSaves = useRef(Promise.resolve());
+
+  useEffect(() => {
+    if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(errorText(e)));
+  }, [api, scale]);
+
+  const changeScale = (direction: -1 | 0 | 1) => {
+    // Serialize held/repeated keys so each step starts from the last saved value.
+    scaleSaves.current = scaleSaves.current.then(async () => {
+      const settings = useSettings.getState().settings;
+      if (!settings) return;
+      const index = UI_SCALES.indexOf(settings.ui_scale);
+      const next = direction === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, index + direction))]!;
+      if (next !== settings.ui_scale) useSettings.getState().set(await api.settingsSet({ ui_scale: next }));
+    }).catch(e => flash(errorText(e)));
+  };
+  useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
+  useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
+  useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
 
   useEffect(() => applyTheme(theme), [theme]);
   // a screen reader speaks the text in the language the page says it is in (index.html starts as `vi`)
@@ -112,9 +137,9 @@ export default function App() {
       <TitleBar />
       <Sidebar />
       <main className="main">
-        {view === "chat" && <ChatView />}
-        {view === "grid" && <SplitView />}
-        {view === "settings" && <SettingsPage />}
+        {view === "chat" && <ErrorBoundary key="chat"><ChatView /></ErrorBoundary>}
+        {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
+        {view === "settings" && <ErrorBoundary key="settings"><SettingsPage /></ErrorBoundary>}
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       <StatusBar />
