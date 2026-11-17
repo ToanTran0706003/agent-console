@@ -1,12 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Provider } from "../../bindings/Provider";
 import type { UsageSnapshot } from "../../bindings/UsageSnapshot";
 import { useT, type Key } from "../../i18n";
-import { errorText } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
-import { flash } from "../../ui/flash";
+import { AccountPickerDialog } from "../accounts/AccountPickerDialog";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { chipLevel, resetLine } from "./chips";
 
@@ -22,14 +21,15 @@ const PROVIDERS: Provider[] = ["claude", "codex"];
  * Every account's readings: one row per account and window with a bar, the percent and when it resets, and a link to
  * Settings › Accounts. It opens over the chip that was pressed (the bar is at the bottom of the window). A window
  * whose name the app does not know is shown by its own name, and a reading of an account that is gone by the account's id.
- * A provider with two accounts or more also lists them, the default one checked: choosing another makes it the default
- * for new sessions (S-AC-11).
+ * A provider with two accounts or more also lists them, the default one checked: choosing another opens the default
+ * account dialog with that account selected (S-AC-11).
  */
 export function UsagePopover(props: { provider: Provider; anchor: HTMLElement; onClose: () => void }) {
   const t = useT();
   const language = useUi(s => s.language);
   const byKey = useUsage(s => s.byKey);
   const accounts = useAccounts(s => s.list);
+  const [picked, setPicked] = useState<string | null>(null);
   // a list that cannot be read leaves the rows with the account ids
   useEffect(() => {
     useAccounts.getState().load().catch(() => {});
@@ -77,15 +77,10 @@ export function UsagePopover(props: { provider: Provider; anchor: HTMLElement; o
               kind: "item",
               label: a.label,
               checked: a.is_default,
+              keepOpen: !a.is_default,
               onSelect: () => {
                 if (a.is_default) return;
-                useAccounts
-                  .getState()
-                  .setDefault(a.id)
-                  .then(
-                    () => flash(t("accounts.defaultSet", { provider: t(`status.provider.${props.provider}`), label: a.label })),
-                    e => flash(errorText(e)),
-                  );
+                setPicked(a.id);
               },
             }),
           ),
@@ -94,5 +89,9 @@ export function UsagePopover(props: { provider: Provider; anchor: HTMLElement; o
     { kind: "sep" },
     { kind: "item", icon: "users", label: t("status.manage"), onSelect: () => useUi.getState().openSettings("accounts") },
   ];
-  return <Menu label={t("status.usage")} items={items} anchor={props.anchor} placement="above" onClose={props.onClose} />;
+  return picked ? (
+    <AccountPickerDialog provider={props.provider} initialAccountId={picked} onClose={props.onClose} />
+  ) : (
+    <Menu label={t("status.usage")} items={items} anchor={props.anchor} placement="above" onClose={props.onClose} />
+  );
 }

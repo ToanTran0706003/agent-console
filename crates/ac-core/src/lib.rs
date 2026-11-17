@@ -185,6 +185,28 @@ impl Core {
         })
     }
 
+    /// End agents using this login before removing its account and isolated login folder (S-AC-9).
+    pub fn remove_account(&self, id: &str) -> Result<Vec<model::Account>> {
+        let account = self.accounts.get(id)?;
+        let agent = match account.provider {
+            model::Provider::Claude => model::AgentKind::Claude,
+            model::Provider::Codex => model::AgentKind::Codex,
+        };
+        for session in self.sessions.list()? {
+            let uses_account = session.account_id.as_deref() == Some(id)
+                || (account.is_default && session.account_id.is_none() && session.agent == agent);
+            if session.mode == SessionMode::Chat
+                && uses_account
+                && self.chat.is_running(&session.id)
+            {
+                self.chat.sleep(&session.id)?;
+            }
+        }
+        self.accounts.remove(id)?;
+        accounts::forget_folder(&account, &self.data_dir.join("accounts"));
+        self.accounts.list()
+    }
+
     /// Moves a chat session to another account of its provider (S-AC-8). The agent ends now when it runs; the next message
     /// starts it again on the new account, as a new conversation: neither CLI can resume across login folders.
     pub fn switch_session_account(&self, id: &str, account_id: &str) -> Result<Session> {
@@ -211,17 +233,16 @@ impl Core {
         if current.as_deref() == Some(account_id) {
             return Ok(session);
         }
-        if self.chat.is_running(id) {
-            self.chat.sleep(id)?;
-        }
-        self.sessions.set_account(id, account_id)?;
-        self.sessions.append_event(
-            id,
-            agents::event::AgentEvent::Notice {
-                text: "notice.account_switched".into(),
-            },
-        )?;
-        self.sessions.get(id)
+        self.chat.sleep_then(id, || {
+            self.sessions.set_account(id, account_id)?;
+            self.sessions.append_event(
+                id,
+                agents::event::AgentEvent::Notice {
+                    text: "notice.account_switched".into(),
+                },
+            )?;
+            self.sessions.get(id)
+        })
     }
 
     /// Ends a session's process and keeps its worktree and transcript: a chat session's agent (`ChatRuntime::sleep`),

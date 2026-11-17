@@ -16,7 +16,7 @@ import "./accounts.css";
  * ends and the next message starts a new conversation, which the dialog says before the switch, because neither CLI can
  * resume a conversation from another login. Who is logged in under each account is read when the dialog opens.
  */
-export function AccountPickerDialog(props: { provider: Provider; sessionId?: string; onClose: () => void }) {
+export function AccountPickerDialog(props: { provider: Provider; sessionId?: string; initialAccountId?: string; onClose: () => void }) {
   const { provider, sessionId, onClose } = props;
   const t = useT();
   const api = useApi();
@@ -25,7 +25,7 @@ export function AccountPickerDialog(props: { provider: Provider; sessionId?: str
   const sessionAccount = useSessions(s => (sessionId ? s.byId[sessionId]?.account_id : undefined));
   // a session that follows the default is on the default
   const current = (sessionId ? sessionAccount : null) ?? accounts.find(a => a.is_default)?.id ?? null;
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(props.initialAccountId ?? null);
   const choice = picked ?? current;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

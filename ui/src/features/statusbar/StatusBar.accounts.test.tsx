@@ -23,7 +23,7 @@ const show = (api: FakeApi) =>
   );
 
 // S-AC-11
-test("with two accounts the chip's menu lists them, marks the one new sessions use, and a choice makes it the default", async () => {
+test("the chip preselects an account in the dialog and waits for confirmation before changing the default", async () => {
   const api = twoClaudes();
   const { user } = show(api);
   await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
@@ -34,6 +34,11 @@ test("with two accounts the chip's menu lists them, marks the one new sessions u
   expect(claude).toHaveAttribute("aria-checked", "true");
   expect(work).toHaveAttribute("aria-checked", "false");
   await user.click(work);
+  const dialog = await screen.findByRole("dialog", { name: "Switch Claude account" });
+  expect(within(dialog).getByText("New sessions use the account you pick. Sessions that are already open keep theirs.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("radio", { name: /Work/ })).toBeChecked();
+  expect(api.calls.some(c => c.name === "accountSetDefault")).toBe(false);
+  await user.click(within(dialog).getByRole("button", { name: "Switch" }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "accountSetDefault", args: ["acc-work"] }));
   expect(await screen.findByText("Claude: new sessions use Work")).toBeInTheDocument();
   expect(screen.queryByRole("menu")).toBeNull();
@@ -60,12 +65,26 @@ test("a provider with one account has no list to choose from, and the other prov
 });
 
 // S-AC-11
-test("a switch that fails is flashed and the menu's list is not changed", async () => {
+test("a switch that fails stays in the dialog and does not change the default", async () => {
   const api = twoClaudes();
   const { user } = show(api);
   await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
   api.failNext("accountSetDefault", "database is locked");
   await user.click(await screen.findByRole("menuitemradio", { name: "Work" }));
-  expect(await screen.findByText("database is locked")).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Switch" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("database is locked");
   expect(api.seed.accounts.find(a => a.id === "acc-work")!.is_default).toBe(false);
+});
+
+// S-AC-11
+test("cancelling the chip's account dialog keeps the default", async () => {
+  const api = twoClaudes();
+  const { user } = show(api);
+  await user.click(await screen.findByRole("button", { name: /claude 82%/i }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Work" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.calls.some(c => c.name === "accountSetDefault")).toBe(false);
 });

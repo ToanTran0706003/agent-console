@@ -63,10 +63,7 @@ pub async fn account_rename(
 #[tauri::command]
 pub async fn account_remove(app: AppHandle, id: String) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
-    let account = core.accounts.get(&id).map_err(|e| e.to_string())?;
-    core.accounts.remove(&id).map_err(|e| e.to_string())?;
-    ac_core::accounts::forget_folder(&account, &core.data_dir.join("accounts"));
-    core.accounts.list().map_err(|e| e.to_string())
+    blocking(move || core.remove_account(&id)).await
 }
 
 #[tauri::command]

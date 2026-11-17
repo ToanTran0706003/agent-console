@@ -69,6 +69,15 @@ impl AccountService {
         if label.is_empty() {
             return Err(CoreError::Invalid("account label is empty".into()));
         }
+        if config_dir.is_some_and(|dir| {
+            Path::new(dir)
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+        }) {
+            return Err(CoreError::Invalid(
+                "account config folder contains ..".into(),
+            ));
+        }
         if config_dir.is_some_and(|dir| !Path::new(dir).is_dir()) {
             return Err(CoreError::Invalid(
                 "account config folder does not exist".into(),
@@ -217,8 +226,20 @@ impl AccountService {
 /// folder anywhere else was the person's own and stays. `root` is the folder the isolated ones are made under.
 pub fn forget_folder(account: &Account, root: &Path) {
     if let Some(dir) = account.config_dir.as_deref().map(Path::new) {
-        if dir.parent() == Some(root) {
-            let _ = std::fs::remove_dir_all(dir);
+        // `components()` normalizes interior `.` segments: inspect the original spelling too.
+        if dir
+            .as_os_str()
+            .as_encoded_bytes()
+            .split(|b| *b == b'/' || (cfg!(windows) && *b == b'\\'))
+            .any(|part| part == b"." || part == b"..")
+            || dir.parent() != Some(root)
+        {
+            return;
+        }
+        if let (Ok(dir_path), Ok(root_path)) = (dir.canonicalize(), root.canonicalize()) {
+            if dir_path != root_path && dir_path.starts_with(&root_path) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
         }
     }
 }

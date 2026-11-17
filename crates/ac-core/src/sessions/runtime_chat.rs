@@ -740,6 +740,24 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        self.sleep_locked(id)
+    }
+
+    /// Stop a running agent and finish a session change before any send or wake can start it again.
+    pub fn sleep_then<T>(&self, id: &str, change: impl FnOnce() -> Result<T>) -> Result<T> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.is_running(id) {
+            self.sleep_locked(id)?;
+        }
+        change()
+    }
+
+    fn sleep_locked(&self, id: &str) -> Result<Session> {
+        let agent = self.agent(id);
         let sessions = self.sessions()?;
         {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
