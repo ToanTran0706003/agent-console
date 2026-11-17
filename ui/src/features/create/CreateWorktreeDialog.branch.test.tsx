@@ -1,6 +1,6 @@
 // S-CW-10: "Branch for this worktree": when the branch the dialog would use already exists, it offers a new branch or the existing one.
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -11,6 +11,9 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
+
+// These type into a real form and some take 3 s alone; in the whole suite, with every worker busy, 5 s was not always enough.
+vi.setConfig({ testTimeout: 20_000 });
 
 type User = ReturnType<typeof renderWithApi>["user"];
 

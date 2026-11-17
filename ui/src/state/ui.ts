@@ -14,13 +14,14 @@ import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
 export type SettingsSection = "general" | "agents" | "accounts" | "notifications" | "git" | "projects" | "hosts" | "shortcuts" | "about";
-/** The tabs of the Details pane (user decision 17/11/2026): the session's facts, and its git changes. */
-export type DetailsTab = "details" | "changes";
+/** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
+export type DetailsTab = "details" | "changes" | "files";
 /**
  * What the main area shows in place of the session's chat or terminal (user decision 17/11/2026): one file's diff, opened
- * from the Details pane's Changes tab. It belongs to one session and closes when any session is opened.
+ * from the Details pane's Changes tab, or one file of the session's folder, opened from its Files tab. It belongs to one
+ * session and closes when any session is opened.
  */
-export type Viewer = { kind: "diff"; sessionId: string } & Selection;
+export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string };
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
 export type Dialog = { kind: "addProject"; returnTo?: "createWorktree" };
 export type CreatePrefill = { name?: string; projectId?: string; parentId?: string };

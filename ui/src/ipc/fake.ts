@@ -31,6 +31,9 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { FileEntry } from "../bindings/FileEntry";
+import type { FileMatches } from "../bindings/FileMatches";
+import type { FileRead } from "../bindings/FileRead";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
@@ -75,6 +78,9 @@ function validProjectName(name: string): boolean {
  * Each command is appended to `calls`; subscriptions (`on`) and the `emit` helper are not commands, so
  * `calls.at(-1)` always names the last thing a component asked for.
  */
+/** Name order of the core's listing (`files.rs`): ignoring case, then as written. */
+const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
+
 export class FakeApi implements Api {
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
@@ -1088,5 +1094,59 @@ export class FakeApi implements Api {
   setCommands(id: string, commands: AgentCommand[]): void {
     this.commandLists.set(id, structuredClone(commands));
     this.emit("commands-changed", { session_id: id, commands: structuredClone(commands) });
+  }
+
+  // ---- Files tab (S-DT-4..7) ----
+  /** The core's `files::list_dir`: the entries directly inside `dir`, folders first, then files, each by name ignoring case. */
+  async filesList(sessionId: string, dir: string): Promise<FileEntry[]> {
+    this.log("filesList", sessionId, dir);
+    this.sessionById(sessionId);
+    const folder = this.inside(dir.replace(/\/$/, ""));
+    const files = this.folderFiles(sessionId);
+    const prefix = folder === "" ? "" : `${folder}/`;
+    const found = new Map<string, FileEntry>();
+    for (const path of Object.keys(files)) {
+      if (!path.startsWith(prefix)) continue;
+      const [name = "", ...rest] = path.slice(prefix.length).split("/");
+      found.set(name, { name, path: prefix + name, kind: rest.length > 0 ? "dir" : "file" });
+    }
+    if (folder !== "" && found.size === 0) throw new Error(folder in files ? `${folder} is not a folder` : `not found: ${folder}`);
+    return [...found.values()].sort((a, b) => Number(a.kind === "file") - Number(b.kind === "file") || byName(a.name, b.name));
+  }
+
+  /** The core's `files::read_file`: a text file whole, a binary one or one over 1 MB as a refusal that still has its size. */
+  async filesRead(sessionId: string, path: string): Promise<FileRead> {
+    this.log("filesRead", sessionId, path);
+    this.sessionById(sessionId);
+    this.inside(path);
+    const files = this.folderFiles(sessionId);
+    const file = files[path];
+    if (file === undefined) {
+      throw new Error(Object.keys(files).some(p => p.startsWith(`${path}/`)) ? `${path} is not a file` : `not found: ${path}`);
+    }
+    if (typeof file === "string") return { path, size: new TextEncoder().encode(file).length, body: { type: "text", text: file } };
+    return { path, size: file.size, body: { type: file.refuse } };
+  }
+
+  /** The core's `files::find_files`: paths containing the query, ignoring case, in path order, 300 at most. */
+  async filesFind(sessionId: string, query: string): Promise<FileMatches> {
+    this.log("filesFind", sessionId, query);
+    this.sessionById(sessionId);
+    const needle = query.trim().toLowerCase();
+    if (needle === "") return { paths: [], truncated: false };
+    const paths = Object.keys(this.folderFiles(sessionId))
+      .filter(p => p.toLowerCase().includes(needle))
+      .sort(byName);
+    return { paths: paths.slice(0, 300), truncated: paths.length > 300 };
+  }
+
+  private folderFiles(sessionId: string) {
+    return (this.seed.filesBySession[sessionId] ??= {});
+  }
+
+  /** `rel` if it stays inside the session's folder, as the core checks it: no `..`, no drive, no leading slash. */
+  private inside(rel: string): string {
+    if (rel.split(/[\\/]/).includes("..") || /^([a-zA-Z]:|[\\/])/.test(rel)) throw new Error("Path must stay inside the worktree");
+    return rel;
   }
 }

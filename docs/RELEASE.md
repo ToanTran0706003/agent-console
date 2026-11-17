@@ -28,6 +28,6 @@ npm run tauri icon assets/app-icon.svg
 3. Ctrl N, then create with an empty name → a creature-named session opens.
 4. Send a message to Claude → a reply arrives, and the session's title becomes the first words of that message. Its branch keeps the name it was created with.
 5. A permission prompt → Allow works.
-6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat.
+6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat. Its Files tab shows the session's folder without what `.gitignore` hides; clicking a file opens it read-only in the main area (a binary or over-1-MB file says so), and ← Back returns to the chat.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
 8. Uninstall from Settings › Apps.

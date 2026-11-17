@@ -158,6 +158,30 @@ describe("the chat view with a session open", () => {
     expect(audit()).toEqual([]);
   });
 
+  // S-DT-4, S-DT-6, S-DT-7
+  it("with the Details pane on its Files tab (a tree, a folder open), and with a file open in the main area", async () => {
+    await ready();
+    await act(async () => useUi.getState().openSession("s-run"));
+    act(() => useUi.getState().openDetails("files"));
+    fireEvent.click(await screen.findByRole("treeitem", { name: "src" }));
+    await screen.findByRole("treeitem", { name: "queries" });
+    await settle();
+    expect(screen.getByRole("tree", { name: "Tệp của phiên" })).toBeInTheDocument();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "src/queries/orders.sql" }));
+    await screen.findByRole("region", { name: "Nội dung của orders.sql" });
+    await settle();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "assets/logo.png" }));
+    await screen.findByText(/tệp nhị phân/);
+    await settle();
+    expect(audit()).toEqual([]);
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "README.md" }));
+    await screen.findByRole("region", { name: "Nội dung của README.md" });
+    await settle();
+    expect(audit()).toEqual([]);
+  });
+
   // S-CH-10
   it("with the list of slash commands open: a named listbox of named options that the box points at", async () => {
     const { user } = await ready();

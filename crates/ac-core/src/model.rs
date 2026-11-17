@@ -758,6 +758,56 @@ impl Settings {
     }
 }
 
+/// Folder or file, in the Files tab (S-DT-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FileKind {
+    Dir,
+    File,
+}
+
+/// One entry of a folder in the Files tab: `path` is relative to the session's folder and always uses `/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: FileKind,
+}
+
+/// What the file viewer can show of a file: its text, or why it shows none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum FileBody {
+    Text {
+        text: String,
+    },
+    /// It has NUL bytes: git's own test for "not text".
+    Binary,
+    /// More than 1 MB: not read at all.
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileRead {
+    pub path: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub body: FileBody,
+}
+
+/// Files whose path contains what the Files tab's filter box holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileMatches {
+    pub paths: Vec<String>,
+    /// There were more than the limit: only the first ones are here.
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,7 @@ import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useUnsent } from "../../state/unsent";
 import { DiffPage } from "../changes/DiffPage";
+import { FilePage } from "../files/FilePage";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
@@ -23,7 +24,7 @@ const GRACE_MS = 600;
 /**
  * One session's view: the header, then what the session was created as: a chat session its conversation with the message
  * box under it, a terminal session its terminal. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
- * opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
+ * or one file of the folder opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
  * otherwise it shows the open session. With none (or one that is gone) it shows the empty message.
  */
 export function ChatView(props: { sessionId?: string }) {
@@ -82,8 +83,10 @@ export function ChatView(props: { sessionId?: string }) {
     <section className="chat" aria-label={session.title}>
       <ChatHeader session={session} />
       <div className="chat-panel">
-        {shownViewer ? (
+        {shownViewer?.kind === "diff" ? (
           <DiffPage key={`diff-${session.id}`} session={session} viewer={shownViewer} />
+        ) : shownViewer?.kind === "file" ? (
+          <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
         ) : session.mode === "terminal" ? (
           <div className="chat-slot" data-testid="terminal-slot">
             <TerminalView key={session.id} session={session} />

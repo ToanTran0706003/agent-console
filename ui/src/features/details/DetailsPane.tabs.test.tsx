@@ -1,5 +1,5 @@
-// The Details pane has tabs (user decision 17/11/2026): Details | Changes. The Changes tab is what used to be the chat
-// view's Changes tab; its file count shows on the tab whichever tab is open.
+// The Details pane has tabs (user decision 17/11/2026): Details | Changes | Files. The Changes tab is what used to be the chat
+// view's Changes tab; its file count shows on the tab whichever tab is open. The Files tab is the session's folder (S-DT-4).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
@@ -35,11 +35,11 @@ async function renderPane(api = fakeWithStatus(), id = SID) {
 const tab = (name: RegExp | string) => screen.getByRole("tab", { name });
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 
-// S-DT-2
-test("the pane has a named tablist with Details and Changes, and opens on Details", async () => {
+// S-DT-2, S-DT-4
+test("the pane has a named tablist with Details, Changes and Files, and opens on Details", async () => {
   await renderPane();
   const list = screen.getByRole("tablist", { name: "Mục của bảng chi tiết" });
-  expect(within(list).getAllByRole("tab").map(t => t.textContent?.replace(/\d+$/, ""))).toEqual(["Chi tiết", "Thay đổi"]);
+  expect(within(list).getAllByRole("tab").map(t => t.textContent?.replace(/\d+$/, ""))).toEqual(["Chi tiết", "Thay đổi", "Tệp"]);
   expect(tab("Chi tiết")).toHaveAttribute("aria-selected", "true");
   expect(tab(/^Thay đổi/)).toHaveAttribute("aria-selected", "false");
   expect(screen.getByRole("textbox", { name: "Ghi chú" })).toBeVisible(); // the fields of S-DT-1 are on this tab
@@ -50,7 +50,7 @@ test("the pane has a named tablist with Details and Changes, and opens on Detail
 // S-DT-2
 test("each tab controls its own panel, and only the selected panel is shown", async () => {
   const { user } = await renderPane();
-  for (const name of ["Chi tiết", /^Thay đổi/]) {
+  for (const name of ["Chi tiết", /^Thay đổi/, "Tệp"]) {
     const t = tab(name);
     const panel = document.getElementById(t.getAttribute("aria-controls")!);
     expect(panel, String(name)).not.toBeNull();
@@ -154,4 +154,34 @@ test("English labels", async () => {
   expect(screen.getByRole("tablist", { name: "Details pane sections" })).toBeInTheDocument();
   expect(tab("Details")).toBeInTheDocument();
   expect(tab(/^Changes/)).toBeInTheDocument();
+  expect(tab("Files")).toBeInTheDocument();
+});
+
+// S-DT-4
+test("the Files tab shows the session's folder as a tree, asks for nothing before it is opened, and keeps the others' panels hidden", async () => {
+  const { api, user } = await renderPane();
+  expect(calls(api, "filesList")).toHaveLength(0); // opening the pane is not asking for files
+  await user.click(tab("Tệp"));
+  expect(tab("Tệp")).toHaveAttribute("aria-selected", "true");
+  expect(useUi.getState().detailsTab).toBe("files");
+  expect(await screen.findByRole("tree", { name: "Tệp của phiên" })).toBeVisible();
+  expect(screen.getByRole("tabpanel", { name: "Tệp" })).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Ghi chú" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull();
+  expect(calls(api, "filesList").map(c => c.args)).toEqual([[SID, ""]]);
+  await user.click(tab("Chi tiết"));
+  expect(screen.queryByRole("tree")).toBeNull(); // shut: the tree is not kept on screen
+  await user.click(tab("Tệp"));
+  expect(await screen.findByRole("tree", { name: "Tệp của phiên" })).toBeVisible();
+});
+
+// S-DT-4
+test("the tree is not forgotten by changing tabs: the folder that was open is open when the tab comes back", async () => {
+  const { user } = await renderPane();
+  await user.click(tab("Tệp"));
+  await user.click(await screen.findByRole("treeitem", { name: "src" }));
+  await screen.findByRole("treeitem", { name: "queries" });
+  await user.click(tab(/^Thay đổi/));
+  await user.click(tab("Tệp"));
+  expect(await screen.findByRole("treeitem", { name: "queries" })).toBeInTheDocument();
 });

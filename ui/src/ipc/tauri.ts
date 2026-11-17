@@ -33,6 +33,9 @@ import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
+import type { FileEntry } from "../bindings/FileEntry";
+import type { FileMatches } from "../bindings/FileMatches";
+import type { FileRead } from "../bindings/FileRead";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -321,5 +324,16 @@ export class TauriApi implements Api {
   // ---- slash commands (S-CH-10) ----
   sessionCommands(id: string): Promise<AgentCommand[]> {
     return invoke<AgentCommand[]>("session_commands", { id });
+  }
+
+  // ---- Files tab (S-DT-4..7) ----
+  filesList(sessionId: string, dir: string): Promise<FileEntry[]> {
+    return invoke<FileEntry[]>("files_list", { sessionId, dir });
+  }
+  filesRead(sessionId: string, path: string): Promise<FileRead> {
+    return invoke<FileRead>("files_read", { sessionId, path });
+  }
+  filesFind(sessionId: string, query: string): Promise<FileMatches> {
+    return invoke<FileMatches>("files_find", { sessionId, query });
   }
 }

@@ -12,12 +12,14 @@ import { useUi, type DetailsTab } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { ChangesView } from "../changes/ChangesView";
+import { FilesView } from "../files/FilesView";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "./details.css";
 
 const TABS: { key: DetailsTab; label: Key }[] = [
   { key: "details", label: "details.tab.details" },
   { key: "changes", label: "details.tab.changes" },
+  { key: "files", label: "details.tab.files" },
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -35,6 +37,7 @@ function formatCreated(iso: string): string {
  * when the box loses focus and the text changed), its parent and children, and the buttons that open the worktree in VS Code
  * or in Explorer. A session with no worktree (a folder project) has no worktree, branch, base or buttons. Changes: the
  * worktree's git changes (S-CG-*), counted on the tab whichever tab is open, so that tab's panel stays mounted (hidden).
+ * Files: the session's folder as a tree (S-DT-4), mounted only while its tab is open.
  */
 export function DetailsPane(props: { sessionId: string }) {
   const t = useT();
@@ -202,6 +205,11 @@ export function DetailsPane(props: { sessionId: string }) {
 
       <div className="dt-panel" role="tabpanel" id="dt-panel-changes" aria-labelledby="dt-tab-changes" hidden={tab !== "changes"}>
         <ChangesView sessionId={session.id} />
+      </div>
+
+      <div className="dt-panel" role="tabpanel" id="dt-panel-files" aria-labelledby="dt-tab-files" hidden={tab !== "files"}>
+        {/* only while its tab is open: the tree reads the folder, and the Details and Changes tabs have no use for that */}
+        {tab === "files" ? <FilesView key={session.id} sessionId={session.id} /> : null}
       </div>
     </aside>
   );

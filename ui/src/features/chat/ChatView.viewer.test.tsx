@@ -1,5 +1,5 @@
-// The main area shows the session as it was made (chat or terminal) unless a viewer - one file's diff - takes it over, with
-// a way back (user decision 17/11/2026). A and D must not answer a request nobody can see.
+// The main area shows the session as it was made (chat or terminal) unless a viewer - a file's diff, or a file - takes it over,
+// with a way back (user decision 17/11/2026). A and D must not answer a request nobody can see.
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
@@ -89,4 +89,21 @@ test("English: Back to chat", async () => {
   await renderOpen("s-wait");
   openDiff("s-wait");
   expect(await screen.findByRole("button", { name: "Back to chat" })).toBeInTheDocument();
+});
+
+// S-CH-7, S-DT-7
+test("a file open in the viewer hides the chat the same way: the keys do not answer, and Back brings the request back", async () => {
+  const api = new FakeApi();
+  api.seed.filesBySession["s-perm"] = { "a.txt": "hello" };
+  const { user } = await renderOpen("s-perm", api);
+  await screen.findByText("Claude Code cần quyền chạy Bash");
+  act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-perm", path: "a.txt" }));
+  await screen.findByRole("region", { name: "Nội dung của a.txt" });
+  expect(screen.queryByTestId("chat-body")).toBeNull();
+  await user.keyboard("a");
+  await user.keyboard("d");
+  expect(answers(api)).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  await user.keyboard("a");
+  await waitFor(() => expect(answers(api)).toHaveLength(1));
 });

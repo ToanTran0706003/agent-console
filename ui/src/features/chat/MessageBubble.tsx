@@ -38,7 +38,7 @@ function CodeBlock(props: { code: string; children: ReactNode }) {
  * would navigate the whole app window away (there is no opener plugin to hand it to the browser), so a click copies the
  * address instead; an image would load from the network, so only its description is shown.
  */
-const components: Components = {
+export const components: Components = {
   pre: ({ node, children }) => <CodeBlock code={textOf(node as HastNode).replace(/\n$/, "")}>{children}</CodeBlock>,
   a: ({ href, children }) => (
     <a
