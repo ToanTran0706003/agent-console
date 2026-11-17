@@ -20,7 +20,7 @@ export default {
   "settings.t.scroll_sensitivity": "Độ nhạy cuộn",
   "settings.t.fast_scroll_sensitivity": "Độ nhạy cuộn nhanh",
   "settings.t.scroll_on_input": "Cuộn khi nhập",
-  "settings.t.custom": "Tùy chỉnh",
+  "settings.t.custom": "Tuỳ chỉnh",
   "settings.t.lines": "{count} dòng",
   "settings.t.clipboard": "Bảng nhớ tạm và chuột",
   "settings.t.copy_on_select": "Sao chép khi chọn",

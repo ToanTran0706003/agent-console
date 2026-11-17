@@ -79,8 +79,8 @@ it("no placeholder rows", async () => {
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  // rows that only appear for a choice (custom shell path: shell = Custom) are covered by their pane's own tests
-  const conditional = new Set(["terminal.shell_path"]);
+  // Conditional controls (custom shell, agent model catalogs) are covered by their pane's own tests.
+  const conditional = new Set(["terminal.shell_path", "worktree.claude.model", "worktree.claude.effort", "worktree.codex.model", "worktree.codex.effort"]);
   expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].filter(id => !conditional.has(id)).sort());
 });
 // S-SE-1

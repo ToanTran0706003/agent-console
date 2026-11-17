@@ -67,6 +67,8 @@ export interface Api {
   cleanupPreview(): Promise<CleanupPreview>;
   cleanupRun(ids: string[]): Promise<CleanupRun>;
   cleanupConfirmRules(): Promise<void>;
+  branchPrefixCheck(prefix: string): Promise<string | null>;
+  branchNamePreview(projectId: string | null): Promise<string>;
   setZoom(factor: number): Promise<void>;
   /** The native folder picker; `null` when the user cancels. */
   pickFolder(): Promise<string | null>;

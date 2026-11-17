@@ -73,6 +73,14 @@ export class TauriApi implements Api {
     return invoke<void>("cleanup_confirm_rules");
   }
 
+  branchPrefixCheck(prefix: string): Promise<string | null> {
+    return invoke<string | null>("branch_prefix_check", { prefix });
+  }
+
+  branchNamePreview(projectId: string | null): Promise<string> {
+    return invoke<string>("branch_name_preview", { projectId });
+  }
+
   pickFolder(): Promise<string | null> {
     return open({ directory: true });
   }
@@ -130,7 +138,7 @@ export class TauriApi implements Api {
   }
 
   sessionCreate(input: CreateSessionInput): Promise<Session> {
-    return invoke<Session>("session_create", { input });
+    return invoke<Session>("session_create", { input: { ...input, run_setup: input.run_setup ?? null } });
   }
 
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session> {

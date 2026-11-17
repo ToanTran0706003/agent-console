@@ -173,6 +173,16 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.settings);
   }
 
+  async branchPrefixCheck(prefix: string): Promise<string | null> {
+    this.log("branchPrefixCheck", prefix);
+    return !prefix || /[\u0000-\u0020\u007f~^:?*\[\\]/u.test(prefix) ? "Invalid branch prefix" : null;
+  }
+
+  async branchNamePreview(projectId: string | null): Promise<string> {
+    this.log("branchNamePreview", projectId);
+    return branchName(projectId === null ? this.seed.settings.default_branch_prefix : this.projectById(projectId).config.branch_prefix, "fix-login");
+  }
+
   async setZoom(factor: number): Promise<void> {
     this.log("setZoom", factor);
   }
