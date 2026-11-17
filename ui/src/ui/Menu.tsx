@@ -42,6 +42,8 @@ export function Menu(props: {
   placement?: "below" | "above";
   point?: { x: number; y: number };
   label: string;
+  /** Component-specific surface, e.g. the status bar's usage popover. */
+  className?: string;
 }) {
   const { label } = props;
   const danger = props.items.filter(item => item.kind === "item" && item.danger);
@@ -70,7 +72,7 @@ export function Menu(props: {
       const below = rect ? window.innerHeight - rect.bottom - 4 - MARGIN : 0;
       const aboveSpace = rect ? rect.top - 4 - MARGIN : 0;
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
-      const above = props.placement === "above" ? aboveSpace >= desiredHeight || aboveSpace >= below : below < desiredHeight && aboveSpace > below;
+      const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
       if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
       const at = anchored ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : props.point ?? { x: MARGIN, y: MARGIN };
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
@@ -79,9 +81,12 @@ export function Menu(props: {
     position();
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
+    observer?.observe(root.current!);
     return () => {
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
+      observer?.disconnect();
     };
   });
 
@@ -148,7 +153,7 @@ export function Menu(props: {
   return createPortal(
     <div
       ref={root}
-      className="menu menu-surface"
+      className={`menu menu-surface${props.className ? ` ${props.className}` : ""}`}
       role="menu"
       aria-label={label}
       tabIndex={-1}

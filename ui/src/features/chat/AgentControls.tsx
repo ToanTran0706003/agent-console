@@ -5,19 +5,10 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
-
-/**
- * A chip's label, sized to the LONGEST option it can show (C1): the hidden `::after` sizer carries that text, so switching
- * the value never moves a neighbour, and the usual value is never cut by a fixed width. Beyond the chip's max-width it ellipsizes.
- */
-export function ChipLabel({ value, options }: { value: string; options: string[] }) {
-  // ponytail: "longest" by character count, not measured pixels (jsdom has no canvas); good enough for one font at one size.
-  const longest = [value, ...options].reduce((a, b) => (b.length > a.length ? b : a), "");
-  return <span className="cchip-label" data-longest={longest}><span className="cchip-text">{value}</span></span>;
-}
 
 function ControlChip({ kind, icon, label, value, title, warning, items, disabled = false }: {
   kind: "model" | "effort" | "context"; icon: IconName; label: string; value: string; title?: string; warning?: boolean; items: MenuItem[]; disabled?: boolean;
