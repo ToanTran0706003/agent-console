@@ -135,6 +135,12 @@ impl Attachment {
             "webp" => "image/webp",
             _ => return Ok(Attachment::File { path }),
         };
+        if path.metadata()?.len() > 5 * 1024 * 1024 {
+            return Err(CoreError::Invalid(format!(
+                "Image is larger than 5 MB: {}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            )));
+        }
         Ok(Attachment::Image { path, media_type })
     }
 }

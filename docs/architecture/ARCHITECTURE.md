@@ -26,7 +26,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
 | Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-notification` (toasts), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard` |
-| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`) | 0.59+ | keep-awake, no console flash |
+| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects) | 0.59+ | keep-awake, no console flash, process-tree cleanup |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
 No other dependency without a line in this table. Before adding one, update this table.

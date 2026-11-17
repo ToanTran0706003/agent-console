@@ -234,7 +234,9 @@ impl ChatRuntime {
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            let agent = runtime.agent(&id);
+            let Some(agent) = runtime.existing_agent(&id) else {
+                return;
+            };
             let _operation = agent
                 .operation
                 .lock()
@@ -337,6 +339,54 @@ impl ChatRuntime {
             .clone()
     }
 
+    fn existing_agent(&self, id: &str) -> Option<Arc<RunningAgent>> {
+        self.handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Release a deleted session's memory, never a running agent.
+    pub fn forget(&self, id: &str) {
+        let agent = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned();
+        if let Some(agent) = agent {
+            let _operation = agent
+                .operation
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .active
+            {
+                return;
+            }
+            self.handles
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(id);
+        }
+        self.commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(session, _), _| session != id);
+    }
+
     pub fn send(
         &self,
         id: &str,
@@ -344,6 +394,7 @@ impl ChatRuntime {
         attachments: Vec<String>,
         steer: bool,
     ) -> Result<SendOutcome> {
+        self.sessions()?.get(id)?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
@@ -429,14 +480,27 @@ impl ChatRuntime {
         let handle = handle
             .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
-        let prefixed = sessions
-            .take_first_message_prefix(id)
+        let prefix = sessions.take_first_message_prefix(id);
+        let prefixed = prefix
+            .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
-        if steer {
-            handle.steer(text, &attachments)?;
+        let result = if steer {
+            handle.steer(text, &attachments)
         } else {
-            handle.send(text, &attachments)?;
+            handle.send(text, &attachments)
+        };
+        if let Err(error) = result {
+            if let Some(prefix) = prefix {
+                sessions.set_first_message_prefix(id, prefix);
+            }
+            let event = AgentEvent::Error {
+                message: error.to_string(),
+            };
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            sessions.append_event(id, event.clone())?;
+            sessions.set_state_input(id, StateInput::Agent(&event))?;
+            return Err(error);
         }
         Ok(SendOutcome::Sent)
     }
@@ -876,7 +940,9 @@ impl ChatRuntime {
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            let agent = runtime.agent(&id);
+            let Some(agent) = runtime.existing_agent(&id) else {
+                return;
+            };
             let _operation = agent
                 .operation
                 .lock()
@@ -911,7 +977,9 @@ impl ChatRuntime {
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            let agent = runtime.agent(&id);
+            let Some(agent) = runtime.existing_agent(&id) else {
+                return;
+            };
             let _operation = agent
                 .operation
                 .lock()
@@ -1143,6 +1211,7 @@ impl ChatRuntime {
     }
 
     pub fn wake(&self, id: &str) -> Result<Session> {
+        self.sessions()?.get(id)?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
@@ -1264,6 +1333,20 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        let agent = self.agent(session_id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.stop_locked(session_id)?;
+        change()
+    }
+
+    fn forget(&self, session_id: &str) -> Result<()> {
+        ChatRuntime::forget(self, session_id);
+        Ok(())
+    }
     fn start(&self, session: &Session) -> Result<()> {
         let agent = self.agent(&session.id);
         let _operation = agent
@@ -1283,10 +1366,231 @@ impl SessionRuntime for ChatRuntime {
     }
 
     fn is_running(&self, session_id: &str) -> bool {
-        self.agent(session_id)
-            .state
+        let agent = self
+            .handles
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .active
+            .get(session_id)
+            .cloned();
+        agent.is_some_and(|agent| {
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .active
+        })
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use crate::{events::RecordingSink, model::*, Core};
+    use std::time::{Duration, Instant};
+
+    // S-SB-7, S-CH-10
+    #[test]
+    fn forget_only_discards_stopped_session_runtime_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+        let chat = &core.chat;
+        let agent = chat.agent("session");
+        chat.commands
+            .lock()
+            .unwrap()
+            .insert("session".into(), vec![]);
+        chat.models.lock().unwrap().insert("session".into(), vec![]);
+        chat.pending.lock().unwrap().insert(
+            ("session".into(), "ask".into()),
+            PendingAsk {
+                token: "token".into(),
+                questions: None,
+                choices: vec![],
+            },
+        );
+        agent.state.lock().unwrap().active = true;
+        chat.forget("session");
+        assert!(chat.handles.lock().unwrap().contains_key("session"));
+        assert!(chat.commands.lock().unwrap().contains_key("session"));
+        agent.state.lock().unwrap().active = false;
+        chat.forget("session");
+        assert!(!chat.handles.lock().unwrap().contains_key("session"));
+        assert!(chat.commands.lock().unwrap().is_empty());
+        assert!(chat.models.lock().unwrap().is_empty());
+        assert!(chat.pending.lock().unwrap().is_empty());
+        assert!(!chat.is_running("session"));
+        assert!(chat.handles.lock().unwrap().is_empty());
+    }
+
+    // S-SB-7, S-CH-1
+    #[test]
+    fn delete_holds_operation_until_row_is_gone_and_waiting_send_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        #[cfg(windows)]
+        {
+            let program = dir.path().join("waiting.cmd");
+            std::fs::write(&program, "@echo off\r\ncall :wait >held\r\nexit /b\r\n:wait\r\necho running>running\r\n:loop\r\ngoto loop\r\n").unwrap();
+            core.chat
+                .set_test_program(AgentKind::Claude, program, vec![]);
+        }
+        #[cfg(not(windows))]
+        core.chat
+            .set_test_program(AgentKind::Claude, dir.path().join("missing"), vec![]);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                ..Default::default()
+            })
+            .unwrap();
+        let agent = core.chat.agent(&session.id);
+        #[cfg(windows)]
+        {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !dir.path().join("running").exists() {
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            assert!(core.chat.is_running(&session.id));
+        }
+        #[cfg(not(windows))]
+        {
+            agent.state.lock().unwrap().active = true;
+        }
+        // Pause deletion immediately before the DB delete, after runtime.stop.
+        let focused = core.sessions.focused.lock().unwrap();
+        let sessions = core.sessions.clone();
+        let id = session.id.clone();
+        let deleting = std::thread::spawn(move || sessions.delete(&id, false));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while agent.state.lock().unwrap().active {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let held = agent.operation.try_lock().is_err();
+        let chat = core.chat.clone();
+        let id = session.id.clone();
+        let sending = std::thread::spawn(move || chat.send(&id, "late", vec![], false));
+        drop(focused);
+        deleting.join().unwrap().unwrap();
+        let result = sending.join().unwrap();
+        assert!(held, "delete released operation before deleting the row");
+        assert!(matches!(result, Err(CoreError::NotFound(_))));
+        assert!(!core.chat.is_running(&session.id));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            assert!(
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .share_mode(0)
+                    .open(dir.path().join("held"))
+                    .is_ok(),
+                "delete left the agent process alive"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        events::RecordingSink,
+        model::{AddMode, AddProjectInput, CreateSessionInput},
+    };
+
+    struct FailingHandle {
+        failed: bool,
+        messages: Arc<Mutex<Vec<String>>>,
+    }
+    impl AgentHandle for FailingHandle {
+        fn send(&mut self, text: &str, _: &[String]) -> Result<()> {
+            self.messages.lock().unwrap().push(text.into());
+            if !self.failed {
+                self.failed = true;
+                Err(CoreError::Process("write failed".into()))
+            } else {
+                Ok(())
+            }
+        }
+        fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+            self.send(text, attachments)
+        }
+        fn interrupt(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn answer_permission(&mut self, _: &str, _: &PermissionDecision) -> Result<()> {
+            Ok(())
+        }
+        fn answer_question(&mut self, _: &str, _: Option<&[Vec<String>]>) -> Result<()> {
+            Ok(())
+        }
+        fn set_permission_mode(&mut self, _: PermissionMode) -> Result<ModeChange> {
+            Ok(ModeChange::Applied)
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
+    #[test]
+    fn failed_send_restores_state_reports_error_and_keeps_prefix() {
+        for steer in [false, true] {
+            let data = tempfile::tempdir().unwrap();
+            let core = crate::Core::open(data.path(), RecordingSink::new()).unwrap();
+            let project = core
+                .projects
+                .add(AddProjectInput {
+                    path: data.path().to_string_lossy().into_owned(),
+                    mode: AddMode::Folder,
+                })
+                .unwrap()
+                .remove(0);
+            let session = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id,
+                    agent: AgentKind::Blank,
+                    ..Default::default()
+                })
+                .unwrap();
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET agent='claude' WHERE id=?1",
+                    [&session.id],
+                )
+                .unwrap();
+            let agent = core.chat.agent(&session.id);
+            agent.state.lock().unwrap().active = true;
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: false,
+                messages: messages.clone(),
+            }));
+            core.sessions
+                .set_first_message_prefix(&session.id, "prior context".into());
+            assert!(core.chat.send(&session.id, "first", vec![], steer).is_err());
+            assert_ne!(
+                core.sessions.get(&session.id).unwrap().state,
+                SessionState::Working
+            );
+            assert!(core.sessions.open(&session.id).unwrap().iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
+            assert_eq!(
+                core.chat.send(&session.id, "retry", vec![], false).unwrap(),
+                SendOutcome::Sent
+            );
+            assert_eq!(messages.lock().unwrap()[1], "prior context\n\n---\n\nretry");
+        }
     }
 }

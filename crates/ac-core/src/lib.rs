@@ -210,6 +210,33 @@ impl Core {
         Ok(core)
     }
 
+    /// Remove only project metadata, ending its processes and releasing session memory first.
+    pub fn remove_project(&self, id: &str) -> Result<()> {
+        self.projects.get(id)?;
+        let sessions: Vec<_> = self
+            .sessions
+            .list()?
+            .into_iter()
+            .filter(|s| s.project_id == id)
+            .collect();
+        for session in &sessions {
+            if session.mode == SessionMode::Chat && self.chat.is_running(&session.id) {
+                self.chat.sleep(&session.id)?;
+            } else if session.mode == SessionMode::Terminal && self.terminal.is_running(&session.id)
+            {
+                self.sleep_session(&session.id)?;
+            }
+        }
+        self.projects.remove(id)?;
+        for session in sessions {
+            self.chat.forget(&session.id);
+            self.pty
+                .forget(&sessions::terminal::terminal_key(&session))?;
+            self.sessions.forget_removed(&session.id)?;
+        }
+        Ok(())
+    }
+
     /// End agents using this login before removing its account and isolated login folder (S-AC-9).
     pub fn remove_account(&self, id: &str) -> Result<Vec<model::Account>> {
         let account = self.accounts.get(id)?;
@@ -310,6 +337,7 @@ impl Core {
         self.sessions.stop_running();
         // Also close inactive handles and any chat started directly through Core::chat.
         self.chat.shutdown();
+        self.login.shutdown();
         self.pty.kill_all();
         self.power
             .lock()

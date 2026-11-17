@@ -73,18 +73,14 @@ pub async fn login_open(
 
 #[tauri::command]
 pub async fn login_write(app: AppHandle, id: String, data: String) -> Result<(), String> {
-    state::core(&app)?
-        .login
-        .write(&id, &data)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.login.write(&id, &data)).await
 }
 
 #[tauri::command]
 pub async fn login_resize(app: AppHandle, id: String, cols: u16, rows: u16) -> Result<(), String> {
-    state::core(&app)?
-        .login
-        .resize(&id, cols, rows)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.login.resize(&id, cols, rows)).await
 }
 
 /// Cancels the sign-in (and ends what it started); one that is already over is not an error.

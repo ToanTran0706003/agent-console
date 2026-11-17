@@ -119,6 +119,117 @@ async fn core_drops_inside_tokio_test() {
     assert!(chat.upgrade().is_none());
 }
 
+// S-SB-7, S-CH-10
+#[tokio::test]
+async fn delete_session_forgets_commands_and_ends_the_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = init_only_fixture(dir.path());
+    let t = rt(
+        "claude-commands.jsonl",
+        vec![("AC_FAKE_FIXTURE".into(), fixture)],
+    );
+    wait_until(|| !t.core.chat.commands(&t.session.id).is_empty()).await;
+    t.core.sessions.delete(&t.session.id, false).unwrap();
+    assert!(!t.core.chat.is_running(&t.session.id));
+    assert!(
+        t.core.chat.commands(&t.session.id).is_empty(),
+        "deleted session retained its commands"
+    );
+    assert!(matches!(
+        t.core.chat.send(&t.session.id, "late", vec![], false),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        t.core.chat.wake(&t.session.id),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&t.log)
+            .is_ok());
+    }
+}
+
+// S-SB-8, S-CH-10
+#[tokio::test]
+async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = init_only_fixture(dir.path());
+    let t = rt(
+        "claude-commands.jsonl",
+        vec![("AC_FAKE_FIXTURE".into(), fixture)],
+    );
+    wait_until(|| !t.core.chat.commands(&t.session.id).is_empty()).await;
+    assert!(t.core.chat.is_running(&t.session.id));
+    #[cfg(windows)]
+    let terminal = {
+        t.core
+            .settings
+            .set(ac_core::model::SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let terminal = t
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: t.session.project_id.clone(),
+                name: Some("terminal".into()),
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(t.core.pty.is_alive(&terminal.id));
+        terminal
+    };
+    t.core.remove_project(&t.session.project_id).unwrap();
+    assert!(!t.core.chat.is_running(&t.session.id));
+    assert!(t.core.chat.commands(&t.session.id).is_empty());
+    assert!(matches!(
+        t.core.sessions.get(&t.session.id),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+    assert!(t
+        .sink
+        .events()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::SessionRemoved { id } if id == &t.session.id)));
+    assert!(Path::new(&t.session.cwd).exists());
+    #[cfg(windows)]
+    {
+        assert!(!t.core.pty.is_alive(&terminal.id));
+        assert!(matches!(
+            t.core.pty.write(&terminal.id, "late"),
+            Err(ac_core::CoreError::NotFound(_))
+        ));
+        assert!(t
+            .sink
+            .events()
+            .iter()
+            .any(|e| matches!(e, CoreEvent::SessionRemoved { id } if id == &terminal.id)));
+        assert!(Path::new(&terminal.cwd).exists());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&t.log)
+                .is_ok(),
+            "project removal left the agent's log open"
+        );
+    }
+}
+
 #[tokio::test]
 async fn start_without_send_stays_starting() {
     let t = rt("claude-stream-json-permission.jsonl", vec![]);

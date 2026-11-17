@@ -47,4 +47,14 @@ impl SessionRuntime for RuntimeRouter {
         let chat = self.chat().is_running(session_id);
         terminal || chat
     }
+
+    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        self.terminal.stop(session_id)?;
+        self.chat().stop_then(session_id, change)
+    }
+
+    fn forget(&self, session_id: &str) -> Result<()> {
+        self.terminal.forget(session_id)?;
+        self.chat().forget(session_id)
+    }
 }

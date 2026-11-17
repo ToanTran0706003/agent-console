@@ -12,10 +12,8 @@ pub async fn sync_orca_accounts(app: AppHandle) -> Result<OrcaImportStatus, Stri
 
 #[tauri::command]
 pub async fn accounts_list(app: AppHandle) -> Result<Vec<Account>, String> {
-    state::core(&app)?
-        .accounts
-        .list()
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.accounts.list()).await
 }
 
 /// The config folder is checked on disk (a network share can be slow): off the async workers. Every account command
@@ -119,8 +117,6 @@ pub async fn account_remove(app: AppHandle, id: String) -> Result<Vec<Account>, 
 
 #[tauri::command]
 pub async fn account_set_default(app: AppHandle, id: String) -> Result<Vec<Account>, String> {
-    state::core(&app)?
-        .accounts
-        .set_default(&id)
-        .map_err(|e| e.to_string())
+    let core = state::core(&app)?;
+    blocking(move || core.accounts.set_default(&id)).await
 }

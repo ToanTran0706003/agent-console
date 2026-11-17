@@ -238,6 +238,11 @@ impl TerminalRuntime {
 }
 
 impl SessionRuntime for TerminalRuntime {
+    fn forget(&self, session_id: &str) -> Result<()> {
+        self.pty.forget(session_id)?;
+        self.pty.forget(&format!("{session_id}:shell"))
+    }
+
     fn start(&self, session: &Session) -> Result<()> {
         // Serialize start, bytes, ticker and exit so an immediate exit cannot be
         // overwritten by Spawned/Idle, and a previous run cannot end a restart.
