@@ -1,13 +1,15 @@
+/* @scale-checked */
 @import "@xterm/xterm/css/xterm.css";
 
-/* The Terminal tab: a dark pane (the mockup's .term: --term / --termtext) with the exit banner under it. */
+/* The terminal body keeps its original layout and terminal colour pair. */
 .term {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--term);
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
 }
 /* A margin, not padding: the fit addon measures this element, and padding would count as room for columns. */
 .term-host {
@@ -22,27 +24,12 @@
   align-items: center;
   gap: 12px;
   padding: 8px 16px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--sub);
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 .term-exit.bad {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
-.term-exit button {
-  height: 28px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--blue);
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.term-exit button:hover {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
 }

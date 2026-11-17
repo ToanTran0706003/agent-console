@@ -627,4 +627,8 @@ export const vi: Record<keyof typeof en, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // --- P5 details, changes, files ---
+  "details.none": "Chưa có",
+  "details.loading": "Đang tải…",
+  "changes.cleanDescription": "Các tệp trong worktree đều đã được lưu vào git.",
 };

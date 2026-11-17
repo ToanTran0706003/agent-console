@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { LETTERS } from "../changes/FileList";
 import type { Marks, Row } from "./tree";
 
@@ -78,8 +79,8 @@ export function FileTree(props: {
         const dirty = dir && marks.dirs.has(row.path);
         const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null].filter(Boolean).join(" ");
         return (
+          <Tooltip key={row.path} content={row.path}>
           <div
-            key={row.path}
             ref={el => {
               if (el) elements.current.set(row.path, el);
               else elements.current.delete(row.path);
@@ -90,9 +91,8 @@ export function FileTree(props: {
             aria-expanded={dir ? row.open : undefined}
             aria-selected={dir ? undefined : on}
             aria-label={look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name}
-            title={row.path}
             tabIndex={row.path === stop ? 0 : -1}
-            style={{ paddingLeft: 8 + row.depth * 14 }}
+            style={{ paddingLeft: `min(${8 + row.depth * 12}px, 50%)` }}
             onClick={() => {
               setActive(row.path);
               props.onActivate(row);
@@ -107,13 +107,14 @@ export function FileTree(props: {
             {dir ? <Icon name={row.open ? "chevd" : "chevr"} size={12} /> : <span className="fl-gap" aria-hidden="true" />}
             <Icon name={dir ? "folder" : "file"} size={14} />
             <span className="fl-name">{row.name}</span>
-            {letter ? (
-              <span className={`fl-st ${look?.look}`} aria-hidden="true">
-                {letter}
+            {letter && look ? (
+              <span className={`fl-st ${look.look}`}>
+                <span aria-hidden="true">{letter}</span><span className="sr-only">{t(look.word)}</span>
               </span>
             ) : null}
             {dirty ? <span className="fl-dot" aria-hidden="true" /> : null}
           </div>
+          </Tooltip>
         );
       })}
     </div>

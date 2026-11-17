@@ -57,6 +57,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
       }}
     >
       <textarea
+        className="textarea"
         rows={3}
         value={message}
         placeholder={t("changes.commitPlaceholder")}
@@ -70,10 +71,10 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         </p>
       ) : null}
       <div className="chg-commit-acts">
-        <button type="button" className="ghost" disabled={!written} onClick={() => void copy()}>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!written} onClick={() => void copy()}>
           {t("changes.copyCommand")}
         </button>
-        <button type="submit" className="primary" disabled={!ready}>
+        <button type="submit" className="btn btn-default btn-sm" disabled={!ready} aria-busy={committing}>
           {t("changes.commit")}
         </button>
       </div>

@@ -125,7 +125,7 @@ export function TerminalView(props: { session: Session }) {
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: exit.code })}</span>
-          <button type="button" onClick={restart}>
+          <button type="button" className="btn btn-default btn-sm" onClick={restart}>
             {t("terminal.restart")}
           </button>
         </div>

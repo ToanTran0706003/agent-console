@@ -10,6 +10,11 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { DetailsPane } from "./DetailsPane";
+import detailsCss from "./details.css?raw";
+import changesCss from "../changes/changes.css?raw";
+import filesCss from "../files/files.css?raw";
+import terminalCss from "../terminal/terminal.css?raw";
+import viewerCss from "../../ui/viewer.css?raw";
 
 const SID = "s-a1";
 const NOT_FOUND = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
@@ -43,7 +48,7 @@ test("details_shows_fields_and_copies_path", async () => {
   expect(valueOf("Máy chủ")).toHaveTextContent("Máy này");
   expect(valueOf("Agent")).toHaveTextContent("Claude Code");
   expect(valueOf("Tài khoản")).toHaveTextContent("Mặc định");
-  expect(valueOf("Ticket")).toHaveTextContent("–");
+  expect(valueOf("Ticket")).toHaveTextContent("Chưa có");
   const created = new Date(session.created_at);
   expect(valueOf("Tạo lúc")).toHaveTextContent(`${pad(created.getDate())}/${pad(created.getMonth() + 1)}/${created.getFullYear()} ${pad(created.getHours())}:${pad(created.getMinutes())}`);
   await user.click(screen.getByRole("button", { name: "Sao chép đường dẫn" }));
@@ -54,6 +59,57 @@ test("details_shows_fields_and_copies_path", async () => {
 test("the worktree path is in monospace", async () => {
   await renderDetails(SID);
   expect(valueOf("Worktree").querySelector("code")).not.toBeNull();
+});
+
+// S-DT-1, S-DT-2: P5 / C1, C6. Layout contracts are checked as CSS because jsdom has no layout.
+test("P5 uses line tabs and compact fields without the contact card", async () => {
+  const { container, user } = await renderDetails(SID);
+  expect(screen.getByRole("tablist")).toHaveClass("tab-line");
+  expect(container.querySelector(".dt-head")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveClass("textarea");
+  expect(screen.getByRole("button", { name: "Sao chép đường dẫn" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
+  expect(detailsCss).toMatch(/grid-template-columns:\s*96px minmax\(0, 1fr\)/);
+  expect(detailsCss).toMatch(/\.dt-row\s*\{[^}]*height:\s*24px/s);
+  expect(detailsCss).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*36px/s);
+  screen.getByRole("tab", { name: "Chi tiết" }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: /Thay đổi/ })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: /Thay đổi/ })).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{End}");
+  expect(screen.getByRole("tab", { name: "Tệp" })).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Chi tiết" })).toHaveFocus();
+});
+
+// S-DT-1: Windows and POSIX paths retain a fixed basename and an ellipsized directory.
+test.each(["C:\\very-long-parent\\worktree", "/very-long-parent/worktree", "worktree"])("P5 splits path %s and exposes the full value", async path => {
+  const api = new FakeApi();
+  api.sessions.find(s => s.id === SID)!.worktree!.path = path;
+  const { user } = await renderDetails(SID, api);
+  const code = valueOf("Worktree").querySelector("code")!;
+  expect(code.querySelector(".name")).toHaveTextContent("worktree");
+  expect(code.textContent).toBe(path);
+  expect(code).toHaveAttribute("aria-label", path);
+  await user.hover(code);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(path);
+});
+
+// S-DT-1, S-CG-1, S-CG-2, S-DT-4: P5 density, stable controls, tokens and scale enrollment.
+test("P5 styles enforce density and stable widths with semantic tokens", () => {
+  for (const css of [detailsCss, changesCss, filesCss, terminalCss, viewerCss]) {
+    expect(css.startsWith("/* @scale-checked */")).toBe(true);
+    expect(css).not.toMatch(/var\(--(?:canvas|surface|bg2|bg3|blue|blue-soft|acc|line|line-strong|text|sub|faint|mono|term|termtext|ok|bad|warn|org)(?:-soft)?\)/);
+    expect(css).not.toContain("overflow-wrap: anywhere");
+  }
+  expect(changesCss).toMatch(/\.chg-row\s*\{[^}]*height:\s*28px/s);
+  expect(changesCss).toMatch(/\.chg-acts\s*\{[^}]*opacity:\s*0\.6/s);
+  expect(changesCss).toMatch(/\.chg-branch\s*\{[^}]*width:\s*136px/s);
+  expect(changesCss).toMatch(/\.chg-commit textarea\s*\{[^}]*font:\s*13px\/20px var\(--font-sans\)/s);
+  expect(changesCss).toContain("background: var(--diff-add-bg)");
+  expect(changesCss).toContain("background: var(--diff-del-bg)");
+  expect(filesCss).toMatch(/\.fl-row\s*\{[^}]*height:\s*24px/s);
+  expect(changesCss).toMatch(/\.chg-st \.sr-only[^}]*clip-path:\s*inset\(50%\)/s);
+  expect(filesCss).toMatch(/\.fl-st \.sr-only[^}]*clip-path:\s*inset\(50%\)/s);
 });
 
 // S-DT-1

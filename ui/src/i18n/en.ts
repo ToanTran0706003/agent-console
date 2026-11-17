@@ -626,4 +626,8 @@ export const en = {
   "files.contents": "Contents of {name}",
   "files.binary": "This is a binary file ({size}); it cannot be shown here.",
   "files.tooLarge": "This file is larger than 1 MB ({size}), so it is not opened here.",
+  // --- P5 details, changes, files ---
+  "details.none": "None",
+  "details.loading": "Loading…",
+  "changes.cleanDescription": "All files in this worktree are saved in git.",
 } as const;
