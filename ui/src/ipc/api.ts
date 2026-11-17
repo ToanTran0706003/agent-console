@@ -182,6 +182,8 @@ export interface Api {
   gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
   /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
   gitCommit(sessionId: string, message: string): Promise<GitStatus>;
+  /** S-SE-12: generate a message from staged changes; errors reject and may take about a minute. */
+  commitMessageSuggest(sessionId: string): Promise<string>;
   /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
   usageList(): Promise<UsageSnapshot[]>;
   /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */

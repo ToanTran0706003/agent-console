@@ -132,7 +132,7 @@ export default {
   "settings.pane.accounts.description": "Manage sign-ins for your AI providers.",
   "settings.pane.appearance.description": "Theme, language and interface scale.",
   "settings.pane.notifications.description": "Choose which agent events notify you.",
-  "settings.pane.git.description": "Branch prefixes and worktree folders.",
+  "settings.pane.git.description": "Branch prefixes, worktree folders and source control.",
   "settings.pane.projects.description": "Project names, branches and ledger preferences.",
   "settings.pane.hosts.description": "Local hosts and detected environments.",
   "settings.pane.shortcuts.description": "Keyboard shortcuts for common actions.",

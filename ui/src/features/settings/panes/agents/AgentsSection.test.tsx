@@ -15,7 +15,8 @@ it("renders the Agents groups in order (single-row settings share one untitled g
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
   await screen.findByLabelText("Default agent");
   expect([...container.querySelectorAll("[data-settings-group-heading]")].map(node => node.textContent)).toEqual([
-    "Permissions", "Installed", "Executable paths", "Keep computer awake", "Launch environment",
+    // S-SE-12 adds session naming through a pane contribution.
+    "Permissions", "Installed", "Executable paths", "Keep computer awake", "Session names", "Launch environment",
   ]);
   for (const entry of pane.entries) {
     expect(entry.descKey, entry.id).toBeTruthy();

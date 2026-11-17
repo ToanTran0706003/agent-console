@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
+import type { GroupOrder } from "../../bindings/GroupOrder";
 import { useT, type Key } from "../../i18n";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -33,6 +34,7 @@ const CONFIRM_MS = 3000;
  */
 export function FileList(props: {
   groups: Record<Group, GitFileStatus[]>;
+  groupOrder: GroupOrder;
   selected: Selection | null;
   busy: boolean;
   onSelect(selection: Selection): void;
@@ -41,6 +43,7 @@ export function FileList(props: {
   onDiscard(path: string): void;
 }) {
   const { groups, selected, busy } = props;
+  const orderedGroups = props.groupOrder === "changes_first" ? [GROUPS[1]!, GROUPS[0]!, GROUPS[2]!] : GROUPS;
   const t = useT();
   const [asking, setAsking] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -60,7 +63,7 @@ export function FileList(props: {
 
   return (
     <>
-      {GROUPS.filter(g => groups[g.id].length > 0).map(g => (
+      {orderedGroups.filter(g => groups[g.id].length > 0).map(g => (
         <section key={g.id} className="chg-group" role="group" aria-label={t(g.label)}>
           <h3 className="chg-gh">
             <span>{t(g.label)}</span>
