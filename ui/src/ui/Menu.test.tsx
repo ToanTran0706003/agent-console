@@ -86,6 +86,23 @@ test("focus leaving the menu closes it", () => {
   expect(close).toHaveBeenCalled();
 });
 
+test("placement above puts the menu over its anchor (the status bar is at the bottom of the window); below is the default", () => {
+  const anchor = anchorButton();
+  anchor.getBoundingClientRect = () => new DOMRect(100, 500, 60, 24);
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+  try {
+    const { unmount } = render(<Menu label="m" anchor={anchor} placement="above" onClose={() => {}} items={one} />);
+    expect(screen.getByRole("menu").style.top).toBe("376px"); // 500 - 120 - 4
+    expect(screen.getByRole("menu").style.left).toBe("100px");
+    unmount();
+    render(<Menu label="m" anchor={anchor} onClose={() => {}} items={one} />);
+    expect(screen.getByRole("menu").style.top).toBe("528px"); // 524 + 4
+  } finally {
+    height.mockRestore();
+    anchor.remove();
+  }
+});
+
 test("menu_clamps_to_viewport", () => {
   Object.defineProperty(window, "innerWidth", { value: 800, configurable: true });
   Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });

@@ -378,7 +378,10 @@ git commit -m "feat(M7-T02): Ctrl K palette with diacritic-insensitive search"
 
 ### Task M7-T03: Usage tracking + status bar
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex), then `usage_list`, `useUsage`, the status bar, its popover and the session counts (implementer B, `m6/ui`).
+> NOTE (M7-T03, 17/11): the pieces later tasks touch. `StatusBar` moved from `ui/src/app/` to `ui/src/features/statusbar/` (the M0 placeholder and its CSS are gone; `App` imports the new one). It loads the usage itself when it mounts (`useUsage.load()`), and `wireStores` calls `subscribeUsage(api)` for `usage-changed`, so a test that renders `<StatusBar />` alone calls `subscribeUsage(api)` too. `FakeApi` keeps `seed.usage: UsageSnapshot[]` (claude 82 % on `acc-claude`, codex 16 % on `acc-codex`, both `seven_day`, resets in the future); `EventPayload` gained `"usage-changed"`. `UsagePopover` is the shared `Menu` over the pressed chip (`placement="above"`), its rows come from `useUsage` and `accountsList()`. The keep-awake button writes the answer of `settingsSet` into `useSettings`, so it works without `wireStores`. `status.*` i18n keys hold the chip, window, reset, awake and count texts (the window labels are `status.window.five_hour|seven_day|seven_day_opus`; any other window shows its own name).
+> DEVIATION: `ui/src/ui/Menu.tsx` (not in the file list) gains an optional `placement?: "below" | "above"` (default below, test `placement above puts the menu over its anchor…`): the bar is at the bottom of the window, where a menu "under the anchor" is pushed back up over the chip itself.
+> DEVIATION: `chips.ts` also exports `chipLevel(percent)` and `resetLine(iso, now, lang)` (the popover's "resets 18:00" / "resetting" line; `formatReset` is the plan's bare time). The percent shown is rounded first and the level is judged on that number, as the plan's test needs (79.6 reads 80 % and warns); a reading that is not a number is ignored.
 
 - [x] Core: write and run failing Rust usage tests before implementation.
 - [x] Core: `UsageTracker`, `account_for_usage`, `Core.usage`, `ChatRuntime::set_usage` (OnceLock), RateLimit recording without transcript persistence, IPC model/event and generated binding.
@@ -421,7 +424,7 @@ git commit -m "feat(M7-T02): Ctrl K palette with diacritic-insensitive search"
   - A keep-awake button: `t('status.awake.' + mode)`. Clicking cycles auto → on → off → auto through `settingsSet({ keep_awake })`. The backend effect arrives in M7-T04.
   - Session counts: `t('status.counts', { working, needYou })`, hidden when both are 0.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn record_upserts_and_emits() {
@@ -464,27 +467,27 @@ test('usage_changed_event_updates_chip', async () => { /* api.emit('usage-change
 test('popover_lists_accounts_and_manage_link', async () => { /* click chip → rows per account; click "Manage accounts…" → useUi.settingsSection === 'accounts' */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features usage`, then `npm --prefix ui test -- src/features/statusbar`. Expected: unresolved imports / missing modules.
 
-- [ ] **Step 3: Implement the backend**
+- [x] **Step 3: Implement the backend**
 
 `UsageTracker`, `account_for_usage`, the `Core` field, the ChatRuntime routing, `usage_list` and the FakeApi. The seed holds snapshots claude 82% (seven_day) and codex 16% (seven_day).
 
-- [ ] **Step 4: Implement the UI**
+- [x] **Step 4: Implement the UI**
 
 `useUsage` (load on App start plus the event subscription), `chips.ts`, `StatusBar`, `UsagePopover`, the CSS (mockup `.sbar`, `.sbi`, `.usg`) and the i18n keys.
 
-- [ ] **Step 5: Run them and confirm they pass**
+- [x] **Step 5: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features usage` and `npm --prefix ui test -- src/features/statusbar`.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src src-tauri/src ui/src/state/usage.ts ui/src/features/statusbar ui/src/app/App.tsx ui/src/ipc ui/src/i18n ui/src/bindings

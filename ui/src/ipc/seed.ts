@@ -9,6 +9,7 @@ import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { Settings } from "../bindings/Settings";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 
 /**
@@ -30,6 +31,8 @@ export type Seed = {
    * Seeded: `s-run` has one staged, one modified and one untracked file. The git commands change these entries.
    */
   gitStatusBySession: Record<string, GitStatus>;
+  /** What `usageList` returns: the latest reading per account and window. Seeded: claude 82 % and codex 16 % on `seven_day`. */
+  usage: UsageSnapshot[];
 };
 
 /** A seed project: ids are fixed (`a`, `b`, `c`; repos `a-api`, `a-mobile`, `b-main`, `c-main`) because later tests use them. */
@@ -193,5 +196,10 @@ export function defaultSeed(): Seed {
         ],
       },
     },
+    usage: [
+      // resets in the future (three days; two hours) whenever the seed is built, so the popover has a time to show
+      { account_id: "acc-claude", provider: "claude", window: "seven_day", used_percent: 82, resets_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString() },
+      { account_id: "acc-codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
+    ],
   };
 }

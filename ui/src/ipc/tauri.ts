@@ -20,6 +20,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -200,5 +201,9 @@ export class TauriApi implements Api {
 
   gitCommit(sessionId: string, message: string): Promise<GitStatus> {
     return invoke<GitStatus>("git_commit", { sessionId, message });
+  }
+
+  usageList(): Promise<UsageSnapshot[]> {
+    return invoke<UsageSnapshot[]>("usage_list");
   }
 }

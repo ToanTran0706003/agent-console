@@ -63,7 +63,8 @@ fn main() {
             commands::git::git_stage,
             commands::git::git_unstage,
             commands::git::git_discard,
-            commands::git::git_commit
+            commands::git::git_commit,
+            commands::usage::usage_list
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");

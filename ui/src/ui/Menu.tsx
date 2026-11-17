@@ -31,7 +31,15 @@ const ITEMS = '[role^="menuitem"]';
  * arrow keys move, Enter or Space activates, Esc and a press outside close it, and focus goes back to
  * the anchor. It is an overlay: shortcuts stay silent while it is open.
  */
-export function Menu(props: { items: MenuItem[]; onClose: () => void; anchor?: HTMLElement; point?: { x: number; y: number }; label: string }) {
+export function Menu(props: {
+  items: MenuItem[];
+  onClose: () => void;
+  anchor?: HTMLElement;
+  /** Under the anchor (the default) or over it, for a button at the bottom of the window such as the status bar's. */
+  placement?: "below" | "above";
+  point?: { x: number; y: number };
+  label: string;
+}) {
   const { items, label } = props;
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -47,7 +55,8 @@ export function Menu(props: { items: MenuItem[]; onClose: () => void; anchor?: H
   useLayoutEffect(() => {
     const el = root.current!;
     const rect = props.anchor?.getBoundingClientRect();
-    const at = props.point ?? (rect ? { x: rect.left, y: rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
+    const above = props.placement === "above";
+    const at = props.point ?? (rect ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
     el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
     el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
   });

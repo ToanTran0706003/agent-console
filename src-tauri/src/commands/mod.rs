@@ -6,6 +6,7 @@ pub mod projects;
 pub mod pty;
 pub mod sessions;
 pub mod system;
+pub mod usage;
 
 /// Runs a core call that touches git or the disk off the async workers.
 pub(crate) async fn blocking<T: Send + 'static>(

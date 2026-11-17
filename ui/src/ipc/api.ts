@@ -13,6 +13,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -21,6 +22,7 @@ export type EventPayload = {
   "session-changed": Session;
   "session-removed": { id: string };
   "transcript-appended": { session_id: string; item: TranscriptItem };
+  "usage-changed": UsageSnapshot;
 };
 export type EventName = keyof EventPayload;
 
@@ -111,4 +113,6 @@ export interface Api {
   gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
   /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
   gitCommit(sessionId: string, message: string): Promise<GitStatus>;
+  /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
+  usageList(): Promise<UsageSnapshot[]>;
 }

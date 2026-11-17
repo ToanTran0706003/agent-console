@@ -4,6 +4,7 @@ import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
 import { subscribeTranscript } from "./transcript";
 import { useUi } from "./ui";
+import { subscribeUsage } from "./usage";
 
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
@@ -23,6 +24,7 @@ export function wireStores(api: Api): () => void {
     api.on("session-removed", ({ id }) => {
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
+    subscribeUsage(api),
   ];
   return () => {
     for (const off of offs) off();

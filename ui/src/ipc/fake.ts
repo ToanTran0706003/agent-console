@@ -17,6 +17,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { defaultSeed, type Seed } from "./seed";
@@ -600,6 +601,11 @@ export class FakeApi implements Api {
     for (const f of status.files) if (staged(f)) f.index = ".";
     if (status.upstream) status.ahead += 1;
     return structuredClone(status);
+  }
+
+  async usageList(): Promise<UsageSnapshot[]> {
+    this.log("usageList");
+    return structuredClone(this.seed.usage);
   }
 
   /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
