@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import { useT, type Key } from "../../i18n";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import type { Group, Selection } from "./diff";
 
 const GROUPS: { id: Group; label: Key }[] = [
@@ -63,7 +64,7 @@ export function FileList(props: {
         <section key={g.id} className="chg-group" role="group" aria-label={t(g.label)}>
           <h3 className="chg-gh">
             <span>{t(g.label)}</span>
-            <span className="chg-count" data-testid="group-count">
+            <span className="chip-count chg-count" data-testid="group-count" aria-label={String(groups[g.id].length)}>
               {groups[g.id].length}
             </span>
           </h3>
@@ -76,11 +77,12 @@ export function FileList(props: {
               const slash = f.path.lastIndexOf("/") + 1;
               return (
                 <li key={f.path} className={`chg-row${on ? " on" : ""}`}>
-                  <button type="button" className="chg-pick" aria-current={on ? "true" : undefined} onClick={() => props.onSelect({ group: g.id, path: f.path })}>
-                    <span className={`chg-st ${look}`} role="img" aria-label={t(word)} title={t(word)}>
-                      {letter}
+                  <button type="button" className="chg-pick" aria-label={`${f.path}, ${t(word)}`} aria-current={on ? "true" : undefined} onClick={() => props.onSelect({ group: g.id, path: f.path })}>
+                    <span className={`chg-st ${look}`} role="img" aria-label={t(word)}>
+                      <span aria-hidden="true">{letter}</span><span className="sr-only">{t(word)}</span>
                     </span>
-                    <span className="chg-path" title={f.renamed_from ? `${f.renamed_from} → ${f.path}` : f.path}>
+                    <Tooltip content={f.renamed_from ? `${f.renamed_from} → ${f.path}` : f.path}>
+                    <span className="chg-path">
                       {f.renamed_from ? (
                         <>
                           <span className="old">{f.renamed_from}</span>
@@ -90,41 +92,46 @@ export function FileList(props: {
                       {slash > 0 ? <span className="dir">{f.path.slice(0, slash)}</span> : null}
                       <span className="name">{f.path.slice(slash)}</span>
                     </span>
+                    </Tooltip>
                   </button>
                   <span className="chg-acts">
                     {g.id === "staged" ? (
+                      <Tooltip content={t("changes.unstageAria", { path: f.path })}>
                       <button
                         type="button"
-                        className="chg-act"
+                        className="btn btn-ghost btn-icon-xs"
                         disabled={busy}
                         aria-label={t("changes.unstageAria", { path: f.path })}
-                        title={t("changes.unstageAria", { path: f.path })}
                         onClick={() => props.onUnstage(f.path)}
                       >
                         <Icon name="min" size={14} />
                       </button>
+                      </Tooltip>
                     ) : (
                       <>
+                        <Tooltip content={confirming ? `${t("changes.discardConfirm")} ${f.path}` : t("changes.discardAria", { path: f.path })}>
                         <button
                           type="button"
-                          className={`chg-act ask${confirming ? " on" : ""}`}
+                          className={`btn btn-ghost btn-icon-xs${confirming ? " chg-confirm" : ""}`}
                           disabled={busy}
                           aria-label={confirming ? `${t("changes.discardConfirm")} ${f.path}` : t("changes.discardAria", { path: f.path })}
-                          title={t("changes.discardAria", { path: f.path })}
                           onClick={() => discard(g.id, f.path)}
                         >
-                          {confirming ? <span>{t("changes.discardConfirm")}</span> : <Icon name="undo" size={14} />}
+                          <Icon name={confirming ? "trash" : "undo"} size={14} />
+                          {confirming ? <span className="sr-only">{t("changes.discardConfirm")}</span> : null}
                         </button>
+                        </Tooltip>
+                        <Tooltip content={t("changes.stageAria", { path: f.path })}>
                         <button
                           type="button"
-                          className="chg-act"
+                          className="btn btn-ghost btn-icon-xs"
                           disabled={busy}
                           aria-label={t("changes.stageAria", { path: f.path })}
-                          title={t("changes.stageAria", { path: f.path })}
                           onClick={() => props.onStage(f.path)}
                         >
                           <Icon name="plus" size={14} />
                         </button>
+                        </Tooltip>
                       </>
                     )}
                   </span>

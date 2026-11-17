@@ -10,6 +10,7 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { Tooltip } from "../../ui/Tooltip";
 import { useSessionChanges } from "../changes/useSessionChanges";
 import { FileTree } from "./FileTree";
 import { absolutePath, marksOf, rowsOf, rowsOfPaths, type Row } from "./tree";
@@ -103,18 +104,20 @@ export function FilesView(props: { sessionId: string }) {
       <header className="fl-head">
         <div className="fl-search">
           <Icon name="search" size={14} />
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t("files.filter")} placeholder={t("files.filterPh")} />
+          <input className="input input-compact" type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t("files.filter")} placeholder={t("files.filterPh")} />
           {query !== "" ? (
-            <button type="button" className="fl-clear" aria-label={t("files.clear")} title={t("files.clear")} onClick={() => setQuery("")}>
+            <span className="fl-clear"><Tooltip content={t("files.clear")}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("files.clear")} onClick={() => setQuery("")}>
               <Icon name="x" size={12} />
             </button>
+            </Tooltip></span>
           ) : null}
         </div>
+        <Tooltip content={t("changes.refresh")}>
         <button
           type="button"
-          className="fl-refresh"
+          className="btn btn-ghost btn-icon-xs"
           aria-label={t("changes.refresh")}
-          title={t("changes.refresh")}
           onClick={() => {
             void useFiles.getState().refresh(api, sessionId);
             void useChanges.getState().load(api, sessionId);
@@ -122,6 +125,7 @@ export function FilesView(props: { sessionId: string }) {
         >
           <Icon name="refresh" size={14} />
         </button>
+        </Tooltip>
       </header>
       {shownError !== null ? (
         <p className="fl-error" role="alert">

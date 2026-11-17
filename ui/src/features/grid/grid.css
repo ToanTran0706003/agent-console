@@ -1,4 +1,4 @@
-/* the split view (M7-T01): the mockup's final `.gbar`, `.gf`, `.gridv` and `.mini.gc` on tokens, a grey canvas with raised panes */
+/* @scale-checked */
 .split {
   display: flex;
   flex: 1;
@@ -6,100 +6,75 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--canvas);
+  background: var(--background);
+  color: var(--foreground);
 }
-
-/* the top bar: how many, the pills, the keys */
 .gbar {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px 0;
+  padding: 12px 16px 0;
 }
 .gcount {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  min-width: 208px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .gfs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  margin-left: 10px;
 }
 .gf {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg3);
-  color: var(--sub);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
+  width: 104px;
 }
 .gf b {
-  color: var(--text);
+  min-width: 24px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
-.gf:hover {
-  color: var(--text);
-}
-.gf.on {
-  background: var(--text);
-  color: var(--surface);
-}
-.gf.on b {
-  color: var(--surface);
+.gf[aria-pressed="true"] {
+  background: var(--accent);
+  font-weight: 600;
 }
 .gf .d {
   display: inline-block;
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
 }
 .gf .d.need {
-  background: var(--bad);
+  background: var(--agent-question);
 }
 .gf .d.running {
-  background: var(--ok);
+  background: var(--agent-working);
 }
 .gf .d.sleeping {
-  background: var(--warn);
+  background: var(--muted-foreground);
 }
-.gkeyb {
-  width: 30px;
-  height: 30px;
+.gbar > .tooltip-trigger {
   margin-left: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--sub);
-  font-size: 15px;
-  cursor: help;
 }
-.gkeyb:hover {
-  color: var(--text);
-}
-
-/* the panes */
 .gridv {
   display: grid;
   flex: 1;
   grid-auto-rows: minmax(150px, 1fr);
   gap: 12px;
   min-height: 0;
-  padding: 14px;
+  padding: 16px;
 }
 .gnone {
   margin: 0;
   padding: 40px;
-  color: var(--sub);
+  color: var(--muted-foreground);
   text-align: center;
 }
 .gp {
@@ -108,15 +83,13 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--surface);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 6px 18px rgba(0, 0, 0, 0.06);
+  background: var(--card);
+  color: var(--card-foreground);
 }
 .gp.sel {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .gp-head {
@@ -124,63 +97,66 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 8px 12px;
 }
-.gp-title {
+.gp-head > .tooltip-trigger {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font-size: 13.5px;
+}
+.btn.gp-title { /* .btn centres its content; a card title reads from the left edge */
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  text-align: left;
+}
+.gp-title > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
-}
-.gp-title:hover {
-  color: var(--acc);
 }
 .gp-chip {
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  color: var(--sub);
+  width: 104px;
+  color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 600;
+  line-height: 16px;
   white-space: nowrap;
 }
 .gp-chip.work {
-  color: var(--warn);
+  color: var(--agent-working);
 }
 .gp-chip.attention {
-  color: var(--org);
+  color: var(--agent-question-text);
 }
 .gp-chip.fail {
-  color: var(--bad);
+  color: var(--destructive);
 }
 .gp-chip.done {
-  color: var(--ok);
+  color: var(--status-success);
 }
-
-/* what the session needs, in one block */
 .gp-need {
   flex: 1;
   min-height: 0;
   padding: 0 12px;
   overflow: hidden;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 18px;
 }
 .gp-need.perm {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
+.gp-need > .tooltip-trigger {
+  max-width: 100%;
 }
 .gp-text {
   display: -webkit-box;
@@ -190,82 +166,44 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
-  color: var(--bad);
+  color: var(--destructive);
 }
 .gp-tool {
-  color: var(--sub);
+  color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 600;
+  line-height: 16px;
+  font-weight: 500;
 }
 .gp-cmd {
   display: block;
-  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 5px 8px;
+  padding: 4px 8px;
   overflow: hidden;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg2);
-  font: 12px var(--mono);
+  background: var(--muted);
+  font: 400 12px/18px var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* the answer and the reply box */
 .gp-act {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px 10px;
+  gap: 8px;
+  padding: 8px 12px 12px;
 }
 .gp-btns {
   display: flex;
-  gap: 6px;
-}
-.gp-btn {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.gp-btn:hover {
-  background: var(--bg3);
-}
-.gp-btn.ok {
-  background: var(--ok);
-  color: #fff;
-}
-.gp-btn.ok:hover {
-  background: var(--ok);
-  filter: brightness(1.08);
-}
-[data-theme="dark"] .gp-btn.ok {
-  color: #06210d;
-}
-.gp-btn.no {
-  color: var(--bad);
+  gap: 8px;
 }
 .gp-reply {
-  box-sizing: border-box;
   width: 100%;
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 15px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 13px;
 }
-.gp-reply:focus {
-  outline: 0;
-  box-shadow: 0 0 0 2px var(--acc);
-}
-.gp-reply:disabled {
-  opacity: 0.6;
+.gp-no-reply {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
 }

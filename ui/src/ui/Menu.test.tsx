@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Menu, type MenuItem } from "./Menu";
@@ -115,4 +115,43 @@ test("menu_clamps_to_viewport", () => {
   const el = screen.getByRole("menu");
   expect(el.style.left).toBe("592px");   // min(790, 800 - 200 - 8)
   expect(el.style.top).toBe("492px");    // min(590, 600 - 100 - 8)
+});
+
+// S-SB-10: flipping must leave the trigger's row unobscured.
+test("P7 anchored menu flips above instead of clamping across the trigger", () => {
+  const anchor = anchorButton();
+  anchor.getBoundingClientRect = () => new DOMRect(100, 540, 60, 28);
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+  try {
+    render(<Menu label="m" anchor={anchor} onClose={() => {}} items={one} />);
+    expect(screen.getByRole("menu").style.top).toBe("416px");
+  } finally { height.mockRestore(); anchor.remove(); }
+});
+
+test("P7 context menus with a visible anchor stay outside its row and follow it on resize", () => {
+  const anchor = anchorButton();
+  let top = 100;
+  anchor.getBoundingClientRect = () => new DOMRect(100, top, 60, 28);
+  try {
+    render(<Menu label="m" anchor={anchor} point={{ x: 120, y: 110 }} onClose={() => {}} items={one} />);
+    expect(screen.getByRole("menu").style.top).toBe("132px");
+    top = 140;
+    fireEvent(window, new Event("resize"));
+    expect(screen.getByRole("menu").style.top).toBe("172px");
+  } finally { anchor.remove(); }
+});
+
+test("P7 separates destructive items last, skips disabled items and exposes descriptions", async () => {
+  render(<Menu label="m" onClose={() => {}} items={[
+    { kind: "item", label: "Delete", danger: true, onSelect: () => {} },
+    { kind: "item", label: "Unavailable", disabled: true, onSelect: () => {} },
+    { kind: "item", label: "Current", description: "Current branch", checked: true, onSelect: () => {} },
+  ]} />);
+  const menu = screen.getByRole("menu");
+  expect(menu.lastElementChild).toHaveTextContent("Delete");
+  expect(menu.lastElementChild?.previousElementSibling).toHaveAttribute("role", "separator");
+  expect(screen.getByRole("menuitem", { name: "Unavailable" })).toBeDisabled();
+  expect(screen.getByRole("menuitemradio", { name: /Current/ })).toHaveFocus();
+  expect(screen.getByText("Current branch").tagName).toBe("SMALL");
+  expect(menu.querySelector("svg")).toHaveAttribute("width", "15");
 });

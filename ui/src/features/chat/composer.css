@@ -1,244 +1,168 @@
-/* the message box and what hangs on it (M4-T09): the mockup's `.compose`, `.qc`, `.catts`, `.cstate` on tokens */
+/* @scale-checked */
 .composer {
   flex: none;
-  background: var(--surface);
+  width: calc(100% - 48px);
+  max-width: var(--chat-max);
+  margin: 0 auto;
+  padding: 0 0 16px;
+  background: var(--background);
 }
-
-/* the messages waiting for the turn to end */
+.compose {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--chat-composer-border);
+  border-radius: 14px;
+  background: var(--background);
+}
+.compose:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--ring-halo);
+}
+.compose textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 176px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: 400 14px/20px var(--font-sans);
+  resize: none;
+  field-sizing: content;
+}
+.compose textarea::placeholder {
+  color: var(--muted-foreground);
+}
+/* The parent supplies the focus ring around the whole control. */
+.compose textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.compose .stop:hover {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+.compose .stop .i rect {
+  fill: currentColor;
+}
 .qcards {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 16px 0;
+  padding: 0 0 8px;
 }
 .qch {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--sub);
+  color: var(--muted-foreground);
   font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
-.qch span {
+.qch > span {
   display: inline-flex;
   flex: 1;
   align-items: center;
-  gap: 5px;
-}
-.qlink {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--acc);
-  font-size: 12px;
-  cursor: pointer;
-}
-.qlink:hover {
-  text-decoration: underline;
+  gap: 4px;
 }
 .qc {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 6px 6px 12px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 12px;
-  background: var(--bg2);
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+.qc > .tooltip-trigger {
+  flex: 1;
+  min-width: 0;
 }
 .qc .qt {
+  display: block;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.qc .qb {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--bg3);
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.qc .qb:hover {
-  background: var(--blue-soft);
-  color: var(--acc);
-}
-
-/* the files that go with the message */
 .catts {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 16px 0;
+  padding: 0 0 8px;
 }
-.catts .fchip {
-  padding: 0 4px 0 9px;
-}
-.catts .fchip button {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--sub);
-  cursor: pointer;
-}
-.catts .fchip button:hover {
-  background: var(--blue-soft);
-  color: var(--acc);
-}
-
-/* what Enter does now */
-.cstate {
-  display: flex;
+.fchip-name {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 20px 0;
-  color: var(--sub);
-  font-size: 12px;
-}
-.cstate i {
-  display: inline-block;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.cstate i.work {
-  background: var(--warn);
-}
-.cstate i.attention {
-  background: var(--org);
-}
-.cstate i.fail {
-  background: var(--bad);
-}
-
-/* attach · the box · Send, which is Stop while the agent works and there is nothing to send */
-.compose {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 10px 16px 6px;
-}
-.compose textarea {
-  flex: 1;
+  gap: 4px;
   min-width: 0;
-  min-height: 38px;
-  max-height: 160px;
-  padding: 9px 18px;
-  border: 0;
-  border-radius: 19px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 15px;
-  line-height: 20px;
-  resize: none;
-  field-sizing: content;
 }
-.compose textarea:focus {
-  outline: 0;
-  box-shadow: 0 0 0 2px var(--acc);
-}
-.compose button.ib {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--acc);
-  cursor: pointer;
-}
-.compose button.ib:hover {
-  background: var(--blue-soft);
-}
-.compose button.ib.send {
-  background: var(--blue);
-  color: #fff;
-}
-.compose button.ib.send:hover {
-  background: #174be0;
-}
-.compose button.ib.send:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.compose button.ib.stop {
-  background: var(--text);
-  color: var(--surface);
-}
-.compose button.ib.stop:hover {
-  background: var(--bad);
-  color: #fff;
-}
-.compose button.ib.stop .i rect {
-  fill: currentColor;
-}
-
-/* the slash commands of the agent, above the box (S-CH-10); the box keeps the cursor, the list only shows */
-.compose {
-  position: relative;
+.cstate {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
 }
 .slash {
   position: absolute;
-  z-index: 20;
-  right: 16px;
-  bottom: 100%;
-  left: 16px;
+  z-index: var(--z-popover);
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
   max-height: min(320px, 45vh);
   padding: 6px;
-  overflow-x: hidden; /* a long name or hint is cut with an ellipsis, nothing scrolls sideways */
+  overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow), 0 16px 48px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--menu-border);
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-menu);
 }
 .slash-item {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-height: 32px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  font-size: 13.5px;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 16px;
   cursor: pointer;
+  transition: background-color var(--dur-base) var(--ease-standard);
 }
-.slash-item.on {
-  background: var(--blue-soft);
+.slash-item.on, .slash-item:hover {
+  background: var(--focus-fill-menu);
+}
+.slash-item:active {
+  background: var(--active-fill);
 }
 .slash-name {
   flex: none;
   max-width: 60%;
   overflow: hidden;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.slash-item.on .slash-name {
-  color: var(--acc);
 }
 .slash-arg {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
   overflow: hidden;
-  color: var(--faint);
-  font-family: var(--mono);
-  font-size: 12px;
+  color: var(--muted-foreground);
+  font: 400 12px/16px var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -246,12 +170,18 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--sub);
+  color: var(--muted-foreground);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.slash-item > .tooltip-trigger {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
 .slash-none {
-  padding: 8px 14px;
-  color: var(--sub);
+  padding: 8px 12px;
+  color: var(--muted-foreground);
   font-size: 12.5px;
+  line-height: 18px;
 }

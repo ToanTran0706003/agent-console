@@ -10,6 +10,7 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { GridPane } from "./GridPane";
 import { filterGrid, GRID_FILTERS, gridColumns, type GridFilter } from "./layout";
 import "./grid.css";
@@ -150,15 +151,15 @@ export function SplitView() {
         </div>
         <div className="gfs">
           {GRID_FILTERS.map(f => (
-            <button key={f} type="button" className={`gf${filter === f ? " on" : ""}`} aria-pressed={filter === f} onClick={() => choose(f)}>
+            <button key={f} type="button" className={`btn btn-ghost btn-xs gf${filter === f ? " on" : ""}`} aria-pressed={filter === f} onClick={() => choose(f)}>
               {f === "all" ? null : <i className={`d ${f}`} aria-hidden="true" />}
               {t(`grid.${f}`)} <b>{counts[f]}</b>
             </button>
           ))}
         </div>
-        <button type="button" className="gkeyb" title={t("grid.keys")} aria-label={t("grid.shortcuts")} onClick={() => flash(t("grid.keys"))}>
-          ⌨
-        </button>
+        <Tooltip content={t("grid.keys")}><button type="button" className="btn btn-ghost btn-icon-sm gkeyb" aria-label={t("grid.shortcuts")} onClick={() => flash(t("grid.keys"))}>
+          <Icon name="info" size={16} />
+        </button></Tooltip>
       </div>
       {shown.length === 0 ? (
         <p className="gnone">{t("grid.empty")}</p>

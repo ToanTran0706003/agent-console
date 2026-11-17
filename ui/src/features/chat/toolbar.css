@@ -1,45 +1,68 @@
-/* the chips under the message box: what the agent may do without asking (S-PM-1), later the model and the context */
+/* @scale-checked */
 .ctools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 0 20px 12px;
+  gap: 4px;
+  height: 32px;
+  min-width: 0;
 }
-.cchip {
-  display: inline-flex;
+.ccontrols {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 13px;
-  background: var(--bg2);
-  color: var(--sub);
-  font-size: 12px;
-  cursor: pointer;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.cchip:hover,
-.cchip[aria-expanded="true"] {
-  background: var(--bg3);
-  color: var(--text);
+.ctools-spacer {
+  flex: 1;
 }
-.cchip:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--acc);
+.ccontrols > .tooltip-trigger, .ctools > .tooltip-trigger {
+  flex: none;
 }
-/* no permission check at all: red, and it stays red */
+/* C1: each chip is as wide as its longest option (ChipLabel's sizer), capped; the value never truncates at a fixed width. */
+.cchip-mode {
+  max-width: 200px;
+}
+.cchip-model {
+  max-width: 200px;
+}
+.cchip-effort {
+  max-width: 140px;
+}
+.cchip-context {
+  width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+.cchip-label {
+  display: inline-grid;
+  grid-template-columns: minmax(0, auto);
+  min-width: 0;
+  text-align: left;
+}
+.cchip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cchip-label::after {
+  content: attr(data-longest);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.cchip > .i {
+  flex: none;
+}
+.cchip > .i:not(:last-child) {
+  width: 14px;
+  height: 14px;
+}
 .cchip.mode-bypass {
-  background: var(--bad-soft);
-  color: var(--bad);
-  font-weight: 600;
-}
-.cchip.mode-bypass:hover,
-.cchip.mode-bypass[aria-expanded="true"] {
-  background: var(--bad-soft);
-  color: var(--bad);
+  color: var(--destructive);
 }
 .cchip.context-warning {
-  color: var(--warn);
-  background: var(--warn-soft);
+  color: var(--status-warning-text);
 }

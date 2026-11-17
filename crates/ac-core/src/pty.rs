@@ -133,9 +133,12 @@ impl Entry {
         }
         // Same lock order as subscribe: the snapshot and subscriber swap are atomic
         // with respect to publishing, so attachment neither loses nor repeats bytes.
-        let mut backlog = self.backlog.lock().unwrap();
+        let mut backlog = self.backlog.lock().unwrap_or_else(PoisonError::into_inner);
         backlog.push(&data);
-        let subscriber = self.subscriber.lock().unwrap();
+        let subscriber = self
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         drop(backlog);
         if let Some(subscriber) = subscriber.as_ref() {
             subscriber(data);
@@ -183,7 +186,7 @@ impl PtyManager {
     }
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries
             .get(key)
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
@@ -232,7 +235,10 @@ impl PtyManager {
             // WinChildKiller::kill incorrectly reports successful termination as
             // an error; the original WinChild::kill avoids that cloned-killer bug.
             let status = loop {
-                let mut child = waiting.killer.lock().unwrap();
+                let mut child = waiting
+                    .killer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 match child.try_wait() {
                     Ok(Some(_)) => break child.wait(),
                     Err(error) => break Err(error),
@@ -241,9 +247,17 @@ impl PtyManager {
                 drop(child);
                 std::thread::sleep(std::time::Duration::from_millis(10));
             };
-            let master = waiting.master.lock().unwrap().take();
+            let master = waiting
+                .master
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
             drop(master);
-            waiting.writer.lock().unwrap().take();
+            waiting
+                .writer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
             status
         });
         std::thread::spawn(move || {
@@ -279,8 +293,11 @@ impl PtyManager {
 
     pub fn subscribe(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<String> {
         let entry = self.entry(key)?;
-        let backlog = entry.backlog.lock().unwrap();
-        *entry.subscriber.lock().unwrap() = Some(on_data);
+        let backlog = entry.backlog.lock().unwrap_or_else(PoisonError::into_inner);
+        *entry
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(on_data);
         Ok(backlog.snapshot())
     }
 
@@ -288,9 +305,12 @@ impl PtyManager {
     /// arrives while the backlog is being handed over waits for it.
     pub fn watch(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<()> {
         let sink = Arc::new(Mutex::new(on_data));
-        let backlog_turn = sink.lock().unwrap();
+        let backlog_turn = sink.lock().unwrap_or_else(PoisonError::into_inner);
         let live = sink.clone();
-        let backlog = self.subscribe(key, Box::new(move |data| (live.lock().unwrap())(data)))?;
+        let backlog = self.subscribe(
+            key,
+            Box::new(move |data| (live.lock().unwrap_or_else(PoisonError::into_inner))(data)),
+        )?;
         if !backlog.is_empty() {
             backlog_turn(backlog);
         }
@@ -299,7 +319,7 @@ impl PtyManager {
 
     pub fn write(&self, key: &str, data: &str) -> Result<()> {
         let entry = self.entry(key)?;
-        let mut writer = entry.writer.lock().unwrap();
+        let mut writer = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = writer
             .as_mut()
             .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
@@ -310,7 +330,7 @@ impl PtyManager {
 
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         let entry = self.entry(key)?;
-        let master = entry.master.lock().unwrap();
+        let master = entry.master.lock().unwrap_or_else(PoisonError::into_inner);
         master
             .as_ref()
             .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?
@@ -322,10 +342,20 @@ impl PtyManager {
         self.entry(key)?.kill()
     }
 
+    /// Discard a closed terminal's backlog, subscriber and process handles.
+    pub fn forget(&self, key: &str) -> Result<()> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = entries.get(key) {
+            entry.kill()?;
+        }
+        entries.remove(key);
+        Ok(())
+    }
+
     pub fn is_alive(&self, key: &str) -> bool {
         self.entries
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .get(key)
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
@@ -348,7 +378,7 @@ impl PtyManager {
     fn entry(&self, key: &str) -> Result<Arc<Entry>> {
         self.entries
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .get(key)
             .cloned()
             .ok_or_else(|| CoreError::NotFound(format!("PTY: {key}")))
@@ -377,6 +407,42 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-TM-1
+    #[cfg(windows)]
+    #[test]
+    fn subscriber_panic_does_not_poison_later_pty_operations() {
+        let manager = PtyManager::new();
+        manager
+            .open(
+                "panic",
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: std::env::temp_dir(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks::none(),
+            )
+            .unwrap();
+        let entry = manager.entry("panic").unwrap();
+        manager
+            .subscribe("panic", Box::new(|_| panic!("subscriber failed")))
+            .unwrap();
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || entry.publish("output".into())
+        ))
+        .is_err());
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            manager.subscribe("panic", Box::new(|_| {})).unwrap();
+            manager.write("panic", "echo recovered\r\n").unwrap();
+            assert!(manager.is_alive("panic"));
+        }));
+        manager.kill_all();
+        assert!(result.is_ok(), "subscriber panic poisoned PTY operations");
+    }
 
     #[test]
     fn utf8_stream_joins_split_char() {

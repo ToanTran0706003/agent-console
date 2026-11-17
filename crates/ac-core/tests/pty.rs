@@ -137,3 +137,28 @@ fn kill_fires_on_exit_once_and_open_twice_errors() {
     m.kill_all();
     assert_eq!(n.load(SeqCst), 1);
 }
+
+// S-TM-2
+#[test]
+fn forget_removes_a_running_pty_and_releases_its_process() {
+    let m = PtyManager::new();
+    let (tx, rx) = mpsc::channel();
+    m.open(
+        "forget",
+        spec("cmd.exe", &["/D", "/Q"]),
+        PtyHooks {
+            on_bytes: Box::new(|_| {}),
+            on_exit: Box::new(move |code| tx.send(code).unwrap()),
+        },
+    )
+    .unwrap();
+    assert!(m.is_alive("forget"));
+    m.forget("forget").unwrap();
+    assert!(!m.is_alive("forget"));
+    assert!(matches!(
+        m.write("forget", "late"),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    m.forget("forget").unwrap();
+}

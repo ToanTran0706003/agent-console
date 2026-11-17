@@ -32,12 +32,28 @@ async function renderChat(sessionId: string, { api = new FakeApi(), wired = fals
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
+// S-CH-4, S-CH-8: P4 C4: a single bordered composer owns all controls, with the hint below.
+test("composer contains textarea, attachments and toolbar actions in one surface", async () => {
+  const { container, api } = await renderChat("s-run");
+  act(() => api.dropFiles(["C:\\w\\a.png"]));
+  const compose = container.querySelector(".compose")!;
+  expect(compose).toContainElement(box());
+  expect(compose).toContainElement(screen.getByRole("button", { name: "Đính kèm file" }));
+  expect(compose).toContainElement(screen.getByRole("button", { name: "Gửi" }));
+  expect(compose).toContainElement(container.querySelector(".ctools"));
+  expect(compose).toContainElement(container.querySelector(".catts"));
+  expect(box()).toHaveAttribute("rows", "2");
+  const hint = container.querySelector(".cstate")!;
+  expect(compose.nextElementSibling).toBe(hint);
+  expect(hint.querySelector("i")).toBeNull();
+});
+
 // S-CH-4, S-GL-6
 test("send_is_a_button_in_tab_order", async () => {
   const { user } = await renderChat("s-wait");
   await user.click(box());
   await user.keyboard("hi");
-  await user.tab();
+  for (let i = 0; i < 6 && document.activeElement !== screen.getByRole("button", { name: "Gửi" }); i++) await user.tab();
   expect(screen.getByRole("button", { name: "Gửi" })).toHaveFocus();
 });
 

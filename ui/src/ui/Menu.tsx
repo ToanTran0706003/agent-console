@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./Icon";
 import { isTopOverlay, useOverlayStore } from "./overlay";
+import "./primitives.css";
 import "./menu.css";
 
 export type MenuItem =
@@ -16,6 +17,8 @@ export type MenuItem =
       kbd?: string;
       /** Present (true or false) makes this a radio item with a check mark. */
       checked?: boolean;
+      disabled?: boolean;
+      description?: string;
       /** Stay open after `onSelect`. */
       keepOpen?: boolean;
     }
@@ -24,7 +27,7 @@ export type MenuItem =
   | { kind: "custom"; node: ReactNode };
 
 const MARGIN = 8;
-const ITEMS = '[role^="menuitem"]';
+const ITEMS = '[role^="menuitem"]:not(:disabled)';
 
 /**
  * A popup menu at a point (right click) or under an anchor (a ⋯ button): clamped inside the window,
@@ -40,7 +43,14 @@ export function Menu(props: {
   point?: { x: number; y: number };
   label: string;
 }) {
-  const { items, label } = props;
+  const { label } = props;
+  const danger = props.items.filter(item => item.kind === "item" && item.danger);
+  const regular = props.items.filter(item => item.kind !== "item" || !item.danger);
+  const items: MenuItem[] = danger.length ? [
+    ...regular,
+    ...(regular.length && regular.at(-1)?.kind !== "sep" ? [{ kind: "sep" } as const] : []),
+    ...danger,
+  ] : regular;
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -53,12 +63,26 @@ export function Menu(props: {
   // Placed under the anchor or at the point, then pulled back inside the window. Runs after every
   // render: the confirm text can make the menu wider.
   useLayoutEffect(() => {
-    const el = root.current!;
-    const rect = props.anchor?.getBoundingClientRect();
-    const above = props.placement === "above";
-    const at = props.point ?? (rect ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : { x: MARGIN, y: MARGIN });
-    el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
-    el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+    function position() {
+      const el = root.current!;
+      const rect = props.anchor?.getBoundingClientRect();
+      const anchored = rect && (!props.point || rect.height > 0);
+      const below = rect ? window.innerHeight - rect.bottom - 4 - MARGIN : 0;
+      const aboveSpace = rect ? rect.top - 4 - MARGIN : 0;
+      const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
+      const above = props.placement === "above" ? aboveSpace >= desiredHeight || aboveSpace >= below : below < desiredHeight && aboveSpace > below;
+      if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
+      const at = anchored ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : props.point ?? { x: MARGIN, y: MARGIN };
+      el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
+      el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+    }
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+    };
   });
 
   useEffect(() => {
@@ -68,7 +92,7 @@ export function Menu(props: {
 
   useEffect(() => {
     const el = root.current!;
-    (el.querySelector<HTMLElement>(ITEMS) ?? el).focus();
+    (el.querySelector<HTMLElement>(ITEMS) ?? el.querySelector<HTMLElement>("select, input, button:not(:disabled)") ?? el).focus();
   }, []);
 
   function close(giveFocusBack = true) {
@@ -124,7 +148,7 @@ export function Menu(props: {
   return createPortal(
     <div
       ref={root}
-      className="menu"
+      className="menu menu-surface"
       role="menu"
       aria-label={label}
       tabIndex={-1}
@@ -148,13 +172,14 @@ export function Menu(props: {
             type="button"
             role={radio ? "menuitemradio" : "menuitem"}
             aria-checked={radio ? item.checked : undefined}
+            disabled={item.disabled}
             tabIndex={-1}
             className={`menu-item${item.danger ? " danger" : ""}${asking ? " confirm" : ""}`}
             onClick={() => activate(i, item)}
           >
-            {radio ? <span className="ck">{item.checked ? <Icon name="check" size={14} /> : null}</span> : item.icon ? <Icon name={item.icon} /> : null}
-            <span className="menu-label">{asking ? item.confirmLabel : item.label}</span>
-            {item.kbd ? <kbd aria-hidden="true">{item.kbd}</kbd> : null}
+            {radio ? <span className="ck">{item.checked ? <Icon name="check" size={15} strokeWidth={1.5} /> : null}</span> : item.icon ? <Icon name={item.icon} size={15} strokeWidth={1.5} /> : null}
+            <span className="menu-label">{asking ? item.confirmLabel : item.label}{item.description ? <small>{item.description}</small> : null}</span>
+            {item.kbd ? <kbd className="kbd" aria-hidden="true">{item.kbd}</kbd> : null}
           </button>
         );
       })}

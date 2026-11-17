@@ -29,6 +29,18 @@ const listed = (api: FakeApi) => calls(api, "filesList").map(c => c.args[1]);
 const item = (name: string | RegExp) => screen.getByRole("treeitem", { name });
 const names = () => screen.queryAllByRole("treeitem").map(e => e.querySelector(".fl-name")?.textContent);
 
+// S-DT-4, S-DT-5: P5 filter primitive, 12px indentation and non-colour git state.
+test("P5 files uses compact filter and accessible git letters", async () => {
+  const { container, user } = await renderFiles();
+  expect(screen.getByRole("searchbox", { name: "Lọc theo tên" })).toHaveClass("input", "input-compact");
+  await user.click(await screen.findByRole("treeitem", { name: "src" }));
+  expect(await screen.findByRole("treeitem", { name: "queries" })).toHaveStyle({ paddingLeft: "min(20px, 50%)" });
+  await user.click(item("queries"));
+  const orders = await screen.findByRole("treeitem", { name: /orders\.sql/ });
+  expect(orders.querySelector(".sr-only")).toHaveTextContent("Đã sửa");
+  expect(container.querySelector("[title]")).toBeNull();
+});
+
 // S-DT-4
 test("the tree shows the folder's own entries first: folders, then files, and asks for nothing else", async () => {
   const { api } = await renderFiles();

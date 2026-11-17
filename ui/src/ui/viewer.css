@@ -1,47 +1,5 @@
-/* The viewer that replaces the chat or the terminal in the main area: a bar with the way back, then the body. */
-
-.vw {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  container-type: inline-size; /* a narrow main area (the Details pane is open) gets slimmer diff gutters */
-  background: var(--surface);
-}
-.vw-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-.vw-back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 12px 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.vw-back:hover {
-  background: var(--bg3);
-}
-.vw-title {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
+/* @scale-checked */
+.vw { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; background: var(--background); }
+.vw-bar { display: flex; flex: none; align-items: center; gap: 12px; min-height: 44px; padding: 4px 16px; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 18px; }
+.vw-title { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.vw-title > .tooltip-trigger { min-width: 0; max-width: 100%; }

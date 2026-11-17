@@ -85,7 +85,7 @@ test("user bubbles sit right, agent bubbles left, with the attachments of the me
   expect(screen.getByText("On it.").closest(".tr-row")).toHaveClass("other");
 });
 
-test("consecutive bubbles of one side are one group: only the first and last keep the full corner", () => {
+test("consecutive messages preserve first and last grouping classes", () => {
   show([textItem("a:0", "one"), textItem("a:1", "two"), textItem("a:2", "three")]);
   const bubbles = ["one", "two", "three"].map(t => screen.getByText(t).closest(".bub")!);
   expect(bubbles.map(b => [b.classList.contains("f"), b.classList.contains("l")])).toEqual([
@@ -117,7 +117,10 @@ test("a tool group says what ran, opens to its tools and closes again", async ()
   expect(rows[1]).toHaveTextContent("1 failed");
   expect(rows[1]).toHaveTextContent("denied by policy");
   expect(rows[1]).not.toHaveTextContent("second line");
-  expect(rows[1]?.querySelector(".tg-out")).toHaveAttribute("title", "denied by policy"); // the tooltip holds what the two clamped lines may cut
+  const preview = rows[1]?.querySelector(".tg-out")!;
+  expect(preview).not.toHaveAttribute("title");
+  await user.hover(preview.parentElement!);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("denied by policy");
   expect(rows[2]).toHaveTextContent("Working"); // started, not finished: still running
   await user.click(head);
   expect(head).toHaveAttribute("aria-expanded", "false");

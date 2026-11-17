@@ -1,34 +1,61 @@
-// One file for the store, `flash()` and `<Flash />`. The plan's `flash.ts` + `Flash.tsx` differ only in
-// case, so on Windows the resolver and TypeScript (TS1261) read both as the same path: always import
-// this module as "ui/flash".
+// Keep the store, flash() and Flash in one file: Windows treats flash.ts and Flash.tsx as the same path.
+import { createPortal } from "react-dom";
 import { create } from "zustand";
+import { useT } from "../i18n";
 import { resetters } from "../state/registry";
+import { Icon } from "./Icon";
+import { Tooltip } from "./Tooltip";
 import "./flash.css";
 
-/** The message `<Flash />` shows, or `null`. */
-export const useFlash = create<{ text: string | null }>()(() => ({ text: null }));
+type FlashOptions = {
+  kind?: "info" | "success" | "warning" | "error";
+  body?: string;
+  persistent?: boolean;
+  action?: { label: string; onClick(): void };
+};
+type Message = FlashOptions & { id: number; text: string };
+/** text remains the latest message for existing callers inspecting feedback. */
+export const useFlash = create<{ text: string | null; messages: Message[] }>()(() => ({ text: null, messages: [] }));
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+let nextId = 0;
 
-const SHOW_MS = 2600;
-let hideTimer: ReturnType<typeof setTimeout> | undefined;
+function dismiss(id: number) {
+  clearTimeout(timers.get(id));
+  timers.delete(id);
+  useFlash.setState(state => {
+    const messages = state.messages.filter(message => message.id !== id);
+    return { messages, text: messages.at(-1)?.text ?? null };
+  });
+}
 
-/** Show a short message at the bottom of the window for 2.6 s (copied, deleted, an error from a command). */
-export function flash(text: string): void {
-  clearTimeout(hideTimer);
-  useFlash.setState({ text });
-  hideTimer = setTimeout(() => useFlash.setState({ text: null }), SHOW_MS);
+/** Feedback lasts 5s, or 8s with an action. Blocking errors can explicitly persist. */
+export function flash(text: string, options: FlashOptions = {}): void {
+  const message = { ...options, id: ++nextId, text };
+  useFlash.setState(state => ({ text, messages: [...state.messages, message] }));
+  if (!options.persistent) timers.set(message.id, setTimeout(() => dismiss(message.id), options.action ? 8000 : 5000));
 }
 
 resetters.push(() => {
-  clearTimeout(hideTimer);
-  useFlash.setState({ text: null });
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  useFlash.setState({ text: null, messages: [] });
 });
 
-/** Mount once. Announces the latest `flash()` message politely and removes it after 2.6 s. */
+/** Mount once; each message owns its live-region priority and timeout. */
 export function Flash() {
-  const text = useFlash(s => s.text);
-  return text === null ? null : (
-    <div className="flash" role="status" aria-live="polite">
-      {text}
-    </div>
+  const t = useT();
+  const messages = useFlash(state => state.messages);
+  return messages.length === 0 ? null : createPortal(
+    <div className="flash-stack">
+      {messages.map(message => {
+        const kind = message.kind ?? "info";
+        return <div key={message.id} className={`flash flash-${kind}`} role={kind === "error" ? "alert" : "status"} aria-live={kind === "error" ? "assertive" : "polite"}>
+          <Icon name={kind === "success" ? "check" : kind === "info" ? "info" : "alert"} />
+          <div className="flash-content"><div className="flash-title">{message.text}</div>{message.body ? <div className="flash-body">{message.body}</div> : null}</div>
+          {message.action ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => { message.action!.onClick(); dismiss(message.id); }}>{message.action.label}</button> : null}
+          {message.persistent ? <Tooltip content={t("common.close")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("common.close")} onClick={() => dismiss(message.id)}><Icon name="x" size={12} /></button></Tooltip> : null}
+        </div>;
+      })}
+    </div>, document.body,
   );
 }

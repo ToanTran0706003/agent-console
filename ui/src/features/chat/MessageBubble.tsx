@@ -5,6 +5,7 @@ import { t, useT } from "../../i18n";
 import { errorText } from "../../ipc/errorText";
 import { Icon } from "../../ui/Icon";
 import { flash } from "../../ui/flash";
+import { Tooltip } from "../../ui/Tooltip";
 
 /** The last folder or file name of a path, whichever slash it uses. */
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -21,13 +22,15 @@ function copy(text: string, done: string) {
 }
 
 /** A fenced code block with its Copy button. The text copied is the code as written, without the line end markdown adds. */
-function CodeBlock(props: { code: string; children: ReactNode }) {
+function CodeBlock(props: { code: string; language: string; children: ReactNode }) {
   const t = useT();
   return (
     <div className="code">
-      <button type="button" className="code-copy" onClick={() => copy(props.code, t("chat.copied"))}>
+      <div className="code-head"><span>{props.language || t("p4.code")}</span>
+      <button type="button" className="btn btn-ghost btn-xs code-copy" onClick={() => copy(props.code, t("chat.copied"))}>
         {t("chat.copy")}
       </button>
+      </div>
       <pre>{props.children}</pre>
     </div>
   );
@@ -39,26 +42,24 @@ function CodeBlock(props: { code: string; children: ReactNode }) {
  * address instead; an image would load from the network, so only its description is shown.
  */
 export const components: Components = {
-  pre: ({ node, children }) => <CodeBlock code={textOf(node as HastNode).replace(/\n$/, "")}>{children}</CodeBlock>,
+  pre: ({ node, children }) => <CodeBlock language={String((node?.children[0] as { properties?: { className?: string[] } })?.properties?.className?.find(c => c.startsWith("language-"))?.slice(9) ?? "")} code={textOf(node as HastNode).replace(/\n$/, "")}>{children}</CodeBlock>,
   a: ({ href, children }) => (
-    <a
+    <Tooltip content={href ?? ""}><a
       href={href}
-      title={href}
       onClick={e => {
         e.preventDefault();
         if (href) copy(href, t("session.copied", { text: href }));
       }}
     >
       {children}
-    </a>
+    </a></Tooltip>
   ),
   img: ({ alt }) => <span className="md-img">{alt}</span>,
 };
 
 /**
- * One chat bubble. `mine` is the user's (right, blue, plain text with the files they attached), `other` the agent's (left,
- * markdown). `first` and `last` tell where it sits in a run of bubbles from the same side: only the outer corners of a
- * run stay fully round. A `busy` bubble is the draft the agent is still writing.
+ * One message. `mine` is the user's right-aligned neutral bubble with attachments; `other` is unboxed markdown.
+ * `first` and `last` preserve run grouping; every user bubble has the same corners. `busy` is the streaming draft.
  */
 export function MessageBubble(props: { side: "mine" | "other"; text: string; attachments?: string[]; first: boolean; last: boolean; busy?: boolean }) {
   const { side, text, attachments = [], first, last, busy } = props;
@@ -81,10 +82,10 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
         {attachments.length > 0 ? (
           <div className="tr-atts">
             {attachments.map(path => (
-              <span key={path} className="fchip" title={path}>
+              <Tooltip key={path} content={path}><span className="fchip" aria-label={path}>
                 <Icon name="file" size={14} />
                 {baseName(path)}
-              </span>
+              </span></Tooltip>
             ))}
           </div>
         ) : null}
