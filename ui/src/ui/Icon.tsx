@@ -1,6 +1,7 @@
 // Path data copied from the mockup's `const ICONS` map (docs/design/mockup.html): 24x24 viewBox, stroke icons.
 // Static markup owned by this file, so injecting it as innerHTML is safe.
 const PATHS = {
+  sparkles: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/><path d="m20 2 .5 1.5L22 4l-1.5.5L20 6l-.5-1.5L18 4l1.5-.5Z"/>',
   claude: '<path d="m12 2 1 7 5-5-3 6 7-1-6 4 6 3-7-1 3 6-5-5-1 8-2-7-4 5 2-6-7 1 6-4-6-3 7 1-3-6 5 5z"/>',
   codex: '<path d="m12 2 8 5v10l-8 5-8-5V7z"/><path d="m8 9 4-2 4 2v6l-4 2-4-2z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',

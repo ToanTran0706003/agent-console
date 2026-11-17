@@ -1,0 +1,16 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { TauriApi } from "./tauri";
+
+afterEach(() => vi.unstubAllGlobals());
+
+// S-SE-12
+it("commit suggestions invoke the Rust command with camelCase sessionId and propagate errors", async () => {
+  const api = new TauriApi();
+  const invoke = vi.fn();
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  invoke.mockResolvedValueOnce("feat: staged changes");
+  expect(await api.commitMessageSuggest("session-42")).toBe("feat: staged changes");
+  expect(invoke).toHaveBeenCalledWith("commit_message_suggest", { sessionId: "session-42" }, undefined);
+  invoke.mockRejectedValueOnce("agent timed out");
+  await expect(api.commitMessageSuggest("session-42")).rejects.toBe("agent timed out");
+});

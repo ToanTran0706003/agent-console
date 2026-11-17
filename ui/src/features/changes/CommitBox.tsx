@@ -2,6 +2,8 @@ import { useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/Tooltip";
 import { commitCommandText } from "./commitCommand";
 
 /**
@@ -9,13 +11,22 @@ import { commitCommandText } from "./commitCommand";
  * and "Copy git command" (the same commit as a PowerShell line, for whoever prefers to run it). A failed commit says why
  * under the box and keeps the text. Nothing here pushes (ARCHITECTURE §8.1).
  */
-export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(message: string): Promise<void> }) {
+export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
   const t = useT();
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const written = message.trim() !== "";
-  const ready = props.hasStaged && written && !props.busy && !committing;
+  const ready = props.hasStaged && written && !props.busy && !committing && !suggesting;
+
+  async function suggest() {
+    if (!props.onSuggest || suggesting || committing || props.busy || !props.hasStaged) return;
+    setSuggesting(true); setError(null);
+    try { setMessage(await props.onSuggest()); }
+    catch (e) { setError(errorText(e)); }
+    finally { setSuggesting(false); }
+  }
 
   async function commit() {
     if (!ready) return;
@@ -64,6 +75,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         aria-label={t("changes.commitPlaceholder")}
         onChange={e => setMessage(e.target.value)}
         onKeyDown={onKeyDown}
+        readOnly={suggesting}
       />
       {error !== null ? (
         <p className="chg-commit-err" role="alert">
@@ -71,6 +83,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         </p>
       ) : null}
       <div className="chg-commit-acts">
+        {props.onSuggest && <Tooltip content={t("changes.aiSuggest")}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("changes.aiSuggest")} aria-busy={suggesting} disabled={suggesting || committing || props.busy || !props.hasStaged} onClick={() => void suggest()}><Icon name="sparkles" size={14} /></button></Tooltip>}
         <button type="button" className="btn btn-ghost btn-sm" disabled={!written} onClick={() => void copy()}>
           {t("changes.copyCommand")}
         </button>

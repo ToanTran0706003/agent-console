@@ -35,6 +35,8 @@ import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
+import type { CleanupPreview } from "../bindings/CleanupPreview";
+import type { CleanupRun } from "../bindings/CleanupRun";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -64,6 +66,10 @@ export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
+  /** S-SE-13: review candidates, remove only the shown ids that still qualify, or confirm automatic rules. */
+  cleanupPreview(): Promise<CleanupPreview>;
+  cleanupRun(ids: string[]): Promise<CleanupRun>;
+  cleanupConfirmRules(): Promise<void>;
   branchPrefixCheck(prefix: string): Promise<string | null>;
   branchNamePreview(projectId: string | null): Promise<string>;
   setZoom(factor: number): Promise<void>;
@@ -187,6 +193,8 @@ export interface Api {
   gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
   /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
   gitCommit(sessionId: string, message: string): Promise<GitStatus>;
+  /** S-SE-12: generate a message from staged changes; errors reject and may take about a minute. */
+  commitMessageSuggest(sessionId: string): Promise<string>;
   /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
   usageList(): Promise<UsageSnapshot[]>;
   /** S-SE-14: local token analytics, empty until a provider is opted in. */

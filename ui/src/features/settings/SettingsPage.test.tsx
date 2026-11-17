@@ -25,10 +25,10 @@ it("S-SE-2 search lists matching rows and opens the selected pane", async () => 
 // S-SE-1
 it("custom_prefix_requires_text", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
-  await user.selectOptions(await screen.findByLabelText("Default branch prefix"), "custom");
-  await user.click(screen.getByLabelText("Custom prefix"));
+  // The prefix row is G2's (S-SE-5) since the W0 row was removed; an empty custom prefix is still never saved.
+  await user.click(await screen.findByRole("radio", { name: "Custom" }));
+  await user.click(screen.getByLabelText("Custom branch prefix"));
   await user.tab();
-  expect(screen.getByText("Enter a prefix or choose another option")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "settingsSet" && "default_branch_prefix" in (c.args[0] as object))).toBe(false);
 });
 // S-SE-1, S-NT-1
