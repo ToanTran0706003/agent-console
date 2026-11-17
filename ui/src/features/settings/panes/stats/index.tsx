@@ -61,9 +61,9 @@ export function StatsPane() {
       {(["claude", "codex"] as const).map(p => <SettingsRow key={p} id={`usage.${p}_enabled`} label={t(`settings.s.${p}`)} description={t(`settings.s.${p}Source`)}>
         <Switch id={`usage.${p}_enabled`} checked={usage[`${p}_enabled`]} disabled={saving} onCheckedChange={v => void write({ [`${p}_enabled`]: v })} />
       </SettingsRow>)}
-      <SettingsRow id="usage.provider" label={t("settings.s.provider")} description={t("settings.s.providerDescription")}><Segmented label={t("settings.s.provider")} value={provider} options={[{ value: "overview", label: t("settings.s.overview") }, { value: "claude", label: t("settings.s.claudeName") }, { value: "codex", label: t("settings.s.codexName") }]} onChange={setProvider} /></SettingsRow>
-      <SettingsRow id="usage.range" label={t("settings.s.range")} description={t("settings.s.rangeDescription")}><select id="usage.range" value={usage.range} disabled={saving} onChange={e => void write({ range: e.target.value as typeof usage.range })}>{(["d7", "d30", "d90", "all"] as const).map(value => <option key={value} value={value}>{t(`settings.s.${value}`)}</option>)}</select></SettingsRow>
-      <SettingsRow id="usage.scope" label={t("settings.s.scope")} description={t("settings.s.scopeDescription")}><select id="usage.scope" value={usage.scope} disabled={saving} onChange={e => void write({ scope: e.target.value as typeof usage.scope })}><option value="this_app">{t("settings.s.thisApp")}</option><option value="all">{t("settings.s.allLocal")}</option></select></SettingsRow>
+      {enabled && <SettingsRow id="usage.provider" label={t("settings.s.provider")} description={t("settings.s.providerDescription")}><Segmented label={t("settings.s.provider")} value={provider} options={[{ value: "overview", label: t("settings.s.overview") }, { value: "claude", label: t("settings.s.claudeName") }, { value: "codex", label: t("settings.s.codexName") }]} onChange={setProvider} /></SettingsRow>}
+      {enabled && <SettingsRow id="usage.range" label={t("settings.s.range")} description={t("settings.s.rangeDescription")}><select id="usage.range" value={usage.range} disabled={saving} onChange={e => void write({ range: e.target.value as typeof usage.range })}>{(["d7", "d30", "d90", "all"] as const).map(value => <option key={value} value={value}>{t(`settings.s.${value}`)}</option>)}</select></SettingsRow>}
+      {enabled && <SettingsRow id="usage.scope" label={t("settings.s.scope")} description={t("settings.s.scopeDescription")}><select id="usage.scope" value={usage.scope} disabled={saving} onChange={e => void write({ scope: e.target.value as typeof usage.scope })}><option value="this_app">{t("settings.s.thisApp")}</option><option value="all">{t("settings.s.allLocal")}</option></select></SettingsRow>}
     </SettingsGroup>
     {saveError && <p role="alert" className="settings-error">{saveError}</p>}
     {!enabled ? <div className="usage-empty"><h3>{t("settings.s.emptyTitle")}</h3><p className="settings-description">{t("settings.s.empty")}</p><div className="usage-actions">
@@ -73,18 +73,17 @@ export function StatsPane() {
       {loading ? <p role="status" className="usage-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error">{result.error}</p> : !days.length ? <p className="usage-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>
         <UsageChart days={days} number={number} locale={locale} />
-        <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite"].map(c => <th key={c} scope="col">{t(`settings.s.${c}`)}</th>)}</tr></thead>
-          <tbody>{[...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, row]) => <tr key={id}><td>{t(`settings.s.${row.provider}Name`)}</td><th scope="row">{row.model}</th>{columns.map(c => <td key={c}>{number.format(row[c])}</td>)}</tr>)}</tbody>
+        <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite"].map(c => <th key={c} scope="col" className={c === "provider" || c === "model" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>
+          <tbody>{[...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, row]) => <tr key={id}><td>{t(`settings.s.${row.provider}Name`)}</td><th scope="row" className="usage-text">{row.model}</th>{columns.map(c => <td key={c}>{number.format(row[c])}</td>)}</tr>)}</tbody>
         </table></div>
       </div>}
     </SettingsGroup>}
   </div>;
 }
 
-export const pane = { id: "stats", group: "interface", icon: "activity", order: 5, titleKey: "settings.s.stats", descKey: "settings.s.statsDescription",
+export const pane = { id: "stats", group: "advanced", icon: "activity", order: -1, titleKey: "settings.s.stats", descKey: "settings.s.statsDescription",
   entries: [
     { id: "usage.claude_enabled", titleKey: "settings.s.claude", descKey: "settings.s.privacy", keywords: ["tokens", "analytics", "thống kê"] },
     { id: "usage.codex_enabled", titleKey: "settings.s.codex", descKey: "settings.s.privacy", keywords: ["tokens", "analytics", "thống kê"] },
-    { id: "usage.provider", titleKey: "settings.s.provider" },
-    { id: "usage.range", titleKey: "settings.s.range" }, { id: "usage.scope", titleKey: "settings.s.scope" },
+    // ponytail: provider/range/scope rows exist only after an opt-in, so they are not search targets.
   ], Component: StatsPane } satisfies SettingsPane;

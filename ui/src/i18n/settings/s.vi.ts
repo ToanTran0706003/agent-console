@@ -57,4 +57,5 @@ export default {
   "settings.s.providerDescription": "Xem chung hoặc từng nhà cung cấp.",
   "settings.s.rangeDescription": "Số ngày gần nhất được tính.",
   "settings.s.scopeDescription": "Chỉ phiên của ứng dụng hay mọi phiên CLI trên máy.",
+  "settings.s.showTable": "Xem dạng bảng",
 };

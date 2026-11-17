@@ -1,5 +1,6 @@
 import type { UsageDay } from "../../bindings/UsageDay";
 import { useT } from "../../i18n";
+import { Disclosure } from "../settings/primitives/Disclosure";
 
 /** S-SE-14: SVG is a summary; the same daily values remain available as a native table. */
 export function UsageChart({ days, number, locale }: { days: UsageDay[]; number: Intl.NumberFormat; locale: string }) {
@@ -19,8 +20,8 @@ export function UsageChart({ days, number, locale }: { days: UsageDay[]; number:
       {daily.map(([day, n]) => <rect key={day} x={96 + ((Date.parse(day) - first) / 86400000) * 528 / span} y={176 - n / max * 144} width={Math.max(.5, 528 / span - 2)} height={n / max * 144}><title>{date(day)}: {number.format(n)}</title></rect>)}
       <text x="96" y="204">{date(daily[0]![0])}</text><text x="624" y="204" textAnchor="end">{date(daily.at(-1)![0])}</text>
     </svg>
-    <div className="usage-table-scroll"><table><caption>{t("settings.s.daily")}</caption><thead><tr><th scope="col">{t("settings.s.date")}</th><th scope="col">{t("settings.s.tokens")}</th></tr></thead>
-      <tbody>{daily.map(([day, n]) => <tr key={day}><th scope="row">{day}</th><td>{number.format(n)}</td></tr>)}</tbody>
-    </table></div>
+    <Disclosure title={t("settings.s.showTable")}><div className="usage-table-scroll"><table><caption>{t("settings.s.daily")}</caption><thead><tr><th scope="col">{t("settings.s.date")}</th><th scope="col">{t("settings.s.tokens")}</th></tr></thead>
+      <tbody>{daily.map(([day, n]) => <tr key={day}><th scope="row">{date(day)}</th><td>{number.format(n)}</td></tr>)}</tbody>
+    </table></div></Disclosure>
   </div>;
 }

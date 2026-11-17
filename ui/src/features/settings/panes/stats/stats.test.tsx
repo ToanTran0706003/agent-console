@@ -14,6 +14,7 @@ it("S-SE-14 off never requests analytics and shows the opt-in empty state", asyn
   renderWithApi(<SettingsPage initialSection="stats" />, api);
   expect(await screen.findByText("Start tracking tokens")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Enable Claude usage analytics" })).not.toBeChecked();
+  expect(screen.queryByRole("combobox", { name: "Range" })).toBeNull(); // no consumer while both are off (UI review 02:27)
   expect(spy).not.toHaveBeenCalled();
 });
 
@@ -28,6 +29,8 @@ it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown;
   expect(within(models).getByRole("cell", { name: "12,345" })).toBeInTheDocument();
   expect(within(models).getByRole("cell", { name: "9,012" })).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Daily tokens" })).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Daily tokens" })).toBeNull(); // closed under "Show as table" (UI review 02:27)
+  await user.click(screen.getByRole("button", { name: "Show as table" }));
   expect(screen.getByRole("table", { name: "Daily tokens" })).toBeInTheDocument();
   expect(spy).toHaveBeenLastCalledWith("d30");
   await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");

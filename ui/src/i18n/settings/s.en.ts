@@ -57,4 +57,5 @@ export default {
   "settings.s.providerDescription": "All providers together or one at a time.",
   "settings.s.rangeDescription": "How many recent days are counted.",
   "settings.s.scopeDescription": "Only this app's sessions or every CLI session on this computer.",
+  "settings.s.showTable": "Show as table",
 };

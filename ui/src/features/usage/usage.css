@@ -17,5 +17,5 @@
 .usage-pane caption { text-align: left; font-size: 14px; line-height: 20px; font-weight: 500; margin-bottom: 8px; }
 .usage-pane th, .usage-pane td { padding: 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
 .usage-pane th { font-weight: 500; }
-.usage-pane th:first-child, .usage-pane td:first-child { text-align: left; }
+.usage-pane th:first-child, .usage-pane td:first-child, .usage-pane .usage-text { text-align: left; }
 .usage-pane .settings-segmented { flex-wrap: wrap; }
