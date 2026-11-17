@@ -196,7 +196,7 @@ test("no match says so, a long list says it was cut, and clearing the box brings
   for (let n = 0; n < 305; n++) api.seed.filesBySession[SID]![`many/file${String(n).padStart(4, "0")}.txt`] = "x";
   await user.type(box, "{backspace}e");
   expect(await screen.findByText(/Chỉ hiện 300 tệp đầu/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Xóa bộ lọc" }));
+  await user.click(screen.getByRole("button", { name: "Xoá bộ lọc" }));
   expect(box).toHaveValue("");
   await waitFor(() => expect(names()).toContain("README.md"));
   expect(item("src")).toHaveAttribute("aria-expanded", "true"); // the folder that was open is still open

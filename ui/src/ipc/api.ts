@@ -64,6 +64,8 @@ export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
+  branchPrefixCheck(prefix: string): Promise<string | null>;
+  branchNamePreview(projectId: string | null): Promise<string>;
   setZoom(factor: number): Promise<void>;
   /** The native folder picker; `null` when the user cancels. */
   pickFolder(): Promise<string | null>;

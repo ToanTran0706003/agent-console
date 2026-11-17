@@ -456,7 +456,7 @@ export const vi: Record<keyof typeof en, string> = {
   "composer.commands.label": "Lệnh của agent",
   "composer.commands.none": "Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.",
   "notice.compacted": "Đã nén cuộc trò chuyện: agent đã tóm tắt các tin cũ",
-  "notice.cleared": "Đã xóa cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống",
+  "notice.cleared": "Đã xoá cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống",
   // agent questions and plans (S-CH-11)
   "ask.needs": "{agent} có câu hỏi cho bạn",
   "ask.multi": "Chọn một hoặc nhiều",
@@ -506,7 +506,7 @@ export const vi: Record<keyof typeof en, string> = {
   "files.tree": "Tệp của phiên",
   "files.filter": "Lọc theo tên",
   "files.filterPh": "Lọc theo tên hoặc đường dẫn…",
-  "files.clear": "Xóa bộ lọc",
+  "files.clear": "Xoá bộ lọc",
   "files.empty": "Thư mục này trống",
   "files.noMatch": "Không có tệp nào khớp",
   "files.truncated": "Chỉ hiện {n} tệp đầu: gõ thêm để lọc",

@@ -281,7 +281,7 @@ test("the composer asks the core for the list of its session, once", async () =>
 // S-CH-10
 test("a compaction and a clear are told as notices in the language of the interface", () => {
   expect(noticeText("notice.compacted", t)).toBe("Đã nén cuộc trò chuyện: agent đã tóm tắt các tin cũ");
-  expect(noticeText("notice.cleared", t)).toBe("Đã xóa cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống");
+  expect(noticeText("notice.cleared", t)).toBe("Đã xoá cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống");
   setLanguage("en");
   expect(noticeText("notice.compacted", t)).toBe("Conversation compacted: the agent summarised the older messages");
   expect(noticeText("notice.cleared", t)).toBe("Conversation cleared: the agent starts again with an empty context");
