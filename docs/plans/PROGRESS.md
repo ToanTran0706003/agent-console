@@ -22,10 +22,13 @@ Cập nhật 17/11/2026. Trạng thái: **62/62 task của M0–M9 đã xong**, 
 - **S-SH-3 (nhớ cửa sổ):** 5/5 lần khôi phục đúng; 2 lần trước đó mở ở trạng thái phóng to, không tái hiện được.
 - Bấm vào toast để mở phiên: chỉ có unit test (Windows không trao focus cho cửa sổ khi thử).
 
-## Đang dở (tạm dừng 17/11 tối)
+## Sau M9 (18/11/2026, đã merge vào `main` 9902344)
 
-- `feat/orca-create` (WIP `dec084e`, test chưa xanh): tên trùng nhánh → chọn Nhánh mới / Nhánh có sẵn như Orca; bỏ thanh tab Chat/Terminal/Thay đổi, "Thay đổi" vào bảng Chi tiết; không đổi tên nhánh theo tin nhắn đầu.
-- `feat/agent-controls` (chưa bắt đầu): mục 1–5 của `docs/research/feature-gaps-claude-codex.md` — agent hỏi lại, chế độ quyền (gồm bypass), model + effort, "Luôn cho phép", đồng hồ context.
+- `feat/orca-create`: trùng tên nhánh thì chọn Nhánh mới / Nhánh có sẵn (S-CW-10); bỏ thanh tab, "Thay đổi" và "Tệp" vào bảng Chi tiết (S-DT-2..8); tin nhắn đầu đặt tên phiên, không đổi tên nhánh (S-CW-9).
+- `feat/accounts`: màn chào lần đầu, trạng thái đăng nhập, đăng nhập trong terminal riêng, đổi tài khoản theo phiên / mặc định (S-AC-*, S-OB-*). Codex review chéo: 4 lỗi đã sửa (xoá thư mục an toàn, dừng agent trước khi gỡ tài khoản, đổi tài khoản nguyên tử, chip đi qua hộp thoại).
+- `feat/agent-controls`: agent hỏi lại (S-CH-11), chế độ quyền gồm bypass (S-PM-1..3), model + effort (S-MD-*), "Luôn cho phép" (S-PM-4), đồng hồ context/token/chi phí (S-CX-*).
+- `npm run check` trên main: exit 0, UI 885 test, Rust 517. Test live: Claude pass; Codex pass 4/7 lần, 3 lần fail do sandbox Windows của Codex CLI (`orchestrator_helper_exit_nonzero` khi chạy lệnh), không phải lỗi app.
+- Chưa kiểm bằng CLI thật: đổi model/effort qua UI giữa phiên, "Nén ngay", "Luôn cho phép" của Codex.
 
 ## Ghi chú vận hành
 
