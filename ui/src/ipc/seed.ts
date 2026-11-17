@@ -145,6 +145,7 @@ export function defaultSeed(): Seed {
   };
   return {
     settings: {
+      default_branch_prefix: "git_username",
       language: "vi",
       theme: "system",
       keep_awake: "auto",

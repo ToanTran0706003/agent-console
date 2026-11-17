@@ -22,6 +22,7 @@ import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
 import { applyTheme } from "./theme";
 import "./layout.css";
+import { SettingsPage } from "../features/settings/SettingsPage";
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
@@ -89,7 +90,7 @@ export default function App() {
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${detailsOpen ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
-      <main className="main">{view === "chat" && <ChatView />}</main>
+      <main className="main">{view === "chat" && <ChatView />}{view === "settings" && <SettingsPage />}</main>
       {detailsOpen && <aside className="details" />}
       <StatusBar />
       <Flash />

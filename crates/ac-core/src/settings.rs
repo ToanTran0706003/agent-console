@@ -47,6 +47,13 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        if let Some(crate::model::BranchPrefix::Custom(text)) = &patch.default_branch_prefix {
+            if text.trim().is_empty() {
+                return Err(CoreError::Invalid(
+                    "Enter a prefix or choose another option".into(),
+                ));
+            }
+        }
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
         let mut next = self.get()?;

@@ -153,6 +153,7 @@ pub struct Repo { id, project_id, name, path, default_branch }
 pub struct ProjectConfig { branch_prefix: BranchPrefix, ticket_pattern: Option<String>, ledger: Option<LedgerConfig> /* M8 */ }
 pub struct LedgerConfig { path: String, template: String }
 pub enum BranchPrefix { None, GitUsername, Custom(String) }   // default GitUsername
+// Settings.default_branch_prefix: BranchPrefix = GitUsername; SettingsPatch.default_branch_prefix: Option<BranchPrefix> (M9-T01)
 pub enum HostKind { Local, Wsl }
 pub struct Host { id, kind: HostKind, name, distro: Option<String>, enabled: bool }
 pub enum Provider { Claude, Codex }

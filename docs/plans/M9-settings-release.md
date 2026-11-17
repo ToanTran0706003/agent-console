@@ -37,6 +37,10 @@
 
 ### Task M9-T01: Settings page shell + search + General / Agents / Notifications / Git / Shortcuts / About
 
+> NOTE (17/11): About health rows wait for M9-T03 ui
+> NOTE (17/11): Api.notifyTest (M7-T05) and Api.openFolder (M7-T06) are absent at implementation time. Their controls remain enabled and call nothing; no commands are added by M9-T01.
+> NOTE (17/11): M9-T01/T02 validation: 18 settings UI tests and 2 branch-prefix tests pass; full UI 314 tests pass; typecheck, cargo check (agent-console), workspace clippy (all targets/features) and fmt pass offline. The full core run has only the 3 known sandbox git-clone failures (Win32 error 5). Full-check boxes below stay open because manual desktop verification and an unrestricted core run are pending; commits/ROADMAP changes are excluded by this work order.
+
 **Files:**
 - Create: `ui/src/features/settings/SettingsPage.tsx`, `SettingsNav.tsx`, `rows.ts`, `filter.ts`, `shortcuts.ts`, `settings.css`
 - Create: `ui/src/features/settings/sections/{GeneralSection,AgentsSection,NotificationsSection,GitSection,ShortcutsSection,AboutSection}.tsx`
@@ -76,7 +80,7 @@ Section contents (each control is one `SettingRow`):
 | Shortcuts | read-only table from `SHORTCUTS` |
 | About | App name + version · Data folder (path + "Open folder") |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // filter.test.ts
@@ -128,16 +132,16 @@ it("no placeholder rows", () => { /* every SETTING_ROWS id is rendered by some s
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `npm --prefix ui test -- src/features/settings`, `cargo test -p ac-core --all-features --test settings_branch_prefix`
 Expected: FAIL: `Cannot find module './filter'`; `no field 'default_branch_prefix'`.
 
-- [ ] **Step 3: Implement** the components, registry, filter, the two commands, the settings field and the project default.
+- [x] **Step 3: Implement** the components, registry, filter, the two commands, the settings field and the project default.
   - Nav items carry `aria-current="page"`.
   - Every field has a visible `<label>`.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same commands). Expected: PASS.
 
 - [ ] **Step 5: Full check**: `npm run check` (green). Manual: `npm --prefix ui run dev`, then Settings → switch the language → labels change; type "giao dien" → Theme appears.
 
@@ -177,7 +181,7 @@ git commit -m "feat(M9-T01): settings page with search, general/agents/notificat
     - Ledger: enabled toggle → path (placeholder `docs/LEDGER.md`) + template textarea + "Reset to default template"
   - **Hosts**: rows with icon, name and kind. The local host shows "Enabled". WSL rows are greyed with `t("settings.hosts.unsupported")` ("Detected — not supported yet"). A "Detect" button calls `hostsDetect`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 // ProjectsSection.test.tsx
@@ -220,14 +224,14 @@ beforeEach(() => setLanguage("en"));
 it("wsl hosts are listed as not supported", async () => { /* seed with a disabled WSL host "Ubuntu" → text "Detected — not supported yet" next to it */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `npm --prefix ui test -- src/features/settings/AccountsSection.test.tsx src/features/settings/ProjectsSection.test.tsx src/features/settings/HostsSection.test.tsx`
 Expected: FAIL: `Unable to find role "tab"` / missing modules.
 
-- [ ] **Step 3: Implement** the sections. FakeApi already has `failNext(name, message)` (M2-T05) and `nextFolder` (M0-T05); do not add new helpers. They are test-only helpers.
+- [x] **Step 3: Implement** the sections. FakeApi already has `failNext(name, message)` (M2-T05) and `nextFolder` (M0-T05); do not add new helpers. They are test-only helpers.
 
-- [ ] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass** (same command). Expected: PASS.
 
 - [ ] **Step 5: Full check**: `npm run check` (green).
 
