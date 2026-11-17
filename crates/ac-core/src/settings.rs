@@ -13,11 +13,18 @@ use crate::{CoreError, Result};
 pub struct SettingsService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
+    #[cfg(test)]
+    block_validation_hook: Option<fn(&str) -> Result<()>>,
 }
 
 impl SettingsService {
     pub fn new(db: Arc<Db>, sink: Arc<dyn EventSink>) -> SettingsService {
-        SettingsService { db, sink }
+        SettingsService {
+            db,
+            sink,
+            #[cfg(test)]
+            block_validation_hook: None,
+        }
     }
 
     /// The defaults with every stored value laid over them. A key this build does not know
@@ -47,6 +54,48 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        if let Some(block) = &patch.terminal {
+            self.validate_block("terminal", block.validate())?;
+        }
+        if let Some(block) = &patch.network {
+            self.validate_block("network", block.validate())?;
+        }
+        if let Some(block) = &patch.agents_launch {
+            self.validate_block("agents_launch", block.validate())?;
+        }
+        if let Some(block) = &patch.chat {
+            self.validate_block("chat", block.validate())?;
+        }
+        if let Some(block) = &patch.appearance {
+            self.validate_block("appearance", block.validate())?;
+        }
+        if let Some(block) = &patch.statusbar {
+            self.validate_block("statusbar", block.validate())?;
+        }
+        if let Some(block) = &patch.notifications {
+            self.validate_block("notifications", block.validate())?;
+        }
+        if let Some(block) = &patch.general {
+            self.validate_block("general", block.validate())?;
+        }
+        if let Some(block) = &patch.quick_commands {
+            self.validate_block("quick_commands", block.validate())?;
+        }
+        if let Some(block) = &patch.source_control {
+            self.validate_block("source_control", block.validate())?;
+        }
+        if let Some(block) = &patch.worktree {
+            self.validate_block("worktree", block.validate())?;
+        }
+        if let Some(block) = &patch.cleanup {
+            self.validate_block("cleanup", block.validate())?;
+        }
+        if let Some(block) = &patch.usage {
+            self.validate_block("usage", block.validate())?;
+        }
+        if let Some(block) = &patch.shortcuts {
+            self.validate_block("shortcuts", block.validate())?;
+        }
         if let Some(scale) = patch.ui_scale {
             if ![80, 90, 100, 110, 125, 150].contains(&scale) {
                 return Err(CoreError::Invalid(
@@ -98,6 +147,15 @@ impl SettingsService {
         Ok(saved)
     }
 
+    fn validate_block(&self, _name: &str, result: Result<()>) -> Result<()> {
+        result?;
+        #[cfg(test)]
+        if let Some(validate) = self.block_validation_hook {
+            validate(_name)?;
+        }
+        Ok(())
+    }
+
     fn stored(&self) -> Result<Vec<(String, String)>> {
         let conn = self.db.conn();
         let mut stmt = conn.prepare("SELECT key, value_json FROM settings")?;
@@ -138,6 +196,156 @@ mod tests {
             .unwrap();
         let rows = stmt.query_map([], |r| r.get(0)).unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    const BLOCKS: [&str; 14] = [
+        "terminal",
+        "network",
+        "agents_launch",
+        "chat",
+        "appearance",
+        "statusbar",
+        "notifications",
+        "general",
+        "quick_commands",
+        "source_control",
+        "worktree",
+        "cleanup",
+        "usage",
+        "shortcuts",
+    ];
+
+    fn assert_default_blocks(settings: &Settings) {
+        let value = serde_json::to_value(settings).unwrap();
+        for key in BLOCKS {
+            assert_eq!(value.get(key), Some(&serde_json::json!({})), "{key}");
+        }
+    }
+
+    // S-SE-2
+    #[test]
+    fn settings_blocks_defaults_are_empty_objects() {
+        let settings = Settings::default();
+        assert_eq!(settings.terminal, Default::default());
+        settings.terminal.validate().unwrap();
+        assert_eq!(settings.network, Default::default());
+        settings.network.validate().unwrap();
+        assert_eq!(settings.agents_launch, Default::default());
+        settings.agents_launch.validate().unwrap();
+        assert_eq!(settings.chat, Default::default());
+        settings.chat.validate().unwrap();
+        assert_eq!(settings.appearance, Default::default());
+        settings.appearance.validate().unwrap();
+        assert_eq!(settings.statusbar, Default::default());
+        settings.statusbar.validate().unwrap();
+        assert_eq!(settings.notifications, Default::default());
+        settings.notifications.validate().unwrap();
+        assert_eq!(settings.general, Default::default());
+        settings.general.validate().unwrap();
+        assert_eq!(settings.quick_commands, Default::default());
+        settings.quick_commands.validate().unwrap();
+        assert_eq!(settings.source_control, Default::default());
+        settings.source_control.validate().unwrap();
+        assert_eq!(settings.worktree, Default::default());
+        settings.worktree.validate().unwrap();
+        assert_eq!(settings.cleanup, Default::default());
+        settings.cleanup.validate().unwrap();
+        assert_eq!(settings.usage, Default::default());
+        settings.usage.validate().unwrap();
+        assert_eq!(settings.shortcuts, Default::default());
+        settings.shortcuts.validate().unwrap();
+        assert_default_blocks(&settings);
+        let mut legacy = serde_json::to_value(&settings).unwrap();
+        for key in BLOCKS {
+            legacy.as_object_mut().unwrap().remove(key);
+        }
+        assert_eq!(
+            serde_json::from_value::<Settings>(legacy).unwrap(),
+            settings
+        );
+        let decoded: Settings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(decoded, settings);
+    }
+
+    // S-SE-2
+    #[test]
+    fn settings_blocks_old_database_uses_defaults() {
+        let (svc, db, _) = service();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('language', '\"en\"')",
+                [],
+            )
+            .unwrap();
+        let settings = svc.get().unwrap();
+        assert_eq!(settings.language, Language::En);
+        assert_default_blocks(&settings);
+        assert_eq!(keys(&db), vec!["language"]);
+    }
+
+    // S-SE-2
+    #[test]
+    fn settings_blocks_terminal_patch_stores_only_terminal_and_round_trips() {
+        let (svc, db, sink) = service();
+        let patch = SettingsPatch {
+            terminal: Some(Default::default()),
+            ..Default::default()
+        };
+        let saved = svc.set(patch).unwrap();
+        assert_eq!(keys(&db), vec!["terminal"]);
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT value_json FROM settings WHERE key = 'terminal'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "{}"
+        );
+        let reopened = SettingsService::new(db, sink);
+        assert_eq!(reopened.get().unwrap(), saved);
+        assert_default_blocks(&saved);
+    }
+
+    // S-SE-2
+    #[test]
+    fn settings_blocks_project_without_workflow_decodes() {
+        let config: crate::model::ProjectConfig = serde_json::from_value(serde_json::json!({"branch_prefix": "git_username", "ticket_pattern": null, "ledger": null})).unwrap();
+        assert_eq!(config.workflow, Default::default());
+        config.workflow.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(config).unwrap().get("workflow"),
+            Some(&serde_json::json!({}))
+        );
+    }
+
+    // S-SE-2
+    #[test]
+    fn settings_blocks_invalid_validation_stops_all_writes_and_events() {
+        for key in BLOCKS {
+            let (mut svc, db, sink) = service();
+            let before = svc
+                .set(SettingsPatch {
+                    language: Some(Language::En),
+                    ..Default::default()
+                })
+                .unwrap();
+            let events = sink.events().len();
+            // All stubs currently validate successfully; inject an error at the block validation gate.
+            svc.block_validation_hook =
+                Some(|name| Err(CoreError::Invalid(format!("invalid {name}"))));
+            let patch =
+                serde_json::from_value(serde_json::json!({key: {}, "language": "vi"})).unwrap();
+            let error = svc.set(patch).unwrap_err();
+            assert!(
+                matches!(error, CoreError::Invalid(message) if message == format!("invalid {key}"))
+            );
+            assert_eq!(keys(&db), vec!["language"]);
+            assert_eq!(svc.get().unwrap(), before);
+            assert_eq!(sink.events().len(), events);
+        }
     }
 
     #[test]
