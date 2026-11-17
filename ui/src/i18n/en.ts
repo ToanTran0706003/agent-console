@@ -556,4 +556,7 @@ export const en = {
   // --- model defaults (CEO review 22:55) ---
   "controls.modelDefault": "Default model",
   "controls.effortDefault": "Default effort",
+  // --- G2 setup notices (Rust contract 00:21) ---
+  "notice.setup_done": "Worktree setup script finished",
+  "notice.setup_failed": "Worktree setup script failed; the agent started anyway",
 } as const;

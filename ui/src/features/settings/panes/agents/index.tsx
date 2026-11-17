@@ -16,6 +16,10 @@ import { StartModeField } from "./StartModeField";
 import "./agents.css";
 
 const AGENTS = ["claude", "codex"] as const;
+const INSTALL_DOCS = {
+  claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
+  codex: "https://github.com/openai/codex",
+};
 
 function ExecutablePath({ agent, settings, save, errors }: PreferenceProps & { agent: typeof AGENTS[number] }) {
   const t = useT();
@@ -89,7 +93,7 @@ export function AgentsSection(props: PreferenceProps) {
           <Tooltip content={version}>
             <span className="agents-version" aria-label={version}>{version}</span>
           </Tooltip>
-          {/* ponytail: no install-docs link until the app can open an allow-listed URL (BOARD request to Rust) */}
+          {health && health[agent] === null && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setDetectError(errorText(e)))}><Icon name="external-link" />{t("settings.a.install", { agent: t(`agent.${agent}`) })}</button>}
         </div>
       </SettingsRow>;
       })}

@@ -14,6 +14,7 @@ export default {
   "settings.a.codex.installedDescription": "Detected version of the Codex CLI.",
   "settings.a.detect": "Detect again",
   "settings.a.detecting": "Detecting…",
+  "settings.a.install": "Install {agent}",
   "settings.a.notFound": "Not found",
   "settings.a.paths": "Executable paths",
   "settings.a.claude.pathDescription": "Full path to Claude Code. Leave empty to find it on PATH.",

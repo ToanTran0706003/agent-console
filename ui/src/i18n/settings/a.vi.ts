@@ -14,6 +14,7 @@ export default {
   "settings.a.codex.installedDescription": "Phiên bản Codex CLI được tìm thấy trên máy.",
   "settings.a.detect": "Dò lại",
   "settings.a.detecting": "Đang dò…",
+  "settings.a.install": "Cài đặt {agent}",
   "settings.a.notFound": "Không tìm thấy",
   "settings.a.paths": "Đường dẫn chương trình",
   "settings.a.claude.pathDescription": "Đường dẫn đầy đủ đến Claude Code. Để trống để tìm trong PATH.",
