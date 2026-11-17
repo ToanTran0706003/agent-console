@@ -88,7 +88,13 @@ These names are final; if the code differs, stop and write a `> BLOCKED:` line (
 
 ### Task M7-T01: Split view + keys
 
-> NOTE (M4-T09/T10, 17/11): the chat view's keys are `ChatView`'s: `A` / `D` answer the newest unanswered request (`pendingRequestId` in `features/chat/group.ts`) and are idle while typing, with an overlay open, and off the Chat tab; Esc stops the agent from `Composer` while its box is empty (it ignores Esc typed in another field). A pane's reply box has the same trap the real run showed: after Enter the box keeps focus, so a pane's A / D do nothing until the focus is elsewhere.
+> NOTE (M4-T09/T10, 17/11): the chat view's keys are `ChatView`'s: `A` / `D` answer the newest unanswered request (`pendingRequestId` in `features/chat/group.ts`) and are idle while typing, with an overlay open, and off the Chat tab; Esc stops the agent from `Composer` while its box is empty (it ignores Esc typed in another field). In the chat view the real run showed a trap, fixed in M4-T10's last DEVIATION: after Enter the box keeps the cursor, so a request that arrives takes it (from the empty box only) and gives it back when answered. A pane's reply box has the way out the spec gives it, Esc (S-SV-4), and does not lend the cursor: `r` or Enter go in, Esc comes out, A / D answer.
+
+> DEVIATION (17/11): the ring sits on a **session**, not an index (the plan keeps an index). The panes are ordered by what needs the user, so a session that asks for a permission jumps to the front; an index would then hand the ring to another session and A would answer the wrong one. `SplitView` keeps `{ id, index }`: the ring follows the session, and when it leaves (done, filtered out) it stays at the same place or at the last pane. The filter resets it to the first pane, as the plan says. The order is the sidebar's activity order (needs-you, failed, working, the quiet, the newest first), so `state/sessions.ts` exports `activityRank`, and `needsYou` (the plan's one-liner, in `sidebar/status.ts`) now also backs `needsYouCount`.
+> DEVIATION (17/11): the peeks are read by one hook in `SplitView.tsx` (`usePeeks`) and handed to the panes as a prop, not read by each pane: the keys A / D need the selected pane's pending request. Behaviour is the plan's: a read when a pane comes into view, one more 300 ms after the last `transcript-appended` or `session-changed` of that session (a burst is one read), nothing for a session without a pane, a late answer to an older read dropped, a failed read leaves the pane with its title and its box. A request is answered once even if the key is pressed twice before the pane has heard.
+> DEVIATION (17/11): `useHotkey` calls `preventDefault` on every key it takes, so the `Enter` of the plan's key table would stop Enter from pressing a focused button (a pane's Allow, any card of the sidebar). The handler presses a focused `<button>` itself and focuses the reply box only when nothing else holds the cursor (test `Enter on a focused button still presses it`; it fails without that line). The grid filter has no `role` and the pills sit in a plain `div`, so `findAllByRole('group')` is the panes and nothing else, as the plan's tests count on.
+> DEVIATION (17/11): panes of a terminal session and of a blank one keep the reply box (the plan's test wants one in every pane) but it is switched off with its own placeholder: `ChatRuntime::send` would start a chat agent next to the terminal's. Ctrl or Meta+Enter in a pane's box steers, as S-CH-6 says (the plan lists Enter only). A queued message flashes `grid.queued` and clears the box like a sent one; a failed send puts the text back and says why. The ⌨ button also flashes the keys when pressed, since a `title` is out of reach of the keyboard. The agent's last words are shown with their code fences, backticks and `**` removed. New keys beyond `grid.title` / `grid.queued`: `grid.all|need|running|sleeping`, `shortcuts`, `keys`, `reply`, `replyTo`, `noReply`, `empty`.
+> DEVIATION (17/11): `session_peek` takes `session_id` (JS argument `sessionId`), as the plan says. The seed is untouched: `FakeApi.sessionPeek` works out the peek from the seed's transcripts with the core's rules (`fake.peek.test.ts`, 5 cases), so `s-perm` answers `req-1` as the plan's tests expect. The plan's sketches render `<SplitView />` without loading the sessions; the tests here load `useSessions` first, as `App` does (see the M2-T09 note). Tests: `peek.rs` 9 + `session_peek.rs` 2 (a peek that marked the session read, and one that read all rows instead of 200, were each made to fail on purpose), `layout.test.ts` 6, `SplitView.test.tsx` 35, `fake.peek.test.ts` 5.
 
 **Files:**
 - Create: `ui/src/features/grid/SplitView.tsx`, `ui/src/features/grid/GridPane.tsx`, `ui/src/features/grid/layout.ts`, `ui/src/features/grid/grid.css`
@@ -156,7 +162,7 @@ Keys, all registered with `useHotkey` and active only while `view === 'grid'`:
 
 The selection is clamped to the range. The hotkeys use the default `allowInInput: false`, so letters typed in an input are never captured.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // peek.rs
@@ -224,30 +230,30 @@ test('shortcuts_blocked_while_overlay_open', async () => { /* useOverlayStore.ge
 test('o_opens_selected_session', async () => { /* press 'o' → useUi.getState().currentSessionId === PANE0_SID and view === 'chat' */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features peek`, then `npm --prefix ui test -- src/features/grid`.
 
 Expected: unresolved `peek_from_items`; `Cannot find module './layout'` and `'./SplitView'`.
 
-- [ ] **Step 3: Implement the core side**
+- [x] **Step 3: Implement the core side**
 
 `peek_from_items`, `SessionService::peek`, `session_peek`, `Api.sessionPeek`, and the FakeApi peek. The seed holds a peek per session with one pending permission `r1`.
 
-- [ ] **Step 4: Implement the UI side**
+- [x] **Step 4: Implement the UI side**
 
 `gridColumns`, `filterGrid`, `SplitView`, `GridPane`, `grid.css` (mockup `.gridv` / `.mini` look), the i18n keys, and the App mount.
 
-- [ ] **Step 5: Run them and confirm they pass**
+- [x] **Step 5: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features peek` and `npm --prefix ui test -- src/features/grid`
 Expected: every test passes.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src src-tauri/src ui/src/features/grid ui/src/ipc ui/src/app/App.tsx ui/src/i18n ui/src/bindings

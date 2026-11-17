@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -6,6 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
+import { useUnsent } from "../../state/unsent";
 import { ChangesView } from "../changes/ChangesView";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
@@ -15,6 +16,9 @@ import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
 import { Transcript } from "./Transcript";
 import "./chat.css";
+
+/** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
+const GRACE_MS = 600;
 
 /**
  * One session's view: the header and the body of the selected tab. Chat, Terminal and Changes each have a slot: the
@@ -31,11 +35,34 @@ export function ChatView(props: { sessionId?: string }) {
   const api = useApi();
   const pending = pendingRequestId(useTranscript(s => (id ? s.bySession[id] : undefined)));
   const answering = useRef(false);
+  const armedAt = useRef(0); // the keys answer only from this moment on
+  const cameFrom = useRef<HTMLElement | null>(null); // the message box the card took the cursor from
+
+  // S-CH-7: A and D work while no input has the cursor, and after Enter the message box keeps it. So a request that arrives
+  // while the cursor sits in the empty box takes it (never from a box with something typed in it, nor from any other
+  // place), and gives it back to the box once the request is answered, unless the user has put it somewhere else.
+  useEffect(() => {
+    if (pending === undefined) {
+      const box = cameFrom.current;
+      cameFrom.current = null;
+      if (box?.isConnected && document.activeElement === document.body) box.focus();
+      return;
+    }
+    const box = document.activeElement;
+    const unsent = id ? useUnsent.getState().bySession[id] : undefined;
+    const empty = (unsent?.text.trim() ?? "") === "" && (unsent?.attachments.length ?? 0) === 0;
+    if (!(box instanceof HTMLTextAreaElement) || box.closest(".composer") === null || !empty) return;
+    const card = [...document.querySelectorAll<HTMLElement>("[data-request-id]")].find(e => e.dataset.requestId === pending);
+    if (!card) return;
+    cameFrom.current = box;
+    armedAt.current = Date.now() + GRACE_MS;
+    card.focus();
+  }, [id, pending]);
 
   // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
   // dialog open, and on the other tabs: the Terminal tab is the shell's.
   const answer = (decision: PermissionDecision) => {
-    if (!id || !pending || answering.current) return;
+    if (!id || !pending || answering.current || Date.now() < armedAt.current) return;
     answering.current = true;
     api
       .sessionPermission(id, pending, decision)

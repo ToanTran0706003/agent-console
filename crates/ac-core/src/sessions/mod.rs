@@ -1,3 +1,4 @@
+pub mod peek;
 pub mod queue;
 pub mod router;
 pub mod runtime;
@@ -16,7 +17,7 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    CreateSessionInput, ProjectKind, Session, SessionMode, SessionPatch, SessionState,
+    CreateSessionInput, ProjectKind, Session, SessionMode, SessionPatch, SessionPeek, SessionState,
     TranscriptItem, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, first_words, pick_creature, slugify, unique_worktree_path};
@@ -360,6 +361,12 @@ impl SessionService {
             .collect::<Result<Vec<_>>>()?;
         items.reverse();
         Ok(items)
+    }
+
+    /// What the split view shows of a session: its pending permission, last text and last error, from the newest 200
+    /// transcript rows. Does not mark anything read.
+    pub fn peek(&self, id: &str) -> Result<SessionPeek> {
+        Ok(peek::peek_from_items(id, &self.transcript_tail(id, 200)?))
     }
 
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {

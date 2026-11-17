@@ -268,6 +268,9 @@ Internals, not determined by the signature:
 
 Opt-in tests against the real CLIs. They catch protocol drift that fixtures cannot. They run only with `AC_LIVE=1`; CI and `npm run check` skip them.
 
+> DEVIATION (17/11): the tests allow **every** permission request, not only the first. The real Codex asked three times for the one file (`Bash`, `Bash`, `Edit`), and an answer withheld leaves the turn waiting until the 180 s timeout; they assert that at least one was asked. They use the cheapest settings: `SpawnOptions.model` is `haiku` for Claude and `gpt-6-luna` for Codex (`model/list`: "Fast and affordable model for easier tasks"), overridable with `AC_LIVE_CLAUDE_MODEL` / `AC_LIVE_CODEX_MODEL`. The adapter sends no reasoning effort, so Codex runs at the one in the user's `config.toml` (`low` here); a test cannot lower it without a change to the adapter. The file is read as text with a UTF-8 or UTF-16 byte order mark tolerated (Windows PowerShell redirects write UTF-16); the content must still be `ok`.
+> NOTE (17/11, run once): `AC_LIVE=1 cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture --test-threads=1`: 2 passed in 54 s. Claude `2.1.326`, model `claude-haiku-5-5`, one `Write` asked, 7 events. Codex `0.166.0`, model `gpt-6-luna`, `Bash`, `Bash`, `Edit` asked, 13 events, `RateLimit` from the startup read; this was the first time the adapter's spawn through `cmd /D /C codex app-server` met the real CLI, and it worked. Cleaned up afterwards: the temp repos go with `TestRepo`; Claude keeps the turn in `~/.claude/projects/<repo path>` (deleted) and Codex keeps the thread in its own store (removed with `thread/delete`). No parser change was needed, so no new fixture.
+
 **Files:**
 - Create: `crates/ac-core/tests/live_agents.rs`
 - Modify: `docs/architecture/PROTOCOLS.md` (a "Verified with" line per agent: CLI version, date, and any field that changed), `AGENTS.md` (one row in the Commands table)
@@ -287,11 +290,11 @@ Each test:
 
 Codex additionally asserts that at least one `RateLimit` event arrived, from the startup read.
 
-- [ ] **Step 1: Write the tests** (this is the red step for drift: they must pass against the installed CLIs, `claude` 2.1.325 and `codex-cli` 0.166.0 or newer)
+- [x] **Step 1: Write the tests** (this is the red step for drift: they must pass against the installed CLIs, `claude` 2.1.325 and `codex-cli` 0.166.0 or newer)
 
   Run: `cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture` without `AC_LIVE` → both print `skipped: set AC_LIVE=1` and pass.
 
-- [ ] **Step 2: Run live**
+- [x] **Step 2: Run live**
 
   Run (PowerShell): `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture`
   Expected: 2 passed. If either fails:
@@ -299,12 +302,12 @@ Codex additionally asserts that at least one `RateLimit` event arrived, from the
   - fix the parser in `claude.rs` / `codex.rs` with a new fixture from `tools/record-fixture.mjs`, test first;
   - do not loosen the live assertion.
 
-- [ ] **Step 3: Update docs.**
+- [x] **Step 3: Update docs.**
   - PROTOCOLS.md §1 and §2: add `Verified with claude <version> / codex-cli <version> on <date> (AC_LIVE tests)`.
   - AGENTS.md Commands table: add a row `| Live agent tests (real CLIs, costs tokens) | $env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture |`.
 
-- [ ] **Step 4: Full check** — `npm run check` (live tests stay ignored).
-- [ ] **Step 5: Commit** — `git commit -m "test(M5-T03): opt-in live tests for claude and codex adapters"`
+- [x] **Step 4: Full check** — `npm run check` (live tests stay ignored).
+- [x] **Step 5: Commit** — `git commit -m "test(M5-T03): opt-in live tests for claude and codex adapters"`
 
 ---
 

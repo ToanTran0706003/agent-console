@@ -56,8 +56,9 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
 
 /**
  * A permission request of the agent (S-CH-7). While nobody has answered it is a card: what the tool wants to do, a reason
- * to send with a refusal, Allow and Deny (keys A and D, see `ChatView`), and the time left before the core refuses on its
- * own (it only shows the clock: the core decides). Once answered it is one line.
+ * to send with a refusal, Allow and Deny (keys A and D, see `ChatView`, which also lends it the cursor when the empty
+ * message box had it), and the time left before the core refuses on its own (it only shows the clock: the core decides).
+ * Once answered it is one line.
  */
 export function PermissionCard(props: { sessionId: string; request: TranscriptItem; resolved?: TranscriptItem }) {
   const { sessionId, request, resolved } = props;
@@ -87,7 +88,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
       .finally(() => setBusy(false));
   };
   return (
-    <div className="permcard" role="group" aria-label={t("perm.needs", { agent: t(`agent.${agent ?? "claude"}`), tool: ask.tool })}>
+    <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={t("perm.needs", { agent: t(`agent.${agent ?? "claude"}`), tool: ask.tool })}>
       <div className="ph">
         <Icon name="alert" size={16} />
         <b>{t("perm.needs", { agent: t(`agent.${agent ?? "claude"}`), tool: ask.tool })}</b>

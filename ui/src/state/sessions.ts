@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Session } from "../bindings/Session";
 import type { SessionState } from "../bindings/SessionState";
 import type { SidebarPrefs } from "../bindings/SidebarPrefs";
-import { statusVisual } from "../features/sidebar/status";
+import { needsYou, statusVisual } from "../features/sidebar/status";
 import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
 
@@ -48,11 +48,11 @@ export function subscribeSessions(api: Api): () => void {
 
 /** How many sessions wait for the user: a permission to answer, a turn to read, or a failure (the badge on Split view). */
 export function needsYouCount(list: Session[]): number {
-  return list.filter(s => ["attention", "fail"].includes(statusVisual(s))).length;
+  return list.filter(needsYou).length;
 }
 
 /** Lower sorts first. The needs-you states lead, then what is running, then what is quiet, finished last. */
-function activityRank(s: Session): number {
+export function activityRank(s: Session): number {
   const visual = statusVisual(s);
   if (visual === "attention") return 0;
   if (visual === "fail") return 1;

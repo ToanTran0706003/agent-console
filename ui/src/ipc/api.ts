@@ -13,6 +13,7 @@ import type { ScanResult } from "../bindings/ScanResult";
 import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
+import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -167,4 +168,8 @@ export interface Api {
   pickFiles(): Promise<string[]>;
   /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
   onFileDrop(handler: (paths: string[]) => void): () => void;
+
+  // ---- M7 split view: peek ----
+  /** What a pane shows of a session without opening it: the permission it waits for, its last words, its last error. Marks nothing read. */
+  sessionPeek(id: string): Promise<SessionPeek>;
 }

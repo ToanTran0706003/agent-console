@@ -27,6 +27,9 @@ export function statusVisual(s: Session): StatusVisual {
   }
 }
 
+/** Does the session wait for the user: a permission to answer, an unseen finished turn, or a failure? */
+export const needsYou = (s: Session) => ["attention", "fail"].includes(statusVisual(s));
+
 /** The i18n key of a state's label ("Working", "Needs permission"…): the text that goes with every status colour (S-GL-7). */
 export function stateKey(state: SessionState): Key {
   return `state.${state}`;

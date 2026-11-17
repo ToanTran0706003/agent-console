@@ -18,6 +18,7 @@ import type { ScannedRepo } from "../bindings/ScannedRepo";
 import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
+import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -994,5 +995,26 @@ export class FakeApi implements Api {
   /** Test and dev helper: files are dropped on the window. Not a command, so not in `calls`. */
   dropFiles(paths: string[]): void {
     for (const handler of [...this.fileDropHandlers]) handler([...paths]);
+  }
+
+  // ---- M7 split view: peek ----
+  /** The core's `SessionService::peek` (`sessions/peek.rs`): what a pane shows of a session, from the newest 200 transcript items. */
+  async sessionPeek(id: string): Promise<SessionPeek> {
+    this.log("sessionPeek", id);
+    this.sessionById(id);
+    const answered = new Set<string>();
+    const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null };
+    let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
+    for (const { event: e } of (this.seed.transcripts[id] ?? []).slice(-200).reverse()) {
+      if (e.type === "permission_resolved") answered.add(e.request_id);
+      else if (e.type === "permission_requested" && peek.pending_permission === null && !answered.has(e.request_id)) {
+        const input = e.input as Record<string, unknown> | null;
+        const line = [input?.command, input?.file_path].find(v => typeof v === "string") ?? JSON.stringify(e.input);
+        peek.pending_permission = { request_id: e.request_id, tool: e.tool, input_summary: Array.from(String(line)).slice(0, 200).join(""), deadline: e.deadline };
+      } else if (e.type === "assistant_text" && peek.last_agent_text === null) peek.last_agent_text = e.text;
+      else if (e.type === "error" && peek.last_error === null && !userSpoke) peek.last_error = e.message;
+      else if (e.type === "user_message") userSpoke = true;
+    }
+    return peek;
   }
 }

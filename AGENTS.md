@@ -38,6 +38,7 @@ Agent Console: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript U
 | UI in a browser on fake data | `npm --prefix ui run dev` → http://localhost:1420 |
 | Desktop app (dev) | `npm run tauri dev` (from repo root) |
 | Full check before every commit | `npm run check` (= fmt check + clippy + cargo test --all-features + typecheck + vitest) |
+| Live agent tests (real CLIs, costs tokens) | `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_agents -- --ignored --nocapture` (models: `AC_LIVE_CLAUDE_MODEL`, default `haiku`; `AC_LIVE_CODEX_MODEL`, default `gpt-6-luna`) |
 
 ## Rules
 

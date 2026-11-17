@@ -82,7 +82,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 ### M5 — Chat với Codex
 - [x] M5-T01 `codex.rs`: phân tích/mã hoá JSON-RPC thuần, test phát lại fixture
 - [x] M5-T02 Tiến trình Codex: client JSON-RPC, yêu cầu duyệt, đọc hạn mức lúc khởi động
-- [ ] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
+- [x] M5-T03 Test chạy thật (AC_LIVE=1) cho cả hai adapter + cập nhật PROTOCOLS.md
 
 ### M6 — Thay đổi
 - [x] M6-T01 Phân tích `git status --porcelain=v2` + lệnh `git_status`
@@ -90,7 +90,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M6-T03 UI tab Thay đổi (nhóm file, thao tác, xem diff, ô commit, sao chép lệnh, tự làm mới)
 
 ### M7 — Giám sát
-- [ ] M7-T01 UI Xem song song + phím
+- [x] M7-T01 UI Xem song song + phím
 - [x] M7-T02 Bảng lệnh Ctrl K
 - [x] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
 - [x] M7-T04 Giữ máy thức (Windows API) + cài đặt

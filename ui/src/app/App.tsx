@@ -5,6 +5,7 @@ import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DetailsPane } from "../features/details/DetailsPane";
 import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
 import { useLedger } from "../state/ledger";
+import { SplitView } from "../features/grid/SplitView";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
@@ -110,7 +111,11 @@ export default function App() {
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
       <TitleBar />
       <Sidebar />
-      <main className="main">{view === "chat" && <ChatView />}{view === "settings" && <SettingsPage />}</main>
+      <main className="main">
+        {view === "chat" && <ChatView />}
+        {view === "grid" && <SplitView />}
+        {view === "settings" && <SettingsPage />}
+      </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       <StatusBar />
       <Flash />
