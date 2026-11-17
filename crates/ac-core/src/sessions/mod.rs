@@ -742,10 +742,15 @@ impl SessionService {
         Ok(session)
     }
 
-    /// The first message names a session that still has its creature name: the title becomes the message's first four
-    /// words (S-CW-9). The branch and the worktree keep the name they were created with (user decision 17/11/2026), and a
-    /// message with no words (an attachment alone) names nothing: the next one does.
+    /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
+    /// manual names win and the live worktree directory stays in place.
     pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
-        hooks::first_prompt::rename_from_first_message(&self.db, self.sink.as_ref(), id, text)
+        hooks::first_prompt::rename_from_first_message(
+            &self.db,
+            self.sink.as_ref(),
+            &self.settings.get()?,
+            id,
+            text,
+        )
     }
 }
