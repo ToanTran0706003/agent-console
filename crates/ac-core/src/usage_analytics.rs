@@ -85,6 +85,21 @@ pub struct UsageAnalytics {
 }
 
 impl UsageAnalytics {
+    pub(crate) fn purge_disabled(
+        conn: &rusqlite::Connection,
+        settings: &UsageSettings,
+    ) -> Result<()> {
+        for (provider, enabled) in [
+            ("claude", settings.claude_enabled),
+            ("codex", settings.codex_enabled),
+        ] {
+            if !enabled {
+                conn.execute("DELETE FROM usage_file_cache WHERE provider=?1", [provider])?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn new(db: Arc<Db>, settings: Arc<SettingsService>) -> Self {
         Self {
             reader: Arc::new(FileReader { db: db.clone() }),
@@ -261,7 +276,17 @@ impl UsageAnalytics {
         if after.len() == size && modified(&after)? == mtime {
             let json =
                 serde_json::to_string(&entries).map_err(|e| CoreError::Invalid(e.to_string()))?;
-            self.db.conn().execute("INSERT INTO usage_file_cache(path,provider,size,mtime,totals_json) VALUES (?1,?2,?3,?4,?5)
+            // Check and write under the same DB lock as opt-out/cache deletion.
+            let conn = self.db.conn();
+            let enabled: bool = conn.query_row(
+                "SELECT coalesce((SELECT json_extract(value_json, ?1) FROM settings WHERE key='usage'), 0)",
+                [match provider { Provider::Claude => "$.claude_enabled", Provider::Codex => "$.codex_enabled" }],
+                |r| r.get(0),
+            )?;
+            if !enabled {
+                return Ok(entries);
+            }
+            conn.execute("INSERT INTO usage_file_cache(path,provider,size,mtime,totals_json) VALUES (?1,?2,?3,?4,?5)
                 ON CONFLICT(path,provider) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,totals_json=excluded.totals_json",
                 params![path_key, provider_name(provider), size, mtime, json])?;
         }
@@ -490,6 +515,86 @@ mod tests {
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 11, 18).unwrap()
     }
+
+    // S-SE-14: opt-out erases cached paths and cwd, while retaining the opted-in provider.
+    #[test]
+    fn r8_usage_opt_out_purges_only_disabled_provider() {
+        let (svc, _) = service();
+        let save = |claude, codex| {
+            svc.settings
+                .set(crate::model::SettingsPatch {
+                    usage: Some(options(
+                        json!({"claude_enabled":claude,"codex_enabled":codex}),
+                    )),
+                    ..Default::default()
+                })
+                .unwrap()
+        };
+        save(true, true);
+        for provider in ["claude", "codex"] {
+            svc.db.conn().execute("INSERT INTO usage_file_cache(path,provider,size,mtime,totals_json) VALUES ('private',?1,0,'0','[{\"cwd\":\"private\"}]')", [provider]).unwrap();
+        }
+        save(false, true);
+        let providers = || {
+            let conn = svc.db.conn();
+            let mut stmt = conn
+                .prepare("SELECT provider FROM usage_file_cache ORDER BY provider")
+                .unwrap();
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(providers(), ["codex"]);
+        save(false, false);
+        assert!(providers().is_empty());
+    }
+
+    // S-SE-14: a refresh that began before opt-out cannot restore private cache rows.
+    #[test]
+    fn r8_usage_inflight_refresh_cannot_repopulate_after_opt_out() {
+        struct OptOut(Arc<SettingsService>);
+        impl TranscriptReader for OptOut {
+            fn read(&self, path: &Path, _: Provider) -> std::io::Result<Option<String>> {
+                self.0
+                    .set(crate::model::SettingsPatch {
+                        usage: Some(UsageSettings::default()),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                fs::read_to_string(path).map(Some)
+            }
+        }
+        let (mut svc, _) = service();
+        let usage = options(json!({"claude_enabled":true,"scope":"all"}));
+        svc.settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(usage.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        svc.reader = Arc::new(OptOut(svc.settings.clone()));
+        let dir = tempfile::tempdir().unwrap();
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "private.jsonl",
+            &[claude("2026-11-18", "/private", "sonnet", 1)],
+        );
+        svc.collect(
+            &usage,
+            &[(Provider::Claude, dir.path().into())],
+            UsageRange::All,
+            today(),
+        )
+        .unwrap();
+        let count: i64 = svc
+            .db
+            .conn()
+            .query_row("SELECT count(*) FROM usage_file_cache", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
     fn fixture(
         root: &Path,
         provider: Provider,
@@ -557,6 +662,12 @@ mod tests {
     #[test]
     fn se_usage_scope_and_range_filter_cached_totals_without_reopening() {
         let (svc, spy) = service();
+        svc.settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(options(json!({"claude_enabled":true}))),
+                ..Default::default()
+            })
+            .unwrap();
         svc.db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','/ours','folder','red','t'); INSERT INTO hosts(id,kind,name) VALUES ('local','local','local'); INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES ('s','p','local','title','triton','claude','chat','sleeping','t','t');").unwrap();
         let dir = tempfile::tempdir().unwrap();
         fixture(
@@ -638,6 +749,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("cache.sqlite");
         let (svc, spy) = service_with_db(Arc::new(Db::open(&db_path).unwrap()));
+        svc.settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(options(json!({"claude_enabled":true}))),
+                ..Default::default()
+            })
+            .unwrap();
         let a = fixture(
             dir.path(),
             Provider::Claude,

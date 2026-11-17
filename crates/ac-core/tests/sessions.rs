@@ -950,6 +950,106 @@ fn g2_core(repo: &TestRepo) -> (Core, Project) {
     (core, project)
 }
 
+// S-SE-5: a branch lock must not leave a row pointing at a successfully removed worktree.
+#[test]
+fn r8_delete_survives_branch_delete_failure() {
+    let repo = TestRepo::new();
+    let (svc, _, project) = core_with(&repo);
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let w = session.worktree.as_ref().unwrap();
+    let lock = repo
+        .path
+        .join(".git/refs/heads")
+        .join(format!("{}.lock", w.branch));
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "locked").unwrap();
+    let result = svc.delete(&session.id, true);
+    std::fs::remove_file(lock).unwrap();
+    assert!(!result.unwrap(), "branch remains, deletion succeeds");
+    assert!(svc.get(&session.id).is_err());
+    assert!(!Path::new(&session.cwd).exists());
+    assert!(list_branches(&repo.path).unwrap().contains(&w.branch));
+}
+
+// S-SE-5 / S-SE-13: manual and cleanup deletion preserve the source behind an ignored junction.
+#[cfg(windows)]
+#[test]
+fn r8_delete_and_cleanup_preserve_linked_source() {
+    let repo = TestRepo::new();
+    repo.commit_file(".gitignore", "node_modules/\n");
+    let (core, project) = g2_core(&repo);
+    let source = repo.path.join("node_modules/shared");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("value"), "keep").unwrap();
+    g2_workflow(
+        &core,
+        &project,
+        serde_json::json!({"linked_paths":["node_modules/shared"]}),
+    );
+    core.settings
+        .set(
+            serde_json::from_value(
+                serde_json::json!({"cleanup":{"unchanged":true,"keep_when":"uncommitted"}}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    for cleanup in [false, true] {
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        let link = Path::new(&session.cwd).join("node_modules/shared");
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        // A junction the agent made itself (not a linked path), pointing at the main repo root.
+        let stray = Path::new(&session.cwd).join("node_modules/main-repo");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(stray.to_string_lossy().replace('/', "\\"))
+            .arg(repo.path.to_string_lossy().replace('/', "\\"))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        if cleanup {
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state='sleeping' WHERE id=?1",
+                    [&session.id],
+                )
+                .unwrap();
+            let run = ac_core::cleanup::run(
+                &core,
+                ac_core::cleanup::Trigger::Manual,
+                Some(vec![session.id.clone()]),
+            )
+            .unwrap();
+            assert!(run.errors.is_empty(), "{:?}", run.errors);
+            assert_eq!(run.removed.len(), 1);
+        } else {
+            core.sessions.delete(&session.id, false).unwrap();
+        }
+        assert!(
+            repo.path.join(".gitignore").exists(),
+            "main repo was followed"
+        );
+        assert!(repo.path.join(".git").exists(), "main repo was followed");
+        assert!(!Path::new(&session.cwd).exists());
+        assert_eq!(
+            std::fs::read_to_string(source.join("value")).unwrap(),
+            "keep"
+        );
+    }
+}
+
 // S-SE-5
 #[test]
 fn g2_root_base_defaults_and_overrides() {

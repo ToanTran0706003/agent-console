@@ -88,13 +88,21 @@ pub(crate) fn get(conn: &Connection, id: &str) -> Result<Session> {
         .ok_or_else(|| CoreError::NotFound(format!("session {id}")))
 }
 
-pub(crate) fn insert(conn: &mut Connection, s: &Session) -> Result<()> {
+pub(crate) fn insert(conn: &mut Connection, s: &Session, base_commit: Option<&str>) -> Result<()> {
     let tx = conn.transaction()?;
     if let Some(w) = &s.worktree {
         tx.execute(
-            "INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![w.id, w.repo_id, w.path, w.branch, w.base_ref, s.created_at],
+            "INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at, base_commit) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                w.id,
+                w.repo_id,
+                w.path,
+                w.branch,
+                w.base_ref,
+                s.created_at,
+                base_commit
+            ],
         )?;
     }
     tx.execute(

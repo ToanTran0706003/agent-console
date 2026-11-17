@@ -48,6 +48,18 @@ impl ProjectWorkflow {
                 )));
             }
         }
+        if let Some(base) = &self.base_ref {
+            crate::git::validate_ref_argument(base)
+                .map_err(|error| CoreError::Invalid(error.to_string()))?;
+            if matches!(base.as_str(), "HEAD" | "@")
+                || base.contains(['~', '^'])
+                || base.contains("@{")
+            {
+                return Err(CoreError::Invalid(
+                    "base_ref must not be a relative ref".into(),
+                ));
+            }
+        }
         if self.linked_paths.len() > 32 {
             return Err(CoreError::Invalid(
                 "linked_paths allows at most 32 paths".into(),
@@ -81,6 +93,26 @@ impl ProjectWorkflow {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // S-SE-5: a project base is stable and cannot be interpreted as a Git option.
+    #[test]
+    fn r8_project_rejects_relative_and_option_bases() {
+        for base in ["HEAD", "@", "HEAD~1", "main^", "main@{1}", "-R", "--detach"] {
+            let block = ProjectWorkflow {
+                base_ref: Some(base.into()),
+                ..Default::default()
+            };
+            assert!(block.validate().is_err(), "accepted {base}");
+        }
+        for base in ["main", "origin/main", "refs/heads/main", "0123456789abcdef"] {
+            ProjectWorkflow {
+                base_ref: Some(base.into()),
+                ..Default::default()
+            }
+            .validate()
+            .unwrap();
+        }
+    }
 
     // S-SE-5
     #[test]

@@ -1,0 +1,15 @@
+/* @scale-checked */
+.quick-commands .settings-control { flex: 0 0 280px; width: 280px; max-width: 100%; }
+.quick-list .settings-label > label, .quick-list .settings-description { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-list .settings-description, .quick-mono { font-family: var(--font-mono); }
+.quick-list .settings-control { flex-wrap: nowrap; }
+.quick-scope { width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: center; }
+.quick-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: 0 0 124px; }
+.quick-counter { width: 100%; text-align: right; font-size: 12px; line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.quick-form .settings-control > textarea { width: 100%; }
+/* in the 480px dialog the label sits above its control so neither is squeezed */
+.quick-form .settings-field { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.quick-form .settings-control { width: 100%; max-width: 100%; justify-content: flex-start; }
+.quick-form .settings-control > .input, .quick-form .settings-control > .select-wrap { flex: 1 1 100%; }
+.quick-empty { padding: var(--space-4) 0; }
+.quick-form .textarea.quick-mono { font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
