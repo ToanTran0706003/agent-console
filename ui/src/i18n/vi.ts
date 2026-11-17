@@ -663,4 +663,7 @@ export const vi: Record<keyof typeof en, string> = {
   // --- P7 dialogs, menus, palette ---
   "p7.optional": "(không bắt buộc)",
   "p7.namingMode": "Chế độ đặt tên",
+  // --- model defaults (CEO review 22:55) ---
+  "controls.modelDefault": "Model mặc định",
+  "controls.effortDefault": "Suy luận mặc định",
 };

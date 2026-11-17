@@ -455,6 +455,10 @@ pub struct AgentModel {
     pub supported_efforts: Vec<String>,
     pub default_effort: Option<String>,
     pub is_default: bool,
+    /// Claude: the concrete model an alias (e.g. "default") points at, so the UI can name the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resolved_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
