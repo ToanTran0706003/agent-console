@@ -142,7 +142,7 @@ impl SessionService {
                 }
             }
         }
-        let taken: HashSet<String> = self
+        let mut taken: HashSet<String> = self
             .list()?
             .into_iter()
             .filter(|s| s.project_id == project.id)
@@ -152,7 +152,21 @@ impl SessionService {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
-        let creature = pick_creature(&taken, seed);
+        let mut creature = pick_creature(&taken, seed);
+        // A deleted session leaves its branch behind: an auto name must not reuse a branch that exists.
+        if let (Some(repo), None, None) = (repo, &input.name, &input.branch) {
+            let repo_path = Path::new(&repo.path);
+            let branches = worktree::list_branches(repo_path)?;
+            let user = git::user_name(repo_path);
+            while branches.contains(&branch_name(
+                &project.config.branch_prefix,
+                user.as_deref(),
+                &creature,
+            )) {
+                taken.insert(creature);
+                creature = pick_creature(&taken, seed);
+            }
+        }
         let slug = match &input.branch {
             Some(branch) => branch.clone(),
             None => input
