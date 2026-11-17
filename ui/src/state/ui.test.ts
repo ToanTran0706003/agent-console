@@ -23,7 +23,7 @@ test("openSettings switches the view and names the section", () => {
   useUi.getState().openSettings("projects");
   expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "projects" });
   useUi.getState().openSettings();
-  expect(useUi.getState().settingsSection).toBeNull();
+  expect(useUi.getState().settingsSection).toBe("general");
 });
 
 test("openDialog and closeDialog, openSession shows the chat", () => {

@@ -81,6 +81,7 @@ test("the + opens Create worktree for its project; Add host and Project settings
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn workspace" }));
   await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
   expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "hosts" });
+  await user.click(screen.getByRole("button", { name: "Quay lại ứng dụng" }));
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project A" }));
   await user.click(screen.getByRole("menuitem", { name: "Cài đặt dự án" }));
   expect(useUi.getState().settingsSection).toBe("projects");

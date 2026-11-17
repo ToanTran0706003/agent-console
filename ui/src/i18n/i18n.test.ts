@@ -1,11 +1,13 @@
 import { expect, test } from "vitest";
-import { en } from "./en";
-import { vi as viDict } from "./vi";
-import { t, setLanguage } from "./index";
+import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi } from "./index";
 
 // S-GL-1
-test("vi and en have identical key sets", () => {
+test("S-SE-2 vi and en including settings fragments have identical key sets", () => {
   expect(Object.keys(viDict).sort()).toEqual(Object.keys(en).sort());
+  expect(Object.keys(settingsEn).map(p => p.replace(".en.ts", "")).sort()).toEqual(Object.keys(settingsVi).map(p => p.replace(".vi.ts", "")).sort());
+  for (const [path, fragment] of Object.entries(settingsEn)) {
+    expect(Object.keys(fragment.default).sort()).toEqual(Object.keys(settingsVi[path.replace(".en.ts", ".vi.ts")]!.default).sort());
+  }
 });
 test("t interpolates and switches language", () => {
   setLanguage("en");

@@ -1,0 +1,40 @@
+import type { ComponentType } from "react";
+import { t, type Key } from "../../i18n";
+import type { Project } from "../../bindings/Project";
+import type { IconName } from "../../ui/Icon";
+import type { PreferenceProps } from "./controls";
+
+export const SETTINGS_GROUPS = ["capabilities", "setup", "workflows", "interface", "remote", "security", "advanced", "experimental", "repositories"] as const;
+export type SettingsGroupId = typeof SETTINGS_GROUPS[number];
+export type SettingsEntry = { id: string; titleKey: Key; descKey?: Key; keywords?: string[] };
+export type SettingsPane = {
+  id: string; group: SettingsGroupId; icon: IconName; titleKey: Key; descKey: Key;
+  entries: SettingsEntry[]; Component: ComponentType<PreferenceProps>; order?: number;
+  /** Project panes are expanded by the registry, one per project. */
+  projectId?: string; title?: string;
+};
+export type SettingsContribution = {
+  pane: string; group: Key; order: number; entries: SettingsEntry[]; Rows: ComponentType<PreferenceProps>;
+};
+export type SettingsRegistry = { panes: SettingsPane[]; contributions: SettingsContribution[] };
+type RegistryModule = { pane?: SettingsPane; contributions?: SettingsContribution[] };
+
+/** Accepting a module map also makes the zero-edit package extension contract testable. */
+export function createSettingsRegistry(modules: Record<string, RegistryModule>): SettingsRegistry {
+  return {
+    panes: Object.values(modules).flatMap(m => m.pane ? [m.pane] : []).sort((a, b) => SETTINGS_GROUPS.indexOf(a.group) - SETTINGS_GROUPS.indexOf(b.group) || (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)),
+    contributions: Object.values(modules).flatMap(m => m.contributions ?? []).sort((a, b) => a.order - b.order),
+  };
+}
+
+export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./panes/*/index.tsx", "./panes/*/contrib.tsx"], { eager: true }));
+
+export function settingsPanes(registry: SettingsRegistry, projects: Project[]): SettingsPane[] {
+  return registry.panes.flatMap(pane => pane.id === "projects"
+    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : "") }))
+    : [pane]);
+}
+
+export function paneEntries(pane: SettingsPane, registry: SettingsRegistry): SettingsEntry[] {
+  return [...pane.entries, ...registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).flatMap(c => c.entries)];
+}
