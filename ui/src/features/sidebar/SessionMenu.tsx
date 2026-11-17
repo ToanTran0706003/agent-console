@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { Session } from "../../bindings/Session";
+import type { SessionState } from "../../bindings/SessionState";
 import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -12,6 +13,9 @@ import { EditDetails } from "./EditDetails";
 import { workStatusKey } from "./status";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
+/** A session can be put to sleep while it has a process, and woken once that has ended on purpose or by itself. Error and Done have neither. */
+const CAN_SLEEP: SessionState[] = ["starting", "working", "needs_permission", "waiting_input"];
+const CAN_WAKE: SessionState[] = ["sleeping", "exited"];
 
 /**
  * The right-click menu of a session card (S-SB-7), opened at (x, y) and closed with `onClose`. Edit details… and
@@ -82,7 +86,11 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       onSelect: () => useUi.getState().openCreate({ projectId: session.project_id, parentId: session.id }),
     },
     { kind: "sep" },
-    // M4 adds Sleep/Wake here
+    ...(CAN_SLEEP.includes(session.state)
+      ? [{ kind: "item", label: t("menu.sleep"), icon: "pause", onSelect: () => void api.sessionSleep(session.id).catch(fail) } satisfies MenuItem]
+      : CAN_WAKE.includes(session.state)
+        ? [{ kind: "item", label: t("menu.wake"), icon: "play", onSelect: () => void api.sessionWake(session.id).catch(fail) } satisfies MenuItem]
+        : []),
     {
       kind: "item",
       label: t("session.delete"),

@@ -422,7 +422,10 @@ Process details:
 
 ### Task M4-T05: `ChatRuntime` — transcript, state machine, events, resume, sleep/wake
 
-> NOTE (17/11): core part done; src-tauri session_sleep/session_wake + UI SessionMenu Sleep/Wake + ipc + i18n still TODO
+> NOTE (17/11): done. The core part came first (ChatRuntime, QueueStore, the Core runtime, resume); then `session_sleep` / `session_wake` in `commands/sessions.rs`, `Api.sessionSleep/sessionWake` with `TauriApi` and `FakeApi`, the Sleep / Wake item of `SessionMenu` and the i18n keys.
+> DEVIATION (17/11): two small core accessors outside the file list: `Core::sleep_session(id)` and `Core::wake_session(id)` (`lib.rs`), and `TerminalRuntime::sleep(id)` (`sessions/terminal.rs`); the commands call the accessors, not `ChatRuntime` directly. The menu offers Sleep and Wake on terminal sessions too (the seed has a sleeping terminal session), and `ChatRuntime::sleep/wake` know only chat handles: for a terminal session `sleep` would mark it Sleeping with its PTY still running, and `wake` would start a stream-json agent in it (or fail for Blank). The accessors pick the runtime by `session.mode`: a terminal session sleeps by reporting `Slept` and then killing its PTY (the exit that follows is recorded and leaves it Sleeping), and wakes with `TerminalRuntime::start`. Tests: `terminal_runtime.rs`, 3 cases (RED: `no method named sleep_session found for struct Core`).
+> NOTE (17/11): `menu.sleep` is "Cho ngủ" / "Sleep" and `menu.wake` is "Đánh thức" / "Wake", the wording of M4-T09's `header.sleep` / `header.wake`. The menu offers Sleep in Starting, Working, NeedsPermission and WaitingInput, Wake in Sleeping and Exited, and nothing in Error or Done (M4-T09's header offers Wake in Error too). `FakeApi.sessionSleep` / `sessionWake` exist for it: Sleep is `sleeping` at once; Wake is `starting` and, 300 ms later, `waiting_input` unless the session was put to sleep or removed meanwhile.
+> NOTE (17/11, known limit): waking a *terminal* session from the menu while its Terminal tab is open starts a new PTY that the open view is not attached to (`ptyOpen` is what subscribes a view). The view stays as it was until the tab or the session is opened again. The banner's Restart is not affected; it calls `ptyOpen` itself.
 
 > NOTE (17/11, core verification): chat_runtime: 6 passed + 1 ignored as planned for M4-T07; sessions::queue: 1 passed; terminal_runtime: 7 passed; claude_process: 8 passed. Workspace clippy (all targets/features), fmt check and cargo check -p agent-console pass offline. The full Rust suite with --no-fail-fast only fails the three existing git clone tests (git_basics::default_branch_prefers_origin_head and project_clone_create::{clone_local_repo,clone_refuses_a_taken_project_name_before_cloning}): Git sh.exe CreateFileMapping / Win32 error 5 in this sandbox. CEO must rerun those outside the sandbox; process-tree kill still needs the M4-T04 outside-sandbox verification. No Cargo.toml/dependency changes or commit by this worker.
 
@@ -507,15 +510,15 @@ Lifecycle:
 
 - [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features --test chat_runtime` → FAIL (`ChatRuntime` not found).
 
-- [ ] **Step 3: Implement** `ChatRuntime`, the two `SessionService` methods, the router entry, `session_sleep` / `session_wake` commands, `Api` + `TauriApi` + `FakeApi`. In the fake: `sessionSleep` sets state `sleeping` and emits `session-changed`; `sessionWake` sets `starting`, then `waiting_input` after 300 ms.
+- [x] **Step 3: Implement** `ChatRuntime`, the two `SessionService` methods, the router entry, `session_sleep` / `session_wake` commands, `Api` + `TauriApi` + `FakeApi`. In the fake: `sessionSleep` sets state `sleeping` and emits `session-changed`; `sessionWake` sets `starting`, then `waiting_input` after 300 ms.
   - [x] Core: ChatRuntime, QueueStore/QueuedMessage, Core-owned two-worker tokio Runtime, router wiring, agent_ref persistence/access and terminal resume.
-  - [ ] src-tauri commands, UI SessionMenu Sleep/Wake, ipc and i18n (separate worker).
+  - [x] src-tauri commands, UI SessionMenu Sleep/Wake, ipc and i18n (separate worker).
 
 - [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features --test chat_runtime` → PASS (5 tests incl. `core_drops_inside_tokio_test`, + 1 ignored); `cargo test -p ac-core --all-features sessions::queue` → PASS (1).
 
-- [ ] **Step 5: Full check** — `npm run check`.
+- [x] **Step 5: Full check** — `npm run check`.
 
-- [ ] **Step 6: Commit** — `git commit -m "feat(M4-T05): chat runtime routes agent events to transcript, state and events; sleep/wake with resume"`
+- [x] **Step 6: Commit** — `git commit -m "feat(M4-T05): chat runtime routes agent events to transcript, state and events; sleep/wake with resume"`
 
 ---
 
@@ -774,6 +777,8 @@ i18n keys (vi / en):
 ---
 
 ### Task M4-T09: UI composer
+
+> NOTE (M4-T05, 17/11): the header's Sleep / Wake buttons call `Api.sessionSleep` / `Api.sessionWake`, which already exist (`TauriApi`, `FakeApi`, and the menu's Sleep / Wake items as the example). Both resolve with the session; `FakeApi` moves it to `sleeping`, or to `starting` and then `waiting_input` after 300 ms, and announces each step with `session-changed`, so the header only has to read the state from `useSessions`. They work for terminal sessions too (`Core::sleep_session` / `wake_session` pick the runtime by mode). The menu offers neither in Error; the header's Wake also covers Error, which `ChatRuntime::wake` accepts (Spawned moves any state to Starting).
 
 **Files:**
 - Create: `ui/src/state/queue.ts`, `ui/src/features/chat/Composer.tsx`, `QueueCards.tsx`, `HintLine.tsx`, `ui/src/features/chat/composer.css`

@@ -228,6 +228,15 @@ impl TerminalRuntime {
         Ok(())
     }
 
+    /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
+    /// causes is recorded and leaves it there, then the PTY ends. Its wake is `start`.
+    pub fn sleep(&self, session_id: &str) -> Result<()> {
+        if let Some(reporter) = self.reporter() {
+            reporter.report(session_id, StateInput::Slept);
+        }
+        self.stop(session_id)
+    }
+
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
         self.pty.write(&terminal_key(session), data)

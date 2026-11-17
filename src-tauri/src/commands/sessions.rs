@@ -73,6 +73,20 @@ pub async fn session_focus(app: AppHandle, id: Option<String>) -> Result<(), Str
     Ok(())
 }
 
+/// Ends the session's process (a chat session's agent, a terminal session's shell) and keeps its worktree and transcript.
+#[tauri::command]
+pub async fn session_sleep(app: AppHandle, id: String) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sleep_session(&id)).await
+}
+
+/// Starts it again: a chat session resumes its conversation with the agent's saved reference.
+#[tauri::command]
+pub async fn session_wake(app: AppHandle, id: String) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.wake_session(&id)).await
+}
+
 #[tauri::command]
 pub async fn repo_branches(app: AppHandle, repo_id: String) -> Result<Vec<String>, String> {
     let core = state::core(&app)?;

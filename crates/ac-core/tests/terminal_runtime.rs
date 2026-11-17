@@ -387,6 +387,57 @@ fn write_and_resize_use_the_sessions_own_key() {
     t.core.terminal.resize(&terminal, 90, 25).unwrap();
 }
 
+#[test]
+fn a_terminal_session_sleeps_and_wakes_through_its_pty() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+    let slept = t.core.sleep_session(&s.id).unwrap();
+    assert_eq!(slept.state, SessionState::Sleeping);
+    wait_until(Duration::from_secs(10), || !t.core.pty.is_alive(&s.id));
+    // the exit that follows the kill is recorded, and does not move the session out of Sleeping
+    wait_until(Duration::from_secs(10), || {
+        t.core
+            .sessions
+            .open(&s.id)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::Exited { .. }))
+    });
+    assert_eq!(
+        t.core.sessions.get(&s.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    t.core.wake_session(&s.id).unwrap();
+    assert!(t.core.pty.is_alive(&s.id));
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+}
+
+#[test]
+fn a_chat_session_sleeps_and_wakes_through_the_chat_runtime_and_never_gets_a_shell() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Claude, SessionMode::Chat);
+    assert!(t.core.chat.is_running(&s.id));
+    let slept = t.core.sleep_session(&s.id).unwrap();
+    assert_eq!(slept.state, SessionState::Sleeping);
+    assert!(!t.core.chat.is_running(&s.id));
+    t.core.wake_session(&s.id).unwrap();
+    assert!(t.core.chat.is_running(&s.id));
+    assert!(!t.core.pty.is_alive(&s.id));
+    assert!(!t.core.pty.is_alive(&format!("{}:shell", s.id)));
+}
+
+#[test]
+fn sleeping_or_waking_an_unknown_session_is_an_error() {
+    let t = test_core(false);
+    assert!(t.core.sleep_session("nope").is_err());
+    assert!(t.core.wake_session("nope").is_err());
+}
+
 #[derive(Default)]
 struct RecordingRuntime {
     calls: Mutex<Vec<String>>,

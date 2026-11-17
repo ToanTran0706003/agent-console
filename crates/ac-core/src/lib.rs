@@ -26,12 +26,16 @@ use accounts::AccountService;
 use db::Db;
 use events::EventSink;
 use hosts::HostService;
-use model::AppInfo;
+use model::{AppInfo, Session, SessionMode};
 use projects::ProjectService;
 use pty::PtyManager;
 use sessions::{
-    queue::QueueStore, router::RuntimeRouter, runtime::NoopRuntime, runtime_chat::ChatRuntime,
-    terminal::TerminalRuntime, SessionService,
+    queue::QueueStore,
+    router::RuntimeRouter,
+    runtime::{NoopRuntime, SessionRuntime},
+    runtime_chat::ChatRuntime,
+    terminal::TerminalRuntime,
+    SessionService,
 };
 use settings::SettingsService;
 
@@ -105,6 +109,30 @@ impl Core {
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
         })
+    }
+
+    /// Ends a session's process and keeps its worktree and transcript: a chat session's agent (`ChatRuntime::sleep`),
+    /// a terminal session's PTY. The mode picks the runtime because only that one owns the process.
+    pub fn sleep_session(&self, id: &str) -> Result<Session> {
+        match self.sessions.get(id)?.mode {
+            SessionMode::Chat => self.chat.sleep(id),
+            SessionMode::Terminal => {
+                self.terminal.sleep(id)?;
+                self.sessions.get(id)
+            }
+        }
+    }
+
+    /// Starts it again: a chat session resumes its agent conversation, a terminal session gets a new PTY.
+    pub fn wake_session(&self, id: &str) -> Result<Session> {
+        let session = self.sessions.get(id)?;
+        match session.mode {
+            SessionMode::Chat => self.chat.wake(id),
+            SessionMode::Terminal => {
+                self.terminal.start(&session)?;
+                self.sessions.get(id)
+            }
+        }
     }
 
     /// App and tool versions for the About page; a tool that is missing or fails is `None`.

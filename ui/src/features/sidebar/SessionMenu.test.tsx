@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import App from "../../app/App";
+import type { Session } from "../../bindings/Session";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useHosts } from "../../state/hosts";
@@ -42,10 +43,63 @@ test("items in order", async () => {
     "Sao chép đường dẫn",
     "Sao chép tên nhánh",
     "Worktree con mới…",
+    "Cho ngủ",
     "Xoá…",
   ]);
   expect(screen.getByText("Chuyển trạng thái")).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Xoá…" }).className).toMatch(/danger/);
+});
+
+/** The label of the open menu's Sleep or Wake item, or `null` when it has neither. */
+const sleepWakeLabel = () => {
+  const names = ["Cho ngủ", "Đánh thức", "Sleep", "Wake"];
+  return names.find(n => screen.queryByRole("menuitem", { name: n })) ?? null;
+};
+
+test("sleep_wake_item_follows_state", async () => {
+  const cases: [Session["state"], string | null][] = [
+    ["starting", "Cho ngủ"],
+    ["working", "Cho ngủ"],
+    ["needs_permission", "Cho ngủ"],
+    ["waiting_input", "Cho ngủ"],
+    ["sleeping", "Đánh thức"],
+    ["exited", "Đánh thức"],
+    ["error", null],
+    ["done", null],
+  ];
+  for (const [state, label] of cases) {
+    const { unmount } = await open(mkSession({ id: "s1", state }));
+    expect(sleepWakeLabel(), state).toBe(label);
+    unmount();
+  }
+});
+
+test("Sleep and Wake call the api for the session, in English too", async () => {
+  const sleeping = await open(mkSession({ id: "s1", state: "working" }));
+  await sleeping.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
+  expect(sleeping.api.calls.at(-1)).toEqual({ name: "sessionSleep", args: ["s1"] });
+  expect(sleeping.onClose).toHaveBeenCalled();
+  sleeping.unmount();
+  setLanguage("en");
+  const waking = await open(mkSession({ id: "s2", state: "sleeping" }));
+  await waking.user.click(screen.getByRole("menuitem", { name: "Wake" }));
+  expect(waking.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s2"] });
+  waking.unmount();
+  const again = await open(mkSession({ id: "s3", state: "waiting_input" }));
+  expect(screen.getByRole("menuitem", { name: "Sleep" })).toBeInTheDocument();
+  again.unmount();
+});
+
+test("a refused sleep or wake is flashed", async () => {
+  const sleeping = await open(mkSession({ id: "s1", state: "working" }));
+  sleeping.api.failNext("sessionSleep", "session service is closed");
+  await sleeping.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("session service is closed");
+  sleeping.unmount();
+  const waking = await open(mkSession({ id: "s2", state: "exited" }));
+  waking.api.failNext("sessionWake", "could not start claude");
+  await waking.user.click(screen.getByRole("menuitem", { name: "Đánh thức" }));
+  expect(await screen.findByText("could not start claude")).toBeInTheDocument();
 });
 
 test("mark read/unread calls the right api", async () => {
@@ -322,6 +376,7 @@ test("English labels", async () => {
     "Copy path",
     "Copy branch name",
     "New child worktree…",
+    "Sleep",
     "Delete…",
   ]);
 });

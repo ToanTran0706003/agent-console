@@ -66,6 +66,10 @@ export interface Api {
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */
   sessionFocus(id: string | null): Promise<void>;
+  /** Ends the session's process (the agent, or the terminal's shell) and keeps its worktree and transcript. Resolves with the session, now `sleeping`. */
+  sessionSleep(id: string): Promise<Session>;
+  /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */
+  sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string): Promise<string[]>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with "VS Code (code) not found on PATH" when it is not installed. */

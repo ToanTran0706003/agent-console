@@ -51,6 +51,8 @@ fn main() {
             commands::sessions::session_mark_read,
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,
+            commands::sessions::session_sleep,
+            commands::sessions::session_wake,
             commands::sessions::repo_branches,
             commands::pty::pty_open,
             commands::pty::pty_write,

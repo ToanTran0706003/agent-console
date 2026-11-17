@@ -59,6 +59,8 @@ export const vi: Record<keyof typeof en, string> = {
   "session.copyBranch": "Sao chép tên nhánh",
   "session.newChild": "Worktree con mới…",
   "session.delete": "Xoá…",
+  "menu.sleep": "Cho ngủ",
+  "menu.wake": "Đánh thức",
   "session.copied": "Đã sao chép: {text}",
   "session.editTitle": "Sửa chi tiết",
   "session.displayName": "Tên hiển thị",

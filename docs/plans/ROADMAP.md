@@ -72,7 +72,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M4-T02 Tài khoản (Claude/Codex + thư mục cấu hình → biến môi trường)
 - [x] M4-T03 `claude.rs`: phân tích/mã hoá thuần, test phát lại fixture
 - [x] M4-T04 Tiến trình Claude: `AgentHandle` (spawn, đọc/ghi, kill cây tiến trình)
-- [ ] M4-T05 `ChatRuntime`: ghi transcript, máy trạng thái, sự kiện, resume, ngủ/đánh thức
+- [x] M4-T05 `ChatRuntime`: ghi transcript, máy trạng thái, sự kiện, resume, ngủ/đánh thức
 - [ ] M4-T06 Gửi / xếp hàng / chen lượt / dừng + đổi tên theo tin nhắn đầu
 - [ ] M4-T07 Xin quyền: chuyển tiếp, hạn chót, tự từ chối, lệnh `session_permission`
 - [ ] M4-T08 UI transcript (bong bóng, gom lệnh, suy nghĩ, file đổi, markdown, stream, "Tới mới nhất")

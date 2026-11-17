@@ -58,6 +58,8 @@ export const en = {
   "session.copyBranch": "Copy branch name",
   "session.newChild": "New child worktree…",
   "session.delete": "Delete…",
+  "menu.sleep": "Sleep",
+  "menu.wake": "Wake",
   "session.copied": "Copied: {text}",
   "session.editTitle": "Edit details",
   "session.displayName": "Display name",

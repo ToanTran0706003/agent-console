@@ -118,6 +118,14 @@ export class TauriApi implements Api {
     return invoke<void>("session_focus", { id });
   }
 
+  sessionSleep(id: string): Promise<Session> {
+    return invoke<Session>("session_sleep", { id });
+  }
+
+  sessionWake(id: string): Promise<Session> {
+    return invoke<Session>("session_wake", { id });
+  }
+
   repoBranches(repoId: string): Promise<string[]> {
     return invoke<string[]>("repo_branches", { repoId });
   }

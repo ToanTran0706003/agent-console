@@ -320,6 +320,21 @@ export class FakeApi implements Api {
     this.log("sessionFocus", id);
   }
 
+  async sessionSleep(id: string): Promise<Session> {
+    this.log("sessionSleep", id);
+    return this.moveTo(id, "sleeping");
+  }
+
+  /** `starting` at once, `waiting_input` after 300 ms (the agent answering its handshake), unless the session was put to sleep or removed meanwhile. */
+  async sessionWake(id: string): Promise<Session> {
+    this.log("sessionWake", id);
+    const woke = this.moveTo(id, "starting");
+    setTimeout(() => {
+      if (this.seed.sessions.find(s => s.id === id)?.state === "starting") this.moveTo(id, "waiting_input");
+    }, 300);
+    return woke;
+  }
+
   async repoBranches(repoId: string): Promise<string[]> {
     this.log("repoBranches", repoId);
     return this.branchesOf(repoId);
@@ -446,6 +461,15 @@ export class FakeApi implements Api {
     const session = this.seed.sessions.find(s => s.id === id);
     if (!session) throw new Error(`not found: session ${id}`);
     return session;
+  }
+
+  /** Changes a session's state and announces it, as the core's `SessionChanged` does. */
+  private moveTo(id: string, state: Session["state"]): Session {
+    const session = this.sessionById(id);
+    session.state = state;
+    session.updated_at = new Date().toISOString();
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
   }
 
   private setUnread(id: string, unread: boolean): void {
