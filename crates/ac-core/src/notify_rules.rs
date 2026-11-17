@@ -1,11 +1,13 @@
 pub use crate::model::NotifyKind;
 use crate::model::{Language, SessionState};
+use crate::settings_blocks::NotificationsSettings;
 
 pub struct NotifyPrefs {
     pub permission: bool,
     pub turn_done: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn should_notify(
     prev: SessionState,
     next: SessionState,
@@ -14,10 +16,14 @@ pub fn should_notify(
     open_session: Option<&str>,
     session_id: &str,
     prefs: &NotifyPrefs,
+    settings: &NotificationsSettings,
 ) -> Option<NotifyKind> {
     use SessionState::{NeedsPermission, WaitingInput, Working};
 
-    if prev == next || (window_focused && open_session == Some(session_id)) {
+    if !settings.enabled
+        || prev == next
+        || (settings.suppress_when_focused && window_focused && open_session == Some(session_id))
+    {
         return None;
     }
     if next == NeedsPermission && prefs.permission {
@@ -48,6 +54,67 @@ mod tests {
     use super::*;
     use crate::model::Language;
     use crate::model::SessionState::*;
+
+    fn should_notify(
+        prev: SessionState,
+        next: SessionState,
+        unread: bool,
+        window_focused: bool,
+        open_session: Option<&str>,
+        session_id: &str,
+        prefs: &NotifyPrefs,
+    ) -> Option<NotifyKind> {
+        super::should_notify(
+            prev,
+            next,
+            unread,
+            window_focused,
+            open_session,
+            session_id,
+            prefs,
+            &NotificationsSettings::default(),
+        )
+    }
+
+    // S-SE-9
+    #[test]
+    fn se_notifications_rule_table() {
+        for enabled in [false, true] {
+            for suppress_when_focused in [false, true] {
+                for focused in [false, true] {
+                    for open in [None, Some("s1"), Some("other")] {
+                        for permission in [false, true] {
+                            for turn_done in [false, true] {
+                                let block = NotificationsSettings {
+                                    enabled,
+                                    suppress_when_focused,
+                                };
+                                let prefs = NotifyPrefs {
+                                    permission,
+                                    turn_done,
+                                };
+                                let allowed = enabled
+                                    && !(suppress_when_focused && focused && open == Some("s1"));
+                                for (next, expected) in [
+                                    (
+                                        NeedsPermission,
+                                        (allowed && permission).then_some(NotifyKind::Permission),
+                                    ),
+                                    (
+                                        WaitingInput,
+                                        (allowed && turn_done).then_some(NotifyKind::TurnDone),
+                                    ),
+                                ] {
+                                    assert_eq!(super::should_notify(Working, next, true, focused, open, "s1", &prefs, &block), expected,
+                                        "enabled={enabled} suppress={suppress_when_focused} focused={focused} open={open:?}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     const P: NotifyPrefs = NotifyPrefs {
         permission: true,
