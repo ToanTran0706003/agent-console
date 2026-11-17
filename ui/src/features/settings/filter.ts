@@ -27,7 +27,7 @@ export type SettingsSearchResult = SettingsSearchItem & { score: number };
 export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegistry, t: typeof translate): SettingsSearchItem[] {
   return panes.flatMap(pane => [
     { id: pane.id, pane: pane.id, title: pane.title ?? t(pane.titleKey), description: t(pane.descKey), icon: pane.icon, kind: "pane" as const, keywords: [] },
-    ...paneEntries(pane, registry).map(entry => ({
+    ...paneEntries(pane, registry).filter(entry => t(entry.titleKey) !== (pane.title ?? t(pane.titleKey))).map(entry => ({
       id: `${pane.id}:${entry.id}`, pane: pane.id, sectionId: entry.id, title: t(entry.titleKey),
       description: entry.descKey ? t(entry.descKey) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
     })),

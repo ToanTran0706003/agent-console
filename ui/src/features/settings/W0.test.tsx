@@ -1,18 +1,133 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setLanguage } from "../../i18n";
+import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
-import { createSettingsRegistry } from "./registry";
+import { createSettingsRegistry, settingsPanes, settingsRegistry } from "./registry";
+import { buildSettingsIndex, searchSettings } from "./filter";
 import { Disclosure } from "./primitives/Disclosure";
 import { SearchableSetting } from "./primitives/SearchableSetting";
 import { useSettingsBlock } from "./useSettingsBlock";
 import { useSettings } from "../../state/settings";
 import css from "./settings.css?raw";
+import primitiveCss from "../../ui/primitives.css?raw";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-2
+it("S-SE-2 nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
+  renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
+  await screen.findByLabelText("Permission timeout (minutes)");
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  const row = screen.getByRole("button", { name: "General" });
+  expect(nav.querySelector(".tooltip-trigger")).toBeNull();
+  expect(row).not.toHaveClass("btn");
+  expect(row.parentElement).toHaveClass("settings-nav-group");
+  expect(row.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(row.querySelector("span")).toHaveTextContent("General");
+  const style = getComputedStyle(row);
+  expect(style.display).toBe("flex");
+  expect(style.justifyContent).toBe("flex-start");
+  expect(style.width).toBe("100%");
+  expect(style.height).toBe("32px");
+  expect(style.padding).toBe("0px 8px");
+  expect(style.gap).toBe("8px");
+  expect(style.borderRadius).toBe("6px");
+  expect(style.fontSize).toBe("13px");
+  expect(style.lineHeight).toBe("18px");
+  expect(style.fontWeight).toBe("500");
+  expect(style.boxShadow).not.toContain("inset");
+  expect(css).toMatch(/\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--hover-fill\)/);
+  expect(css).toMatch(/\.settings-nav-item\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--sidebar-accent\)[^}]*color:\s*var\(--sidebar-accent-foreground\)/);
+});
+
+// S-SE-2
+it("S-SE-2 search rows align left at 40px and expose the keyboard-active descendant", async () => {
+  const { user } = renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  await user.type(search, "notification");
+  await user.keyboard("{ArrowDown}");
+  const row = screen.getAllByRole("option")[0]!;
+  expect(row).not.toHaveClass("btn");
+  expect(getComputedStyle(row).justifyContent).toBe("flex-start");
+  expect(getComputedStyle(row).height).toBe("40px");
+  expect(row.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(getComputedStyle(row.querySelector("b")!).fontSize).toBe("13px");
+  expect(getComputedStyle(row.querySelector("b")!).lineHeight).toBe("18px");
+  expect(getComputedStyle(row.querySelector("small")!).fontSize).toBe("12px");
+  expect(getComputedStyle(row.querySelector("small")!).lineHeight).toBe("16px");
+  expect(row).toHaveAttribute("aria-selected", "true");
+  expect(search).toHaveAttribute("aria-activedescendant", row.id);
+  expect(css).toMatch(/\.settings-search-result\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--sidebar-accent\)/);
+});
+
+// S-SE-2
+it("S-SE-2 opening or jumping to a pane scrolls to top without highlighting it", async () => {
+  const { container, user } = renderWithApi(<SettingsPage />);
+  await screen.findByLabelText("Permission timeout (minutes)");
+  const content = container.querySelector(".settings-content")!;
+  const scroll = vi.fn();
+  Object.defineProperty(content, "scrollTo", { value: scroll });
+  act(() => useUi.getState().openSettings("appearance"));
+  await screen.findByLabelText("Theme");
+  expect(container.querySelector(".settings-target-highlight")).toBeNull();
+  expect(scroll).toHaveBeenCalledWith({ top: 0 });
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "appearance");
+  await user.click(await screen.findByRole("option", { name: /^Appearance/ }));
+  expect(container.querySelector(".settings-target-highlight")).toBeNull();
+  act(() => useUi.getState().openSettingsTarget({ pane: "appearance", sectionId: "general.theme" }));
+  expect(container.querySelectorAll(".settings-target-highlight")).toHaveLength(1);
+  expect(container.querySelector('[data-settings-section="general.theme"]')).toHaveClass("settings-target-highlight");
+  act(() => useUi.getState().openSettingsTarget({ pane: "appearance" }));
+  expect(container.querySelector(".settings-target-highlight")).toBeNull();
+});
+
+// S-SE-2
+it("S-SE-2 Escape closes after clicking a nav row even after hovering it", async () => {
+  const { user } = renderWithApi(<SettingsPage />);
+  await screen.findByLabelText("Permission timeout (minutes)");
+  act(() => useUi.setState({ view: "settings" }));
+  const row = screen.getByRole("button", { name: "Appearance" });
+  await user.click(row);
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerEnter(row);
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.keyDown(row, { key: "Escape" });
+    expect(useUi.getState().view).toBe("chat");
+  } finally { vi.useRealTimers(); }
+});
+
+// S-SE-2
+it("S-SE-2 Escape clears search first and then closes, including with a focused tooltip trigger", async () => {
+  const { user } = renderWithApi(<SettingsPage />);
+  await screen.findByLabelText("Permission timeout (minutes)");
+  act(() => useUi.setState({ view: "settings" }));
+  const search = screen.getByRole("combobox");
+  await user.type(search, "theme");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
+  expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(search).toHaveValue("");
+  expect(useUi.getState().view).toBe("settings");
+  await user.keyboard("{Escape}");
+  expect(useUi.getState().view).toBe("chat");
+});
+
+// S-SE-2
+it.each(["en", "vi"] as const)("S-SE-2 %s theme has its own title and entries never duplicate their pane title", language => {
+  setLanguage(language);
+  const registry = injectedRegistry();
+  registry.contributions[0]!.entries.push({ id: "duplicate", titleKey: "settings.section.appearance" });
+  const index = buildSettingsIndex(settingsPanes(registry, []), registry, t);
+  expect(searchSettings(t("settings.section.appearance"), index).filter(item => item.title === t("settings.section.appearance")).map(item => item.id)).toEqual(["foo"]);
+  const standardIndex = buildSettingsIndex(settingsPanes(settingsRegistry, []), settingsRegistry, t);
+  expect(standardIndex.find(item => item.id === "appearance:general.theme")?.title).toBe(language === "vi" ? "Chủ đề" : "Theme");
+  expect(standardIndex.filter(item => item.pane === "appearance" && item.title === t("settings.section.appearance"))).toHaveLength(1);
+});
 
 // S-SE-2
 it("S-SE-2 Back and X leave Settings", async () => {
@@ -153,7 +268,7 @@ it("S-SE-2 openSettings remains an alias and closing restores the previous view"
 
 function BlockProbe() {
   const [value, patch] = useSettingsBlock("terminal");
-  return <><output aria-label="block">{JSON.stringify(value)}</output><button onClick={() => void patch({ next: true })}>Replace</button></>;
+  return <><output aria-label="block">{JSON.stringify(value)}</output><button onClick={() => void patch({})}>Replace</button></>;
 }
 
 // S-SE-2
@@ -162,8 +277,8 @@ it("S-SE-2 useSettingsBlock writes a complete block and updates from the respons
   act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { old: true } } as never));
   expect(screen.getByLabelText("block")).toHaveTextContent('{"old":true}');
   await user.click(screen.getByRole("button", { name: "Replace" }));
-  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ terminal: { next: true } }] });
-  expect(screen.getByLabelText("block")).toHaveTextContent('{"next":true}');
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ terminal: {} }] });
+  expect(screen.getByLabelText("block")).toHaveTextContent('{}');
 });
 
 // S-SE-2
