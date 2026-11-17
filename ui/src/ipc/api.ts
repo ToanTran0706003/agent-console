@@ -101,4 +101,14 @@ export interface Api {
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
   /** `git status` of the session's worktree: branch, ahead/behind and every changed file. Rejects for a session without a worktree. */
   gitStatus(sessionId: string): Promise<GitStatus>;
+  /** The unified diff of one file of the worktree: the staged side (`staged`) or the unstaged one; an untracked file is all additions. `""` when there is nothing on that side. */
+  gitDiff(sessionId: string, path: string, staged: boolean): Promise<string>;
+  /** `git add` the paths (relative to the worktree). Resolves with the fresh status, like every git command below. */
+  gitStage(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** `git restore --staged` the paths. */
+  gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** Throws the changes of the paths away (restores tracked files, deletes untracked ones). Rejects, before touching anything, when a path leaves the worktree. */
+  gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
+  /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
+  gitCommit(sessionId: string, message: string): Promise<GitStatus>;
 }

@@ -181,4 +181,24 @@ export class TauriApi implements Api {
   gitStatus(sessionId: string): Promise<GitStatus> {
     return invoke<GitStatus>("git_status", { sessionId });
   }
+
+  gitDiff(sessionId: string, path: string, staged: boolean): Promise<string> {
+    return invoke<string>("git_diff", { sessionId, path, staged });
+  }
+
+  gitStage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_stage", { sessionId, paths });
+  }
+
+  gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_unstage", { sessionId, paths });
+  }
+
+  gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus> {
+    return invoke<GitStatus>("git_discard", { sessionId, paths });
+  }
+
+  gitCommit(sessionId: string, message: string): Promise<GitStatus> {
+    return invoke<GitStatus>("git_commit", { sessionId, message });
+  }
 }

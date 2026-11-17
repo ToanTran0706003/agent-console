@@ -3,6 +3,7 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
+import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
@@ -528,10 +529,95 @@ export class FakeApi implements Api {
     return structuredClone(this.statusOf(sessionId));
   }
 
+  /**
+   * A small unified diff of the file: fixed text, the staged side's a little different so a view can tell them apart. An
+   * untracked file is all additions, as `git diff --no-index` prints it. `""` where git prints nothing (the other side
+   * of the file, or a file that is not changed).
+   */
+  async gitDiff(sessionId: string, path: string, staged: boolean): Promise<string> {
+    this.log("gitDiff", sessionId, path, staged);
+    const file = this.statusOf(sessionId).files.find(f => f.path === path);
+    if (!file || (staged ? file.index === "." || file.index === "?" : file.worktree === ".")) return "";
+    const head = `diff --git a/${path} b/${path}`;
+    if (file.index === "?") {
+      return [head, "new file mode 100644", "index 0000000..5d6e7f8", "--- /dev/null", `+++ b/${path}`, "@@ -0,0 +1,3 @@", "+first line", "+second line", "+third line"].join("\n");
+    }
+    const body = staged
+      ? [" first line", "-second line", "+second line (staged)", "+added by the stage", " last line"]
+      : [" first line", "-second line", "+second line (edited)", "+added in the worktree", " last line"];
+    return [head, "index 1a2b3c4..5d6e7f8 100644", `--- a/${path}`, `+++ b/${path}`, "@@ -1,3 +1,4 @@", ...body].join("\n");
+  }
+
+  /** The worktree letter moves into the index letter; an untracked file becomes added. */
+  async gitStage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitStage", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    for (const f of files) {
+      if (f.worktree === ".") continue;
+      f.index = f.index === "?" || f.index === "A" ? "A" : f.worktree;
+      f.worktree = ".";
+    }
+    return structuredClone(status);
+  }
+
+  /** The reverse: the index letter goes back to the worktree (an added file is untracked again). */
+  async gitUnstage(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitUnstage", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    for (const f of files) {
+      if (f.index === "." || f.index === "?") continue;
+      if (f.index === "A") {
+        f.index = "?";
+        f.worktree = "?";
+      } else {
+        f.worktree = f.worktree === "." ? f.index : f.worktree;
+        f.index = ".";
+      }
+    }
+    return structuredClone(status);
+  }
+
+  /** An untracked or only-modified file is gone from the list; a file with a staged half keeps it. */
+  async gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus> {
+    this.log("gitDiscard", sessionId, paths);
+    const { status, files } = this.filesOf(sessionId, paths);
+    status.files = status.files.filter(f => !files.includes(f) || (f.index !== "." && f.index !== "?"));
+    for (const f of status.files) if (files.includes(f)) f.worktree = ".";
+    return structuredClone(status);
+  }
+
+  /**
+   * Like the core's `commit`: an empty message and nothing staged are refused. What was staged leaves the list, but an
+   * untracked file and the unstaged half of a partly staged file stay (the plan's one-line rule would drop them). Moves `ahead`.
+   */
+  async gitCommit(sessionId: string, message: string): Promise<GitStatus> {
+    this.log("gitCommit", sessionId, message);
+    const status = this.statusOf(sessionId);
+    if (message.trim() === "") throw new Error("Commit message is empty");
+    const staged = (f: GitFileStatus) => f.index !== "." && f.index !== "?";
+    if (!status.files.some(staged)) throw new Error("nothing to commit");
+    status.files = status.files.filter(f => !staged(f) || f.worktree !== ".");
+    for (const f of status.files) if (staged(f)) f.index = ".";
+    if (status.upstream) status.ahead += 1;
+    return structuredClone(status);
+  }
+
   /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
   private statusOf(sessionId: string): GitStatus {
     const session = this.sessionById(sessionId);
     if (!session.worktree) throw new Error("This session has no worktree");
     return (this.seed.gitStatusBySession[sessionId] ??= { branch: session.worktree.branch, upstream: null, ahead: 0, behind: 0, files: [] });
+  }
+
+  /** The files of `paths` in the live status. Every path is checked before the caller changes any (the core checks them all before it runs git). */
+  private filesOf(sessionId: string, paths: string[]): { status: GitStatus; files: GitFileStatus[] } {
+    const status = this.statusOf(sessionId);
+    const files = paths.map(path => {
+      if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("Path must stay inside the worktree");
+      const file = status.files.find(f => f.path === path);
+      if (!file) throw new Error(`fatal: pathspec '${path}' did not match any files`);
+      return file;
+    });
+    return { status, files };
   }
 }

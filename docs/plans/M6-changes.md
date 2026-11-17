@@ -191,7 +191,9 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 
 ### Task M6-T02: Diff, stage, unstage, discard, commit
 
-> NOTE (17/11): core part done; src-tauri commands + ui ipc/FakeApi still TODO
+> NOTE (17/11): done: core part (Codex), then the five commands, `Api` / `TauriApi` / `FakeApi` methods and `commitCommandText` (implementer B, `m6/ui`).
+> DEVIATION: the FakeApi's `gitCommit` is not "clears every file whose index letter is not `.`": that would drop untracked files (their index letter is `?`) and the unstaged half of a partly staged file, which git keeps. It removes the files that are fully staged, sets the index letter of the partly staged ones to `.`, keeps untracked files, throws `Commit message is empty` / `nothing to commit` like the core, and adds 1 to `ahead` when the branch has an upstream. `gitDiscard` likewise keeps the staged half of a partly staged file (worktree letter `.`).
+> NOTE (M6-T02, 17/11): the FakeApi mirrors the core's path guard on stage / unstage / discard (`Path must stay inside the worktree` for `..`, absolute and drive paths; `fatal: pathspec 'x' did not match any files` for a path that is not in the status), validating every path before changing any. `gitStage` of an untracked file makes it `A` (index) and `gitUnstage` of an added file makes it untracked again. `gitDiff` returns a fixed 3-line hunk (`@@ -1,3 +1,4 @@`; the staged side's text has "(staged)" in it), all additions for an untracked file, and `""` for the other side of a file. The Tauri argument keys are `sessionId`, `path`, `staged`, `paths`, `message`. The Rust command file is `src-tauri/src/commands/git.rs`: stage, unstage, discard and commit share `change()`, which runs the change and answers with the fresh status.
 > DEVIATION: The Rust tests live in `crates/ac-core/tests/git_changes.rs` (including the pure quoting assertions). `discard_rejects_paths_outside_worktree` creates its outside file at `r.dir.path().join("keep-me.txt")`, the actual target of `../keep-me.txt` from `r.path`; the snippet below uses the parent of `r.dir` instead. Core verification passes except the three existing sandbox-only clone failures (`sh.exe` CreateFileMapping, Win32 error 5) in `git_basics` and `project_clone_create`; CEO must rerun those outside the sandbox. No Tauri/UI implementation, ROADMAP edit or commit is included in this core-only handoff.
 
 **Files:**
@@ -278,14 +280,14 @@ git commit -m "feat(M6-T01): parse git status porcelain v2 and expose git_status
 
 UI (`ui/src/features/changes/commitCommand.test.ts`): the same two assertions as `commit_command_text_escapes_for_powershell`, against `commitCommandText`.
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes/commitCommand.test.ts`
 Expected: compile error, unresolved `ac_core::git::diff`; Vitest fails because `Cannot find module './commitCommand'`.
 
 - [x] Core: ran `cargo test -p ac-core --all-features --offline --test git_changes` before implementation and confirmed the unresolved `ac_core::git::diff` error.
 
-- [ ] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
+- [x] **Step 3: Implement the functions, commands and Api methods listed in Interfaces**
 
 - [x] Core: all seven public functions in `git/diff.rs`, `pub mod diff`, and `run_git_allow_codes` are implemented with the specified signatures.
 
@@ -296,21 +298,21 @@ FakeApi keeps the seeded status per session in memory:
 - `gitCommit` clears every file whose index letter is not `.` and returns the new status.
 - `gitDiff` returns a fixed small unified diff.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run: `cargo test -p ac-core --all-features --test git_changes` and `npm --prefix ui test -- src/features/changes`
 Expected: 8 Rust tests pass, 1 UI test passes.
 
 - [x] Core: all 8 required Rust tests and 4 additional regressions pass (Unicode/space/leading-dash paths, HEAD versus index on discard, untracked directories, Git failures, and validation before mutation).
 
-- [ ] **Step 5: Run all checks**
+- [x] **Step 5: Run all checks**
 
 Run: `npm run check`
 Expected: every step passes.
 
 - [x] Core: `cargo check -p agent-console --offline`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, and `cargo fmt --all -- --check` pass. `cargo test -p ac-core --all-features --offline --no-fail-fast` completes with only the three sandbox clone failures noted above; all M6 tests pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/ac-core/src/git crates/ac-core/tests/git_changes.rs src-tauri/src ui/src/ipc ui/src/features/changes/commitCommand.ts ui/src/features/changes/commitCommand.test.ts
