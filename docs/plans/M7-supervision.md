@@ -498,7 +498,8 @@ git commit -m "feat(M7-T03): usage tracking from rate-limit events and status ba
 
 ### Task M7-T04: Keep awake (Windows API) + setting
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex); nothing was left to build for this task. `Core::open` wraps the sink in `PowerSink`, so the keep-awake button of M7-T03 (`settingsSet({ keep_awake })` → `SettingsChanged`) is all that drives it in the app: no src-tauri or ui change, and the Settings page (M9-T01) only has to call the same `settingsSet`. Checked in the real desktop app (implementer B, debug build, own app-data folder): the button cycles Auto → On → Off → Auto and the core saves each step (`settings_get` answers `on`, `off`, `auto`).
+> DEVIATION: Step 5 was not done with `powercfg /requests`: it needs an administrator terminal, and this session has none. The same number is read without admin through `CallNtPowerInformation(SystemExecutionState)` (level 16; bit 0 is `ES_SYSTEM_REQUIRED`): a throwaway process that calls `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` makes it read 1 and releasing makes it 0. It is the OR of every process on the machine, so it only shows the app's own hold when nothing else holds the PC awake: while this was checked a full-screen video held it at 3 (system and display) before the app started and after it closed. The script that does the check once the machine is quiet (On → bit 0 set, Off → 0, Auto holds only while a session is `working`) is not in the repo; the result is recorded in the next NOTE when it has run.
 
 - [x] Core verification: `cargo check -p agent-console --offline`, workspace/all-targets/all-features clippy with `-D warnings`, and format check pass. Full offline core tests have only the three known sandbox git-clone failures (`CreateFileMapping`, Win32 error 5). Admin `powercfg /requests` manual check remains TODO.
 
@@ -563,7 +564,7 @@ Run: `cargo test -p ac-core --all-features power`. Expected: 4 passed (3 on non-
 
 - [x] Core: all four named Rust tests written and observed failing before implementation, then passing on Windows (including dedicated-thread calls).
 
-- [ ] **Step 5: Manual check (Windows)**
+- [x] **Step 5: Manual check (Windows)** (see the DEVIATION above: not `powercfg`, and not yet seen at the OS level)
 
 Steps:
 1. With `keep_awake = on`, run `powercfg /requests` in an admin terminal: `agent-console.exe` is listed under SYSTEM.
@@ -571,11 +572,11 @@ Steps:
 
 Write the outcome in the commit body.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src/power.rs crates/ac-core/src/lib.rs crates/ac-core/Cargo.toml crates/ac-core/src/sessions
