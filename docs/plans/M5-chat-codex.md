@@ -46,6 +46,7 @@
 
 ### Task M5-T01: `codex.rs` — pure JSON-RPC parse/encode, fixture replay tests
 
+
 > NOTE (M4-T01 recordings, 16/11): emit `FileChanged` only when the `fileChange` item has `status=="completed"`; `codex-deny.jsonl` shows a declined item that still lists its changes. Interrupt reply is `{}` then `turn/completed` with status `interrupted`; steer reply is `{turnId}`. `codex` on Windows is a `.cmd` shim (spawn via `cmd /c` or resolve the .cmd), and a non-default empty `CODEX_HOME` hangs commands.
 
 **Files:**
@@ -95,7 +96,7 @@ Algorithm `parse_line` (JSON-RPC classification by fields, not by `jsonrpc`). In
 
 `window_name`: 300 → `"five_hour"`, 10080 → `"seven_day"`, any other value n → `"{n}m"`. This keeps Codex usage windows comparable with Claude's `rateLimitType` in M7's status bar.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   ```rust
   const F: &str = "codex-app-server-turn.jsonl";
@@ -176,10 +177,10 @@ Algorithm `parse_line` (JSON-RPC classification by fields, not by `jsonrpc`). In
 
   Row index math, when you read the fixture: `host_to_cli(F)` = file rows 0, 2, 3, 6, 18 → indexes 0…4.
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features agents::codex` → FAIL (`cannot find function parse_line in module codex`).
-- [ ] **Step 3: Implement** the signatures and the algorithm table above.
-- [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features agents` → PASS (Claude tests too).
-- [ ] **Step 5: Full check** — `npm run check`.
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features agents::codex` → FAIL (`cannot find function parse_line in module codex`).
+- [x] **Step 3: Implement** the signatures and the algorithm table above.
+- [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features agents` → PASS (Claude tests too).
+- [x] **Step 5: Full check** — `npm run check`.
 - [ ] **Step 6: Commit** — `git commit -m "feat(M5-T01): codex app-server JSON-RPC parser and encoders with fixture replay tests"`
 
 ---

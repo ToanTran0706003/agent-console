@@ -1,0 +1,626 @@
+use super::{event::AgentEvent, preview, ts_to_rfc3339, Attachment, Inbound};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub struct CodexParseState {
+    pub thread_id: Option<String>,
+    pub active_turn: Option<String>,
+    items: HashMap<String, Value>,
+    turn_in: u64,
+    turn_out: u64,
+    pub reject_now: Vec<String>,
+}
+
+pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return vec![];
+    };
+    let method = v["method"].as_str();
+    let mut out = Vec::new();
+    if let Some(id) = v.get("id") {
+        if let Some(method) = method {
+            let request_id = id
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| id.to_string());
+            let params = &v["params"];
+            let tool = match method {
+                "item/fileChange/requestApproval" => "Edit",
+                "item/commandExecution/requestApproval" => "Bash",
+                _ => {
+                    st.reject_now.push(request_id);
+                    return if method == "item/permissions/requestApproval" {
+                        vec![Inbound::Event(AgentEvent::Notice {
+                            text: "notice.codex_permissions_unsupported".into(),
+                        })]
+                    } else {
+                        vec![]
+                    };
+                }
+            };
+            let input = params["itemId"]
+                .as_str()
+                .and_then(|id| st.items.get(id))
+                .map(|item| {
+                    if tool == "Edit" {
+                        json!({"changes":item["changes"]})
+                    } else {
+                        json!({"command":item["command"]})
+                    }
+                })
+                .unwrap_or_else(|| params.clone());
+            return vec![Inbound::PermissionAsk {
+                request_id,
+                tool: tool.into(),
+                input,
+            }];
+        }
+        if let Some(message) = v["error"]["message"].as_str() {
+            out.push(AgentEvent::Error {
+                message: message.into(),
+            });
+        } else if let Some(id) = v["result"]["thread"]["id"].as_str() {
+            st.thread_id = Some(id.into());
+            out.push(AgentEvent::SessionStarted {
+                agent_ref: id.into(),
+                model: v["result"]["model"].as_str().map(str::to_owned),
+            });
+        } else if let Some(id) = v["result"]["turn"]["id"].as_str() {
+            st.active_turn = Some(id.into());
+        }
+        return out.into_iter().map(Inbound::Event).collect();
+    }
+    let p = &v["params"];
+    let item = &p["item"];
+    match method.unwrap_or("") {
+        "turn/started" => {
+            st.active_turn = p["turn"]["id"].as_str().map(str::to_owned);
+            st.turn_in = 0;
+            st.turn_out = 0;
+            st.items.clear();
+        }
+        "item/started" => {
+            if let Some(id) = item["id"].as_str() {
+                if item["type"] == "commandExecution" {
+                    out.push(AgentEvent::ToolStarted {
+                        id: id.into(),
+                        name: "Bash".into(),
+                        input: json!({"command":item["command"]}),
+                    });
+                    st.items.insert(id.into(), item.clone());
+                } else if item["type"] == "fileChange" {
+                    st.items.insert(id.into(), item.clone());
+                }
+            }
+        }
+        "item/completed" => {
+            if let Some(id) = item["id"].as_str() {
+                match item["type"].as_str().unwrap_or("") {
+                    "agentMessage" => {
+                        if let Some(text) = item["text"].as_str().filter(|text| !text.is_empty()) {
+                            out.push(AgentEvent::AssistantText {
+                                id: id.into(),
+                                text: text.into(),
+                            });
+                        }
+                    }
+                    "reasoning" => out.push(AgentEvent::Thinking {
+                        id: id.into(),
+                        summary: item["summary"]
+                            .as_array()
+                            .and_then(|a| a.iter().find_map(|s| s["text"].as_str()))
+                            .map(str::to_owned),
+                    }),
+                    "commandExecution" => out.push(AgentEvent::ToolFinished {
+                        id: id.into(),
+                        ok: item["exitCode"].as_i64() == Some(0),
+                        output_preview: preview(&item["aggregatedOutput"]),
+                    }),
+                    "fileChange" if item["status"] == "completed" => {
+                        if let Some(changes) = item["changes"].as_array() {
+                            for (i, change) in changes.iter().enumerate() {
+                                if let (Some(path), Some(kind)) =
+                                    (change["path"].as_str(), change["kind"]["type"].as_str())
+                                {
+                                    out.push(AgentEvent::FileChanged {
+                                        id: format!("{id}:{i}"),
+                                        path: path.into(),
+                                        kind: kind.into(),
+                                        diff: change["diff"].as_str().map(str::to_owned),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                st.items.remove(id);
+            }
+        }
+        "item/agentMessage/delta" => {
+            if let (Some(id), Some(delta)) = (p["itemId"].as_str(), p["delta"].as_str()) {
+                out.push(AgentEvent::AssistantDelta {
+                    id: id.into(),
+                    delta: delta.into(),
+                });
+            }
+        }
+        "thread/tokenUsage/updated" => {
+            st.turn_in = st
+                .turn_in
+                .saturating_add(p["tokenUsage"]["last"]["inputTokens"].as_u64().unwrap_or(0));
+            st.turn_out = st.turn_out.saturating_add(
+                p["tokenUsage"]["last"]["outputTokens"]
+                    .as_u64()
+                    .unwrap_or(0),
+            );
+        }
+        "account/rateLimits/updated" => {
+            for name in ["primary", "secondary"] {
+                let window = &p["rateLimits"][name];
+                if let (Some(mins), Some(used)) = (
+                    window["windowDurationMins"].as_u64(),
+                    window["usedPercent"].as_f64(),
+                ) {
+                    out.push(AgentEvent::RateLimit {
+                        window: window_name(mins),
+                        used_percent: used,
+                        resets_at: window["resetsAt"].as_i64().map(ts_to_rfc3339),
+                    });
+                }
+            }
+        }
+        "turn/completed" => {
+            let turn = &p["turn"];
+            out.push(AgentEvent::TurnCompleted {
+                duration_ms: turn["durationMs"].as_u64(),
+                input_tokens: Some(st.turn_in),
+                output_tokens: Some(st.turn_out),
+                cost_usd: None,
+            });
+            if turn["status"] == "failed" {
+                out.push(AgentEvent::Error {
+                    message: turn["error"]["message"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Codex turn failed")
+                        .into(),
+                });
+            }
+            st.active_turn = None;
+            st.items.clear();
+        }
+        // A retryable error is transient; the turn continues, so it must not flip the session to Error.
+        "error" if p["willRetry"] == true => {}
+        "error" => {
+            if let Some(message) = p["error"]["message"]
+                .as_str()
+                .or_else(|| p["message"].as_str())
+            {
+                out.push(AgentEvent::Error {
+                    message: message.into(),
+                });
+            }
+        }
+        _ => {}
+    }
+    out.into_iter().map(Inbound::Event).collect()
+}
+
+pub fn window_name(mins: u64) -> String {
+    match mins {
+        300 => "five_hour".into(),
+        10080 => "seven_day".into(),
+        _ => format!("{mins}m"),
+    }
+}
+
+pub fn encode_request(id: u64, method: &str, params: Value) -> String {
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string()
+}
+
+pub fn encode_notification(method: &str) -> String {
+    json!({"jsonrpc":"2.0","method":method}).to_string()
+}
+
+fn rpc_id(id: &str) -> Value {
+    id.parse::<i64>()
+        .map(Value::from)
+        .or_else(|_| id.parse::<u64>().map(Value::from))
+        .unwrap_or_else(|_| Value::String(id.into()))
+}
+
+pub fn encode_response(id: &str, result: Value) -> String {
+    json!({"jsonrpc":"2.0","id":rpc_id(id),"result":result}).to_string()
+}
+
+pub fn encode_error(id: &str, code: i64, message: &str) -> String {
+    json!({"jsonrpc":"2.0","id":rpc_id(id),"error":{"code":code,"message":message}}).to_string()
+}
+
+pub fn user_input(text: &str, attachments: &[Attachment]) -> Value {
+    let mut text = text.to_owned();
+    for a in attachments {
+        if let Attachment::File { path } = a {
+            text.push_str(&format!("\n@{}", path.display()));
+        }
+    }
+    let mut input = vec![json!({"type":"text","text":text,"text_elements":[]})];
+    for a in attachments {
+        if let Attachment::Image { path, .. } = a {
+            input.push(json!({"type":"localImage","path":path}));
+        }
+    }
+    json!(input)
+}
+
+#[cfg(test)]
+mod tests {
+    fn replay(name: &str, st: &mut CodexParseState) -> Vec<Inbound> {
+        cli_to_host(name)
+            .iter()
+            .flat_map(|line| parse_line(line, st))
+            .collect()
+    }
+    #[test]
+    fn replay_deny() {
+        let all = replay("codex-deny.jsonl", &mut Default::default());
+        let ask = all
+            .iter()
+            .position(|i| matches!(i, Inbound::PermissionAsk { .. }))
+            .unwrap();
+        assert!(!all[ask..]
+            .iter()
+            .any(|i| matches!(i, Inbound::Event(AgentEvent::FileChanged { .. }))));
+    }
+    #[test]
+    fn replay_interrupt() {
+        let mut st = Default::default();
+        assert!(matches!(
+            replay("codex-interrupt.jsonl", &mut st).last(),
+            Some(Inbound::Event(AgentEvent::TurnCompleted { .. }))
+        ));
+        assert!(st.active_turn.is_none());
+    }
+    #[test]
+    fn replay_steer() {
+        assert!(!replay("codex-steer.jsonl", &mut Default::default())
+            .iter()
+            .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. }))));
+    }
+    #[test]
+    fn new_turn_resets_usage() {
+        let mut st = Default::default();
+        replay(F, &mut st);
+        parse_line(
+            r#"{"method":"turn/started","params":{"turn":{"id":"next"}}}"#,
+            &mut st,
+        );
+        assert_eq!(
+            parse_line(
+                r#"{"method":"turn/completed","params":{"turn":{"id":"next"}}}"#,
+                &mut st
+            ),
+            vec![Inbound::Event(AgentEvent::TurnCompleted {
+                duration_ms: None,
+                input_tokens: Some(0),
+                output_tokens: Some(0),
+                cost_usd: None
+            })]
+        );
+    }
+    #[test]
+    fn user_input_keeps_unicode_and_attachments() {
+        use crate::agents::Attachment;
+        let atts = [
+            Attachment::Image {
+                path: "C:/work/a.png".into(),
+                media_type: "image/png",
+            },
+            Attachment::File {
+                path: "C:/work/n.md".into(),
+            },
+        ];
+        assert_eq!(
+            user_input("Sửa lỗi", &atts),
+            json!([{"type":"text","text":"Sửa lỗi\n@C:/work/n.md","text_elements":[]},{"type":"localImage","path":"C:/work/a.png"}])
+        );
+    }
+    #[test]
+    fn string_ids_and_unknown_items() {
+        let out = parse_line(
+            r#"{"id":"request-x","method":"item/fileChange/requestApproval","params":{"itemId":"missing","reason":"why"}}"#,
+            &mut Default::default(),
+        );
+        assert_eq!(
+            out,
+            vec![Inbound::PermissionAsk {
+                request_id: "request-x".into(),
+                tool: "Edit".into(),
+                input: json!({"itemId":"missing","reason":"why"})
+            }]
+        );
+    }
+    #[test]
+    fn deltas_reasoning_errors_and_secondary_window() {
+        let mut st = Default::default();
+        assert_eq!(
+            parse_line(
+                r#"{"method":"item/agentMessage/delta","params":{"itemId":"m","delta":"hi"}}"#,
+                &mut st
+            ),
+            vec![Inbound::Event(AgentEvent::AssistantDelta {
+                id: "m".into(),
+                delta: "hi".into()
+            })]
+        );
+        assert_eq!(
+            parse_line(
+                r#"{"method":"item/completed","params":{"item":{"type":"reasoning","id":"r","summary":[{"text":"thought"}]}}}"#,
+                &mut st
+            ),
+            vec![Inbound::Event(AgentEvent::Thinking {
+                id: "r".into(),
+                summary: Some("thought".into())
+            })]
+        );
+        assert_eq!(
+            parse_line(r#"{"method":"error","params":{"message":"bad"}}"#, &mut st),
+            vec![Inbound::Event(AgentEvent::Error {
+                message: "bad".into()
+            })]
+        );
+        assert_eq!(
+            parse_line(
+                r#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":null,"secondary":{"windowDurationMins":300,"usedPercent":12,"resetsAt":0}}}}"#,
+                &mut st
+            ),
+            vec![Inbound::Event(AgentEvent::RateLimit {
+                window: "five_hour".into(),
+                used_percent: 12.0,
+                resets_at: Some("1970-01-01T00:00:00Z".into())
+            })]
+        );
+    }
+    use super::*;
+    use crate::agents::{
+        event::AgentEvent,
+        fixtures::{cli_to_host, host_to_cli, kind_name},
+        Inbound,
+    };
+    use serde_json::{json, Value};
+    const F: &str = "codex-app-server-turn.jsonl";
+    #[test]
+    fn replay_permission_turn() {
+        let mut st = CodexParseState::default();
+        let all: Vec<Inbound> = cli_to_host(F)
+            .iter()
+            .flat_map(|l| parse_line(l, &mut st))
+            .collect();
+        let kinds: Vec<&str> = all.iter().map(kind_name).collect(); // same helper as M4-T03 (move it to fixtures.rs)
+        assert_eq!(
+            kinds,
+            [
+                "session_started",
+                "thinking",
+                "permission_ask",
+                "file_changed",
+                "rate_limit",
+                "rate_limit",
+                "turn_completed"
+            ]
+        );
+        assert_eq!(
+            all[0],
+            Inbound::Event(AgentEvent::SessionStarted {
+                agent_ref: "01a1e4aa-a550-7443-916f-f463151a6e61".into(),
+                model: Some("gpt-6.1-sol".into())
+            })
+        );
+        assert!(
+            matches!(&all[1], Inbound::Event(AgentEvent::Thinking { id, summary: None }) if id == "rs_0317081b808786f0016afb0d007ba087d0b51a75f8b992d353")
+        );
+        match &all[2] {
+            Inbound::PermissionAsk {
+                request_id,
+                tool,
+                input,
+            } => {
+                assert_eq!(request_id, "0");
+                assert_eq!(tool, "Edit");
+                assert_eq!(input["changes"][0]["path"], "C:\\work\\hello2.txt");
+            }
+            _ => panic!(),
+        }
+        assert_eq!(
+            all[3],
+            Inbound::Event(AgentEvent::FileChanged {
+                id: "exec-abe536e5-95e5-4f58-8951-24270d8f4bcb:0".into(),
+                path: "C:\\work\\hello2.txt".into(),
+                kind: "add".into(),
+                diff: Some("hi\n".into())
+            })
+        );
+        assert_eq!(
+            all[4],
+            Inbound::Event(AgentEvent::RateLimit {
+                window: "seven_day".into(),
+                used_percent: 16.0,
+                resets_at: Some("2026-11-20T08:07:53Z".into())
+            })
+        );
+        assert!(st.active_turn.is_none());
+        assert_eq!(
+            st.thread_id.as_deref(),
+            Some("01a1e4aa-a550-7443-916f-f463151a6e61")
+        );
+    }
+    #[test]
+    fn turn_completed_sums_last_usage() {
+        let mut st = CodexParseState::default();
+        let last = cli_to_host(F)
+            .iter()
+            .flat_map(|l| parse_line(l, &mut st))
+            .last()
+            .unwrap();
+        assert_eq!(
+            last,
+            Inbound::Event(AgentEvent::TurnCompleted {
+                duration_ms: Some(17066),
+                input_tokens: Some(49651),
+                output_tokens: Some(49),
+                cost_usd: None
+            })
+        );
+    }
+    #[test]
+    fn active_turn_tracks_reply_and_started() {
+        let mut st = CodexParseState::default();
+        let l = cli_to_host(F);
+        for x in &l[..5] {
+            parse_line(x, &mut st);
+        } // cli->host rows up to and including file row 8 (turn reply)
+        assert_eq!(
+            st.active_turn.as_deref(),
+            Some("01a1e4aa-a70e-7f30-8ca8-309423937ee3")
+        );
+        parse_line(
+            r#"{"method":"turn/started","params":{"turn":{"id":"next"}}}"#,
+            &mut st,
+        );
+        assert_eq!(st.active_turn.as_deref(), Some("next"));
+    }
+    #[test]
+    fn errors_never_have_empty_messages_and_retry_is_not_an_error() {
+        let mut st = CodexParseState::default();
+        let ev = parse_line(
+            r#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":null}}}"#,
+            &mut st,
+        );
+        assert!(ev.contains(&Inbound::Event(AgentEvent::Error {
+            message: "Codex turn failed".into()
+        })));
+        let ev = parse_line(
+            r#"{"method":"error","params":{"willRetry":true,"error":{"message":"overloaded"}}}"#,
+            &mut st,
+        );
+        assert!(ev.is_empty());
+    }
+    #[test]
+    fn empty_agent_message_and_noise_are_ignored() {
+        let mut st = CodexParseState::default();
+        for l in [
+            "",
+            "nope",
+            r#"{"method":"thread/status/changed","params":{}}"#,
+            r#"{"method":"account/updated","params":{}}"#,
+            r#"{"method":"mcpServer/startupStatus/updated","params":{}}"#,
+            r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m","text":""}}}"#,
+        ] {
+            assert!(parse_line(l, &mut st).is_empty(), "{l}");
+        }
+    }
+    #[test]
+    fn unknown_server_request_gets_error_reply() {
+        let mut st = CodexParseState::default();
+        let out = parse_line(
+            r#"{"id":7,"method":"item/permissions/requestApproval","params":{}}"#,
+            &mut st,
+        );
+        assert_eq!(st.reject_now, vec!["7".to_string()]);
+        assert_eq!(
+            out,
+            vec![Inbound::Event(AgentEvent::Notice {
+                text: "notice.codex_permissions_unsupported".into()
+            })]
+        );
+        parse_line(
+            r#"{"id":8,"method":"some/new/request","params":{}}"#,
+            &mut st,
+        );
+        assert_eq!(st.reject_now, vec!["7".to_string(), "8".to_string()]);
+    }
+    #[test]
+    fn error_reply_becomes_error_event() {
+        let out = parse_line(
+            r#"{"id":4,"error":{"code":-32600,"message":"thread not found"}}"#,
+            &mut Default::default(),
+        );
+        assert_eq!(
+            out,
+            vec![Inbound::Event(AgentEvent::Error {
+                message: "thread not found".into()
+            })]
+        );
+    }
+    #[test]
+    fn command_execution_maps_to_bash_tool() {
+        let mut st = CodexParseState::default();
+        let s = parse_line(
+            r#"{"method":"item/started","params":{"item":{"type":"commandExecution","id":"c1","command":"dir"}}}"#,
+            &mut st,
+        );
+        assert_eq!(
+            s,
+            vec![Inbound::Event(AgentEvent::ToolStarted {
+                id: "c1".into(),
+                name: "Bash".into(),
+                input: json!({"command":"dir"})
+            })]
+        );
+        let a = parse_line(
+            r#"{"id":1,"method":"item/commandExecution/requestApproval","params":{"itemId":"c1"}}"#,
+            &mut st,
+        );
+        assert!(
+            matches!(&a[0], Inbound::PermissionAsk { tool, input, .. } if tool == "Bash" && input["command"] == "dir")
+        );
+        let f = parse_line(
+            r#"{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"c1","command":"dir","exitCode":1,"aggregatedOutput":"x"}}}"#,
+            &mut st,
+        );
+        assert_eq!(
+            f,
+            vec![Inbound::Event(AgentEvent::ToolFinished {
+                id: "c1".into(),
+                ok: false,
+                output_preview: "x".into()
+            })]
+        );
+    }
+    #[test]
+    fn failed_turn_adds_error() {
+        let out = parse_line(
+            r#"{"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":{"message":"quota"},"durationMs":5}}}"#,
+            &mut Default::default(),
+        );
+        assert!(
+            matches!(out.last(), Some(Inbound::Event(AgentEvent::Error { message })) if message == "quota")
+        );
+    }
+    #[test]
+    fn encoders_match_fixture() {
+        let h = host_to_cli(F);
+        let j = |s: String| serde_json::from_str::<Value>(&s).unwrap();
+        assert_eq!(j(encode_notification("initialized")), h[1]);
+        assert_eq!(j(encode_response("0", json!({"decision":"accept"}))), h[4]);
+        assert_eq!(
+            j(encode_request(
+                3,
+                "turn/start",
+                json!({"threadId":"01a1e4aa-a550-7443-916f-f463151a6e61",
+        "input": user_input("Create a file named hello2.txt containing the word hi. Do nothing else.", &[])})
+            )),
+            h[3]
+        );
+        assert_eq!(j(encode_error("7", -32601, "no"))["id"], json!(7));
+        assert_eq!(j(encode_response("abc", json!({})))["id"], json!("abc"));
+    }
+    #[test]
+    fn window_names() {
+        assert_eq!(window_name(300), "five_hour");
+        assert_eq!(window_name(10080), "seven_day");
+        assert_eq!(window_name(60), "60m");
+    }
+}

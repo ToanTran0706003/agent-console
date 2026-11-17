@@ -203,6 +203,9 @@ Manual, live task: it needs `claude` and `codex` logged in. The deliverables are
 
 ### Task M4-T03: `claude.rs` — pure parse/encode, fixture replay tests
 
+
+> DEVIATION: ClaudeParseState adds a private session_started flag to implement the recording NOTE: repeated system/init emits SessionStarted only once per process.
+
 > NOTE (M4-T01 recordings, 16/11): read the new fixtures before writing tests. (1) `claude-interrupt.jsonl`: the interrupt `result` has `subtype:"error_during_execution"`, `is_error:true` and no `result` text — map it to `TurnCompleted` only (no `Error` event) when the turn was interrupted by us / `subtype=="error_during_execution"` without text, so "ends with TurnCompleted" holds. (2) `system/init` repeats on every turn: emit `SessionStarted` only the first time (or make it idempotent downstream). (3) The Windows shell tool is named `PowerShell`, not only `Bash`.
 
 **Files:**
@@ -229,7 +232,7 @@ Algorithm `parse_line`, not determined by the signature:
 - `user` lines with `tool_result` blocks → `ToolFinished { ok: !is_error.unwrap_or(false), output_preview }`. `output_preview` is the first 400 chars of `content`: a string, or the concatenated text blocks.
 - `result` → `TurnCompleted { duration_ms, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: total_cost_usd }`, followed by `Error { message: result }` when `is_error`.
 
-- [ ] **Step 1: Write the failing tests** (values taken from `fixtures/protocol/claude-stream-json-permission.jsonl`; line numbers are 0-based rows of the file)
+- [x] **Step 1: Write the failing tests** (values taken from `fixtures/protocol/claude-stream-json-permission.jsonl`; line numbers are 0-based rows of the file)
 
   ```rust
   fn ev(lines: &[String], i: usize, st: &mut ClaudeParseState) -> Vec<Inbound> { parse_line(&lines[i], st) }
@@ -309,15 +312,15 @@ Algorithm `parse_line`, not determined by the signature:
   - `claude-interrupt.jsonl` ends with `TurnCompleted`;
   - parsing every fixture never panics.
 
-- [ ] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features agents::claude` → FAIL (`cannot find function parse_line`).
+- [x] **Step 2: Run to verify they fail** — `cargo test -p ac-core --all-features agents::claude` → FAIL (`cannot find function parse_line`).
 
-- [ ] **Step 3: Implement** the signatures above. `encode_user`:
+- [x] **Step 3: Implement** the signatures above. `encode_user`:
   - no attachments → `content` is the plain string;
   - with attachments → `content` is an array: one text block (the text, then `\n@<abs path>` per File), then one image block per Image (base64 of the file bytes).
 
-- [ ] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features agents` → PASS. `cargo test -p ac-core --all-features export_bindings` regenerates `AgentEvent.ts`.
+- [x] **Step 4: Run to verify they pass** — `cargo test -p ac-core --all-features agents` → PASS. `cargo test -p ac-core --all-features export_bindings` regenerates `AgentEvent.ts`.
 
-- [ ] **Step 5: Full check** — `npm run check`.
+- [x] **Step 5: Full check** — `npm run check`.
 
 - [ ] **Step 6: Commit** — `git commit -m "feat(M4-T03): claude stream-json parser and encoders with fixture replay tests"`
 
@@ -665,7 +668,7 @@ FakeApi:
 **Interfaces:**
 - Consumes: `Api.sessionOpen(id): Promise<TranscriptItem[]>` (M2), events `transcript-appended`, `assistant-delta`.
 - Produces:
-  - `useTranscript` (M2-T09's store, extended): adds `drafts: Record<string, { id: string; text: string } | undefined>` and `delta(sessionId, id, delta)`; keeps `load(id, items)`, `fetch(api, id)`, `append(id, item)`. `append` of an `assistant_text` whose id starts with `${draft.id}:` clears the draft. `transcript-appended` is already wired (M2-T09); add the `assistant-delta` listener in `ui/src/state/wire.ts`.
+  - `useTranscript` (M2-T09's store, extended): adds `drafts: Record<string, { id: string; text: string } | undefined>` and `delta(sessionId, id, delta)`; keeps `load(id, items)`, `fetch(api, id)`, `append(id, item)`. `append` of an `assistant_text` whose id starts with `${draft.id}:` — or equals `draft.id` (Codex uses the same item id for its deltas and the final text) — clears the draft. `transcript-appended` is already wired (M2-T09); add the `assistant-delta` listener in `ui/src/state/wire.ts`.
   - `type Block = { kind: 'user' | 'assistant' | 'thinking' | 'notice' | 'error'; item: TranscriptItem } | { kind: 'tools'; items: TranscriptItem[]; commands: number; edits: number; other: number; failed: number } | { kind: 'permission'; request: TranscriptItem; resolved?: TranscriptItem }`
   - `groupTranscript(items: TranscriptItem[]): Block[]`
   - `toolSummary(b, t): string`
