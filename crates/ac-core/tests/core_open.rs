@@ -113,7 +113,16 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
+        // S-SE-13: upgrading old sessions leaves the unknown creation base nullable.
+        let base_columns: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('worktrees') WHERE name='base_commit'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(base_columns, 1);
         // S-SE-12: upgrade legacy databases once, with naming provenance absent.
         let columns: i64 = conn.query_row(
             "SELECT count(*) FROM pragma_table_info('sessions') WHERE name IN ('auto_branch','first_prompt_named')",

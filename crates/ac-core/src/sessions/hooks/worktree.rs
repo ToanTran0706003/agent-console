@@ -31,13 +31,14 @@ pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> 
     }
 }
 
-pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Result<()> {
+pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Result<String> {
+    crate::git::validate_ref_argument(base)?;
     if settings.worktree.refresh_local_base {
         if let Err(error) = worktree::refresh_local_base(repo, base) {
             tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
         }
     }
-    run_git(
+    let commit = run_git(
         repo,
         &[
             "rev-parse",
@@ -47,7 +48,7 @@ pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Res
         ],
     )
     .map_err(|_| CoreError::Invalid(format!("Base ref does not exist: {base}")))?;
-    Ok(())
+    Ok(commit.trim().to_owned())
 }
 
 fn script_command(script: &str, repo: &Path, session: &Session) -> std::process::Command {
@@ -215,19 +216,104 @@ pub(crate) fn after_create(
     }
 }
 
-pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) {
+pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) -> Result<()> {
     let script = &project.config.workflow.archive_script;
     if !script.trim().is_empty() {
         if let Err(error) = run_script(script, repo, session, Duration::from_secs(120), "archive") {
             tracing::warn!(id = %session.id, %error, "archive failed; removing worktree anyway");
         }
     }
+    let destination = Path::new(&session.cwd).canonicalize()?;
+    for relative in &project.config.workflow.linked_paths {
+        let path: PathBuf = relative.split(['/', '\\']).collect();
+        let target = destination.join(path);
+        let metadata = match target.symlink_metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        #[cfg(windows)]
+        let directory_link = {
+            use std::os::windows::fs::FileTypeExt;
+            metadata.file_type().is_symlink_dir()
+        };
+        #[cfg(not(windows))]
+        let directory_link = metadata.file_type().is_symlink() && target.is_dir();
+        if directory_link {
+            // Never traverse a junction in a parent and unlink something outside this worktree.
+            if !target
+                .parent()
+                .ok_or_else(|| CoreError::Invalid(relative.clone()))?
+                .canonicalize()?
+                .starts_with(&destination)
+            {
+                return Err(CoreError::Invalid(format!(
+                    "Linked destination escapes worktree: {relative}"
+                )));
+            }
+            // On Windows RemoveDirectory removes only the junction, even if its source is nonempty.
+            #[cfg(windows)]
+            std::fs::remove_dir(&target)?;
+            #[cfg(not(windows))]
+            std::fs::remove_file(&target)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{ProjectConfig, ProjectKind};
+
+    // S-SE-5: unlink the junction itself before Git walks an ignored directory.
+    #[cfg(windows)]
+    #[test]
+    fn r8_before_remove_unlinks_without_archive_or_recursion() {
+        let repo = crate::testing::TestRepo::new();
+        repo.commit_file(".gitignore", "node_modules/\n");
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let mut project = core
+            .projects
+            .add(crate::model::AddProjectInput {
+                path: repo.path.to_string_lossy().into(),
+                mode: crate::model::AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0);
+        let source = repo.path.join("node_modules/shared");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("value"), "keep").unwrap();
+        project.config.workflow.linked_paths = vec!["node_modules/shared".into()];
+        core.projects
+            .update(
+                &project.id,
+                crate::model::ProjectPatch {
+                    config: Some(project.config.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let session = core
+            .sessions
+            .create(crate::model::CreateSessionInput {
+                project_id: project.id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        let link = Path::new(&session.cwd).join("node_modules/shared");
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        before_remove(&project, &repo.path, &session).unwrap();
+        assert!(
+            link.symlink_metadata().is_err(),
+            "junction must be removed before Git"
+        );
+        assert_eq!(
+            std::fs::read_to_string(source.join("value")).unwrap(),
+            "keep"
+        );
+    }
 
     // S-SE-5: preserve the pre-settings layout for repositories inside a group (R8).
     #[test]
