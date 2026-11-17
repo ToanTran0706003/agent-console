@@ -206,4 +206,12 @@ export class TauriApi implements Api {
   usageList(): Promise<UsageSnapshot[]> {
     return invoke<UsageSnapshot[]>("usage_list");
   }
+
+  uiSetOpenSession(id: string | null): Promise<void> {
+    return invoke<void>("ui_set_open_session", { sessionId: id });
+  }
+
+  notifyTest(): Promise<void> {
+    return invoke<void>("notify_test");
+  }
 }

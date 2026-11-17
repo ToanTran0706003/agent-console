@@ -23,6 +23,8 @@ export type EventPayload = {
   "session-removed": { id: string };
   "transcript-appended": { session_id: string; item: TranscriptItem };
   "usage-changed": UsageSnapshot;
+  /** The window got the focus soon after a toast: the session the toast was about (Windows does not report the click itself). */
+  "open-session": { id: string };
 };
 export type EventName = keyof EventPayload;
 
@@ -115,4 +117,8 @@ export interface Api {
   gitCommit(sessionId: string, message: string): Promise<GitStatus>;
   /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */
   usageList(): Promise<UsageSnapshot[]>;
+  /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */
+  uiSetOpenSession(id: string | null): Promise<void>;
+  /** Shows a test toast in the current language. Rejects with the reason when Windows refuses it. */
+  notifyTest(): Promise<void>;
 }

@@ -29,6 +29,7 @@ export default function App() {
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
   const dialog = useUi(s => s.dialog);
+  const currentSessionId = useUi(s => s.currentSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -76,6 +77,16 @@ export default function App() {
 
   // every store's core events, in one place (state/wire.ts)
   useEffect(() => wireStores(api), [api]);
+
+  // The window got the focus soon after a toast: show the session it was about.
+  useEffect(() => api.on("open-session", ({ id }) => useUi.getState().openSession(id)), [api]);
+
+  // The core does not toast for the session whose chat is open in the focused window: tell it which that is.
+  const shown = view === "chat" ? currentSessionId : null;
+  useEffect(() => {
+    if (phase.name !== "ready") return;
+    api.uiSetOpenSession(shown).catch(e => console.error("could not tell the core which chat is open", e));
+  }, [api, phase.name, shown]);
 
   if (phase.name === "failed") return <StartupFailure message={phase.message} />;
   if (phase.name === "loading") return null;

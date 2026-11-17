@@ -94,7 +94,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M7-T02 Bảng lệnh Ctrl K
 - [x] M7-T03 Theo dõi mức dùng + thanh trạng thái (chip, popover, đếm phiên)
 - [x] M7-T04 Giữ máy thức (Windows API) + cài đặt
-- [ ] M7-T05 Thông báo Windows
+- [x] M7-T05 Thông báo Windows
 - [ ] M7-T06 Bảng Chi tiết + Mở trong VS Code / mở thư mục
 
 ### M8 — Sổ ticket tự động

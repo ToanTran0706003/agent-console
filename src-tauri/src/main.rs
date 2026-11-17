@@ -2,20 +2,49 @@
 
 mod bridge;
 mod commands;
+mod notify;
 mod state;
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use ac_core::Core;
-use tauri::{AppHandle, Manager};
+use notify::Notifier;
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 fn main() {
     tracing_subscriber::fmt().init();
+    // Made here, not in `setup`: the event sink the core opens with needs it, and so do the window events below.
+    let notifier = Arc::new(Notifier::new(true));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            match open_core(app.handle()) {
+        .plugin(tauri_plugin_notification::init())
+        .manage(notifier.clone())
+        .on_window_event(|window, event| {
+            // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
+            if let WindowEvent::Focused(focused) = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
+                    return;
+                };
+                if let Some(id) = notifier.set_focused(*focused, Instant::now()) {
+                    if let Err(e) = window.emit("open-session", serde_json::json!({ "id": id })) {
+                        tracing::warn!("could not emit open-session: {e}");
+                    }
+                }
+            }
+        })
+        .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                notifier.set_focused(window.is_focused().unwrap_or(true), Instant::now());
+            }
+            match open_core(app.handle(), notifier.clone()) {
                 Ok(core) => {
+                    if let Ok(sessions) = core.sessions.list() {
+                        notifier.seed(&sessions);
+                    }
                     app.manage(state::AppState { core });
                 }
                 // The window still loads; `app_info` returns this message and the UI shows it.
@@ -64,15 +93,17 @@ fn main() {
             commands::git::git_unstage,
             commands::git::git_discard,
             commands::git::git_commit,
-            commands::usage::usage_list
+            commands::usage::usage_list,
+            commands::notify::ui_set_open_session,
+            commands::notify::notify_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Console");
 }
 
-fn open_core(app: &AppHandle) -> Result<Arc<Core>, String> {
+fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let sink = Arc::new(bridge::TauriSink(app.clone()));
+    let sink = bridge::event_sink(app, notifier);
     Core::open(&data_dir, sink)
         .map(Arc::new)
         .map_err(|e| e.to_string())

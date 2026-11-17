@@ -44,7 +44,8 @@ test("leaving chat blurs focus", async () => {
   renderWithApi(<App />, api);
   await act(() => useUi.getState().openSession(api.sessions[0]!.id));
   act(() => useUi.getState().setView("grid"));
-  expect(api.calls.at(-1)).toMatchObject({ name: "sessionFocus", args: [null] });
+  // the last `sessionFocus`, not the last call: `App` also tells the core which chat is open (`uiSetOpenSession`)
+  expect(api.calls.filter(c => c.name === "sessionFocus").at(-1)).toMatchObject({ name: "sessionFocus", args: [null] });
 });
 
 test("transcript-appended appends to the store", async () => {

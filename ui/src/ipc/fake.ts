@@ -608,6 +608,16 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.usage);
   }
 
+  /** Nothing to tell: the fake has no toasts. A test checks `calls`. */
+  async uiSetOpenSession(id: string | null): Promise<void> {
+    this.log("uiSetOpenSession", id);
+  }
+
+  /** Shows nothing; a test makes it fail with `failNext("notifyTest", …)`. */
+  async notifyTest(): Promise<void> {
+    this.log("notifyTest");
+  }
+
   /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
   private statusOf(sessionId: string): GitStatus {
     const session = this.sessionById(sessionId);

@@ -587,7 +587,10 @@ git commit -m "feat(M7-T04): keep the PC awake while sessions work"
 
 ### Task M7-T05: Windows notifications
 
-> NOTE (17/11): core part done; src-tauri + ui parts still TODO
+> NOTE (17/11): done: core part (Codex), then `Notifier`, `NotifyingSink`, the plugin, focus tracking, the two commands, the Api/FakeApi methods and the App wiring (implementer B, `m6/ui`).
+> NOTE (M7-T05, 17/11): facts for later tasks. Dependency: `tauri-plugin-notification` 2.8.1 (`src-tauri/Cargo.toml` says `"2"`; `Cargo.lock` grows by about 530 lines because the other platforms' backends are listed; only the WinRT one is built) and the capability `notification:default`; the UI needs no JS package, the toasts are made in Rust. `src-tauri/src/notify.rs` holds `Notifier` (the plan's four fields, built with `Notifier::new(focused)`; `seed(&sessions)`, `forget(id)`, `set_open_session`, `set_focused(focused, now) -> Option<String>`, `on_session(&session, settings, now) -> Option<(NotifyKind, Language)>`), `NotifyingSink::new(inner, notifier, app)`, `show(app, title, body)` and `test_text(language)`; `bridge::event_sink(app, notifier)` builds the sink `Core::open` gets, `main.rs` manages `Arc<Notifier>`, seeds it from `sessions.list()` after the core opens and forwards `WindowEvent::Focused` of the `main` window to `set_focused`. A session never seen before counts as `Starting`; the settings (prefs and language) are read from the core only when a session enters `NeedsPermission` or `WaitingInput`, and not at all while `Core::open` is still recovering sessions (no toast then). The commands are `ui_set_open_session(session_id: Option<String>)` and `notify_test()` (title "Agent Console", body "Thông báo thử nghiệm" / "Test notification"), both in `src-tauri/src/commands/notify.rs`. In the UI, `App` reports `view === "chat" ? currentSessionId : null` through `uiSetOpenSession` (only once the app is ready) and opens the session of an `open-session` event with `useUi.openSession`. While the app is not installed, Windows shows the toasts under the PowerShell app id (the plugin's behaviour in development); the installed app (M9-T05) gets its own.
+> DEVIATION: Step 5 was done on a throwaway blank-terminal session, not on a Claude session (the real `claude` is never started here). In the real desktop app (debug build, own identifier, 34 checks): `notify_test` resolves and Windows lists the toast (`Agent Console | Thông báo thử nghiệm`); a shell that rings the bell and goes quiet (`working` → `waiting_input`, unread) while another view is open earns `e2e | Đã xong lượt, đang chờ bạn`, and a later change that is not a new state earns no second one. The banner itself could not be seen: a full-screen video was on the primary display, so Windows kept the toasts in the Action Center (read back through `ToastNotificationManager.History`). "Click the toast → the app focuses that session" could not be tried: Windows would not give the window the focus when a background script asked (`is_focused` stayed false), so no `Focused(true)` reached the app; that path is covered by the unit tests `focus_within_a_minute_of_a_toast_opens_that_session_once` and `focus_after_a_minute_opens_nothing_and_the_last_toast_wins` (Rust) and `open_session_event_opens_it` (UI).
+> DEVIATION: an existing test asserted `api.calls.at(-1)` after leaving the chat (`ChatView.test.tsx`, "leaving chat blurs focus"): `App` now also calls `uiSetOpenSession` there, so it asks for the last `sessionFocus` call instead.
 
 - [x] Core: write and run the six failing `notify_rules` tests before implementation.
 - [x] Core: pure notification rules/text, TS-exported `NotifyKind` and generated binding.
@@ -633,7 +636,7 @@ git commit -m "feat(M7-T04): keep the PC awake while sessions work"
     - `notify_test()`: shows "Agent Console" / "Test notification" in the current language.
   - TS: `Api.uiSetOpenSession(id: string | null)` and `Api.notifyTest()`; event `'open-session': { id: string }`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 const P: NotifyPrefs = NotifyPrefs { permission: true, turn_done: true };
@@ -672,19 +675,19 @@ test('open_session_event_opens_it', async () => {
 test('reports_open_session_to_backend', async () => { /* openSession(SID) → api.calls includes uiSetOpenSession(SID); set view 'grid' → uiSetOpenSession(null) */ });
 ```
 
-- [ ] **Step 2: Run them and confirm they fail**
+- [x] **Step 2: Run them and confirm they fail**
 
 Run: `cargo test -p ac-core --all-features notify_rules`, then `npm --prefix ui test -- src/app/openSession.test.tsx`. Expected: unresolved module; missing Api methods.
 
-- [ ] **Step 3: Implement the rules**
+- [x] **Step 3: Implement the rules**
 
 `notify_rules.rs`, then `Notifier`/`NotifyingSink`, the plugin registration and capability, the focus tracking, the commands, the Api/FakeApi methods, and the App wiring.
 
-- [ ] **Step 4: Run them and confirm they pass**
+- [x] **Step 4: Run them and confirm they pass**
 
 Run the same commands. Expected: every test passes.
 
-- [ ] **Step 5: Manual check**
+- [x] **Step 5: Manual check**
 
 Steps:
 1. Run `npm run tauri dev`.
@@ -695,11 +698,11 @@ Steps:
 
 Write the outcome in the commit body.
 
-- [ ] **Step 6: Run all checks**
+- [x] **Step 6: Run all checks**
 
 Run: `npm run check`. Expected: green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/ac-core/src/notify_rules.rs crates/ac-core/src/lib.rs src-tauri ui/src/ipc ui/src/app

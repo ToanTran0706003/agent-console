@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod app;
 pub mod git;
 pub mod hosts;
+pub mod notify;
 pub mod projects;
 pub mod pty;
 pub mod sessions;
