@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptedGaps, collectCoverage, collectSpecIds, missingIds, renderTable, run } from "./traceability.mjs";
@@ -125,8 +125,12 @@ test("accepted gaps come from the Accepted gaps section, need a reason, and keep
   assert.match(rows, /\| S-GL-1 \| \*\*MISSING\*\* \|/);
 });
 
+const made = [];
+after(() => made.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+
 function fixture({ spec, tests, doc }) {
   const root = mkdtempSync(join(tmpdir(), "ac-trace-"));
+  made.push(root);
   mkdirSync(join(root, "docs/product"), { recursive: true });
   mkdirSync(join(root, "ui/src"), { recursive: true });
   mkdirSync(join(root, "ui/node_modules/dep"), { recursive: true });

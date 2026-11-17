@@ -77,7 +77,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 
 ## Accepted gaps
 
-- S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`; the M9-T05 smoke test moves and resizes the installed app, quits, reopens it and compares the window rectangle.
+- S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`. Looked at in the M9-T05 smoke test of the installed app (17/11): the window was moved to 140,90 at 1100x720, the app quit, and every later start with that state saved came back at the same rectangle (5 of 5); a start with no state is a normal 1296x809 window. Two earlier starts came up maximized and were not reproduced.
 
 ## Checked by hand
 
@@ -85,6 +85,8 @@ Requirements that have tests for their logic but also an effect on the operating
 
 - S-NT-1: the toast itself. M7-T05 read it back from `ToastNotificationManager.History` after `notify_test` and after a session entered NeedsPermission with the window in the background. Windows gives the plugin no click event, so "click opens the session" is "the window gets the focus within a minute of a toast" (M7-T05 DEVIATION).
 - S-ST-2: Keep awake. M7-T04 read `CallNtPowerInformation(SystemExecutionState)` of the running app: `ES_SYSTEM_REQUIRED` is held while a session works (Auto), always (On), never (Off).
+
+- S-NT-1, installed app (M9-T05): "Send test notification" in Settings > Notifications showed "Đã gửi thông báo thử" and Windows delivered the toast under `com.agentconsole.app`.
 
 ## Visual deltas
 

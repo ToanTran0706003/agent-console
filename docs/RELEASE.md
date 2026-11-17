@@ -29,5 +29,5 @@ npm run tauri icon assets/app-icon.svg
 4. Send a message to Claude → a reply arrives.
 5. A permission prompt → Allow works.
 6. The Changes tab lists the agent's file.
-7. Quit → reopen → the session is Sleeping.
+7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
 8. Uninstall from Settings › Apps.

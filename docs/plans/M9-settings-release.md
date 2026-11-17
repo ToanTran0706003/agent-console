@@ -426,6 +426,18 @@ git commit -m "feat(M9-T04): stop all runtimes on exit and recover session state
 
 ### Task M9-T05: NSIS installer, icons, build procedure
 
+> NOTE (M9-T05, 17/11): Step 5 done on `m9/polish` at `032bc8d` (split view and M9-T06 included): `npm run tauri build` exit 0, `Agent Console_0.1.0_x64-setup.exe` 4.16 MiB (4,365,181 bytes). Installed per user with `/S` into `%LOCALAPPDATA%Agent Console` (`agent-console.exe` 17.2 MB, `uninstall.exe`, a Start menu entry and a Desktop shortcut). Smoke test on the INSTALLED app, throwaway repo under `%TEMP%`, driven through WebView2's debugging port (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`) and real pointer and key events:
+> 1. Start menu entry opens the app: pass (window titled "Agent Console", Edg/157).
+> 2. Add a project with Browse: pass. The native "Select Folder" dialog opened; a path typed into its Folder box and OK added `demo-repo` at once (single repo).
+> 3. Ctrl N, empty name, Create: pass. Session `nautilus`, branch `smoke/nautilus` (git user.name prefix), worktree `.worktrees/demo-repo/nautilus`, mode chat, Claude, state Starting.
+> 4. Message to Claude: pass, ONE turn on haiku (`ANTHROPIC_MODEL=haiku` in the app's environment): "Use the Write tool to create smoke.txt containing hi. Then reply with just: done". Reply "done"; the first message renamed the branch to `smoke/use-the-write-tool` with the notice (S-CW-9).
+> 5. Permission prompt: pass. The card "Claude Code cần quyền chạy Write" showed the file path; a real click on Allow resolved it ("Bạn đã cho phép · Write"), the turn finished, state Waiting for you.
+> 6. Changes tab: pass. `smoke.txt` under "Chưa theo dõi", the same as `git status --short` (`?? smoke.txt`), content `hi`.
+> 7. Quit, reopen: pass, with a correction to the checklist. After the close button the process exited and its `claude.exe` child was gone. A session created and left in Starting came back Sleeping; the session that had finished its turn came back Waiting for you, because M9-T04's table leaves WaitingInput alone (`recover_marks_running_chat_sessions_sleeping` asserts it). RELEASE.md step 7 now says so. S-SH-3: the window moved to 140,90 and 1100x720, quit, reopened: the same rectangle, in all 5 later starts that had it saved (exe, Start menu, Explorer). Two earlier starts (the very first one and one reopen) came up maximized; not reproduced, cause unknown. A start with no saved state is a normal 1296x809 window.
+> 8. Uninstall: pass. The registry's `UninstallString` (what Settings > Apps runs) with `/S`: exit 0; the install folder, Start menu entry, Desktop shortcut and Uninstall key are gone. Data (`%APPDATA%com.agentconsole.app`, `%LOCALAPPDATA%com.agentconsole.app`), the throwaway repo with its worktree and the toast history were deleted by hand afterwards; none of them existed before the test.
+> NOTE (M9-T05, 17/11): Also checked in the installed app: `scrollIntoView()` returns a Promise in its WebView2 (so the palette crash fixed in M9-T06 was real there); Ctrl K, arrows, typing and Esc leave the window intact; VI/EN switches `<html lang>`; Settings > Notifications > "Gửi thông báo thử" shows "Đã gửi thông báo thử" and Windows delivered the toast under `com.agentconsole.app`.
+> NOTE (M9-T05, 17/11): For whoever repeats the smoke test: the folder dialog opens in the last folder used, and pressing OK at once adds that folder; type the path instead. Do not drive it with UI Automation's first Edit control: that is the dialog's inline rename box (Windows rejected the name, nothing was renamed); Win32 messages to the Folder box (control id 1152) and OK (id 1) work.
+
 > NOTE (17/11): Node 26 rejects `node --test scripts/` (a directory is not a test file); the command is `node --test "scripts/*.test.mjs"`. Steps 1–4 done (Codex); Step 5 is run by the CEO.
 
 **Files:**
@@ -475,7 +487,7 @@ Expected: FAIL: `Cannot find module './check-version.mjs'`.
 
 Run: `node --test "scripts/*.test.mjs"` → PASS; `npm run check` → green (starts with the version check).
 
-- [ ] **Step 5: Build the installer**
+- [x] **Step 5: Build the installer**
 
 Run: `npm run tauri build`
 Expected: exit 0 and the file `target/release/bundle/nsis/Agent Console_0.1.0_x64-setup.exe` exists.
@@ -487,10 +499,10 @@ Manual smoke test (also listed in `docs/RELEASE.md`), on the installed app:
 4. Send a message to Claude → a reply arrives.
 5. A permission prompt → Allow works.
 6. The Changes tab lists the agent's file.
-7. Quit → reopen → the session is Sleeping.
+7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you.
 8. Uninstall from Settings › Apps.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add assets src-tauri/icons src-tauri/tauri.conf.json package.json scripts docs/RELEASE.md
