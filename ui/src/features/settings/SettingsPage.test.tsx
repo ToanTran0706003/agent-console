@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { renderWithApi } from "../../test/render";
@@ -11,7 +11,7 @@ beforeEach(() => setLanguage("en"));
 // S-SE-1
 it("changing theme saves immediately", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
-  await user.selectOptions(await screen.findByLabelText("Theme"), "dark");
+  await user.click(within(await screen.findByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dark" }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "dark" }] });
 });
 // S-SE-1
@@ -74,6 +74,8 @@ it("no placeholder rows", async () => {
   for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
     await user.click(screen.getByRole("button", { name: section.title ?? t(section.titleKey) }));
     if (section.id === "accounts") await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
+    // S-SE-8: duration is a real row, conditional on enabling the cache timer.
+    if (section.id === "appearance") await user.click(await screen.findByRole("switch", { name: "Cache timer" }));
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
