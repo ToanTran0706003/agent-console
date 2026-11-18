@@ -149,7 +149,11 @@ pub fn default_branch(repo: &Path) -> Result<String, GitError> {
             return Ok(branch.to_string());
         }
     }
-    run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|branch| branch.trim().to_string())
+    // symbolic-ref also names the branch of a repository without commits, where rev-parse fails; a detached HEAD
+    // still falls back to rev-parse.
+    run_git(repo, &["symbolic-ref", "--short", "HEAD"])
+        .or_else(|_| run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .map(|branch| branch.trim().to_string())
 }
 
 pub fn user_name(repo: &Path) -> Option<String> {
