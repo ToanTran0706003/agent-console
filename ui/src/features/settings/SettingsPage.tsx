@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { WindowControls } from "../../app/WindowControls";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { t as translate, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -25,6 +26,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
   const projects = useProjects(s => s.projects);
+  const projectsLoaded = useProjects(s => s.loaded);
   const [section, setSection] = useState(initialSection ?? selected ?? "general");
   const [query, setQuery] = useState("");
   const [activeResult, setActiveResult] = useState(-1);
@@ -94,6 +96,10 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       el.classList.add("settings-target-highlight");
       const scroll = () => { el.scrollIntoView?.({ block: "center" }); };
       scroll();
+      const control = [...el.querySelectorAll<HTMLElement>('select, input, textarea, button, [role="switch"], [tabindex]:not([tabindex="-1"])')]
+        .find(node => node.tabIndex >= 0 && !node.matches(":disabled, [type=hidden]") && !node.closest("[hidden], [inert]"));
+      if (!control) el.tabIndex = -1;
+      (control ?? el).focus({ preventScroll: true });
       frame = requestAnimationFrame(scroll);
       timer = setTimeout(() => { el.classList.remove("settings-target-highlight"); }, SETTINGS_TARGET_HIGHLIGHT_MS);
       return true;
@@ -147,10 +153,18 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
-      </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} />}
+      </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />}
     </aside>
     <div className="settings-main">
-      <header className="settings-header"><nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip></header>
+      {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}
+      <header className="settings-header" data-tauri-drag-region="deep">
+        <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
+        <div className="settings-header-actions">
+          <Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
+          <span className="settings-header-sep" aria-hidden="true" />
+          <WindowControls />
+        </div>
+      </header>
       <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
           {loadError && <p role="alert" className="settings-error">{loadError}</p>}

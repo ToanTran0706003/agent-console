@@ -129,6 +129,7 @@ export default {
   "settings.group.advanced": "Advanced",
   "settings.group.experimental": "Experimental",
   "settings.group.repositories": "Projects",
+  "settings.nav.noProjects": "No projects added yet.",
   "settings.field.default": "Default: {value}",
   "settings.field.searchOptions": "Search {label} options",
   "settings.pane.general.description": "Permission prompts and application preferences.",
