@@ -25,7 +25,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
-| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-notification` (toasts), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard` |
+| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
 | Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects) | 0.59+ | keep-awake, no console flash, process-tree cleanup |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
@@ -54,6 +54,10 @@ agent-console/
     src/sessions/mod.rs       SessionService (create/delete/list/update, state machine)
     src/sessions/state.rs     SessionState transitions (pure)
     src/sessions/queue.rs     queued messages
+    src/sessions/runtime_chat/mod.rs   ChatRuntime: one agent process per chat session (start, send, queue,
+                                       sleep and wake, the agent's events into the transcript)
+    src/sessions/runtime_chat/asks.rs  what the agent asks the user (permissions, questions): tokens, deadline
+                                       timers, answers, cancellation when the agent stops
     src/pty.rs                PtyManager
     src/agents/mod.rs         AgentKind, AgentHandle trait, spawn()
     src/agents/event.rs       AgentEvent (normalized)
@@ -67,7 +71,8 @@ agent-console/
     src/main.rs
     src/state.rs              AppState { core services }
     src/commands/*.rs         one file per area, each fn = #[tauri::command]
-    src/bridge.rs             TauriSink: impl EventSink -> app.emit(...)
+    src/bridge.rs             TauriSink: impl EventSink -> app.emit(...); Coalescing merges text deltas per message
+                              every 30 ms (one posted message per event; the window thread queues 10 000)
     tauri.conf.json
     capabilities/default.json
   ui/                         React app (Vite root)
@@ -87,6 +92,14 @@ agent-console/
 ```
 
 Rule: **`ac-core` never imports tauri.** Everything the UI can do is a method on a core service; `src-tauri/src/commands` only converts arguments and calls it.
+
+Large files (18/11/2026):
+
+- **`runtime_chat` is split.** The asks have their own state: the `pending` map, its tokens and its timers. They were about
+  a fifth of the file's code, and the rest of the runtime only calls into them.
+- **`claude.rs` and `codex.rs` stay whole.** Each is one CLI's wire protocol: about 700 lines of code, with about 600
+  lines of tests beside it. A new message kind changes the parser, the encoder and the handle together, so splitting
+  each file into parse, encode and handle would spread one change over three files.
 
 ## 3. Data model (SQLite, `0001_init.sql`)
 
@@ -288,7 +301,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 
 ### 5.3 Permission timeout
 
-When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadline = now + settings.permission_timeout_secs` (default 600). A tokio timer answers `Deny { reason: Some("auto-denied: no answer before deadline") }` and emits `PermissionResolved { auto: true }` if the user has not answered. The UI only shows the countdown; it never decides.
+`sessions/runtime_chat/asks.rs`. When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadline = now + settings.permission_timeout_secs` (default 600). A tokio timer answers `Deny { reason: Some("auto-denied: no answer before deadline") }` and emits `PermissionResolved { auto: true }` if the user has not answered. The UI only shows the countdown; it never decides.
 
 ## 6. IPC contract
 
@@ -351,7 +364,7 @@ When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadli
 | `session-changed` | `Session` | any field of a session changes (state, title, unread, …) |
 | `session-removed` | `{ id }` | session deleted |
 | `transcript-appended` | `{ session_id, item: TranscriptItem }` | a persisted event was appended |
-| `assistant-delta` | `{ session_id, id, delta }` | streaming text (not persisted) |
+| `assistant-delta` | `{ session_id, id, delta }` | streaming text (not persisted); one event may carry several tokens, merged by the bridge |
 | `queue-changed` | `{ session_id, items: Vec<QueuedMessage> }` | queue edited or drained |
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |

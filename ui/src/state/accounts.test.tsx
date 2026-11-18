@@ -38,6 +38,23 @@ test("unreadable auth is failed and tools can be refreshed", async () => {
   expect(useAccounts.getState().health?.claude).toBeTruthy();
 });
 
+// PERF.md: app_info answers from the last CLI probe; a re-check must probe (health_check) before it reads app_info
+test("re-checking the tools asks app_info only after health_check", async () => {
+  const api = new FakeApi();
+  renderWithApi(<></>, api);
+  let checked = false;
+  api.healthCheck = async function (this: FakeApi) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    checked = true;
+    return FakeApi.prototype.healthCheck.call(this);
+  };
+  const appInfo = api.appInfo.bind(api);
+  let probedFirst: boolean | undefined;
+  api.appInfo = async () => { probedFirst = checked; return appInfo(); };
+  await useAccounts.getState().refreshHealth();
+  expect(probedFirst).toBe(true);
+});
+
 // S-AC-4
 test("Codex accounts sharing an email use workspace or a shortest unique id prefix", () => {
   const a = { id: "12345678aaaa", provider: "codex", label: "Ada@example.com", config_dir: "D:/a", is_default: false, organization: "Work" } as const;

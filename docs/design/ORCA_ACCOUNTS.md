@@ -8,7 +8,7 @@ Audience: a developer rebuilding this in another app. English, terse.
 | Item | Value |
 |---|---|
 | Upstream | `stablyai/orca` (Electron + React + zustand, i18n via `t(key, 'English default')`) |
-| Baseline used here | tag `v1.4.259` (commit `980c0024...`), which is the installed build `C:\Users\HQsoft\AppData\Local\Programs\orca\` (asar extracted to scratchpad only) |
+| Baseline used here | tag `v1.4.259` (commit `980c0024...`), which is the installed build `%LOCALAPPDATA%\Programs\orca\` (asar extracted to scratchpad only) |
 | Newer | `v1.4.261` (2026-11-16) and main HEAD `787138074a...`. HEAD adds Rename + plan labels (section 11). v1.4.261 does NOT contain Rename (`src/shared/managed-account-display-names.ts` 404 at both tags). |
 | Copy check | 1105 `t()` defaults under the accounts, status-bar, switch-dialog and lib dirs were grepped against the installed bundle `orca-asar/out/renderer/assets/*.js`. 1062 match literally. The 43 misses all contain non-ASCII (`...` ellipsis, em dash, curly apostrophe, middle dot, arrow) that the bundle stores as `\uXXXX`. Spot checks of "Manage Accounts...", "Add Account...", "Current agy login . not saved", "Custom provider - no usage tracked." confirmed present escaped. |
 | Not touched | No Orca process run, no login/logout, no credential/token file opened. On-disk data was listed only. |

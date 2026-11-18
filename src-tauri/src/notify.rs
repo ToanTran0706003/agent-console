@@ -1,6 +1,6 @@
 //! Windows toasts for a session that needs the user (S-NT-1). The rules live in `ac_core::notify_rules`; this file
 //! keeps what the rules need to know about the app (which state each session was in, whether the window is focused,
-//! which session is open) and shows the toast through the notification plugin.
+//! which session is open) and shows the toast.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +11,9 @@ use ac_core::events::{CoreEvent, EventSink};
 use ac_core::model::{Language, NotifyKind, Session, SessionState, Settings};
 use ac_core::notify_rules::{notification_text, should_notify, NotifyPrefs};
 use tauri::AppHandle;
-use tauri_plugin_notification::NotificationExt;
+use windows::core::{h, HSTRING};
+use windows::Data::Xml::Dom::XmlDocument;
+use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
 use crate::state;
 
@@ -33,8 +35,8 @@ pub struct Notifier {
     focused: AtomicBool,
     /// The session whose chat is on screen, as the UI reports it (`None` for the grid, the settings, nothing).
     open_session: Mutex<Option<String>>,
-    /// The session of the last toast and when it was shown: the click on a toast is not reported by the plugin on
-    /// Windows, so focusing the window soon after one stands in for it.
+    /// The session of the last toast and when it was shown: the click on a toast is not reported (`show` sets no
+    /// handler), so focusing the window soon after one stands in for it.
     pending_open: Mutex<Option<(String, Instant)>>,
 }
 
@@ -125,14 +127,43 @@ pub fn test_text(language: Language) -> (String, String) {
     (APP_NAME.to_string(), body.to_string())
 }
 
-/// Shows a toast. Failures are returned so the test command can say why nothing appeared.
+/// Shows a toast. Failures are returned so the test command can say why nothing appeared. Not through the notification
+/// plugin: it put an activation and a dismissal handler on every toast, and Windows kept about three handles in the app
+/// for each until it quit (PERF.md soak). Nothing here needs those events: a click shows as the window taking focus.
 pub fn show(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
+    toast(title, body)
+        .and_then(|toast| {
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id(app)))?
+                .Show(&toast)
+        })
         .map_err(|e| e.to_string())
+}
+
+/// The id Windows files the toast under: the app's identifier, which the installer registers. A build run from
+/// `target\debug` or `target\release` has none registered, so it borrows PowerShell's, as the notification plugin did.
+fn app_id(app: &AppHandle) -> String {
+    let built = tauri::utils::platform::current_exe().is_ok_and(|exe| {
+        exe.parent()
+            .is_some_and(|dir| dir.ends_with("target/debug") || dir.ends_with("target/release"))
+    });
+    if built {
+        r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe".into()
+    } else {
+        app.config().identifier.clone()
+    }
+}
+
+/// The title, an empty line and the body, silent and short, as the plugin built it. The texts go in as text nodes, so
+/// a session title is never read as markup.
+fn toast(title: &str, body: &str) -> windows::core::Result<ToastNotification> {
+    let xml = XmlDocument::new()?;
+    xml.LoadXml(h!(
+        r#"<toast duration="short"><visual><binding template="ToastGeneric"><text id="1"/><text id="2"/><text id="3"/></binding></visual><audio silent="true"/></toast>"#
+    ))?;
+    let texts = xml.GetElementsByTagName(h!("text"))?;
+    texts.Item(0)?.SetInnerText(&HSTRING::from(title))?;
+    texts.Item(2)?.SetInnerText(&HSTRING::from(body))?;
+    ToastNotification::CreateToastNotification(&xml)
 }
 
 /// Wraps the sink the core was given: a session that changes to a state that needs the user also earns a toast, and
@@ -401,5 +432,43 @@ mod tests {
         let vi = test_text(Language::Vi);
         assert_eq!(vi.0, "Agent Console");
         assert!(vi.1.starts_with("Thông báo"), "{}", vi.1);
+    }
+
+    // PERF.md soak: every toast left about three handles in the app (+4 000 in 5 minutes of turn-done toasts). These go
+    // straight to the Action Center (no popup) under a test id, and are cleared after.
+    #[test]
+    fn toasts_leave_no_handles_behind() {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+        let handles = || {
+            let mut count = 0;
+            // SAFETY: the pseudo handle of this process and a valid out pointer.
+            unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }.unwrap();
+            count
+        };
+        let id = HSTRING::from("com.agentconsole.test");
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&id).unwrap();
+        let send = || {
+            let toast = toast("soak <b> & co", "Đã xong lượt").unwrap();
+            toast.SetSuppressPopup(true).unwrap();
+            notifier.Show(&toast).unwrap();
+        };
+        send();
+        let before = handles();
+        for _ in 0..100 {
+            send();
+        }
+        let after = handles();
+        let _ = ToastNotificationManager::History().and_then(|history| history.ClearWithId(&id));
+        assert!(
+            after < before + 10,
+            "{before} -> {after} handles after 100 toasts"
+        );
+        let xml = toast("soak <b> & co", "x")
+            .unwrap()
+            .Content()
+            .unwrap()
+            .GetXml()
+            .unwrap();
+        assert!(xml.to_string().contains("soak &lt;b&gt; &amp; co"), "{xml}");
     }
 }

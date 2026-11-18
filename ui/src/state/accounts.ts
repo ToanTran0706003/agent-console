@@ -97,10 +97,9 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
   },
   refreshHealth: async () => {
     const api = currentApi();
-    await Promise.all([
-      api.healthCheck().then(health => set({ health }), () => set({ health: null })),
-      api.appInfo().then(appInfo => set({ appInfo })),
-    ]);
+    // healthCheck probes the CLIs again and refreshes what appInfo answers from, so appInfo comes after it
+    await api.healthCheck().then(health => set({ health }), () => set({ health: null }));
+    set({ appInfo: await api.appInfo() });
   },
   select: async (provider, id) => {
     try { set({ list: await currentApi().accountSelect(provider, id) }); }

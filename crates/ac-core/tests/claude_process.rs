@@ -97,6 +97,28 @@ fn replays_permission_fixture_end_to_end() {
     assert_eq!(sent[2]["response"]["response"]["updatedInput"], input);
 }
 
+// The soak's agent (tools/e2e-soak.mjs, PERF.md): with AC_FAKE_LOOP the fake plays its turn again for every message.
+#[test]
+fn fake_agent_in_loop_mode_answers_every_message() {
+    let (tx, rx) = channel();
+    let log = NamedTempFile::new().unwrap();
+    let mut options = fake("claude-partial.jsonl", log.path());
+    options.extra_env.push(("AC_FAKE_LOOP".into(), "1".into()));
+    let mut h = ClaudeHandle::spawn(
+        options,
+        Arc::new(move |i| {
+            let _ = tx.send(i);
+        }),
+    )
+    .unwrap();
+    for text in ["one", "two", "three"] {
+        h.send(text, &[]).unwrap();
+        recv_until(&rx, |i| {
+            matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))
+        });
+    }
+}
+
 #[test]
 fn unknown_permission_id_is_rejected() {
     let log = NamedTempFile::new().unwrap();

@@ -9,7 +9,7 @@ English, terse, tables. Section 3 triages every setting for agent-console. Secti
 | Item | Value |
 |---|---|
 | Upstream | `stablyai/orca` (Electron + React + zustand; i18n via `t(key, 'English default')`) |
-| Baseline | tag `v1.4.259` (commit `980c0024741812bd7ae934c0c22144d9926a784e`), the build installed on this machine (`C:\Users\HQsoft\AppData\Local\Programs\orca\`). Source read from a full checkout of that commit; the installed bundle (asar extracted to the scratchpad only) was grepped to confirm copy. |
+| Baseline | tag `v1.4.259` (commit `980c0024741812bd7ae934c0c22144d9926a784e`), the build installed on the dev machine (`%LOCALAPPDATA%\Programs\orca\`). Source read from a full checkout of that commit; the installed bundle (asar extracted to the scratchpad only) was grepped to confirm copy. |
 | Newer | `v1.4.261` (2026-11-16) and main HEAD `787138074a`. Not used here except where a section says "HEAD". |
 | Copy check | Quoted strings in the Title/Description cells of section 2 were machine-checked against the installed bundle (non-ASCII glyphs are stored as `\uXXXX` there and were decoded first); 5.1 gives the match counts and says what cannot match. |
 | Not touched | no Orca process was run; no settings or credential file was opened; nothing outside this file and the scratchpad was written |
@@ -24,7 +24,7 @@ Citation key (repo paths at `v1.4.259`):
 | `H/` | `src/renderer/src/hooks/` |
 | `ST/` | `src/renderer/src/store/` |
 | `NAV/` `PG/` `SL/` `FC/` `UI/` `CSS/` | sub-paths listed at the top of section 1 |
-| `ours:` | a file in this repo (`C:\Users\HQsoft\Desktop\agent-console`) |
+| `ours:` | a file in this repo, path relative to the repo root |
 
 Copy conventions: titles, descriptions, option labels are the English default of `t('key', 'English default')` (or literal JSX text), verbatim, with the real Unicode glyphs (ellipsis, em dash, curly quotes, middle dot, arrow). `{x}` = interpolation (Orca writes `{{value0}}`). `UNCONFIRMED` = not verified, with the reason. Row ids in tables are `<pane id>.<n>` (sub-rows `<n>a`); sections 2, 3 and 4 use the same ids.
 
@@ -2328,7 +2328,7 @@ Pane controls below; the 96 default actions are triaged in the `Class` column of
 
 ## 4. Implementation plan
 
-Everything below is for `C:\Users\HQsoft\Desktop\agent-console`. Rust paths are under `crates/ac-core/src/` unless prefixed; UI paths under `ui/src/`. Facts about our code are cited; anything not opened is marked UNCONFIRMED and is the first task of the package that needs it.
+Everything below is for this repo. Rust paths are under `crates/ac-core/src/` unless prefixed; UI paths under `ui/src/`. Facts about our code are cited; anything not opened is marked UNCONFIRMED and is the first task of the package that needs it.
 
 ### 4.0 Rules that make the packages independent
 

@@ -24,7 +24,6 @@ fn main() {
             tray::show(app)
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
         .on_window_event(|window, event| {
@@ -69,6 +68,9 @@ fn main() {
                     if let Ok(sessions) = core.sessions.list() {
                         notifier.seed(&sessions);
                     }
+                    // the CLI probe app_info answers from, run while the window loads
+                    let warm = core.clone();
+                    std::thread::spawn(move || warm.health(false));
                     app.manage(state::AppState { core });
                 }
                 // The window still loads; `app_info` returns this message and the UI shows it.

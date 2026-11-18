@@ -92,35 +92,59 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     if crash_after == Some(0) {
         return Ok(3);
     }
-    for row in fixture.lines() {
-        let row: Value = serde_json::from_str(row)?;
-        match row["_dir"].as_str() {
-            Some("cli->host") => {
-                writeln!(stdout, "{}", row["msg"])?;
-                stdout.flush()?;
-                printed += 1;
-                if crash_after == Some(printed) {
-                    return Ok(3);
-                }
-            }
-            Some("host->cli") => {
-                // A queued send does not supply the recording's injected mid-turn
-                // user line. Skip those rows (M4-T06 NOTE); stdin is still logged.
-                if row["msg"]["type"] == "user" {
-                    if initial_user_seen {
-                        continue;
+    // Soak runs (tools/e2e-soak.mjs): a pause before each line the agent writes, and with AC_FAKE_LOOP the turn (from
+    // the first user line on) plays again for every further message, until stdin closes.
+    let pace = std::env::var("AC_FAKE_PACE_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(std::time::Duration::from_millis);
+    let rows = fixture
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<Value>, _>>()?;
+    let turn = rows
+        .iter()
+        .position(|row| row["_dir"] == "host->cli" && row["msg"]["type"] == "user")
+        .unwrap_or(0);
+    let mut from = 0;
+    loop {
+        for row in &rows[from..] {
+            match row["_dir"].as_str() {
+                Some("cli->host") => {
+                    if let Some(pace) = pace {
+                        thread::sleep(pace);
                     }
-                    initial_user_seen = true;
-                }
-                loop {
-                    let value = rx.recv()?;
-                    if matches(&row["msg"], &value) {
-                        break;
+                    writeln!(stdout, "{}", row["msg"])?;
+                    stdout.flush()?;
+                    printed += 1;
+                    if crash_after == Some(printed) {
+                        return Ok(3);
                     }
                 }
+                Some("host->cli") => {
+                    // A queued send does not supply the recording's injected mid-turn
+                    // user line. Skip those rows (M4-T06 NOTE); stdin is still logged.
+                    if row["msg"]["type"] == "user" {
+                        if initial_user_seen {
+                            continue;
+                        }
+                        initial_user_seen = true;
+                    }
+                    loop {
+                        let value = rx.recv()?;
+                        if matches(&row["msg"], &value) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
+        if std::env::var_os("AC_FAKE_LOOP").is_none() {
+            break;
+        }
+        from = turn;
+        initial_user_seen = false;
     }
     Ok(0)
 }
