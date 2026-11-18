@@ -581,7 +581,6 @@ export const en = {
   "sg.title": "Get started",
   "sg.description": "The steps that make {app} useful from day one.",
   "sg.sidebar": "Get started · {done}/{total}",
-  "sg.progress": "{done}/{total}",
   "sg.hide": "Hide",
   "sg.hideTooltip": "Hide setup guide",
   "sg.steps": "Getting started steps",

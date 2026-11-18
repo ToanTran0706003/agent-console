@@ -23,9 +23,9 @@ it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips
   await screen.findByLabelText("Permission timeout (minutes)");
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const row = screen.getByRole("button", { name: "General" });
-  // SG pins its progress tooltip above the groups; ordinary pane rows keep the W0 contract.
-  expect(nav.querySelector(".settings-nav-group .tooltip-trigger")).toBeNull();
-  expect(screen.getByRole("button", { name: "Get started" }).closest(".tooltip-trigger")).not.toBeNull();
+  // SG pins its row above the groups with the same anatomy (a ring where the icon goes) and no tooltip either.
+  expect(nav.querySelector(".tooltip-trigger")).toBeNull();
+  expect(screen.getByRole("button", { name: "Get started" })).toHaveClass("settings-nav-item");
   expect(row).not.toHaveClass("btn");
   expect(row.parentElement).toHaveClass("settings-nav-group");
   expect(row.querySelector("svg")).toHaveAttribute("width", "16");

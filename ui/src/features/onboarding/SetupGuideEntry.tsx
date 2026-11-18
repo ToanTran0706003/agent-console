@@ -31,11 +31,12 @@ export function SetupGuideSidebarEntry() {
   }, [api, dismissed]);
   if (dismissed || progress.done === progress.total) return null;
   const label = t("sg.sidebar", { done: progress.done, total: progress.total });
+  // the same row as Cài đặt below it; only the icon rail hides the label, so only the rail gets a tooltip (UI_AUDIT_2 A4)
+  const open = <button className={`nv${collapsed ? " btn btn-ghost btn-icon" : ""}`} type="button" aria-label={label} onClick={() => useUi.getState().openSettings("setup-guide")}>
+    <SetupProgressRing {...progress} />{collapsed ? null : <span className="nl">{label}</span>}
+  </button>;
   return <div className={`setup-guide-entry${collapsed ? " setup-guide-entry-collapsed" : ""}`}>
-    <Tooltip content={label} side="right"><button className={`btn btn-ghost ${collapsed ? "btn-icon" : "btn-sm setup-guide-open"}`} type="button" aria-label={label} onClick={() => useUi.getState().openSettings("setup-guide")}>
-      <SetupProgressRing {...progress} />
-      {!collapsed && <span>{label}</span>}
-    </button></Tooltip>
+    {collapsed ? <Tooltip content={label} side="right">{open}</Tooltip> : open}
     {!collapsed && <Tooltip content={t("sg.hideTooltip")}><button className="btn btn-ghost btn-icon-xs" type="button" aria-label={t("sg.hide")} onClick={() => {
       setDismissed(true);
       try { localStorage.setItem(DISMISSED, "true"); } catch { /* Dismiss for this run if machine storage is unavailable. */ }
@@ -45,7 +46,8 @@ export function SetupGuideSidebarEntry() {
 
 export function SetupGuideNavEntry({ active, onSelect }: { active: boolean; onSelect: () => void }) {
   const t = useT(), progress = useSetupProgress();
-  return <Tooltip content={t("sg.progress", { done: progress.done, total: progress.total })}><button type="button" className="settings-nav-item btn btn-ghost btn-sm" aria-label={t("sg.title")} aria-current={active ? "page" : undefined} onClick={onSelect}>
+  // the same row as every other pane in the nav; the ring stands where their icon does
+  return <button type="button" className="settings-nav-item" aria-label={t("sg.title")} aria-current={active ? "page" : undefined} onClick={onSelect}>
     <SetupProgressRing {...progress} /><span>{t("sg.title")}</span>
-  </button></Tooltip>;
+  </button>;
 }

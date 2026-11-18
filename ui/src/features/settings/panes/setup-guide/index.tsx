@@ -6,7 +6,6 @@ import { useProjects } from "../../../../state/projects";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
-import { Tooltip } from "../../../../ui/Tooltip";
 import { checkEverything, ProviderLogin, ToolRows } from "../../../onboarding/OnboardingDialog";
 import { SETUP_STEPS, useSetupProgress, type SetupStep } from "../../../onboarding/setupGuide";
 import type { SettingsPane } from "../../registry";
@@ -44,12 +43,12 @@ export function SetupGuidePane() {
           return <section key={section} aria-label={t(`sg.${section}`)}>
             <div className="setup-guide-section"><h3>{t(`sg.${section}`)}</h3><span className="setup-guide-count">{ids.filter(id => complete[id]).length}/{ids.length}</span></div>
             <ol className="setup-guide-list">
-              {ids.map(id => <li key={id}><Tooltip content={t(`sg.${id}.title`)}><button type="button" className="btn btn-ghost setup-guide-step" aria-label={t(`sg.${id}.title`)} aria-current={active === id ? "step" : undefined} data-complete={complete[id]} ref={node => { buttons.current[id] = node; }} onClick={() => select(id)} onKeyDown={e => {
+              {ids.map(id => <li key={id}><button type="button" className="btn btn-ghost setup-guide-step" aria-current={active === id ? "step" : undefined} aria-describedby={complete[id] ? `sg-done-${id}` : undefined} data-complete={complete[id]} ref={node => { buttons.current[id] = node; }} onClick={() => select(id)} onKeyDown={e => {
                 if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
                 e.preventDefault();
                 const index = (SETUP_STEPS.indexOf(id) + (e.key === "ArrowDown" ? 1 : -1) + total) % total;
                 buttons.current[SETUP_STEPS[index]!]?.focus();
-              }}><span className="setup-guide-ordinal" aria-hidden="true">{complete[id] ? <Icon name="check" size={12} /> : SETUP_STEPS.indexOf(id) + 1}</span><span className="setup-guide-step-label">{t(`sg.${id}.title`)}</span></button></Tooltip></li>)}
+              }}><span className="setup-guide-ordinal" aria-hidden="true">{complete[id] ? <Icon name="check" size={12} /> : SETUP_STEPS.indexOf(id) + 1}</span><span className="setup-guide-step-label">{t(`sg.${id}.title`)}</span>{complete[id] && <span id={`sg-done-${id}`} hidden>{t("sg.done")}</span>}</button></li>)}
             </ol>
           </section>;
         })}
@@ -61,8 +60,8 @@ export function SetupGuidePane() {
           {active === "tools" && <><ToolRows onError={setError} /><button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}><Icon name="refresh" />{t("settings.accounts.refresh")}</button></>}
           {active === "signin" && <div className="ob-list">{(["claude", "codex"] as const).map(provider => <ProviderLogin key={provider} provider={provider} defaultOnly onError={setError} />)}</div>}
           {active === "project" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openDialog({ kind: "addProject" })}><Icon name="plus" />{t("sidebar.addProject")}</button>}
-          {active === "notify" && <button type="button" className="btn btn-link btn-sm" onClick={() => useUi.getState().openSettings("notifications")}>{t("sg.openNotifications")}</button>}
-          {active === "setup-script" && (project ? <button type="button" className="btn btn-link btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: `repo-${project.id}`, sectionId: "projects.setup" })}>{t("sg.openProjectSettings")}</button> : <p className="settings-description">{t("sg.projectFirst")}</p>)}
+          {active === "notify" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettings("notifications")}><Icon name="bell" />{t("sg.openNotifications")}</button>}
+          {active === "setup-script" && (project ? <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: `repo-${project.id}`, sectionId: "projects.setup" })}><Icon name="folder" />{t("sg.openProjectSettings")}</button> : <p className="settings-description">{t("sg.projectFirst")}</p>)}
           {active === "parallel" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate({ projectId: currentProject })}><Icon name="branch" />{t("create.title")}</button>}
           {error && <p role="alert" className="settings-error">{error}</p>}
         </div>

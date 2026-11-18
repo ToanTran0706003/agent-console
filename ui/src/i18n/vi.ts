@@ -582,7 +582,6 @@ export const vi: Record<keyof typeof en, string> = {
   "sg.title": "Bắt đầu",
   "sg.description": "Các bước giúp {app} hữu ích ngay từ ngày đầu.",
   "sg.sidebar": "Bắt đầu · {done}/{total}",
-  "sg.progress": "{done}/{total}",
   "sg.hide": "Ẩn",
   "sg.hideTooltip": "Ẩn hướng dẫn",
   "sg.steps": "Các bước bắt đầu",
