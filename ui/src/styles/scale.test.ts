@@ -10,6 +10,11 @@ const FONT_SIZES = new Set(["10px", "11px", "12px", "12.5px", "13px", "14px", "1
 const LINE_HEIGHTS = new Set(["14px", "16px", "17px", "18px", "20px", "21px", "22px", "28px", "1", "normal"]);
 const RADII = new Set(["0", "2px", "4px", "6px", "8px", "10px", "12px", "14px", "999px", "9999px", "50%", "inherit"]);
 const ok = (v: string) => v.startsWith("var(") || v === "inherit" || v === "initial" || v === "unset";
+/** S-GL-11: a chat line grows with the reader's chat size, `calc(var(--chat-…size, Apx) + Bpx)`, and A + B is on the scale. */
+const chatLine = (v: string) => {
+  const m = /^calc\(var\(--chat-[a-z-]*size, (\d+(?:\.\d+)?)px\) \+ (\d+(?:\.\d+)?)px\)$/.exec(v);
+  return !!m && LINE_HEIGHTS.has(`${Number(m[1]) + Number(m[2])}px`);
+};
 
 /** Every `property: value` of a stylesheet, comments removed, with its line. */
 function declarations(text: string): { prop: string; value: string; line: number }[] {
@@ -28,7 +33,7 @@ export function violation(prop: string, value: string): string | null {
   const v = value.replace(/\s*!important$/, "");
   if (/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i.test(v)) return "raw colour: use a token";
   if (prop === "font-size" && !ok(v) && !FONT_SIZES.has(v)) return "font-size off the §4 scale";
-  if (prop === "line-height" && !ok(v) && !LINE_HEIGHTS.has(v)) return "line-height off the §4 scale";
+  if (prop === "line-height" && !ok(v) && !LINE_HEIGHTS.has(v) && !chatLine(v)) return "line-height off the §4 scale";
   if (prop === "border-radius" && !v.split(/\s+/).every((p) => ok(p) || RADII.has(p))) return "radius off the §5 scale";
   if (prop === "z-index" && !ok(v) && !["0", "1", "-1", "auto"].includes(v)) return "z-index: use a --z-* token";
   if (/^(margin|padding|gap|row-gap|column-gap)(-|$)/.test(prop)) {
@@ -51,6 +56,8 @@ describe("design scale (C3)", () => {
     expect(violation("border-radius", "7px")).toMatch(/radius/);
     expect(violation("padding", "0 5px")).toMatch(/grid/);
     expect(violation("z-index", "50")).toMatch(/z-index/);
+    expect(violation("line-height", "calc(var(--chat-size, 14px) + 8px)")).toBeNull();
+    expect(violation("line-height", "calc(var(--chat-size, 14px) + 9px)")).toMatch(/line-height/);
     expect(violation("padding", "2px 8px")).toBeNull();
     expect(violation("font-size", "var(--text-sm)")).toBeNull();
     expect(violation("--card", "#ffffff")).toBeNull();
