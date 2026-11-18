@@ -62,6 +62,8 @@ pub enum DbRejectReason {
     DoBlock,
     /// A change of the transaction mode, the role or the session (`SET`, `RESET`, `set_config`) in a read-only run.
     SessionChange,
+    /// A statement that is not a read, on a read-only connection.
+    ReadOnly,
     /// Something an agent may never do: notifications, advisory locks, server files, other connections.
     AgentForbidden,
     /// Syntax the guard cannot read safely.
@@ -164,16 +166,13 @@ const SESSION_NAMES: [&str; 17] = [
     "names",
 ];
 
-/// Functions an agent may not call, besides `dblink…` and the advisory locks (see [`agent_function`]).
-const AGENT_FUNCTIONS: [&str; 9] = [
+/// Functions only the agent may not call, besides transaction-scoped advisory locks.
+const AGENT_FUNCTIONS: [&str; 6] = [
     "pg_terminate_backend",
     "pg_cancel_backend",
-    "pg_reload_conf",
     "pg_read_file",
     "pg_read_binary_file",
     "pg_ls_dir",
-    "lo_import",
-    "lo_export",
     "pg_notify",
 ];
 
@@ -192,21 +191,50 @@ const CREATE_MODIFIERS: [&str; 11] = [
     "procedural",
 ];
 
-fn agent_function(name: &str) -> bool {
-    AGENT_FUNCTIONS.contains(&name)
-        || name.starts_with("dblink")
-        || ((name.starts_with("pg_advisory") || name.starts_with("pg_try_advisory"))
-            && name.contains("lock"))
+fn advisory_lock(name: &str) -> bool {
+    (name.starts_with("pg_advisory") || name.starts_with("pg_try_advisory"))
+        && name.contains("lock")
 }
 
-/// What a ROLLBACK leaves behind: a session advisory lock (the `_xact_` ones end with the transaction), a write
-/// through another connection, a server file. Functions a user's own code calls inside a view or function are out
-/// of reach of any lexer: the role's privileges are the real guarantee (DB_CLIENT.md §3).
+/// Calls with effects beyond a ROLLBACK. Functions a user's own code calls inside a view or function
+/// are out of reach of any lexer: the role's privileges are the real guarantee (DB_CLIENT.md §3).
 fn outside_transaction(name: &str) -> bool {
-    name.starts_with("dblink")
-        || name == "lo_import"
-        || name == "lo_export"
-        || (agent_function(name) && name.contains("advisory") && !name.contains("xact"))
+    matches!(
+        name,
+        "lo_import"
+            | "lo_export"
+            | "pg_logical_emit_message"
+            | "pg_switch_wal"
+            | "pg_switch_xlog"
+            | "pg_replication_slot_advance"
+            | "pg_sync_replication_slots"
+            | "pg_backup_start"
+            | "pg_backup_stop"
+            | "pg_start_backup"
+            | "pg_stop_backup"
+            | "pg_promote"
+            | "pg_rotate_logfile"
+            | "pg_reload_conf"
+            | "pg_log_backend_memory_contexts"
+            | "pg_import_system_collations"
+            | "pg_file_write"
+            | "pg_file_rename"
+            | "pg_file_unlink"
+            | "pg_file_sync"
+    ) || [
+        "dblink",
+        "pg_stat_reset",
+        "pg_create_",
+        "pg_drop_replication_slot",
+        "pg_replication_origin_",
+        "pg_wal_replay_",
+    ]
+    .iter()
+    .any(|prefix| name.starts_with(prefix))
+        || (name.starts_with("pg_copy_") && name.ends_with("_replication_slot"))
+        || ((name.starts_with("pg_restore_") || name.starts_with("pg_clear_"))
+            && name.ends_with("_stats"))
+        || (advisory_lock(name) && !name.contains("xact"))
 }
 
 /// What is wrong with the statement under `guard`: the index of the offending token and why.
@@ -217,8 +245,8 @@ fn violation(
     several: bool,
 ) -> Option<(usize, DbRejectReason)> {
     use DbRejectReason::{
-        AgentForbidden, Call, Copy, DoBlock, MustRunAlone, SessionChange, TransactionControl,
-        Unsupported,
+        AgentForbidden, Call, Copy, DoBlock, MustRunAlone, OutsideTransaction, ReadOnly,
+        SessionChange, TransactionControl, Unsupported,
     };
     if let Some(at) = s.toks.iter().enumerate().find_map(|(i, t)| {
         (t.kind == Kind::Unsupported || (guard != DbGuard::Write && s.is_word(i, "uescape")))
@@ -241,7 +269,7 @@ fn violation(
         return (several && kind == DbStatementKind::Alone).then_some((f, MustRunAlone));
     }
     let agent = guard == DbGuard::Agent;
-    match command {
+    let ordinary_setting = match command {
         "copy" => return Some((f, Copy)),
         "call" => return Some((f, Call)),
         "do" => return Some((f, DoBlock)),
@@ -256,28 +284,36 @@ fn violation(
             if agent {
                 return Some((f, SessionChange));
             }
+            s.named(at, |_| true)
         }
         // resets the session settings, and cannot run in the read-only transaction block that holds them
         "discard" if s.is_word(f + 1, "all") => return Some((f, SessionChange)),
-        _ => {}
-    }
-    if agent && kind != DbStatementKind::Read {
+        _ => false,
+    };
+    let non_read = kind != DbStatementKind::Read && !ordinary_setting;
+    if agent && non_read {
         return Some((f, AgentForbidden));
     }
     // a call of a function: a name, quoted or not, then `(`, anywhere in the statement
-    (0..s.toks.len()).find_map(|i| {
-        if !s.is_sym(i + 1, b'(') {
-            None
-        } else if s.named(i, |name| name == "set_config") {
-            Some((i, SessionChange))
-        } else if agent && s.named(i, agent_function) {
-            Some((i, AgentForbidden))
-        } else if s.named(i, outside_transaction) {
-            Some((i, DbRejectReason::OutsideTransaction))
-        } else {
-            None
-        }
-    })
+    (0..s.toks.len())
+        .find_map(|i| {
+            if !s.is_sym(i + 1, b'(') {
+                None
+            } else if s.named(i, |name| name == "set_config") {
+                Some((i, SessionChange))
+            } else if !non_read && s.named(i, outside_transaction) {
+                Some((i, OutsideTransaction))
+            } else if agent
+                && s.named(i, |name| {
+                    AGENT_FUNCTIONS.contains(&name) || advisory_lock(name)
+                })
+            {
+                Some((i, AgentForbidden))
+            } else {
+                None
+            }
+        })
+        .or(non_read.then_some((f, ReadOnly)))
 }
 
 /// The kind and the keyword of a statement.
@@ -405,7 +441,7 @@ enum Kind {
     Str,
     /// A single-quoted E, U&, B or X literal, whose continuation would keep its prefix rules.
     PrefixedStr,
-    /// A prefixed literal followed by a possible continuation. The checked lexer stops here.
+    /// An unexpected ASCII control byte or a prefixed literal with a possible continuation.
     Unsupported,
     /// A run of digits.
     Num,
@@ -553,6 +589,10 @@ fn lex(sql: &str, reject_continuations: bool) -> Vec<Tok> {
                     Kind::Word
                 }
             },
+            c if c.is_ascii_control() => {
+                i += 1;
+                Kind::Unsupported
+            }
             c => {
                 i += 1;
                 Kind::Sym(c)
@@ -569,7 +609,7 @@ fn lex(sql: &str, reject_continuations: bool) -> Vec<Tok> {
             start,
             end: i,
         });
-        if kind == Kind::Unsupported {
+        if reject_continuations && kind == Kind::Unsupported {
             break;
         }
     }
@@ -580,7 +620,7 @@ fn lex(sql: &str, reject_continuations: bool) -> Vec<Tok> {
 fn trivia_end(b: &[u8], mut i: usize) -> usize {
     while let Some(&c) = b.get(i) {
         match c {
-            c if c == b' ' || c.is_ascii_control() => i += 1,
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'\x0b' => i += 1,
             b'-' if b.get(i + 1) == Some(&b'-') => {
                 while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
                     i += 1;
@@ -797,6 +837,134 @@ mod tests {
         ] {
             assert_eq!(reason(sql, G::Agent), Some(R::AgentForbidden), "{sql}");
         }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_requires_read_only_statements_to_be_reads_or_ordinary_settings() {
+        for (sql, token) in [
+            ("CREATE TABLE x(a int)", "CREATE"),
+            ("SELECT * INTO scratch FROM t", "SELECT"),
+            ("PREPARE p AS SELECT 1", "PREPARE"),
+            ("EXPLAIN ANALYZE SELECT 1", "EXPLAIN"),
+            ("EXECUTE p", "EXECUTE"),
+            ("DEALLOCATE ALL", "DEALLOCATE"),
+            ("CHECKPOINT", "CHECKPOINT"),
+            ("ANALYZE t", "ANALYZE"),
+            ("LOAD 'plpgsql'", "LOAD"),
+            ("SET", "SET"),
+        ] {
+            assert_eq!(
+                check(sql, G::ReadOnly).map_err(|rejection| (
+                    serde_json::to_value(rejection.reason).unwrap(),
+                    rejection.token,
+                )),
+                Err((serde_json::json!("read_only"), token.to_owned())),
+                "{sql}"
+            );
+        }
+        for sql in [
+            "SET search_path = public, pg_catalog",
+            "SET timezone = 'UTC'",
+            "RESET work_mem",
+        ] {
+            assert!(check(sql, G::ReadOnly).is_ok(), "{sql}");
+            assert_eq!(reason(sql, G::Agent), Some(R::SessionChange), "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_refuses_calls_with_effects_outside_the_transaction() {
+        for name in [
+            "pg_logical_emit_message",
+            "pg_stat_reset",
+            "pg_stat_reset_shared",
+            "pg_switch_wal",
+            "pg_switch_xlog",
+            "pg_create_restore_point",
+            "pg_create_logical_replication_slot",
+            "pg_drop_replication_slot",
+            "pg_copy_physical_replication_slot",
+            "pg_replication_slot_advance",
+            "pg_replication_origin_session_setup",
+            "pg_sync_replication_slots",
+            "pg_backup_start",
+            "pg_backup_stop",
+            "pg_start_backup",
+            "pg_stop_backup",
+            "pg_wal_replay_pause",
+            "pg_promote",
+            "pg_rotate_logfile",
+            "\"pg_reload_conf\"",
+            "pg_log_backend_memory_contexts",
+            "pg_import_system_collations",
+            "pg_restore_relation_stats",
+            "pg_clear_attribute_stats",
+            "pg_file_write",
+            "pg_file_rename",
+            "pg_file_unlink",
+            "pg_file_sync",
+            "dblink_exec",
+            "lo_import",
+            "lo_export",
+            "pg_advisory_lock",
+            "PG_TRY_ADVISORY_LOCK_SHARED",
+        ] {
+            let sql = format!("SELECT pg_catalog.{name}/* c */()");
+            for guard in [G::ReadOnly, G::Agent] {
+                assert_eq!(
+                    check(&sql, guard).map_err(|rejection| (rejection.reason, rejection.token)),
+                    Err((R::OutsideTransaction, name.to_owned())),
+                    "{guard:?}: {sql}"
+                );
+            }
+            assert!(check(&sql, G::Write).is_ok(), "{sql}");
+        }
+        for sql in [
+            "SELECT pg_cancel_backend(1)",
+            "SELECT pg_terminate_backend(1)",
+            "SELECT pg_advisory_xact_lock(1)",
+        ] {
+            assert!(check(sql, G::ReadOnly).is_ok(), "{sql}");
+            assert_eq!(reason(sql, G::Agent), Some(R::AgentForbidden), "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_uses_postgresql_whitespace() {
+        let whitespace = [' ', '\t', '\n', '\r', '\u{c}', '\u{b}'];
+        for gap in whitespace {
+            let sql = format!("{gap}SELECT{gap}1{gap}");
+            assert_eq!(texts(&sql), [format!("SELECT{gap}1")]);
+            assert!(check(&sql, G::ReadOnly).is_ok(), "{sql:?}");
+        }
+        for byte in (0..=0x1f).chain([0x7f]) {
+            let c = char::from(byte);
+            if whitespace.contains(&c) {
+                continue;
+            }
+            let sql = format!("SELECT '😀'{c}; SELECT 1");
+            for guard in [G::ReadOnly, G::Agent, G::Write] {
+                assert_eq!(
+                    check(&sql, guard).map_err(|rejection| (
+                        rejection.reason,
+                        rejection.token,
+                        rejection.from,
+                        rejection.to,
+                    )),
+                    Err((R::Unsupported, c.to_string(), 11, 12)),
+                    "{guard:?}: {sql:?}"
+                );
+            }
+            let sql = format!("SELECT '{c}', \"{c}\" /* {c} */ -- {c}\r; SELECT 1");
+            assert_eq!(check(&sql, G::ReadOnly).unwrap().len(), 2, "{sql:?}");
+        }
+        assert_eq!(
+            texts("-- c\u{b}\u{c} still a comment\rSELECT 1"),
+            ["SELECT 1"]
+        );
     }
 
     // S-DB-3
@@ -1431,6 +1599,7 @@ mod tests {
         let sc = Some(R::SessionChange);
         let af = Some(R::AgentForbidden);
         let ot = Some(R::OutsideTransaction);
+        let ro = Some(R::ReadOnly);
         let mut cases = vec![
             // the DB_CLIENT.md section 5 bypass list
             ("COMMIT; DELETE FROM t", ReadOnly, tc),
@@ -1443,7 +1612,7 @@ mod tests {
             ("/* COMMIT */ SELECT 1", ReadOnly, None),
             ("SELECT 'COMMIT'", ReadOnly, None),
             ("SELECT $x$ ; COMMIT ; $x$", ReadOnly, None),
-            ("CREATE TABLE x(a int)", ReadOnly, None),
+            ("CREATE TABLE x(a int)", ReadOnly, ro),
             ("SELECT nextval('s')", ReadOnly, None),
             ("SELECT pg_terminate_backend(1)", ReadOnly, None),
             ("SELECT pg_terminate_backend(1)", Agent, af),
@@ -1460,7 +1629,7 @@ mod tests {
             ("RESET transaction_read_only", ReadOnly, sc),
             ("SET search_path = public", ReadOnly, None),
             ("SET search_path = public", Agent, sc),
-            ("select dblink_exec('x')", Agent, af),
+            ("select dblink_exec('x')", Agent, ot),
             ("select dblink_exec('x')", ReadOnly, ot),
             ("SELECT pg_advisory_xact_lock(1)", Agent, af),
             ("SELECT pg_advisory_xact_lock(1)", ReadOnly, None),
@@ -1470,7 +1639,7 @@ mod tests {
             ("SELECT lo_export(1, 'x')", ReadOnly, ot),
             ("SELECT * FROM dblink('a', 'b') AS t(x int)", ReadOnly, ot),
             ("LISTEN x", Agent, af),
-            ("LISTEN x", ReadOnly, None),
+            ("LISTEN x", ReadOnly, ro),
             // transaction control, whatever follows, in every guard
             ("COMMIT PREPARED 'x'", ReadOnly, tc),
             ("COMMIT AND CHAIN", Agent, tc),
@@ -1484,7 +1653,7 @@ mod tests {
             ("BEGIN; UPDATE t SET a = 1; COMMIT", Write, tc),
             ("UPDATE t SET a = 1; COMMIT", Write, tc),
             ("(COMMIT)", ReadOnly, tc),
-            ("PREPARE p AS SELECT 1", ReadOnly, None),
+            ("PREPARE p AS SELECT 1", ReadOnly, ro),
             ("SELECT 1 AS \"commit\", 'begin'", ReadOnly, None),
             ("SELECT begin_at, end_at, commit_id FROM t", ReadOnly, None),
             ("SELECT CASE WHEN a THEN 1 ELSE 2 END FROM t", Write, None),
@@ -1571,20 +1740,20 @@ mod tests {
             ("SELECT 'SET role x; LISTEN y'", Agent, None),
             // what an agent may not call
             ("SELECT pg_cancel_backend(1)", Agent, af),
-            ("SELECT pg_reload_conf()", Agent, af),
+            ("SELECT pg_reload_conf()", Agent, ot),
             ("SELECT pg_read_file('x')", Agent, af),
             ("SELECT pg_read_binary_file('x')", Agent, af),
             ("SELECT pg_ls_dir('.')", Agent, af),
-            ("SELECT lo_import('x')", Agent, af),
-            ("SELECT lo_export(1, 'x')", Agent, af),
-            ("SELECT dblink('a', 'b')", Agent, af),
-            ("SELECT dblink_connect('a')", Agent, af),
-            ("SELECT * FROM dblink('a', 'b') AS t(x int)", Agent, af),
-            ("SELECT pg_advisory_lock(1)", Agent, af),
-            ("SELECT pg_advisory_lock_shared(1)", Agent, af),
-            ("SELECT pg_advisory_unlock(1)", Agent, af),
-            ("SELECT pg_advisory_unlock_all()", Agent, af),
-            ("SELECT pg_try_advisory_lock(1)", Agent, af),
+            ("SELECT lo_import('x')", Agent, ot),
+            ("SELECT lo_export(1, 'x')", Agent, ot),
+            ("SELECT dblink('a', 'b')", Agent, ot),
+            ("SELECT dblink_connect('a')", Agent, ot),
+            ("SELECT * FROM dblink('a', 'b') AS t(x int)", Agent, ot),
+            ("SELECT pg_advisory_lock(1)", Agent, ot),
+            ("SELECT pg_advisory_lock_shared(1)", Agent, ot),
+            ("SELECT pg_advisory_unlock(1)", Agent, ot),
+            ("SELECT pg_advisory_unlock_all()", Agent, ot),
+            ("SELECT pg_try_advisory_lock(1)", Agent, ot),
             ("SELECT pg_try_advisory_xact_lock_shared(1)", Agent, af),
             ("SELECT pg_notify('a', 'b')", Agent, af),
             ("SELECT pg_catalog.pg_read_file('x')", Agent, af),
@@ -1596,8 +1765,8 @@ mod tests {
             ("NOTIFY x, 'y'", Agent, af),
             ("UNLISTEN x", Agent, af),
             ("UNLISTEN *", Agent, af),
-            ("NOTIFY x", ReadOnly, None),
-            ("UNLISTEN *", ReadOnly, None),
+            ("NOTIFY x", ReadOnly, ro),
+            ("UNLISTEN *", ReadOnly, ro),
             ("SELECT pg_backend_pid(), now(), pg_sleep(0), pg_size_pretty(1)", Agent, None),
             ("SELECT * FROM pg_stat_activity", Agent, None),
             ("SELECT 1; SELECT 2; EXPLAIN SELECT 3", Agent, None),
@@ -1615,7 +1784,7 @@ mod tests {
             ("VACUUM; VACUUM", Write, Some(R::MustRunAlone)),
             ("UPDATE t SET a = 1; DELETE FROM t; CREATE TABLE x (a int)", Write, None),
             ("REINDEX TABLE t; CLUSTER t; DISCARD TEMP; SELECT 1", Write, None),
-            ("VACUUM t; SELECT 1", ReadOnly, None),
+            ("VACUUM t; SELECT 1", ReadOnly, ro),
             ("VACUUM t; SELECT 1", Agent, af),
         ];
         // what changes how the server reads the script, or resets the session, is not for read-only runs
