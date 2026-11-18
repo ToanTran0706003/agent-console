@@ -546,6 +546,10 @@ export class FakeApi implements Api {
     this.log("openInEditor", path);
   }
 
+  async openUrl(url: string): Promise<void> {
+    this.log("openUrl", url);
+  }
+
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
   async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
     this.log("ptyOpen", sessionId, cols, rows, onData);

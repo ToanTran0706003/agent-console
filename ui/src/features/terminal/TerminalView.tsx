@@ -1,6 +1,8 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Session } from "../../bindings/Session";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -9,10 +11,14 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
+import { composing } from "../../ui/hotkeys";
+import { Icon } from "../../ui/Icon";
 import { FOCUSABLE } from "../../ui/Modal";
-import { terminalTheme } from "./theme";
+import { Tooltip } from "../../ui/Tooltip";
+import { terminalSearchDecorations, terminalTheme } from "./theme";
 import "./terminal.css";
 
 function xtermOptions(s: TerminalSettings): ITerminalOptions {
@@ -29,6 +35,11 @@ function lastExit(items: TranscriptItem[] | undefined): { seq: number; code: num
     if (event.type === "exited") return { seq, code: event.code };
   }
   return null;
+}
+
+function isFindShortcut(e: KeyboardEvent) {
+  return e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f"
+    && (useSettings.getState().settings?.shortcuts.terminal_policy ?? "app_first") === "app_first";
 }
 
 /**
@@ -52,7 +63,17 @@ export function TerminalView(props: { session: Session }) {
   translate.current = t;
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const attached = useRef<{ term: Terminal; fit(): void; open(): Promise<void> } | null>(null);
+  const attached = useRef<{
+    term: Terminal;
+    fit(): void;
+    open(): Promise<void>;
+    find(query: string, previous?: boolean, incremental?: boolean): void;
+    clearFind(): void;
+    refreshFindTheme(): void;
+  } | null>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [matches, setMatches] = useState<ISearchResultChangeEvent | null>(null);
   const [attention, setAttention] = useState(false);
   // the exit the user restarted over: a later exit is another item, so the banner can come back
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
@@ -63,11 +84,46 @@ export function TerminalView(props: { session: Session }) {
     // xterm names its input from these at `open`: in the interface language, saying how the keyboard gets out (S-GL-6)
     Terminal.strings.promptLabel = translate.current("terminal.inputLabel");
     Terminal.strings.tooMuchOutput = translate.current("terminal.tooMuchOutput");
-    const term = new Terminal(xtermOptions(current.current));
+    const options = xtermOptions(current.current);
+    // the find bar's match highlights are xterm decorations, which xterm still ships as a proposed API (S-TM-4)
+    const term = new Terminal({ ...options, allowProposedApi: true });
     const fitAddon = new FitAddon();
+    const searchAddon = new SearchAddon();
     term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
+    term.loadAddon(new WebLinksAddon((event, url) => {
+      if (!event.ctrlKey) return;
+      void api.openUrl(url).catch(e => flash(errorText(e)));
+    }));
     term.open(el);
     fitAddon.fit();
+    const searchResults = searchAddon.onDidChangeResults(setMatches);
+    let decorations = terminalSearchDecorations(options.theme?.foreground);
+    const clearFind = () => {
+      searchAddon.clearDecorations();
+      term.clearSelection();
+      setMatches(null);
+    };
+    const find = (query: string, previous = false, incremental = false) => {
+      if (query === "") {
+        clearFind();
+        return;
+      }
+      const searchOptions = { decorations, incremental, caseSensitive: false };
+      if (previous) searchAddon.findPrevious(query, searchOptions);
+      else searchAddon.findNext(query, searchOptions);
+    };
+    const refreshFindTheme = () => {
+      const next = terminalSearchDecorations(term.options.theme?.foreground);
+      if (next.matchBorder === decorations.matchBorder && next.activeMatchBorder === decorations.activeMatchBorder) return;
+      decorations = next;
+      const query = findInput.current?.value;
+      if (query) {
+        // The addon caches decorations by query, so changing colours needs to invalidate that cache.
+        searchAddon.clearDecorations();
+        find(query, false, true);
+      }
+    };
     let live = true;
     let resizeTimer: number | undefined;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
@@ -82,7 +138,7 @@ export function TerminalView(props: { session: Session }) {
           const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
           flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
         });
-    attached.current = { term, open, fit: () => {
+    attached.current = { term, open, find, clearFind, refreshFindTheme, fit: () => {
       fitAddon.fit();
       void api.ptyResize(id, term.cols, term.rows).catch(() => {});
     } };
@@ -124,7 +180,10 @@ export function TerminalView(props: { session: Session }) {
     };
     el.addEventListener("contextmenu", paste, true);
     el.addEventListener("auxclick", paste, true);
-    const themeObserver = new MutationObserver(() => { term.options.theme = terminalTheme(current.current); });
+    const themeObserver = new MutationObserver(() => {
+      term.options.theme = terminalTheme(current.current);
+      refreshFindTheme();
+    });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
     // Ctrl+V pastes: xterm must not take the key (it would send ^V), so the browser's own paste event runs and xterm
     // turns it into input, brackets included. `navigator.clipboard.readText()` would wait for a permission prompt in WebView2.
@@ -136,6 +195,17 @@ export function TerminalView(props: { session: Session }) {
       (back ? (items.filter(item => !after(item)).at(-1) ?? items.at(-1)) : (items.find(after) ?? items[0]))?.focus();
     };
     term.attachCustomKeyEventHandler(e => {
+      if (composing(e)) return true;
+      if (e.type === "keydown" && isFindShortcut(e)) {
+        e.preventDefault();
+        if (findInput.current) {
+          findInput.current.focus();
+          findInput.current.select();
+        } else {
+          setFindOpen(true);
+        }
+        return false;
+      }
       if (e.ctrlKey && e.key === "Tab") {
         if (e.type === "keydown") {
           e.preventDefault();
@@ -171,6 +241,7 @@ export function TerminalView(props: { session: Session }) {
       osc.dispose();
       bell.dispose();
       offCompletion();
+      searchResults.dispose();
       term.dispose();
     };
   }, [api, id]);
@@ -180,8 +251,38 @@ export function TerminalView(props: { session: Session }) {
     if (!instance || applied.current === settings) return;
     applied.current = settings;
     Object.assign(instance.term.options, xtermOptions(settings));
+    instance.refreshFindTheme();
     instance.fit();
   }, [settings]);
+
+  useLayoutEffect(() => {
+    if (findOpen) findInput.current?.focus();
+  }, [findOpen]);
+
+  function closeFind() {
+    setFindOpen(false);
+    attached.current?.clearFind();
+    attached.current?.term.focus();
+  }
+
+  function onFindKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (composing(e)) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeFind();
+    } else if (isFindShortcut(e.nativeEvent)) {
+      e.preventDefault();
+      findInput.current?.focus();
+      findInput.current?.select();
+    } else if (e.key === "Enter" && e.target === findInput.current) {
+      e.preventDefault();
+      attached.current?.find(findInput.current.value, e.shiftKey);
+    }
+  }
+
+  const matchCount = matches === null ? "" : matches.resultCount === 0 ? t("terminal.findNone")
+    : matches.resultIndex < 0 ? t("terminal.findTotal", { n: matches.resultCount })
+    : t("terminal.findCount", { i: matches.resultIndex + 1, n: matches.resultCount });
 
   const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 
@@ -198,6 +299,30 @@ export function TerminalView(props: { session: Session }) {
   return (
     <div ref={pane} className={`term${attention && settings.attention_highlight ? " term-attention" : ""}`} onFocusCapture={() => setAttention(false)}>
       <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 0}px ${settings.padding_y ?? 0}px ${settings.padding_x ?? 16}px` } : undefined} />
+      {findOpen && (
+        <div className="term-find" role="search" aria-label={t("terminal.findLabel")} onKeyDown={onFindKey}>
+          <input ref={findInput} className="input input-compact" aria-label={t("terminal.findLabel")} placeholder={t("terminal.findPlaceholder")}
+            onChange={e => attached.current?.find(e.target.value, false, true)} />
+          <span className="term-find-count" aria-live="polite">{matchCount}</span>
+          <Tooltip content={t("terminal.findPrevious")} dismissOnEscape={false}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("terminal.findPrevious")}
+              disabled={!matches?.resultCount} onClick={() => attached.current?.find(findInput.current!.value, true)}>
+              <Icon name="chevron-up" size={12} />
+            </button>
+          </Tooltip>
+          <Tooltip content={t("terminal.findNext")} dismissOnEscape={false}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("terminal.findNext")}
+              disabled={!matches?.resultCount} onClick={() => attached.current?.find(findInput.current!.value)}>
+              <Icon name="chevd" size={12} />
+            </button>
+          </Tooltip>
+          <Tooltip content={t("terminal.findClose")} dismissOnEscape={false}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("terminal.findClose")} onClick={closeFind}>
+              <Icon name="x" size={12} />
+            </button>
+          </Tooltip>
+        </div>
+      )}
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>
