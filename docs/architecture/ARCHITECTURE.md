@@ -10,6 +10,10 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Backend language | Rust (edition 2021) | rustc 1.96 | user decision |
 | Async runtime | tokio (`full`) | 1.x | process I/O, timers |
 | Storage | SQLite via `rusqlite` (`bundled`) + `rusqlite_migration` | rusqlite 0.32+ | one file, no server |
+| PostgreSQL client | `tokio-postgres` | 0.7 | asynchronous server connections on the core runtime |
+| PostgreSQL TLS adapter | `postgres-native-tls` | 0.5 | connects the PostgreSQL driver to the native TLS backend |
+| Native TLS | `native-tls` | 0.2 | uses the Windows certificate store for verified PostgreSQL connections |
+| PostgreSQL credentials | `keyring` (`windows-native`) | 3 | stores saved passwords in Windows Credential Manager |
 | Git | the `git` CLI through `std::process::Command` | git 2.40+ | worktrees, porcelain output; no libgit2 |
 | PTY | `portable-pty` | 0.8+ | ConPTY on Windows |
 | Rust → TS types | `ts-rs` | 10+ | one source of truth for IPC types |
@@ -44,6 +48,12 @@ agent-console/
     src/events.rs             EventSink trait (how core pushes events out)
     src/db/mod.rs             Db (connection, migrations, typed queries)
     src/db/migrations/        0001_init.sql, 0002_….sql
+    src/pgclient/mod.rs       PgClient: saved connections and on-demand server client cache
+    src/pgclient/model.rs     database client IPC types and structured errors
+    src/pgclient/connect.rs   URI parsing, input validation, PostgreSQL driver and TLS
+    src/pgclient/schema.rs    schema browser catalog queries and DDL
+    src/pgclient/secrets.rs   Windows Credential Manager and in-memory test store
+    src/pgclient/test_cluster.rs   private PostgreSQL cluster for tests
     src/git/mod.rs            run_git(), GitError, repo detection
     src/git/worktree.rs       add/remove/list worktrees, branch naming
     src/git/status.rs         porcelain v2 parser
@@ -71,6 +81,7 @@ agent-console/
     src/main.rs
     src/state.rs              AppState { core services }
     src/commands/*.rs         one file per area, each fn = #[tauri::command]
+    src/commands/db.rs        saved PostgreSQL connections and schema browser IPC
     src/bridge.rs             TauriSink: impl EventSink -> app.emit(...); Coalescing merges text deltas per message
                               every 30 ms (one posted message per event; the window thread queues 10 000)
     tauri.conf.json
@@ -154,6 +165,25 @@ CREATE TABLE usage_snapshots (
 Unread = `last_seq > seen_seq` (sessions that are not currently open). `last_seq` increments on every transcript row; opening a session sets `seen_seq = last_seq`.
 
 Ledger tables are added by M8 in `0002_ledger.sql` (see the M8 plan).
+
+Migration `0012_db_client.sql` adds the saved PostgreSQL connections and their query history.
+Saved passwords live in Windows Credential Manager under `agent-console:db:<id>`.
+
+```sql
+CREATE TABLE db_connections (
+  id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL,
+  port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+  "database" TEXT NOT NULL, username TEXT NOT NULL,
+  sslmode TEXT NOT NULL CHECK (sslmode IN ('disable','prefer','require','verify-ca','verify-full')),
+  color TEXT NOT NULL, write_enabled INTEGER NOT NULL DEFAULT 0, agent_access INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, last_used_at TEXT);
+CREATE TABLE db_query_history (
+  id TEXT PRIMARY KEY NOT NULL, connection_id TEXT NOT NULL REFERENCES db_connections(id) ON DELETE CASCADE,
+  sql TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('user','agent')),
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL, started_at TEXT NOT NULL,
+  duration_ms INTEGER, rows INTEGER, error TEXT);
+CREATE INDEX db_query_history_connection_started ON db_query_history (connection_id, started_at);
+```
 
 ## 4. Core types (`crates/ac-core/src/model.rs`, exported with ts-rs)
 
