@@ -521,6 +521,18 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "files.contents": "Nội dung của {name}",
   "files.binary": "Đây là tệp nhị phân ({size}), không xem được ở đây.",
   "files.tooLarge": "Tệp lớn hơn 1 MB ({size}), nên không mở ở đây.",
+  // database client (S-DB-1, S-DB-2)
+  "db.error.invalid": "Thông tin chưa hợp lệ",
+  "db.error.not_found": "Không tìm thấy",
+  "db.error.connect": "Không kết nối được máy chủ",
+  "db.error.timeout": "Hết thời gian chờ",
+  "db.error.tls": "Lỗi kết nối bảo mật (TLS)",
+  "db.error.auth": "Sai tên đăng nhập hoặc mật khẩu",
+  "db.error.database": "Cơ sở dữ liệu báo lỗi",
+  "db.error.server": "Máy chủ báo lỗi",
+  "db.error.closed": "Kết nối đã đóng",
+  "db.error.secret": "Không đọc được mật khẩu đã lưu",
+  "db.error.internal": "Lỗi nội bộ",
   // --- P8 status bar ---
   "status.p8.awake.auto": "Tự động",
   "status.p8.awake.on": "Bật",

@@ -531,6 +531,18 @@ export const en = {
   "files.contents": "Contents of {name}",
   "files.binary": "This is a binary file ({size}); it cannot be shown here.",
   "files.tooLarge": "This file is larger than 1 MB ({size}), so it is not opened here.",
+  // database client (S-DB-1, S-DB-2): the title over the raw message of a DbError, by its kind (C5)
+  "db.error.invalid": "Invalid details",
+  "db.error.not_found": "Not found",
+  "db.error.connect": "Could not reach the server",
+  "db.error.timeout": "Timed out",
+  "db.error.tls": "Secure connection (TLS) failed",
+  "db.error.auth": "Wrong user name or password",
+  "db.error.database": "The database reported an error",
+  "db.error.server": "The server reported an error",
+  "db.error.closed": "The connection was closed",
+  "db.error.secret": "Could not read the saved password",
+  "db.error.internal": "Internal error",
   // --- P8 status bar ---
   "status.p8.awake.auto": "Auto",
   "status.p8.awake.on": "On",

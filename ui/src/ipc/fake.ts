@@ -46,10 +46,20 @@ import type { CleanupRun } from "../bindings/CleanupRun";
 import type { CleanupSettings } from "../bindings/CleanupSettings";
 import type { Cause } from "../bindings/Cause";
 import type { Reason } from "../bindings/Reason";
+import type { DbConnection } from "../bindings/DbConnection";
+import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbError } from "../bindings/DbError";
+import type { DbErrorKind } from "../bindings/DbErrorKind";
+import type { DbObject } from "../bindings/DbObject";
+import type { DbObjectKind } from "../bindings/DbObjectKind";
+import type { DbSchema } from "../bindings/DbSchema";
+import type { DbServerInfo } from "../bindings/DbServerInfo";
+import type { DbSslMode } from "../bindings/DbSslMode";
+import type { DbTableInfo } from "../bindings/DbTableInfo";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultProjectWorkflow, defaultSeed, statusKey, type Seed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, statusKey, type FakeDbObject, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -92,6 +102,39 @@ function validProjectName(name: string): boolean {
  */
 /** Name order of the core's listing (`files.rs`): ignoring case, then as written. */
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
+
+function dbError(kind: DbErrorKind, message: string): DbError {
+  return { kind, message, sqlstate: null, detail: null, hint: null, position: null };
+}
+
+function validatedDbInput(input: DbConnectionInput): DbConnectionInput {
+  const clean = { ...input, name: input.name.trim(), host: input.host.trim() };
+  for (const field of ["name", "host", "database", "username"] as const) {
+    if (!clean[field]) throw dbError("invalid", `${field} must not be empty`);
+  }
+  if (!Number.isInteger(clean.port) || clean.port < 1 || clean.port > 65535) {
+    throw dbError("invalid", "port must be between 1 and 65535");
+  }
+  if (!PROJECT_COLORS.some(color => color === clean.color)) throw dbError("invalid", "Unknown connection color");
+  if (clean.password !== null && Array.from(clean.password).length > 1000) {
+    throw dbError("invalid", "password must have at most 1000 characters");
+  }
+  return clean;
+}
+
+const sslModes: ReadonlySet<string> = new Set<DbSslMode>(["disable", "prefer", "require", "verify-ca", "verify-full"]);
+const sqlIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+function tableDdl(qualified: string, info: DbTableInfo): string {
+  const columns = info.columns.map(col => {
+    const value = col.default === null ? "" : col.default.startsWith("GENERATED ") ? ` ${col.default}` : ` DEFAULT ${col.default}`;
+    return `${sqlIdentifier(col.name)} ${col.data_type}${value}${col.nullable ? "" : " NOT NULL"}`;
+  });
+  const constraints = info.constraints.map(c => `CONSTRAINT ${sqlIdentifier(c.name)} ${c.definition}`);
+  const create = `CREATE TABLE ${qualified} (\n  ${[...columns, ...constraints].join(",\n  ")}\n);`;
+  const indexes = info.indexes.filter(i => !info.constraints.some(c => c.name === i.name));
+  return [create, ...indexes.map(i => `${i.definition};`), ...info.triggers.map(t => `${t.definition};`)].join("\n");
+}
 
 export class FakeApi implements Api {
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
@@ -144,6 +187,10 @@ export class FakeApi implements Api {
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
+  dbFailNext: DbError | null = null;
+  dbLatencyMs = 0;
+  private dbPasswords = new Map<string, string>();
+  private nextDbConnectionId = 1;
   private cleanupReview: { hash: string; ids: string[] } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
@@ -154,6 +201,9 @@ export class FakeApi implements Api {
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
+    for (const connection of seed.dbConnections) {
+      if (connection.has_password) this.dbPasswords.set(connection.id, "demo-password");
+    }
   }
 
   /** Test helper: the next call of `method` rejects with `message` (and is still logged); later calls work again. */
@@ -1580,5 +1630,170 @@ export class FakeApi implements Api {
   private inside(rel: string): string {
     if (rel.split(/[\\/]/).includes("..") || /^([a-zA-Z]:|[\\/])/.test(rel)) throw new Error("Path must stay inside the worktree");
     return rel;
+  }
+
+  // ---- database client (S-DB-1, S-DB-2) ----
+  async dbConnectionsList(): Promise<DbConnection[]> {
+    await this.beforeDbCall("dbConnectionsList");
+    return structuredClone([...this.seed.dbConnections].sort((a, b) => byName(a.name, b.name)));
+  }
+
+  async dbConnectionSave(input: DbConnectionInput): Promise<DbConnection> {
+    const { password, id, ...fields } = input;
+    await this.beforeDbCall("dbConnectionSave", { ...fields, id });
+    const { name, host } = validatedDbInput({ ...fields, id, password });
+    const existing = id === null ? null : this.dbConnection(id);
+    let savedId = existing?.id;
+    if (!savedId) {
+      do {
+        savedId = `db-fake-${this.nextDbConnectionId++}`;
+      } while (this.seed.dbConnections.some(connection => connection.id === savedId));
+    }
+    if (password === "") this.dbPasswords.delete(savedId);
+    else if (password !== null) this.dbPasswords.set(savedId, password);
+    const connection: DbConnection = {
+      ...fields, id: savedId, name, host, has_password: this.dbPasswords.has(savedId),
+      created_at: existing?.created_at ?? new Date().toISOString(), last_used_at: existing?.last_used_at ?? null,
+    };
+    if (existing) {
+      this.seed.dbConnections[this.seed.dbConnections.indexOf(existing)] = connection;
+    } else {
+      this.seed.dbConnections.push(connection);
+      this.seed.dbCatalog.set(savedId, new Map([[connection.database, new Map([["public", []]])]]));
+    }
+    return structuredClone(connection);
+  }
+
+  async dbConnectionDelete(id: string): Promise<null> {
+    await this.beforeDbCall("dbConnectionDelete", id);
+    const connection = this.dbConnection(id);
+    this.seed.dbConnections.splice(this.seed.dbConnections.indexOf(connection), 1);
+    this.dbPasswords.delete(id);
+    this.seed.dbCatalog.delete(id);
+    return null;
+  }
+
+  async dbConnectionTest(input: DbConnectionInput): Promise<DbServerInfo> {
+    const { password, ...fields } = input;
+    await this.beforeDbCall("dbConnectionTest", fields);
+    const { id, username } = validatedDbInput({ ...fields, password });
+    const secret = password ?? (id === null ? null : this.dbPasswords.get(id));
+    if (secret === "sai") {
+      throw { ...dbError("auth", `password authentication failed for user "${username}"`), sqlstate: "28P01" };
+    }
+    const superuser = username === "postgres";
+    return { server_version: "18.4", user: username, superuser, can_write: superuser };
+  }
+
+  async dbParseUri(uri: string): Promise<DbConnectionInput> {
+    // A URI can carry a password, including when the URI is malformed.
+    await this.beforeDbCall("dbParseUri");
+    const match = /^postgres(?:ql)?:\/\/(.*)$/i.exec(uri.trim());
+    if (!match) throw dbError("invalid", "Expected a postgres:// or postgresql:// URI");
+    const rest = match[1]!;
+    const queryStart = rest.indexOf("?");
+    const address = queryStart < 0 ? rest : rest.slice(0, queryStart);
+    let sslmode: DbSslMode = "prefer";
+    for (const parameter of (queryStart < 0 ? "" : rest.slice(queryStart + 1)).split("&")) {
+      const [key, ...valueParts] = parameter.split("=");
+      if (key !== "sslmode") continue;
+      const value = valueParts.join("=");
+      if (!sslModes.has(value)) throw dbError("invalid", `Unknown sslmode: ${value}`);
+      sslmode = value as DbSslMode;
+    }
+    try {
+      const url = new URL(`postgres://${address.replaceAll("#", "%23")}`);
+      const host = decodeURIComponent(url.hostname.replace(/^\[(.*)\]$/, "$1")) || "localhost";
+      const username = decodeURIComponent(url.username) || "postgres";
+      const database = decodeURIComponent(url.pathname.slice(1)) || username;
+      const authority = address.split("/")[0]!;
+      const userInfo = authority.slice(0, Math.max(0, authority.lastIndexOf("@")));
+      return {
+        id: null, name: `${database}@${host}`, host, port: url.port ? Number(url.port) : 5432,
+        database, username, sslmode, color: PROJECT_COLORS[0], write_enabled: false, agent_access: false,
+        password: userInfo.includes(":") ? decodeURIComponent(url.password) : null,
+      };
+    } catch {
+      throw dbError("invalid", "Invalid PostgreSQL URI");
+    }
+  }
+
+  async dbDisconnect(id: string): Promise<null> {
+    await this.beforeDbCall("dbDisconnect", id);
+    return null;
+  }
+
+  async dbDatabases(connectionId: string): Promise<string[]> {
+    await this.beforeDbCall("dbDatabases", connectionId);
+    const connection = this.dbConnection(connectionId);
+    connection.last_used_at = new Date().toISOString();
+    return [...(this.seed.dbCatalog.get(connectionId)?.keys() ?? [])].sort(byName);
+  }
+
+  async dbSchemas(connectionId: string, database: string): Promise<DbSchema[]> {
+    await this.beforeDbCall("dbSchemas", connectionId, database);
+    return [...this.dbDatabase(connectionId, database).keys()].map(name => ({
+      name, system: name.startsWith("pg_") || name === "information_schema",
+    })).sort((a, b) => Number(a.system) - Number(b.system));
+  }
+
+  async dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]> {
+    await this.beforeDbCall("dbObjects", connectionId, database, schema);
+    return this.dbSchemaObjects(connectionId, database, schema)
+      .map(({ name, kind, signature, row_estimate }) => ({ name, kind, signature, row_estimate }))
+      .sort((a, b) => byName(a.name, b.name) || byName(a.signature ?? "", b.signature ?? ""));
+  }
+
+  async dbTableInfo(connectionId: string, database: string, schema: string, name: string): Promise<DbTableInfo> {
+    await this.beforeDbCall("dbTableInfo", connectionId, database, schema, name);
+    const matches = this.dbSchemaObjects(connectionId, database, schema).filter(object => object.name === name);
+    const info = matches.find(object => object.info)?.info;
+    if (info) return structuredClone(info);
+    if (matches.length) throw dbError("invalid", `${schema}.${name} does not have table structure`);
+    throw dbError("not_found", `Object ${schema}.${name} does not exist`);
+  }
+
+  async dbObjectDdl(connectionId: string, database: string, schema: string, name: string, kind: DbObjectKind, signature: string | null): Promise<string> {
+    await this.beforeDbCall("dbObjectDdl", connectionId, database, schema, name, kind, signature);
+    const matches = this.dbSchemaObjects(connectionId, database, schema).filter(object =>
+      object.name === name && object.kind === kind && (signature === null || object.signature === signature),
+    );
+    if (matches.length > 1) throw dbError("invalid", `${schema}.${name} is overloaded; specify its signature`);
+    const object = matches[0];
+    if (!object) throw dbError("not_found", `Object ${schema}.${name} does not exist`);
+    if (object.ddl) return object.ddl;
+    if (object.info) return tableDdl(`${sqlIdentifier(schema)}.${sqlIdentifier(name)}`, object.info);
+    throw dbError("invalid", `DDL is unavailable for ${schema}.${name}`);
+  }
+
+  private async beforeDbCall(name: string, ...args: unknown[]): Promise<void> {
+    const pending = this.dbFailNext;
+    this.dbFailNext = null;
+    try {
+      this.log(name, ...args);
+    } catch (error) {
+      throw pending ?? dbError("internal", error instanceof Error ? error.message : String(error));
+    }
+    if (this.dbLatencyMs > 0) await new Promise<void>(resolve => setTimeout(resolve, this.dbLatencyMs));
+    if (pending) throw pending;
+  }
+
+  private dbConnection(id: string): DbConnection {
+    const connection = this.seed.dbConnections.find(candidate => candidate.id === id);
+    if (!connection) throw dbError("not_found", `Connection ${id} does not exist`);
+    return connection;
+  }
+
+  private dbDatabase(connectionId: string, database: string): Map<string, FakeDbObject[]> {
+    this.dbConnection(connectionId);
+    const entry = this.seed.dbCatalog.get(connectionId)?.get(database);
+    if (!entry) throw dbError("database", `database "${database}" does not exist`);
+    return entry;
+  }
+
+  private dbSchemaObjects(connectionId: string, database: string, schema: string): FakeDbObject[] {
+    const objects = this.dbDatabase(connectionId, database).get(schema);
+    if (!objects) throw dbError("not_found", `Schema ${schema} does not exist`);
+    return objects;
   }
 }
