@@ -47,7 +47,7 @@ impl SettingsService {
                 continue;
             }
             let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                tracing::warn!("ignoring setting {key:?}: stored value is not JSON: {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: stored value is not JSON");
                 continue;
             };
             let mut candidate = map.clone();
@@ -55,7 +55,7 @@ impl SettingsService {
             if serde_json::from_value::<Settings>(Value::Object(candidate.clone())).is_ok() {
                 map = candidate;
             } else {
-                tracing::warn!("ignoring setting {key:?}: cannot decode {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: cannot decode stored value");
             }
         }
         serde_json::from_value(Value::Object(map)).map_err(invalid)
