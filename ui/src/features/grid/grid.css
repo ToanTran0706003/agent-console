@@ -138,7 +138,7 @@
   color: var(--agent-question-text);
 }
 .gp-chip.fail {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .gp-chip.done {
   color: var(--status-success);
@@ -168,7 +168,7 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .gp-tool {
   color: var(--muted-foreground);

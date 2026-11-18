@@ -7,7 +7,7 @@
 .fl-search input { padding-left: 28px; padding-right: 32px; }
 .fl-search input::-webkit-search-cancel-button { display: none; }
 .fl-clear { position: absolute; top: 2px; right: 4px; }
-.fl-error { flex: none; margin: 8px 12px 0; padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--destructive); font-size: 12px; line-height: 16px; word-break: break-word; }
+.fl-error { flex: none; margin: 8px 12px 0; padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--destructive-text); font-size: 12px; line-height: 16px; word-break: break-word; }
 .fl-body { flex: 1; min-width: 0; min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }
 .fl-note { margin: 0; padding: 16px 12px; color: var(--muted-foreground); font-size: 13px; line-height: 18px; text-align: center; }
 .fl-tree > .tooltip-trigger { display: flex; min-width: 0; }
@@ -48,7 +48,7 @@
 }
 .fl-st.mod { color: var(--status-warning-text); }
 .fl-st.add { color: var(--status-success); }
-.fl-st.del { color: var(--destructive); }
+.fl-st.del { color: var(--destructive-text); }
 .fl-st.ren { color: var(--link); }
 .fl-st.con { color: var(--agent-question-text); }
 .fl-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-warning-text); }
@@ -62,6 +62,6 @@
 .fv-doc { flex: 1; min-height: 0; padding: 20px 28px 32px; overflow: auto; }
 .fv-md { max-width: 760px; margin: 0 auto; font-size: 14px; line-height: 22px; }
 .fv-note { margin: 0; padding: 32px 28px; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }
-.fv-note.bad { color: var(--destructive); }
+.fv-note.bad { color: var(--destructive-text); }
 .fv-refuse { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 32px 28px; }
 .fv-refuse p { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }

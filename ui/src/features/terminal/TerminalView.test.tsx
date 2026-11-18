@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { Terminal } from "@xterm/xterm";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Session } from "../../bindings/Session";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -34,9 +35,13 @@ const term = vi.hoisted(() => ({
 }));
 const fit = vi.hoisted(() => ({ fit: vi.fn() }));
 vi.mock("@xterm/xterm", () => ({
-  Terminal: vi.fn(function () {
-    return term;
-  }),
+  // `strings` is static on the real class: the component names the input through it before `open`
+  Terminal: Object.assign(
+    vi.fn(function () {
+      return term;
+    }),
+    { strings: { promptLabel: "Terminal input", tooMuchOutput: "Too much output to announce" } },
+  ),
 }));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: vi.fn(function () {
@@ -358,4 +363,28 @@ test("terminal completion highlights an unfocused pane without replaying old com
   expect(container.querySelector(".term")).toHaveClass("term-attention");
   fireEvent.focusIn(container.querySelector(".term-host")!);
   expect(container.querySelector(".term")).not.toHaveClass("term-attention");
+});
+
+// S-GL-6 (UI_AUDIT_3 finding 2)
+test("the terminal's input is named in the interface language, and the name says how to leave", () => {
+  setLanguage("vi");
+  renderWithApi(<TerminalView session={terminalSession()} />);
+  expect(Terminal.strings.promptLabel).toBe("Terminal. Nhấn Ctrl+Tab để rời khỏi terminal.");
+  expect(Terminal.strings.tooMuchOutput).toBe("Quá nhiều nội dung để đọc to. Di chuyển qua từng dòng để đọc.");
+  expect(term.open).toHaveBeenCalled();
+});
+
+// S-GL-6 (UI_AUDIT_3 finding 2): Tab is the shell's (completion), so Ctrl+Tab and Ctrl+Shift+Tab leave the terminal
+test("Ctrl+Tab and Ctrl+Shift+Tab move the focus to the next and the previous control outside the terminal", () => {
+  renderWithApi(<><button type="button">before</button><TerminalView session={terminalSession()} /><button type="button">after</button></>);
+  const keys = vi.mocked(term.attachCustomKeyEventHandler).mock.calls.at(-1)![0] as (e: KeyboardEvent) => boolean;
+  const press = (init: KeyboardEventInit) => keys(new KeyboardEvent("keydown", { cancelable: true, ...init }));
+  expect(press({ key: "Tab" })).toBe(true);
+  expect(press({ key: "Tab", shiftKey: true })).toBe(true);
+  expect(press({ key: "Tab", ctrlKey: true })).toBe(false);
+  expect(screen.getByRole("button", { name: "after" })).toHaveFocus();
+  expect(press({ key: "Tab", ctrlKey: true, shiftKey: true })).toBe(false);
+  expect(screen.getByRole("button", { name: "before" })).toHaveFocus();
+  expect(press({ key: "v", ctrlKey: true })).toBe(false); // still the browser's paste
+  expect(press({ key: "c", ctrlKey: true })).toBe(true);
 });

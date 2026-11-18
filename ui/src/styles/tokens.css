@@ -29,19 +29,20 @@
   --border: #e5e5e5;
   --input: #e5e5e5;
   --control-border: #8c8c8c;      /* [dev] checkbox, switch-off, radio edge: 3.36:1 on white */
-  --ring: #8c8c8c;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.36:1 */
+  --ring: #808080;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #868690;       /* Orca; 3.6:1 on white */
   /* state */
   --destructive: #e40014;
   --destructive-foreground: #ffffff;
+  --destructive-text: #c10007;    /* [dev] error text: --destructive is 4.05-4.47:1 on hovered, selected and tinted rows; this is 5.34:1 or more */
   --status-success: #147638;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #ca8a04;
   --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
   --agent-working: #a16207;       /* [dev] Orca yellow-500 is ~1.9:1 on white; 4.92:1 */
-  --agent-question: #ea580c;      /* dot / icon, 3.56:1 on white */
+  --agent-question: #d9510b;      /* [dev] dot / icon: Orca #ea580c is 2.96:1 on a selected shell row; this is 3.40:1 (4.09:1 on white) */
   --agent-question-text: #c2410c; /* text, 5.18:1 */
   --unread: #3b82f6;
   --link: #0969da;                /* 5.19:1 */
@@ -92,11 +93,12 @@
   --border: rgb(255 255 255 / 0.07);
   --input: rgb(255 255 255 / 0.15);
   --control-border: #737373;      /* 3.78:1 on card, 3.03:1 on sidebar */
-  --ring: #737373;
+  --ring: #949494;                /* [dev] #737373 was 2.19:1 on --accent and 2.59:1 on --sidebar-accent; this is 3.42:1 and 4.04:1 */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #71717a;
   --destructive: #ff6568;
   --destructive-foreground: #450a0a;
+  --destructive-text: #ffa2a2;    /* [dev] error text: --destructive is 3.61:1 on --accent; this is 5.40:1 */
   --status-success: #86efac;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);

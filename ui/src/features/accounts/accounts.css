@@ -2,7 +2,7 @@
 /* Account-specific layouts; controls, badges and dialogs use the shared primitives. */
 .provider-accounts { display: flex; flex-direction: column; }
 .account-error, .account-link { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.account-error { border-color: var(--destructive); color: var(--destructive); }
+.account-error { border-color: var(--destructive); color: var(--destructive-text); }
 .account-link { margin-top: var(--space-2); background: var(--muted); }
 .account-link p { margin: 0 0 var(--space-2); }
 .account-spinner { display: inline-block; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-full); animation: account-spin 800ms linear infinite; }
@@ -34,7 +34,7 @@
   line-height: 16px;
   overflow-wrap: anywhere;
 }
-.login-note.bad { color: var(--destructive); }
+.login-note.bad { color: var(--destructive-text); }
 .login-note > .i { flex: none; }
 
 /* Removal-dialog prose is still shared with the Settings package. */
@@ -55,14 +55,14 @@
 .ob-row:last-child { border-bottom: 0; }
 .ob-name { width: 96px; flex: none; font-weight: 500; }
 .ob-hint { flex-basis: 100%; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.ob-hint.bad { color: var(--destructive); }
+.ob-hint.bad { color: var(--destructive-text); }
 .ob-compact .ob-head { margin-top: var(--space-3); }
 .ob-compact .ob-head:first-child { margin-top: 0; }
 .ob-compact .ob-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 108px; min-height: 44px; padding: var(--space-1h) var(--space-3); }
 .ob-compact .ob-row > .tooltip-trigger { min-width: 0; }
 .ob-compact .acc-status { width: 100%; }
 .ob-compact .ob-name { width: 88px; }
-.ob-missing { color: var(--destructive); border-color: var(--destructive); }
+.ob-missing { color: var(--destructive-text); border-color: var(--destructive); }
 .ob-login-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .ob-compact .ob-row > .btn { justify-self: end; }
 .ob-manage { margin-top: var(--space-2); }

@@ -11,6 +11,7 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
+import { FOCUSABLE } from "../../ui/Modal";
 import { terminalTheme } from "./theme";
 import "./terminal.css";
 
@@ -59,6 +60,9 @@ export function TerminalView(props: { session: Session }) {
 
   useEffect(() => {
     const el = host.current!;
+    // xterm names its input from these at `open`: in the interface language, saying how the keyboard gets out (S-GL-6)
+    Terminal.strings.promptLabel = translate.current("terminal.inputLabel");
+    Terminal.strings.tooMuchOutput = translate.current("terminal.tooMuchOutput");
     const term = new Terminal(xtermOptions(current.current));
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
@@ -124,7 +128,23 @@ export function TerminalView(props: { session: Session }) {
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
     // Ctrl+V pastes: xterm must not take the key (it would send ^V), so the browser's own paste event runs and xterm
     // turns it into input, brackets included. `navigator.clipboard.readText()` would wait for a permission prompt in WebView2.
-    term.attachCustomKeyEventHandler(e => !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v"));
+    // Tab and Esc belong to the shell (completion, vim), so Ctrl+Tab and Ctrl+Shift+Tab take the focus to the next and the
+    // previous control outside the terminal: no keyboard trap (WCAG 2.1.2, UI_AUDIT_3 finding 2).
+    const leave = (back: boolean) => {
+      const items = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !el.contains(item) && !item.closest("[hidden], [inert]"));
+      const after = (item: HTMLElement) => (el.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      (back ? (items.filter(item => !after(item)).at(-1) ?? items.at(-1)) : (items.find(after) ?? items[0]))?.focus();
+    };
+    term.attachCustomKeyEventHandler(e => {
+      if (e.ctrlKey && e.key === "Tab") {
+        if (e.type === "keydown") {
+          e.preventDefault();
+          leave(e.shiftKey);
+        }
+        return false;
+      }
+      return !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v");
+    });
 
     // The fit follows the container at once; the PTY hears about the final size once.
     const observer = new ResizeObserver(() => {
