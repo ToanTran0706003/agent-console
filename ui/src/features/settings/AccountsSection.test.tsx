@@ -66,7 +66,7 @@ it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and
   const { user } = renderWithApi(<SettingsPage initialSection="accounts" />, api);
   const toggle = await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
   expect(toggle).toBeChecked();
-  expect(screen.getByText("Found 1 Claude and 0 Codex accounts already signed in on this computer; they are used without signing in again")).toBeInTheDocument();
+  expect(screen.getByText("Found 1 Claude and 0 Codex accounts already signed in on this computer; they are used without signing in again.")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "syncOrcaAccounts")).toBe(true);
   const row = await screen.findByTestId("account-linked");
   expect(within(row).getByText("Linked")).toHaveClass("badge");

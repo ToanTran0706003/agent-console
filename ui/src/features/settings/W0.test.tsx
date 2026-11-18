@@ -20,7 +20,7 @@ beforeEach(() => setLanguage("en"));
 // S-SE-2
 it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
   renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const row = screen.getByRole("button", { name: "General" });
   // SG pins its row above the groups with the same anatomy (a ring where the icon goes) and no tooltip either.
@@ -71,7 +71,7 @@ it("S-SE-2 search rows align left at 40px and expose the keyboard-active descend
 // S-SE-2
 it("S-SE-2 opening or jumping to a pane scrolls to top without highlighting it", async () => {
   const { container, user } = renderWithApi(<SettingsPage />);
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   const content = container.querySelector(".settings-content")!;
   const scroll = vi.fn();
   Object.defineProperty(content, "scrollTo", { value: scroll });
@@ -92,7 +92,7 @@ it("S-SE-2 opening or jumping to a pane scrolls to top without highlighting it",
 // S-SE-2
 it("S-SE-2 Escape closes after clicking a nav row even after hovering it", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   act(() => useUi.setState({ view: "settings" }));
   const row = screen.getByRole("button", { name: "Appearance" });
   await user.click(row);
@@ -108,7 +108,7 @@ it("S-SE-2 Escape closes after clicking a nav row even after hovering it", async
 // S-SE-2
 it("S-SE-2 Escape clears search first and then closes, including with a focused tooltip trigger", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   act(() => useUi.setState({ view: "settings" }));
   const search = screen.getByRole("combobox");
   await user.type(search, "theme");
@@ -148,7 +148,7 @@ it("S-SE-2 Back and X leave Settings", async () => {
 // S-SE-2
 it("S-SE-2 Escape leaves Settings unless a dialog or key recorder owns it", async () => {
   renderWithApi(<SettingsPage />);
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   act(() => useUi.setState({ view: "settings" }));
   const dialog = document.createElement("div");
   dialog.setAttribute("role", "dialog");

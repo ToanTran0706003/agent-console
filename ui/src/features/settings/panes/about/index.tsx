@@ -26,14 +26,14 @@ export function AboutSection({ visible }: SectionProps) {
   const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(errorText(e))); };
   return <>
     {error && <p role="alert">{error}</p>}
-    {visible("about.version") && <Field id="about.version" label={t("settings.about.version")}><output id="about.version">{t("app.name")} {info?.version}</output></Field>}
-    {visible("about.data") && <Field id="about.data" label={t("settings.about.data")}><input id="about.data" readOnly value={info?.data_dir ?? ""} /><button type="button" className="btn btn-outline" disabled={!info} onClick={() => info && openFolder(info.data_dir)}>{t("settings.openFolder")}</button></Field>}
-    {(["git", "claude", "codex", "webview"] as const).map(tool => visible(`about.${tool}`) && <Field key={tool} id={`about.${tool}`} label={t(`settings.about.${tool}`)}>
+    {visible("about.version") && <Field id="about.version" label={t("settings.about.version")} description={t("settings.about.versionDescription")}><output id="about.version">{t("app.name")} {info?.version}</output></Field>}
+    {visible("about.data") && <Field id="about.data" label={t("settings.about.data")} description={t("settings.about.dataDescription")}><input id="about.data" readOnly value={info?.data_dir ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openData")} disabled={!info} onClick={() => info && openFolder(info.data_dir)}>{t("settings.about.open")}</button></Field>}
+    {(["git", "claude", "codex", "webview"] as const).map(tool => visible(`about.${tool}`) && <Field key={tool} id={`about.${tool}`} label={t(`settings.about.${tool}`)} description={t(tool === "claude" || tool === "codex" ? `settings.a.${tool}.installedDescription` : `settings.about.${tool}Description`)}>
       <output id={`about.${tool}`} className={health && !health[tool] ? "settings-error" : undefined}>{health ? health[tool] ?? t("settings.health.notFound") : ""}</output>
       {health && tool === "git" && !health.git && <p className="settings-error">{t("settings.health.gitMissing")}</p>}
       {health && tool === "claude" && !health.claude && !health.codex && <p className="settings-error">{t("settings.health.noAgent")}</p>}
     </Field>)}
-    {visible("about.logs") && <Field id="about.logs" label={t("settings.about.logs")}><input id="about.logs" readOnly value={logs ?? ""} /><button type="button" className="btn btn-outline" disabled={!logs} onClick={() => logs && openFolder(logs)}>{t("settings.about.openLogs")}</button></Field>}
+    {visible("about.logs") && <Field id="about.logs" label={t("settings.about.logs")} description={t("settings.about.logsDescription")}><input id="about.logs" readOnly value={logs ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openLogs")} disabled={!logs} onClick={() => logs && openFolder(logs)}>{t("settings.about.open")}</button></Field>}
   </>;
 }
 
@@ -41,13 +41,13 @@ export const pane = {
   id: "about", group: "advanced", icon: "info", order: 1,
   titleKey: "settings.section.about", descKey: "settings.pane.about.description",
   entries: [
-    { id: "about.version", titleKey: "settings.about.version" },
-    { id: "about.data", titleKey: "settings.about.data", keywords: ["folder", "path"] },
-    { id: "about.git", titleKey: "settings.about.git", keywords: ["health", "version"] },
-    { id: "about.claude", titleKey: "settings.about.claude", keywords: ["health", "version"] },
-    { id: "about.codex", titleKey: "settings.about.codex", keywords: ["health", "version"] },
-    { id: "about.webview", titleKey: "settings.about.webview", keywords: ["health", "version"] },
-    { id: "about.logs", titleKey: "settings.about.logs", keywords: ["logs", "folder", "path"] },
+    { id: "about.version", titleKey: "settings.about.version", descKey: "settings.about.versionDescription" },
+    { id: "about.data", titleKey: "settings.about.data", descKey: "settings.about.dataDescription", keywords: ["folder", "path"] },
+    { id: "about.git", titleKey: "settings.about.git", descKey: "settings.about.gitDescription", keywords: ["health", "version"] },
+    { id: "about.claude", titleKey: "settings.about.claude", descKey: "settings.a.claude.installedDescription", keywords: ["health", "version"] },
+    { id: "about.codex", titleKey: "settings.about.codex", descKey: "settings.a.codex.installedDescription", keywords: ["health", "version"] },
+    { id: "about.webview", titleKey: "settings.about.webview", descKey: "settings.about.webviewDescription", keywords: ["health", "version"] },
+    { id: "about.logs", titleKey: "settings.about.logs", descKey: "settings.about.logsDescription", keywords: ["logs", "folder", "path"] },
   ],
   Component: props => <SettingsGroup><AboutSection {...props} /></SettingsGroup>,
 } satisfies SettingsPane;

@@ -131,7 +131,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
     const label = Array.from(command.label).slice(0, Math.max(0, 80 - length(suffix))).join("") + suffix;
     void write([...block.items, { ...command, id: crypto.randomUUID(), label }]).catch(e => setError(errorText(e)));
   };
-  return <div className="quick-commands">
+  return <div>
     <SettingsGroup>
       <SettingsRow id="quick-search" label={t("settings.q.search")} description={t("settings.q.searchDescription")}>
         <input id="quick-search" className="input" type="search" value={query} onChange={e => setQuery(e.target.value)} />
@@ -139,11 +139,8 @@ export function QuickCommandsSection(_props: PreferenceProps) {
       <SettingsRow id="quick-filter" label={t("settings.q.filter")} description={t("settings.q.filterDescription")}>
         <select id="quick-filter" className="select" value={scope} onChange={e => setScope(e.target.value)}><option value="all">{t("settings.q.all")}</option><ScopeOptions /></select>
       </SettingsRow>
-      <SettingsRow id="quick-add" label={t("settings.q.add")} description={t("settings.q.addDescription")}>
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={add}><Icon name="plus" />{t("settings.q.add")}</button>
-      </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title={t("settings.q.saved")}>
+    <SettingsGroup title={t("settings.q.saved")} action={<button type="button" className="btn btn-outline btn-sm" disabled={busy} data-row="quick-add" data-settings-section="quick-add" data-settings-search-title={t("settings.q.add")} onClick={add}><Icon name="plus" />{t("settings.q.add")}</button>}>
       <div className="quick-list" data-row="quick-commands-list" data-settings-section="quick-commands-list">
         {items.map(command => <SettingsRow key={command.id} id={`quick-item-${command.id}`} label={command.label} description={(command.action === "terminal_command" ? command.command : command.prompt).replace(/\s+/g, " ")}>
           <Tooltip content={scopeName(command)}><span className="badge badge-secondary quick-scope" aria-label={scopeName(command)}>{scopeName(command)}</span></Tooltip>
@@ -153,7 +150,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
             <Tooltip content={t("settings.q.deleteItem", { label: command.label })}><button type="button" className="btn btn-ghost btn-icon-xs" disabled={busy} aria-label={t("settings.q.deleteItem", { label: command.label })} onClick={() => { setDeleting(command); setError(""); }}><Icon name="trash" size={12} /></button></Tooltip>
           </div>
         </SettingsRow>)}
-        {!items.length && <p className="settings-description quick-empty" role="status">{t(!block.items.length ? "settings.q.empty" : needle ? "settings.q.noSearch" : "settings.q.noScope")}</p>}
+        {!items.length && <p className="settings-description settings-empty" role="status">{t(!block.items.length ? "settings.q.empty" : needle ? "settings.q.noSearch" : "settings.q.noScope")}</p>}
       </div>
       {error && !deleting && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
     </SettingsGroup>

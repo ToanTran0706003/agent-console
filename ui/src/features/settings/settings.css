@@ -52,10 +52,10 @@
 .settings-description, .settings-error { margin: 4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .settings-description { color: var(--muted-foreground); }
 .settings-error { color: var(--destructive); }
+/* an empty list: one muted line inside the list's card (Settings audit, finding 6) */
+.settings-empty { margin: 0; padding: var(--space-4) 0; }
+.settings-control > .input[readonly] { text-overflow: ellipsis; }
 .settings-control > .settings-error { display: flex; align-items: center; gap: 4px; flex-basis: 100%; }
-.settings-host { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
-.settings-host strong { font-weight: 500; }
-.settings-host.unsupported { color: var(--muted-foreground); }
 .settings-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-swatch[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 2px; }
 .settings-shortcuts { width: 100%; border-collapse: collapse; }

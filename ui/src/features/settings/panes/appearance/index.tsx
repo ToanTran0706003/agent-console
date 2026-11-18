@@ -12,7 +12,6 @@ import { Segmented } from "../../primitives/Segmented";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { useSettingsBlock } from "../../useSettingsBlock";
-import "./appearance.css";
 
 function AppearanceSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
@@ -37,7 +36,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
   const saveAppearance = (id: string, patch: Partial<AppearanceSettings>) => saveBlock(id, () => setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), ...patch }));
   const saveStatusbar = (id: string, patch: Partial<StatusbarSettings>) => saveBlock(id, () => setStatusbar({ ...(useSettings.getState().settings?.statusbar ?? statusbar), ...patch }));
   const row = (id: string, key: string, children: ReactNode) => visible(id) && <SettingsRow key={id} id={id} label={t(key)} description={t(`${key}Description`)} error={blockErrors[id] ?? errors[id]}>{children}</SettingsRow>;
-  return <div className="appearance-pane">
+  return <>
     <SettingsGroup>
       {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
       {row("general.language", "settings.language", <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
@@ -46,8 +45,6 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
       {row("general.scale", "settings.uiScale", <select id="general.scale" className="select" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
         {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
       </select>)}
-    </SettingsGroup>
-    <SettingsGroup>
       {row("appearance.font", "settings.u.font", <TextControl id="appearance.font" value={appearance.app_font_family} placeholder={t("settings.u.defaultFont")} save={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>
@@ -65,7 +62,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
       {row("appearance.cache", "settings.u.cache", <Switch id="appearance.cache" aria-label={t("settings.u.cache")} checked={appearance.cache_timer} onCheckedChange={cache_timer => void saveAppearance("appearance.cache", { cache_timer })} />)}
       {appearance.cache_timer && row("appearance.ttl", "settings.u.ttl", <Segmented label={t("settings.u.ttl")} value={String(appearance.cache_timer_ttl_secs)} options={[{ value: "300", label: t("settings.u.fiveMinutes") }, { value: "3600", label: t("settings.u.oneHour") }]} onChange={value => void saveAppearance("appearance.ttl", { cache_timer_ttl_secs: Number(value) })} />)}
     </SettingsGroup>
-  </div>;
+  </>;
 }
 
 export const pane = {

@@ -46,7 +46,7 @@ export function NotificationsSection({ settings: s, save, errors, visible }: Pre
     </SettingsGroup>
     <SettingsGroup>
       {visible("notify.test") && <SettingsRow id="notify.test" label={t("settings.notify.test")} description={t("settings.n.testDescription")} error={result.kind === "refused" ? result.text : undefined}>
-        <button id="notify.test" className="btn btn-outline" type="button" onClick={sendTest}>{t("settings.notify.test")}</button>
+        <button id="notify.test" className="btn btn-outline btn-sm" type="button" onClick={sendTest}>{t("settings.notify.test")}</button>
         {result.kind === "sent" && <p role="status" className="settings-description">{t("settings.notify.sent")}</p>}
       </SettingsRow>}
     </SettingsGroup>

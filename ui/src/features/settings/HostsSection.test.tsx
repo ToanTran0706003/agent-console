@@ -8,8 +8,8 @@ beforeEach(() => setLanguage("en"));
 it("wsl hosts are listed as not supported", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
   expect(await screen.findByText("Ubuntu")).toBeInTheDocument();
-  expect(screen.getByText("Detected — not supported yet")).toBeInTheDocument();
-  expect(screen.getByText("Enabled")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Detect" }));
+  expect(screen.getByText("Not supported yet")).toHaveClass("badge");
+  expect(screen.getByText("Enabled")).toHaveClass("badge");
+  await user.click(screen.getByRole("button", { name: "Detect again" }));
   expect(api.calls).toContainEqual({ name: "hostsDetect", args: [] });
 });

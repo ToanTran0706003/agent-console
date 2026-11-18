@@ -156,7 +156,8 @@ it("S-SE-11 controls retain fixed widths, use shared primitives, and every searc
   const { container, user } = await open();
   expect(pane.group).toBe("workflows");
   expect(css.startsWith("/* @scale-checked */")).toBe(true);
-  expect(css).toMatch(/\.quick-commands \.settings-control[^}]*width: 280px/);
+  // the control column width is the row primitive's (280, 240 under 1000 px): the pane does not set its own
+  expect(css).not.toMatch(/\.quick-commands \.settings-control/);
   expect(css).toMatch(/\.quick-scope[^}]*width: 104px/);
   expect(css).toMatch(/\.quick-counter[^}]*font-variant-numeric: tabular-nums/);
   expect(css).not.toMatch(/\.btn[\s.:{]|\.menu[\s.:{]/);
