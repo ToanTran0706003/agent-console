@@ -1,7 +1,9 @@
+import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
 import type { QuickCommand } from "../../bindings/QuickCommand";
 import { t } from "../../i18n";
 import { currentApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
+import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -9,15 +11,37 @@ import type { PaletteSource } from "../palette/search";
 
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
 
+/**
+ * An agent prompt starts a chat session of its agent in `projectId` (Codex, any other agent is Claude), shows it, then sends
+ * the prompt. The core takes that send while the session is still starting: a user message moves `starting` to `working`
+ * (`sessions/state.rs`), Claude keeps it in its stdin until it is up and Codex waits for its thread (`agents/codex.rs`).
+ */
+async function launch(command: QuickCommand, projectId: string): Promise<void> {
+  const api = currentApi();
+  // the optional keys are left out, not sent as null (as the Create dialog does)
+  const session = await api.sessionCreate({ project_id: projectId, agent: command.agent === "codex" ? "codex" : "claude", mode: "chat" } as CreateSessionInput);
+  useSessions.getState().upsert(session);
+  useUi.getState().openSession(session.id);
+  await api.sessionSend(session.id, command.prompt, [], false);
+}
+
 export const quickCommandSource: PaletteSource = (query, data, translate) => {
   const current = () => data.sessions.find(session => session.id === useUi.getState().currentSessionId);
-  // only terminal commands run from the palette until an agent prompt can start a session (see the pane)
-  const inScope = (command: QuickCommand) => command.action === "terminal_command" && (command.scope.type === "global" || command.scope.project_id === current()?.project_id);
+  const inScope = (command: QuickCommand) => command.scope.type === "global" || command.scope.project_id === current()?.project_id;
   const run = (id: string) => {
     // Re-read on activation: settings and the focused session may have changed since the results were built.
     const command = useSettings.getState().settings?.quick_commands.items.find(item => item.id === id);
     if (!command || !inScope(command)) return;
-    const session = current(), ui = useUi.getState();
+    const session = current();
+    if (command.action === "agent_prompt") {
+      if (!session) {
+        flash(t("settings.q.noProject"));
+        return;
+      }
+      launch(command, session.project_id).catch(e => flash(errorText(e), { kind: "error" }));
+      return;
+    }
+    const ui = useUi.getState();
     if (!session || session.mode !== "terminal" || ui.view !== "chat" || ui.viewer) {
       flash(t("settings.q.noTerminal"));
       return;

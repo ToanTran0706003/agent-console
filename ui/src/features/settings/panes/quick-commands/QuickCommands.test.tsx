@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi as vitest } from "vitest"; // `vi` below is the Vietnamese copy
 import type { QuickCommand } from "../../../../bindings/QuickCommand";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
@@ -20,6 +20,9 @@ beforeEach(() => setLanguage("en"));
 const command = (id: string, rest: Partial<QuickCommand> = {}): QuickCommand => ({
   id, label: id, action: "terminal_command", agent: "claude", command: "git status", prompt: "", append_enter: true, scope: { type: "global" }, ...rest,
 });
+
+const prompt = (id: string, rest: Partial<QuickCommand> = {}) => command(id, { action: "agent_prompt", command: "", prompt: `Prompt of ${id}`, ...rest });
+const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-row="quick-item-${id}"]`)!;
 
 async function open(items: QuickCommand[] = []) {
   const api = new FakeApi();
@@ -67,10 +70,15 @@ it("S-SE-11 validates required text and Unicode character limits with inline err
   expect(save).toBeDisabled();
   expect(screen.getByText("81 / 80 characters")).toBeInTheDocument();
   expect(screen.getByText("4,001 / 4,000 characters")).toBeInTheDocument();
+  // past the limit a counter also takes the error colour (the number and the message under the field say it too)
+  expect(screen.getByText("81 / 80 characters")).toHaveClass("quick-counter-over");
+  expect(screen.getByText("4,001 / 4,000 characters")).toHaveClass("quick-counter-over");
   expect(screen.getByLabelText("Label")).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "𐐀".repeat(80) } });
   fireEvent.change(screen.getByLabelText("Command"), { target: { value: "x".repeat(4000) } });
+  expect(screen.getByText("80 / 80 characters")).not.toHaveClass("quick-counter-over");
+  expect(screen.getByText("4,000 / 4,000 characters")).not.toHaveClass("quick-counter-over");
   expect(save).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Command"), { target: { value: "   \n" } });
   expect(save).toBeDisabled();
@@ -102,9 +110,10 @@ it("S-SE-11 duplicates with a fresh id and a bounded label, and preserves prompt
   expect(duplicate.id).not.toBe(original.id);
   expect(Array.from(duplicate.label).length).toBeLessThanOrEqual(80);
   expect(duplicate.command).toBe(original.command);
-  // a new command is a terminal command: agent prompts cannot be launched yet, so they are not offered
+  // a new command starts as a terminal command and offers the agent prompt kind beside it
   await user.click(screen.getByRole("button", { name: "Add command" }));
-  expect(screen.queryByRole("radio", { name: "Agent prompt" })).toBeNull();
+  expect(screen.getByRole("radio", { name: "Terminal command" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Agent prompt" })).not.toBeChecked();
   await user.type(screen.getByLabelText("Label"), "Status");
   await user.type(screen.getByLabelText("Command"), "git status");
   await user.selectOptions(screen.getByLabelText("Scope"), "b");
@@ -160,6 +169,9 @@ it("S-SE-11 controls retain fixed widths, use shared primitives, and every searc
   expect(css).not.toMatch(/\.quick-commands \.settings-control/);
   expect(css).toMatch(/\.quick-scope[^}]*width: 104px/);
   expect(css).toMatch(/\.quick-counter[^}]*font-variant-numeric: tabular-nums/);
+  expect(css).toMatch(/\.quick-counter-over[^}]*color: var\(--destructive-text\)/);
+  // the scope badge and the run-mode badge share one 104 px column, so the actions keep the control's width
+  expect(css).toMatch(/\.quick-badges[^}]*flex: 0 0 104px[^}]*flex-direction: column/);
   expect(css).not.toMatch(/\.btn[\s.:{]|\.menu[\s.:{]/);
   for (const entry of pane.entries) {
     expect(entry.descKey).toBeTruthy();
@@ -170,7 +182,7 @@ it("S-SE-11 controls retain fixed widths, use shared primitives, and every searc
   expect(screen.getByLabelText("Scope filter")).toHaveClass("select");
   await user.click(screen.getByRole("button", { name: "Add command" }));
   for (const row of screen.getByRole("dialog").querySelectorAll("[data-settings-row]")) expect(row.querySelector(".settings-description")).not.toBeNull();
-  expect(screen.queryByRole("radiogroup", { name: "Kind" })).toBeNull();
+  expect(screen.getByRole("radiogroup", { name: "Kind" })).toBeInTheDocument();
   expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
 });
 
@@ -213,16 +225,104 @@ it("S-SE-11 an agent prompt saved earlier stays editable, and an invalid termina
 });
 
 // S-SE-11
-it("S-SE-11 palette refuses hidden terminals, reports write errors and lists only terminal commands", async () => {
+it("S-SE-11 adds an agent prompt from Settings: the kind toggle is on the add form, the agent is chosen, the prompt is saved", async () => {
+  const { api, user } = await open();
+  await user.click(screen.getByRole("button", { name: "Add command" }));
+  const dialog = screen.getByRole("dialog", { name: "Add quick command" });
+  const kind = within(dialog).getByRole("radiogroup", { name: "Kind" });
+  expect(within(dialog).queryByRole("radiogroup", { name: "Agent" })).toBeNull();
+  // the toggle is a real radio group: the arrow keys move the choice
+  within(kind).getByRole("radio", { name: "Terminal command" }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(within(kind).getByRole("radio", { name: "Agent prompt" })).toBeChecked();
+  const agent = within(dialog).getByRole("radiogroup", { name: "Agent" });
+  expect(within(agent).getByRole("radio", { name: "Claude Code" })).toBeChecked();
+  await user.click(within(agent).getByRole("radio", { name: "Codex" }));
+  await user.type(within(dialog).getByLabelText("Label"), "Review");
+  await user.type(within(dialog).getByLabelText("Prompt"), "Review the diff");
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.seed.settings.quick_commands.items).toHaveLength(1));
+  expect(api.seed.settings.quick_commands.items[0]).toMatchObject({ label: "Review", action: "agent_prompt", agent: "codex", prompt: "Review the diff", command: "", scope: { type: "global" } });
+});
+
+// S-SE-11
+it("S-SE-11 each row says how the item runs, beside its scope", async () => {
+  await open([command("shell"), prompt("review"), prompt("explain", { agent: "codex" })]);
+  expect(within(rowOf("shell")).getByText("Terminal")).toBeInTheDocument();
+  expect(within(rowOf("shell")).getByText("Global")).toBeInTheDocument();
+  expect(within(rowOf("review")).getByText("Agent · Claude")).toBeInTheDocument();
+  expect(within(rowOf("explain")).getByText("Agent · Codex")).toBeInTheDocument();
+  act(() => setLanguage("vi"));
+  expect(within(rowOf("shell")).getByText("Terminal")).toBeInTheDocument();
+  expect(within(rowOf("review")).getByText("Tác tử · Claude")).toBeInTheDocument();
+  expect(within(rowOf("explain")).getByText("Tác tử · Codex")).toBeInTheDocument();
+});
+
+// S-SE-11
+it("S-SE-11 the copy icon puts the command or prompt text on the clipboard and says so; duplicating is a separate button", async () => {
+  const { api, user } = await open([command("shell", { command: "git status" }), prompt("review", { prompt: "Review the diff" }), command("empty", { command: "" })]);
+  const writeText = vitest.spyOn(navigator.clipboard, "writeText");
+  await user.click(screen.getByRole("button", { name: "Copy shell" }));
+  expect(writeText).toHaveBeenLastCalledWith("git status");
+  await waitFor(() => expect(useFlash.getState().text).toBe("Copied"));
+  await user.click(screen.getByRole("button", { name: "Copy review" }));
+  expect(writeText).toHaveBeenLastCalledWith("Review the diff");
+  // copying changes nothing that is saved
+  expect(api.calls.some(call => call.name === "settingsSet")).toBe(false);
+  expect(api.seed.settings.quick_commands.items).toHaveLength(3);
+  await user.click(screen.getByRole("button", { name: "Copy empty" }));
+  expect(useFlash.getState().text).toBe("Nothing to copy");
+  expect(writeText).toHaveBeenCalledTimes(2);
+  writeText.mockRejectedValueOnce(new Error("denied"));
+  await user.click(screen.getByRole("button", { name: "Copy shell" }));
+  await waitFor(() => expect(useFlash.getState().text).toBe("Couldn't copy"));
+  expect(screen.getByRole("button", { name: "Duplicate shell" })).not.toBe(screen.getByRole("button", { name: "Copy shell" }));
+});
+
+// S-SE-11
+it("S-SE-11 the command and prompt fields show an example, in both languages", async () => {
+  const { user } = await open([prompt("review")]);
+  await user.click(screen.getByRole("button", { name: "Add command" }));
+  expect(screen.getByLabelText("Command")).toHaveAttribute("placeholder", "npm run dev");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Edit review" }));
+  expect(screen.getByLabelText("Prompt")).toHaveAttribute("placeholder", "Ask the agent to investigate this workspace");
+  act(() => setLanguage("vi"));
+  expect(screen.getByLabelText("Lời nhắc")).toHaveAttribute("placeholder", "Nhờ tác tử tìm hiểu workspace này");
+});
+
+// S-SE-11
+it("S-SE-11 an agent prompt is limited to 6000 characters, counted by code point, with the error under the field", async () => {
+  const { user } = await open([prompt("review")]);
+  await user.click(screen.getByRole("button", { name: "Edit review" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "𐐀".repeat(6000) } });
+  expect(screen.getByText("6,000 / 6,000 characters")).not.toHaveClass("quick-counter-over");
+  expect(save).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "𐐀".repeat(6001) } });
+  expect(save).toBeDisabled();
+  expect(screen.getByText("6,001 / 6,000 characters")).toHaveClass("quick-counter-over");
+  expect(screen.getByLabelText("Prompt")).toHaveAttribute("aria-invalid", "true");
+  expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Use no more than 6000 characters.");
+  // a command is still limited to 4000, not 6000
+  await user.click(screen.getByRole("radio", { name: "Terminal command" }));
+  fireEvent.change(screen.getByLabelText("Command"), { target: { value: "x".repeat(4001) } });
+  expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Use no more than 4000 characters.");
+  expect(save).toBeDisabled();
+});
+
+// S-SE-11
+it("S-SE-11 palette refuses hidden terminals, reports write errors and lists terminal commands and agent prompts", async () => {
   const { api } = renderWithApi(<SettingsEffects />);
   const session = { ...api.seed.sessions[0]!, mode: "terminal" as const };
   const data: PaletteData = { sessions: [session], projects: api.seed.projects, actions: [], onCreate: () => {} };
   act(() => {
-    useSettings.getState().set({ ...api.seed.settings, quick_commands: { items: [command("Terminal"), command("Prompt", { action: "agent_prompt", prompt: "Review" })] } });
+    useSettings.getState().set({ ...api.seed.settings, quick_commands: { items: [command("Terminal"), prompt("Prompt", { prompt: "Review" })] } });
     useUi.setState({ currentSessionId: session.id, view: "settings" });
   });
   const items = buildResults("", data, t).find(g => g.id === "quick-commands")!.items;
-  expect(items.map(item => item.title)).toEqual(["Terminal"]);
+  expect(items.map(item => item.title)).toEqual(["Terminal", "Prompt"]);
+  expect(items.map(item => item.icon)).toEqual(["terminal", "chat"]);
   items[0]!.run();
   expect(api.calls.some(call => call.name === "ptyWrite")).toBe(false);
   expect(useFlash.getState().text).toBe("Open a terminal session before running a quick command.");
@@ -233,5 +333,72 @@ it("S-SE-11 palette refuses hidden terminals, reports write errors and lists onl
   // Removing an item while the palette is open must also revoke the old result's action.
   act(() => useSettings.getState().set({ ...api.seed.settings, quick_commands: { items: [] } }));
   items[0]!.run();
+  items[1]!.run();
   expect(api.calls.filter(call => call.name === "ptyWrite")).toHaveLength(1);
+  expect(api.calls.some(call => call.name === "sessionCreate")).toBe(false);
+});
+
+/** The palette's quick-command items, built the way the palette builds them, with `current` as the open session. */
+function paletteItems(api: FakeApi, items: QuickCommand[], current: string | null) {
+  const session = api.seed.sessions[0]!;
+  const data: PaletteData = { sessions: [session], projects: api.seed.projects, actions: [], onCreate: () => {} };
+  act(() => {
+    useSettings.getState().set({ ...api.seed.settings, quick_commands: { items } });
+    useUi.setState({ currentSessionId: current, view: "grid" });
+  });
+  return { session, items: buildResults("", data, t).find(g => g.id === "quick-commands")?.items ?? [] };
+}
+
+// S-SE-11
+it("S-SE-11 an agent prompt starts a chat session of its agent in the current project, opens it, then sends the prompt", async () => {
+  const { api } = renderWithApi(<SettingsEffects />);
+  const { session, items } = paletteItems(api, [prompt("Claude", { prompt: "Review the diff" }), prompt("Codex", { agent: "codex", prompt: "Explain this repo" })], api.seed.sessions[0]!.id);
+  expect(items.map(item => item.title)).toEqual(["Claude", "Codex"]);
+  items[1]!.run();
+  await waitFor(() => expect(api.calls.some(call => call.name === "sessionSend")).toBe(true));
+  const flow = api.calls.filter(call => call.name === "sessionCreate" || call.name === "sessionSend");
+  expect(flow.map(call => call.name)).toEqual(["sessionCreate", "sessionSend"]);
+  expect(flow[0]!.args[0]).toMatchObject({ project_id: session.project_id, agent: "codex", mode: "chat" });
+  // the session is the open one (in the chat, not the split view the palette was used from) before the prompt goes out
+  const created = useUi.getState().currentSessionId!;
+  expect(created).not.toBe(session.id);
+  expect(api.seed.sessions.find(s => s.id === created)).toMatchObject({ agent: "codex", mode: "chat", project_id: session.project_id });
+  expect(useUi.getState().view).toBe("chat");
+  expect(flow[1]!.args).toEqual([created, "Explain this repo", [], false]);
+  expect(api.calls.some(call => call.name === "ptyWrite")).toBe(false);
+  // back in the first session (this palette's list is the one built there), the other prompt starts Claude
+  act(() => useUi.setState({ currentSessionId: session.id }));
+  items[0]!.run();
+  await waitFor(() => expect(api.calls.filter(call => call.name === "sessionSend")).toHaveLength(2));
+  expect(api.calls.filter(call => call.name === "sessionCreate")[1]!.args[0]).toMatchObject({ agent: "claude", mode: "chat" });
+});
+
+// S-SE-11
+it("S-SE-11 an agent prompt is offered in its own project only, and needs a project to run in", async () => {
+  const { api } = renderWithApi(<SettingsEffects />);
+  const own = api.seed.sessions[0]!.project_id;
+  const { items } = paletteItems(api, [prompt("Everywhere"), prompt("Here", { scope: { type: "project", project_id: own } }), prompt("Elsewhere", { scope: { type: "project", project_id: "other" } })], null);
+  // with no session open only the global one is offered, and it has no project to start in
+  expect(items.map(item => item.title)).toEqual(["Everywhere"]);
+  items[0]!.run();
+  expect(useFlash.getState().text).toBe("Open a project session before running an agent prompt.");
+  expect(api.calls.filter(call => call.name === "sessionCreate" || call.name === "sessionSend")).toEqual([]);
+  expect(paletteItems(api, [prompt("Here", { scope: { type: "project", project_id: own } }), prompt("Elsewhere", { scope: { type: "project", project_id: "other" } })], api.seed.sessions[0]!.id).items.map(item => item.title)).toEqual(["Here"]);
+});
+
+// S-SE-11
+it("S-SE-11 a refused create sends nothing, and a refused send says so while the session stays open", async () => {
+  const { api } = renderWithApi(<SettingsEffects />);
+  const { session, items } = paletteItems(api, [prompt("Review")], api.seed.sessions[0]!.id);
+  expect(items.map(item => item.title)).toEqual(["Review"]);
+  api.failNext("sessionCreate", "Cannot start the session");
+  items[0]!.run();
+  await waitFor(() => expect(useFlash.getState().text).toBe("Cannot start the session"));
+  expect(api.calls.some(call => call.name === "sessionSend")).toBe(false);
+  expect(useUi.getState().currentSessionId).toBe(session.id);
+  api.failNext("sessionSend", "Agent exited");
+  items[0]!.run();
+  await waitFor(() => expect(useFlash.getState().text).toBe("Agent exited"));
+  expect(useUi.getState().currentSessionId).not.toBe(session.id);
+  expect(useUi.getState().view).toBe("chat");
 });
