@@ -75,6 +75,7 @@ pub struct Core {
     pub ledger: Arc<LedgerService>,
     pub login: Arc<LoginService>,
     pub pg: Arc<pgclient::PgClient>,
+    pub db_bridge: Arc<pgclient::bridge::BridgeServer>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
@@ -190,6 +191,16 @@ impl Core {
         #[cfg(not(any(test, feature = "testing")))]
         let secrets = Arc::new(pgclient::secrets::KeyringStore);
         let pg = pgclient::PgClient::new(db.clone(), secrets, rt.handle().clone());
+        let db_bridge = Arc::new(pgclient::bridge::BridgeServer::new(Arc::new(|_| {
+            Box::pin(async { Err("the database tools are not available yet".into()) })
+        })));
+        let bridge_launch = Arc::new(sessions::hooks::spawn::SessionBridge::new(
+            db_bridge.clone(),
+            Arc::clone(&projects),
+            pg.clone(),
+            rt.handle().clone(),
+        ));
+        terminal.set_db_bridge(bridge_launch.clone());
         let queue = Arc::new(QueueStore::new(db.clone()));
         let usage = Arc::new(UsageTracker::new(db.clone(), sink.clone()));
         let chat = ChatRuntime::new(
@@ -201,6 +212,7 @@ impl Core {
             rt.handle().clone(),
         );
         chat.set_usage(usage.clone());
+        chat.set_db_bridge(bridge_launch);
         router.set_chat(chat.clone());
         let login = Arc::new(LoginService::new(
             pty.clone(),
@@ -248,6 +260,7 @@ impl Core {
             ledger,
             login,
             pg,
+            db_bridge,
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
@@ -397,6 +410,7 @@ impl Core {
         self.chat.shutdown();
         self.login.shutdown();
         self.pty.kill_all();
+        self.db_bridge.close_all();
         self.power
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

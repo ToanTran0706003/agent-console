@@ -1,6 +1,7 @@
 //! A light PostgreSQL client (docs/design/DB_CLIENT.md): saved connections and their passwords, server connections
 //! opened on demand, and the schema browser. Nothing here opens a socket or spawns a task before the user first opens
 //! a connection (§1b).
+pub mod bridge;
 mod connect;
 pub mod model;
 pub mod schema;
@@ -93,6 +94,14 @@ impl PgClient {
         let mut connection = get_connection(&self.db.conn(), id)?;
         connection.has_password = self.has_password(id);
         Ok(connection)
+    }
+
+    pub(crate) fn agent_access_enabled(&self, id: &str) -> crate::Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM db_connections WHERE id = ?1 AND agent_access = 1)",
+            [id],
+            |row| row.get(0),
+        )?)
     }
 
     fn has_password(&self, id: &str) -> bool {

@@ -70,7 +70,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
   return {
     icon: null, base_ref: null, worktree_root: null, setup_script: "",
     setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
-    linked_paths: [], trust_workspace: null,
+    linked_paths: [], trust_workspace: null, db_connection_id: null,
   };
 }
 

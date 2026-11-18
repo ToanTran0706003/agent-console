@@ -30,6 +30,8 @@ pub struct ProjectWorkflow {
     pub archive_script: String,
     pub linked_paths: Vec<String>,
     pub trust_workspace: Option<bool>,
+    #[serde(default)]
+    pub db_connection_id: Option<String>,
 }
 
 impl ProjectWorkflow {
@@ -122,11 +124,12 @@ mod tests {
             json!({
             "icon":null,"base_ref":null,"worktree_root":null,"setup_script":"",
             "setup_policy":"run_by_default","wait_for_setup":false,"archive_script":"",
-            "linked_paths":[],"trust_workspace":null})
+            "linked_paths":[],"trust_workspace":null,"db_connection_id":null})
         );
         let value = json!({"icon":"Folder","base_ref":"develop","worktree_root":"C:/wt",
             "setup_script":"echo ok","setup_policy":"ask","wait_for_setup":true,
-            "archive_script":"echo bye","linked_paths":[".env","node_modules"],"trust_workspace":false});
+            "archive_script":"echo bye","linked_paths":[".env","node_modules"],"trust_workspace":false,
+            "db_connection_id":"saved-db"});
         let block: ProjectWorkflow = serde_json::from_value(value.clone()).unwrap();
         block.validate().unwrap();
         assert_eq!(serde_json::to_value(block).unwrap(), value);
@@ -160,5 +163,23 @@ mod tests {
         )
         .unwrap();
         block.validate().unwrap();
+    }
+
+    // S-DB-8
+    #[test]
+    fn project_db_binding_defaults_and_round_trips() {
+        let legacy: ProjectWorkflow = serde_json::from_value(json!({"icon":"Folder"})).unwrap();
+        assert_eq!(
+            serde_json::to_value(legacy)
+                .unwrap()
+                .get("db_connection_id"),
+            Some(&json!(null))
+        );
+        let saved = json!({"db_connection_id":"saved-db"});
+        let bound: ProjectWorkflow = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(bound).unwrap().get("db_connection_id"),
+            saved.get("db_connection_id")
+        );
     }
 }

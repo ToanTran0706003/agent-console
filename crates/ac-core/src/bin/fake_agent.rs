@@ -51,6 +51,23 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         )?;
         fs::rename(partial, path)?;
     }
+    if let Ok(path) = std::env::var("AC_FAKE_DB_BRIDGE_ENV_LOG") {
+        use ac_core::pgclient::bridge::{PIPE_ENV, TOKEN_ENV};
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        // Record presence and a fingerprint for comparison in tests, never the credentials.
+        let token = std::env::var(TOKEN_ENV).ok().map(|token| {
+            let mut hash = DefaultHasher::new();
+            token.hash(&mut hash);
+            hash.finish()
+        });
+        let partial = format!("{path}.partial");
+        fs::write(
+            &partial,
+            serde_json::to_vec(&(std::env::var_os(PIPE_ENV).is_some(), token))?,
+        )?;
+        fs::rename(partial, path)?;
+    }
     // A test-controlled agent that does not read stdin until explicitly released.
     if let Ok(path) = std::env::var("AC_FAKE_STDIN_GATE") {
         let path = std::path::PathBuf::from(path);

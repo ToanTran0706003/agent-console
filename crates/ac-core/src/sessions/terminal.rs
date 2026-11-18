@@ -10,6 +10,7 @@ use crate::pty::{PtyHooks, PtyManager, PtySpec};
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
 
+use super::hooks::spawn::SessionBridge;
 use super::runtime::{RuntimeReporter, SessionRuntime};
 use super::state::StateInput;
 
@@ -102,6 +103,7 @@ pub struct TerminalRuntime {
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
     accounts: OnceLock<Arc<AccountService>>,
+    db_bridge: OnceLock<Arc<SessionBridge>>,
     // SessionService owns the router and this runtime. A weak back-reference
     // avoids keeping that entire cycle (and its PTYs) alive after Core is dropped.
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
@@ -117,6 +119,7 @@ impl TerminalRuntime {
             pty,
             settings,
             accounts: OnceLock::new(),
+            db_bridge: OnceLock::new(),
             reporter: OnceLock::new(),
             trackers: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
@@ -145,6 +148,16 @@ impl TerminalRuntime {
 
     pub fn set_accounts(&self, a: Arc<AccountService>) {
         let _ = self.accounts.set(a);
+    }
+
+    pub(crate) fn set_db_bridge(&self, bridge: Arc<SessionBridge>) {
+        let _ = self.db_bridge.set(bridge);
+    }
+
+    fn unregister_bridge(&self, id: &str) {
+        if let Some(bridge) = self.db_bridge.get() {
+            bridge.server.unregister(id);
+        }
     }
 
     fn reporter(&self) -> Option<Arc<dyn RuntimeReporter>> {
@@ -255,6 +268,7 @@ impl TerminalRuntime {
     }
 
     fn stop_locked(&self, session_id: &str) -> Result<()> {
+        self.unregister_bridge(session_id);
         if self.pty.is_alive(session_id) {
             self.pty.kill(session_id)
         } else {
@@ -276,6 +290,7 @@ impl SessionRuntime for TerminalRuntime {
     fn forget(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.unregister_bridge(session_id);
         self.pty.forget(session_id)?;
         self.pty.forget(&format!("{session_id}:shell"))
     }
@@ -344,6 +359,9 @@ impl SessionRuntime for TerminalRuntime {
                 rows: 24,
             };
             super::hooks::spawn::command_spec(&settings, session.agent, &mut spec)?;
+            if let Some(bridge) = self.db_bridge.get() {
+                bridge.configure(session, &mut spec.args, &mut spec.env)?;
+            }
             trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
@@ -369,6 +387,7 @@ impl SessionRuntime for TerminalRuntime {
                             return;
                         };
                         let mut trackers = runtime.trackers.lock().unwrap();
+                        runtime.unregister_bridge(&exit_id);
                         trackers.remove(&exit_id);
                         if let Some(r) = runtime.reporter() {
                             r.exited(&exit_id, code);
@@ -379,6 +398,7 @@ impl SessionRuntime for TerminalRuntime {
             )
         })();
         if result.is_err() {
+            self.unregister_bridge(&session.id);
             trackers.remove(&session.id);
             if let Some(r) = reporter {
                 r.exited(&session.id, None);

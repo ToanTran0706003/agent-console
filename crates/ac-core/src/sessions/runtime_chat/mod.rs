@@ -16,6 +16,7 @@ use crate::settings::SettingsService;
 use crate::usage::UsageTracker;
 use crate::{CoreError, Result};
 
+use super::hooks::spawn::{self, SessionBridge};
 use super::queue::QueueStore;
 use super::runtime::SessionRuntime;
 use super::state::StateInput;
@@ -58,6 +59,7 @@ pub struct ChatRuntime {
     queue: Arc<QueueStore>,
     sink: Arc<dyn EventSink>,
     rt: tokio::runtime::Handle,
+    db_bridge: OnceLock<Arc<SessionBridge>>,
     handles: Mutex<HashMap<String, Arc<RunningAgent>>>,
     /// What each session's agent last offered as slash commands (S-CH-10). In memory: a new process sends it again.
     commands: Mutex<HashMap<String, Vec<AgentCommand>>>,
@@ -86,6 +88,7 @@ impl ChatRuntime {
             queue,
             sink,
             rt,
+            db_bridge: OnceLock::new(),
             handles: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
             models: Mutex::new(HashMap::new()),
@@ -102,6 +105,23 @@ impl ChatRuntime {
         self.sessions
             .upgrade()
             .ok_or_else(|| CoreError::Process("session service is closed".into()))
+    }
+
+    pub(crate) fn set_db_bridge(&self, bridge: Arc<SessionBridge>) {
+        let _ = self.db_bridge.set(bridge);
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_test_bridge_exe(&self, exe: PathBuf) {
+        if let Some(bridge) = self.db_bridge.get() {
+            bridge.set_test_exe(exe);
+        }
+    }
+
+    fn unregister_bridge(&self, id: &str) {
+        if let Some(bridge) = self.db_bridge.get() {
+            bridge.server.unregister(id);
+        }
     }
 
     /// The slash commands the session's agent last offered (S-CH-10); empty for an agent that has none, and for a
@@ -748,7 +768,7 @@ impl ChatRuntime {
                 state.launch_account = Some(account.as_ref().map(|a| a.id.clone()));
             }
             sessions.bind_launch_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
-            let opts = SpawnOptions {
+            let mut opts = SpawnOptions {
                 session_id: session.id.clone(),
                 cwd: PathBuf::from(&session.cwd),
                 account,
@@ -762,31 +782,31 @@ impl ChatRuntime {
                     AgentKind::Blank => None,
                 }
                 .map(PathBuf::from),
-                extra_env: super::hooks::spawn::launch_env(&settings, session.agent),
+                extra_env: spawn::launch_env(&settings, session.agent),
             };
             #[cfg(any(test, feature = "testing"))]
-            let opts = {
-                let mut opts = opts;
-                if let Some(program) = self
-                    .test_programs
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .iter()
-                    .find(|entry| entry.kind == session.agent)
-                {
-                    opts.program = Some(program.program.clone());
-                    opts.extra_env = program.extra_env.clone();
-                }
-                opts
-            };
+            if let Some(program) = self
+                .test_programs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .find(|entry| entry.kind == session.agent)
+            {
+                opts.program = Some(program.program.clone());
+                opts.extra_env = program.extra_env.clone();
+            }
+            let mut args = spawn::launch_args(&settings, session.agent);
+            if let Some(bridge) = self.db_bridge.get() {
+                bridge.configure(session, &mut args, &mut opts.extra_env)?;
+            }
             let weak = self.weak_self.clone();
             let id = session.id.clone();
             let callback_generation = generation.clone();
             let callback_agent = Arc::downgrade(&agent);
-            super::hooks::spawn::chat_agent(
-                &settings,
+            spawn::chat_agent(
                 session.agent,
                 opts,
+                args,
                 Arc::new(move |inbound| {
                     let Some(runtime) = weak.upgrade() else {
                         return;
@@ -805,6 +825,7 @@ impl ChatRuntime {
                         let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
                         if exited {
                             state.active = false;
+                            runtime.unregister_bridge(&id);
                         }
                         runtime.on_inbound(&id, inbound, state.usage_account.as_deref());
                         drop(state);
@@ -837,6 +858,7 @@ impl ChatRuntime {
                 Ok(())
             }
             Err(error) => {
+                self.unregister_bridge(&session.id);
                 agent
                     .state
                     .lock()
@@ -862,6 +884,7 @@ impl ChatRuntime {
         let pending = {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.active = false;
+            self.unregister_bridge(id);
             self.cancel_pending(id)
         };
         let taken = {

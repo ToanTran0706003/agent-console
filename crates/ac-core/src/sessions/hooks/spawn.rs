@@ -1,10 +1,18 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+#[cfg(any(test, feature = "testing"))]
+use std::sync::{Mutex, PoisonError};
 
 use crate::agents::{
     claude::ClaudeHandle, codex::CodexHandle, AgentHandle, InboundFn, SpawnOptions,
 };
-use crate::model::{AgentKind, Settings};
+use crate::model::{AgentKind, Session, Settings};
+use crate::pgclient::{
+    bridge::{self, BridgeServer},
+    PgClient,
+};
+use crate::projects::ProjectService;
 use crate::pty::PtySpec;
 use crate::settings_blocks::{agents_launch::LaunchExtras, terminal::ShellChoice};
 use crate::{CoreError, Result};
@@ -174,14 +182,82 @@ pub(crate) fn command_spec(
     Ok(())
 }
 
-/// Keep SpawnOptions and existing agent callers unchanged; only this launch hook adds user args.
+pub(crate) struct SessionBridge {
+    pub server: Arc<BridgeServer>,
+    projects: Arc<ProjectService>,
+    pg: Arc<PgClient>,
+    rt: tokio::runtime::Handle,
+    #[cfg(any(test, feature = "testing"))]
+    test_exe: Mutex<Option<PathBuf>>,
+}
+
+impl SessionBridge {
+    pub fn new(
+        server: Arc<BridgeServer>,
+        projects: Arc<ProjectService>,
+        pg: Arc<PgClient>,
+        rt: tokio::runtime::Handle,
+    ) -> Self {
+        Self {
+            server,
+            projects,
+            pg,
+            rt,
+            #[cfg(any(test, feature = "testing"))]
+            test_exe: Mutex::default(),
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_test_exe(&self, exe: PathBuf) {
+        *self.test_exe.lock().unwrap_or_else(PoisonError::into_inner) = Some(exe);
+    }
+
+    pub fn configure(
+        &self,
+        session: &Session,
+        args: &mut Vec<String>,
+        env: &mut Vec<(String, String)>,
+    ) -> Result<()> {
+        if !cfg!(windows) || session.agent == AgentKind::Blank {
+            return Ok(());
+        }
+        let project = self.projects.get(&session.project_id)?;
+        let Some(id) = project.config.workflow.db_connection_id else {
+            return Ok(());
+        };
+        if !self.pg.agent_access_enabled(&id)? {
+            return Ok(());
+        }
+        let exe = self.exe()?;
+        let _runtime = self.rt.enter();
+        let registration = self.server.register(&session.id)?;
+        let (bridge_args, bridge_env) = bridge::launch(session.agent, &exe, &registration);
+        args.extend(bridge_args);
+        merge_env(env, bridge_env);
+        Ok(())
+    }
+
+    fn exe(&self) -> std::io::Result<PathBuf> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(exe) = self
+            .test_exe
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            return Ok(exe);
+        }
+        std::env::current_exe()
+    }
+}
+
 pub(crate) fn chat_agent(
-    settings: &Settings,
     agent: AgentKind,
     opts: SpawnOptions,
+    args: Vec<String>,
     on_inbound: InboundFn,
 ) -> Result<Box<dyn AgentHandle>> {
-    let args = launch_args(settings, agent);
     match agent {
         AgentKind::Claude => Ok(Box::new(ClaudeHandle::spawn_with_args(
             opts, on_inbound, args,

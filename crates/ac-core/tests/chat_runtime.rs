@@ -93,6 +93,160 @@ async fn wait_state(core: &Core, id: &str, state: SessionState) {
     wait_until(|| core.sessions.get(id).unwrap().state == state).await;
 }
 
+// S-DB-4
+#[cfg(windows)]
+#[tokio::test]
+async fn db_bridge_launch_respects_project_binding_for_both_agents() {
+    use ac_core::model::{ProjectPatch, SettingsPatch, PROJECT_COLORS};
+    use ac_core::pgclient::model::{DbConnectionInput, DbSslMode};
+
+    let data = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: folder.path().to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    let connection = |agent_access| {
+        core.pg
+            .save(DbConnectionInput {
+                id: None,
+                name: format!("db {agent_access}"),
+                host: "127.0.0.1".into(),
+                port: 5432,
+                database: "test".into(),
+                username: "test".into(),
+                sslmode: DbSslMode::Disable,
+                color: PROJECT_COLORS[0].into(),
+                write_enabled: false,
+                agent_access,
+                password: None,
+            })
+            .unwrap()
+            .id
+    };
+    let enabled = connection(true);
+    let disabled = connection(false);
+    let exe = PathBuf::from(r"C:\Program Files\Agent Console\agent-console.exe");
+    core.chat.set_test_bridge_exe(exe.clone());
+    let mut fingerprints = Vec::new();
+    for (kind, fixture) in [
+        (AgentKind::Claude, "claude-image.jsonl"),
+        (AgentKind::Codex, "codex-app-server-turn.jsonl"),
+    ] {
+        let args_path = data.path().join("bridge-args.json");
+        let env_path = data.path().join("bridge-env.json");
+        let env = vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/protocol")
+                    .join(fixture)
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            (
+                "AC_FAKE_ARGS_LOG".into(),
+                args_path.to_string_lossy().into_owned(),
+            ),
+            (
+                "AC_FAKE_DB_BRIDGE_ENV_LOG".into(),
+                env_path.to_string_lossy().into_owned(),
+            ),
+        ];
+        let fake = env!("CARGO_BIN_EXE_fake-agent");
+        core.chat.set_test_program(kind, fake.into(), env.clone());
+        let mut launch = core.settings.get().unwrap().agents_launch;
+        match kind {
+            AgentKind::Claude => launch.claude.env = env,
+            AgentKind::Codex => launch.codex.env = env,
+            AgentKind::Blank => unreachable!(),
+        }
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(fake.into())),
+                codex_path: Some(Some(fake.into())),
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+        for (mode, binding) in [
+            (SessionMode::Chat, None),
+            (SessionMode::Chat, Some(disabled.as_str())),
+            (SessionMode::Chat, Some("dangling")),
+            (SessionMode::Chat, Some(enabled.as_str())),
+            (SessionMode::Terminal, Some(enabled.as_str())),
+        ] {
+            let mut config = project.config.clone();
+            config.workflow.db_connection_id = binding.map(str::to_owned);
+            core.projects
+                .update(
+                    &project.id,
+                    ProjectPatch {
+                        config: Some(config),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            let session = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id.clone(),
+                    agent: kind,
+                    mode,
+                    ..Default::default()
+                })
+                .unwrap();
+            wait_until(|| env_path.exists()).await;
+            let args: Vec<String> =
+                serde_json::from_slice(&std::fs::read(&args_path).unwrap()).unwrap();
+            let env: (bool, Option<u64>) =
+                serde_json::from_slice(&std::fs::read(&env_path).unwrap()).unwrap();
+            if binding == Some(enabled.as_str()) {
+                assert!(
+                    env.0,
+                    "eligible agent is missing the bridge pipe environment variable"
+                );
+                fingerprints.push(env.1.expect("eligible agent is missing the bridge token"));
+                let expected: Vec<String> = match kind {
+                    AgentKind::Claude => vec![
+                        "--mcp-config".into(),
+                        serde_json::json!({"mcpServers":{"agent_console_db":{
+                            "args":["--db-bridge"],"command":exe.to_string_lossy()
+                        }}}).to_string(),
+                    ],
+                    AgentKind::Codex => vec![
+                        "-c".into(),
+                        format!("mcp_servers.agent_console_db.command={}", serde_json::json!(exe.to_string_lossy())),
+                        "-c".into(),
+                        r#"mcp_servers.agent_console_db.args=["--db-bridge"]"#.into(),
+                        "-c".into(),
+                        r#"mcp_servers.agent_console_db.env_vars=["AC_DB_BRIDGE_PIPE","AC_DB_BRIDGE_TOKEN"]"#.into(),
+                    ],
+                    AgentKind::Blank => unreachable!(),
+                };
+                assert!(
+                    args.ends_with(&expected),
+                    "missing matching MCP launch arguments: {args:?}"
+                );
+            } else {
+                assert_eq!(env, (false, None));
+                assert!(args.iter().all(|arg| !arg.contains("agent_console_db")));
+            }
+            core.sleep_session(&session.id).unwrap();
+            std::fs::remove_file(&env_path).unwrap();
+            std::fs::remove_file(&args_path).unwrap();
+        }
+    }
+    assert_eq!(fingerprints.len(), 4);
+    let distinct: std::collections::HashSet<_> = fingerprints.into_iter().collect();
+    assert_eq!(distinct.len(), 4, "eligible sessions reused a token");
+}
+
 fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
     core.sessions
         .open(id)

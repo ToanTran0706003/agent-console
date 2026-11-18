@@ -17,6 +17,13 @@ use notify::Notifier;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == ac_core::pgclient::bridge::BRIDGE_ARG)
+    {
+        std::process::exit(ac_core::pgclient::bridge::run_from_env());
+    }
+
     // Made here, not in `setup`: the event sink the core opens with needs it, and so do the window events below.
     let notifier = Arc::new(Notifier::new(true));
     tauri::Builder::default()
