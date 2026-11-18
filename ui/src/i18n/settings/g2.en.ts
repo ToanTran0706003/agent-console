@@ -35,7 +35,7 @@ export default {
   "settings.g2.minutes30": "30 minutes",
   "settings.g2.hour": "1 hour",
   "settings.g2.idleMinutes": "Idle minutes",
-  "settings.g2.idleInvalid": "Enter a whole number of minutes in 5–1440.",
+  "settings.g2.idleInvalid": "Enter a whole number of minutes in 1–1440.",
   "settings.g2.identity": "Project",
   "settings.g2.nameDescription": "Display name used in the project list.",
   "settings.g2.colorDescription": "Choose the project color shown in the sidebar.",
