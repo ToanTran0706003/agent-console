@@ -25,6 +25,10 @@ ts-rs = { version = "10", features = ["serde-compat", "no-serde-warnings"] }
 portable-pty = "0.9"
 tokio = { version = "1", features = ["full"] }
 regex = "1"
+tokio-postgres = "0.7"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+keyring = { version = "3", features = ["windows-native"] }
 
 [dev-dependencies]
 ac-core = { path = ".", features = ["testing"] }
