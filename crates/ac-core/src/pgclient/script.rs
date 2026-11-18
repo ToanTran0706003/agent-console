@@ -100,6 +100,69 @@ pub fn cursor_ok(stmt: &DbStatement) -> bool {
         )
 }
 
+/// Whether CommandComplete counts rows changed by the main command of a row-returning statement.
+pub(crate) fn affects_rows(sql: &str) -> bool {
+    let toks = lex(sql);
+    let s = Stmt { sql, toks: &toks };
+    let first = s.lead();
+    let command = if s.is_word(first, "with") {
+        let mut at = first + 1;
+        at += usize::from(s.is_word(at, "recursive"));
+        loop {
+            at = after_group(s, at + 1); // CTE name and optional column list
+            if !s.is_word(at, "as") {
+                return false;
+            }
+            at += 1;
+            at += usize::from(s.is_word(at, "not"));
+            at += usize::from(s.is_word(at, "materialized"));
+            if !s.is_sym(at, b'(') {
+                return false;
+            }
+            at = after_group(s, at);
+            if s.is_word(at, "search") {
+                at += 5; // SEARCH { BREADTH | DEPTH } FIRST BY column
+                while s.is_sym(at, b',') {
+                    at += 2;
+                }
+                at += 2; // SET sequence_column
+            }
+            if s.is_word(at, "cycle") {
+                at = (at + 1..s.toks.len())
+                    .find(|&i| s.is_word(i, "using"))
+                    .map_or(s.toks.len(), |i| i + 2); // USING path_column
+            }
+            if !s.is_sym(at, b',') {
+                break at;
+            }
+            at += 1;
+        }
+    } else {
+        first
+    };
+    ["insert", "update", "delete", "merge"]
+        .iter()
+        .any(|word| s.is_word(command, word))
+}
+
+fn after_group(s: Stmt, at: usize) -> usize {
+    if !s.is_sym(at, b'(') {
+        return at;
+    }
+    let mut depth = 1;
+    for i in at + 1..s.toks.len() {
+        if s.is_sym(i, b'(') {
+            depth += 1;
+        } else if s.is_sym(i, b')') {
+            depth -= 1;
+            if depth == 0 {
+                return i + 1;
+            }
+        }
+    }
+    s.toks.len()
+}
+
 /// The statements of the script when it may run under `guard`; otherwise the first thing wrong with it. Nothing of
 /// a refused script is to be sent to the server.
 pub fn check(sql: &str, guard: DbGuard) -> Result<Vec<DbStatement>, DbRejection> {
@@ -614,6 +677,27 @@ mod tests {
     use DbGuard as G;
     use DbRejectReason as R;
     use DbStatementKind as K;
+
+    // S-DB-3
+    #[test]
+    fn affected_rows_follow_the_outer_command() {
+        for (sql, expected) in [
+            ("WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d LIMIT 1", false),
+            ("WITH d AS (SELECT 1) DELETE FROM t RETURNING *", true),
+            ("WITH update AS (SELECT $$) DELETE ($$), d AS (SELECT 1) TABLE d", false),
+            ("WITH d AS (SELECT 1) VALUES (1), (2)", false),
+            ("WITH d AS (SELECT 1) (SELECT * FROM d)", false),
+            ("WITH RECURSIVE d AS (SELECT 1) /* SELECT */ UpDaTe t SET a = 2", true),
+            ("WITH d AS (SELECT 1) INSERT INTO t TABLE d", true),
+            ("WITH d AS (SELECT 1) MERGE INTO t USING d ON false WHEN NOT MATCHED THEN INSERT VALUES (1)", true),
+            ("WITH RECURSIVE d(a) AS (SELECT 1 UNION ALL SELECT a + 1 FROM d WHERE a < 3) SEARCH DEPTH FIRST BY a SET update CYCLE a SET delete USING insert SELECT * FROM d", false),
+            ("WITH d(a) AS NOT MATERIALIZED (SELECT (1)), e AS MATERIALIZED (TABLE d) DELETE FROM t USING e RETURNING t.*", true),
+            ("SELECT * FROM t FOR UPDATE", false),
+            ("EXPLAIN ANALYZE DELETE FROM t", false),
+        ] {
+            assert_eq!(affects_rows(sql), expected, "{sql}");
+        }
+    }
 
     /// The text of each statement, cut out of the script by its UTF-16 range the way the editor cuts it.
     fn texts(sql: &str) -> Vec<String> {

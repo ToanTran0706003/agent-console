@@ -88,7 +88,7 @@ async fn read_only_guard_refuses_whole_scripts_and_server_refuses_writes() {
         let error = pg.run("tab", &id, database, sql, None).await.unwrap_err();
         assert_eq!(error.kind, DbErrorKind::Rejected, "{sql}");
         assert!(error.rejection.is_some() && error.sqlstate.is_none());
-        assert_eq!(backend_counts(&admin).await, (0, 0));
+        wait_for_backends(&admin, (0, 0)).await;
         let history = pg.history(&id, 1, None).unwrap();
         assert_eq!(history[0].error.as_deref(), Some(error.message.as_str()));
         assert_unchanged(&admin).await;
@@ -266,8 +266,9 @@ async fn returning_statements_report_rows_affected_in_write_runs() {
             "tab",
             &id,
             database,
-            "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d;
-             INSERT INTO t VALUES (3) RETURNING a;
+            "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d LIMIT 1;
+             INSERT INTO t VALUES (3), (4), (5) RETURNING a;
+             WITH d AS (SELECT 5 AS a) DELETE FROM t USING d WHERE t.a < d.a RETURNING t.a;
              SELECT a FROM t",
             None,
         )
@@ -278,20 +279,152 @@ async fn returning_statements_report_rows_affected_in_write_runs() {
             .iter()
             .map(|result| (result.rows.len(), result.rows_affected))
             .collect::<Vec<_>>(),
-        [(2, Some(2)), (1, Some(1)), (1, None)]
+        [(1, None), (3, Some(3)), (2, Some(2)), (1, None)]
     );
 }
 
 async fn wait_for_sleep(admin: &Client) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let active: bool = admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0);
-        if active {
+        if query_is_sleeping(admin).await {
             return;
         }
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+async fn query_is_sleeping(admin: &Client) -> bool {
+    admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND state = 'active' AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0)
+}
+
+// S-DB-3
+#[tokio::test]
+async fn cancelling_during_cursor_cleanup_prevents_the_next_statement() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_cancel_preparation";
+    let (pg, id, admin) = setup(&cluster, database, true).await;
+    pg.run("tab", &id, database, "SELECT generate_series(1,1200)", None)
+        .await
+        .unwrap();
+    let (preparing, resume) = pg.pause_tab_preparation("tab", false);
+    let running = pg.run("tab", &id, database, "INSERT INTO t VALUES (99)", None);
+    let (result, ()) = tokio::join!(running, async {
+        tokio::time::timeout(Duration::from_secs(2), preparing)
+            .await
+            .unwrap()
+            .unwrap();
+        pg.cancel("tab").await.unwrap();
+        resume.send(()).unwrap();
+    });
+    assert_eq!(result.unwrap_err().kind, DbErrorKind::Cancelled);
+    let inserted: i64 = admin
+        .query_one("SELECT count(*) FROM t WHERE a = 99", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(inserted, 0);
+}
+
+// S-DB-3
+#[tokio::test]
+async fn closing_a_running_tab_cancels_the_backend_and_releases_the_slot() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_close_active";
+    let (pg, id, admin) = setup(&cluster, database, false).await;
+    for tab in 2..=8 {
+        pg.run(&tab.to_string(), &id, database, "SELECT 1", None)
+            .await
+            .unwrap();
+    }
+    let running = pg.run("1", &id, database, "SELECT pg_sleep(30)", None);
+    let (result, ()) = tokio::join!(running, async {
+        wait_for_sleep(&admin).await;
+        let full = pg
+            .run("9", &id, database, "SELECT 1", None)
+            .await
+            .unwrap_err();
+        assert_eq!(full.message, "too many open query tabs for this connection");
+        tokio::time::timeout(Duration::from_secs(6), pg.close_tab("1"))
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while query_is_sleeping(&admin).await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("PostgreSQL is still executing the closed tab's query");
+        pg.run("9", &id, database, "SELECT 1", None).await.unwrap();
+    });
+    let error = result.unwrap_err();
+    assert_eq!(
+        (error.kind, error.sqlstate.as_deref()),
+        (DbErrorKind::Cancelled, Some("57014"))
+    );
+}
+
+// S-DB-3
+#[tokio::test]
+async fn closing_during_a_database_switch_does_not_open_the_replacement() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_close_switch";
+    let other = "run_close_switch_target";
+    let (pg, id, admin) = setup(&cluster, database, true).await;
+    cluster
+        .client("postgres")
+        .await
+        .batch_execute(&format!("CREATE DATABASE {other}"))
+        .await
+        .unwrap();
+    let other_admin = cluster.client(other).await;
+    other_admin
+        .batch_execute("CREATE TABLE probe(a int)")
+        .await
+        .unwrap();
+    pg.run("tab", &id, database, "SELECT 1", None)
+        .await
+        .unwrap();
+    let (switching, resume) = pg.pause_tab_preparation("tab", true);
+    let running = pg.run("tab", &id, other, "INSERT INTO probe VALUES (1)", None);
+    let (result, ()) = tokio::join!(running, async {
+        tokio::time::timeout(Duration::from_secs(2), switching)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(backend_counts(&admin).await, (0, 0));
+        // The close records its intent before awaiting the busy tab's permit.
+        let closing = pg.close_tab("tab");
+        tokio::pin!(closing);
+        // An implementation may finish closing immediately or wait for the switching run.
+        tokio::select! {
+            biased;
+            result = &mut closing => { result.unwrap(); resume.send(()).unwrap(); }
+            _ = std::future::ready(()) => {
+                resume.send(()).unwrap();
+                closing.await.unwrap();
+            }
+        }
+    });
+    let error = result.unwrap_err();
+    assert_eq!(
+        (error.kind, error.message.as_str()),
+        (DbErrorKind::Closed, "the query tab was closed")
+    );
+    assert_eq!(backend_counts(&other_admin).await, (0, 0));
+    let inserted: i64 = other_admin
+        .query_one("SELECT count(*) FROM probe", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(inserted, 0);
 }
 
 // S-DB-3
