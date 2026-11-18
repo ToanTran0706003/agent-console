@@ -1,5 +1,15 @@
-import { expect, test } from "vitest";
-import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi } from "./index";
+import { afterEach, expect, test, vi } from "vitest";
+import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi, resolveLanguage } from "./index";
+
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-8
+test.each([["vi-VN", "vi"], ["en-US", "en"], ["fr", "en"]] as const)("resolves System for %s to %s and preserves explicit choices", (locale, expected) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  expect(resolveLanguage("system")).toBe(expected);
+  expect(resolveLanguage("vi")).toBe("vi");
+  expect(resolveLanguage("en")).toBe("en");
+});
 
 // S-GL-1
 test("S-SE-2 vi and en including settings fragments have identical key sets", () => {

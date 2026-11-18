@@ -1,7 +1,7 @@
 import type { FileEntry } from "../../bindings/FileEntry";
 import type { FileKind } from "../../bindings/FileKind";
 import type { GitStatus } from "../../bindings/GitStatus";
-import type { Language } from "../../bindings/Language";
+import type { UiLanguage } from "../../i18n";
 
 /** One visible row of the Files tab's tree. `open` is for a folder: its entries are (or are being) shown below it. */
 export type EntryRow = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean };
@@ -81,7 +81,7 @@ export function isMarkdown(path: string): boolean {
 }
 
 /** `1023 B`, `4.0 KB`, `5.0 MB`: one decimal, the decimal sign of the language. */
-export function formatSize(bytes: number, language: Language): string {
+export function formatSize(bytes: number, language: UiLanguage): string {
   if (bytes < 1024) return `${bytes} B`;
   const [value, unit] = bytes < 1048576 ? [bytes / 1024, "KB"] : [bytes / 1048576, "MB"];
   const text = value.toLocaleString(language === "vi" ? "vi-VN" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
