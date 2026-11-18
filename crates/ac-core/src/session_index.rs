@@ -13,14 +13,48 @@ pub struct Hit {
     pub at: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionSearchStatus {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub searchable_sessions: u64,
+    #[serde(default)]
+    pub backfill_complete: bool,
+}
+
 pub struct SessionIndex {
     db: Arc<Db>,
     settings: Arc<SettingsService>,
 }
 
+const STATUS_SQL: &str = "SELECT (SELECT count(*) FROM sessions s WHERE EXISTS (
+             SELECT 1 FROM session_search_rows r
+             WHERE r.session_id = s.id)),
+            upper_rowid IS NOT NULL AND cursor >= upper_rowid
+     FROM session_search_progress WHERE id=1";
+
 impl SessionIndex {
     pub fn new(db: Arc<Db>, settings: Arc<SettingsService>) -> Self {
         Self { db, settings }
+    }
+
+    /// Read only: one result row from DB metadata, no file discovery or backfill work.
+    pub fn status(&self) -> Result<SessionSearchStatus> {
+        let conn = self.db.conn();
+        let enabled: bool = conn.query_row("SELECT coalesce((SELECT json_extract(value_json, '$.session_search') FROM settings WHERE key='usage'), 0)", [], |r| r.get(0))?;
+        if !enabled {
+            return Ok(SessionSearchStatus::default());
+        }
+        Ok(conn.query_row(STATUS_SQL, [], |r| {
+            Ok(SessionSearchStatus {
+                enabled,
+                searchable_sessions: r.get(0)?,
+                backfill_complete: r.get(1)?,
+            })
+        })?)
     }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>> {
         if limit == 0 || !self.settings.get()?.usage.session_search {
@@ -65,6 +99,7 @@ impl SessionIndex {
 /// Runs in the settings transaction; rebuilding starts only after commit.
 pub(crate) fn reset_index(conn: &Connection) -> Result<()> {
     conn.execute("DELETE FROM session_search_index", [])?;
+    conn.execute("DELETE FROM session_search_rows", [])?;
     conn.execute(
         "UPDATE session_search_progress SET cursor = 0, upper_rowid = NULL WHERE id = 1",
         [],
@@ -140,6 +175,13 @@ pub(crate) fn backfill(db: &Db, mut after_chunk: impl FnMut(usize)) -> Result<()
                 params![cursor, last],
             )?;
             tx.execute(
+                "INSERT OR REPLACE INTO session_search_rows(transcript_rowid, session_id)
+                 SELECT t.rowid, v.session_id FROM session_search_text v
+                 JOIN transcript t ON t.session_id=v.session_id AND t.seq=v.seq
+                 WHERE t.rowid > ?1 AND t.rowid <= ?2 AND v.text <> ''",
+                params![cursor, last],
+            )?;
+            tx.execute(
                 "UPDATE session_search_progress SET cursor = ?1 WHERE id = 1",
                 [last],
             )?;
@@ -179,6 +221,157 @@ mod tests {
     }
     fn append(svc: &SessionIndex, seq: i64, text: &str) {
         svc.db.conn().execute("INSERT INTO transcript(session_id,seq,at,event_json) VALUES ('s',?1,'2026-11-18T12:00:00Z',?2)", params![seq, json!({"type":"assistant_text","id":seq.to_string(),"text":text}).to_string()]).unwrap();
+    }
+
+    // S-SE-14: reading status must use an indexed count, never scan FTS or sort hits.
+    #[test]
+    fn se_search_status_query_uses_regular_covering_index() {
+        let svc = service();
+        let conn = svc.db.conn();
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {STATUS_SQL}"))
+            .unwrap();
+        let plan = stmt
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+        assert!(
+            !plan.contains("session_search_index"),
+            "status must not touch FTS: {plan}"
+        );
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "status must not sort hits: {plan}"
+        );
+        assert!(
+            plan.contains("COVERING INDEX"),
+            "status must count through an index: {plan}"
+        );
+        assert!(
+            plan.contains("session_search_rows_session (session_id=?)") && !plan.contains("SCAN r"),
+            "status must probe each session instead of scanning indexed transcript rows: {plan}"
+        );
+    }
+
+    // S-SE-14: count only indexed sessions across backfill, edits, deletion and opt-out.
+    #[test]
+    fn se_search_status_count_tracks_index_lifecycle() {
+        let svc = service();
+        append(&svc, 1, "existing");
+        append(&svc, 2, "");
+        enable(&svc, true);
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        svc.db.conn().execute_batch("INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) SELECT 'other',project_id,host_id,title,creature,agent,mode,state,created_at,updated_at FROM sessions WHERE id='s'; INSERT INTO transcript(session_id,seq,at,event_json) VALUES ('other',1,'t','{\"type\":\"assistant_text\",\"text\":\"\"}');").unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        svc.db
+            .conn()
+            .execute(
+                "UPDATE transcript SET event_json=?1 WHERE session_id='other'",
+                [json!({"type":"assistant_text","text":"new"}).to_string()],
+            )
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 2);
+        append(&svc, 3, "another hit in same session");
+        assert_eq!(svc.status().unwrap().searchable_sessions, 2);
+        svc.db
+            .conn()
+            .execute_batch("DELETE FROM transcript WHERE session_id='s' AND seq=1")
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 2);
+        svc.db
+            .conn()
+            .execute_batch("UPDATE transcript SET event_json='{}' WHERE session_id='s'")
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        svc.db
+            .conn()
+            .execute_batch("DELETE FROM sessions WHERE id='other'")
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 0);
+        append(&svc, 4, "rebuild me");
+        enable(&svc, false);
+        assert_eq!(svc.status().unwrap().searchable_sessions, 0);
+        enable(&svc, true);
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        backfill(&svc.db, |_| {}).unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+    }
+
+    // S-SE-14: upgrading an existing index preserves its count and saved progress.
+    #[test]
+    fn se_search_status_upgrade_preserves_existing_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-console.db");
+        let svc = service_with_db(Arc::new(Db::open(&path).unwrap()));
+        append(&svc, 1, "existing");
+        append(&svc, 2, "another hit");
+        enable(&svc, true);
+        // Recreate the v14 shape: the FTS copy and its triggers already exist,
+        // but the regular count index has not been installed yet.
+        svc.db
+            .conn()
+            .execute_batch("DROP TABLE session_search_rows; PRAGMA user_version=14;")
+            .unwrap();
+        drop(svc);
+        let db = Arc::new(Db::open(&path).unwrap());
+        let settings = Arc::new(SettingsService::new(db.clone(), RecordingSink::new()));
+        let svc = SessionIndex::new(db, settings);
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        assert!(svc.status().unwrap().backfill_complete);
+        append(&svc, 3, "new hit after upgrade");
+        assert_eq!(svc.status().unwrap().searchable_sessions, 1);
+        assert_eq!(svc.search("existing", 1).unwrap().len(), 1);
+        svc.db
+            .conn()
+            .execute_batch("DELETE FROM sessions WHERE id='s'")
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 0);
+    }
+
+    // S-SE-14: status counts sessions, not hits, and never advances a pending backfill.
+    #[test]
+    fn se_search_status_counts_sessions_and_reports_pending_backfill() {
+        let mut svc = service();
+        append(&svc, 1, "first");
+        append(&svc, 2, "second");
+        assert_eq!(
+            serde_json::to_value(svc.status().unwrap()).unwrap(),
+            json!({
+                "enabled": false, "searchable_sessions": 0, "backfill_complete": false,
+            })
+        );
+        let db = svc.db.clone();
+        Arc::get_mut(&mut svc.settings)
+            .unwrap()
+            .search_backfill_hook = Some(Box::new(move |_| {
+            db.conn().execute_batch("CREATE TEMP VIEW session_search_text AS SELECT * FROM forced_status_backfill_failure;").unwrap();
+        }));
+        // Force a second chunk so the injected failure leaves a durable pending range.
+        for seq in 3..=501 {
+            append(&svc, seq, "later");
+        }
+        enable(&svc, true);
+        assert_eq!(
+            serde_json::to_value(svc.status().unwrap()).unwrap(),
+            json!({
+                "enabled": true, "searchable_sessions": 1, "backfill_complete": false,
+            })
+        );
+        svc.db
+            .conn()
+            .execute_batch("DROP VIEW temp.session_search_text")
+            .unwrap();
+        backfill(&svc.db, |_| {}).unwrap();
+        assert!(svc.status().unwrap().backfill_complete);
+        svc.db
+            .conn()
+            .execute("DELETE FROM sessions WHERE id='s'", [])
+            .unwrap();
+        assert_eq!(svc.status().unwrap().searchable_sessions, 0);
+        enable(&svc, false);
+        assert!(!svc.status().unwrap().enabled);
     }
 
     // S-SE-14

@@ -30,6 +30,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -355,6 +356,10 @@ export class TauriApi implements Api {
 
   sessionSearch(query: string): Promise<Hit[]> {
     return invoke<Hit[]>("session_search", { query });
+  }
+
+  sessionSearchStatus(): Promise<SessionSearchStatus> {
+    return invoke<SessionSearchStatus>("session_search_status");
   }
 
   uiSetOpenSession(id: string | null): Promise<void> {

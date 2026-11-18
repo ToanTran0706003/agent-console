@@ -10,6 +10,8 @@ import statsCss from "./stats.css?raw";
 
 beforeEach(() => setLanguage("en"));
 
+const metadata = { providers: [], scanned_at: "", sessions_created: 0, tracking_since: "2026-11-18T00:00:00Z" };
+
 // S-SE-14
 it("token cards sum the selected range and provider and show cache reuse", async () => {
   const api = new FakeApi();
@@ -105,8 +107,8 @@ it("S-SE-14 off never requests analytics and shows the opt-in empty state", asyn
 
 it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown; range and scope refetch", async () => {
   const api = new FakeApi();
-  const spy = vi.spyOn(api, "usageStats").mockResolvedValue({ days: [
-    { date: new Date().toISOString().slice(0, 10), provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345 },
+  const spy = vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [
+    { date: new Date().toISOString().slice(0, 10), provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345, reasoning: 0 },
   ] });
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   await user.click(await screen.findByRole("switch", { name: "Enable Claude usage analytics" }));
@@ -142,11 +144,14 @@ it("S-SE-14 session cards use the sessions store without an analytics request", 
 
 it("S-SE-14 fake analytics respects opt-ins and UTC date ranges", async () => {
   const api = new FakeApi();
-  expect(await api.usageStats("all")).toEqual({ days: [] });
+  expect(await api.usageStats("all")).toMatchObject({ days: [], providers: [], sessions_created: 0, scanned_at: "" });
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
   const week = await api.usageStats("d7");
   expect(week.days.length).toBeGreaterThan(0);
   expect(week.days.every(d => d.provider === "claude")).toBe(true);
+  expect(week.providers).toEqual([expect.objectContaining({ provider: "claude", sessions: 1, turns: 7, zero_cache_turns: 0, errors: [] })]);
+  expect(week.providers[0]!.projects[0]!.input).toBe(week.days.reduce((sum, day) => sum + day.input, 0));
+  expect(Number.isFinite(Date.parse(week.scanned_at))).toBe(true);
   const today = Date.parse(new Date().toISOString().slice(0, 10));
   expect(week.days.every(d => today - Date.parse(d.date) < 7 * 86400000)).toBe(true);
   expect((await api.usageStats("all")).days.length).toBeGreaterThan(week.days.length);
@@ -156,7 +161,7 @@ it("S-SE-14 formats token counts in Vietnamese without showing money", async () 
   setLanguage("vi");
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345 }] });
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345, reasoning: 0 }] });
   const { container } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   const table = await screen.findByRole("table", { name: "Token theo mô hình" });
   expect(within(table).getByRole("cell", { name: "12.345" })).toBeInTheDocument();
