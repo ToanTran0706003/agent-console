@@ -367,6 +367,7 @@ export const en = {
   "terminal.findCountMore": "{i}/{n}+",
   "terminal.findTotal": "{n}",
   "terminal.findMore": "{n}+ results",
+  "terminal.gpuUnavailable": "GPU rendering is unavailable; using the standard renderer",
   "changes.refresh": "Refresh",
   "changes.clean": "No changes",
   "changes.group.staged": "Staged",

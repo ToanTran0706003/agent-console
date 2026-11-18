@@ -3,6 +3,7 @@ import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { Gpu } from "../../bindings/Gpu";
 import type { Session } from "../../bindings/Session";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -11,6 +12,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { resetters } from "../../state/registry";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
@@ -28,6 +30,25 @@ function xtermOptions(s: TerminalSettings): ITerminalOptions {
     lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
     scrollSensitivity: s.scroll_sensitivity, fastScrollSensitivity: s.fast_scroll_sensitivity, scrollOnUserInput: s.scroll_on_input,
     wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: s.min_contrast ?? 1, theme: terminalTheme(s) };
+}
+
+// GPU rendering (terminal.4): the page is asked once per app run whether it has WebGL2, and a refusal is told once per app
+// run, however many terminals open. Tests start each render from scratch through `resetters`.
+let webgl2: boolean | undefined;
+let told = false;
+resetters.push(() => {
+  webgl2 = undefined;
+  told = false;
+});
+/** On always tries (a refusal is then told); Auto tries when the page has WebGL2; Off never. */
+const wantsGpu = (gpu: Gpu) => gpu === "on" || (gpu === "auto" && (webgl2 ??= !!document.createElement("canvas").getContext("webgl2")));
+/** An addon that xterm already took down with its terminal may refuse a second dispose: nothing is left to undo then. */
+function drop(addon: { dispose(): void } | undefined) {
+  try {
+    addon?.dispose();
+  } catch {
+    /* gone with the terminal */
+  }
 }
 
 /** The newest `exited` item of a transcript, or `null`. */
@@ -72,6 +93,7 @@ export function TerminalView(props: { session: Session }) {
     find(query: string, previous?: boolean, incremental?: boolean): void;
     clearFind(): void;
     refreshFindTheme(): void;
+    setGpu(gpu: Gpu): Promise<void>;
   } | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const [findOpen, setFindOpen] = useState(false);
@@ -147,10 +169,54 @@ export function TerminalView(props: { session: Session }) {
           const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
           flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
         });
-    attached.current = { term, open, find, clearFind, refreshFindTheme, fit: () => {
+    const refit = () => {
       fitAddon.fit();
       void api.ptyResize(id, term.cols, term.rows).catch(() => {});
-    } };
+    };
+    // GPU rendering (terminal.4). The WebGL addon is a lazy chunk, fetched only by a terminal that wants it. When it cannot
+    // load, or loses its context later, it comes off again: xterm falls back to its DOM renderer, which it never stopped
+    // having. A WebGL cell is a whole number of device pixels (width floored, height ceiled), so the grid that fits depends
+    // on the renderer: every swap fits it again, and the program in the PTY hears the size that results.
+    let latest: { mode: Gpu; addon?: { dispose(): void } } | null = null;
+    const unavailable = (mode: Gpu) => {
+      if (mode !== "on" || told) return;
+      told = true;
+      flash(translate.current("terminal.gpuUnavailable"));
+    };
+    const setGpu = async (mode: Gpu) => {
+      if (latest?.mode === mode) return;
+      const old = latest?.addon;
+      // an import still on its way for an older request finds itself replaced and builds nothing
+      const request: NonNullable<typeof latest> = { mode };
+      latest = request;
+      drop(old);
+      if (old) refit();
+      if (!wantsGpu(mode)) return;
+      try {
+        const { WebglAddon } = await import("@xterm/addon-webgl");
+        if (!live || latest !== request) return;
+        const addon = new WebglAddon();
+        request.addon = addon;
+        addon.onContextLoss(() => {
+          if (request.addon !== addon) return;
+          drop(addon);
+          request.addon = undefined;
+          refit();
+          unavailable(mode);
+        });
+        term.loadAddon(addon);
+        refit();
+      } catch (e) {
+        // there is no row to show the reason on (Auto says nothing): the console keeps it for whoever asks why
+        console.warn("the GPU renderer could not start; this terminal keeps the standard renderer", e);
+        // a load that threw left the addon registered with the terminal: take it off
+        drop(request.addon);
+        request.addon = undefined;
+        if (live && latest === request) unavailable(mode);
+      }
+    };
+    attached.current = { term, open, find, clearFind, refreshFindTheme, setGpu, fit: refit };
+    void setGpu(current.current.gpu);
 
     term.onData(write);
     let mouseDown = false;
@@ -278,6 +344,7 @@ export function TerminalView(props: { session: Session }) {
     Object.assign(instance.term.options, xtermOptions(settings));
     instance.refreshFindTheme();
     instance.fit();
+    void instance.setGpu(settings.gpu);
   }, [settings]);
 
   useLayoutEffect(() => {
