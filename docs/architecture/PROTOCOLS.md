@@ -61,7 +61,7 @@ All Claude fixtures except `claude-stream-json-permission.jsonl` were recorded w
 - **Image** (`claude-image.jsonl`). The array `[{"type":"text",…},{"type":"image","source":{"type":"base64","media_type":"image/png","data":…}}]` is accepted as is (8×8 red PNG, answer "Red"). The fixture cuts `data` to 16 characters + `…`.
 - **Partial messages** (`claude-partial.jsonl`). `stream_event` lines have `event.type` `message_start` (`event.message.id` is the id of the `assistant` message that follows), `content_block_start`, `content_block_delta` (`delta.type`: `text_delta` {text}, `thinking_delta` {thinking, estimated_tokens}, `signature_delta`, `input_json_delta` {partial_json}), `content_block_stop`, `message_delta`, `message_stop`; each carries `api_message_id`. Per content block the order is start, deltas, the complete `assistant` line of that block, stop. A `can_use_tool` request can arrive before the `message_delta`/`message_stop` of the message that made the call.
 - **`system/init` is repeated at the start of every turn** with the same `session_id` (checked with an extra two-turn run, not a fixture), so `SessionStarted` must be emitted once per process.
-- Seen and ignored: `system/status`, `system/task_started`, `system/task_notification`, `system/thinking_tokens`. On Windows the shell tool can be called `PowerShell` instead of `Bash`.
+- Seen and ignored: `system/status`, `system/thinking_tokens`. On Windows the shell tool can be called `PowerShell` instead of `Bash`.
 - **Verified with** `claude 2.1.326` on 2026-11-17 (`live_claude_permission_turn`, `AC_LIVE=1`, see AGENTS.md): `--model haiku` answered as `claude-haiku-5-5`; the prompt "Create a file named live.txt containing the word ok" gave one `Write` permission, Allow, `live.txt` = `ok`, and the events `session_started … turn_completed` (7 without the deltas) with no `Error`. No field changed since the fixtures (2.1.325).
 
 ### Permission mode (claude 2.1.326, 2026-11-17, `claude-mode.jsonl`, `claude-plan.jsonl`)
@@ -117,7 +117,19 @@ Several picks of a multi-select question are joined with `, ` (`"Red, Blue"`); t
 
 **`ExitPlanMode`** (plan mode: `set_permission_mode` `plan`, or `--permission-mode plan`). The model writes its plan to a file (a `Write` permission ask for `~/.claude/plans/<name>.md`, with suggestions `setMode acceptEdits` and `addDirectories`), loads the tool with `ToolSearch` (`select:ExitPlanMode`, deferred tools), then calls it: `can_use_tool` with `input {plan:"<markdown>", planFilePath:"<path>"}` and no suggestions. Allow with `updatedInput` = the input unchanged: the CLI leaves plan mode (`system/status` `permissionMode:"default"`) and the model carries out the plan, asking for each write as usual. A deny is how the user asks for changes (the user's words as `message`); it was not recorded, and it is expected to keep plan mode and hand the message to the model, as for any denied tool. The app shows it as a permission card that prints `plan` whole, with "Approve plan" and "Revise the plan" on the two buttons.
 
+### Subagents (claude 2.x, 2026-11-18, `claude-subagent.jsonl`)
+
+The raw stream-json recording shows an `assistant` calling `Agent` (named `Task` in older CLIs) with `input {description, prompt, subagent_type}`. The adapter keeps the parent tool's `ToolStarted` and `ToolFinished`. The task events use the same `tool_use_id` as that row:
+
+- `system/task_started {task_id, tool_use_id, description, subagent_type, is_backgrounded, …}` emits `TaskStarted` with the description, agent type, and background flag.
+- `system/task_progress {task_id, tool_use_id, description, usage, …}` emits `TaskProgress` with the latest activity description.
+- `system/task_updated {task_id, patch: {status, end_time}}` is ignored. `system/task_notification {task_id, tool_use_id, status, output_file, summary?, …}` emits `TaskFinished` with the status (`completed`, `failed`, or `stopped`) and optional summary. An unrecognized status maps to `failed`.
+
+Only `task_started` lines with `task_type: "local_agent"` (a subagent) or `is_backgrounded: true` (a shell left running in the background, `task_type: "local_bash"`, no agent type) start a task; a foreground tool that is stopped also gets `task_started`/`task_notification` (`claude-interrupt.jsonl`) and stays a plain tool row. Progress and the notification count only for a started task. A task line without `tool_use_id` is ignored. Claude never sends file-change events, so the Changes tab does not refresh by itself for files a subagent edits (as for the main agent); Refresh reads them. Inner `assistant` and `user` lines carry a non-empty `parent_tool_use_id` and are omitted from the top-level transcript. The parent agent's lines have `parent_tool_use_id: null`. Subagent `control_request` permission asks still reach the user.
+
 ## 2. Codex (chat mode)
+
+Codex collab and subagent tools require experimental features that the app leaves disabled.
 
 ### Spawn
 
