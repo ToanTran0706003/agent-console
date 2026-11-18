@@ -1421,11 +1421,17 @@ export class FakeApi implements Api {
   // ---- M4 composer: files ----
   /** What `pickFiles` resolves with. Stays set until a test changes it. */
   nextPickedFiles: string[] = [];
+  clipboardPaths: string[] = [];
   private fileDropHandlers = new Set<(paths: string[]) => void>();
 
   async pickFiles(): Promise<string[]> {
     this.log("pickFiles");
     return [...this.nextPickedFiles];
+  }
+
+  async attachmentsFromClipboard(): Promise<string[]> {
+    this.log("attachmentsFromClipboard");
+    return [...this.clipboardPaths];
   }
 
   onFileDrop(handler: (paths: string[]) => void): () => void {

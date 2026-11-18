@@ -413,6 +413,10 @@ export class TauriApi implements Api {
     return (await open({ multiple: true, directory: false })) ?? [];
   }
 
+  attachmentsFromClipboard(): Promise<string[]> {
+    return invoke("attachments_from_clipboard");
+  }
+
   onFileDrop(handler: (paths: string[]) => void): () => void {
     let cancelled = false;
     // `onDragDropEvent` is async but callers need a synchronous unsubscribe, as in `on`

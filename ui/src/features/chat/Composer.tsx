@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -55,6 +55,8 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
   const sending = useRef(false);
+  const imeActive = useRef(false);
+  const pastePending = useRef(false);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
@@ -121,6 +123,24 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const attach = useCallback((files: string[]) => useUnsent.getState().set(id, { attachments: withFiles((useUnsent.getState().bySession[id] ?? NOTHING).attachments, files) }), [id]);
   // files dropped on the window join the message of the session on screen
   useEffect(() => api.onFileDrop(attach), [api, attach]);
+
+  const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (imeActive.current) return;
+    const { files, items } = e.clipboardData;
+    if (!files?.length && !Array.from(items ?? []).some(item => item.type.startsWith("image/"))) return;
+    e.preventDefault();
+    if (pastePending.current) return;
+
+    pastePending.current = true;
+    try {
+      const paths = await api.attachmentsFromClipboard();
+      if (paths.length > 0) attach(paths);
+    } catch (error) {
+      flash(errorText(error));
+    } finally {
+      pastePending.current = false;
+    }
+  };
 
   // Esc stops the agent while the box is empty. In another field (the reason of a permission card) it is that field's.
   useHotkey(
@@ -245,6 +265,9 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
             setClosed(false);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onCompositionStart={() => { imeActive.current = true; }}
+          onCompositionEnd={() => { imeActive.current = false; }}
           onFocus={e => {
             setCaret(caretOf(e.currentTarget));
             setFocused(true);
