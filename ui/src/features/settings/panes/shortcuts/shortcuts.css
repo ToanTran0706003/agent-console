@@ -4,9 +4,10 @@
 .shortcuts-search { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
 .shortcuts-search > .input { flex: 1; min-width: 0; }
 .shortcuts-count { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.shortcuts-binding { display: flex; align-items: center; width: 160px; }
-.shortcuts-binding .shortcuts-combo-trigger { width: 136px; }
-.shortcuts-binding .shortcuts-combo { width: 116px; }
+.shortcuts-binding { display: flex; align-items: center; position: relative; width: 160px; }
+.shortcuts-binding .shortcuts-combo-trigger { width: 160px; padding: 0; }
+.shortcuts-binding .shortcuts-combo { width: 160px; height: var(--h-xs); padding-right: var(--space-6); }
+.shortcuts-binding > .tooltip-trigger:last-child { position: absolute; right: 0; }
 .shortcuts-badge-slot { display: inline-flex; min-width: 72px; min-height: 20px; vertical-align: middle; }
 .shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
 .shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
@@ -25,7 +26,8 @@
 .shortcuts-pane .settings-shortcuts td { width: 320px; }
 .shortcuts-pane .settings-shortcuts th { padding-right: var(--space-2); }
 @media (max-width: 1100px) {
-  .shortcuts-pane .settings-shortcuts tr { display: flex; flex-direction: column; padding-block: var(--space-3); border-top: 1px solid var(--border); }
+  .shortcuts-pane .settings-shortcuts tr { display: flex; flex-direction: column; padding-block: var(--space-3); border-top: 0; }
+  .shortcuts-pane .settings-shortcuts tr:not([hidden]) ~ tr { border-top: 1px solid var(--border); }
   .shortcuts-pane .settings-shortcuts tr[hidden] { display: none; }
   .shortcuts-pane .settings-shortcuts th, .shortcuts-pane .settings-shortcuts td { padding: 0; border: 0; }
   .shortcuts-pane .settings-shortcuts td { width: 100%; margin-top: var(--space-2); }

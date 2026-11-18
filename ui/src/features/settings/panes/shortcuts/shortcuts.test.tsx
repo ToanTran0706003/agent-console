@@ -7,6 +7,7 @@ import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 import { settingsRegistry } from "../../registry";
 import css from "./shortcuts.css?raw";
+import settingsCss from "../../settings.css?raw";
 import en from "../../../../i18n/settings/k.en";
 import viCopy from "../../../../i18n/settings/k.vi";
 import App from "../../../../app/App";
@@ -18,6 +19,76 @@ beforeEach(() => setLanguage("en"));
 
 const PALETTE = "Jump to sessions, projects and settings";
 const change = (name = PALETTE) => screen.getByRole("button", { name: `Change shortcut for ${name}` });
+
+// S-SE-6
+it("C10 gives the first visible filtered row no top edge and retains later separators", async () => {
+  const { user, container } = renderWithApi(<><style>{settingsCss}</style><SettingsPage initialSection="shortcuts" /></>);
+  await screen.findByText("Ctrl+K");
+  await user.type(screen.getByRole("searchbox", { name: "Find shortcuts" }), "ctrl+shift");
+  const rows = [...container.querySelectorAll(".settings-shortcuts tr:not([hidden])")];
+  expect(rows.length).toBeGreaterThan(1);
+  expect(rows[0]!.previousElementSibling).not.toBeNull();
+  const rules = [...container.querySelector("style")!.sheet!.cssRules] as CSSStyleRule[];
+  const border = (cell: Element) => rules.filter(rule => rule.selectorText && cell.matches(rule.selectorText) && rule.style.getPropertyValue("border-top")).at(-1)?.style.getPropertyValue("border-top");
+  expect(parseFloat(border(rows[0]!.firstElementChild!)!)).toBe(0);
+  expect(border(rows[1]!.firstElementChild!)).toBe("1px solid var(--border)");
+});
+
+// S-SE-6
+it.each(["New Claude session", "New Codex session"])("C10 leaves %s unassigned without Disabled or Enable even with an empty override", async name => {
+  const { api } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const row = (await screen.findByText(name)).closest("[data-row]") as HTMLElement;
+  const check = () => {
+    expect(within(row).getByText("Unassigned")).toBeVisible();
+    expect(within(row).queryByText("Disabled")).toBeNull();
+    expect(within(row).queryByRole("button", { name: /Enable/ })).toBeNull();
+  };
+  check();
+  const action = shortcutActions.find(action => action.labelKey === (name.includes("Claude") ? "settings.shortcut.new-claude-session" : "settings.shortcut.new-codex-session"))!;
+  act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { ...api.seed.settings.shortcuts, bindings: { [action.id]: [] } } }));
+  check();
+});
+
+// S-SE-6
+it("C10 distinguishes chip Remove from row Disable with separate glyphs and tooltips", async () => {
+  const { user } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
+  const remove = await screen.findByRole("button", { name: `Remove Ctrl+K binding for ${PALETTE}` });
+  const disable = screen.getByRole("button", { name: `Disable ${PALETTE}` });
+  expect(remove.closest(".shortcuts-binding")).not.toBeNull();
+  expect(getComputedStyle(remove.closest(".tooltip-trigger")!).position).toBe("absolute");
+  expect(getComputedStyle(remove.closest(".shortcuts-binding")!).position).toBe("relative");
+  expect(remove.querySelector("svg")!.innerHTML).not.toBe(disable.querySelector("svg")!.innerHTML);
+  await user.hover(disable);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Disable shortcut");
+});
+
+// S-SE-6
+it("C10 renders Add and Enable as small outlined actions", async () => {
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const add = await screen.findByRole("button", { name: `Add binding for ${PALETTE}` });
+  expect(add).toHaveClass("btn", "btn-outline", "btn-xs");
+  await user.click(screen.getByRole("button", { name: `Disable ${PALETTE}` }));
+  const enable = await screen.findByRole("button", { name: `Enable with default keys for ${PALETTE}` });
+  expect(enable).toHaveClass("btn", "btn-outline", "btn-xs");
+  expect(screen.getByRole("button", { name: `Add binding for ${PALETTE}` })).toHaveClass("btn-xs");
+});
+
+// S-SE-6
+it("C10 updates the settings search hint after rebinding without remounting", async () => {
+  const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Ctrl+K");
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  const hint = () => container.querySelector(".settings-search > kbd");
+  expect(hint()).toHaveTextContent("Ctrl F");
+  await user.click(screen.getByRole("button", { name: "Change shortcut for Search settings" }));
+  fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(hint()).toHaveTextContent("Ctrl Shift F"));
+  expect(screen.getByRole("combobox", { name: "Search settings" })).toBe(search);
+  await user.click(screen.getByRole("button", { name: "Disable Search settings" }));
+  await waitFor(() => expect(hint()).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Enable with default keys for Search settings" }));
+  await waitFor(() => expect(hint()).toHaveTextContent("Ctrl F"));
+});
 
 // S-SE-6: paired handlers consume fixed binding slots, not a list of alternatives.
 it("paired permission slots offer no Add binding control", async () => {
