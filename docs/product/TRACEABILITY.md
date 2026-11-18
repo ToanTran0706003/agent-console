@@ -153,15 +153,12 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 ## Accepted gaps
 
 - S-BG-7: P2 background in progress 19/11; tests land with BG-R1..R4 / BG-U1..U5.
-- S-DB-3: query engine is package DB-R2 (docs/design/DB_CLIENT.md §11), not started.
 - S-DB-4: agent tool is package DB-R3, not started.
-- S-DB-5: UI shell is package DB-U1, waiting for the DB-R1 contract (BOARD 16:08).
 - S-DB-7: settings pane is package DB-U3, after DB-R3.
 - S-DB-8: project binding is package DB-U3, after DB-R3.
 - S-DB-9: agent activity list and tool card are package DB-U3, after DB-R3.
 - S-SE-3: the Terminal pane, spawn environment and proxy are covered, except: terminal.29 ligatures (not started: `@xterm/addon-ligatures` reads system fonts through Node APIs and does not run in WebView2); terminal.7c, 10, 34, 39 and 40 (TUI wheel reports and the split-pane rows: the app has no split panes or mouse-mode forwarding); floating-workspace.1-3 (a floating terminal panel, which does not exist; the pane has no S-SE id of its own).
 - S-SE-4: the Agents pane is covered by AgentsSection and start-mode tests, except agents.14 (share Codex history across accounts): not built, because it links session folders between Codex account homes (data-loss risk) and belongs to the accounts plan (docs/design/ORCA_ACCOUNTS.md, S-AC-3).
-- S-SE-6: rebinding is covered, except the keybindings file (shortcuts.2/3/4): decided (build). The Rust side is on main: the settings block stays authoritative, the app writes `<data>/keybindings.json` after every change, and `keybindings_path` and `keybindings_reload` (`crates/ac-core/src/keybindings_file.rs`) give the path and a reload with diagnostics. The UI half, the pane header with the path, Open and Reveal, and Reload with diagnostics, is in review on ui/keybindings-file, not merged.
 - S-SE-7: Chat appearance, sending behavior, per-turn diff summaries and the New divider using the last-seen sequence in the UI store are implemented and covered by tests, except chat.17 (continue chats when a usage limit resets): not built, because it needs the reset time from the agent's usage-limit message, which Claude and Codex may not expose, and an unattended resume spends money.
 - S-SE-10: General is covered, except general.7b, closing the app or choosing Quit in the tray with running sessions does not ask (`src-tauri/src/main.rs` close handler, `src-tauri/src/tray.rs`); it is built on ui/quit-confirm and rust/quit-confirm, not merged.
 - S-SE-11: one part is still open, the rest is covered. A multi-line terminal command is sent as written, then Enter: ORCA_SETTINGS.md quick-commands.8d says "flattened to one shell command list" but names no separator, and none fits every shell the user can pick.
