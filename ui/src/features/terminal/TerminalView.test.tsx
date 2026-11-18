@@ -407,6 +407,75 @@ test("copy applies the gutter flag live and retains trailing blanks", () => {
   expect(write).toHaveBeenLastCalledWith(selected);
 });
 
+// S-SE-3 (terminal.12)
+test.each([
+  { copyOnSelect: true, trimsGutter: true },
+  { copyOnSelect: false, trimsGutter: true },
+  { copyOnSelect: true, trimsGutter: false },
+  { copyOnSelect: false, trimsGutter: false },
+])("real copy respects live gutter and copy-on-select flags: %j", ({ copyOnSelect, trimsGutter }) => {
+  const { api, container, unmount } = renderWithApi(<TerminalView session={terminalSession()} />);
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: {
+    ...api.seed.settings.terminal, copy_on_select: copyOnSelect, copy_trims_gutter: trimsGutter,
+  } }));
+  const host = container.querySelector(".term-host")!;
+  const input = document.createElement("textarea");
+  host.append(input);
+  const selected = "  first  \r\n    second\t";
+  const stripped = "first  \r\n  second\t";
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  term.getSelection.mockReturnValue(selected);
+  term.onSelectionChange.mock.calls[0]![0]();
+  if (copyOnSelect) expect(write).toHaveBeenLastCalledWith(trimsGutter ? stripped : selected);
+  else expect(write).not.toHaveBeenCalled();
+
+  // Model xterm's bubbling handler, which otherwise overwrites copy-on-select's stripped text.
+  const setData = vi.fn();
+  const xtermCopy = vi.fn((event: Event) => {
+    (event as ClipboardEvent).clipboardData!.setData("text/plain", selected);
+    event.preventDefault();
+  });
+  host.addEventListener("copy", xtermCopy);
+  const copyEvent = () => {
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { setData } });
+    return event;
+  };
+  const event = copyEvent();
+  fireEvent(input, event);
+  expect(setData).toHaveBeenCalledExactlyOnceWith("text/plain", trimsGutter ? stripped : selected);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xtermCopy).toHaveBeenCalledTimes(trimsGutter ? 0 : 1);
+
+  // A detached terminal must no longer intercept copy events.
+  unmount();
+  setData.mockClear();
+  xtermCopy.mockClear();
+  fireEvent(input, copyEvent());
+  expect(xtermCopy).toHaveBeenCalledOnce();
+  expect(setData).toHaveBeenCalledExactlyOnceWith("text/plain", selected);
+  term.getSelection.mockReturnValue("sel");
+});
+
+// S-SE-3 (terminal.12)
+test("real copy without a terminal selection or clipboard data is left alone", () => {
+  const { container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const host = container.querySelector(".term-host")!;
+  const next = vi.fn();
+  host.addEventListener("copy", next);
+  const setData = vi.fn();
+  const empty = new Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(empty, "clipboardData", { value: { setData } });
+  term.getSelection.mockReturnValueOnce("");
+  fireEvent(host, empty);
+  expect(empty.defaultPrevented).toBe(false);
+  expect(setData).not.toHaveBeenCalled();
+  const unavailable = new Event("copy", { bubbles: true, cancelable: true });
+  fireEvent(host, unavailable);
+  expect(unavailable.defaultPrevented).toBe(false);
+  expect(next).toHaveBeenCalledTimes(2);
+});
+
 // S-SE-3 (input.1)
 test("middle-click with an empty private buffer never reads the clipboard", () => {
   const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);

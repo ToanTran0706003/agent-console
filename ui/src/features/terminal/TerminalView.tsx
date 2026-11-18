@@ -276,6 +276,16 @@ export function TerminalView(props: { session: Session }) {
     };
     el.addEventListener("mousedown", startSelection, true);
     window.addEventListener("mouseup", finishSelection, true);
+    const copy = (event: ClipboardEvent) => {
+      if (!current.current.copy_trims_gutter || !event.clipboardData) return;
+      const selected = term.getSelection();
+      if (!selected) return;
+      event.clipboardData.setData("text/plain", stripCommonIndent(selected));
+      event.preventDefault();
+      // Capture runs before xterm's bubbling copy handler, which would write the raw selection again.
+      event.stopImmediatePropagation();
+    };
+    el.addEventListener("copy", copy, true);
     term.onSelectionChange(() => {
       // xterm emits the completed selection during mouseup. A search refresh can also run mid-drag.
       const selectingWithMouse = selectionMouseUp !== null && selectionMouseUp.eventPhase !== Event.NONE;
@@ -380,6 +390,7 @@ export function TerminalView(props: { session: Session }) {
       contrast.removeEventListener("change", contrastChanged);
       el.removeEventListener("mousedown", startSelection, true);
       window.removeEventListener("mouseup", finishSelection, true);
+      el.removeEventListener("copy", copy, true);
       el.removeEventListener("contextmenu", paste, true);
       el.removeEventListener("auxclick", paste, true);
       osc.dispose();
