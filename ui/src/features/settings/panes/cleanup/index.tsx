@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
 import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
-import { useT } from "../../../../i18n";
+import { formatDateTime, locales, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
@@ -9,8 +9,10 @@ import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
+import { Tooltip } from "../../../../ui/Tooltip";
 import { ActivityList } from "../../../cleanup/ActivityList";
 import { CandidateDialog } from "../../../cleanup/CandidateDialog";
+import { formatSize } from "../../../files/tree";
 import type { PreferenceProps } from "../../controls";
 import { NumberField } from "../../primitives/NumberField";
 import { Segmented } from "../../primitives/Segmented";
@@ -35,6 +37,17 @@ export function CleanupSection({ visible }: PreferenceProps) {
   const needsConfirmation = rulesChanged || (enabled && cleanup.confirmed_rules_hash === null);
   const disabled = busy || review !== null;
   const lastRun = cleanup.runs[0];
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const nextAt = preview?.next_run_at;
+  const remaining = nextAt ? Date.parse(nextAt) - now : 0;
+  const minutes = Math.ceil(remaining / 60000);
+  const relative = remaining <= 0 ? t("settings.wc.due") : remaining < 60000 ? t("settings.wc.underMinute") : new Intl.RelativeTimeFormat(locales[language]).format(minutes < 60 ? minutes : minutes < 1440 ? Math.round(minutes / 60) : Math.round(minutes / 1440), minutes < 60 ? "minute" : minutes < 1440 ? "hour" : "day");
+  const nextLabel = nextAt ? t("settings.wc.nextRun", { when: relative, at: formatDateTime(nextAt) }) : "";
+  const lastLabel = lastRun ? [lastRun.error ? t("settings.wc.runError", { when: formatDateTime(lastRun.at), error: lastRun.error }) : t("settings.wc.lastRun", { when: formatDateTime(lastRun.at) }), lastRun.freed_bytes === null ? "" : t("settings.wc.freed", { size: formatSize(lastRun.freed_bytes, language) })].filter(Boolean).join(" · ") : t("settings.wc.never");
 
   useEffect(() => {
     let live = true;
@@ -100,7 +113,10 @@ export function CleanupSection({ visible }: PreferenceProps) {
     {/* One group, rows like every other pane: status and the review action, then the rule-change notice (UI review G1 02:06). */}
     {/* One row: the status, or while rules await review the notice with a single primary action (UI review 02:21). */}
     {(visible("cleanup.status") || needsConfirmation) && <SettingsGroup>
-      <SettingsRow id="cleanup.status" label={t(!enabled ? "settings.wc.off" : needsConfirmation ? "settings.wc.paused" : "settings.wc.on")} description={needsConfirmation ? t("settings.wc.notice") : [busy ? t("settings.wc.checking") : preview ? (preview.remove.length ? t("settings.wc.count", { count: preview.remove.length }) : t("settings.wc.none")) : "", lastRun ? t("settings.wc.lastRun", { when: new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(lastRun.at)) }) : t("settings.wc.never")].filter(Boolean).join(" · ")}>
+      <SettingsRow id="cleanup.status" label={t(!enabled ? "settings.wc.off" : needsConfirmation ? "settings.wc.paused" : "settings.wc.on")} description={needsConfirmation ? t("settings.wc.notice") : busy ? t("settings.wc.checking") : preview ? (preview.remove.length ? t("settings.wc.count", { count: preview.remove.length }) : t("settings.wc.none")) : undefined} hint={<span className="cleanup-status">
+        <Tooltip content={lastLabel}><span className={`cleanup-status-line${lastRun?.error ? " settings-error" : ""}`} role={lastRun?.error ? "status" : undefined} aria-label={lastLabel}>{lastRun?.error && <Icon name="alert" size={14} />}{lastLabel}</span></Tooltip>
+        {!busy && nextAt && <Tooltip content={nextLabel}><span className="cleanup-status-line" aria-label={nextLabel}>{nextLabel}</span></Tooltip>}
+      </span>}>
         <button type="button" className={`btn btn-sm ${needsConfirmation ? "btn-default" : "btn-outline"}`} disabled={disabled} onClick={openReview}>{t("settings.wc.review")}</button>
       </SettingsRow>
     </SettingsGroup>}

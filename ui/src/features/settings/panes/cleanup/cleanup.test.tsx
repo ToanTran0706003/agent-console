@@ -1,14 +1,124 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
 import type { CleanupRun } from "../../../../bindings/CleanupRun";
 import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
-import { en, setLanguage, t } from "../../../../i18n";
+import { en, formatDateTime, setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-13: wc.1 distinguishes the under-a-minute boundary and an absent schedule.
+it.each([
+  [30000, "Next run: in under a minute"],
+  [60000, "Next run: in 1 minute"],
+  [0, "Next run: just now"],
+  [null, null],
+] as const)("S-SE-13 next run boundary %s displays %s without inventing freed bytes", async (delay, expected) => {
+  const { api, cleanupPreview } = setup();
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: delay === null ? null : new Date(now + delay).toISOString() });
+  api.seed.settings.cleanup.runs = [{ ...run, freed_bytes: null }];
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const review = await screen.findByRole("button", { name: "Review worktrees" });
+  await waitFor(() => expect(review).toBeEnabled());
+  const status = within(container.querySelector('[data-row="cleanup.status"]')! as HTMLElement);
+  if (expected) expect(status.getByText(text => text.startsWith(expected))).toBeVisible();
+  else expect(status.queryByText(/Next run:/)).not.toBeInTheDocument();
+  expect(status.queryByText(/Freed:/)).not.toBeInTheDocument();
+});
+
+// S-SE-13: wc.1 scheduled time and disk savings are visible in the status row.
+it.each(["en", "vi"] as const)("S-SE-13 status shows relative and absolute next run and last freed size in %s", async language => {
+  const { api, cleanupPreview } = setup();
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const next = new Date(now + 30 * 60000).toISOString();
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: next });
+  api.seed.settings.cleanup.runs = [{ ...run, freed_bytes: 1536 }];
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  act(() => setLanguage(language));
+  const status = within(container.querySelector('[data-row="cleanup.status"]')! as HTMLElement);
+  expect(await status.findByText(language === "en" ? /Next run: in 30 minutes/ : /Lần chạy tiếp theo: sau 30 phút/)).toHaveTextContent(formatDateTime(next));
+  expect(status.getByText(language === "en" ? /Freed: 1.5 KB/ : /Đã giải phóng: 1,5 KB/)).toHaveTextContent(formatDateTime(run.at));
+});
+
+// S-SE-13: wc.12a keeps failed empty runs visible in both status and history.
+it.each(["en", "vi"] as const)("S-SE-13 run-level errors have time, danger icon and status semantics in %s", async language => {
+  const { api } = setup();
+  api.seed.settings.cleanup.runs = [{ ...run, trigger: "rule_change", removed: [], errors: [], error: "Repository is unavailable" }];
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  act(() => setLanguage(language));
+  const row = within(container.querySelector('[data-row="cleanup.status"]')! as HTMLElement);
+  const activity = within(container.querySelector('[data-row="cleanup.activity"]')! as HTMLElement);
+  for (const area of [row, activity]) {
+    const failure = area.getByRole("status");
+    expect(failure).toBeVisible();
+    expect(failure).toHaveClass("settings-error");
+    expect(failure).toHaveTextContent("Repository is unavailable");
+    expect(failure).toHaveTextContent(formatDateTime(run.at));
+    expect(failure.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  }
+  expect(activity.getByRole("button", { name: language === "en" ? /After a rule change.*Couldn't finish/ : /Sau khi đổi quy tắc.*Không thể hoàn tất/ })).toHaveAttribute("aria-expanded", "true");
+});
+
+// S-SE-13: wc.12b receipts must survive removal from the live session store.
+it.each(["en", "vi"] as const)("S-SE-13 removed receipts retain title, project, every reason and freed size in %s", async language => {
+  const { api } = setup();
+  api.seed.settings.cleanup.runs = [{ ...run, errors: [], removed: [
+    { ...run.removed[0]!, title: "Saved receipt title", project: "Receipt project", reasons: ["merged", "unchanged", "inactive"], freed_bytes: 1536 },
+    { session_id: "gone-branch", title: "", branch: "fallback/branch", project: "Other project", reasons: [], freed_bytes: 0 },
+    { session_id: "gone-id", title: "", branch: "", project: "Final project", reasons: [], freed_bytes: null },
+  ] }];
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  act(() => setLanguage(language));
+  const activity = within(container.querySelector('[data-row="cleanup.activity"]')! as HTMLElement);
+  const receipt = within(activity.getByText("Saved receipt title").closest("li")!);
+  for (const text of ["Receipt project", "feature/orders", ...(language === "en" ? ["Merged", "Unchanged", "Inactive", "Freed: 1.5 KB"] : ["Đã gộp", "Không thay đổi", "Không hoạt động", "Đã giải phóng: 1,5 KB"])]) expect(receipt.getByText(text)).toBeVisible();
+  const branch = within(activity.getByText("fallback/branch").closest("li")!);
+  expect(branch.getByText("Other project")).toBeVisible();
+  expect(branch.getByText(language === "en" ? "Freed: 0 B" : "Đã giải phóng: 0 B")).toBeVisible();
+  const id = within(activity.getByText("gone-id").closest("li")!);
+  expect(id.getByText("Final project")).toBeVisible();
+  expect(id.getByText(language === "en" ? "Freed size unavailable" : "Chưa có dung lượng đã giải phóng")).toBeVisible();
+});
+// S-SE-13: confirming a rule change can run cleanup in the backend; repeated clicks stay one run.
+it("S-SE-13 pending confirmation is disabled and busy and repeated clicks produce one receipt", async () => {
+  const api = new FakeApi();
+  api.seed.settings.cleanup = { ...api.seed.settings.cleanup, unchanged: true };
+  expect((await api.cleanupPreview()).remove.length).toBeGreaterThan(0);
+  const original = api.cleanupConfirmRules.bind(api);
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const confirm = vi.spyOn(api, "cleanupConfirmRules").mockImplementation(async () => { await pending; await original(); });
+  const manual = vi.spyOn(api, "cleanupRun");
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const review = await screen.findByRole("button", { name: "Review worktrees" });
+  await waitFor(() => expect(review).toBeEnabled());
+  await user.click(review);
+  const dialog = await screen.findByRole("dialog");
+  const button = within(dialog).getByRole("button", { name: "Confirm rules" });
+  await user.click(button);
+  await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("aria-busy", "true");
+  expect(within(dialog).getByRole("button", { name: "Clean up now" })).toBeDisabled();
+  await user.dblClick(button);
+  expect(confirm).toHaveBeenCalledOnce();
+  await act(async () => finish());
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(api.seed.settings.cleanup.runs).toHaveLength(1);
+  expect(api.seed.settings.cleanup.runs[0]?.trigger).toBe("rule_change");
+  expect(manual).not.toHaveBeenCalled();
+});
+
 const preview: CleanupPreview = {
   next_run_at: null,
   remove: [

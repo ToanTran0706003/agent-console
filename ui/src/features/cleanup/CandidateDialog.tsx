@@ -17,7 +17,7 @@ export function CandidateDialog({ preview, busy, error, needsConfirmation, onKee
     closeLabel={busy ? undefined : t("common.close")} onClose={() => { if (!busy) onClose(); }}
     footer={<>
       <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
-      {needsConfirmation && <button type="button" className="btn btn-outline" disabled={busy} onClick={onConfirm}>{t("settings.wc.confirm")}</button>}
+      {needsConfirmation && <button type="button" className="btn btn-outline" disabled={busy} aria-busy={busy} onClick={onConfirm}>{t("settings.wc.confirm")}</button>}
       <button type="button" className="btn btn-destructive" disabled={busy || !preview.remove.length} aria-busy={busy} onClick={onRun}><Icon name="trash" />{t("settings.wc.clean")}</button>
     </>}>
     <div className="cleanup-candidates" aria-busy={busy}>
