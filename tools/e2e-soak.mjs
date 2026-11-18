@@ -64,11 +64,12 @@ const idle = async (ids, poll = 250) => { for (let i = 0; i < 1200; i++) { const
 
 /** The app and every process under it; WebView2 and the fake agents are counted apart. */
 function sample() {
-  const all = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,HandleCount,ThreadCount,WorkingSetSize,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
-  const kids = new Map();
+  const all = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate,HandleCount,ThreadCount,WorkingSetSize,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
+  const kids = new Map(), born = p => Number(/\d+/.exec(p.CreationDate)?.[0] ?? 0);
   for (const p of all) { if (!kids.has(p.ParentProcessId)) kids.set(p.ParentProcessId, []); kids.get(p.ParentProcessId).push(p); }
-  const tree = [], stack = [APP_PID];
-  while (stack.length) for (const c of kids.get(stack.pop()) ?? []) { if (c.ProcessId !== APP_PID) { tree.push(c); stack.push(c.ProcessId); } }
+  // Windows reuses process ids, and a parent id is never updated: a "child" older than its parent is someone else's
+  const tree = [], stack = [all.find(p => p.ProcessId === APP_PID)].filter(Boolean);
+  while (stack.length) { const parent = stack.pop(); for (const c of kids.get(parent.ProcessId) ?? []) if (c.ProcessId !== APP_PID && born(c) >= born(parent)) { tree.push(c); stack.push(c); } }
   const mb = b => Math.round(Number(b) / 1048576 * 10) / 10;
   const sum = (list, k) => list.reduce((a, p) => a + Number(p[k]), 0);
   const group = list => ({ count: list.length, ws_mb: mb(sum(list, 'WorkingSetSize')), private_mb: mb(sum(list, 'PrivatePageCount')), handles: sum(list, 'HandleCount'), threads: sum(list, 'ThreadCount'), cpu_s: Math.round((sum(list, 'KernelModeTime') + sum(list, 'UserModeTime')) / 1e6) / 10 });
