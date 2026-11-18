@@ -11,6 +11,7 @@
 .terminal-colour-grid .settings-field:nth-child(-n+2) { border-top: 0; }
 .terminal-launch textarea { width: 100%; font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
 .terminal-processes { overflow-x: auto; padding-block: var(--space-3); }
+.terminal-process-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .terminal-processes table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .terminal-processes th, .terminal-processes td { padding: var(--space-2) var(--space-1); text-align: left; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
 .terminal-processes th { font-weight: 500; color: var(--muted-foreground); }

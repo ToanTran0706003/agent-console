@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { APP_NAME } from "../../../../app/constants";
 import type { GeneralSettings } from "../../../../bindings/GeneralSettings";
 import type { OpenIn } from "../../../../bindings/OpenIn";
 import { useT } from "../../../../i18n";
+import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
@@ -44,9 +46,25 @@ function commandTokens(command: string): string[] {
 /** One app: name and command commit together on blur. */
 function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: OpenIn; index: number; last: boolean; draft: boolean; onChange(next: OpenIn): void; onRemove(): void; onMove(delta: number): void }) {
   const t = useT();
+  const api = useApi();
+  const warningId = useId();
   const savedCommand = commandText(app);
   const [label, setLabel] = useState(app.label), [program, setProgram] = useState(savedCommand);
   const [invalid, setInvalid] = useState(false);
+  const [commandFound, setCommandFound] = useState<boolean | null>(null);
+  // S-SE-10: arguments are not part of the executable checked on PATH.
+  useEffect(() => {
+    let current = true;
+    setCommandFound(null);
+    const [command] = commandTokens(program);
+    if (draft || !command) return;
+    const timer = setTimeout(() => {
+      void api.appCommandCheck(command).then(found => {
+        if (current) setCommandFound(found);
+      }, () => { if (current) setCommandFound(null); });
+    }, 300);
+    return () => { current = false; clearTimeout(timer); };
+  }, [api, program, draft]);
   useEffect(() => { setLabel(app.label); setProgram(savedCommand); }, [app.label, savedCommand]);
   const commit = () => {
     const [executable, ...extra] = commandTokens(program);
@@ -57,13 +75,14 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
   const name = app.label || t("settings.e.newApp");
   return <li className="open-in-app">
     <input className="input" aria-label={t("settings.e.appName", { n: index + 1 })} placeholder={t("settings.e.appNamePlaceholder")} value={label} onChange={e => setLabel(e.target.value)} onBlur={commit} />
-    <input className="input open-in-program" aria-label={t("settings.e.appCommand", { n: index + 1 })} placeholder={t("settings.e.commandPlaceholder")} spellCheck={false} value={program} onChange={e => setProgram(e.target.value)} onBlur={commit} />
+    <input className="input open-in-program" aria-label={t("settings.e.appCommand", { n: index + 1 })} aria-describedby={commandFound === false ? warningId : undefined} placeholder={t("settings.e.commandPlaceholder")} spellCheck={false} value={program} onChange={e => setProgram(e.target.value)} onBlur={commit} />
     <div className="open-in-row-actions">
       <Tooltip content={t("settings.e.moveUp", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveUp", { app: name })} disabled={draft || index === 0} onClick={() => onMove(-1)}><Icon name="chevron-up" size={14} /></button></Tooltip>
       <Tooltip content={t("settings.e.moveDown", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveDown", { app: name })} disabled={draft || last} onClick={() => onMove(1)}><Icon name="chevd" size={14} /></button></Tooltip>
       <Tooltip content={t("settings.e.remove", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.remove", { app: name })} onClick={onRemove}><Icon name="trash" size={14} /></button></Tooltip>
     </div>
     {invalid && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{t("settings.e.required")}</p>}
+    {commandFound === false && <p id={warningId} className="open-in-warning" role="status"><Icon name="alert" size={12} />{t("settings.e.commandNotFound", { app: APP_NAME })}</p>}
   </li>;
 }
 
