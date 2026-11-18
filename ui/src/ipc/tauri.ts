@@ -1,10 +1,11 @@
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { t } from "../i18n";
 import type { Account } from "../bindings/Account";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
@@ -75,6 +76,23 @@ export class TauriApi implements Api {
 
   settingsGet(): Promise<Settings> {
     return invoke<Settings>("settings_get");
+  }
+
+  // S-BG-1 S-BG-2 S-BG-3
+  pickImage(): Promise<string | null> {
+    return open({ multiple: false, directory: false, filters: [{ name: t("settings.bg.imageFilter"), extensions: ["png", "jpg", "jpeg", "webp", "avif", "gif", "apng"] }] });
+  }
+
+  backgroundImport(path: string): Promise<Settings> {
+    return invoke<Settings>("background_import", { path });
+  }
+
+  backgroundClear(): Promise<Settings> {
+    return invoke<Settings>("background_clear");
+  }
+
+  backgroundUrl(file: string): string {
+    return convertFileSrc(file, "acbg");
   }
 
   settingsSet(patch: SettingsPatch): Promise<Settings> {
@@ -237,6 +255,14 @@ export class TauriApi implements Api {
 
   ptyKill(id: string): Promise<void> {
     return invoke<void>("pty_kill", { id });
+  }
+
+  ptyKillAll(): Promise<number> {
+    return invoke<number>("pty_kill_all");
+  }
+
+  appCommandCheck(command: string): Promise<boolean> {
+    return invoke<boolean>("app_command_check", { command });
   }
 
   accountsList(): Promise<Account[]> {

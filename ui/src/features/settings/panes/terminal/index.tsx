@@ -5,7 +5,9 @@ import type { PtyInfo } from "../../../../bindings/PtyInfo";
 import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
+import { useSessions } from "../../../../state/sessions";
 import { Icon } from "../../../../ui/Icon";
+import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { terminalColour } from "../../../terminal/theme";
@@ -20,10 +22,21 @@ function RunningTerminals() {
   const [list, setList] = useState<PtyInfo[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [stopped, setStopped] = useState<number | null>(null);
+  const sessions = useSessions(s => s.byId);
   const mounted = useRef(false);
-  const refresh = async (kill?: string) => {
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const refresh = async (kill?: string, all = false) => {
     setBusy(true);
+    setError("");
+    setStopped(null);
     try {
+      // S-SE-3: use the actual stopped count, not the possibly stale displayed list.
+      if (all) {
+        const count = await api.ptyKillAll();
+        if (mounted.current) { setStopped(count); setConfirm(false); }
+      }
       if (kill !== undefined) await api.ptyKill(kill);
       const next = await api.ptyList();
       if (mounted.current) { setList(next); setError(""); }
@@ -31,17 +44,31 @@ function RunningTerminals() {
     finally { if (mounted.current) setBusy(false); }
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
-  return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<button className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>}>
+  useEffect(() => {
+    if (!busy && !confirm && stopped !== null) refreshButton.current?.focus();
+  }, [busy, confirm, stopped]);
+  return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<div className="terminal-process-actions">
+    <button ref={refreshButton} className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
+    <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
+  </div>}>
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
-      {error && <p role="alert" className="settings-error">{error}</p>}
+      {error && !confirm && <p role="alert" className="settings-error">{error}</p>}
+      {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
-        <tbody>{list.map(info => <tr key={info.id}>
-          <td><Tooltip content={info.title ?? info.id}><span className="terminal-process-title" aria-label={info.title ?? info.id}>{info.title ?? info.id}</span></Tooltip></td>
+        <tbody>{list.map(info => {
+          const session = sessions[info.id] ?? sessions[info.id.replace(/:shell$/, "")];
+          const title = [info.title, session?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
+          return <tr key={info.id}>
+          <td><Tooltip content={title}><span className="terminal-process-title" aria-label={title}>{title}</span></Tooltip></td>
           <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{formatDateTime(info.started_at)}</time></td>
           <td><button className="btn btn-destructive btn-xs" type="button" disabled={busy} aria-label={t("settings.t.killNamed", { name: info.title ?? info.id })} onClick={() => void refresh(info.id)}><Icon name="stop" size={12} />{t("settings.t.kill")}</button></td>
-        </tr>)}</tbody></table>}
+        </tr>; })}</tbody></table>}
       {!busy && !list.length && <p role="status" className="settings-description settings-empty">{t("settings.t.empty")}</p>}
     </div>
+    {confirm && <Modal size="confirm" role="alertdialog" title={t("settings.t.killAll")} description={t("settings.t.killAllDescription", { n: list.length })} closeDisabled={busy} onClose={() => setConfirm(false)} footer={<>
+      <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void refresh(undefined, true)}><Icon name="stop" />{t("settings.t.killAll")}</button>
+    </>}>{error && <p role="alert" className="settings-error">{error}</p>}</Modal>}
   </SettingsGroup>;
 }
 
