@@ -31,6 +31,9 @@ pub const TOKEN_ENV: &str = "AC_DB_BRIDGE_TOKEN";
 
 #[cfg(windows)]
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
+/// A bridge that never connects must not leave a usable name and token behind (they sit in the agent's env).
+#[cfg(windows)]
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct BridgeLaunch {
     pub pipe: String,
@@ -483,7 +486,7 @@ impl BridgeServer {
     /// Register in the app's Tokio runtime context.
     #[cfg(windows)]
     pub fn register(&self, session_id: &str) -> CoreResult<BridgeLaunch> {
-        self.register_pipe(session_id, pipe_name(), AUTH_TIMEOUT)
+        self.register_pipe(session_id, pipe_name(), (CONNECT_TIMEOUT, AUTH_TIMEOUT))
     }
 
     #[cfg(windows)]
@@ -491,7 +494,7 @@ impl BridgeServer {
         &self,
         session_id: &str,
         pipe: String,
-        auth_timeout: Duration,
+        (connect_timeout, auth_timeout): (Duration, Duration),
     ) -> CoreResult<BridgeLaunch> {
         let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         if registry.closed {
@@ -506,7 +509,14 @@ impl BridgeServer {
         let expected = token.clone();
         let id = session_id.to_owned();
         let task = runtime.spawn(async move {
-            let _ = serve_pipe(listener, &id, expected, auth_timeout, &handler).await;
+            let _ = serve_pipe(
+                listener,
+                &id,
+                expected,
+                (connect_timeout, auth_timeout),
+                &handler,
+            )
+            .await;
         });
         registry
             .sessions
@@ -653,10 +663,14 @@ async fn serve_pipe(
     pipe: NamedPipeServer,
     session_id: &str,
     token: String,
-    auth_timeout: Duration,
+    (connect_timeout, auth_timeout): (Duration, Duration),
     handler: &ToolHandler,
 ) -> io::Result<()> {
-    pipe.connect().await?;
+    let Ok(connected) = time::timeout(connect_timeout, pipe.connect()).await else {
+        tracing::warn!("the database bridge did not connect in time; its pipe is closed");
+        return Ok(());
+    };
+    connected?;
     serve_authenticated(pipe, session_id, &token, auth_timeout, handler).await
 }
 
@@ -1276,9 +1290,23 @@ mod tests {
             let _existing = ServerOptions::new().max_instances(1).create(&name).unwrap();
             let server = BridgeServer::new(Arc::new(|_| panic!("pipe name already in use")));
             assert!(server
-                .register_pipe("s", name, Duration::from_secs(5))
+                .register_pipe("s", name, (CONNECT_TIMEOUT, Duration::from_secs(5)))
                 .is_err());
             assert!(server.registry.lock().unwrap().sessions.is_empty());
+        }
+
+        // S-DB-4
+        #[tokio::test]
+        async fn a_pipe_nobody_connects_to_closes_at_its_deadline() {
+            let server = BridgeServer::new(Arc::new(|_| panic!("nobody connected")));
+            let launch = server
+                .register_pipe("s", pipe_name(), (Duration::from_millis(100), AUTH_TIMEOUT))
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert!(
+                ClientOptions::new().open(&launch.pipe).is_err(),
+                "the name and token must die when the bridge never connected"
+            );
         }
 
         // S-DB-4
@@ -1289,7 +1317,7 @@ mod tests {
             let name = pipe_name();
             assert!(
                 server
-                    .register_pipe("s", name.clone(), Duration::from_secs(5))
+                    .register_pipe("s", name.clone(), (CONNECT_TIMEOUT, Duration::from_secs(5)))
                     .is_err(),
                 "registration must fail after close_all"
             );
