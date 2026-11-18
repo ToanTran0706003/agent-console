@@ -15,6 +15,7 @@ import { useTranscript } from "./transcript";
 
 export type View = "chat" | "grid" | "settings";
 export type SettingsSection = string;
+type PaletteMode = "all" | "files";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";
@@ -40,6 +41,7 @@ type UiData = {
   theme: Theme;
   language: Language;
   paletteOpen: boolean;
+  paletteMode: PaletteMode;
   detailsOpen: boolean;
   detailsTab: DetailsTab;
   dialog: Dialog | null;
@@ -70,7 +72,8 @@ type UiState = UiData & {
   setTheme(theme: Theme): void;
   /** Change the interface language and save it. (`i18n.setLanguage` only switches the display.) */
   setLanguage(language: Language): void;
-  setPaletteOpen(open: boolean): void;
+  setPaletteOpen(open: boolean, mode?: PaletteMode): void;
+  setPaletteMode(mode: PaletteMode): void;
   setDetailsOpen(open: boolean): void;
   /** Pick a tab of the Details pane; whether the pane is open stays as it is. */
   setDetailsTab(tab: DetailsTab): void;
@@ -100,6 +103,7 @@ const initial = (): UiData => ({
   theme: "system",
   language: "vi",
   paletteOpen: false,
+  paletteMode: "all",
   detailsOpen: false,
   detailsTab: "details",
   dialog: null,
@@ -174,7 +178,10 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ language });
     save({ language });
   },
-  setPaletteOpen: paletteOpen => { if (!paletteOpen || !anyOpen()) set({ paletteOpen }); },
+  setPaletteOpen: (paletteOpen, mode = "all") => {
+    if (!paletteOpen || !anyOpen()) set({ paletteOpen, paletteMode: paletteOpen ? mode : "all" });
+  },
+  setPaletteMode: paletteMode => { if (get().paletteOpen) set({ paletteMode }); },
   setDetailsOpen: detailsOpen => set({ detailsOpen }),
   setDetailsTab: detailsTab => set({ detailsTab }),
   openDetails: detailsTab => set({ detailsOpen: true, detailsTab }),
