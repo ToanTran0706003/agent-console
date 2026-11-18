@@ -50,10 +50,15 @@ test("S-SE-10 delete skips the dialog when the confirmation is off (the branch i
 // S-SE-10
 test("S-SE-10 putting a working agent to sleep asks first when the confirmation is on", async () => {
   const { api, user } = await open({ confirm_close_running: true });
+  const sleepIcon = screen.getByRole("menuitem", { name: "Sleep" }).querySelector("svg")!.innerHTML;
   await user.click(screen.getByRole("menuitem", { name: "Sleep" }));
   const dialog = await screen.findByRole("dialog");
   expect(api.calls.some(c => c.name === "sessionSleep")).toBe(false);
-  await user.click(screen.getByRole("button", { name: "Stop and sleep" }));
+  const confirm = screen.getByRole("button", { name: "Stop and sleep" });
+  expect(confirm).toHaveClass("btn-destructive");
+  expect(confirm.firstChild?.nodeName).toBe("svg");
+  expect(confirm.querySelector("svg")?.innerHTML).toBe(sleepIcon);
+  await user.click(confirm);
   await waitFor(() => expect(api.calls).toContainEqual({ name: "sessionSleep", args: ["s1"] }));
   expect(dialog).toHaveTextContent("Stop the running agent?");
 });

@@ -44,15 +44,17 @@ pub fn should_notify(
 }
 
 pub fn notification_text(kind: NotifyKind, lang: Language, title: &str) -> (String, String) {
-    let body = match (kind, lang) {
+    let body = match (kind, lang.resolved()) {
         (NotifyKind::Permission, Language::Vi) => "Cần bạn cho phép",
-        (NotifyKind::Permission, Language::En) => "Needs your permission",
+        (NotifyKind::Permission, Language::En | Language::System) => "Needs your permission",
         (NotifyKind::TurnDone, Language::Vi) => "Đã xong lượt, đang chờ bạn",
-        (NotifyKind::TurnDone, Language::En) => "Finished its turn and is waiting for you",
+        (NotifyKind::TurnDone, Language::En | Language::System) => {
+            "Finished its turn and is waiting for you"
+        }
         (NotifyKind::Error, Language::Vi) => "Gặp lỗi và đã dừng",
-        (NotifyKind::Error, Language::En) => "Stopped with an error",
+        (NotifyKind::Error, Language::En | Language::System) => "Stopped with an error",
         (NotifyKind::Exited, Language::Vi) => "Đã thoát",
-        (NotifyKind::Exited, Language::En) => "Has exited",
+        (NotifyKind::Exited, Language::En | Language::System) => "Has exited",
     };
     (title.into(), body.into())
 }
@@ -62,6 +64,28 @@ mod tests {
     use super::*;
     use crate::model::Language;
     use crate::model::SessionState::*;
+
+    // S-SE-8: the persisted System choice must work for every notification kind.
+    #[test]
+    fn se_system_language_notification_text() {
+        let language: Language = serde_json::from_str("\"system\"").unwrap();
+        for kind in [
+            NotifyKind::Permission,
+            NotifyKind::TurnDone,
+            NotifyKind::Error,
+            NotifyKind::Exited,
+        ] {
+            let text = notification_text(kind, language, "Session");
+            assert_eq!(
+                text,
+                notification_text(kind, language.resolved(), "Session")
+            );
+            assert!(
+                text == notification_text(kind, Language::Vi, "Session")
+                    || text == notification_text(kind, Language::En, "Session")
+            );
+        }
+    }
 
     fn should_notify(
         prev: SessionState,

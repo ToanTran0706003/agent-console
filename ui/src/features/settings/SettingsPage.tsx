@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { WindowControls } from "../../app/WindowControls";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
-import { t as translate, useT } from "../../i18n";
+import { setLanguage, t as translate, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
@@ -127,7 +127,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const save = async (id: string, patch: SettingsPatch) => {
     try {
       useSettings.getState().set(await api.settingsSet(patch));
-      if (patch.language) useUi.setState({ language: patch.language });
+      if (patch.language) setLanguage(patch.language);
       if (patch.theme) useUi.setState({ theme: patch.theme });
       setErrors(e => ({ ...e, [id]: "" }));
       return true;

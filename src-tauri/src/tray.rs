@@ -26,7 +26,7 @@ pub fn hides_on_close(window: &Window) -> bool {
 pub fn hide(window: &Window) -> tauri::Result<()> {
     let app = window.app_handle();
     if app.tray_by_id(ID).is_none() {
-        let vi = settings(app).is_none_or(|s| s.language == Language::Vi);
+        let vi = settings(app).is_none_or(|s| s.language.resolved() == Language::Vi);
         let open = MenuItem::with_id(
             app,
             "open",

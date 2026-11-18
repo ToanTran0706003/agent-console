@@ -12,7 +12,7 @@ import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { StatusBar } from "../features/statusbar/StatusBar";
-import { useT } from "../i18n";
+import { setLanguage, useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
@@ -87,6 +87,13 @@ function AppBody() {
   useSessionKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
+  useEffect(() => {
+    const update = () => {
+      if (useUi.getState().languageSetting === "system") setLanguage("system");
+    };
+    window.addEventListener("languagechange", update);
+    return () => window.removeEventListener("languagechange", update);
+  }, []);
   // a screen reader speaks the text in the language the page says it is in (index.html starts as `vi`)
   useEffect(() => {
     document.documentElement.lang = language;
@@ -130,7 +137,8 @@ function AppBody() {
     api.settingsGet().then(s => {
       if (!live) return;
       useSettings.getState().set(s);
-      useUi.setState({ theme: s.theme, language: s.language, sidebarCollapsed: s.sidebar.collapsed });
+      setLanguage(s.language);
+      useUi.setState({ theme: s.theme, sidebarCollapsed: s.sidebar.collapsed });
       setPhase({ name: "ready" });
     }, fail);
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).

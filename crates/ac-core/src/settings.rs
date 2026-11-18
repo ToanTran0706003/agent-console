@@ -85,6 +85,17 @@ impl SettingsService {
     }
 
     fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
+        if let Some(Some(value)) = &patch.worktree_root {
+            let trimmed = value.trim();
+            if trimmed.contains('\0')
+                || (!trimmed.is_empty() && !std::path::Path::new(trimmed).is_absolute())
+            {
+                return Err(CoreError::Invalid(
+                    "worktree_root must be an absolute path without NUL".into(),
+                ));
+            }
+            patch.worktree_root = Some((!trimmed.is_empty()).then(|| trimmed.to_owned()));
+        }
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
         }
@@ -280,6 +291,41 @@ mod tests {
         rows.map(|r| r.unwrap()).collect()
     }
 
+    // S-SE-5: invalid global roots reject the entire patch without writes or events.
+    #[test]
+    fn g2_global_root_validation_and_trimming() {
+        let (svc, db, sink) = service();
+        let before = svc.get().unwrap();
+        for root in ["relative", "../wt", "C:wt", "\\wt", "C:\\wt\0bad"] {
+            assert!(
+                svc.set(SettingsPatch {
+                    worktree_root: Some(Some(root.into())),
+                    language: Some(Language::En),
+                    ..Default::default()
+                })
+                .is_err(),
+                "accepted {root:?}"
+            );
+            assert_eq!(svc.get().unwrap(), before);
+            assert!(keys(&db).is_empty());
+            assert!(sink.events().is_empty());
+        }
+        for (input, expected) in [
+            ("  C:\\wt  ", Some("C:\\wt")),
+            (" \\\\server\\share\\wt ", Some("\\\\server\\share\\wt")),
+            (" \t ", None),
+            ("", None),
+        ] {
+            let saved = svc
+                .set(SettingsPatch {
+                    worktree_root: Some(Some(input.into())),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(saved.worktree_root.as_deref(), expected);
+        }
+    }
+
     const BLOCKS: [&str; 14] = [
         "terminal",
         "network",
@@ -368,6 +414,19 @@ mod tests {
         assert_eq!(keys(&db), vec!["language"]);
     }
 
+    // S-SE-2: a persisted system language loads through the normal settings read path.
+    #[test]
+    fn se_settings_get_loads_system_language() {
+        let (svc, db, _) = service();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('language', '\"system\"')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(svc.get().unwrap().language, Language::System);
+    }
+
     // S-SE-2
     #[test]
     fn settings_blocks_terminal_patch_stores_only_terminal_and_round_trips() {
@@ -434,6 +493,37 @@ mod tests {
             assert_eq!(svc.get().unwrap(), before);
             assert_eq!(sink.events().len(), events);
         }
+    }
+
+    // S-SE-3
+    #[test]
+    fn invalid_terminal_patch_preserves_stored_settings_and_events() {
+        let (svc, db, sink) = service();
+        let before = svc
+            .set(SettingsPatch {
+                language: Some(Language::En),
+                terminal: Some(Default::default()),
+                ..Default::default()
+            })
+            .unwrap();
+        let stored = svc.stored().unwrap();
+        let events = sink.events().len();
+        let mut terminal = before.terminal.clone();
+        terminal.font_size = 9;
+        let error = svc
+            .set(SettingsPatch {
+                language: Some(Language::Vi),
+                terminal: Some(terminal),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert!(
+            matches!(error, CoreError::Invalid(message) if message == "terminal.font_size must be 10..=24")
+        );
+        assert_eq!(svc.get().unwrap(), before);
+        assert_eq!(svc.stored().unwrap(), stored);
+        assert_eq!(keys(&db), vec!["language", "terminal"]);
+        assert_eq!(sink.events().len(), events);
     }
 
     #[test]
