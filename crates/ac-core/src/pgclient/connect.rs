@@ -3,7 +3,7 @@ use std::time::Duration;
 use native_tls::TlsConnector;
 use postgres_native_tls::MakeTlsConnector;
 use tokio_postgres::config::{Host, SslMode};
-use tokio_postgres::{Client, Config};
+use tokio_postgres::{Client, Config, Connection, Socket};
 
 use super::model::{DbConnectionInput, DbError, DbErrorKind, DbSslMode, Password};
 use crate::model::PROJECT_COLORS;
@@ -17,6 +17,25 @@ pub(super) struct Endpoint<'a> {
 }
 
 pub(super) async fn connect(endpoint: Endpoint<'_>, database: &str) -> Result<Client, DbError> {
+    let (client, connection, _) = connect_raw(endpoint, database).await?;
+    tokio::spawn(async move {
+        let failed = connection.await.is_err();
+        tracing::debug!(failed, "PostgreSQL connection ended");
+    });
+    Ok(client)
+}
+
+pub(super) async fn connect_raw(
+    endpoint: Endpoint<'_>,
+    database: &str,
+) -> Result<
+    (
+        Client,
+        Connection<Socket, postgres_native_tls::TlsStream<Socket>>,
+        MakeTlsConnector,
+    ),
+    DbError,
+> {
     let mut config = Config::new();
     config
         .host(endpoint.host)
@@ -34,22 +53,19 @@ pub(super) async fn connect(endpoint: Endpoint<'_>, database: &str) -> Result<Cl
         config.password(password);
     }
     let tls = MakeTlsConnector::new(tls_connector(endpoint.sslmode)?);
-    let (client, connection) = tokio::time::timeout(Duration::from_secs(10), config.connect(tls))
-        .await
-        .map_err(|_| {
-            DbError::new(
-                DbErrorKind::Timeout,
-                format!(
-                    "Timed out after 10 s connecting to {}:{}",
-                    endpoint.host, endpoint.port
-                ),
-            )
-        })??;
-    tokio::spawn(async move {
-        let failed = connection.await.is_err();
-        tracing::debug!(failed, "PostgreSQL connection ended");
-    });
-    Ok(client)
+    let (client, connection) =
+        tokio::time::timeout(Duration::from_secs(10), config.connect(tls.clone()))
+            .await
+            .map_err(|_| {
+                DbError::new(
+                    DbErrorKind::Timeout,
+                    format!(
+                        "Timed out after 10 s connecting to {}:{}",
+                        endpoint.host, endpoint.port
+                    ),
+                )
+            })??;
+    Ok((client, connection, tls))
 }
 
 fn tls_connector(mode: DbSslMode) -> Result<TlsConnector, DbError> {

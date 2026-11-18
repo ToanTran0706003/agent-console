@@ -1,9 +1,12 @@
+#![allow(clippy::result_large_err)] // Keep the structured PgClient error intact over IPC.
+
 use std::sync::Arc;
 
 use ac_core::pgclient::model::{
-    DbConnection, DbConnectionInput, DbError, DbObject, DbObjectKind, DbSchema, DbServerInfo,
-    DbTableInfo,
+    DbConnection, DbConnectionInput, DbError, DbExplain, DbHistoryEntry, DbObject, DbObjectKind,
+    DbPage, DbRun, DbSchema, DbServerInfo, DbTableInfo,
 };
+use ac_core::pgclient::script::{self, DbStatement};
 use ac_core::pgclient::{parse_uri, PgClient};
 use tauri::AppHandle;
 
@@ -122,4 +125,49 @@ pub async fn db_object_ddl(
             signature.as_deref(),
         )
         .await
+}
+
+#[tauri::command]
+pub fn db_split(sql: String) -> Vec<DbStatement> {
+    script::split(&sql)
+}
+
+#[tauri::command]
+pub async fn db_run(
+    app: AppHandle,
+    tab_id: String,
+    connection_id: String,
+    database: String,
+    sql: String,
+    explain: Option<DbExplain>,
+) -> Result<DbRun, DbError> {
+    pg(&app)?
+        .run(&tab_id, &connection_id, &database, &sql, explain)
+        .await
+}
+
+#[tauri::command]
+pub async fn db_fetch(app: AppHandle, tab_id: String) -> Result<DbPage, DbError> {
+    pg(&app)?.fetch(&tab_id).await
+}
+
+#[tauri::command]
+pub async fn db_cancel(app: AppHandle, tab_id: String) -> Result<(), DbError> {
+    pg(&app)?.cancel(&tab_id).await
+}
+
+#[tauri::command]
+pub async fn db_close_tab(app: AppHandle, tab_id: String) -> Result<(), DbError> {
+    pg(&app)?.close_tab(&tab_id).await
+}
+
+#[tauri::command]
+pub async fn db_history(
+    app: AppHandle,
+    connection_id: String,
+    limit: i64,
+    before: Option<String>,
+) -> Result<Vec<DbHistoryEntry>, DbError> {
+    let pg = pg(&app)?;
+    blocking(move || pg.history(&connection_id, limit, before.as_deref())).await
 }

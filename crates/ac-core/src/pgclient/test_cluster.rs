@@ -3,8 +3,12 @@ use std::env;
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::process::Child;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, Once, Weak};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use tokio_postgres::{Client, Config, NoTls};
@@ -19,6 +23,8 @@ pub struct TestCluster {
     port: u16,
     pg_ctl: PathBuf,
     directory: TempDir,
+    #[cfg(windows)]
+    child: Option<Child>,
 }
 
 impl TestCluster {
@@ -53,19 +59,25 @@ impl TestCluster {
     }
 
     /// Never panics: it runs in `Drop`, maybe while a failed test unwinds.
-    fn stop(&self) {
-        if !self.data().join("postmaster.pid").exists() {
-            return;
+    fn stop(&mut self) {
+        if self.data().join("postmaster.pid").exists() {
+            match command(&self.pg_ctl)
+                .args(["stop", "-D"])
+                .arg(self.data())
+                .args(["-m", "immediate", "-w", "-t", "5"])
+                .output()
+            {
+                Ok(output) if output.status.success() => {}
+                Ok(output) => eprintln!("pg_ctl stop: {}", String::from_utf8_lossy(&output.stderr)),
+                Err(error) => eprintln!("pg_ctl stop: {error}"),
+            }
         }
-        match command(&self.pg_ctl)
-            .args(["stop", "-D"])
-            .arg(self.data())
-            .args(["-m", "immediate", "-w"])
-            .output()
-        {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => eprintln!("pg_ctl stop: {}", String::from_utf8_lossy(&output.stderr)),
-            Err(error) => eprintln!("pg_ctl stop: {error}"),
+        #[cfg(windows)]
+        if let Some(mut child) = self.child.take() {
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
         }
     }
 }
@@ -150,6 +162,8 @@ fn start(bin: &Path) -> TestCluster {
         port: 0,
         pg_ctl: bin.join(executable("pg_ctl")),
         directory: tempfile::tempdir().expect("create PostgreSQL test directory"),
+        #[cfg(windows)]
+        child: None,
     };
     let data = cluster.data();
     let log = cluster.directory.path().join("server.log");
@@ -190,7 +204,7 @@ fn start(bin: &Path) -> TestCluster {
         // them open while it runs, so reading a pipe to its end would wait for the server to stop.
         let ctl_out = cluster.directory.path().join("pg_ctl.out");
         let ctl_file = fs::File::create(&ctl_out).expect("create pg_ctl output file");
-        match command(&cluster.pg_ctl)
+        let status = command(&cluster.pg_ctl)
             .args(["start", "-D"])
             .arg(&data)
             .args(["-w", "-t", "60", "-l"])
@@ -200,43 +214,105 @@ fn start(bin: &Path) -> TestCluster {
             .stdin(Stdio::null())
             .stdout(ctl_file.try_clone().expect("clone pg_ctl output file"))
             .stderr(ctl_file)
-            .status()
-        {
-            Ok(status) if status.success() => {
-                // A caller can already be inside a Tokio runtime.
-                std::thread::spawn(move || {
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .unwrap()
-                        .block_on(async {
-                            let client = connect(port, "postgres").await;
-                            let row = client
-                                .query_one("SELECT current_setting('data_directory')", &[])
-                                .await
-                                .unwrap();
-                            let actual: String = row.get(0);
-                            assert_eq!(
-                                fs::canonicalize(actual)
-                                    .expect("canonicalize server data directory"),
-                                fs::canonicalize(data).expect("canonicalize test data directory"),
-                                "connected to a different PostgreSQL cluster"
-                            );
-                        });
-                })
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                cluster.port = port;
-                return cluster;
+            .status();
+        let started = match status {
+            Ok(status) if status.success() => true,
+            Ok(_) => {
+                failure = fs::read_to_string(&ctl_out).unwrap_or_default();
+                #[cfg(windows)]
+                if failure.contains("could not create restricted token: error code 87") {
+                    match start_direct(&mut cluster, bin, &data, &log, port) {
+                        Ok(started) => started,
+                        Err(error) => {
+                            failure = format!("{failure}\npostgres direct startup: {error}");
+                            false
+                        }
+                    }
+                } else {
+                    false
+                }
+                #[cfg(not(windows))]
+                false
             }
-            Ok(_) => failure = fs::read_to_string(&ctl_out).unwrap_or_default(),
-            Err(error) => failure = error.to_string(),
+            Err(error) => {
+                failure = error.to_string();
+                false
+            }
+        };
+        if started {
+            // A caller can already be inside a Tokio runtime.
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(async {
+                        let client = connect(port, "postgres").await;
+                        let row = client
+                            .query_one("SELECT current_setting('data_directory')", &[])
+                            .await
+                            .unwrap();
+                        let actual: String = row.get(0);
+                        assert_eq!(
+                            fs::canonicalize(actual).expect("canonicalize server data directory"),
+                            fs::canonicalize(data).expect("canonicalize test data directory"),
+                            "connected to a different PostgreSQL cluster"
+                        );
+                    });
+            })
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            cluster.port = port;
+            return cluster;
         }
         cluster.stop();
     }
     let server_log = fs::read(&log).unwrap_or_default();
     let tail = &server_log[server_log.len().saturating_sub(4096)..];
     panic!("pg_ctl start: {failure}\n{}", String::from_utf8_lossy(tail));
+}
+
+/// Under an already restricted Windows token, pg_ctl may fail to create another one. Run only the
+/// freshly initialized private cluster directly, and keep its child handle for cleanup.
+#[cfg(windows)]
+fn start_direct(
+    cluster: &mut TestCluster,
+    bin: &Path,
+    data: &Path,
+    log: &Path,
+    port: u16,
+) -> std::io::Result<bool> {
+    let port = port.to_string();
+    let file = fs::File::create(log)?;
+    let child = command(&bin.join(executable("postgres")))
+        .arg("-D")
+        .arg(data)
+        .args([
+            "-p",
+            &port,
+            "-c",
+            "listen_addresses=127.0.0.1",
+            "-c",
+            "fsync=off",
+        ])
+        .stdin(Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file)
+        .spawn()?;
+    let child = cluster.child.insert(child);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && child.try_wait()?.is_none() {
+        if let Ok(pid_file) = fs::read_to_string(data.join("postmaster.pid")) {
+            let mut lines = pid_file.lines();
+            if lines.next().and_then(|line| line.parse().ok()) == Some(child.id())
+                && lines.nth(6).is_some_and(|status| status.trim() == "ready")
+            {
+                return Ok(true);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(false)
 }
 
 async fn connect(port: u16, database: &str) -> Client {

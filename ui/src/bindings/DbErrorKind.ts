@@ -3,4 +3,4 @@
 /**
  * Which translated title the UI shows above the raw `message` (C5: translated title + raw detail).
  */
-export type DbErrorKind = "invalid" | "not_found" | "connect" | "timeout" | "tls" | "auth" | "database" | "server" | "closed" | "secret" | "internal";
+export type DbErrorKind = "invalid" | "not_found" | "connect" | "timeout" | "tls" | "auth" | "database" | "server" | "closed" | "secret" | "rejected" | "cancelled" | "expired" | "internal";
