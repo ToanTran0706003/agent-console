@@ -240,7 +240,11 @@ async fn cancelling_draft_ends_descendants() {
     std::fs::write(dir.path().join("response.json"), r#"{"result":"draft"}"#).unwrap();
     let cwd = dir.path().to_owned();
     let task = tokio::spawn(async move {
-        ac_core::ledger::draft::run_draft("draft", None, exe.to_str(), &cwd).await
+        let settings = Settings {
+            claude_path: Some(exe.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        ac_core::ledger::draft::run_draft("draft", None, &settings, &cwd).await
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     // the file appears before its content: wait for a whole pid, not for the file

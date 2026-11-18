@@ -158,12 +158,12 @@ impl Entry {
         }
     }
 
-    fn kill(&self) -> Result<()> {
+    fn kill(&self) -> Result<bool> {
         // The root is killed first (its exit code tells a stop from a normal exit); closing the job then ends what is
         // left, also after the program exited on its own.
         let _close_job = CloseJob(&self.job);
         if !self.alive.load(Ordering::Acquire) {
-            return Ok(());
+            return Ok(false);
         }
         #[cfg(windows)]
         if let Some(pid) = self.info.pid {
@@ -178,15 +178,15 @@ impl Entry {
                 .unwrap_or_else(PoisonError::into_inner)
                 .kill();
             if tree_killed {
-                return Ok(());
+                return Ok(true);
             }
-            return fallback.map_err(CoreError::from);
+            return fallback.map(|()| true).map_err(CoreError::from);
         }
         self.killer
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .kill()?;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -470,6 +470,11 @@ impl PtyManager {
     }
 
     pub fn kill(&self, key: &str) -> Result<()> {
+        self.kill_if_alive(key).map(|_| ())
+    }
+
+    /// Whether this call requested termination of a live PTY.
+    pub(crate) fn kill_if_alive(&self, key: &str) -> Result<bool> {
         self.entry(key)?.kill()
     }
 

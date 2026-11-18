@@ -2,6 +2,20 @@ use std::path::PathBuf;
 
 use super::blocking;
 
+/// Checks the configured command without starting a process. It stats files (an unreachable network share can stall
+/// that), so it runs off the main thread.
+#[tauri::command]
+pub async fn app_command_check(command: String) -> Result<bool, String> {
+    blocking(move || {
+        Ok(ac_core::proc::app_command_check(
+            &command,
+            std::env::var_os("PATH").as_deref(),
+            std::env::var_os("PATHEXT").as_deref(),
+        ))
+    })
+    .await
+}
+
 /// Open a folder with the program and argument template stored in General settings.
 #[tauri::command]
 pub async fn open_in(app: tauri::AppHandle, id: String, path: String) -> Result<(), String> {

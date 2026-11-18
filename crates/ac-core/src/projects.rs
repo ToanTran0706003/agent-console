@@ -23,6 +23,17 @@ pub fn branch_prefix_check(prefix: &str) -> Option<String> {
         .any(|c| c <= '\u{20}' || c == '\u{7f}' || "~^:?*[\\".contains(c))
     {
         Some("Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\".into())
+    } else if prefix.starts_with('/')
+        || prefix.ends_with(['/', '.'])
+        || prefix.contains("//")
+        || prefix.contains("..")
+        || prefix.contains("@{")
+        || prefix == "@"
+        || prefix
+            .split('/')
+            .any(|part| part.starts_with('.') || part.ends_with(".lock"))
+    {
+        Some("Branch prefix is not a valid Git ref prefix".into())
     } else {
         None
     }
@@ -164,7 +175,7 @@ impl ProjectService {
     }
 
     /// Applies the patch (all of it or none) and returns the project. A rename keeps names unique ignoring
-    /// case; the colour must be one of [`PROJECT_COLORS`].
+    /// case; the colour is a preset or a hex RGB value, stored as lower-case `#rrggbb`.
     pub fn update(&self, id: &str, patch: ProjectPatch) -> Result<Project> {
         {
             let mut conn = self.db.conn();
@@ -192,11 +203,18 @@ impl ProjectService {
                 )?;
             }
             if let Some(color) = &patch.color {
-                if !PROJECT_COLORS.contains(&color.as_str()) {
+                let hex = color.strip_prefix('#').unwrap_or(color);
+                if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
                     return Err(CoreError::Invalid(format!(
                         "Unknown project colour: {color}"
                     )));
                 }
+                let color = if hex.len() == 3 {
+                    let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
+                    format!("#{expanded}").to_ascii_lowercase()
+                } else {
+                    format!("#{hex}").to_ascii_lowercase()
+                };
                 tx.execute(
                     "UPDATE projects SET color = ?1 WHERE id = ?2",
                     params![color, id],

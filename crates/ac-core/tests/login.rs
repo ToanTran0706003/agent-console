@@ -278,13 +278,36 @@ fn shutdown_cancels_hidden_login_and_waits_for_its_process() {
     let accounts = core.accounts.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let thread = std::thread::spawn(move || {
-        tx.send(login.account_login(&accounts, Provider::Codex, None, "shutdown", |_| {}))
-            .unwrap();
+        let result = login.account_login(&accounts, Provider::Codex, None, "shutdown", |_| {});
+        tx.send((result, Instant::now())).unwrap();
     });
     wait_until("hidden login startup", || marker.exists());
+    let marker_seen = Instant::now();
+    let held = dir.path().join("held");
+    let probe = std::thread::spawn(move || {
+        use std::os::windows::fs::OpenOptionsExt;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&held)
+                .is_ok()
+            {
+                return Some(Instant::now());
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
     let start = Instant::now();
     core.shutdown();
+    let shutdown_duration = start.elapsed();
     let returned = rx.recv_timeout(Duration::from_millis(100));
+    let held_at = probe.join().unwrap();
     use std::os::windows::fs::OpenOptionsExt;
     let process_gone = std::fs::OpenOptions::new()
         .read(true)
@@ -296,9 +319,21 @@ fn shutdown_cancels_hidden_login_and_waits_for_its_process() {
     // Clean up even on the red path.
     core.login.cancel_account_login("shutdown");
     thread.join().unwrap();
+    let login_return = returned
+        .as_ref()
+        .ok()
+        .map(|(_, at)| *at)
+        .or_else(|| rx.try_recv().ok().map(|(_, at)| at));
+    eprintln!(
+        "login shutdown timing: marker_to_shutdown={:?}, shutdown={shutdown_duration:?}, held_exclusive={:?}, login_return={:?}",
+        start.duration_since(marker_seen),
+        held_at.map(|at| at.saturating_duration_since(start)),
+        login_return.map(|at| at.saturating_duration_since(start)),
+    );
     assert!(elapsed < Duration::from_secs(3));
     assert!(returned
         .expect("shutdown left account_login running")
+        .0
         .unwrap_err()
         .to_string()
         .contains("cancelled"));

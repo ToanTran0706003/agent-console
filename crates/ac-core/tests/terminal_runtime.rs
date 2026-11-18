@@ -188,6 +188,42 @@ fn notify_killing_a_session_pty_from_settings_sleeps_it() {
         if session.id == s.id && matches!(session.state, SessionState::Error | SessionState::Exited))));
 }
 
+// S-SE-3
+#[test]
+fn kill_all_ends_session_and_auxiliary_ptys_without_session_errors() {
+    let t = test_core(false);
+    assert_eq!(t.core.terminal.kill_all().unwrap(), 0);
+    let mut settings = t.core.settings.get().unwrap();
+    settings.terminal.shell = ac_core::settings_blocks::terminal::ShellChoice::Cmd;
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("cmd.exe".into())),
+            terminal: Some(settings.terminal),
+            ..Default::default()
+        })
+        .unwrap();
+    let first = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    let second = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    let chat = create(&t, AgentKind::Claude, SessionMode::Chat);
+    t.core.terminal.open_shell(&chat, 80, 24).unwrap();
+    let chat_before = t.core.sessions.get(&chat.id).unwrap();
+    assert_eq!(t.core.pty.list().len(), 3);
+    assert_eq!(t.core.terminal.kill_all().unwrap(), 3);
+    wait_until(Duration::from_secs(10), || t.core.pty.list().is_empty());
+    assert_eq!(t.core.terminal.kill_all().unwrap(), 0);
+    std::thread::sleep(Duration::from_millis(300));
+    for session in [first, second] {
+        assert_eq!(
+            t.core.sessions.get(&session.id).unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(!t.sink.events().iter().any(|event| matches!(event, CoreEvent::SessionChanged(changed)
+            if changed.id == session.id && matches!(changed.state, SessionState::Error | SessionState::Exited))));
+    }
+    assert_eq!(t.core.sessions.get(&chat.id).unwrap(), chat_before);
+}
+
 // S-NT-2
 #[test]
 fn notify_shutdown_can_report_a_terminal_exit() {
