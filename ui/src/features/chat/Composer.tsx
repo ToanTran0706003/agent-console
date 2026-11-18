@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -8,6 +8,7 @@ import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
@@ -25,6 +26,8 @@ const NOTHING: Unsent = { text: "", attachments: [] };
 const NO_COMMANDS: AgentCommand[] = [];
 const NO_PATHS: string[] = [];
 const FIND_AFTER_MS = 100;
+// ponytail: one clipboard read at a time for the whole app; it outlives a composer remounted while it is pending
+let pastePending = false;
 
 function mentionAt(text: string, caret: number | null) {
   if (caret === null) return null;
@@ -55,6 +58,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
   const sending = useRef(false);
+  const imeActive = useRef(false);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
@@ -122,11 +126,30 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   // files dropped on the window join the message of the session on screen
   useEffect(() => api.onFileDrop(attach), [api, attach]);
 
+  const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (imeActive.current) return;
+    const { files, items } = e.clipboardData;
+    if (!files?.length && !Array.from(items ?? []).some(item => item.type.startsWith("image/"))) return;
+    e.preventDefault();
+    if (pastePending) return;
+
+    pastePending = true;
+    try {
+      const paths = await api.attachmentsFromClipboard();
+      if (paths.length > 0) attach(paths);
+    } catch (error) {
+      flash(errorText(error));
+    } finally {
+      pastePending = false;
+    }
+  };
+
   // Esc stops the agent while the box is empty. In another field (the reason of a permission card) it is that field's.
   useHotkey(
     "escape",
     e => {
       if (e.target instanceof Element && e.target !== input.current && e.target.closest("input, textarea, select")) return;
+      if (e.key === "Escape" && useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
       stopAgent();
     },
     { allowInInput: true, enabled: stop },
@@ -245,6 +268,9 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
             setClosed(false);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onCompositionStart={() => { imeActive.current = true; }}
+          onCompositionEnd={() => { imeActive.current = false; }}
           onFocus={e => {
             setCaret(caretOf(e.currentTarget));
             setFocused(true);

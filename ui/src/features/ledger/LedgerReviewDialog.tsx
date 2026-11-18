@@ -10,6 +10,7 @@ import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
 import { Icon } from "../../ui/Icon";
+import { ErrorState } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
 import "./ledger.css";
 
@@ -25,6 +26,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
   const [result, setResult] = useState<DraftResult | null>(null);
   const [body, setBody] = useState("");
   const [drafting, setDrafting] = useState(true);
+  const [draftAttempt, setDraftAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,11 +35,24 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.ledgerDraft(sessionId), projects.length ? Promise.resolve(projects) : api.projectsList()]).then(([r, list]) => {
-      if (live) { setResult(r); setBody(r.draft.body_md); setPath(list.find(p => p.id === r.draft.project_id)?.config.ledger?.path ?? ""); setDrafting(false); }
-    }, e => { if (live) { setError(errorText(e)); setDrafting(false); } });
+    async function load() {
+      try {
+        const list = projects.length ? projects : await api.projectsList();
+        if (!live) return;
+        const r = await api.ledgerDraft(sessionId);
+        if (!live) return;
+        setResult(r);
+        setBody(r.draft.body_md);
+        setPath(list.find(p => p.id === r.draft.project_id)?.config.ledger?.path ?? "");
+      } catch (e) {
+        if (live) setError(errorText(e));
+      } finally {
+        if (live) setDrafting(false);
+      }
+    }
+    void load();
     return () => { live = false; };
-  }, [api, sessionId]);
+  }, [api, sessionId, draftAttempt]);
 
   async function finish(write: boolean) {
     if (!result || busy) return;
@@ -68,6 +83,12 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
       {preview ? <div className="ledger-preview"><ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown></div> :
         <textarea className="textarea ledger-editor" aria-label={t("ledger.title", { ticket })} rows={18} value={body} disabled={busy} onChange={e => setBody(e.target.value)} />}
     </div> : null}
-    {error ? <p role="alert" className="modal-error"><Icon name="alert" size={16} />{error}</p> : null}
+    {error !== null && (result
+      ? <p role="alert" className="modal-error"><Icon name="alert" size={16} />{error}</p>
+      : <ErrorState title={t("error.ledgerLoad")} detail={error} onRetry={() => {
+        setError(null);
+        setDrafting(true);
+        setDraftAttempt(n => n + 1);
+      }} />)}
   </Modal>;
 }

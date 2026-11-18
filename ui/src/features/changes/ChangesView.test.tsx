@@ -116,6 +116,19 @@ test("the refresh button asks for the status again", async () => {
   expect(calls(api, "gitStatus")).toHaveLength(before + 1);
 });
 
+test("S-GL-12 a failed changes load shows diagnostics and retry restores the list", async () => {
+  const api = fakeWithStatus();
+  api.failNext("gitStatus", "fatal: could not read index");
+  const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được danh sách thay đổi" })).toBeInTheDocument();
+  expect(alert.getByText("fatal: could not read index")).toHaveClass("raw-detail");
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByText("b.txt")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(calls(api, "gitStatus")).toHaveLength(2);
+});
+
 test("stage, unstage and discard take the path of their row and show the status the command answered with", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });

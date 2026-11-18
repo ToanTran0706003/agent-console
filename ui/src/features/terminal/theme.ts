@@ -30,3 +30,11 @@ export function terminalColour(settings: TerminalSettings, slot: keyof ITheme): 
   const value = theme[slot];
   return (typeof value === "string" ? value : theme.foreground!).slice(0, 7);
 }
+
+export function terminalSearchDecorations(foreground: string | undefined) {
+  const css = getComputedStyle(document.documentElement);
+  const match = foreground ?? css.getPropertyValue("--terminal-fg").trim();
+  const active = css.getPropertyValue("--link").trim() || match;
+  // An outline leaves the terminal's ANSI text and background colours readable.
+  return { matchBorder: match, activeMatchBorder: active, matchOverviewRuler: match, activeMatchColorOverviewRuler: active };
+}

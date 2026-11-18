@@ -63,3 +63,58 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
     </Modal>
   );
 }
+
+export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
+  sessions: Session[];
+  onClose(): void;
+  onDone(): void;
+}) {
+  const t = useT();
+  const api = useApi();
+  const [alsoBranch, setAlsoBranch] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const title = t("sidebar.selection.deleteConfirm", { n: sessions.length });
+  const shown = sessions.slice(0, 8);
+  const extra = sessions.length - shown.length;
+
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    const results = await Promise.allSettled(sessions.map(async session => {
+      const wantBranch = session.worktree !== null && alsoBranch;
+      const branchDeleted = await api.sessionDelete(session.id, wantBranch);
+      return wantBranch && !branchDeleted;
+    }));
+    const failures = results.filter(result => result.status === "rejected");
+    if (failures.length) {
+      flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error", persistent: true });
+    } else {
+      const branchKept = results.some(result => result.status === "fulfilled" && result.value);
+      flash(t("sidebar.selection.deleted", { n: results.length }), { kind: "success", body: branchKept ? t("sidebar.selection.branchKept") : undefined });
+    }
+    onDone();
+    onClose();
+  }
+
+  return (
+    <Modal title={title} size="confirm" closeLabel={t("common.close")}
+      onClose={() => { if (!busy) onClose(); }}
+      description={t("sidebar.selection.deleteDescription")}
+      footer={<>
+        <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+        <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
+          <Icon name="trash" />{title}
+        </button>
+      </>}
+    >
+      <ul className="session-delete-list">
+        {shown.map(session => <li key={session.id}>{session.title}</li>)}
+      </ul>
+      {extra > 0 && <p>{t("sidebar.selection.deleteMore", { n: extra })}</p>}
+      {sessions.some(session => session.worktree !== null) && <label className="modal-check">
+        <input type="checkbox" className="checkbox" checked={alsoBranch} disabled={busy} onChange={e => setAlsoBranch(e.target.checked)} />
+        {t("sidebar.selection.deleteBranch")}
+      </label>}
+    </Modal>
+  );
+}

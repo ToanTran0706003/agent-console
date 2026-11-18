@@ -9,10 +9,12 @@ let mounted = 0;
 type TriggerProps = { "aria-describedby"?: string; "aria-label"?: string; disabled?: boolean };
 
 /** One trigger, with its accessible name still owned by the caller. Never moves focus. */
-export function Tooltip({ children, content, side = "top" }: {
+export function Tooltip({ children, content, side = "top", dismissOnEscape = true }: {
   children: ReactElement<TriggerProps>;
   content: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
+  /** Let a parent handle Escape when it also dismisses the trigger. */
+  dismissOnEscape?: boolean;
 }) {
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
@@ -47,7 +49,7 @@ export function Tooltip({ children, content, side = "top" }: {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !dismissOnEscape) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || composing(event)) return;
       event.preventDefault();
@@ -56,7 +58,7 @@ export function Tooltip({ children, content, side = "top" }: {
     };
     document.addEventListener("keydown", escape, true);
     return () => document.removeEventListener("keydown", escape, true);
-  }, [open]);
+  }, [open, dismissOnEscape]);
 
   useLayoutEffect(() => {
     if (!open) return;

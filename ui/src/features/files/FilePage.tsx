@@ -8,6 +8,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useUi, type Viewer } from "../../state/ui";
 import { flash } from "../../ui/flash";
+import { ErrorState } from "../../ui/ErrorState";
 import { Icon } from "../../ui/Icon";
 import { ViewerBar } from "../../ui/ViewerBar";
 import { Tooltip } from "../../ui/Tooltip";
@@ -52,6 +53,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   const language = useUi(s => s.language);
   const { status } = useSessionChanges(session.id);
   const [shown, setShown] = useState<Shown | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const path = viewer.path;
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
     return () => {
       live = false;
     };
-  }, [api, session.id, path, status]);
+  }, [api, session.id, path, status, attempt]);
 
   const slash = path.lastIndexOf("/") + 1;
   const name = path.slice(slash);
@@ -75,9 +77,8 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
     if (current === null) return <p className="fv-note">{t("files.reading")}</p>;
     if ("error" in current) {
       return (
-        <p className="fv-note bad" role="alert">
-          {current.error}
-        </p>
+        <ErrorState size="page" title={t("error.fileLoad")} detail={current.error}
+          onRetry={() => { setShown(null); setAttempt(n => n + 1); }} />
       );
     }
     const { body, size } = current.read;

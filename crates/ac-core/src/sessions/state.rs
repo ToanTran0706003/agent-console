@@ -61,6 +61,31 @@ mod tests {
         Done, Error, Exited, NeedsPermission, Sleeping, Starting, WaitingInput, Working,
     };
 
+    // S-CH-12
+    #[test]
+    fn subagent_events_do_not_change_session_state() {
+        use serde_json::json;
+        for value in [
+            json!({"type":"task_started","id":"tool","description":"Check","agent_type":null,"background":false}),
+            json!({"type":"task_progress","id":"tool","description":"Checking"}),
+            json!({"type":"task_finished","id":"tool","status":"failed","summary":null}),
+        ] {
+            let event: AgentEvent = serde_json::from_value(value).unwrap();
+            for state in [
+                Starting,
+                Working,
+                NeedsPermission,
+                WaitingInput,
+                Done,
+                Error,
+                Sleeping,
+                Exited,
+            ] {
+                assert_eq!(next_state(state, &StateInput::Agent(&event)), state);
+            }
+        }
+    }
+
     #[test]
     fn transition_table() {
         let started = AgentEvent::SessionStarted {
