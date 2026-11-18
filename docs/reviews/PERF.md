@@ -47,7 +47,7 @@ Builds:
 |---|---|
 | A | `rust/e2e-perf` at 10:20 |
 | B | A plus main `f17ec3e` and the files fix |
-| C | B plus the transcript fix |
+| C | B plus the transcript fix; two runs, "run 5 / run 6" |
 
 A ✗ marks a number over its budget.
 
@@ -55,51 +55,54 @@ A ✗ marks a number over its budget.
 
 | Measure | A run 1* | A run 2 | A run 3 | B | C |
 |---|---|---|---|---|---|
-| Start → navigation | 518 | 464 | 604 | 522 | RUN5_NAV |
-| Navigation → first paint | 404 | 328 | 328 | 368 | RUN5_FCPN |
-| **Start → first paint** | 922 | 792 | 932 | 890 | RUN5_FCP |
-| **Start → sidebar with data** | 1 844 ✗ | 807 | 953 | 933 | RUN5_SIDE |
+| Start → navigation | 518 | 464 | 604 | 522 | 505 / 408 |
+| Navigation → first paint | 404 | 328 | 328 | 368 | 344 / 320 |
+| **Start → first paint** | 922 | 792 | 932 | 890 | 849 / 728 |
+| **Start → sidebar with data** | 1 844 ✗ | 807 | 953 | 933 | 2 555 ✗ / 1 597 ✗ † |
+
+† Runs 5 and 6 started with the CPU at 93–94 % from other projects' builds (a `friday-app` release build and a workspace test). First paint stayed under 1 s, but the data showed 0.9–1.7 s after it. An IPC probe on that build (CPU at 73 %) answered `settings_get` in 3 ms, `projects_list` 2 ms, `sessions_list` 8 ms and `app_info` 151 ms, so the data was ready; the time went to WebView startup and script under load. In runs 2–4 the data showed 15–45 ms after first paint.
 
 \* First launch on the seeded folder. The restart recovery moves all 500 sessions from Starting to Sleeping: it saves
 each one and emits 500 events. That happens once.
 
-**Session list (500)**
+**Session list (500)**. From build B the list also holds the file-tree session, and in C 13 more from the screenshot runs (514).
 
 | Measure | A run 2 | A run 3 | B | C |
 |---|---|---|---|---|
-| `sessions_list` IPC (ms / KiB) | 10 / 321 | 10 / 321 | 12 / 332 | RUN5_LIST |
-| Sidebar as opened: rows / DOM nodes | 10 / 230 | 10 / 230 | 10 / 276 | RUN5_SIDEDOM |
-| "Hiện thêm 490 phiên" → 500 rows (ms) | 87 | 111 | 137 ✗ | RUN5_SHOWALL |
-| "Xem song song" → grid of 500 (ms) | 732 ✗ | 630 ✗ | 693 ✗ | RUN5_GRID |
+| `sessions_list` IPC (ms / KiB) | 10 / 321 | 10 / 321 | 12 / 332 | 10 / 341, 10 / 341 |
+| Sidebar as opened: rows / DOM nodes | 10 / 230 | 10 / 230 | 10 / 276 | 10 / 276 |
+| "Hiện thêm 490 phiên" → 500 rows (ms) | 87 | 111 | 137 ✗ | 128 ✗ / 97 |
+| "Xem song song" → grid of 500 (ms) | 732 ✗ | 630 ✗ | 693 ✗ | 736 ✗ / 767 ✗ |
 
 **Transcript (5 000 events)**
 
 | Measure | A run 2 | A run 3 | B | C |
 |---|---|---|---|---|
-| `session_open` IPC (ms / KiB) | 53 / 1 638 | 39 / 1 638 | 59 / 1 638 | RUN5_OPEN |
-| **Enter → last message visible** | 848 ✗ | 714 ✗ | 873 ✗ | RUN5_TR |
-| DOM nodes | 23 736 | 23 736 | 23 788 | RUN5_TRDOM |
-| Scroll, median / max frame (ms) | 17 / 18 | 17 / 18 | 17 / 19 | RUN5_SCROLL |
+| `session_open` IPC (ms / KiB) | 53 / 1 638 | 39 / 1 638 | 59 / 1 638 | 59 / 1 638, 39 / 1 638 |
+| **Enter → last message visible** | 848 ✗ | 714 ✗ | 873 ✗ | **140 / 141** |
+| DOM nodes | 23 736 | 23 736 | 23 788 | 4 589 |
+| Scroll, median / max frame (ms) | 17 / 18 | 17 / 18 | 17 / 19 | 17 / 18, 17 / 17 |
+| Scroll height (px) | 455 032 | 455 032 | 455 032 | 18 288 |
 
 **File tree (25 000 files)**
 
 | Measure | A run 3 | B | C |
 |---|---|---|---|
-| `files_list` root (ms) | 57 | 52 | RUN5_ROOT |
-| **`files_list` flat, 5 000 entries (ms)** | 1 119 ✗ | 134 ✗ | RUN5_FLAT |
-| `files_find` "f1999" (ms) | 95 | 216 ✗ | RUN5_FIND |
-| Tệp tab → root rows (ms) | 98 | 97 | RUN5_TAB |
-| **Expand `flat` → 5 000 rows (ms / DOM nodes)** | 1 776 ✗ / 43 904 | 577 ✗ / 43 931 | RUN5_EXPAND |
-| Filter "f1999" → match, incl. 200 ms debounce (ms) | 456 | 503 | RUN5_FILTER |
+| `files_list` root (ms) | 57 | 52 | 53 / 77 |
+| **`files_list` flat, 5 000 entries (ms)** | 1 119 ✗ | 134 ✗ | 111 ✗ / 141 ✗ |
+| `files_find` "f1999" (ms) | 95 | 216 ✗ | 81 / 133 ✗ |
+| Tệp tab → root rows (ms) | 98 | 97 | 94 / 109 ✗ |
+| **Expand `flat` → 5 000 rows (ms / DOM nodes)** | 1 776 ✗ / 43 904 | 577 ✗ / 43 931 | 736 ✗ / 656 ✗, 44 018 nodes |
+| Filter "f1999" → match, incl. 200 ms debounce (ms) | 456 | 503 | 526 / 523 |
 
 **Core, release probes (ms)**
 
 | Measure | Before | After |
 |---|---|---|
-| `sessions.list` 500 / serialize | 1.4 / 0.5 | |
-| append 5 000 events | 2 115 | |
-| `session_open` 5 000 / serialize (1 637 KiB) | 10.6 / 3.7 | |
-| `transcript_page` newest 200 | 0.6 | |
+| `sessions.list` 500 / serialize | 1.4 / 0.5 | unchanged |
+| append 5 000 events | 2 115 | unchanged |
+| `session_open` 5 000 / serialize (1 637 KiB) | 10.6 / 3.7 | unchanged |
+| `transcript_page` newest 200 | 0.6 | unchanged |
 | `list_dir` root, committed repo | 35.7 | 31.4 |
 | `list_dir` src (200 folders) | 130.8 | 38.2 |
 | **`list_dir` flat (5 000 files)** | **1 536.5** | **64.6** |
@@ -114,13 +117,15 @@ each one and emits 500 events. That happens once.
    - Fix: a first `check-ignore --no-index` against the patterns alone is cheap. Only the names it matches are asked
      again with the index, where a tracked file (or a folder holding one) drops out. The answer is the same set,
      because "ignored with the index" ⊆ "matches a pattern".
-   - Result: 1 536 → 65 ms (core), 1 119 → 134 ms (IPC).
+   - Result: 1 536 → 65 ms in the core; 1 119 → 111–141 ms over IPC, just over the 100 ms budget with the CPU busy.
+     Expanding the folder went from 1 776 to 577–736 ms; the rest is the UI rendering 5 000 rows (see below).
    - Tests: the S-DT-4 / S-SE-8 tests, plus a new one, "a folder holding a tracked file is not ignored". A pattern-only
      mutant fails both guards.
    - The probe now commits its fixture, which is what made the cost visible.
    - Ceiling (`ponytail:` note in the code): a folder of thousands of matching names, such as an expanded
      `node_modules/`, still pays names × index.
-2. **Long transcripts render their newest 200 blocks** (`ui/src/features/chat/Transcript.tsx`).
+2. **Long transcripts render their newest 200 blocks** (`ui/src/features/chat/Transcript.tsx`). Opening a 5 000-event
+   session went from 714–873 ms to 140 ms, and from 23 700 to 4 600 DOM nodes.
    - "Hiện {n} tin cũ hơn" / "Show {n} earlier messages" at the top adds 200 more each time.
    - `BlockView` is memoised. Before, every streamed token re-rendered every block and parsed its markdown again: 152
      markdown renders for two tokens in a 150-message chat, now at most 3.
