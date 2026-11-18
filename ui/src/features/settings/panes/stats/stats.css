@@ -1,0 +1,4 @@
+/* @scale-checked */
+.usage-token-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.usage-session-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.usage-token-cards .usage-card strong { overflow-wrap: anywhere; }

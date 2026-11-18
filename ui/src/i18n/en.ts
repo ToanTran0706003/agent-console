@@ -470,6 +470,8 @@ export const en = {
   "palette.goToFile": "Go to file…",
   "palette.filesTitle": "Go to a file in {name}",
   "palette.filesHint": "Type part of a file name",
+  "palette.contentsHint": "Type to search the text of your agent conversations.",
+  "palette.contentsNone": "No conversation matches.",
   "palette.filesNone": "No file matches",
   "palette.filesNoSession": "Open a session to search its files.",
   "palette.filesTruncated": "Showing the first {n} files; type more to narrow it",
