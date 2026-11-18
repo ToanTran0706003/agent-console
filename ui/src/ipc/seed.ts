@@ -171,6 +171,7 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     pinned: false,
     ticket: null,
     unread: false,
+    last_seen_seq: null,
     created_at: at(8),
     updated_at: at(8),
     permission_mode: "ask",
@@ -199,6 +200,7 @@ function seedSessions(projects: Project[]): Session[] {
     s("s-wait", "b", "b-main", "uat-95", "UAT-95 làm tròn tiền", {
       creature: "dolphin",
       unread: true,
+      last_seen_seq: 16,
       note: "check totals",
       ticket: "UAT-95",
       work_status: "in_review",

@@ -281,6 +281,7 @@ impl SessionService {
             pinned: false,
             ticket,
             unread: false,
+            last_seen_seq: None,
             created_at: now.clone(),
             updated_at: now,
             model: settings.worktree.default_model.for_agent(input.agent),

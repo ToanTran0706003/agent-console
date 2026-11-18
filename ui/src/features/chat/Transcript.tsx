@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
@@ -120,7 +120,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const items = useTranscript(s => s.bySession[props.sessionId]) ?? NONE;
   const draft = useTranscript(s => s.drafts[props.sessionId]);
   const chat = useSettings(s => s.settings?.chat) ?? SETTINGS_BLOCK_DEFAULTS.chat;
-  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs), [items, chat.turn_diffs]);
+  const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
+  const boundary = chat.mark_new ? lastSeen : null;
+  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs, boundary), [items, chat.turn_diffs, boundary]);
+  const firstUnseen = boundary !== null ? blocks.findIndex(block => keyOf(block) > boundary) : -1;
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState(false);
@@ -158,7 +161,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
         {blocks.map((block, i) => (
-          <BlockView key={keyOf(block)} sessionId={props.sessionId} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />
+          <Fragment key={keyOf(block)}>
+            {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
+            <BlockView sessionId={props.sessionId} block={block} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+          </Fragment>
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>

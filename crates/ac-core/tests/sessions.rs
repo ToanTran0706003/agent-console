@@ -910,6 +910,90 @@ fn concurrent_appends_have_contiguous_sequences() {
     );
 }
 
+// S-SE-7: the last explicit read is stable while more transcript items arrive.
+#[test]
+fn last_seen_seq_tracks_mark_read_not_appends_or_mark_unread() {
+    let (_dir, svc, sink, p, db) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let append = || {
+        svc.append_event(
+            &s.id,
+            AgentEvent::Notice {
+                text: "message".into(),
+            },
+        )
+        .unwrap()
+    };
+    append();
+    let second = append();
+    svc.mark_read(&s.id).unwrap();
+    let seen = |session: Session| {
+        serde_json::to_value(session)
+            .unwrap()
+            .get("last_seen_seq")
+            .cloned()
+    };
+    assert_eq!(
+        seen(svc.get(&s.id).unwrap()),
+        Some(serde_json::json!(second.seq))
+    );
+    let third = append();
+    svc.mark_unread(&s.id).unwrap();
+    assert_eq!(
+        seen(svc.list().unwrap().remove(0)),
+        Some(serde_json::json!(second.seq))
+    );
+    svc.open(&s.id).unwrap();
+    assert_eq!(
+        seen(svc.get(&s.id).unwrap()),
+        Some(serde_json::json!(third.seq))
+    );
+    let fourth = append(); // focused appends also leave the explicit-read boundary alone
+    assert_eq!(
+        seen(svc.get(&s.id).unwrap()),
+        Some(serde_json::json!(third.seq))
+    );
+    svc.mark_read(&s.id).unwrap();
+    assert_eq!(
+        seen(svc.get(&s.id).unwrap()),
+        Some(serde_json::json!(fourth.seq))
+    );
+    assert!(
+        matches!(sink.events().last(), Some(CoreEvent::SessionChanged(session))
+        if seen(session.clone()) == Some(serde_json::json!(fourth.seq)))
+    );
+    let stored: Option<i64> = db
+        .conn()
+        .query_row(
+            "SELECT last_seen_seq FROM sessions WHERE id = ?1",
+            [&s.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, Some(fourth.seq));
+}
+
+// S-SE-7: no transcript means no read boundary, including manual unread/read.
+#[test]
+fn last_seen_seq_is_null_for_an_empty_transcript() {
+    let (_dir, svc, _, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    svc.mark_unread(&s.id).unwrap();
+    svc.mark_read(&s.id).unwrap();
+    let value = serde_json::to_value(svc.get(&s.id).unwrap()).unwrap();
+    assert_eq!(value.get("last_seen_seq"), Some(&serde_json::Value::Null));
+}
+
 #[test]
 fn core_open_wires_noop_sessions() {
     let dir = tempfile::tempdir().unwrap();

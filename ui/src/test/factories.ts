@@ -27,6 +27,7 @@ export function mkSession(partial: Partial<Session> = {}): Session {
     pinned: false,
     ticket: null,
     unread: false,
+    last_seen_seq: null,
     created_at: "2026-11-16T09:00:00Z",
     updated_at: "2026-11-16T09:00:00Z",
     permission_mode: "ask",

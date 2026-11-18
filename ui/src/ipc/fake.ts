@@ -433,6 +433,7 @@ export class FakeApi implements Api {
       pinned: false,
       ticket: null,
       unread: false,
+      last_seen_seq: null,
       created_at: now,
       updated_at: now,
       permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
@@ -484,9 +485,7 @@ export class FakeApi implements Api {
 
   async sessionOpen(id: string): Promise<TranscriptItem[]> {
     this.log("sessionOpen", id);
-    const session = this.sessionById(id);
-    session.unread = false;
-    this.emit("session-changed", structuredClone(session));
+    this.setUnread(id, false);
     return structuredClone(this.seed.transcripts[id] ?? []);
   }
 
@@ -846,6 +845,10 @@ export class FakeApi implements Api {
   private setUnread(id: string, unread: boolean): void {
     const session = this.sessionById(id);
     session.unread = unread;
+    if (!unread) {
+      const items = this.seed.transcripts[id] ?? [];
+      session.last_seen_seq = items.reduce<number | null>((max, item) => max === null ? item.seq : Math.max(max, item.seq), null);
+    }
     this.emit("session-changed", structuredClone(session));
   }
 

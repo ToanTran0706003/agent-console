@@ -229,6 +229,7 @@ export const vi: Record<keyof typeof en, string> = {
   "main.empty": "Chọn một phiên bên trái hoặc nhấn Ctrl N để tạo mới",
   "chat.empty": "Chưa có tin nhắn",
   "chat.transcript": "Chat",
+  "chat.new": "Mới",
   "chat.details": "Chi tiết",
   "chat.from": "tách từ {base}",
   "chat.copy": "Sao chép",

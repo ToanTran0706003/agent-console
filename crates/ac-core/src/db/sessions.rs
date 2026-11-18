@@ -8,7 +8,7 @@ const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.pare
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
     w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
-    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd \
+    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
     LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
@@ -73,6 +73,7 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
             })
             .transpose()?,
         cost_usd: row.get(28)?,
+        last_seen_seq: row.get(29)?,
     })
 }
 
@@ -239,7 +240,9 @@ pub(crate) fn transcript_page(
 
 pub(crate) fn mark_read(conn: &Connection, id: &str, unread: bool) -> Result<()> {
     let changed = conn.execute(
-        "UPDATE sessions SET seen_seq = last_seq - ?2 WHERE id = ?1",
+        "UPDATE sessions SET seen_seq = last_seq - ?2, \
+         last_seen_seq = CASE WHEN ?2 THEN last_seen_seq ELSE \
+         (SELECT MAX(seq) FROM transcript WHERE session_id = ?1) END WHERE id = ?1",
         params![id, i64::from(unread)],
     )?;
     if changed == 0 {
