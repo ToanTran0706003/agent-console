@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { UsageStats } from "../../../../bindings/UsageStats";
 import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSessions } from "../../../../state/sessions";
@@ -38,8 +39,8 @@ it("token cards sum the selected range and provider and show cache reuse", async
 it("active days count unique dates with any tokens across models and providers", async () => {
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
-  const row = { date: "2026-11-18", provider: "claude" as const, model: "sonnet", input: 0, output: 0, cache_read: 0, cache_write: 0 };
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [
+  const row = { date: "2026-11-18", provider: "claude" as const, model: "sonnet", input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [
     { ...row, input: 100 }, { ...row, model: "opus", output: 20 },
     { ...row, provider: "codex", cache_read: 50 },
     { ...row, date: "2026-11-17", cache_write: 10 },
@@ -55,16 +56,16 @@ it("active days count unique dates with any tokens across models and providers",
 it("cache reuse is a dash for empty data and a zero input denominator, including loading", async () => {
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
-  let resolve!: (value: { days: [] }) => void;
+  let resolve!: (value: UsageStats) => void;
   vi.spyOn(api, "usageStats").mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   await screen.findByRole("status");
   const card = screen.getByRole("group", { name: "Cache reuse" });
   expect(card.querySelector("strong")).toHaveTextContent("-");
-  await act(async () => resolve({ days: [] }));
+  await act(async () => resolve({ ...metadata, days: [] }));
   expect(card.querySelector("strong")).toHaveTextContent("-");
   expect(screen.getByRole("group", { name: "Active days" }).querySelector("strong")).toHaveTextContent("0");
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 0, output: 1, cache_read: 0, cache_write: 0 }] });
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 0, output: 1, cache_read: 0, cache_write: 0, reasoning: 0 }] });
   await user.click(screen.getByRole("button", { name: "Refresh usage" }));
   await screen.findByRole("table", { name: "Tokens by model" });
   expect(card.querySelector("strong")).toHaveTextContent("-");

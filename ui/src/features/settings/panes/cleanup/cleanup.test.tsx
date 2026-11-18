@@ -60,7 +60,7 @@ it("S-SE-13 enabled rules show their own match counts and hide them when switche
     { ...preview.remove[0]!, reasons: ["merged"] },
     { ...preview.remove[0]!, session_id: "another", reasons: ["merged"] },
     preview.remove[1]!,
-  ], kept: [] });
+  ], kept: [], next_run_at: null });
   const { user, container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
   await screen.findByRole("switch", { name: "Delete merged worktrees" });
   const row = (rule: string) => within(container.querySelector(`[data-row="cleanup.${rule}"]`)! as HTMLElement);
