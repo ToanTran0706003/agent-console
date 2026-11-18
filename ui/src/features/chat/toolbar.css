@@ -20,15 +20,10 @@
 .ccontrols > .tooltip-trigger, .ctools > .tooltip-trigger {
   flex: none;
 }
-/* C1: each chip is as wide as its longest option (ChipLabel's sizer), capped; the value never truncates at a fixed width. */
-.cchip-mode {
-  max-width: 200px;
-}
+/* C1: each chip is as wide as its widest option (ChipLabel's sizers). App-owned labels (mode, effort) are never cut;
+   only the model chip is capped, since the CLI names models, and its full name is in the tooltip. */
 .cchip-model {
   max-width: 200px;
-}
-.cchip-effort {
-  max-width: 140px;
 }
 .cchip-context {
   width: 64px;

@@ -6,18 +6,24 @@
   min-width: 0;
   text-align: left;
 }
+/* the value and every option share one cell: the cell is as wide as the widest option in the real font */
+.cchip-label > * {
+  grid-area: 1 / 1;
+}
 .cchip-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cchip-label::after {
-  content: attr(data-longest);
+.cchip-sizer {
   height: 0;
   overflow: hidden;
   visibility: hidden;
   white-space: nowrap;
+}
+.cchip-sizer::after {
+  content: attr(data-option);
 }
 
 :where(.btn, .input, .textarea, .select, .checkbox, .switch, .tabs [role="tab"], .tab-line [role="tab"], .row) {

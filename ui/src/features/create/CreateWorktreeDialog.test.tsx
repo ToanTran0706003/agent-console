@@ -34,7 +34,7 @@ async function openDialog(prefill: Parameters<ReturnType<typeof useUi.getState>[
     useSettings.getState().set(await api.settingsGet());
     useUi.getState().openCreate(prefill);
   });
-  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
+  await screen.findByText(/(?:Nhánh mới tách từ|The new branch starts from) develop/);
   return r;
 }
 
@@ -50,8 +50,8 @@ test("empty form creates with defaults (all optional)", async () => {
 // S-CW-3
 test("field: Branch from → base_ref", async () => {
   const { api, user } = await openDialog();
-  await user.click(screen.getByRole("button", { name: /Từ nhánh|Branch from/ }));
-  await user.selectOptions(screen.getByRole("combobox", { name: /Từ nhánh|Branch from/ }), "main");
+  await user.click(screen.getByRole("button", { name: /^(?:Nâng cao|Advanced)/ }));
+  await user.selectOptions(screen.getByRole("combobox", { name: /Nhánh gốc|Base branch/ }), "main");
   await submit(user);
   expect(lastCreate(api).base_ref).toBe("main");
 });
@@ -242,9 +242,9 @@ test("a single-repo project has no Repo picker; a folder project has no branch c
   api.seed.projects.push({ id: "f", name: "Notes", root_path: "C:\\notes", kind: "folder", color: "#475569", hidden: false, sort: 9, repos: [], config: { branch_prefix: "git_username", ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() } });
   const { user } = await openDialog({ projectId: "b" }, api);
   expect(screen.queryByLabelText("Repo")).toBeNull();
-  expect(screen.getByLabelText(/Từ nhánh/)).toBeInTheDocument();
+  expect(screen.getByText(/Nhánh mới tách từ/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText(/^Dự án/), "f");
-  expect(screen.queryByLabelText(/Từ nhánh/)).toBeNull();
+  expect(screen.queryByText(/Nhánh mới tách từ/)).toBeNull();
   expect(screen.queryByRole("tab", { name: /Nhánh/ })).toBeNull();
   await openAdvanced(user);
   expect(screen.queryByLabelText(/Tên nhánh/)).toBeNull();
@@ -281,7 +281,7 @@ test("while a host is picked in the sidebar the session starts on it", async () 
     useUi.setState({ hostFilter: "wsl:Debian" });
     useUi.getState().openCreate({ projectId: "a" });
   });
-  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
+  await screen.findByText(/(?:Nhánh mới tách từ|The new branch starts from) develop/);
   const host = screen.getByLabelText(/Chạy trên/) as HTMLSelectElement;
   expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Debian"]); // the disabled WSL host is not offered
   expect(host.value).toBe("wsl:Debian");
@@ -366,18 +366,21 @@ test("P7 uses segmented tabs and primitive native fields", async () => {
   expect(screen.getByRole("tab", { name: "Nhánh" })).toHaveAttribute("aria-selected", "true");
 });
 
-// S-CW-3, S-GL-4: source control stays native inside the shared menu, above its dialog.
-test("P7 branch menu closes first on Esc and returns focus without closing the dialog", async () => {
+// S-CW-3; CEO 09:22 #4 and #5: "Tạo từ" has one control (the naming tabs), the base branch is a native select in Advanced,
+// the agent select spans the column like every other select, and the Advanced toggle sits on the label edge.
+test("Tạo từ has one control; the base branch lives in Advanced; widths and edges follow the column", async () => {
   const { user } = await openDialog();
-  const trigger = screen.getByRole("button", { name: /Từ nhánh/ });
-  await user.click(trigger);
-  expect(screen.getByRole("menu")).toHaveClass("menu-surface");
-  expect(screen.getByRole("combobox", { name: "Từ nhánh" }).tagName).toBe("SELECT");
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  expect(trigger).toHaveFocus();
-  expect(css).toMatch(/\.cw-source\s*\{\s*width:\s*160px/);
+  const label = screen.getByText("Tạo từ").closest(".cw-lab")!;
+  expect(within(label as HTMLElement).queryByRole("button")).toBeNull();
+  expect(screen.getByText("Nhánh mới tách từ develop. Đổi trong Nâng cao.")).toHaveClass("cw-help");
+  expect(screen.queryByRole("combobox", { name: "Nhánh gốc" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^Nâng cao/ }));
+  const base = screen.getByRole("combobox", { name: "Nhánh gốc" });
+  expect(base.tagName).toBe("SELECT");
+  expect(base).toHaveValue("develop");
+  expect(css).not.toContain(".cw-source");
+  expect(css).toMatch(/\.cw-agrow\s*\{[^}]*flex-direction:\s*column/);
+  expect(css).toMatch(/\.cw-adv\s*\{[^}]*margin-inline-start:\s*calc\(var\(--space-2h\) \* -1\)/);
+  expect(css).toMatch(/\.cw-field > \.cw-tabs\s*\{[^}]*grid-auto-columns:\s*1fr/);
   expect(css).toMatch(/\.cw-submit\s*\{\s*width:\s*224px/);
-  expect(css).toContain("text-overflow: ellipsis");
 });
