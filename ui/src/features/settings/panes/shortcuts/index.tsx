@@ -11,16 +11,13 @@ import { SettingsRow } from "../../primitives/SettingsRow";
 import { Segmented } from "../../primitives/Segmented";
 import type { SectionProps } from "../../controls";
 import { useSettingsBlock } from "../../useSettingsBlock";
-import { comboIdentity, conflictingActions, effectiveBindings, recordedCombo, shortcutActions, type ShortcutAction } from "./actions";
+import { comboIdentity, conflictingActions, displayCombo, effectiveBindings, recordedCombo, shortcutActions, type ShortcutAction } from "./actions";
 import { composing } from "../../../../ui/hotkeys";
 import { capSettingsQuery, fold } from "../../filter";
 import "./shortcuts.css";
 
 type Filter = "all" | "modified" | "unassigned" | "conflicts";
 type Recording = { id: string; index: number };
-
-const arrowGlyphs: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
-const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join("+");
 
 export function ShortcutsSection({ visible }: SectionProps) {
   const t = useT();
@@ -116,18 +113,18 @@ export function ShortcutsSection({ visible }: SectionProps) {
     };
     if (action.fixed) return <div className="shortcuts-controls">
       <div className="shortcuts-combos" aria-label={t("settings.k.bindingsFor", { action: label })}>
-        {combos.map(combo => <kbd key={combo} className="kbd shortcuts-combo">{displayCombo(combo)}</kbd>)}
+        {combos.map(combo => <kbd key={combo} className="kbd shortcuts-combo"><span className="shortcuts-combo-text">{displayCombo(combo)}</span></kbd>)}
       </div>
     </div>;
     return <div className="shortcuts-controls">
       <div className="shortcuts-combos" aria-label={t("settings.k.bindingsFor", { action: label })}>
-        {combos.length ? combos.map((combo, index) => <div key={`${index}-${combo}`} className="shortcuts-binding"><Tooltip content={t("settings.k.editBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-xs shortcuts-combo-trigger" disabled={pending} aria-label={t("settings.k.editBinding", { action: label, combo })} onClick={() => begin(index)}><kbd className="kbd shortcuts-combo">{displayCombo(combo)}</kbd></button></Tooltip>{!slotBased && <Tooltip content={t("settings.k.removeBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-remove" disabled={pending} aria-label={t("settings.k.removeBinding", { action: label, combo })} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: effectiveBindings(action, current.bindings).filter((_, slot) => slot !== index) } }))}><Icon name="x" size={12} /></button></Tooltip>}</div>) : <span className="shortcuts-unassigned">{t("settings.k.unassigned")}</span>}
+        {combos.length ? combos.map((combo, index) => <div key={`${index}-${combo}`} className="shortcuts-binding"><Tooltip content={t("settings.k.editBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-xs shortcuts-combo-trigger" disabled={pending} aria-label={t("settings.k.editBinding", { action: label, combo })} onClick={() => begin(index)}><kbd className="kbd shortcuts-combo"><span className="shortcuts-combo-text">{displayCombo(combo)}</span></kbd></button></Tooltip>{!slotBased && <Tooltip content={t("settings.k.removeBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-remove" disabled={pending} aria-label={t("settings.k.removeBinding", { action: label, combo })} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: effectiveBindings(action, current.bindings).filter((_, slot) => slot !== index) } }))}><Icon name="x" size={12} /></button></Tooltip>}</div>) : <span className="shortcuts-unassigned">{t("settings.k.unassigned")}</span>}
         {!slotBased && <Tooltip content={t("settings.k.addBinding", { action: label })}><button type="button" className="btn btn-outline btn-xs" aria-label={t("settings.k.addBinding", { action: label })} aria-pressed={adding} data-settings-key-recorder={adding ? "armed" : undefined} disabled={pending} onClick={() => begin(combos.length)}>{t(adding ? "settings.k.listening" : "settings.k.add")}</button></Tooltip>}
         {!combos.length && action.defaults.length > 0 && <Tooltip content={t("settings.k.enableFor", { action: label })}><button type="button" className="btn btn-outline btn-xs" aria-label={t("settings.k.enableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}>{t("settings.k.enable")}</button></Tooltip>}
       </div>
       <Tooltip content={armed ? t("settings.k.recordingHelp") : t("settings.k.changeFor", { action: label })}><button type="button" className="btn btn-outline btn-xs shortcuts-change" aria-label={t("settings.k.changeFor", { action: label })} aria-pressed={armed} data-settings-key-recorder={armed ? "armed" : undefined} aria-describedby={armed || errors[action.id] ? `shortcut-detail-${action.id}` : undefined} aria-busy={pending && armed} disabled={pending} onClick={() => begin(0)}><span className="shortcuts-ellipsis">{t(armed ? "settings.k.listening" : "settings.k.change")}</span></button></Tooltip>
       <span className="shortcuts-reset-slot">{modified && <Tooltip content={t("settings.k.resetFor", { action: label })}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.resetFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}><Icon name="undo" size={12} /></button></Tooltip>}</span>
-      {combos.length > 0 && <Tooltip content={t("settings.k.disable")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.disableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }))}><Icon name="pause" size={12} /></button></Tooltip>}
+      {combos.length > 0 && <Tooltip content={t("settings.k.disable")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-disable" aria-label={t("settings.k.disableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }))}><Icon name="ban" size={16} /></button></Tooltip>}
     </div>;
   }
 

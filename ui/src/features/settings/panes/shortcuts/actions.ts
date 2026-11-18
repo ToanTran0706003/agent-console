@@ -1,5 +1,8 @@
 import { SHORTCUTS } from "../../shortcuts";
 
+const arrowGlyphs: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
+export const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join(" ");
+
 /** Canonical identity for comparing existing call sites, persisted chords and recorder candidates. */
 export function comboIdentity(combo: string): string {
   const parts = combo.toLowerCase().split("+");

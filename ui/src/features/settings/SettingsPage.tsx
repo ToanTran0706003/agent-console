@@ -16,7 +16,7 @@ import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
 import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
 import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
-import { shortcutActions } from "./panes/shortcuts/actions";
+import { displayCombo, shortcutActions } from "./panes/shortcuts/actions";
 import "./settings.css";
 
 export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
@@ -151,7 +151,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
               document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: "nearest" });
             } else if (e.key === "Enter") { e.preventDefault(); pick(activeResult < 0 ? 0 : activeResult); }
           }} />
-        {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : resolveCombo(searchCombo, searchAction.id)?.slice(0, 1).map(combo => <kbd className="kbd" key={combo}>{combo.replaceAll("+", " ")}</kbd>)}
+        {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : resolveCombo(searchCombo, searchAction.id)?.slice(0, 1).map(combo => <kbd className="kbd" key={combo} aria-label={displayCombo(combo)}>{displayCombo(combo)}</kbd>)}
       </div>
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
