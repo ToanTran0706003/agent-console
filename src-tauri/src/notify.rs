@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ac_core::events::{CoreEvent, EventSink};
 use ac_core::model::{Language, NotifyKind, Session, SessionState, Settings};
-use ac_core::notify_rules::{notification_text, should_notify, NotifyPrefs};
+use ac_core::notify_rules::{notification_text, should_notify, should_notify_bell, NotifyPrefs};
 use tauri::AppHandle;
 use windows::core::{h, HSTRING};
 use windows::Data::Xml::Dom::XmlDocument;
@@ -22,6 +22,9 @@ pub(crate) const APP_NAME: &str = "Agent Console";
 
 /// How long after a toast the next focus of the window counts as the click on it.
 const CLICK_WINDOW: Duration = Duration::from_secs(60);
+
+/// A session earns at most one bell toast in this long: a `cat` of a file full of BEL must not flood the Action Center.
+const BELL_EVERY: Duration = Duration::from_secs(10);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -39,6 +42,8 @@ pub struct Notifier {
     /// The session of the last toast and when it was shown: the click on a toast is not reported (`show` sets no
     /// handler), so focusing the window soon after one stands in for it.
     pending_open: Mutex<Option<(String, Instant)>>,
+    /// When each session last earned a bell toast.
+    bells: Mutex<HashMap<String, Instant>>,
 }
 
 impl Notifier {
@@ -49,6 +54,7 @@ impl Notifier {
             shutting_down: AtomicBool::new(false),
             open_session: Mutex::new(None),
             pending_open: Mutex::new(None),
+            bells: Mutex::new(HashMap::new()),
         }
     }
 
@@ -66,6 +72,7 @@ impl Notifier {
 
     pub fn forget(&self, id: &str) {
         lock(&self.prev).remove(id);
+        lock(&self.bells).remove(id);
     }
 
     pub fn set_open_session(&self, id: Option<String>) {
@@ -128,13 +135,44 @@ impl Notifier {
         *lock(&self.pending_open) = Some((session.id.clone(), now));
         Some((kind, settings.language))
     }
+
+    /// A terminal session rang its bell: the toast it earns, if any, with the language to word it in (S-NT-1,
+    /// `notifications.5`). A bell changes no state, so it has its own entry point next to `on_session`. A session
+    /// earns one toast in `BELL_EVERY`; that is checked first, so a flood of bells costs a lookup each and not a read
+    /// of the settings.
+    pub fn on_bell(
+        &self,
+        session: &Session,
+        settings: impl FnOnce() -> Option<Settings>,
+        now: Instant,
+    ) -> Option<(NotifyKind, Language)> {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return None;
+        }
+        let toasted = lock(&self.bells).get(&session.id).copied();
+        if toasted.is_some_and(|at| now.saturating_duration_since(at) < BELL_EVERY) {
+            return None;
+        }
+        let settings = settings()?;
+        let open = lock(&self.open_session).clone();
+        let kind = should_notify_bell(
+            &settings.terminal,
+            self.focused.load(Ordering::SeqCst),
+            open.as_deref(),
+            &session.id,
+            &settings.notifications,
+        )?;
+        lock(&self.bells).insert(session.id.clone(), now);
+        *lock(&self.pending_open) = Some((session.id.clone(), now));
+        Some((kind, settings.language))
+    }
 }
 
 /// The settings test toast: the product name and a line in the current language.
 pub fn test_text(language: Language) -> (String, String) {
-    let body = match language {
+    let body = match language.resolved() {
         Language::Vi => "Thông báo thử nghiệm",
-        Language::En => "Test notification",
+        Language::En | Language::System => "Test notification",
     };
     (APP_NAME.to_string(), body.to_string())
 }
@@ -178,8 +216,27 @@ fn toast(title: &str, body: &str) -> windows::core::Result<ToastNotification> {
     ToastNotification::CreateToastNotification(&xml)
 }
 
-/// Wraps the sink the core was given: a session that changes to a state that needs the user also earns a toast, and
-/// every event, toast or not, goes on to the inner sink.
+/// The toast an event earns, as the title and the body to show: what the rules say about a session that changed or a
+/// terminal that rang its bell. `settings` is only asked for when the event can earn one.
+fn toast_for(
+    notifier: &Notifier,
+    ev: &CoreEvent,
+    settings: impl FnOnce() -> Option<Settings>,
+    now: Instant,
+) -> Option<(String, String)> {
+    let (earned, session) = match ev {
+        CoreEvent::SessionChanged(session) => {
+            (notifier.on_session(session, settings, now), session)
+        }
+        CoreEvent::TerminalBell(session) => (notifier.on_bell(session, settings, now), session),
+        _ => return None,
+    };
+    let (kind, language) = earned?;
+    Some(notification_text(kind, language, &session.title))
+}
+
+/// Wraps the sink the core was given: a session that changes to a state that needs the user, or a terminal that rings
+/// its bell, also earns a toast, and every event but the bell, toast or not, goes on to the inner sink.
 pub struct NotifyingSink {
     inner: Arc<dyn EventSink>,
     notifier: Arc<Notifier>,
@@ -198,20 +255,17 @@ impl NotifyingSink {
 
 impl EventSink for NotifyingSink {
     fn emit(&self, ev: CoreEvent) {
-        match &ev {
-            CoreEvent::SessionChanged(session) => {
-                // Not readable while the core is still opening (it recovers sessions then): no toast for those.
-                let settings = || state::core(&self.app).ok()?.settings.get().ok();
-                if let Some((kind, language)) =
-                    self.notifier.on_session(session, settings, Instant::now())
-                {
-                    let (title, body) = notification_text(kind, language, &session.title);
-                    if let Err(error) = show(&self.app, &title, &body) {
-                        tracing::warn!("could not show a notification: {error}");
-                    }
-                }
+        // Not readable while the core is still opening (it recovers sessions then): no toast for those.
+        let settings = || state::core(&self.app).ok()?.settings.get().ok();
+        if let Some((title, body)) = toast_for(&self.notifier, &ev, settings, Instant::now()) {
+            if let Err(error) = show(&self.app, &title, &body) {
+                tracing::warn!("could not show a notification: {error}");
             }
+        }
+        match &ev {
             CoreEvent::SessionRemoved { id } => self.notifier.forget(id),
+            // For the notifier alone: the window has no use for it, and a flood of bells must not flood its queue.
+            CoreEvent::TerminalBell(_) => return,
             _ => {}
         }
         self.inner.emit(ev);
@@ -223,9 +277,14 @@ mod tests {
     use std::cell::Cell;
     use std::time::{Duration, Instant};
 
+    use ac_core::db::Db;
+    use ac_core::events::NullSink;
     use ac_core::model::{
-        AgentKind, Language, NotifyKind, Session, SessionMode, SessionState, Settings, WorkStatus,
+        AgentKind, Language, NotifyKind, Session, SessionMode, SessionState, Settings,
+        SettingsPatch, WorkStatus,
     };
+    use ac_core::settings::SettingsService;
+    use ac_core::settings_blocks::{NotificationsSettings, TerminalSettings};
 
     use super::*;
 
@@ -266,6 +325,28 @@ mod tests {
 
     fn kind(got: Option<(NotifyKind, Language)>) -> Option<NotifyKind> {
         got.map(|(kind, _)| kind)
+    }
+
+    /// The settings as the service stores them: what the sink reads back on every event, not `Settings::default()`.
+    fn stored(patch: SettingsPatch) -> impl Fn() -> Option<Settings> {
+        let service =
+            SettingsService::new(Arc::new(Db::open_in_memory().unwrap()), Arc::new(NullSink));
+        service.set(patch).unwrap();
+        move || service.get().ok()
+    }
+
+    fn bell_on() -> SettingsPatch {
+        SettingsPatch {
+            terminal: Some(TerminalSettings {
+                bell_notify: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn bell(id: &str) -> CoreEvent {
+        CoreEvent::TerminalBell(session(id, SessionState::Working, false))
     }
 
     #[test]
@@ -484,8 +565,200 @@ mod tests {
         assert_eq!(n.set_focused(true, t0 + Duration::from_secs(1)), None);
     }
 
+    // S-SE-9, S-NT-1: the STORED master switch, not the defaults, reaches the rules
+    #[test]
+    fn the_stored_master_switch_decides_whether_a_permission_event_toasts() {
+        let now = Instant::now();
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        for (enabled, expected) in [(true, Some(NotifyKind::Permission)), (false, None)] {
+            let n = Notifier::new(false);
+            n.seed(&[session("s1", SessionState::Working, false)]);
+            let block = NotificationsSettings {
+                enabled,
+                ..Default::default()
+            };
+            let stored = stored(SettingsPatch {
+                notifications: Some(block),
+                ..Default::default()
+            });
+            assert_eq!(
+                kind(n.on_session(&ask, stored, now)),
+                expected,
+                "enabled={enabled}"
+            );
+        }
+    }
+
+    // S-SE-9, S-NT-1: the STORED "suppress while focused", not the defaults, reaches the rules
+    #[test]
+    fn the_stored_suppress_switch_decides_whether_the_open_focused_session_toasts() {
+        let now = Instant::now();
+        let ask = session("s1", SessionState::NeedsPermission, true);
+        for (suppress_when_focused, expected) in
+            [(true, None), (false, Some(NotifyKind::Permission))]
+        {
+            let n = Notifier::new(true);
+            n.set_open_session(Some("s1".into()));
+            n.seed(&[session("s1", SessionState::Working, false)]);
+            let block = NotificationsSettings {
+                suppress_when_focused,
+                ..Default::default()
+            };
+            let stored = stored(SettingsPatch {
+                notifications: Some(block),
+                ..Default::default()
+            });
+            assert_eq!(
+                kind(n.on_session(&ask, stored, now)),
+                expected,
+                "suppress_when_focused={suppress_when_focused}"
+            );
+        }
+    }
+
+    // S-NT-1
+    #[test]
+    fn a_session_event_earns_the_toast_text_of_its_kind_and_other_events_none() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let ask = CoreEvent::SessionChanged(session("s1", SessionState::NeedsPermission, true));
+        assert_eq!(
+            toast_for(&n, &ask, settings, now),
+            Some(("title of s1".into(), "Cần bạn cho phép".into()))
+        );
+        let removed = CoreEvent::SessionRemoved { id: "s1".into() };
+        assert_eq!(toast_for(&n, &removed, settings, now), None);
+    }
+
+    // S-NT-1, S-SE-9 (notifications.5): the terminal's own switch is off by default
+    #[test]
+    fn a_terminal_bell_toasts_with_the_session_title_only_when_its_switch_is_on() {
+        let n = Notifier::new(false);
+        let t0 = Instant::now();
+        // off by default: nothing is shown, and that does not use up the ten seconds
+        assert_eq!(toast_for(&n, &bell("s1"), settings, t0), None);
+        assert_eq!(
+            toast_for(&n, &bell("s1"), stored(bell_on()), t0),
+            Some(("title of s1".into(), "Terminal đã phát tiếng chuông".into()))
+        );
+        let english = stored(SettingsPatch {
+            language: Some(Language::En),
+            ..bell_on()
+        });
+        assert_eq!(
+            toast_for(&Notifier::new(false), &bell("s2"), english, t0),
+            Some(("title of s2".into(), "Rang the terminal bell".into()))
+        );
+    }
+
+    // S-NT-1: a `cat` of a file full of BEL must not flood the Action Center
+    #[test]
+    fn a_session_earns_one_bell_toast_in_ten_seconds_and_a_flood_does_not_read_the_settings() {
+        let n = Notifier::new(false);
+        let t0 = Instant::now();
+        let on = stored(bell_on());
+        let reads = Cell::new(0);
+        let counted = || {
+            reads.set(reads.get() + 1);
+            on()
+        };
+        assert!(toast_for(&n, &bell("s1"), counted, t0).is_some());
+        for ms in [0, 1, 500, 9_999] {
+            let at = t0 + Duration::from_millis(ms);
+            assert_eq!(toast_for(&n, &bell("s1"), counted, at), None, "{ms} ms");
+        }
+        assert_eq!(
+            reads.get(),
+            1,
+            "a bell inside the ten seconds reads nothing"
+        );
+        // another session has its own ten seconds
+        let at = t0 + Duration::from_millis(500);
+        assert!(toast_for(&n, &bell("s2"), counted, at).is_some());
+        // they are over: the next bell toasts, and the following ten seconds count from it
+        assert!(toast_for(&n, &bell("s1"), counted, t0 + Duration::from_secs(10)).is_some());
+        let at = t0 + Duration::from_secs(15);
+        assert_eq!(toast_for(&n, &bell("s1"), counted, at), None);
+        // a removed session starts over
+        n.forget("s1");
+        let at = t0 + Duration::from_secs(16);
+        assert!(toast_for(&n, &bell("s1"), counted, at).is_some());
+    }
+
+    // S-NT-1, S-SE-9: the same gate as the other kinds, with the stored switches
+    #[test]
+    fn a_bell_in_the_open_session_of_the_focused_window_is_silent_unless_the_switches_say_otherwise(
+    ) {
+        let t0 = Instant::now();
+        let in_view = || {
+            let n = Notifier::new(true);
+            n.set_open_session(Some("s1".into()));
+            n
+        };
+        let with = |notifications: NotificationsSettings| {
+            stored(SettingsPatch {
+                notifications: Some(notifications),
+                ..bell_on()
+            })
+        };
+        assert_eq!(
+            toast_for(&in_view(), &bell("s1"), stored(bell_on()), t0),
+            None
+        );
+        let not_suppressed = NotificationsSettings {
+            suppress_when_focused: false,
+            ..Default::default()
+        };
+        assert!(toast_for(&in_view(), &bell("s1"), with(not_suppressed), t0).is_some());
+        // another session of the focused window, and the same one once the window is elsewhere
+        assert!(toast_for(&in_view(), &bell("s2"), stored(bell_on()), t0).is_some());
+        let away = in_view();
+        away.set_focused(false, t0);
+        assert!(toast_for(&away, &bell("s1"), stored(bell_on()), t0).is_some());
+        // the master switch beats the terminal's
+        let off = NotificationsSettings {
+            enabled: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            toast_for(&Notifier::new(false), &bell("s1"), with(off), t0),
+            None
+        );
+    }
+
+    // S-NT-1: a click on a toast is the window taking focus soon after it
+    #[test]
+    fn focus_soon_after_a_bell_toast_opens_that_terminal_session() {
+        let n = Notifier::new(false);
+        let t0 = Instant::now();
+        assert!(toast_for(&n, &bell("s1"), stored(bell_on()), t0).is_some());
+        assert_eq!(
+            n.set_focused(true, t0 + Duration::from_secs(5)),
+            Some("s1".to_string())
+        );
+    }
+
+    // S-NT-2
+    #[test]
+    fn a_bell_is_silent_during_shutdown() {
+        let n = Notifier::new(false);
+        n.begin_shutdown();
+        let got = toast_for(
+            &n,
+            &bell("s1"),
+            || panic!("settings read during shutdown"),
+            Instant::now(),
+        );
+        assert_eq!(got, None);
+    }
+
     #[test]
     fn test_notification_text_follows_the_language() {
+        assert_eq!(
+            test_text(Language::System),
+            test_text(Language::System.resolved())
+        );
         assert_eq!(
             test_text(Language::En),
             ("Agent Console".to_string(), "Test notification".to_string())

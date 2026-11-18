@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background_scheme;
 mod bridge;
 #[cfg(any(windows, test))]
 mod clipboard;
@@ -8,6 +9,7 @@ mod logging;
 mod notify;
 mod state;
 mod tray;
+mod window_visible;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -28,13 +30,25 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
+        .manage(window_visible::WindowVisible::default())
+        .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
             }
             match event {
+                WindowEvent::Resized(size) => {
+                    window_visible::set(
+                        window.app_handle(),
+                        size.width > 0
+                            && size.height > 0
+                            && !window.is_minimized().unwrap_or(false)
+                            && window.is_visible().unwrap_or(true),
+                    );
+                }
                 // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
                 WindowEvent::Focused(focused) => {
+                    window_visible::sync(window);
                     let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
                         return;
                     };
@@ -104,6 +118,8 @@ fn main() {
             commands::app::app_info,
             commands::app::settings_get,
             commands::app::settings_set,
+            commands::background::background_import,
+            commands::background::background_clear,
             commands::app::keybindings_path,
             commands::app::keybindings_reload,
             commands::cleanup::cleanup_preview,
@@ -134,6 +150,7 @@ fn main() {
             commands::projects::project_create,
             commands::projects::project_update,
             commands::projects::project_remove,
+            commands::projects::project_dir_list,
             commands::projects::branch_prefix_check,
             commands::projects::branch_name_preview,
             commands::hosts::hosts_list,
@@ -164,8 +181,11 @@ fn main() {
             commands::pty::pty_resize,
             commands::pty::pty_list,
             commands::pty::pty_kill,
+            commands::pty::pty_kill_all,
             commands::system::open_in_editor,
             commands::system::open_in,
+            commands::system::app_command_check,
+            commands::system::terminal_available_shells,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_stage,
@@ -176,6 +196,7 @@ fn main() {
             commands::usage::usage_list,
             commands::usage::usage_stats,
             commands::usage::session_search,
+            commands::usage::session_search_status,
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
             commands::system::open_folder,
@@ -188,10 +209,12 @@ fn main() {
             commands::ledger::ledger_badges,
             commands::app::health_check,
             commands::app::logs_dir,
+            commands::app::export_diagnostics,
             commands::sessions::session_commands,
             commands::sessions::session_answer_question,
             commands::sessions::session_set_permission_mode,
             commands::sessions::session_models,
+            commands::sessions::agent_models,
             commands::sessions::session_set_model_settings,
             commands::sessions::session_compact,
             commands::files::files_list,

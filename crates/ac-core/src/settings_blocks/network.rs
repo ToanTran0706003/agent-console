@@ -24,7 +24,7 @@ impl NetworkSettings {
             .is_some_and(|url| !valid_proxy(url))
         {
             return Err(crate::CoreError::Invalid(
-                "network.proxy_url must be http, https or socks5://host[:port]".into(),
+                "network.proxy_url must use http, https, socks, socks4, socks5 or socks5h://host[:port] (optional trailing /; no credentials, path, query or fragment)".into(),
             ));
         }
         Ok(())
@@ -36,12 +36,13 @@ fn valid_proxy(url: &str) -> bool {
     let Some((scheme, authority)) = url.split_once("://") else {
         return false;
     };
-    if !["http", "https", "socks5"]
+    if !["http", "https", "socks", "socks4", "socks5", "socks5h"]
         .iter()
         .any(|s| scheme.eq_ignore_ascii_case(s))
     {
         return false;
     }
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
     let port = |suffix: &str| {
         suffix.is_empty()
             || suffix.strip_prefix(':').is_some_and(|p| {
@@ -90,6 +91,54 @@ mod tests {
         let settings: NetworkSettings = serde_json::from_value(value.clone()).unwrap();
         settings.validate().unwrap();
         assert_eq!(serde_json::to_value(settings).unwrap(), value);
+    }
+
+    // S-SE-3
+    #[test]
+    fn proxy_schemes_and_authority_table() {
+        for scheme in [
+            "http", "https", "socks", "socks4", "socks5", "socks5h", "SOCKS5H",
+        ] {
+            for endpoint in [
+                "localhost",
+                "proxy.example:8080",
+                "127.0.0.1:1080",
+                "[::1]:1080",
+            ] {
+                for trailing in ["", "/"] {
+                    let url = format!("{scheme}://{endpoint}{trailing}");
+                    assert!(valid_proxy(&url), "rejected {url}");
+                }
+            }
+            for endpoint in [
+                "user@host",
+                "user:secret@host",
+                "host/path",
+                "host//",
+                "host?x",
+                "host/?x",
+                "host#x",
+                "host/#x",
+                "[::1]/path",
+                "host:65536/",
+            ] {
+                let url = format!("{scheme}://{endpoint}");
+                assert!(!valid_proxy(&url), "accepted {url}");
+            }
+        }
+        for url in ["ftp://host/", "socks6://host", "http:///", "http://host/ "] {
+            assert!(!valid_proxy(url), "accepted {url}");
+        }
+        let error = NetworkSettings {
+            proxy_url: Some("ftp://host".into()),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap_err()
+        .to_string();
+        for scheme in ["http", "https", "socks", "socks4", "socks5", "socks5h"] {
+            assert!(error.contains(scheme), "missing {scheme} in error");
+        }
     }
 
     // S-SE-3

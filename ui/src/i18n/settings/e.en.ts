@@ -1,4 +1,10 @@
 export default {
+  "settings.e.commandNotFound": "Not found on PATH. {app} cannot open this app until the command resolves.",
+  "sidebar.selection.sleepRunningText": "This selection contains {n} running agents. Stopping and sleeping will interrupt their work.",
+  "sidebar.selection.sleepRunningText.one": "This selection contains {n} running agent. Stopping and sleeping will interrupt their work.",
+  "settings.e.required": "Name and command are required",
+  "settings.e.moveUp": "Move {app} up",
+  "settings.e.moveDown": "Move {app} down",
   "settings.e.timeoutDescription": "Minutes an agent waits for you to allow or deny a tool before it is denied.",
   "settings.e.confirmations": "Confirmations",
   "settings.e.closeRunning": "Stopping a running agent",

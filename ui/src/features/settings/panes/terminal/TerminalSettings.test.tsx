@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
@@ -8,11 +8,140 @@ import { terminalEntries } from "./rows";
 import en from "../../../../i18n/settings/t.en";
 import vi from "../../../../i18n/settings/t.vi";
 import css from "./terminal-settings.css?raw";
+
+test("S-GL custom scrollback reserves seven digits, padding, borders and native spinner", () => {
+  expect(css.split("\n")[0]).toBe("/* @scale-checked */");
+  const rule = css.match(/\.terminal-scrollback > \.settings-number\s*\{([^}]+)\}/)?.[1];
+  expect(rule?.match(/width:\s*([^;]+);/)?.[1]).toBe("calc(8ch + var(--space-6) + 2px + var(--space-5))");
+  expect(settingsCss).toMatch(/\.settings-number\s*\{[^}]*width: 96px;[^}]*font-variant-numeric: tabular-nums;/);
+});
 import settingsCss from "../../settings.css?raw";
 import { useUi } from "../../../../state/ui";
+import { useSessions } from "../../../../state/sessions";
 import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-3 (terminal.5/5a/5b)
+test("contrast modes save the whole block and show target and slider only for Custom", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  const group = await screen.findByRole("radiogroup", { name: "Minimum contrast" });
+  expect(within(group).getByRole("radio", { name: "Automatic" })).toBeChecked();
+  expect(screen.queryByRole("spinbutton", { name: "Contrast target" })).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Contrast target" })).toBeNull();
+  const original = structuredClone(api.seed.settings.terminal);
+  await user.click(within(group).getByRole("radio", { name: "Custom" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(4.5));
+  expect(api.calls.filter(c => c.name === "settingsSet").at(-1)?.args).toEqual([{ terminal: { ...original, min_contrast: 4.5 } }]);
+  const target = screen.getByRole("spinbutton", { name: "Contrast target" });
+  expect(target).toHaveAttribute("step", "0.1");
+  await user.clear(target);
+  await user.type(target, "30{Enter}");
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(21));
+  const slider = screen.getByRole("slider", { name: "Contrast target" });
+  fireEvent.change(slider, { target: { value: "6" } });
+  expect(api.seed.settings.terminal.min_contrast).toBe(21);
+  fireEvent.pointerUp(slider);
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(6));
+  await user.click(within(group).getByRole("radio", { name: "Off" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(1));
+  expect(screen.queryByRole("slider")).toBeNull();
+  await user.click(within(group).getByRole("radio", { name: "Automatic" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBeNull());
+});
+
+// S-SE-3 (terminal.5)
+test.each([1, 8])("stored contrast %s restores its mode", async value => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.min_contrast = value;
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const group = await screen.findByRole("radiogroup", { name: "Minimum contrast" });
+  expect(within(group).getByRole("radio", { name: value === 1 ? "Off" : "Custom" })).toBeChecked();
+  if (value !== 1) expect(screen.getByRole("spinbutton", { name: "Contrast target" })).toHaveValue(value);
+});
+
+// S-SE-3
+test("stopping all terminals focuses Refresh after the pending list refresh finishes", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-sleep", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const opener = await screen.findByRole("button", { name: /all/ });
+  await waitFor(() => expect(opener).toBeEnabled());
+  await user.click(opener);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  api.ptyList = async () => { await pending; return []; };
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /all/ }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  const refresh = screen.getByRole("button", { name: "Refresh terminals" });
+  expect(refresh).toBeDisabled();
+  await act(async () => release());
+  await waitFor(() => expect(refresh).toHaveFocus());
+  expect(refresh).toBeEnabled();
+  expect(opener).toBeDisabled();
+});
+
+// S-SE-3
+test.each([0, 1, 2])("stop all copy counts terminals and explains session behavior (%s)", n => {
+  const behavior = "Terminal sessions go to sleep; Agent chats keep running.";
+  expect(t("settings.t.killAll")).toBe("Stop all terminals");
+  expect(t("settings.t.killAllDescription", { n })).toBe(`This stops ${n} ${n === 1 ? "terminal" : "terminals"}. ${behavior}`);
+  expect(t("settings.t.stopped", { n })).toBe(`${n} ${n === 1 ? "terminal" : "terminals"} stopped`);
+  setLanguage("vi");
+  expect(t("settings.t.killAll")).toBe("Dừng tất cả terminal");
+  expect(t("settings.t.killAllDescription", { n })).toBe(`Thao tác này dừng ${n} terminal. Các phiên terminal chuyển sang ngủ; các cuộc trò chuyện Agent vẫn tiếp tục chạy.`);
+  expect(t("settings.t.stopped", { n })).toBe(`Đã dừng ${n} terminal`);
+});
+
+// S-SE-3
+test("kill all requires confirmation with count, allows cancel and refreshes with stopped count", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  await api.ptyOpen("standalone", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const kill = await screen.findByRole("button", { name: "Stop all terminals" });
+  await waitFor(() => expect(kill).toBeEnabled());
+  expect(kill).toHaveClass("btn-destructive");
+  expect(kill.querySelector("svg")).not.toBeNull();
+  await user.click(kill);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("This stops 2 terminals");
+  expect(api.calls.some(c => c.name === "ptyKillAll")).toBe(false);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(await api.ptyList()).toHaveLength(2);
+  await user.click(kill);
+  dialog = await screen.findByRole("alertdialog");
+  // The list may change after confirmation opens; report what the backend actually stopped.
+  await api.ptyKill("standalone");
+  await user.click(within(dialog).getByRole("button", { name: "Stop all terminals" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByText("1 terminal stopped")).toHaveAttribute("role", "status");
+  expect(screen.queryByRole("table", { name: "Running terminals" })).toBeNull();
+  expect(kill).toBeDisabled();
+});
+
+// S-SE-3
+test("running terminal rows show program and the known session title including auxiliary shells", async () => {
+  const api = new FakeApi();
+  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z" }];
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  act(() => useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, title: "Fix build" }));
+  expect(await screen.findByRole("cell", { name: "pwsh.exe · Fix build" })).toBeInTheDocument();
+});
+
+// S-SE-3
+test("kill all failure keeps sessions and reports the error", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const kill = await screen.findByRole("button", { name: "Stop all terminals" });
+  await waitFor(() => expect(kill).toBeEnabled());
+  api.failNext("ptyKillAll", "Cannot stop sessions");
+  await user.click(kill);
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Stop all terminals" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot stop sessions");
+  expect(await api.ptyList()).toHaveLength(1);
+});
 
 // S-SE-3
 test("terminal groups, whole-block writes and scrollback preset", async () => {
@@ -45,7 +174,7 @@ test("running terminal table refreshes and kills a fake terminal", async () => {
   await api.ptyOpen("s-sleep", 80, 24, () => {});
   const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
   expect(await screen.findByRole("cell", { name: "Dò lỗi bằng terminal" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Kill Dò lỗi/ }));
+  await user.click(screen.getByRole("button", { name: /Stop Dò lỗi/ }));
   await waitFor(() => expect(screen.queryByRole("cell", { name: "Dò lỗi bằng terminal" })).toBeNull());
   expect(api.calls.some(c => c.name === "ptyKill" && c.args[0] === "s-sleep")).toBe(true);
   await user.click(screen.getByRole("button", { name: "Refresh terminals" }));

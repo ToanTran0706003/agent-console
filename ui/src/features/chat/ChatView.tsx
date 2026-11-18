@@ -82,7 +82,7 @@ export function ChatView(props: { sessionId?: string }) {
   if (!session) return <div className="main-empty"><ChatEmptyState /></div>;
 
   return (
-    <section ref={root} className="chat" aria-label={session.title}>
+    <section ref={root} className={`chat${session.mode === "chat" && shownViewer === null ? " chat-column" : ""}`} aria-label={session.title}>
       <ChatHeader session={session} />
       <div className="chat-panel">
         {shownViewer?.kind === "diff" ? (

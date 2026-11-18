@@ -5,6 +5,107 @@ use ac_core::{
     Core,
 };
 
+// S-SE-5: normalize the picker input at the persisted project boundary.
+#[test]
+fn g2b_linked_paths_normalize_and_keep_first() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let (project, _) = two_projects(&core);
+    let mut config = project.config;
+    config.workflow.linked_paths = vec![
+        " /shared ".into(),
+        "shared".into(),
+        "\\cache".into(),
+        " .env ".into(),
+    ];
+    let updated = core
+        .projects
+        .update(
+            &project.id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        updated.config.workflow.linked_paths,
+        ["shared", "cache", ".env"]
+    );
+    for path in [
+        " /../secret ",
+        "\\..\\secret",
+        "//host/share",
+        "\\\\host\\share",
+        "C:/absolute",
+        "/C:/absolute",
+        "/.git",
+        "/a/../b",
+        " ",
+    ] {
+        let mut config = updated.config.clone();
+        config.workflow.linked_paths = vec![path.into()];
+        assert!(
+            core.projects
+                .update(
+                    &updated.id,
+                    ProjectPatch {
+                        config: Some(config),
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+            "accepted {path:?}"
+        );
+        assert_eq!(core.projects.get(&updated.id).unwrap(), updated);
+    }
+}
+
+// S-SE-5: project-scoped listing keeps the same traversal guard as session files.
+#[test]
+fn g2b_project_dir_list_subfolder_and_guards() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let repo = TestRepo::new();
+    std::fs::create_dir_all(repo.path.join("shared/nested")).unwrap();
+    std::fs::write(repo.path.join("shared/value.txt"), "value").unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let entries = core.projects.dir_list(&project.id, "shared").unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("shared/nested", FileKind::Dir),
+            ("shared/value.txt", FileKind::File)
+        ]
+    );
+    assert!(core
+        .projects
+        .dir_list(&project.id, "")
+        .unwrap()
+        .iter()
+        .all(|entry| entry.name != ".git"));
+    for path in ["..", "shared/../../", "C:/outside", "\\\\host\\share"] {
+        assert!(
+            core.projects.dir_list(&project.id, path).is_err(),
+            "accepted {path}"
+        );
+    }
+    assert!(matches!(
+        core.projects.dir_list("unknown", ""),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+}
+
 // S-SB-8
 #[test]
 fn update_hide_colour_rename() {
@@ -34,16 +135,125 @@ fn update_hide_colour_rename() {
     assert!(p2.hidden);
     assert_eq!(p2.color, PROJECT_COLORS[3]);
     assert_eq!(p2.name, "Renamed");
+    // S-SE-5: black is a valid custom project colour.
+    assert_eq!(
+        core.projects
+            .update(
+                &p.id,
+                ProjectPatch {
+                    color: Some("#000000".into()),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .color,
+        "#000000"
+    );
+}
+
+// S-SE-5
+#[test]
+fn g2_custom_colours_normalize_and_invalid_colours_change_nothing() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    for (input, expected) in [
+        ("#ABC", "#aabbcc"),
+        ("def", "#ddeeff"),
+        ("A1b2C3", "#a1b2c3"),
+        ("#012345", "#012345"),
+    ] {
+        assert_eq!(
+            core.projects
+                .update(
+                    &project.id,
+                    ProjectPatch {
+                        color: Some(input.into()),
+                        ..Default::default()
+                    }
+                )
+                .unwrap()
+                .color,
+            expected
+        );
+    }
+    let before = core.projects.get(&project.id).unwrap();
+    let events = sink.events().len();
+    for input in [
+        "#12", "#1234", "1234567", "#ggg", "blue", "", " #abc", "##abc",
+    ] {
+        assert!(
+            core.projects
+                .update(
+                    &project.id,
+                    ProjectPatch {
+                        name: Some("changed".into()),
+                        color: Some(input.into()),
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+            "accepted {input:?}"
+        );
+        assert_eq!(core.projects.get(&project.id).unwrap(), before);
+        assert_eq!(sink.events().len(), events);
+    }
+}
+
+// S-SE-5: workflow validation rolls back preceding fields and emits no change.
+#[test]
+fn g2_invalid_workflow_changes_nothing() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    let events = sink.events().len();
+    let mut config = project.config.clone();
+    config.workflow.base_ref = Some("-x".into());
     assert!(core
         .projects
         .update(
-            &p.id,
+            &project.id,
             ProjectPatch {
-                color: Some("#000000".into()),
+                name: Some("changed".into()),
+                hidden: Some(true),
+                config: Some(config),
                 ..Default::default()
             }
         )
         .is_err());
+    assert_eq!(core.projects.get(&project.id).unwrap(), project);
+    assert_eq!(sink.events().len(), events);
+}
+
+// S-SE-5
+#[cfg(windows)]
+#[test]
+fn g2_update_refuses_drive_dependent_worktree_roots() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    let events = sink.events().len();
+    for root in ["C:wt", "\\wt", "/wt"] {
+        let mut config = project.config.clone();
+        config.workflow.worktree_root = Some(root.into());
+        let error = core
+            .projects
+            .update(
+                &project.id,
+                ProjectPatch {
+                    name: Some("changed".into()),
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .expect_err("drive-dependent worktree root must be refused");
+        assert!(error.to_string().contains("worktree_root"));
+        assert_eq!(core.projects.get(&project.id).unwrap(), project);
+        assert_eq!(sink.events().len(), events);
+    }
 }
 
 // S-SB-8

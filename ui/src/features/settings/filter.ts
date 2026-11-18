@@ -29,7 +29,7 @@ export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegi
     { id: pane.id, pane: pane.id, title: pane.title ?? t(pane.titleKey), description: t(pane.descKey), icon: pane.icon, kind: "pane" as const, keywords: pane.keywords ?? [] },
     ...paneEntries(pane, registry).filter(entry => t(entry.titleKey) !== (pane.title ?? t(pane.titleKey))).map(entry => ({
       id: `${pane.id}:${entry.id}`, pane: pane.id, sectionId: entry.id, title: t(entry.titleKey),
-      description: entry.descKey ? t(entry.descKey) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
+      description: entry.descKey ? t(entry.descKey, entry.descParams?.(t)) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
     })),
   ]);
 }

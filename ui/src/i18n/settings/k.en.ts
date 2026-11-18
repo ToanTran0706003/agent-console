@@ -27,6 +27,7 @@ export default {
   "settings.k.enableFor": "Enable with default keys for {action}",
   "settings.k.modified": "Modified",
   "settings.k.disabled": "Disabled",
+  "settings.k.disable": "Disable shortcut",
   "settings.k.fixedDescription": "Handled by the message composer; these keys cannot be edited.",
   "settings.k.terminalPolicy": "Shortcuts in terminal",
   "settings.k.terminalDescription": "Choose whether the app or the focused terminal receives overlapping shortcuts first.",

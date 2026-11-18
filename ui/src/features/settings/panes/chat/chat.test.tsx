@@ -12,6 +12,37 @@ import { SettingsPage } from "../../SettingsPage";
 
 // S-SE-7
 describe("S-SE-7 Chat settings", () => {
+  it.each(["vi", "en"] as const)("uses the live nav labels in Chat and search (%s)", async language => {
+    setLanguage(language);
+    const dictionary = language === "vi" ? vi : en;
+    const originalAgents = dictionary["settings.section.agents"]!;
+    const originalSettings = dictionary["sidebar.settings"]!;
+    const { container, unmount, rerender } = renderWithApi(<SettingsPage initialSection="chat" />);
+    await screen.findByRole("heading", { name: t("settings.c.title"), level: 2 });
+    const check = () => {
+      const agents = t("settings.section.agents"), settings = t("sidebar.settings");
+      const row = container.querySelector('[data-settings-section="chat.startModes"]') as HTMLElement;
+      expect(within(row).getByRole("button", { name: `${language === "vi" ? "Đổi trong" : "Change in"} ${agents}` })).toBeInTheDocument();
+      const description = row.querySelector(".settings-description")!.textContent!;
+      expect(description.endsWith(`${settings} > ${agents}.`)).toBe(true);
+      const index = buildSettingsIndex(settingsRegistry.panes, settingsRegistry, t);
+      expect(index.find(item => item.id === "chat:chat.startModes")?.description).toBe(description);
+      expect(searchSettings(`${settings} > ${agents}`, index).some(item => item.id === "chat:chat.startModes")).toBe(true);
+      expect(searchSettings("{agents}", index)).toEqual([]);
+      expect(searchSettings("{settings}", index)).toEqual([]);
+    };
+    try {
+      check();
+      dictionary["settings.section.agents"] = "Test nav agent label";
+      dictionary["sidebar.settings"] = "Test settings label";
+      rerender(<SettingsPage initialSection="chat" />);
+      check();
+    } finally {
+      dictionary["settings.section.agents"] = originalAgents;
+      dictionary["sidebar.settings"] = originalSettings;
+      unmount();
+    }
+  });
   it("shows both start modes as read-only text with bypass danger and links to Agents", async () => {
     setLanguage("en");
     const api = new FakeApi();
@@ -129,7 +160,7 @@ describe("S-SE-7 Chat settings", () => {
     await screen.findByRole("heading", { name: "Trò chuyện", level: 2 });
     expect(screen.getByRole("switch", { name: "Enter xếp tin nhắn vào hàng chờ" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Đánh dấu tin mới" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Đổi trong Tác tử" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Đổi trong Agent" })).toBeInTheDocument();
     expect(container).not.toHaveTextContent("Orca");
     for (const group of container.querySelectorAll("[data-settings-group-card]")) {
       expect(within(group as HTMLElement).queryByText(/^Default$/)).toBeNull();

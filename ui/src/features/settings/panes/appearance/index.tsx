@@ -13,6 +13,7 @@ import { Segmented } from "../../primitives/Segmented";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { useSettingsBlock } from "../../useSettingsBlock";
+import { BackgroundSettings } from "../../../background/BackgroundSettings";
 
 function AppearanceSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
@@ -42,6 +43,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
     <SettingsGroup>
       {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
       {row("general.language", "settings.language", <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
+        <option value="system">{t("settings.language.system")}</option>
         <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
       </select>)}
       {visible("general.scale") && <SettingsRow id="general.scale" label={t("settings.uiScale")} description={t("settings.uiScaleDescription")} error={errors["general.scale"]} hint={<>
@@ -53,6 +55,9 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
         <button type="button" className="btn btn-ghost btn-sm settings-scale-reset" disabled={s.ui_scale === 100} onClick={() => void save("general.scale", { ui_scale: 100 })}>{t("settings.uiScaleReset")}</button>
       </SettingsRow>}
       {row("appearance.font", "settings.u.font", <TextControl id="appearance.font" value={appearance.app_font_family} placeholder={t("settings.u.defaultFont")} save={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.bg.title")}>
+      <BackgroundSettings settings={s} save={save} errors={errors} visible={visible} />
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>
       {row("appearance.cardLayout", "settings.u.cardLayout", <Segmented label={t("settings.u.cardLayout")} value={s.sidebar.layout} options={(["detailed", "compact"] as const).map(value => ({ value, label: t(value === "detailed" ? "sidebar.layoutDetailed" : "sidebar.layoutCompact") }))} onChange={layout => void saveBlock("appearance.cardLayout", () => saveSidebarPrefs(api, { layout }))} />)}
@@ -81,7 +86,7 @@ export const pane = {
   titleKey: "settings.section.appearance", descKey: "settings.pane.appearance.description",
   entries: [
     { id: "general.theme", titleKey: "settings.theme", descKey: "settings.themeDescription", keywords: ["theme", "appearance", "chủ đề", "sáng", "tối"] },
-    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt"] },
+    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt", "system", "hệ thống"] },
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
     { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
     { id: "appearance.cardLayout", titleKey: "settings.u.cardLayout", descKey: "settings.u.cardLayoutDescription", keywords: ["sidebar", "compact", "detailed", "card"] },
@@ -93,6 +98,14 @@ export const pane = {
     { id: "appearance.cache", titleKey: "settings.u.cache", descKey: "settings.u.cacheDescription", keywords: ["cache", "timer", "bộ nhớ", "đếm ngược"] },
     { id: "appearance.ttl", titleKey: "settings.u.ttl", descKey: "settings.u.ttlDescription", keywords: ["TTL", "duration", "thời hạn", "5 phút", "1 giờ"] },
     { id: "appearance.tray", titleKey: "settings.u.tray", descKey: "settings.u.trayDescription", keywords: ["tray", "khay", "close", "đóng", "minimize", "thu nhỏ", "background", "chạy nền"] },
+    // Background group (S-BG-3); its rows live in features/background/BackgroundSettings.tsx
+    { id: "background.image", titleKey: "settings.bg.image", descKey: "settings.bg.imageDescription", keywords: ["wallpaper", "background", "picture", "gif", "ảnh nền", "hình nền", "ảnh động", "animation"] },
+    { id: "background.fit", titleKey: "settings.bg.fit", descKey: "settings.bg.fitDescription", keywords: ["fit", "fill", "tile", "center", "wallpaper", "vị trí", "ảnh nền", "lấp đầy"] },
+    { id: "background.dim", titleKey: "settings.bg.dim", descKey: "settings.bg.dimDescription", keywords: ["dim", "fade", "opacity", "wallpaper", "độ phủ", "ảnh nền", "độ mờ"] },
+    { id: "background.panel", titleKey: "settings.bg.panel", descKey: "settings.bg.panelDescription", keywords: ["panel", "transparency", "see-through", "khung", "trong suốt", "ảnh nền"] },
+    { id: "background.blur", titleKey: "settings.bg.blur", descKey: "settings.bg.blurDescription", keywords: ["blur", "soften", "wallpaper", "làm nhoè", "ảnh nền"] },
+    { id: "background.paused", titleKey: "settings.bg.paused", descKey: "settings.bg.pausedDescription", keywords: ["pause", "stop", "animation", "gif", "tạm dừng", "ảnh động"] },
+    { id: "background.pauseInactive", titleKey: "settings.bg.pauseInactive", descKey: "settings.bg.pauseInactiveDescription", keywords: ["pause", "inactive", "cpu", "animation", "tạm dừng", "không hoạt động", "ảnh động"] },
   ],
   Component: AppearanceSection,
 } satisfies SettingsPane;

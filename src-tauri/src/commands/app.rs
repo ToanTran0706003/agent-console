@@ -74,3 +74,44 @@ pub async fn logs_dir(app: AppHandle) -> Result<String, String> {
         .to_string_lossy()
         .into_owned())
 }
+
+/// S-SE-15: writes settings, versions and build info (without logs) to `path`; returns its size in bytes.
+#[tauri::command]
+pub async fn export_diagnostics(app: AppHandle, path: String) -> Result<u64, String> {
+    let core = state::core(&app)?;
+    let webview = tauri::webview_version().ok();
+    super::blocking(move || {
+        let health = core.health(false)?;
+        let versions = [
+            ("app", Some(env!("CARGO_PKG_VERSION").to_owned())),
+            (
+                "os",
+                Some(format!(
+                    "{} {}",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                )),
+            ),
+            ("git", health.git),
+            ("claude", health.claude),
+            ("codex", health.codex),
+            ("webview", webview),
+        ]
+        .into_iter()
+        .map(|(name, version)| format!("{name}: {}\n", version.as_deref().unwrap_or("not found")))
+        .collect::<String>();
+        let settings = serde_json::to_value(core.settings.get()?)
+            .map_err(|e| ac_core::CoreError::Invalid(e.to_string()))?;
+        let home = std::env::var("USERPROFILE").ok();
+        let user = std::env::var("USERNAME").ok();
+        ac_core::diagnostics::export(
+            std::path::Path::new(&path),
+            &crate::logging::logs_dir(&core.data_dir),
+            &versions,
+            &settings,
+            home.as_deref(),
+            user.as_deref(),
+        )
+    })
+    .await
+}

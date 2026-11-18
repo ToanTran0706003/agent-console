@@ -24,6 +24,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // S-SE-12: chat also uses -p, but its output format is stream-json.
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args
+        .first()
+        .is_some_and(|arg| arg == "--source-control-delay-ms")
+    {
+        thread::sleep(std::time::Duration::from_millis(args[1].parse()?));
+        return Ok(0);
+    }
+    if args
         .windows(2)
         .any(|pair| pair == ["--output-format", "json"])
     {
@@ -31,9 +38,22 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         io::stdin().read_to_string(&mut prompt)?;
         fs::write("source-control-prompt.txt", prompt)?;
         fs::write(
+            "source-control-env.txt",
+            std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default(),
+        )?;
+        fs::write(
             "source-control-args.json",
             serde_json::to_vec(&std::env::args().skip(1).collect::<Vec<_>>())?,
         )?;
+        // S-SE-12: per-worktree delay, isolated from parallel chat tests.
+        if let Ok(delay) = fs::read_to_string("source-control-sleep-ms.txt") {
+            // Inherit the output pipes so the timeout must end the whole tree,
+            // otherwise runtime shutdown waits for this descendant's EOF.
+            ac_core::proc::cmd(std::env::current_exe()?)
+                .args(["--source-control-delay-ms", delay.trim()])
+                .spawn()?
+                .wait()?;
+        }
         print!("{}", fs::read_to_string("source-control-response.json")?);
         return Ok(0);
     }
