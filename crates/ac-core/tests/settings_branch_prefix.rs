@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use ac_core::{
     events::RecordingSink,
     model::*,
+    sessions::runtime::NoopRuntime,
     testing::{temp_dir, TestRepo},
     Core,
 };
@@ -173,7 +176,8 @@ fn g2_prefix_validation_table_and_branch_preview() {
 fn g2_changing_the_default_prefix_moves_projects_that_follow_it_and_keeps_overrides() {
     let dir = temp_dir();
     let sink = RecordingSink::new();
-    let core = Core::open(dir.path(), sink.clone()).unwrap();
+    // NoopRuntime: creating a chat session on the real runtime would start the claude CLI from PATH.
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap();
     let (repo, folder) = (TestRepo::new(), temp_dir());
     let add = |path: &std::path::Path, mode| {
         core.projects
