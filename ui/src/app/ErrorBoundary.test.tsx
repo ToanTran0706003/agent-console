@@ -19,7 +19,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function Broken(): never { throw new Error("Render exploded"); }
 
-// S-GL-3
+// S-GL-12
 it("shows a recoverable panel, logs and copies the error details", async () => {
   const { user } = renderWithApi(<ErrorBoundary><Broken /></ErrorBoundary>);
   expect(screen.getByRole("alert")).toHaveTextContent("Render exploded");
@@ -28,10 +28,12 @@ it("shows a recoverable panel, logs and copies the error details", async () => {
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await user.click(screen.getByRole("button", { name: "Copy details" }));
   expect(copy).toHaveBeenCalledWith(expect.stringContaining("Error: Render exploded"));
-  expect(copy).toHaveBeenCalledWith(expect.stringContaining("Broken"));
+  const copied = copy.mock.calls[0]?.[0] ?? "";
+  expect(copied).toMatch(/^Something went wrong\n\nError: Render exploded/);
+  expect(copied.match(/\bBroken\b/g)?.length).toBeGreaterThanOrEqual(2);
 });
 
-// S-GL-3
+// S-GL-12
 it("Reload calls location.reload", async () => {
   const reload = vi.fn();
   vi.stubGlobal("location", { reload });
@@ -40,7 +42,7 @@ it("Reload calls location.reload", async () => {
   expect(reload).toHaveBeenCalledOnce();
 });
 
-// S-GL-3
+// S-GL-12
 it("view crashes leave the sidebar usable across Chat, Settings and Split view", async () => {
   const api = new FakeApi();
   api.seed.settings.language = "en";
