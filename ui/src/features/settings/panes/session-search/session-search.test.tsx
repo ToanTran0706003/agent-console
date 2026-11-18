@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
@@ -10,11 +10,33 @@ import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
 
+// S-SE-14
+it("S-SE-14 search copy limits indexing to chat sessions run in the app", async () => {
+  renderWithApi(<SettingsPage initialSection="session-search" />);
+  expect(await screen.findByText(`Search the chat sessions you ran in ${t("app.name")}.`)).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: `Search chat sessions run in ${t("app.name")}` })).toBeInTheDocument();
+});
+
+// S-SE-14
+it("S-SE-14 open search closes settings and opens the palette only when enabled", async () => {
+  const api = new FakeApi();
+  const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  act(() => useUi.getState().openSettings("session-search"));
+  const button = await screen.findByRole("button", { name: "Open command palette" });
+  expect(button).toBeDisabled();
+  await user.click(button);
+  expect(useUi.getState()).toMatchObject({ view: "settings", paletteOpen: false });
+  act(() => useSettings.getState().set({ ...api.seed.settings, usage: { ...api.seed.settings.usage, session_search: true } }));
+  expect(button).toBeEnabled();
+  await user.click(button);
+  expect(useUi.getState()).toMatchObject({ view: "chat", settingsTarget: null, paletteOpen: true });
+});
+
 it("S-SE-14 clearing search requires confirmation and preserves other usage fields", async () => {
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true, claude_enabled: true };
   const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
-  expect(await screen.findByRole("switch", { name: "Search sessions on this computer" })).toBeChecked();
+  expect(await screen.findByRole("switch", { name: `Search chat sessions run in ${t("app.name")}` })).toBeChecked();
   const toggle = screen.getByRole("button", { name: "Advanced", expanded: false });
   expect(toggle).toHaveClass("settings-disclosure-toggle");
   expect(toggle).not.toHaveClass("btn");
@@ -28,7 +50,7 @@ it("S-SE-14 clearing search requires confirmation and preserves other usage fiel
   dialog = screen.getByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: "Clear" }));
   await waitFor(() => expect(api.seed.settings.usage).toMatchObject({ session_search: false, claude_enabled: true, range: "d30" }));
-  expect(screen.getByRole("switch", { name: "Search sessions on this computer" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: `Search chat sessions run in ${t("app.name")}` })).not.toBeChecked();
 });
 
 it("S-SE-14 palette requests debounced hits only when enabled and opens the selected session", async () => {
@@ -65,7 +87,7 @@ it("S-SE-14 failed clear keeps search enabled and allows retry in the confirmati
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
   const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
-  await screen.findByRole("switch", { name: "Search sessions on this computer" });
+  await screen.findByRole("switch", { name: `Search chat sessions run in ${t("app.name")}` });
   await user.click(screen.getByRole("button", { name: "Advanced", expanded: false }));
   await user.click(screen.getByRole("button", { name: "Clear" }));
   const dialog = screen.getByRole("alertdialog");
