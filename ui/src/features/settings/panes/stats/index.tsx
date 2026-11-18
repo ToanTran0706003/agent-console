@@ -102,7 +102,7 @@ export function StatsPane() {
     {saveError && <p role="alert" className="settings-error">{saveError}</p>}
     <SettingsGroup title={t("settings.s.total")} action={enabled && <button className="btn btn-outline btn-sm" disabled={loading} onClick={() => setRefresh(n => n + 1)}><Icon name="refresh" size={14} />{t("settings.s.refresh")}</button>}>
       {enabled && <div className="usage-cards usage-token-cards" aria-busy={loading}>
-        {cards.map(card => <div key={card.label} className="usage-card" role="group" aria-label={card.label}><span>{card.label}</span><strong>{unavailable ? "" : card.value}</strong></div>)}
+        {cards.map(card => <div key={card.label} className="usage-card" role="group" aria-label={card.label}><span>{card.label}</span><strong>{unavailable ? "-" : card.value}</strong></div>)}
       </div>}
       {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error"><Icon name="alert" size={14} />{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>

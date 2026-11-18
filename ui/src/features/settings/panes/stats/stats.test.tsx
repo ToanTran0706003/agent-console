@@ -27,14 +27,14 @@ it("range loading and failure keep lifetime cards stable without presenting unkn
   await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
   expect(screen.getByRole("group", { name: "Agents spawned" })).toBe(lifetime);
   expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
-  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toBeEmptyDOMElement();
+  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
   expect(screen.getByRole("button", { name: "Refresh usage" })).toBeDisabled();
   await act(async () => reject(new Error("Cannot scan local usage")));
   expect(screen.getByRole("alert")).toHaveTextContent("Cannot scan local usage");
   expect(screen.getByRole("alert").querySelector("svg")).not.toBeNull();
   expect(screen.getAllByText("Cannot scan local usage")).toHaveLength(1);
   expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
-  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toBeEmptyDOMElement();
+  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
   scan.mockResolvedValue({ ...metadata, sessions_created: 1235, days: [] });
   await user.click(screen.getByRole("button", { name: "Refresh usage" }));
   await waitFor(() => expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,235$/));
@@ -210,7 +210,7 @@ it.each(["en", "vi"] as const)("cache reuse names missing data and keeps the loa
   await screen.findByRole("status");
   const card = screen.getByRole("group", { name: t("settings.s.cacheReuse") });
   expect(card.querySelector("strong")).toHaveTextContent("-");
-  expect(document.querySelectorAll(".usage-token-cards strong")).toHaveLength(6);
+  expect(document.querySelectorAll(".usage-token-cards strong")).toHaveLength(10);
   for (const value of document.querySelectorAll(".usage-token-cards strong")) expect(value).toHaveTextContent("-");
   await act(async () => resolve({ ...metadata, days: [] }));
   expect(card.querySelector("strong")).toHaveTextContent(language === "en" ? "No cache data" : "Chưa có dữ liệu đệm");
