@@ -1,5 +1,14 @@
 // --- K shortcuts ---
 export default {
+  "settings.k.clearSearch": "Xóa tìm kiếm phím tắt",
+  "settings.k.add": "Thêm tổ hợp phím",
+  "settings.k.addBinding": "Thêm tổ hợp phím cho {action}",
+  "settings.k.removeBinding": "Xóa tổ hợp {combo} cho {action}",
+  "settings.k.enable": "Bật",
+  "settings.k.enableFor": "Bật phím mặc định cho {action}",
+  "settings.k.modified": "Đã đổi",
+  "settings.k.disabled": "Đã tắt",
+  "settings.k.fixedDescription": "Ô soạn tin nhắn xử lý các phím này nên không thể chỉnh sửa.",
   "settings.k.terminalPolicy": "Phím tắt trong terminal",
   "settings.k.terminalDescription": "Chọn ứng dụng hoặc terminal đang được chọn nhận phím trước khi trùng phím tắt.",
   "settings.k.appFirst": "Ứng dụng trước",
