@@ -3,4 +3,4 @@
 /**
  * Why `check` refused a script.
  */
-export type DbRejectReason = "transaction_control" | "must_run_alone" | "copy" | "call" | "do_block" | "session_change" | "agent_forbidden" | "unsupported" | "outside_transaction";
+export type DbRejectReason = "transaction_control" | "must_run_alone" | "copy" | "call" | "do_block" | "session_change" | "read_only" | "agent_forbidden" | "unsupported" | "outside_transaction";
