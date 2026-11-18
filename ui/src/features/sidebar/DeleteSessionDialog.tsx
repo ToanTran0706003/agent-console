@@ -12,8 +12,8 @@ import { Icon } from "../../ui/Icon";
  * does that when the branch is merged). When git refuses (the worktree has changes) the message is flashed and the
  * dialog stays, so nothing is lost. A session without a worktree (a folder project) is only taken out of the app.
  */
-export function DeleteSessionDialog(props: { session: Session; onClose(): void }) {
-  const { session, onClose } = props;
+export function DeleteSessionDialog(props: { session: Session; onClose(): void; onDeleted?(): void }) {
+  const { session, onClose, onDeleted } = props;
   const t = useT();
   const api = useApi();
   const [alsoBranch, setAlsoBranch] = useState(false);
@@ -27,6 +27,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
       const wantBranch = worktree !== null && alsoBranch;
       const branchDeleted = await api.sessionDelete(session.id, wantBranch);
       flash(wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
+      onDeleted?.();
       onClose();
     } catch (e) {
       flash(errorText(e), { kind: "error", persistent: true });
@@ -39,12 +40,13 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
     <Modal
       title={worktree ? t("session.deleteTitle") : t("session.removeTitle")}
       onClose={onClose}
+      closeDisabled={busy}
       size="confirm"
       closeLabel={t("common.close")}
       description={worktree ? t("session.deleteText", { path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
       footer={
         <>
-          <button type="button" className="btn btn-outline" autoFocus onClick={onClose}>
+          <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </button>
           <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
@@ -56,7 +58,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
     >
       {worktree ? (
         <label className="modal-check">
-          <input type="checkbox" className="checkbox" checked={alsoBranch} onChange={e => setAlsoBranch(e.target.checked)} />
+          <input type="checkbox" className="checkbox" checked={alsoBranch} disabled={busy} onChange={e => setAlsoBranch(e.target.checked)} />
           {t("session.deleteBranch", { branch: worktree.branch })}
         </label>
       ) : null}
@@ -67,7 +69,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
 export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
   sessions: Session[];
   onClose(): void;
-  onDone(): void;
+  onDone(deletedIds: string[]): void;
 }) {
   const t = useT();
   const api = useApi();
@@ -92,7 +94,7 @@ export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
       const branchKept = results.some(result => result.status === "fulfilled" && result.value);
       flash(t("sidebar.selection.deleted", { n: results.length }), { kind: "success", body: branchKept ? t("sidebar.selection.branchKept") : undefined });
     }
-    onDone();
+    onDone(sessions.filter((_, i) => results[i]?.status === "fulfilled").map(session => session.id));
     onClose();
   }
 
