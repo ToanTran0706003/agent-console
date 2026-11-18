@@ -38,6 +38,7 @@ export default {
   "settings.s.cacheRead": "Đọc bộ nhớ đệm",
   "settings.s.cacheWrite": "Ghi bộ nhớ đệm",
   "settings.s.cacheReuse": "Tỷ lệ tái sử dụng bộ nhớ đệm",
+  "settings.s.noCacheData": "Chưa có dữ liệu đệm",
   "settings.s.activeDays": "Số ngày hoạt động",
   "settings.s.search": "Tìm kiếm phiên agent",
   "settings.s.searchDescription": "Tìm trong các phiên trò chuyện bạn đã chạy trong {app}.",

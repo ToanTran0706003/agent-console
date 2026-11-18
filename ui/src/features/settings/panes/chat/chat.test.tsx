@@ -9,9 +9,15 @@ import { renderWithApi } from "../../../../test/render";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { settingsRegistry } from "../../registry";
 import { SettingsPage } from "../../SettingsPage";
+import settingsCss from "../../settings.css?raw";
 
 // S-SE-7
 describe("S-SE-7 Chat settings", () => {
+  it("aligns settings sliders with the container edge through shared CSS", () => {
+    expect(settingsCss.match(/\.settings-control input\[type="range"\]\s*\{[^}]*\}/g)).toEqual([
+      expect.stringMatching(/\bmargin:\s*0\s*;/),
+    ]);
+  });
   it.each(["vi", "en"] as const)("uses the live nav labels in Chat and search (%s)", async language => {
     setLanguage(language);
     const dictionary = language === "vi" ? vi : en;
