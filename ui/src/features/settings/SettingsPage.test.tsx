@@ -20,6 +20,7 @@ it("S-SE-2 search lists matching rows and opens the selected pane", async () => 
   await user.type(screen.getByRole("combobox", { name: "Search settings" }), "notif");
   await user.click(await screen.findByRole("option", { name: /Send test notification/ }));
   expect(await screen.findByRole("button", { name: "Send test notification" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send test notification" })).toHaveFocus());
   expect(screen.queryByLabelText("Theme")).toBeNull();
 });
 // S-SE-1
