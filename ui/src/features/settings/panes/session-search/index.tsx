@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { SessionSearchStatus } from "../../../../bindings/SessionSearchStatus";
 import { useT } from "../../../../i18n";
+import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
@@ -13,8 +15,28 @@ import { useSettingsBlock } from "../../useSettingsBlock";
 
 /** S-SE-14: disabling or clearing both persist false; the core removes the index. */
 export function SessionSearchPane() {
-  const t = useT();
+  const t = useT(), api = useApi();
   const [usage, setUsage] = useSettingsBlock("usage");
+  const [status, setStatus] = useState<SessionSearchStatus>();
+  const [statusError, setStatusError] = useState("");
+  useEffect(() => {
+    setStatus(undefined); setStatusError("");
+    if (!usage.session_search) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      let delay = 2000;
+      try {
+        const next = await api.sessionSearchStatus();
+        if (!active) return;
+        setStatus(next); setStatusError("");
+        if (next.backfill_complete) delay = 10000;
+      } catch (e) { if (!active) return; setStatusError(errorText(e)); }
+      timer = setTimeout(() => void check(), delay);
+    };
+    void check();
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, usage.session_search]);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false), [cleared, setCleared] = useState(false);
   const save = async (session_search: boolean, clear = false) => {
@@ -25,7 +47,9 @@ export function SessionSearchPane() {
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   return <SettingsGroup>
-    <SettingsRow id="usage.session_search" label={t("settings.s.searchSwitch")} description={t("settings.s.searchPrivacy")}>
+    <SettingsRow id="usage.session_search" label={t("settings.s.searchSwitch")} description={t("settings.s.searchPrivacy")} hint={<span role="status">
+      {!usage.session_search ? t("settings.s.searchOff") : statusError ? <><Icon name="alert" size={12} />{t("settings.s.searchStatusError", { error: statusError })}</> : !status ? t("settings.s.searchChecking") : !status.enabled ? t("settings.s.searchOff") : t(status.backfill_complete ? "settings.s.searchComplete" : "settings.s.searchIndexing", { count: status.searchable_sessions })}
+    </span>}>
       <Switch id="usage.session_search" checked={usage.session_search} disabled={busy} onCheckedChange={value => void save(value)} />
     </SettingsRow>
     <SettingsRow id="usage.open_search" label={t("settings.s.openPalette")} description={t(usage.session_search ? "settings.s.searchOn" : "settings.s.searchOff")}>
