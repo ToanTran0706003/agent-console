@@ -33,7 +33,7 @@ test("welcome opens only after reading an unfinished setup flag", async () => {
   const { api } = renderWithApi(<AccountDialogs />);
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => useSettings.getState().set({ ...api.seed.settings, onboarding_done: false }));
-  expect(await screen.findByRole("dialog", { name: "Set up your AI accounts" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Get started with Agent Console" })).toBeInTheDocument();
 });
 
 // S-OB-4
@@ -41,5 +41,5 @@ test("setup can be reopened independently of the saved flag", async () => {
   const { api } = renderWithApi(<AccountDialogs />);
   act(() => useSettings.getState().set({ ...api.seed.settings, onboarding_done: true }));
   act(() => useAccounts.getState().openSetup());
-  expect(await screen.findByRole("dialog", { name: "Set up your AI accounts" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Get started with Agent Console" })).toBeInTheDocument();
 });

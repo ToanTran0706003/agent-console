@@ -214,11 +214,11 @@ function ShellEmpty() {
     finally { setChecking(false); }
   };
   return <div className="main-empty" data-testid="shell-empty">
-    <Icon name={noProjects ? "folder" : "chat"} size={32} strokeWidth={1.5} />
     {missingGit ? <div className="main-git-warning" role="status">
       <p><Icon name="alert" size={14} />{t("a2a.gitMissing")}</p>
       <button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}>{t("settings.accounts.refresh")}</button>
     </div> : null}
+    <Icon name={noProjects ? "folder" : "chat"} size={32} strokeWidth={1.5} />
     <h1>{t(noProjects ? "a2a.firstProject" : "shell.emptyTitle")}</h1>
     <p>{t(noProjects ? "a2a.firstProjectDescription" : "main.empty")}</p>
     <button type="button" className="btn btn-default btn-sm" onClick={() => noProjects ? useUi.getState().openDialog({ kind: "addProject" }) : useUi.getState().openCreate()}>{t(noProjects ? "sidebar.addProject" : "shell.newSession")}</button>

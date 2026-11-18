@@ -438,7 +438,7 @@ export const en = {
   "palette.setupAccounts": "Set up AI accounts…",
   "session.switchAccount": "Switch account…",
   "notice.account_switched": "Switched account: the next message starts a new conversation",
-  "onboarding.title": "Set up your AI accounts",
+  "onboarding.title": "Get started with {app}",
   "onboarding.intro": "Claude Code and Codex do the work; this app only starts them on your computer. Check that they are installed and log in. You can skip this and come back to it in Settings › Accounts.",
   "onboarding.tools": "Tools",
   "onboarding.accounts": "Accounts",

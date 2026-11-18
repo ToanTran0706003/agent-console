@@ -12,7 +12,7 @@ beforeEach(() => setLanguage("en"));
 // S-OB-3
 test("setup uses shared dialog and action primitives with one primary action", async () => {
   renderWithApi(<OnboardingDialog onClose={vi.fn()} />);
-  const dialog = screen.getByRole("dialog", { name: "Set up your AI accounts" });
+  const dialog = screen.getByRole("dialog", { name: "Get started with Agent Console" });
   expect(dialog).toHaveAccessibleDescription("Agent Console runs Claude Code and Codex on your computer. A quick check before you start.");
   expect(dialog).toHaveStyle({ width: "520px" });
   expect(within(dialog).getByRole("button", { name: "Get started" })).toHaveClass("btn", "btn-default");

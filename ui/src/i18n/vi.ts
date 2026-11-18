@@ -439,7 +439,7 @@ export const vi: Record<keyof typeof en, string> = {
   "palette.setupAccounts": "Thiết lập tài khoản AI…",
   "session.switchAccount": "Đổi tài khoản…",
   "notice.account_switched": "Đã đổi tài khoản: tin nhắn kế tiếp bắt đầu một cuộc trò chuyện mới",
-  "onboarding.title": "Thiết lập tài khoản AI",
+  "onboarding.title": "Bắt đầu với {app}",
   "onboarding.intro": "Claude Code và Codex là những agent làm việc; ứng dụng này chỉ khởi chạy chúng trên máy bạn. Hãy kiểm tra đã cài đặt và đăng nhập. Có thể bỏ qua và quay lại trong Cài đặt › Tài khoản.",
   "onboarding.tools": "Công cụ",
   "onboarding.accounts": "Tài khoản",
