@@ -1655,12 +1655,12 @@ export class FakeApi implements Api {
       ...fields, id: savedId, name, host, has_password: this.dbPasswords.has(savedId),
       created_at: existing?.created_at ?? new Date().toISOString(), last_used_at: existing?.last_used_at ?? null,
     };
-    if (existing) {
-      this.seed.dbConnections[this.seed.dbConnections.indexOf(existing)] = connection;
-    } else {
-      this.seed.dbConnections.push(connection);
-      this.seed.dbCatalog.set(savedId, new Map([[connection.database, new Map([["public", []]])]]));
-    }
+    if (existing) this.seed.dbConnections[this.seed.dbConnections.indexOf(existing)] = connection;
+    else this.seed.dbConnections.push(connection);
+    // the fake server has every database a connection points at (an edit to another database keeps the old ones)
+    const catalog = this.seed.dbCatalog.get(savedId) ?? new Map();
+    if (!catalog.has(connection.database)) catalog.set(connection.database, new Map([["public", []]]));
+    this.seed.dbCatalog.set(savedId, catalog);
     return structuredClone(connection);
   }
 

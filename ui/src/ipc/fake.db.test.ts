@@ -142,3 +142,13 @@ it("previews empty, large and unavailable database states", async () => {
   await expect(unavailable.dbDatabases(bad!.id)).rejects.toMatchObject({ kind: "connect", message: "connection refused (os error 10061)" });
   await expect(unavailable.dbDatabases(good!.id)).resolves.toContain("postgres");
 });
+
+// S-DB-2: the fake's server lists a database a connection was edited to point at
+it("editing a connection's database makes that database browsable", async () => {
+  const api = new FakeApi();
+  const [first] = await api.dbConnectionsList();
+  const { id, name, host, port, username, sslmode, color, write_enabled, agent_access } = first!;
+  await api.dbConnectionSave({ id, name, host, port, database: "kho_moi", username, sslmode, color, write_enabled, agent_access, password: null });
+  expect(await api.dbDatabases(id)).toContain("kho_moi");
+  expect((await api.dbSchemas(id, "kho_moi")).map(s => s.name)).toContain("public");
+});
