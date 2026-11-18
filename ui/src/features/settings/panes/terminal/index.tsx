@@ -91,6 +91,7 @@ export function TerminalPane() {
     {s.shell.kind === kind && <Icon name="alert" size={12} />}{t("settings.t.missingShell", { name: label(`shell.${kind}`) })}
   </span>);
   const powerShellKinds = ["auto", "windows_power_shell", "power_shell7"] as const;
+  const isPowerShell = powerShellKinds.some(kind => kind === s.shell.kind);
   const themeRow = (key: "theme_dark" | "theme_light") => <SettingsRow id={row(key)} label={label(key)} error={errors[row(key)]} description={description(key)}>
     <select id={row(key)} className="select" value={s[key]} disabled={key === "theme_light" && !s.use_separate_light} onChange={e => void change(key, e.target.value)}>
       <option value="">{t("settings.t.appTokens")}</option><option value="app">{t("settings.t.appSurface")}</option><option value="terminal">{t("settings.t.terminalPalette")}</option>
@@ -145,13 +146,13 @@ export function TerminalPane() {
     <SettingsGroup title={label("attention")}>{switches("attention")}</SettingsGroup>
     <SettingsGroup title={label("shellGroup")}>
       <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]} hint={shellHints.length ? shellHints : undefined}>
-        <select id={row("shell")} className="select" value={customShell || s.shell.kind === "custom" ? "custom" : s.shell.kind} onChange={e => {
+        <select id={row("shell")} className="select" value={customShell || s.shell.kind === "custom" ? "custom" : isPowerShell ? "auto" : s.shell.kind} onChange={e => {
           const kind = e.target.value as ShellChoice["kind"];
           setCustomShell(kind === "custom");
-          if (kind !== "custom") void change("shell", { kind });
-        }}>{shellKinds.map(kind => <option key={kind} value={kind} disabled={missing(kind)} aria-disabled={missing(kind) || undefined} aria-describedby={missing(kind) ? shellHintId(kind) : undefined}>{label(`shell.${kind}`)}</option>)}</select>
+          if (kind !== "custom" && !(kind === "auto" && isPowerShell)) void change("shell", { kind });
+        }}>{(["auto", "cmd", "git_bash", "custom"] as const).map(kind => <option key={kind} value={kind} disabled={missing(kind)} aria-disabled={missing(kind) || undefined} aria-describedby={missing(kind) ? shellHintId(kind) : undefined}>{label(kind === "auto" ? "powerShell" : `shell.${kind}`)}</option>)}</select>
       </SettingsRow>
-      {!customShell && powerShellKinds.some(kind => kind === s.shell.kind) && <SettingsRow id={row("powershell_version")} label={label("powerShellVersion")}
+      {!customShell && isPowerShell && <SettingsRow id={row("powershell_version")} label={label("powerShellVersion")}
         description={label(available?.powershell7 === false ? "powerShellFallback" : "powerShellVersionDescription")}
         hint={available?.powershell7 === false ? <a className="btn btn-link btn-sm" href="https://github.com/PowerShell/PowerShell/releases/latest" onClick={e => {
           e.preventDefault(); void api.openUrl(e.currentTarget.href).catch(e => setLinkError(errorText(e)));

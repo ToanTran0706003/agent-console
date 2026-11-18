@@ -55,14 +55,49 @@ test("shell choices stay enabled while pending; all missing executables get hint
   const select = await screen.findByLabelText("Default shell");
   for (const option of within(select).getAllByRole("option")) expect(option).not.toBeDisabled();
   await act(async () => resolve({ windows_powershell: false, powershell7: false, git_bash: false, cmd: false }));
-  for (const name of ["Windows PowerShell", "PowerShell 7", "Git Bash", "Command Prompt"]) {
+  for (const name of ["Git Bash", "Command Prompt"]) {
     const option = within(select).getByRole("option", { name });
     expect(option).toBeDisabled();
     expect(option).toHaveAccessibleDescription(`Not installed. Install ${name} to use it.`);
   }
+  for (const name of ["Windows PowerShell", "PowerShell 7+"]) expect(screen.getByRole("radio", { name })).toBeDisabled();
   expect(select).toHaveValue("auto");
   expect(probe).toHaveBeenCalledTimes(1);
   expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
+});
+
+// S-SE-3
+test.each(["auto", "windows_power_shell", "power_shell7"] as const)("shell family stays PowerShell for saved %s and preserves its version", async kind => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.shell = { kind };
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const select = await screen.findByLabelText("Default shell");
+  expect(within(select).getAllByRole("option").map(option => option.textContent)).toEqual(["PowerShell", "Command Prompt", "Git Bash", "Custom"]);
+  expect(select).toHaveValue("auto");
+  await user.selectOptions(select, "auto");
+  expect(api.seed.settings.terminal.shell).toEqual({ kind });
+  const versions = screen.getByRole("radiogroup", { name: "PowerShell version" });
+  expect(versions).toBeVisible();
+  expect(within(versions).getAllByRole("radio").map(option => option.textContent)).toEqual(["Auto", "Windows PowerShell", "PowerShell 7+"]);
+  await user.selectOptions(select, "cmd");
+  await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "cmd" }));
+  expect(screen.queryByRole("radiogroup", { name: "PowerShell version" })).not.toBeInTheDocument();
+  await user.selectOptions(select, "auto");
+  await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "auto" }));
+});
+
+// S-SE-3
+test("a missing saved PowerShell version remains selected without saving during the probe", async () => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.shell = { kind: "power_shell7" };
+  api.availableShells = { windows_powershell: true, powershell7: false, git_bash: true, cmd: true };
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const version = await screen.findByRole("radio", { name: "PowerShell 7+" });
+  await waitFor(() => expect(version).toBeDisabled());
+  expect(version).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByLabelText("Default shell")).toHaveValue("auto");
+  expect(api.seed.settings.terminal.shell).toEqual({ kind: "power_shell7" });
+  expect(api.calls.some(call => call.name === "settingsSet")).toBe(false);
 });
 
 // S-SE-3
@@ -100,6 +135,28 @@ test.each(["en", "vi"] as const)("proxy Rust validation errors are localized in 
   expect(alert).not.toHaveTextContent("network.proxy_url");
   expect(alert).toHaveTextContent("socks5h");
   expect(alert).toHaveTextContent(language === "en" ? "Proxy URL must use" : "Địa chỉ proxy phải dùng");
+});
+
+// S-SE-3
+test.each(["en", "vi"] as const)("proxy length errors are localized for URL and bypass in %s", async language => {
+  setLanguage(language);
+  const api = new FakeApi();
+  renderWithApi(<SettingsPage initialSection="advanced" />, api);
+  for (const label of language === "en" ? ["Proxy URL", "Proxy bypass rules"] : ["Địa chỉ proxy", "Danh sách bỏ qua proxy"]) {
+    const input = await screen.findByLabelText(label);
+    api.failNext("settingsSet", "network proxy values must be <= 4096 characters");
+    const value = "https://" + "a".repeat(4089);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(language === "en" ? "Proxy values must be at most 4096 characters." : "Giá trị proxy không được vượt quá 4096 ký tự.");
+    expect(alert).not.toHaveTextContent("network proxy values");
+    expect(input).toHaveValue("");
+    // A later successful save clears this row's error before checking the next field.
+    fireEvent.change(input, { target: { value: "https://host" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  }
 });
 
 // S-SE-3
@@ -266,6 +323,11 @@ test.each(["en", "vi"] as const)("every terminal search entry renders its descri
   await user.click(screen.getByRole("button", { name: copy["settings.t.color_overrides"] }));
   // Colour descriptions live in the disclosure; running-process descriptions live in the group heading.
   for (const entry of terminalEntries.filter(e => !e.id.startsWith("terminal.color."))) {
+    // Check the custom path first, then reveal the mutually exclusive version row.
+    if (entry.id === "terminal.powershell_version") {
+      await user.selectOptions(screen.getByLabelText(copy["settings.t.shell"]), "auto");
+      await screen.findByRole("radiogroup", { name: copy["settings.t.powerShellVersion"] });
+    }
     expect(entry.descKey, entry.id).toBeTruthy();
     const row = container.querySelector(`[data-row="${entry.id}"]`);
     expect(row, entry.id).not.toBeNull();

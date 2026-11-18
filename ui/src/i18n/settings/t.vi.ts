@@ -6,6 +6,8 @@ export default {
   "settings.t.powerShellFallback": "Chế độ tự động hiện dùng Windows PowerShell và sẽ chuyển sang PowerShell 7+ khi được cài đặt.",
   "settings.t.downloadPowerShell": "Tải PowerShell 7+",
   "settings.t.powerShell7": "PowerShell 7+",
+  "settings.t.powerShell": "PowerShell",
+  "settings.t.proxyTooLong": "Giá trị proxy không được vượt quá 4096 ký tự.",
   "settings.t.proxyInvalid": "Địa chỉ proxy phải dùng http, https, socks, socks4, socks5 hoặc socks5h://host[:port] (có thể có một dấu / ở cuối; không chứa thông tin đăng nhập, đường dẫn, truy vấn hoặc fragment). Tối đa 4096 ký tự.",
   "settings.t.pane": "Terminal",
   "settings.t.description": "Shell, giao diện và thao tác trong terminal.",
