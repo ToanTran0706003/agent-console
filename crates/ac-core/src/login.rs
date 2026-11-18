@@ -31,6 +31,66 @@ fn key(id: &str) -> String {
     format!("login:{id}")
 }
 
+fn hidden_login_command(
+    settings: &crate::model::Settings,
+    provider: Provider,
+    config_dir: Option<&str>,
+    cwd: &Path,
+) -> Result<std::process::Command> {
+    let configured = match provider {
+        Provider::Claude => settings.claude_path.as_deref(),
+        Provider::Codex => settings.codex_path.as_deref(),
+    };
+    let (program, args) = login_command(provider, configured)?;
+    let mut command = crate::proc::cmd(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .envs(config_env(provider, config_dir))
+        .envs(crate::sessions::hooks::spawn::launch_env(
+            settings,
+            match provider {
+                Provider::Claude => crate::model::AgentKind::Claude,
+                Provider::Codex => crate::model::AgentKind::Codex,
+            },
+        ));
+    Ok(command)
+}
+
+fn pty_login_spec(
+    settings: &crate::model::Settings,
+    provider: Provider,
+    config_dir: Option<&str>,
+    cwd: &Path,
+    cols: u16,
+    rows: u16,
+) -> Result<PtySpec> {
+    let command = hidden_login_command(settings, provider, config_dir, cwd)?;
+    let args: Vec<_> = command
+        .get_args()
+        .map(|arg| arg.to_str().unwrap())
+        .collect();
+    let (program, args) = crate::proc::pty_cli_argv(Path::new(command.get_program()), &args);
+    Ok(PtySpec {
+        program,
+        args,
+        cwd: cwd.into(),
+        env: command
+            .get_envs()
+            .filter_map(|(key, value)| {
+                value.map(|value| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+            })
+            .collect(),
+        cols,
+        rows,
+    })
+}
+
 /// Only expose an HTTPS sign-in URL, never the rest of the CLI output (which may contain secrets).
 pub fn parse_login_url(output: &str) -> Option<String> {
     output
@@ -182,6 +242,86 @@ mod tests {
     use super::*;
     use std::{sync::atomic::AtomicBool, time::Duration};
 
+    // S-SE-3: inspect sign-in spawn specs without running a vendor CLI.
+    #[test]
+    fn hidden_sign_in_spec_receives_launch_env() {
+        assert_sign_in_env(false);
+    }
+
+    // S-SE-3
+    #[test]
+    fn pty_sign_in_spec_receives_launch_env() {
+        assert_sign_in_env(true);
+    }
+
+    fn assert_sign_in_env(use_pty: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        for provider in [Provider::Claude, Provider::Codex] {
+            for configured in [false, true] {
+                let mut settings = crate::model::Settings::default();
+                let executable = std::env::current_exe()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                settings.claude_path = Some(executable.clone());
+                settings.codex_path = Some(executable);
+                let config_key = match provider {
+                    Provider::Claude => "CLAUDE_CONFIG_DIR",
+                    Provider::Codex => "CODEX_HOME",
+                };
+                if configured {
+                    settings.network.proxy_url = Some("http://localhost:8080".into());
+                    let extras = match provider {
+                        Provider::Claude => &mut settings.agents_launch.claude,
+                        Provider::Codex => &mut settings.agents_launch.codex,
+                    };
+                    extras.env = vec![
+                        ("USER_LAUNCH".into(), "set".into()),
+                        (config_key.into(), "user-dir".into()),
+                    ];
+                }
+                let command =
+                    hidden_login_command(&settings, provider, dir.path().to_str(), dir.path())
+                        .unwrap();
+                let hidden: Vec<_> = command
+                    .get_envs()
+                    .filter_map(|(key, value)| {
+                        value.map(|value| {
+                            (
+                                key.to_string_lossy().into_owned(),
+                                value.to_string_lossy().into_owned(),
+                            )
+                        })
+                    })
+                    .collect();
+                let pty =
+                    pty_login_spec(&settings, provider, dir.path().to_str(), dir.path(), 80, 24)
+                        .unwrap();
+                let env = if use_pty { pty.env } else { hidden };
+                {
+                    for (key, value) in [
+                        ("HTTPS_PROXY", "http://localhost:8080"),
+                        ("USER_LAUNCH", "set"),
+                    ] {
+                        assert_eq!(
+                            env.contains(&(key.into(), value.into())),
+                            configured,
+                            "{provider:?} {key}"
+                        );
+                    }
+                    assert!(env.contains(&(
+                        config_key.into(),
+                        if configured {
+                            "user-dir".into()
+                        } else {
+                            dir.path().to_string_lossy().into_owned()
+                        }
+                    )));
+                }
+            }
+        }
+    }
+
     // S-AC-7
     #[test]
     fn hidden_login_deadline_includes_descendant_pipes() {
@@ -307,8 +447,8 @@ impl LoginService {
         let result = (|| {
             let settings = self.settings.get()?;
             let program = match provider {
-                Provider::Claude => settings.claude_path,
-                Provider::Codex => settings.codex_path,
+                Provider::Claude => settings.claude_path.as_deref(),
+                Provider::Codex => settings.codex_path.as_deref(),
             };
             let saved = account_id.map(|id| accounts.get(id)).transpose()?;
             if saved
@@ -341,18 +481,13 @@ impl LoginService {
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
                 }
-                let (program_name, args) = login_command(provider, program.as_deref())?;
-                let mut command = crate::proc::cmd(program_name);
-                command
-                    .args(args)
-                    .current_dir(&self.cwd)
-                    .envs(config_env(provider, dir.to_str()));
+                let command = hidden_login_command(&settings, provider, dir.to_str(), &self.cwd)?;
                 let timeout = std::time::Duration::from_secs(match provider {
                     Provider::Claude => 600,
                     Provider::Codex => 180,
                 });
                 run_hidden(command, provider, timeout, &cancelled, on_url)?;
-                let identity = crate::auth::check(provider, dir.to_str(), program.as_deref());
+                let identity = crate::auth::check(provider, dir.to_str(), program);
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
                 }
@@ -458,22 +593,9 @@ impl LoginService {
             return Err(CoreError::Invalid("the login folder does not exist".into()));
         }
         let settings = self.settings.get()?;
-        let configured = match provider {
-            Provider::Claude => settings.claude_path,
-            Provider::Codex => settings.codex_path,
-        };
-        let (program, args) = login_command(provider, configured.as_deref())?;
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (program, args) = crate::proc::pty_cli_argv(&program, &args);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.open_command(
-            &program,
-            &args,
-            config_env(provider, config_dir),
-            cols,
-            rows,
-            on_data,
-        )
+        let spec = pty_login_spec(&settings, provider, config_dir, &self.cwd, cols, rows)?;
+        let args: Vec<&str> = spec.args.iter().map(String::as_str).collect();
+        self.open_command(&spec.program, &args, spec.env, cols, rows, on_data)
     }
 
     pub fn open_command(

@@ -114,6 +114,16 @@ impl TerminalSettings {
         if !(10..=24).contains(&self.font_size) {
             return Err(invalid("terminal.font_size must be 10..=24"));
         }
+        for (name, weight) in [
+            ("font_weight", self.font_weight),
+            ("font_weight_bold", self.font_weight_bold),
+        ] {
+            if !(100..=900).contains(&weight) {
+                return Err(crate::CoreError::Invalid(format!(
+                    "terminal.{name} must be 100..=900"
+                )));
+            }
+        }
         if !(1.0..=3.0).contains(&self.line_height) {
             return Err(invalid("terminal.line_height must be 1.0..=3.0"));
         }
@@ -202,6 +212,16 @@ mod tests {
     #[test]
     fn terminal_validate_bounds() {
         for (key, invalid, valid) in [
+            (
+                "font_weight",
+                vec![json!(0), json!(99), json!(901), json!(65535)],
+                vec![json!(100), json!(400), json!(900)],
+            ),
+            (
+                "font_weight_bold",
+                vec![json!(0), json!(99), json!(901), json!(65535)],
+                vec![json!(100), json!(700), json!(900)],
+            ),
             (
                 "font_size",
                 vec![json!(9), json!(25)],
