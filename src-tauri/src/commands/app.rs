@@ -62,7 +62,7 @@ pub async fn logs_dir(app: AppHandle) -> Result<String, String> {
         .into_owned())
 }
 
-/// S-SE-15: writes one redacted zip (logs, versions, settings) to `path`; returns its size in bytes.
+/// S-SE-15: writes settings, versions and build info (without logs) to `path`; returns its size in bytes.
 #[tauri::command]
 pub async fn export_diagnostics(app: AppHandle, path: String) -> Result<u64, String> {
     let core = state::core(&app)?;

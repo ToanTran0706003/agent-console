@@ -1,27 +1,20 @@
-//! Export diagnostics (S-SE-15): the logs, the versions and the settings in one zip, redacted, written by Windows'
-//! own `tar.exe` (no dependency).
+//! Export diagnostics (S-SE-15): allowlisted settings, versions and build information, without logs.
+//! Written by Windows' own `tar.exe` (no dependency).
 
-use std::{
-    io::{Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
 use crate::error::{CoreError, Result};
 
-/// Newest log files taken, and the tail kept of each.
-const MAX_LOG_FILES: usize = 10;
-const MAX_LOG_BYTES: usize = 5 * 1024 * 1024;
-
-/// Writes `dest` (a `.zip`) and returns its size in bytes. `home`/`user` are what to hide (the current Windows user).
+/// Writes `dest` (a `.zip`) and returns its size in bytes. Legacy log/user arguments are ignored.
 pub fn export(
     dest: &Path,
-    logs_dir: &Path,
+    _logs_dir: &Path,
     versions: &str,
     settings: &serde_json::Value,
-    home: Option<&str>,
-    user: Option<&str>,
+    _home: Option<&str>,
+    _user: Option<&str>,
 ) -> Result<u64> {
     if !dest
         .extension()
@@ -45,17 +38,18 @@ pub fn export(
         crate::ids::new_id()
     ));
     let result = (|| {
-        let logs = stage.join("logs");
-        std::fs::create_dir_all(&logs)?;
-        for log in newest_logs(logs_dir) {
-            let tail = read_log_tail(&log)?;
-            let name = log.file_name().expect("a listed file has a name");
-            std::fs::write(
-                logs.join(name),
-                safe_logs(&String::from_utf8_lossy(&tail), home, user),
-            )?;
-        }
-        std::fs::write(stage.join("versions.txt"), redact(versions, home, user))?;
+        std::fs::create_dir_all(&stage)?;
+        std::fs::write(stage.join("versions.txt"), safe_versions(versions))?;
+        std::fs::write(stage.join("build.txt"), build_info())?;
+        std::fs::write(
+            stage.join("README.txt"),
+            "Agent Console diagnostics\n\nIncluded files:\n\
+             README.txt - this inventory\n\
+             settings.json - allowlisted settings; text values are presence-only\n\
+             versions.txt - CLI and WebView version numbers\n\
+             build.txt - app version, OS version/build, target triple and build profile\n\n\
+             Logs are not included. No log content or tracing output is copied.\n",
+        )?;
         let settings = serde_json::to_string_pretty(&safe_settings(settings))
             .map_err(std::io::Error::other)?;
         std::fs::write(stage.join("settings.json"), settings)?;
@@ -66,23 +60,6 @@ pub fn export(
     }
     result?;
     Ok(std::fs::metadata(dest)?.len())
-}
-
-fn read_log_tail(path: &Path) -> std::io::Result<Vec<u8>> {
-    let mut file = std::fs::File::open(path)?;
-    let start = file.metadata()?.len().saturating_sub(MAX_LOG_BYTES as u64);
-    file.seek(SeekFrom::Start(start))?;
-    let mut tail = Vec::new();
-    // take also bounds the read if the active log grows after metadata was read.
-    file.take(MAX_LOG_BYTES as u64).read_to_end(&mut tail)?;
-    if start > 0 {
-        let skip = tail
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(tail.len(), |n| n + 1);
-        tail.drain(..skip);
-    }
-    Ok(tail)
 }
 
 /// Explicit field allowlist. New fields (including nested fields) are excluded until reviewed.
@@ -198,44 +175,67 @@ fn presence(value: &serde_json::Value) -> serde_json::Value {
     Value::String(if empty { "<empty>" } else { "<set>" }.into())
 }
 
-fn newest_logs(dir: &Path) -> Vec<PathBuf> {
-    let mut logs: Vec<_> = std::fs::read_dir(dir)
+/// Version output is untrusted CLI stdout. Keep version tokens, never arbitrary text.
+fn version_number(text: &str) -> Option<&str> {
+    static VERSION: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let pattern = VERSION.get_or_init(|| {
+        Regex::new(
+            r"^[0-9]+(?:\.[0-9]+)+(?:\.windows\.[0-9]+|-(?:alpha|beta|rc|preview)(?:\.[0-9]+)?)?$",
+        )
+        .unwrap()
+    });
+    text.split_whitespace()
+        .map(|token| token.strip_prefix('v').unwrap_or(token))
+        .find(|token| pattern.is_match(token))
+}
+
+fn safe_versions(versions: &str) -> String {
+    ["git", "claude", "codex", "webview"]
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .collect();
-    logs.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
-    logs.into_iter()
-        .take(MAX_LOG_FILES)
-        .map(|(_, path)| path)
+        .map(|name| {
+            let version = versions.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key == name).then(|| version_number(value)).flatten()
+            });
+            format!("{name}: {}\n", version.unwrap_or("not found"))
+        })
         .collect()
 }
 
-fn safe_logs(text: &str, home: Option<&str>, user: Option<&str>) -> String {
-    static HEADER: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    // tracing_subscriber::fmt, ANSI disabled: timestamp, padded level, target, message.
-    let header = HEADER.get_or_init(|| Regex::new(
-        r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+(?:WARN|ERROR|INFO)\s+([A-Za-z0-9_:]+): "
-    ).unwrap());
-    let mut out = String::new();
-    for line in text.lines() {
-        let Some(captures) = header.captures(line) else {
-            continue;
-        };
-        // This module forwards raw agent stderr. Exclude its entire target at every level.
-        if captures[1] == *"ac_core::agents::process"
-            || captures[1].starts_with("ac_core::agents::process::")
-            || (captures[1] == *"ac_core::settings"
-                && line[captures.get(0).unwrap().end()..].starts_with("ignoring setting"))
-        {
-            continue;
-        }
-        out.push_str(&redact(line, home, user));
-        out.push('\n');
+fn build_info() -> String {
+    format!(
+        "app: {}\nos: {}\nwindows_version: {}\ntarget: {}\nprofile: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        windows_version(),
+        env!("AC_BUILD_TARGET"),
+        env!("AC_BUILD_PROFILE"),
+    )
+}
+
+fn windows_version() -> String {
+    if !cfg!(windows) {
+        return "not applicable".into();
     }
-    out
+    let root =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let mut command = crate::proc::cmd(root.join("System32").join("cmd.exe"));
+    command.args(["/d", "/c", "ver"]);
+    windows_version_with(command, std::time::Duration::from_secs(5))
+}
+
+fn windows_version_with(command: std::process::Command, timeout: std::time::Duration) -> String {
+    crate::proc::run_capture(command, timeout)
+        .filter(|output| output.success)
+        .and_then(|output| {
+            // Localized ver output is allowed; only its numeric OS version/build is retained.
+            output
+                .stdout
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .find_map(version_number)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "unavailable".into())
 }
 
 fn zip(stage: &Path, dest: &Path) -> std::io::Result<()> {
@@ -263,7 +263,7 @@ fn zip(stage: &Path, dest: &Path) -> std::io::Result<()> {
             .arg(&temp)
             .arg("-C")
             .arg(stage)
-            .args(["logs", "versions.txt", "settings.json"])
+            .args(["README.txt", "build.txt", "versions.txt", "settings.json"])
             .output()?;
         if !output.status.success() {
             tracing::warn!(stderr = %String::from_utf8_lossy(&output.stderr), code = ?output.status.code(), "diagnostics tar failed");
@@ -318,233 +318,96 @@ fn rename_new(source: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::hard_link(source, dest)
 }
 
-/// Hides secrets (secret-named values, Authorization headers, URL user info, connection strings), e-mail addresses,
-/// the home folder and the user name.
-pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
-    static CONNINFO: std::sync::OnceLock<(Regex, Regex)> = std::sync::OnceLock::new();
-    let (conninfo, pair) = CONNINFO.get_or_init(|| {
-        let pair = r#"([a-z_][a-z0-9_]*)\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)"#;
-        (
-            Regex::new(&format!(r"(?i)\b{pair}(?:[\s;]+{pair})+")).unwrap(),
-            Regex::new(&format!(r"(?i)\b{pair}")).unwrap(),
-        )
-    });
-    // Discard a complete run only when one of its actual keys identifies conninfo.
-    let mut text = conninfo
-        .replace_all(text, |run: &regex::Captures<'_>| {
-            if pair.captures_iter(&run[0]).any(|field| {
-                matches!(
-                    field[1].to_ascii_lowercase().as_str(),
-                    "host"
-                        | "hostaddr"
-                        | "port"
-                        | "dbname"
-                        | "user"
-                        | "password"
-                        | "passfile"
-                        | "sslmode"
-                        | "sslkey"
-                        | "sslcert"
-                        | "service"
-                        | "options"
-                        | "application_name"
-                )
-            }) {
-                "<redacted>".to_owned()
-            } else {
-                run[0].to_owned()
-            }
-        })
-        .into_owned();
-    static PATTERNS: std::sync::OnceLock<Vec<(Regex, &'static str)>> = std::sync::OnceLock::new();
-    let patterns = PATTERNS.get_or_init(|| {
-        // JSON held by a tracing field is escaped (`\"password\":\"x\"`, `\\\"` when escaped twice): a quote may carry
-        // backslashes, and a value may be `\"x\"`, which ends at the first quote with one or two backslashes (three
-        // or more is a quote inside the value).
-        // ponytail: escaped twice or more, a value runs on to the next quote with one or two backslashes, or to the
-        // last escaped quote of the line (more is hidden, never less); one pattern per escape level, closing on the
-        // opening's own backslash count, would make it exact.
-        let quote = r#"(?:\\*["'])?"#;
-        let quoted = r#"'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\\+"(?:[^\\]|\\+[^\\"]|\\{3,}")*\\+""#;
-        vec![
-            (
-                Regex::new(r"(?i)postgres(?:ql)?://\S+").unwrap(),
-                "postgres://<redacted>",
-            ),
-            (
-                Regex::new(&format!(r"(?i){quote}\b[a-z0-9_.-]*(?:password|passwd|secret|token|api_key|apikey)[a-z0-9_.-]*{quote}\s*[:=]\s*(?:{quoted}|[^\s;]+)")).unwrap(),
-                "<redacted>",
-            ),
-            (
-                // Whatever the scheme (Basic, Bearer, Negotiate, Digest ...): a quoted value ends at its closing quote,
-                // anything else is the whole rest of the line, which is where a header value ends.
-                Regex::new(&format!(r"(?i){quote}\b[a-z0-9_.-]*authorization{quote}\s*[:=]\s*(?:{quoted}|[^\r\n]*)")).unwrap(),
-                "<redacted>",
-            ),
-            (
-                Regex::new(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@").unwrap(),
-                "${1}<redacted>@",
-            ),
-            (
-                Regex::new(r"(?i)\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]+").unwrap(),
-                "<redacted>",
-            ),
-            (
-                Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(),
-                "<email>",
-            ),
-        ]
-    });
-    for (pattern, replacement) in patterns {
-        text = pattern.replace_all(&text, *replacement).into_owned();
-    }
-    for (value, replacement) in [(home, "%USERPROFILE%"), (user, "<user>")] {
-        let Some(value) = value.filter(|value| value.chars().count() >= 3) else {
-            continue;
-        };
-        // JSON escapes backslashes: hide both spellings of a path.
-        for spelling in [
-            value.to_owned(),
-            value.replace('\\', r"\\"),
-            value.replace('\\', "/"),
-        ] {
-            let pattern = Regex::new(&format!(r"(?i){}", regex::escape(&spelling))).unwrap();
-            text = pattern.replace_all(&text, replacement).into_owned();
-        }
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // S-SE-15
+    // S-SE-15: a stuck OS version probe must not hang diagnostics export.
+    #[cfg(windows)]
     #[test]
-    fn logs_redact_secret_names_authorization_and_url_credentials() {
-        let mut failures = Vec::new();
-        for (input, expected) in [
-            ("PGPASSWORD=privateSecret", "<redacted>"),
-            ("DB_PASSWD: privateSecret", "<redacted>"),
-            ("MY_SECRET_VALUE='privateSecret with spaces'", "<redacted>"),
-            (
-                "ACCESS_TOKEN_SUFFIX=\"privateSecret with spaces\"",
-                "<redacted>",
-            ),
-            ("\"CUSTOM_API_KEY\": \"privateSecret\"", "<redacted>"),
-            ("'SERVICE_APIKEY': 'privateSecret'", "<redacted>"),
-            ("Authorization: Basic dTpw", "<redacted>"),
-            ("Authorization: Bearer x", "<redacted>"),
-            (
-                "https://alice:privateSecret@host/api",
-                "https://<redacted>@host/api",
-            ),
-            ("socks5://u:p@h", "socks5://<redacted>@h"),
-            // Authorization of any scheme: the whole value, to the end of the header (or of its JSON string).
-            ("Authorization: Negotiate dTpw", "<redacted>"),
-            (
-                r#"Authorization: Digest username="u", response="privateSecret""#,
-                "<redacted>",
-            ),
-            ("Proxy-Authorization: NTLM privateSecret", "<redacted>"),
-            // A header block inside a Debug string: `\nAuthorization` has no word boundary before the name.
-            (
-                r#"req="GET / HTTP/1.1\r\nAuthorization: Negotiate privateSecret\r\n""#,
-                r#"req="GET / HTTP/1.1\r\<redacted>"#,
-            ),
-            ("authorization: negotiate privateSecret", "<redacted>"),
-            ("authorization=Negotiate privateSecret", "<redacted>"),
-            (
-                r#"{"Authorization": "Negotiate privateSecret", "Accept": "*/*"}"#,
-                r#"{<redacted>, "Accept": "*/*"}"#,
-            ),
-            (
-                r#"{"proxy-authorization":"Digest username=\"u\", response=\"privateSecret\"","Accept":"*/*"}"#,
-                r#"{<redacted>,"Accept":"*/*"}"#,
-            ),
-            // JSON inside a tracing field is escaped: every quote carries backslashes (more when escaped twice).
-            (
-                r#"error="{\"password\":\"privateSecret\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-            (
-                r#"error="{\"token\": \"privateSecret with spaces\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-            (
-                r#"error="{\"api_key\":\"privateSecret\",\"user\":\"u\"}""#,
-                r#"error="{<redacted>,\"user\":\"u\"}""#,
-            ),
-            (
-                r#"error="{\\\"password\\\":\\\"privateSecret\\\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-            (
-                r#"error="{\"password\":\"a\\\"privateSecret\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-            (
-                r#"error="{\"Authorization\":\"Negotiate privateSecret\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-            (
-                r#"error="{\"Authorization\":\"Digest username=\\\"u\\\", response=\\\"privateSecret\\\"\"}""#,
-                r#"error="{<redacted>}""#,
-            ),
-        ] {
-            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {input}\n");
-            let output = safe_logs(&line, None, None);
-            if output != line.replace(input, expected) {
-                failures.push(format!("{input} => {output:?}"));
+    fn windows_version_probe_times_out() {
+        let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        let mut command = crate::proc::cmd(root.join("System32").join("cmd.exe"));
+        command.args(["/d", "/c", "ping -n 30 127.0.0.1 >nul & echo 10.0.12345"]);
+        let timeout = std::time::Duration::from_millis(200);
+        let start = std::time::Instant::now();
+        let version = windows_version_with(command, timeout);
+        assert!(
+            start.elapsed() < timeout + std::time::Duration::from_secs(10),
+            "version probe exceeded deadline: {:?}",
+            start.elapsed()
+        );
+        assert_eq!(version, "unavailable");
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn export_contains_only_settings_versions_build_and_readme_without_logs_or_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        std::fs::write(
+            logs.join("Alice@example.com.log"),
+            "2026-11-18T01:02:03Z INFO ac_core::app: private-log-secret\ncontinuation-secret\n",
+        )
+        .unwrap();
+        let dest = dir.path().join("diag.zip");
+        export(
+            &dest,
+            &logs,
+            "app: 0.1.0\ngit: git version 2.47.1.windows.2\nclaude: 2.1.42 (Claude Code)\ncodex: codex-cli 0.104.0\nwebview: 142.0.1.2\nclaude: C:\\Users\\Alice\\secret.exe\ncodex: alice@example.com\nunknown: private-version-secret",
+            &settings_json(),
+            Some(r"C:\Users\Alice"),
+            Some("Alice"),
+        )
+        .unwrap();
+        let out = dir.path().join("out");
+        unpack(&dest, &out);
+        let mut files: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            ["README.txt", "build.txt", "settings.json", "versions.txt"]
+        );
+        let absolute_drive = Regex::new(r"(?i)[a-z]:[\\/]").unwrap();
+        let temporary_path = dir.path().to_string_lossy();
+        for file in &files {
+            let text = std::fs::read_to_string(out.join(file)).unwrap();
+            for secret in [
+                "private-log-secret",
+                "continuation-secret",
+                "Alice",
+                "alice@example.com",
+                "private-version-secret",
+            ] {
+                assert!(!text.contains(secret), "{secret} leaked in {file}: {text}");
             }
+            assert!(!absolute_drive.is_match(&text));
+            assert!(!text.contains(temporary_path.as_ref()));
         }
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
-        // Escaped JSON without secrets and words that merely look like the names stay as they are.
-        for fields in [
-            r#"error="{\"user\":\"u\",\"code\":1}""#,
-            "authorized=true author=bob",
+        let readme = std::fs::read_to_string(out.join("README.txt")).unwrap();
+        for file in &files {
+            assert!(readme.contains(file), "missing {file} in README");
+        }
+        assert!(readme.contains("Logs are not included"));
+        let versions = std::fs::read_to_string(out.join("versions.txt")).unwrap();
+        for version in ["2.47.1.windows.2", "2.1.42", "0.104.0", "142.0.1.2"] {
+            assert!(versions.contains(version), "missing {version}: {versions}");
+        }
+        let build = std::fs::read_to_string(out.join("build.txt")).unwrap();
+        for field in [
+            "app: ",
+            "os: windows",
+            "windows_version: ",
+            "target: ",
+            "profile: ",
         ] {
-            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {fields}\n");
-            assert_eq!(safe_logs(&line, None, None), line);
+            assert!(build.contains(field), "missing {field}: {build}");
         }
-    }
-
-    // S-SE-15
-    #[test]
-    fn versions_redact_prefixed_secret_names() {
-        assert_eq!(redact("PGPASSWORD=privateSecret", None, None), "<redacted>");
-    }
-
-    // S-SE-15
-    #[test]
-    fn logs_drop_legacy_raw_settings_warnings_only() {
-        let unsafe_lines = concat!(
-            "2026-11-18T01:02:03Z WARN ac_core::settings: ignoring setting \"network\": stored value is not JSON: mistyped-proxy-secret\n",
-            "2026-11-18T01:02:03Z WARN ac_core::settings: ignoring setting \"network\": cannot decode \"https://alice:privateSecret@host\"\n",
-        );
-        let safe_lines = concat!(
-            "2026-11-18T01:02:03Z WARN ac_core::settings: unrelated warning\n",
-            "2026-11-18T01:02:03Z INFO ac_core::app: ignoring setting elsewhere\n",
-        );
-        assert_eq!(
-            safe_logs(&format!("{unsafe_lines}{safe_lines}"), None, None),
-            safe_lines
-        );
-    }
-
-    // S-SE-15
-    #[test]
-    fn logs_preserve_tracing_fields_but_redact_conninfo_runs() {
-        for fields in ["session_id=abc error=failed", "code=1 stderr=failed"] {
-            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {fields}\n");
-            assert_eq!(safe_logs(&line, None, None), line);
-        }
-        let line =
-            "2026-11-18T01:02:03Z WARN ac_core::app: host=db user=u password='a b' dbname=x\n";
-        assert_eq!(
-            safe_logs(line, None, None),
-            "2026-11-18T01:02:03Z WARN ac_core::app: <redacted>\n"
-        );
     }
 
     #[cfg(windows)]
@@ -605,53 +468,6 @@ mod tests {
     // S-SE-15
     #[cfg(windows)]
     #[test]
-    fn log_export_only_keeps_safe_levels_and_targets_and_redacts_secrets() {
-        let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path().join("logs");
-        std::fs::create_dir(&logs).unwrap();
-        std::fs::write(logs.join("app.log"), concat!(
-            "2026-11-18T01:02:03Z DEBUG ac_core::app: debug-secret\n",
-            "2026-11-18T01:02:03Z TRACE ac_core::app: trace-secret\n",
-            "2026-11-18T01:02:03Z  INFO ac_core::agents::process: stdout-secret\n",
-            "2026-11-18T01:02:03Z  WARN ac_core::agents::process: stderr-secret\n",
-            "unstructured-secret INFO ac_core::app: fake\n",
-            "continuation-secret\n",
-            "2026-11-18T01:02:03Z  INFO ac_core::app: safe-info\n",
-            "2026-11-18T01:02:03Z  WARN ac_core::app: password='a b'\n",
-            "2026-11-18T01:02:03Z ERROR ac_core::app: host=private-db user=private-user password='c d' dbname=private-dbname\n",
-            "2026-11-18T01:02:03Z  INFO ac_core::app: Bearer bearer-secret sk-secret api_key=api-secret token='token secret'\n"
-        )).unwrap();
-        let dest = dir.path().join("diag.zip");
-        export(&dest, &logs, "", &settings_json(), None, None).unwrap();
-        let out = dir.path().join("out");
-        unpack(&dest, &out);
-        let log = std::fs::read_to_string(out.join("logs/app.log")).unwrap();
-        for secret in [
-            "debug-secret",
-            "trace-secret",
-            "stdout-secret",
-            "stderr-secret",
-            "unstructured-secret",
-            "continuation-secret",
-            "a b",
-            "c d",
-            "private-db",
-            "private-user",
-            "private-dbname",
-            "bearer-secret",
-            "sk-secret",
-            "api-secret",
-            "token secret",
-        ] {
-            assert!(!log.contains(secret), "{secret} leaked in {log}");
-        }
-        assert_eq!(log.lines().count(), 4);
-        assert!(log.contains("safe-info"));
-    }
-
-    // S-SE-15
-    #[cfg(windows)]
-    #[test]
     fn export_refuses_existing_files_folders_and_links_without_changing_them() {
         let dir = tempfile::tempdir().unwrap();
         let logs = dir.path().join("logs");
@@ -685,37 +501,6 @@ mod tests {
     // S-SE-15
     #[cfg(windows)]
     #[test]
-    fn bounded_log_tail_discards_the_first_partial_line() {
-        use std::io::{Seek, SeekFrom, Write};
-        let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path().join("logs");
-        std::fs::create_dir(&logs).unwrap();
-        let mut file = std::fs::File::create(logs.join("large.log")).unwrap();
-        file.set_len((MAX_LOG_BYTES + 100) as u64).unwrap();
-        file.seek(SeekFrom::Start(100)).unwrap();
-        file.write_all(b"2026-11-18T01:02:03Z INFO ac_core::app: partial-secret\n")
-            .unwrap();
-        let final_line = b"\n2026-11-18T01:02:03Z INFO ac_core::app: complete\n";
-        file.seek(SeekFrom::End(-(final_line.len() as i64)))
-            .unwrap();
-        file.write_all(final_line).unwrap();
-        drop(file);
-        let dest = dir.path().join("diag.zip");
-        export(&dest, &logs, "", &settings_json(), None, None).unwrap();
-        let out = dir.path().join("out");
-        unpack(&dest, &out);
-        let log = std::fs::read_to_string(out.join("logs/large.log")).unwrap();
-        assert!(!log.contains("partial-secret"), "{log}");
-        assert!(log.contains("complete"));
-        assert_eq!(
-            redact("C:/Users/Alice/private", Some(r"C:\Users\Alice"), None),
-            "%USERPROFILE%/private"
-        );
-    }
-
-    // S-SE-15
-    #[cfg(windows)]
-    #[test]
     fn tar_failure_has_a_fixed_message_and_removes_the_temporary_archive() {
         let dir = tempfile::tempdir().unwrap();
         let error = zip(
@@ -737,34 +522,9 @@ mod tests {
     }
 
     // S-SE-15
-    #[test]
-    fn redaction_hides_connection_strings_emails_home_and_user() {
-        let text = concat!(
-            r"opened C:\Users\Alice\proj; postgres://bob:pw@db.internal:5432/app ",
-            r#"host=db password=hunter2 mail alice@example.com {"path":"C:\\Users\\Alice\\x"} ALICE"#
-        );
-        let redacted = redact(text, Some(r"C:\Users\Alice"), Some("Alice"));
-        for secret in [
-            "Alice",
-            "ALICE",
-            "hunter2",
-            "bob:pw",
-            "db.internal",
-            "alice@example.com",
-        ] {
-            assert!(!redacted.contains(secret), "{secret} left in {redacted}");
-        }
-        assert!(redacted.contains(r"%USERPROFILE%\proj"), "{redacted}");
-        assert!(
-            redacted.contains("postgres://<redacted>") && redacted.contains("<email>"),
-            "{redacted}"
-        );
-    }
-
-    // S-SE-15
     #[cfg(windows)]
     #[test]
-    fn export_writes_one_redacted_zip_with_logs_versions_and_settings() {
+    fn export_writes_zip_with_versions_and_settings() {
         let dir = tempfile::tempdir().unwrap();
         let logs = dir.path().join("logs");
         std::fs::create_dir_all(&logs).unwrap();
@@ -779,7 +539,7 @@ mod tests {
         let size = export(
             &dest,
             &logs,
-            "app 0.1.0\nclaude 2.1",
+            "app: 0.1.0\nclaude: 2.1",
             &settings,
             Some(r"C:\Users\Alice"),
             Some("Alice"),
@@ -802,14 +562,6 @@ mod tests {
             .status()
             .unwrap()
             .success());
-        let log =
-            std::fs::read_to_string(out.join("logs").join("agent-console.log.2026-11-18")).unwrap();
-        assert!(
-            log.contains("postgres://<redacted>")
-                && log.contains("<user>")
-                && !log.contains("u:p@h"),
-            "{log}"
-        );
         let settings = std::fs::read_to_string(out.join("settings.json")).unwrap();
         assert!(
             !settings.contains("Alice") && settings.contains("<set>"),
@@ -817,7 +569,7 @@ mod tests {
         );
         assert!(std::fs::read_to_string(out.join("versions.txt"))
             .unwrap()
-            .contains("claude 2.1"));
+            .contains("claude: 2.1"));
         assert!(export(
             &dir.path().join("diag.txt"),
             &logs,
