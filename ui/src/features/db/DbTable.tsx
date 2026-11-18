@@ -20,7 +20,7 @@ function formatSize(bytes: number, locale: string) {
   return { size: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(amount), unit: units[index]! };
 }
 
-type ObjectPanel = { connectionId: string; location: ObjectLocation };
+type ObjectPanel = { connectionId: string; location: ObjectLocation; blocked?: ReactNode };
 
 export function DbTable(props: ObjectPanel & { label: string }) {
   const { location, label } = props;
@@ -46,18 +46,18 @@ export function DbTable(props: ObjectPanel & { label: string }) {
   </>;
 }
 
-function Relation({ connectionId, location, showStructure }: ObjectPanel & { showStructure: boolean }) {
+function Relation({ connectionId, location, showStructure, blocked }: ObjectPanel & { showStructure: boolean }) {
   const api = useApi();
   const t = useT();
   const locale = useUi(state => locales[state.language]);
   const { database, schema, object } = location;
   const load = useCallback(() => api.dbTableInfo(connectionId, database, schema, object.name),
     [api, connectionId, database, schema, object.name]);
-  const request = useDbRequest(load);
+  const request = useDbRequest(load, !blocked);
   const { state } = request;
 
   if (state.status !== "ready") return showStructure ? (
-    state.status === "loading" ? <DbLoading region="tab" /> : <DbFailure error={state.error} retry={request.retry} />
+    blocked ?? (state.status === "loading" ? <DbLoading region="tab" /> : <DbFailure error={state.error} retry={request.retry} />)
   ) : <div className="db-table-meta">{t(`db.kind.${object.kind}`)}</div>;
 
   const info = state.data;
@@ -111,13 +111,14 @@ function Section({ title, rows }: { title: string; rows: ReactNode[] }) {
   </section>;
 }
 
-function Ddl({ connectionId, location }: ObjectPanel) {
+function Ddl({ connectionId, location, blocked }: ObjectPanel) {
   const api = useApi();
   const t = useT();
   const { database, schema, object: { name, kind, signature } } = location;
   const load = useCallback(() => api.dbObjectDdl(connectionId, database, schema, name, kind, signature),
     [api, connectionId, database, schema, name, kind, signature]);
-  const { state, retry } = useDbRequest(load);
+  const { state, retry } = useDbRequest(load, !blocked);
+  if (blocked && state.status !== "ready") return blocked;
   if (state.status === "loading") return <DbLoading region="tab" />;
   if (state.status === "error") return <DbFailure error={state.error} retry={retry} />;
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -11,7 +11,7 @@ import { ConnectionDialog } from "./ConnectionDialog";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
 import { objectKey, objectLabel, type ObjectLocation } from "./catalog";
-import { DbFailure, DbLoading, useDbRequest } from "./requests";
+import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
 import "./db.css";
 
 type TableTab = { id: string; connectionId: string; location: ObjectLocation };
@@ -48,10 +48,12 @@ export default function DbView() {
   const t = useT();
   const [width, setWidth] = useState(savedWidth);
   const [requestedId, setRequestedId] = useState<string>();
-  const [disconnectedId, setDisconnectedId] = useState<string>();
-  const [disconnect, setDisconnect] = useState<{ pending: true } | { pending: false; error: unknown }>();
+  const [disconnectedIds, setDisconnectedIds] = useState(new Set<string>());
+  const [disconnect, setDisconnect] = useState<{ id: string; pending: true } | { id: string; pending: false; error: unknown }>();
   const [menu, setMenu] = useState(false);
   const picker = useRef<HTMLButtonElement>(null);
+  const filterInput = useRef<HTMLInputElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<DialogTarget>();
   const [filter, setFilter] = useState("");
   const [tabs, setTabs] = useState<TabsState>({ all: [], active: null });
@@ -67,25 +69,39 @@ export default function DbView() {
   if (list.state.status === "error") return <DbFailure error={list.state.error} retry={list.retry} page />;
   const connections = list.state.data;
   const current = connections.find(connection => connection.id === requestedId) ?? connections[0];
-  const disconnected = current?.id === disconnectedId;
+  const disconnected = Boolean(current && disconnectedIds.has(current.id));
+
+  function reconnect(id: string) {
+    if (!disconnectedIds.has(id)) return;
+    setDisconnectedIds(ids => {
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function reconnectNotice(id: string) {
+    const pending = disconnect?.id === id && disconnect.pending;
+    if (pending || disconnectedIds.has(id)) return <DbReconnect pending={pending} onConnect={() => reconnect(id)} />;
+  }
 
   function select(id: string) {
     if (id !== current?.id || disconnected) setFilter("");
     setRequestedId(id);
-    setDisconnectedId(undefined);
+    reconnect(id);
     setDisconnect(undefined);
   }
 
   async function disconnectCurrent(id: string) {
     if (disconnect?.pending) return;
-    setDisconnect({ pending: true });
+    setDisconnect({ id, pending: true });
     try {
       await api.dbDisconnect(id);
-      setDisconnectedId(id);
+      setDisconnectedIds(ids => new Set(ids).add(id));
       setFilter("");
       setDisconnect(undefined);
     } catch (error) {
-      setDisconnect({ pending: false, error });
+      setDisconnect({ id, pending: false, error });
     }
   }
 
@@ -120,22 +136,21 @@ export default function DbView() {
                 { kind: "item", icon: "stop", label: t("db.disconnect"), disabled: disconnected,
                   onSelect: () => void disconnectCurrent(current.id) },
               ]} />}
-            <input className="input input-compact" type="search" aria-label={t("db.filter")} placeholder={t("db.filter")}
-              value={filter} disabled={disconnected} onChange={event => setFilter(event.target.value)} />
+            <input ref={filterInput} className="input input-compact" type="search" aria-label={t("db.filter")} placeholder={t("db.filter")}
+              value={filter} readOnly={disconnected || disconnect?.pending} onChange={event => setFilter(event.target.value)} />
           </div>
-          <div className="db-tree-scroll">
-            {disconnect?.pending === false && <DbFailure error={disconnect.error} retry={() => void disconnectCurrent(current.id)} />}
-            {disconnected ? <div className="db-reconnect">
-              <p>{t("db.disconnected")}</p>
-              <button className="btn btn-outline btn-sm" type="button" onClick={() => select(current.id)}>{t("db.connect")}</button>
-            </div> : <DbTree key={current.id} connectionId={current.id} filter={filter} selected={tabs.active}
+          <div ref={tree} className="db-tree-scroll">
+            {disconnect?.id === current.id && disconnect.pending === false && <DbFailure error={disconnect.error} retry={() => void disconnectCurrent(current.id)} />}
+            {reconnectNotice(current.id) ?? <DbTree key={JSON.stringify([current.id, current.host, current.port, current.database, current.username])}
+              connectionId={current.id} filter={filter} selected={tabs.active}
               onOpen={location => openObject(location, current.id)} />}
           </div>
         </aside>
         <PanelSeparator width={width} onChange={setWidth} />
-        <DbTabs state={tabs} connections={connections}
+        <DbTabs state={tabs} connections={connections} reconnectNotice={reconnectNotice}
+          onFocusTree={() => (tree.current?.querySelector<HTMLElement>('[role="treeitem"]') ?? filterInput.current)?.focus()}
           onSelect={id => setTabs(state => ({ ...state, active: id }))}
-          onClose={id => setTabs(state => withoutTabs(state, tab => tab.id === id))} />
+          onClose={setTabs} />
       </section>
     ) : (
       <section className="main-empty">
@@ -153,18 +168,27 @@ export default function DbView() {
     {dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
       onClose={() => setDialog(undefined)}
       onSaved={connection => {
+        const previous = dialog.connection;
+        if (previous && (previous.host !== connection.host || previous.port !== connection.port ||
+          previous.database !== connection.database || previous.username !== connection.username)) {
+          // Close tabs from the old target. Their object names may not exist on the new target.
+          setTabs(state => withoutTabs(state, tab => tab.connectionId === connection.id));
+          setFilter("");
+        }
         setDialog(undefined);
-        select(connection.id);
-        list.retry();
+        setRequestedId(connection.id);
+        setDisconnect(undefined);
+        if (connection.id !== current?.id) setFilter("");
+        list.retry({ keepReady: true });
       }}
       onDeleted={id => {
         setDialog(undefined);
         if (id === current?.id) {
           setRequestedId(undefined);
-          setDisconnectedId(undefined);
           setDisconnect(undefined);
           setFilter("");
         }
+        reconnect(id);
         setTabs(state => withoutTabs(state, tab => tab.connectionId === id));
         list.retry();
       }} />}
@@ -177,6 +201,7 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
   return <div className="db-resize" role="separator" tabIndex={0} aria-label={t("db.panelWidth")}
     aria-orientation="vertical" aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
     onKeyDown={event => {
+      if (composing(event)) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       onChange(clamp(width + (event.key === "ArrowLeft" ? -8 : 8)));
@@ -193,8 +218,9 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
     onLostPointerCapture={event => { if (drag.current?.pointer === event.pointerId) drag.current = undefined; }} />;
 }
 
-function DbTabs({ state, connections, onSelect, onClose }: {
-  state: TabsState; connections: DbConnection[]; onSelect(id: string): void; onClose(id: string): void;
+function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose }: {
+  state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
+  onFocusTree(): void; onSelect(id: string): void; onClose(state: TabsState): void;
 }) {
   const t = useT();
   const prefix = useId();
@@ -203,6 +229,16 @@ function DbTabs({ state, connections, onSelect, onClose }: {
     const connection = connections.find(item => item.id === tab.connectionId);
     return connection ? [{ ...tab, connection }] : [];
   });
+
+  function close(id: string, restoreFocus: boolean) {
+    const next = withoutTabs(state, tab => tab.id === id);
+    if (restoreFocus) {
+      const active = next.active ? buttons.current.get(next.active) : undefined;
+      if (active) active.focus();
+      else onFocusTree();
+    }
+    onClose(next);
+  }
 
   function move(event: KeyboardEvent, index: number) {
     if (composing(event)) return;
@@ -228,7 +264,7 @@ function DbTabs({ state, connections, onSelect, onClose }: {
           const label = `${location.schema}.${objectLabel(location.object)}`;
           const active = state.active === id;
           return <div className="db-tab" role="presentation" key={id} style={connectionColor(connection)}
-            onAuxClick={event => { if (event.button === 1) { event.preventDefault(); onClose(id); } }}>
+            onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(id, false); } }}>
             <Tooltip content={label}>
               <button type="button" className="btn btn-ghost btn-sm db-tab-button" role="tab" id={`${prefix}-tab-${index}`}
                 aria-selected={active} aria-controls={`${prefix}-panel-${index}`} tabIndex={active ? 0 : -1}
@@ -242,7 +278,7 @@ function DbTabs({ state, connections, onSelect, onClose }: {
             </Tooltip>
             <Tooltip content={t("db.closeTab", { name: label })}>
               <button className="btn btn-ghost btn-icon-xs" type="button" aria-label={t("db.closeTab", { name: label })}
-                onClick={() => onClose(id)}><Icon name="x" size={12} /></button>
+                onClick={() => close(id, true)}><Icon name="x" size={12} /></button>
             </Tooltip>
           </div>;
         })}
@@ -250,7 +286,8 @@ function DbTabs({ state, connections, onSelect, onClose }: {
       {tabs.map(({ id, connectionId, location }, index) => (
         <div className="db-tab-panel" key={id} role="tabpanel" id={`${prefix}-panel-${index}`}
           aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== id}>
-          <DbTable connectionId={connectionId} location={location} label={`${location.schema}.${objectLabel(location.object)}`} />
+          <DbTable connectionId={connectionId} location={location} label={`${location.schema}.${objectLabel(location.object)}`}
+            blocked={reconnectNotice(connectionId)} />
         </div>
       ))}
     </>}

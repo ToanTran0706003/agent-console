@@ -165,7 +165,10 @@ export function DbTree({ connectionId, filter, selected, onOpen }: {
             </Tooltip>
             {entry?.status === "loading" && <DbLoading region="tree" />}
             {entry?.status === "error" && !leaf && <div className="db-node-error" style={{ marginInlineStart: depth * 12 }}>
-              <DbFailure error={entry.error} retry={() => load(node)} />
+              <DbFailure error={entry.error} retry={() => {
+                elements.current.get(node.id)?.focus();
+                load(node);
+              }} />
             </div>}
           </div>
         );

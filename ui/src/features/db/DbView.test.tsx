@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { expect, test, vi } from "vitest";
 import appSource from "../../app/App.tsx?raw";
 import App from "../../app/App";
+import dbStyles from "./db.css?raw";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
@@ -30,6 +31,136 @@ async function openSchema() {
   await expand("banhang");
   await expand("public");
 }
+
+async function openTable() {
+  await openSchema();
+  await expand(/Bảng.*4/);
+  await expand("don_hang");
+  await screen.findByText("character varying(24)");
+}
+
+function connectionAction(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+// S-DB-2, S-DB-5
+test("pauses tab requests during disconnect and loads missing DDL after reconnect", async () => {
+  const { api } = await openDb();
+  const ddl = vi.spyOn(api, "dbObjectDdl");
+  let finishDisconnect!: () => void;
+  const pending = new Promise<null>(resolve => { finishDisconnect = () => resolve(null); });
+  vi.spyOn(api, "dbDisconnect").mockReturnValueOnce(pending);
+  await openTable();
+  const structure = vi.spyOn(api, "dbTableInfo");
+  connectionAction("Ngắt kết nối");
+  expect(screen.getByText("character varying(24)")).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "DDL" }));
+  await act(async () => {});
+  expect(ddl).not.toHaveBeenCalled();
+
+  await act(async () => finishDisconnect());
+  const panel = within(screen.getByRole("tabpanel", { name: /public.don_hang/ }));
+  expect(panel.getByText("Đã ngắt kết nối.")).toBeVisible();
+  expect(ddl).not.toHaveBeenCalled();
+  fireEvent.click(panel.getByRole("button", { name: "Kết nối lại" }));
+  expect(await panel.findByText(/CREATE TABLE/)).toBeVisible();
+  expect(ddl).toHaveBeenCalledTimes(1);
+  expect(structure).not.toHaveBeenCalled();
+});
+
+// S-DB-2, S-DB-5
+test.each([
+  ["database", "other_catalog", false],
+  ["host", "other-host", false],
+  ["port", 5433, false],
+  ["username", "other_user", false],
+  ["name", "Kho bán hàng đổi tên", true],
+] as const)("saving a changed %s preserves the table tab only for display edits", async (field, value, keepTab) => {
+  const { api } = await openDb();
+  await openTable();
+  connectionAction("Sửa kết nối…");
+  const props = dialog.mock.lastCall![0];
+  const saved = { ...props.connection!, [field]: value };
+  const info = vi.spyOn(api, "dbTableInfo");
+  await act(async () => {
+    api.seed.dbConnections[0] = saved;
+    props.onSaved(saved);
+  });
+  await screen.findByRole("button", { name: saved.name });
+  const tab = screen.queryByRole("tab", { name: /public.don_hang/ });
+  if (keepTab) expect(tab).toBeVisible();
+  else {
+    expect(tab === null).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+  }
+});
+
+// S-DB-5
+test("keyboard tab close focuses the active tab and then the first tree row", async () => {
+  const { user } = await openDb();
+  await openTable();
+  await expand("chi_tiet_don_hang");
+  const firstTab = screen.getByRole("tab", { name: /^public.don_hang/ });
+  screen.getByRole("button", { name: "Đóng public.chi_tiet_don_hang" }).focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement === firstTab).toBe(true);
+  screen.getByRole("button", { name: "Đóng public.don_hang" }).focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement === row("banhang")).toBe(true);
+});
+
+// S-DB-5
+test("closing the last tab focuses the filter when there are no tree rows", async () => {
+  const { user } = await openDb();
+  await openTable();
+  const filter = screen.getByRole("searchbox", { name: "Lọc bảng, view…" });
+  fireEvent.change(filter, { target: { value: "no matching table" } });
+  screen.getByRole("button", { name: "Đóng public.don_hang" }).focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement === filter).toBe(true);
+});
+
+// S-DB-2, S-DB-5
+test("keyboard schema retry returns focus to the schema and keeps arrow navigation", async () => {
+  const { api, user } = await openDb();
+  await expand("banhang");
+  api.dbFailNext = { kind: "database", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null };
+  await expand("public");
+  const failure = await screen.findByRole("alert");
+  within(failure).getByRole("button", { name: "Thử lại" }).focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement === row("public")).toBe(true);
+  const tables = await findRow(/Bảng.*4/);
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement === tables).toBe(true);
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement === row(/View/)).toBe(true);
+});
+
+// S-DB-5, S-GL-10
+test("ignores width changes from IME arrow keys", async () => {
+  await openDb();
+  const handle = await screen.findByRole("separator");
+  const width = handle.getAttribute("aria-valuenow");
+  fireEvent.keyDown(handle, { key: "ArrowRight", isComposing: true });
+  expect(handle).toHaveAttribute("aria-valuenow", width);
+  fireEvent.keyDown(handle, { key: "ArrowLeft", keyCode: 229 });
+  expect(handle).toHaveAttribute("aria-valuenow", width);
+});
+
+// S-DB-5, S-GL-11
+test("sizes tabs to content within the spacing scale and keeps the full title in a tooltip", async () => {
+  await openDb();
+  await openTable();
+  await expand("chi_tiet_don_hang");
+  expect(/\.db-tab\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*160px;[^}]*max-width:\s*320px;/.test(dbStyles)).toBe(true);
+  expect(/\.db-tab \.db-mode\s*\{[^}]*\bwidth:/.test(dbStyles)).toBe(false);
+  expect(/\.db-ellipsis\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*clip;[^}]*text-overflow:\s*ellipsis;/.test(dbStyles)).toBe(true);
+  expect(/\.db-tabs\s*\{[^}]*overflow-x:\s*auto;/.test(dbStyles)).toBe(true);
+  act(() => screen.getByRole("tab", { name: /^public.chi_tiet_don_hang/ }).focus());
+  expect(screen.getByRole("tooltip", { name: "public.chi_tiet_don_hang" })).toBeVisible();
+});
 
 // S-DB-5
 test("opens from the sidebar, Ctrl K and Ctrl Shift D and loads the view lazily", async () => {

@@ -29,9 +29,10 @@
 .db-tabs { display: flex; flex: none; overflow-x: auto; gap: 4px; padding: 0 8px 4px; border-bottom: 1px solid var(--border); }
 .db-tab {
   display: flex;
-  flex: 0 0 232px;
+  flex: 0 1 auto;
   align-items: center;
-  min-width: 0;
+  min-width: 160px;
+  max-width: 320px;
   gap: 4px;
   padding: 4px;
   border-top: 3px solid var(--db-connection-color);
@@ -40,8 +41,9 @@
 }
 .db-tab:has([aria-selected="true"]) { background: var(--accent); }
 .db-tab > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
-.db-tab .db-tab-button { justify-content: space-between; width: 100%; min-width: 0; }
-.db-tab .db-mode { flex: none; justify-content: center; width: 80px; }
+.db-tab > .tooltip-trigger:last-child { flex: none; }
+.db-tab .db-tab-button { display: flex; justify-content: space-between; width: 100%; min-width: 0; }
+.db-tab .db-mode { flex: none; justify-content: center; }
 .db-mode-write { color: var(--destructive-text); background: color-mix(in srgb, var(--danger, var(--destructive)) 10%, transparent); }
 .db-mode-write .i { color: var(--danger, var(--destructive)); }
 .db-tab-panel { min-height: 0; overflow: auto; }
