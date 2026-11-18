@@ -693,6 +693,55 @@ fn bg_source_read_does_not_hold_background_lock() {
     });
 }
 
+// S-BG-1, S-BG-2: one source buffer at a time, across service instances sharing settings.
+#[test]
+fn bg_import_single_flight_keeps_current_file_servable() {
+    use std::{sync::mpsc, time::Duration};
+    let (dir, svc, _, _) = service();
+    let bytes = png(60, 40, false);
+    let path = source(dir.path(), &bytes);
+    let current = svc.import(&path).unwrap().background.file;
+    let other = BackgroundService::new(svc.data_dir.clone(), svc.settings.clone());
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (attempt_tx, attempt_rx) = mpsc::channel();
+    let (second_tx, second_rx) = mpsc::channel();
+    let (served_tx, served_rx) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let svc_ref = &svc;
+        let path_ref = &path;
+        let bytes_ref = &bytes;
+        let first = scope.spawn(move || {
+            svc_ref.import_with_reader(path_ref, |_| {
+                started_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                Ok(bytes_ref.clone())
+            })
+        });
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = scope.spawn(|| {
+            attempt_tx.send(()).unwrap();
+            other.import_with_reader(&path, |_| {
+                second_tx.send(()).unwrap();
+                Ok(bytes.clone())
+            })
+        });
+        attempt_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        scope.spawn(|| served_tx.send(svc.serve(&current)).unwrap());
+        let served = served_rx.recv_timeout(Duration::from_secs(2));
+        let second_started = second_rx.recv_timeout(Duration::from_millis(200));
+        release_tx.send(()).unwrap();
+        first.join().unwrap().unwrap();
+        second.join().unwrap().unwrap();
+        assert!(
+            matches!(second_started, Err(mpsc::RecvTimeoutError::Timeout)),
+            "second import read its source before the first import released the gate"
+        );
+        assert_eq!(served.unwrap().unwrap().bytes, bytes);
+        second_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    });
+}
+
 #[test]
 fn bg_source_name_strips_format_and_separator_characters() {
     let (dir, svc, _, _) = service();
