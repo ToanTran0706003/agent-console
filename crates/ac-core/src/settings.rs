@@ -18,8 +18,9 @@ pub struct SettingsService {
     sink: Arc<dyn EventSink>,
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
+    pub(crate) background_lock: Mutex<()>,
     #[cfg(test)]
-    block_validation_hook: Option<fn(&str) -> Result<()>>,
+    pub(crate) block_validation_hook: Option<fn(&str) -> Result<()>>,
 }
 
 impl SettingsService {
@@ -29,6 +30,7 @@ impl SettingsService {
             sink,
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
+            background_lock: Mutex::new(()),
             #[cfg(test)]
             block_validation_hook: None,
         }
@@ -66,7 +68,12 @@ impl SettingsService {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         });
-        self.set_inner(patch, false)
+        let _background = patch.background.as_ref().map(|_| {
+            self.background_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        self.set_inner(patch, false, false)
     }
 
     /// Caller holds cleanup_lock: receipts/confirmation cannot race a rule update.
@@ -80,11 +87,32 @@ impl SettingsService {
                 ..Default::default()
             },
             true,
+            false,
         )?;
         Ok(())
     }
 
-    fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
+    /// Caller holds background_lock, serializing file lifetime with settings updates.
+    pub(crate) fn save_background(
+        &self,
+        block: crate::settings_blocks::BackgroundSettings,
+    ) -> Result<Settings> {
+        self.set_inner(
+            SettingsPatch {
+                background: Some(block),
+                ..Default::default()
+            },
+            false,
+            true,
+        )
+    }
+
+    fn set_inner(
+        &self,
+        mut patch: SettingsPatch,
+        trusted_cleanup: bool,
+        trusted_background: bool,
+    ) -> Result<Settings> {
         if let Some(block) = &patch.background {
             self.validate_block("background", block.validate())?;
         }
@@ -169,14 +197,16 @@ impl SettingsService {
             block.runs.truncate(20);
         }
         if let Some(block) = &mut patch.background {
-            let old = self.get()?.background;
-            // Only import/clear may change the stored file reference and its metadata.
-            block.file = old.file;
-            block.source_name = old.source_name;
-            block.animated = old.animated;
-            block.width = old.width;
-            block.height = old.height;
-            block.bytes = old.bytes;
+            if !trusted_background {
+                let old = self.get()?.background;
+                // Only import/clear may change the stored file reference and its metadata.
+                block.file = old.file;
+                block.source_name = old.source_name;
+                block.animated = old.animated;
+                block.width = old.width;
+                block.height = old.height;
+                block.bytes = old.bytes;
+            }
         }
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
