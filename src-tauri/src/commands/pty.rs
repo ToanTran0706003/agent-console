@@ -15,7 +15,7 @@ pub async fn pty_list(app: AppHandle) -> Result<Vec<PtyInfo>, String> {
 #[tauri::command]
 pub async fn pty_kill(app: AppHandle, id: String) -> Result<(), String> {
     let core = state::core(&app)?;
-    blocking(move || core.pty.kill(&id)).await
+    blocking(move || core.terminal.kill(&id)).await
 }
 
 /// Attaches the Terminal tab to the session's PTY, starting it when none runs (this is also "Restart"). The

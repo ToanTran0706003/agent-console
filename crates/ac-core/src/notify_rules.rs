@@ -18,7 +18,7 @@ pub fn should_notify(
     prefs: &NotifyPrefs,
     settings: &NotificationsSettings,
 ) -> Option<NotifyKind> {
-    use SessionState::{NeedsPermission, WaitingInput, Working};
+    use SessionState::{Error, Exited, NeedsPermission, WaitingInput, Working};
 
     if !settings.enabled
         || prev == next
@@ -36,7 +36,11 @@ pub fn should_notify(
     {
         return Some(NotifyKind::TurnDone);
     }
-    None
+    match next {
+        Error if settings.session_error => Some(NotifyKind::Error),
+        Exited if settings.session_exited => Some(NotifyKind::Exited),
+        _ => None,
+    }
 }
 
 pub fn notification_text(kind: NotifyKind, lang: Language, title: &str) -> (String, String) {
@@ -45,6 +49,10 @@ pub fn notification_text(kind: NotifyKind, lang: Language, title: &str) -> (Stri
         (NotifyKind::Permission, Language::En) => "Needs your permission",
         (NotifyKind::TurnDone, Language::Vi) => "Đã xong lượt, đang chờ bạn",
         (NotifyKind::TurnDone, Language::En) => "Finished its turn and is waiting for you",
+        (NotifyKind::Error, Language::Vi) => "Gặp lỗi và đã dừng",
+        (NotifyKind::Error, Language::En) => "Stopped with an error",
+        (NotifyKind::Exited, Language::Vi) => "Đã thoát",
+        (NotifyKind::Exited, Language::En) => "Has exited",
     };
     (title.into(), body.into())
 }
@@ -88,6 +96,7 @@ mod tests {
                                 let block = NotificationsSettings {
                                     enabled,
                                     suppress_when_focused,
+                                    ..Default::default()
                                 };
                                 let prefs = NotifyPrefs {
                                     permission,
@@ -120,6 +129,74 @@ mod tests {
         permission: true,
         turn_done: true,
     };
+
+    // S-NT-2
+    #[test]
+    fn notify_when_a_session_errors_or_exits() {
+        for (prev, next, expected) in [
+            (Working, Error, "error"),
+            (WaitingInput, Error, "error"),
+            (Working, Exited, "exited"),
+        ] {
+            let kind = should_notify(prev, next, false, false, None, "s1", &P);
+            assert_eq!(serde_json::to_value(kind).unwrap(), expected);
+        }
+    }
+
+    // S-NT-2
+    #[test]
+    fn notify_error_and_exit_follow_their_own_switch_and_focus() {
+        for enabled in [false, true] {
+            for suppress_when_focused in [false, true] {
+                for (focused, open) in [
+                    (false, Some("s1")),
+                    (true, Some("s1")),
+                    (true, Some("other")),
+                    (true, None),
+                ] {
+                    for (session_error, session_exited) in
+                        [(false, false), (false, true), (true, false), (true, true)]
+                    {
+                        let block = NotificationsSettings {
+                            enabled,
+                            suppress_when_focused,
+                            session_error,
+                            session_exited,
+                        };
+                        let allowed =
+                            enabled && !(suppress_when_focused && focused && open == Some("s1"));
+                        for (prev, next, expected) in [
+                            (
+                                Working,
+                                Error,
+                                (allowed && session_error).then_some(NotifyKind::Error),
+                            ),
+                            (
+                                WaitingInput,
+                                Error,
+                                (allowed && session_error).then_some(NotifyKind::Error),
+                            ),
+                            (
+                                Working,
+                                Exited,
+                                (allowed && session_exited).then_some(NotifyKind::Exited),
+                            ),
+                            (Error, Error, None),
+                            (Exited, Exited, None),
+                        ] {
+                            assert_eq!(
+                                super::should_notify(
+                                    prev, next, false, focused, open, "s1", &P, &block
+                                ),
+                                expected,
+                                "{prev:?} -> {next:?}, {block:?}, focused={focused} open={open:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // S-NT-1
     #[test]
@@ -192,7 +269,7 @@ mod tests {
                 None
             );
         }
-        for next in [Starting, Working, Error, Done, Sleeping, Exited] {
+        for next in [Starting, Working, Done, Sleeping] {
             assert_eq!(
                 should_notify(Working, next, true, false, None, "s1", &P),
                 None
@@ -264,8 +341,9 @@ mod tests {
         );
     }
 
+    // S-NT-2
     #[test]
-    fn text_follows_language() {
+    fn notification_text_follows_language() {
         for (kind, vi, en) in [
             (
                 NotifyKind::Permission,
@@ -277,6 +355,12 @@ mod tests {
                 "Đã xong lượt, đang chờ bạn",
                 "Finished its turn and is waiting for you",
             ),
+            (
+                NotifyKind::Error,
+                "Gặp lỗi và đã dừng",
+                "Stopped with an error",
+            ),
+            (NotifyKind::Exited, "Đã thoát", "Has exited"),
         ] {
             assert_eq!(
                 notification_text(kind, Language::Vi, "UAT-95"),
