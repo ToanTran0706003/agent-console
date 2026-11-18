@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use error::{CoreError, Result};
+pub use sessions::hooks::spawn::terminal_available_shells;
 
 use accounts::AccountService;
 use db::Db;
