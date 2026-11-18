@@ -439,7 +439,7 @@ export const en = {
   "palette.setupAccounts": "Set up AI accounts…",
   "session.switchAccount": "Switch account…",
   "notice.account_switched": "Switched account: the next message starts a new conversation",
-  "onboarding.title": "Set up your AI accounts",
+  "onboarding.title": "Get started with {app}",
   "onboarding.intro": "Claude Code and Codex do the work; this app only starts them on your computer. Check that they are installed and log in. You can skip this and come back to it in Settings › Accounts.",
   "onboarding.tools": "Tools",
   "onboarding.accounts": "Accounts",
@@ -560,4 +560,22 @@ export const en = {
   // --- G2 setup notices (Rust contract 00:21) ---
   "notice.setup_done": "Worktree setup script finished",
   "notice.setup_failed": "Worktree setup script failed; the agent started anyway",
+  // --- A2-A first run, empty and error states ---
+  "a2a.firstProject": "Add your first project",
+  "a2a.firstProjectDescription": "{app} works inside your code folders. Add one to start your first session.",
+  "a2a.onboardingIntro": "{app} runs Claude Code and Codex on your computer. A quick check before you start.",
+  "a2a.signedOut": "Not signed in",
+  "a2a.signIn": "Sign in",
+  "a2a.manageAccounts": "Manage accounts in Settings",
+  "a2a.getStarted": "Get started",
+  "a2a.installHelp": "How to install",
+  "a2a.gitStatusError": "Could not read the git status",
+  "a2a.retry": "Try again",
+  "a2a.restart": "Restart",
+  "a2a.claudeMissing": "Claude Code is not installed on this computer.",
+  "a2a.codexMissing": "Codex is not installed on this computer.",
+  "a2a.gitMissing": "Git was not found. Install Git to create worktrees.",
+  // --- A2-B sidebar density ---
+  "sidebar.a2b.showMore": "Show {n} more",
+  "sidebar.a2b.showLess": "Show less",
 } as const;

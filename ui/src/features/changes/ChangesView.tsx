@@ -56,7 +56,7 @@ export function ChangesView(props: { sessionId: string }) {
             ) : null}
           </>
         ) : null}
-        <span className="sp" />
+        {status ? null : <span className="sp" />}
         <Tooltip content={t("changes.refresh")}>
         <button
           type="button"
@@ -70,13 +70,13 @@ export function ChangesView(props: { sessionId: string }) {
         </button>
         </Tooltip>
       </header>
-      {error !== null ? (
-        <p className="chg-error" role="alert">
-          {error}
-        </p>
-      ) : null}
       <div className="chg-list">
-        {clean ? <div className="chg-clean">
+        {error !== null ? <div className="chg-clean chg-error" role="alert">
+          <Icon name="alert" size={32} strokeWidth={1.5} />
+          <h3>{t("a2a.gitStatusError")}</h3>
+          <p className="settings-description">{error}</p>
+          <button type="button" className="btn btn-outline btn-sm" disabled={loading} aria-busy={loading} onClick={() => void useChanges.getState().load(api, sessionId)}>{t("a2a.retry")}</button>
+        </div> : clean ? <div className="chg-clean">
           <Icon name="check" size={32} strokeWidth={1.5} />
           <h3>{t("changes.clean")}</h3>
           <p>{t("changes.cleanDescription")}</p>

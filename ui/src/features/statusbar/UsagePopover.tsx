@@ -48,7 +48,7 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
     onClose();
     // Let the outside press focus its target first; restore the chip if focus was otherwise lost.
     window.setTimeout(() => {
-      if (anchor.isConnected && document.activeElement === document.body) anchor.focus();
+      if (anchor.isConnected && document.activeElement === document.body) anchor.focus({ preventScroll: true });
     }, 0);
   };
   const items: MenuItem[] = [
