@@ -21,6 +21,8 @@ import { Tooltip } from "../../ui/Tooltip";
 import { terminalSearchDecorations, terminalTheme } from "./theme";
 import "./terminal.css";
 
+const FIND_LIMIT = 1000;
+
 function xtermOptions(s: TerminalSettings): ITerminalOptions {
   return { fontSize: s.font_size, fontFamily: s.font_family, fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
     lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
@@ -85,22 +87,29 @@ export function TerminalView(props: { session: Session }) {
     Terminal.strings.promptLabel = translate.current("terminal.inputLabel");
     Terminal.strings.tooMuchOutput = translate.current("terminal.tooMuchOutput");
     const options = xtermOptions(current.current);
-    // the find bar's match highlights are xterm decorations, which xterm still ships as a proposed API (S-TM-4)
-    const term = new Terminal({ ...options, allowProposedApi: true });
-    const fitAddon = new FitAddon();
-    const searchAddon = new SearchAddon();
-    term.loadAddon(fitAddon);
-    term.loadAddon(searchAddon);
-    term.loadAddon(new WebLinksAddon((event, url) => {
+    const activateLink = (event: MouseEvent, url: string) => {
       if (!event.ctrlKey) return;
       void api.openUrl(url).catch(e => flash(errorText(e)));
-    }));
+    };
+    // the find bar's match highlights are xterm decorations, which xterm still ships as a proposed API (S-TM-4)
+    const term = new Terminal({ ...options, allowProposedApi: true, linkHandler: { activate: activateLink, allowNonHttpProtocols: false } });
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.loadAddon(new WebLinksAddon(activateLink));
     term.open(el);
     fitAddon.fit();
-    const searchResults = searchAddon.onDidChangeResults(setMatches);
+    const loadSearch = () => {
+      const addon = new SearchAddon({ highlightLimit: FIND_LIMIT });
+      term.loadAddon(addon);
+      return { addon, results: addon.onDidChangeResults(setMatches) };
+    };
+    let search = loadSearch();
     let decorations = terminalSearchDecorations(options.theme?.foreground);
     const clearFind = () => {
-      searchAddon.clearDecorations();
+      // Disposing the addon also cancels any refresh scheduled by terminal output.
+      search.results.dispose();
+      search.addon.dispose();
+      search = loadSearch();
       term.clearSelection();
       setMatches(null);
     };
@@ -110,8 +119,8 @@ export function TerminalView(props: { session: Session }) {
         return;
       }
       const searchOptions = { decorations, incremental, caseSensitive: false };
-      if (previous) searchAddon.findPrevious(query, searchOptions);
-      else searchAddon.findNext(query, searchOptions);
+      if (previous) search.addon.findPrevious(query, searchOptions);
+      else search.addon.findNext(query, searchOptions);
     };
     const refreshFindTheme = () => {
       const next = terminalSearchDecorations(term.options.theme?.foreground);
@@ -120,7 +129,7 @@ export function TerminalView(props: { session: Session }) {
       const query = findInput.current?.value;
       if (query) {
         // The addon caches decorations by query, so changing colours needs to invalidate that cache.
-        searchAddon.clearDecorations();
+        search.addon.clearDecorations();
         find(query, false, true);
       }
     };
@@ -144,8 +153,22 @@ export function TerminalView(props: { session: Session }) {
     } };
 
     term.onData(write);
+    let mouseDown = false;
+    let selectionMouseUp: MouseEvent | null = null;
+    const startSelection = (event: MouseEvent) => {
+      if (event.button === 0) mouseDown = true;
+    };
+    const finishSelection = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      selectionMouseUp = mouseDown ? event : null;
+      mouseDown = false;
+    };
+    el.addEventListener("mousedown", startSelection, true);
+    window.addEventListener("mouseup", finishSelection, true);
     term.onSelectionChange(() => {
-      if (!current.current.copy_on_select) return;
+      // xterm emits the completed selection during mouseup. A search refresh can also run mid-drag.
+      const selectingWithMouse = selectionMouseUp !== null && selectionMouseUp.eventPhase !== Event.NONE;
+      if (!current.current.copy_on_select || (findInput.current && !selectingWithMouse)) return;
       const selected = term.getSelection();
       const text = current.current.copy_trims_gutter ? selected.replace(/[ \t]+$/gm, "") : selected;
       if (text) void navigator.clipboard?.writeText(text).catch(() => {});
@@ -236,12 +259,14 @@ export function TerminalView(props: { session: Session }) {
       window.clearTimeout(resizeTimer);
       observer.disconnect();
       themeObserver.disconnect();
+      el.removeEventListener("mousedown", startSelection, true);
+      window.removeEventListener("mouseup", finishSelection, true);
       el.removeEventListener("contextmenu", paste, true);
       el.removeEventListener("auxclick", paste, true);
       osc.dispose();
       bell.dispose();
       offCompletion();
-      searchResults.dispose();
+      search.results.dispose();
       term.dispose();
     };
   }, [api, id]);
@@ -281,8 +306,8 @@ export function TerminalView(props: { session: Session }) {
   }
 
   const matchCount = matches === null ? "" : matches.resultCount === 0 ? t("terminal.findNone")
-    : matches.resultIndex < 0 ? t("terminal.findTotal", { n: matches.resultCount })
-    : t("terminal.findCount", { i: matches.resultIndex + 1, n: matches.resultCount });
+    : matches.resultIndex < 0 ? t(matches.resultCount >= FIND_LIMIT ? "terminal.findMore" : "terminal.findTotal", { n: matches.resultCount })
+    : t(matches.resultCount >= FIND_LIMIT ? "terminal.findCountMore" : "terminal.findCount", { i: matches.resultIndex + 1, n: matches.resultCount });
 
   const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 

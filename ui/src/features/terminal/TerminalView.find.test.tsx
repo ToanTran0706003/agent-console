@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ISearchResultChangeEvent } from "@xterm/addon-search";
+import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import { beforeEach, expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { defaultSeed } from "../../ipc/seed";
@@ -12,6 +13,9 @@ import { TerminalView } from "./TerminalView";
 const mocks = vi.hoisted(() => ({
   keyHandler: vi.fn<(handler: (event: KeyboardEvent) => boolean) => void>(),
   focus: vi.fn(),
+  selectionChange: vi.fn<(listener: () => void) => void>(),
+  getSelection: vi.fn<() => string>(),
+  disposeSearch: vi.fn(),
   findNext: vi.fn(),
   findPrevious: vi.fn(),
   clearDecorations: vi.fn(),
@@ -20,10 +24,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@xterm/xterm", () => ({
-  Terminal: Object.assign(vi.fn(function () {
+  Terminal: Object.assign(vi.fn(function (_options: ITerminalOptions) {
     return {
       cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, dispose() {}, clearSelection() {},
-      focus: mocks.focus, attachCustomKeyEventHandler: mocks.keyHandler, onData() {}, onSelectionChange() {},
+      focus: mocks.focus, attachCustomKeyEventHandler: mocks.keyHandler, onData() {},
+      onSelectionChange: mocks.selectionChange, getSelection: mocks.getSelection,
       onBell: () => ({ dispose() {} }), parser: { registerOscHandler: () => ({ dispose() {} }) },
     };
   }), { strings: {} }),
@@ -33,7 +38,7 @@ vi.mock("@xterm/addon-search", () => ({
   SearchAddon: vi.fn(function () {
     return {
       findNext: mocks.findNext, findPrevious: mocks.findPrevious,
-      clearDecorations: mocks.clearDecorations, onDidChangeResults: mocks.results,
+      clearDecorations: mocks.clearDecorations, onDidChangeResults: mocks.results, dispose: mocks.disposeSearch,
     };
   }),
 }));
@@ -89,7 +94,7 @@ test("find focuses the field, searches as you type, navigates and returns focus 
   mocks.focus.mockClear();
   fireEvent.keyDown(input, { key: "Escape" });
   expect(input).not.toBeInTheDocument();
-  expect(mocks.clearDecorations).toHaveBeenCalled();
+  expect(mocks.disposeSearch).toHaveBeenCalledOnce();
   expect(mocks.focus).toHaveBeenCalledOnce();
 });
 
@@ -105,7 +110,7 @@ test("terminal-first and composing keys leave Ctrl+F with the terminal", () => {
 // S-TM-4
 test("find uses Vietnamese labels and counts, and IME keys do not navigate or close it", () => {
   setLanguage("vi");
-  renderTerminal();
+  const { container } = renderTerminal();
   act(() => { terminalFind(); });
   const input = screen.getByRole("textbox", { name: "Tìm trong terminal" });
   expect(input).toHaveAttribute("placeholder", "Tìm");
@@ -115,7 +120,7 @@ test("find uses Vietnamese labels and counts, and IME keys do not navigate or cl
   fireEvent.change(input, { target: { value: "lỗi" } });
   const results = mocks.results.mock.calls[0]![0];
   act(() => results({ resultIndex: 0, resultCount: 1000 }));
-  expect(screen.getByText("1/1.000")).toBeVisible();
+  expect(container.querySelector(".term-find-count")?.textContent).toBe("1/1.000+");
   act(() => results({ resultIndex: -1, resultCount: 0 }));
   expect(screen.getByText("Không có kết quả")).toBeVisible();
   mocks.findNext.mockClear();
@@ -126,6 +131,88 @@ test("find uses Vietnamese labels and counts, and IME keys do not navigate or cl
   act(() => close.focus());
   fireEvent.keyDown(close, { key: "Escape" });
   expect(input).not.toBeInTheDocument();
+});
+
+// S-TM-4
+test.each([["vi", "Tìm trong terminal", "Hơn 1.000 kết quả"], ["en", "Find in the terminal", "1,000+ results"]] as const)(
+  "find reports the result limit in %s when the selected index is unknown", (language, label, count) => {
+    setLanguage(language);
+    const { container } = renderTerminal();
+    act(() => { terminalFind(); });
+    fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: "Error" } });
+    act(() => mocks.results.mock.calls[0]![0]({ resultIndex: -1, resultCount: 1000 }));
+    expect(container.querySelector(".term-find-count")?.textContent).toBe(count);
+  },
+);
+
+// S-TM-4
+test("search leaves the clipboard alone and a mouse selection still copies", () => {
+  const { container } = renderTerminal();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  try {
+    const host = container.querySelector(".term-host")!;
+    const selectionChange = mocks.selectionChange.mock.calls[0]![0];
+    act(() => { terminalFind(); });
+    mocks.getSelection.mockReturnValue("Error");
+    mocks.findNext.mockImplementationOnce(selectionChange);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find in the terminal" }), { target: { value: "Error" } });
+    expect(writeText).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(host);
+    selectionChange();
+    expect(writeText).not.toHaveBeenCalled();
+    mocks.getSelection.mockReturnValueOnce("selected by mouse");
+    document.addEventListener("mouseup", selectionChange, { once: true });
+    fireEvent.mouseUp(document);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("selected by mouse");
+
+    fireEvent.mouseDown(host);
+    fireEvent.mouseUp(document);
+    selectionChange();
+    expect(writeText).toHaveBeenCalledTimes(1);
+  } finally {
+    writeText.mockRestore();
+    mocks.getSelection.mockReset();
+  }
+});
+
+// S-TM-4
+test("Escape disposes the pending search refresh and reopening listens to fresh results", () => {
+  vi.useFakeTimers();
+  try {
+    renderTerminal();
+    act(() => { terminalFind(); });
+    const input = screen.getByRole("textbox", { name: "Find in the terminal" });
+    fireEvent.change(input, { target: { value: "Error" } });
+    const timer = window.setTimeout(() => mocks.findPrevious(), 200);
+    mocks.disposeSearch.mockImplementationOnce(() => window.clearTimeout(timer));
+    fireEvent.keyDown(input, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(300));
+    expect(mocks.findPrevious).not.toHaveBeenCalled();
+
+    act(() => { terminalFind(); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Find in the terminal" }), { target: { value: "Warning" } });
+    const freshResults = mocks.results.mock.calls[1]![0];
+    act(() => freshResults({ resultIndex: 0, resultCount: 2 }));
+    expect(screen.getByText("1/2")).toBeVisible();
+  } finally {
+    mocks.disposeSearch.mockReset();
+    vi.useRealTimers();
+  }
+});
+
+// S-TM-4
+test("OSC 8 links use the Ctrl-click handler and only allow HTTP(S)", () => {
+  const { api } = renderTerminal();
+  const linkHandler = vi.mocked(Terminal).mock.calls[0]?.[0]?.linkHandler;
+  expect(linkHandler?.allowNonHttpProtocols).toBe(false);
+  expect(linkHandler?.activate).toBe(mocks.links.mock.calls[0]![0]);
+  const url = "https://example.com/docs";
+  const range = { start: { x: 1, y: 1 }, end: { x: url.length, y: 1 } };
+  linkHandler!.activate(new MouseEvent("click"), url, range);
+  expect(api.calls.filter(call => call.name === "openUrl")).toEqual([]);
+  linkHandler!.activate(new MouseEvent("click", { ctrlKey: true }), url, range);
+  expect(api.calls.filter(call => call.name === "openUrl")).toEqual([{ name: "openUrl", args: [url] }]);
 });
 
 // S-TM-4
