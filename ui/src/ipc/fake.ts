@@ -38,6 +38,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -236,6 +237,28 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 export class FakeApi implements Api {
   private sessionsCreated = 0;
   private readonly trackingSince = new Date().toISOString();
+  private readonly reportedAgentModels = new Map<AgentKind, Map<string, AgentModel>>();
+
+  async agentModels(agent: AgentKind): Promise<AgentModel[]> {
+    this.log("agentModels", agent);
+    if (agent === "blank") return [];
+    const reported = this.reportedAgentModels.get(agent) ?? new Map<string, AgentModel>();
+    this.reportedAgentModels.set(agent, reported);
+    for (const session of this.sessions) {
+      if (session.agent === agent) {
+        for (const model of this.seed.modelsBySession?.[session.id] ?? []) reported.set(model.value, structuredClone(model));
+      }
+    }
+    // Same offline aliases / recorded Codex ids as ChatRuntime::agent_models.
+    const defaults = agent === "claude"
+      ? [["default", "Default"], ["sonnet", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"]] as const
+      : [["gpt-6-luna", "gpt-6-luna"], ["gpt-6.1-sol", "gpt-6.1-sol"]] as const;
+    const models = new Map<string, AgentModel>(defaults.map(([value, display_name]) => [value, {
+      value, display_name, supported_efforts: [], default_effort: null, is_default: value === "default",
+    }]));
+    for (const [value, model] of [...reported].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) models.set(value, model);
+    return structuredClone([...models.values()]);
+  }
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
 
   async syncOrcaAccounts(): Promise<OrcaImportStatus> {

@@ -40,6 +40,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -477,6 +478,9 @@ export class TauriApi implements Api {
 
   sessionModels(id: string): Promise<AgentModel[]> {
     return invoke<AgentModel[]>("session_models", { id });
+  }
+  agentModels(agent: AgentKind): Promise<AgentModel[]> {
+    return invoke<AgentModel[]>("agent_models", { agent });
   }
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
     return invoke<Session>("session_set_model_settings", { id, model, effort });
