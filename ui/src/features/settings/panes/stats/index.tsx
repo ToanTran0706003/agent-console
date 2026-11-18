@@ -15,6 +15,7 @@ import { Segmented } from "../../primitives/Segmented";
 import type { SettingsPane } from "../../registry";
 import { useSettingsBlock } from "../../useSettingsBlock";
 import "../../../usage/usage.css";
+import "./stats.css";
 
 const columns = ["input", "output", "cache_read", "cache_write"] as const;
 
@@ -45,6 +46,19 @@ export function StatsPane() {
     try { await setUsage({ ...usage, ...patch }); } catch (e) { setSaveError(errorText(e)); } finally { setSaving(false); }
   };
   const days = enabled && result?.key === key ? result.days.filter(d => (provider === "overview" || d.provider === provider) && usage[`${d.provider}_enabled`]) : [];
+  const totals = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  const activeDates = new Set<string>();
+  for (const day of days) {
+    for (const column of columns) totals[column] += day[column];
+    if (columns.some(column => day[column] > 0)) activeDates.add(day.date);
+  }
+  const cacheInput = totals.input + totals.cache_read;
+  const unavailable = loading || !!result?.error;
+  const cards = [
+    ...columns.map((column, i) => ({ label: t(`settings.s.${["input", "output", "cacheRead", "cacheWrite"][i]}`), value: number.format(totals[column]) })),
+    { label: t("settings.s.cacheReuse"), value: cacheInput > 0 ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(totals.cache_read / cacheInput) : "-" },
+    { label: t("settings.s.activeDays"), value: number.format(activeDates.size) },
+  ];
   const models = new Map<string, { provider: string; model: string; input: number; output: number; cache_read: number; cache_write: number }>();
   for (const d of days) {
     const id = `${d.provider}:${d.model}`;
@@ -53,10 +67,10 @@ export function StatsPane() {
     models.set(id, row);
   }
   return <div className="usage-pane">
-    {!sessions.length ? <div className="settings-empty">
+    {!sessions.length ? <SettingsGroup><div className="settings-empty usage-session-empty">
       <p className="settings-description">{t("settings.s.noSessions")}</p>
       <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate()}>{t("settings.s.startFirst")}</button>
-    </div> : <div className="usage-cards">
+    </div></SettingsGroup> : <div className="usage-cards">
       <div className="usage-card" role="group" aria-label={t("settings.s.agents")}><span><Icon name="users" />{t("settings.s.agents")}</span><strong>{number.format(sessions.length)}</strong></div>
       <div className="usage-card" role="group" aria-label={t("settings.s.time")}><span><Icon name="clock" />{t("settings.s.time")}</span><strong>{t("settings.s.duration", { hours: number.format(Math.floor(minutes / 60)), minutes: number.format(minutes % 60) })}</strong><p className="settings-description">{t("settings.s.timeDescription")}</p></div>
     </div>}
@@ -70,6 +84,9 @@ export function StatsPane() {
     </SettingsGroup>
     {saveError && <p role="alert" className="settings-error">{saveError}</p>}
     <SettingsGroup title={t("settings.s.total")} action={enabled && <button className="btn btn-outline btn-sm" disabled={loading} onClick={() => setRefresh(n => n + 1)}><Icon name="refresh" size={14} />{t("settings.s.refresh")}</button>}>
+      {enabled && <div className="usage-cards usage-token-cards" aria-busy={loading}>
+        {cards.map(card => <div key={card.label} className="usage-card" role="group" aria-label={card.label}><span>{card.label}</span><strong>{unavailable ? "-" : card.value}</strong></div>)}
+      </div>}
       {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error">{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>
         <UsageChart days={days} number={number} locale={locale} />

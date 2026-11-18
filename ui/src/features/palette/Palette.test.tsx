@@ -1,11 +1,44 @@
 import { act, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import App from "../../app/App";
-import { t } from "../../i18n";
+import { setLanguage, t } from "../../i18n";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { anyOpen } from "../../ui/overlay";
 import { Palette } from "./Palette";
+
+// S-SE-14: no-match copy must describe conversation search in each language.
+test.each([
+  ["en", "No conversation matches."],
+  ["vi", "Không có hội thoại nào khớp."],
+] as const)("contents mode gives localized no-match copy in %s", async (language, noMatch) => {
+  setLanguage(language);
+  const { user } = renderWithApi(<Palette />);
+  act(() => useUi.getState().setPaletteOpen(true, "contents"));
+  await user.type(screen.getByRole("combobox"), "unmatched conversation");
+  expect(screen.getByText(noMatch)).toHaveClass("palette-empty");
+  setLanguage("vi");
+});
+
+// S-SE-14: contents is a store-owned mode with guidance for both empty states.
+test.each([
+  ["en", "Type to search the text of your agent conversations.", "No conversation matches."],
+  ["vi", "Nhập để tìm trong nội dung hội thoại với agent.", "Không có hội thoại nào khớp."],
+] as const)("contents mode gives localized guidance in %s and normal reopening restores groups", async (language, hint, noMatch) => {
+  setLanguage(language);
+  const { user } = renderWithApi(<Palette />);
+  act(() => useUi.getState().setPaletteOpen(true, "contents"));
+  expect(screen.getByRole("combobox")).toHaveAccessibleName(t("settings.s.contents"));
+  expect(screen.getByText(hint)).toHaveClass("palette-empty");
+  expect(screen.queryByRole("group", { name: t("palette.actions") })).not.toBeInTheDocument();
+  await user.type(screen.getByRole("combobox"), "unmatched conversation");
+  expect(screen.getByText(noMatch)).toHaveClass("palette-empty");
+  await user.keyboard("{Escape}");
+  act(() => useUi.getState().setPaletteOpen(true));
+  expect(screen.getByRole("combobox")).toHaveAccessibleName(t("palette.title"));
+  expect(screen.getByRole("group", { name: t("palette.actions") })).toBeInTheDocument();
+  setLanguage("vi");
+});
 
 async function open() {
   const result = renderWithApi(<App />);

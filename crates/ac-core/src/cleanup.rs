@@ -1113,7 +1113,11 @@ mod tests {
         )
         .unwrap();
         // S-SE-13: opening only waits for the scheduler, not the startup cleanup run.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        // For these two sessions that run is 43 `git` processes one after the other (20 for the scan, 1 merged check,
+        // 20 for the two re-checks under the delete lock, 2 for the removal) and nothing else. It took 2.4 s on a quiet
+        // machine and up to 39.4 s on a busy one (10 runs on 2026-11-19), because one `git` start costs 55 ms on the
+        // first and up to 2.4 s on the second. The limit is 3x the worst run; it is there for a run that never ends.
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
         while core.settings.get().unwrap().cleanup.runs.is_empty() {
             assert!(
                 std::time::Instant::now() < deadline,

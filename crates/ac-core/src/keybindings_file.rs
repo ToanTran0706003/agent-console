@@ -143,6 +143,7 @@ impl Core {
                 ..Default::default()
             },
             false,
+            false,
         )?;
         Ok(report)
     }

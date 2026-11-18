@@ -39,8 +39,14 @@ test("default agent tiles show detection, save selection and session mode", asyn
   expect(selection("Claude")).toHaveAttribute("aria-hidden", "false");
   expect(selection("Codex")).toHaveTextContent("Selected");
   expect(selection("Codex")).toHaveAttribute("aria-hidden", "true");
-  expect(within(group).getByText(api.seed.appInfo.claude_version!)).toBeInTheDocument();
-  expect(within(group).getByText("Not found on PATH yet")).toBeInTheDocument();
+  const claude = within(group).getByRole("radio", { name: /Claude/ });
+  const codex = within(group).getByRole("radio", { name: /Codex/ });
+  expect(within(claude).getByText(api.seed.appInfo.claude_version!)).toBeInTheDocument();
+  expect(within(codex).getByText("Not found on PATH yet")).toBeInTheDocument();
+  expect(claude).toHaveAccessibleName("Claude Code");
+  expect(codex).toHaveAccessibleName("Codex");
+  expect(claude).toHaveAccessibleDescription(expect.stringContaining(api.seed.appInfo.claude_version!));
+  expect(codex).toHaveAccessibleDescription(expect.stringContaining("Not found on PATH yet"));
   await user.click(within(group).getByRole("radio", { name: /Codex/ }));
   await waitFor(() => expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { default_agent?: string }).default_agent === "codex")).toBe(true));
   expect(within(group).getByRole("radio", { name: /Codex/ })).toHaveAttribute("aria-checked", "true");
@@ -60,7 +66,7 @@ test("default agent tiles show detection, save selection and session mode", asyn
   const install = within(group).getByRole("button", { name: "How to install" });
   expect(install.closest('[role="radio"]')).toBeNull();
   expect(install.closest(".setup-guide-agent-option")).toContainElement(within(group).getByRole("radio", { name: /Codex/ }));
-  expect(install.parentElement).toContainElement(within(group).getByText("Not found on PATH yet"));
+  expect(install.closest(".setup-guide-agent-option")).toContainElement(within(codex).getByText("Not found on PATH yet"));
   install.focus();
   expect(install).toHaveFocus();
   await user.keyboard("{Enter}");
@@ -70,6 +76,24 @@ test("default agent tiles show detection, save selection and session mode", asyn
   expect(await screen.findByRole("alert")).toHaveTextContent("cannot open docs");
   act(() => useAccounts.setState({ appInfo: { ...api.seed.appInfo, codex_version: "codex 1.2.3" } }));
   expect(within(group).queryByRole("button", { name: "How to install" })).toBeNull();
+});
+
+// S-SE-3a, S-SE-3b
+test("agent tile layout overrides shared button sizing and preserves padded rows and high contrast borders", () => {
+  const rule = (selector: string) => guideCss.slice(guideCss.indexOf(`${selector} {`)).split("}")[0] ?? "";
+  const tile = rule(".setup-guide-agents .setup-guide-agent-tile");
+  expect(tile).toMatch(/height: auto;/);
+  expect([...tile.matchAll(/(?:^|;)\s*height:\s*([^;]+);/g)].map(m => m[1]?.trim())).toEqual(["auto"]);
+  expect(tile).toMatch(/padding: var\(--space-[34]\);/);
+  expect(tile).toContain("justify-content: flex-start");
+  expect(tile).toContain("align-items: flex-start");
+  expect(tile).toContain("text-align: left");
+  expect(tile).toContain("white-space: normal");
+  expect(rule(".setup-guide-agents")).toContain("align-items: stretch");
+  expect(rule(".setup-guide-agent-option")).toContain("grid-template-rows: subgrid");
+  expect(rule(".setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked=\"true\"]")).toContain("border-color: var(--primary)");
+  expect(rule(".setup-guide-agents .setup-guide-agent-tile:focus-visible")).toContain("outline: 2px solid var(--ring)");
+  expect(guideCss).toMatch(/@media \(forced-colors: active\)[\s\S]*border-color: CanvasText;[\s\S]*border-color: Highlight;/);
 });
 
 // S-SE-3a, S-SE-3b
@@ -128,7 +152,7 @@ test("agent completion follows the saved agent and live detection only", async (
     expect(agentStep).toHaveAttribute("data-complete", String(done));
   }
   act(() => setLanguage("vi"));
-  await user.click(screen.getByRole("button", { name: "Chọn tác tử mặc định" }));
+  await user.click(screen.getByRole("button", { name: t("sg.agent.title") }));
   expect(screen.getByText("Chưa tìm thấy trên PATH")).toBeInTheDocument();
 });
 
