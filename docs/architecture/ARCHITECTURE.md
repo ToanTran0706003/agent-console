@@ -26,12 +26,13 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Frontend | React 19 + TypeScript 5 (strict) + Vite | | user decision |
 | UI state | `zustand` | 5.x | small, no boilerplate |
 | Terminal view | `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-search` 0.16 + `@xterm/addon-web-links` 0.12 | 5.x | the two addons: user-approved exception 18/11 (S-TM-4 find bar, Ctrl+click links) |
+| SQL editor (DB view, lazy chunk only) | `@codemirror/state` 6.7.6, `view` 6.43.15, `commands` 6.11.1, `language` 6.13.1, `autocomplete` 6.20.4, `search` 6.7.2, `lang-sql` 6.10.0 | 6.x | user-approved exception 18/11 (CEO 20:03, S-DB-6) |
 | Diff view | own component over unified diff text (no library) | | |
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
 | Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
-| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects) | 0.59+ | keep-awake, no console flash, process-tree cleanup |
+| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph) | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
 No other dependency without a line in this table. Before adding one, update this table.

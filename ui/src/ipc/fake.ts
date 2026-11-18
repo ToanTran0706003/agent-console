@@ -56,10 +56,20 @@ import type { DbSchema } from "../bindings/DbSchema";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbSslMode } from "../bindings/DbSslMode";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
+import type { DbExplain } from "../bindings/DbExplain";
+import type { DbExportDone } from "../bindings/DbExportDone";
+import type { DbExportFormat } from "../bindings/DbExportFormat";
+import type { DbHistoryEntry } from "../bindings/DbHistoryEntry";
+import type { DbNotice } from "../bindings/DbNotice";
+import type { DbPage } from "../bindings/DbPage";
+import type { DbRun } from "../bindings/DbRun";
+import type { DbStatement } from "../bindings/DbStatement";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
-import type { Api, EventName, EventPayload } from "./api";
+import { t } from "../i18n";
+import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
+import { errorText } from "./errorText";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultProjectWorkflow, defaultSeed, statusKey, type FakeDbObject, type Seed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, fakeBigSource, statusKey, type FakeDbObject, type FakeDbRows, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -104,7 +114,93 @@ function validProjectName(name: string): boolean {
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 function dbError(kind: DbErrorKind, message: string): DbError {
-  return { kind, message, sqlstate: null, detail: null, hint: null, position: null };
+  return { kind, message, sqlstate: null, detail: null, hint: null, position: null, rejection: null };
+}
+
+const DB_PAGE_SIZE = 1000;
+const DB_BUFFER_LIMIT = 10_000;
+const DB_PAGE_IDLE_MS = 5 * 60_000;
+const DB_TRANSACTION = /^(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|START\s+TRANSACTION|SET\s+TRANSACTION|END|ABORT)\b/i;
+const DB_READ = /^(?:SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|RAISE)$/;
+const DB_WITH_WRITE = /^(?:INSERT|UPDATE|DELETE|MERGE)$/i;
+
+type FakeDbCursor = { source: FakeDbRows; offset: number; touchedAt: number };
+
+function splitFakeSql(sql: string): DbStatement[] {
+  // ponytail: preview-only splitter. Rust handles the full PostgreSQL grammar and guard.
+  const statements: DbStatement[] = [];
+  const wordOrDollar = /[a-z_\u0080-\uffff][\w$\u0080-\uffff]*|\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
+  let from = -1;
+  let to = 0;
+  let keyword = "?";
+  let withWrite = false;
+  let quote = "";
+  let escapeString = false;
+  const add = () => {
+    if (from === -1) return;
+    const kind = /^(?:VACUUM|CLUSTER|REINDEX)$/.test(keyword) ? "alone" : DB_READ.test(keyword) && !withWrite ? "read" : "write";
+    statements.push({ from, to, keyword, kind });
+    from = -1;
+    keyword = "?";
+    withWrite = false;
+  };
+  for (let i = 0; i < sql.length; i++) {
+    const start = i;
+    const char = sql[i]!;
+    if (quote) {
+      if (escapeString && char === "\\" && i + 1 < sql.length) {
+        i++;
+      } else if (char === quote) {
+        if (sql[i + 1] === quote) i++;
+        else {
+          quote = "";
+          escapeString = false;
+        }
+      }
+    } else if (sql.startsWith("--", i)) {
+      const next = sql.slice(i + 2).search(/[\r\n]/); // a line comment ends at CR or LF
+      i = next < 0 ? sql.length : i + 2 + next;
+      continue;
+    } else if (sql.startsWith("/*", i)) {
+      // Block comments nest in PostgreSQL.
+      let depth = 1;
+      for (i += 2; i < sql.length && depth; i++) {
+        if (sql.startsWith("/*", i)) { depth++; i++; } else if (sql.startsWith("*/", i)) { depth--; i++; }
+      }
+      i--;
+      continue;
+    } else if (char === ";") {
+      add();
+      continue;
+    } else {
+      if (/\s/.test(char)) continue;
+      wordOrDollar.lastIndex = i;
+      const token = wordOrDollar.exec(sql)?.[0];
+      if (token?.startsWith("$")) {
+        const end = sql.indexOf(token, i + token.length);
+        i = end < 0 ? sql.length - 1 : end + token.length - 1;
+      } else if (token) {
+        if (from === -1) keyword = token.toUpperCase();
+        if (keyword === "WITH" && DB_WITH_WRITE.test(token)) withWrite = true;
+        i += token.length - 1;
+        if (/^e$/i.test(token) && sql[i + 1] === "'") {
+          i++;
+          quote = "'";
+          escapeString = true;
+        }
+      } else if (char === "'" || char === '"') {
+        quote = char;
+      }
+    }
+    if (from === -1) from = start;
+    to = i + 1;
+  }
+  add();
+  return statements;
+}
+
+function fakeDbRows(source: FakeDbRows, offset: number, limit: number): DbPage["rows"] {
+  return Array.from({ length: Math.min(limit, source.count - offset) }, (_, index) => source.row(offset + index));
 }
 
 function validatedDbInput(input: DbConnectionInput): DbConnectionInput {
@@ -189,6 +285,11 @@ export class FakeApi implements Api {
   private nextAccountId = 1;
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
+  dbHuge = false;
+  private dbActiveRuns = new Map<string, AbortController>();
+  private dbCursors = new Map<string, FakeDbCursor>();
+  private dbHistoryEntries = new Map<string, DbHistoryEntry[]>();
+  private nextDbHistoryId = 1;
   private dbPasswords = new Map<string, string>();
   private nextDbConnectionId = 1;
   private cleanupReview: { hash: string; ids: string[] } | null = null;
@@ -555,6 +656,7 @@ export class FakeApi implements Api {
 
   async sessionSleep(id: string): Promise<Session> {
     this.log("sessionSleep", id);
+    if (this.demoTasks.has(id)) this.cancelTurn(id);
     return this.moveTo(id, "sleeping");
   }
 
@@ -1266,6 +1368,8 @@ export class FakeApi implements Api {
   private queues = new Map<string, QueuedMessage[]>();
   /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
   private turns = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The demo tool and its latest event, so an interruption can close the card. */
+  private demoTasks = new Map<string, { id: string; lastEvent: AgentEvent["type"] | null }>();
   private nextQueuedId = 1;
   private nextMessageId = 1;
 
@@ -1397,6 +1501,8 @@ export class FakeApi implements Api {
       if (text.trim().toLowerCase() === "ask me") {
         // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
         this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
+      } else if (session.agent === "claude" && /\bsubagent\b/i.test(text)) {
+        this.demoSubagent(id, text);
       } else {
         this.turns.set(
           id,
@@ -1405,6 +1511,42 @@ export class FakeApi implements Api {
       }
     }
     return { type: "sent" };
+  }
+
+  private demoSubagent(sessionId: string, text: string): void {
+    const id = `fake-agent-${this.nextMessageId++}`;
+    const description = t("chat.task.demo.description");
+    const summary = t("chat.task.demo.summary");
+    const reply = t("chat.task.demo.reply", { text });
+    const events: AgentEvent[] = [
+      { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
+      { type: "task_started", id, description, agent_type: "Explore", background: true },
+      { type: "task_progress", id, description: t("chat.task.demo.searching") },
+      { type: "task_progress", id, description: t("chat.task.demo.reading") },
+      { type: "task_finished", id, status: "completed", summary },
+      { type: "tool_finished", id, ok: true, output_preview: summary },
+    ];
+    const task: { id: string; lastEvent: AgentEvent["type"] | null } = { id, lastEvent: null };
+    let index = 0;
+    this.demoTasks.set(sessionId, task);
+    const next = () => {
+      if (this.demoTasks.get(sessionId) !== task) return;
+      if (this.seed.sessions.find(s => s.id === sessionId)?.state !== "working") {
+        this.demoTasks.delete(sessionId);
+        this.turns.delete(sessionId);
+        return;
+      }
+      const event = events[index++];
+      if (event) {
+        task.lastEvent = event.type;
+        this.turns.set(sessionId, setTimeout(next, 300));
+        this.appendItem(sessionId, event);
+      } else {
+        this.demoTasks.delete(sessionId);
+        this.finishTurn(sessionId, reply);
+      }
+    };
+    this.turns.set(sessionId, setTimeout(next, 300));
   }
 
   /** The agent asks one question with three options and waits (the session needs an answer); a stopped turn asks nothing. */
@@ -1455,6 +1597,12 @@ export class FakeApi implements Api {
   private cancelTurn(id: string): void {
     clearTimeout(this.turns.get(id));
     this.turns.delete(id);
+    const task = this.demoTasks.get(id);
+    this.demoTasks.delete(id);
+    if (!task?.lastEvent || task.lastEvent === "tool_finished") return;
+    const completed = task.lastEvent === "task_finished";
+    if (!completed) this.appendItem(id, { type: "task_finished", id: task.id, status: "stopped", summary: null });
+    this.appendItem(id, { type: "tool_finished", id: task.id, ok: completed, output_preview: "" });
   }
 
   /** Tells the UI the queue as it is now (`queue-changed`) and returns it. */
@@ -1475,12 +1623,20 @@ export class FakeApi implements Api {
   // ---- M4 composer: files ----
   /** What `pickFiles` resolves with. Stays set until a test changes it. */
   nextPickedFiles: string[] = [];
+  nextPickedSavePath: string | null = null;
   clipboardPaths: string[] = [];
   private fileDropHandlers = new Set<(paths: string[]) => void>();
 
   async pickFiles(): Promise<string[]> {
     this.log("pickFiles");
     return [...this.nextPickedFiles];
+  }
+
+  async pickSavePath(defaultName: string, filters: SavePathFilter[]): Promise<string | null> {
+    this.log("pickSavePath", defaultName, filters);
+    const path = this.nextPickedSavePath;
+    this.nextPickedSavePath = null;
+    return path;
   }
 
   async attachmentsFromClipboard(): Promise<string[]> {
@@ -1805,5 +1961,179 @@ export class FakeApi implements Api {
     const objects = this.dbDatabase(connectionId, database).get(schema);
     if (!objects) throw dbError("not_found", `Schema ${schema} does not exist`);
     return objects;
+  }
+
+  async dbSplit(sql: string): Promise<DbStatement[]> {
+    await this.beforeDbCall("dbSplit", sql);
+    return splitFakeSql(sql);
+  }
+
+  async dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun> {
+    const started = Date.now();
+    const history: DbHistoryEntry = {
+      id: "db-history-" + this.nextDbHistoryId++, sql, source: "user", session_id: null,
+      started_at: new Date(started).toISOString(), duration_ms: null, rows: null, error: null,
+    };
+    const entries = this.dbHistoryEntries.get(connectionId) ?? [];
+    entries.unshift(history);
+    this.dbHistoryEntries.set(connectionId, entries);
+
+    const run = new AbortController();
+    const before = this.beforeDbCall("dbRun", tabId, connectionId, database, sql, explain);
+    const busy = this.dbActiveRuns.has(tabId);
+    if (!busy) {
+      this.dbActiveRuns.set(tabId, run);
+      this.dbCursors.delete(tabId);
+    }
+    try {
+      await before;
+      if (busy) throw dbError("invalid", "A query is already running in this tab");
+      const cancelled = dbError("cancelled", "Query cancelled");
+      if (run.signal.aborted) throw cancelled;
+      const catalog = this.dbDatabase(connectionId, database);
+      const statements = splitFakeSql(sql);
+      const connectionReadOnly = !this.dbConnection(connectionId).write_enabled;
+      this.checkFakeDbStatements(sql, statements, connectionReadOnly);
+      const readOnly = connectionReadOnly || statements.every(stmt => stmt.kind === "read");
+      if (explain !== null && statements.length !== 1) throw dbError("invalid", "EXPLAIN requires one statement");
+      if (/\bpg_sleep\b/i.test(sql)) {
+        await new Promise<never>((_, reject) => run.signal.addEventListener("abort", () => reject(cancelled), { once: true }));
+      }
+
+      const notices: DbNotice[] = [];
+      const results: DbRun["results"] = [];
+      const plan = explain === null ? null : JSON.stringify([{ Plan: { "Node Type": "Result" } }]);
+      if (plan === null) {
+        for (const [index, stmt] of statements.entries()) {
+          const text = sql.slice(stmt.from, stmt.to);
+          const notice = /^raise\s+notice\b\s*'((?:[^']|'')*)'/i.exec(text);
+          if (notice) notices.push({ severity: "NOTICE", message: notice[1]!.replaceAll("''", "'"), detail: null, hint: null });
+          const source = stmt.kind === "read" && stmt.keyword !== "RAISE" ? this.fakeDbSource(text, catalog) : null;
+          const limit = index === statements.length - 1 ? DB_PAGE_SIZE : DB_BUFFER_LIMIT;
+          const overflow = source !== null && source.count > limit;
+          const hasMore = overflow && limit === DB_PAGE_SIZE;
+          if (hasMore) this.dbCursors.set(tabId, { source, offset: limit, touchedAt: Date.now() });
+          results.push({
+            statement: index, keyword: stmt.keyword, columns: source?.columns ?? [],
+            rows: source === null ? [] : fakeDbRows(source, 0, limit),
+            rows_affected: source === null && /^(?:UPDATE|INSERT|DELETE)$/.test(stmt.keyword) ? 1 : null,
+            has_more: hasMore, truncated: overflow && !hasMore, duration_ms: 0,
+          });
+        }
+      }
+      history.rows = results.reduce((count, result) => count + (result.rows_affected ?? result.rows.length), 0);
+      return { results, notices, read_only: readOnly, plan, duration_ms: Date.now() - started };
+    } catch (error) {
+      history.error = errorText(error);
+      throw error;
+    } finally {
+      history.duration_ms = Date.now() - started;
+      if (!busy) this.dbActiveRuns.delete(tabId);
+    }
+  }
+
+  async dbFetch(tabId: string): Promise<DbPage> {
+    const cursor = this.dbCursors.get(tabId);
+    await this.beforeDbCall("dbFetch", tabId);
+    if (this.dbCursors.get(tabId) !== cursor) throw dbError("expired", "Query results have expired");
+    if (this.dbActiveRuns.has(tabId)) throw dbError("invalid", "A query is already running in this tab");
+    if (!cursor || Date.now() - cursor.touchedAt >= DB_PAGE_IDLE_MS) {
+      this.dbCursors.delete(tabId);
+      throw dbError("expired", "Query results have expired");
+    }
+    const rows = fakeDbRows(cursor.source, cursor.offset, DB_PAGE_SIZE);
+    cursor.offset += rows.length;
+    cursor.touchedAt = Date.now();
+    const hasMore = cursor.offset < cursor.source.count;
+    if (!hasMore) this.dbCursors.delete(tabId);
+    return { rows, has_more: hasMore, notices: [] };
+  }
+
+  async dbCancel(tabId: string): Promise<null> {
+    const active = this.dbActiveRuns.get(tabId);
+    await this.beforeDbCall("dbCancel", tabId);
+    active?.abort();
+    return null;
+  }
+
+  async dbCloseTab(tabId: string): Promise<null> {
+    await this.beforeDbCall("dbCloseTab", tabId);
+    this.dbActiveRuns.get(tabId)?.abort();
+    this.dbCursors.delete(tabId);
+    return null;
+  }
+
+  async dbHistory(connectionId: string, limit: number, before: string | null): Promise<DbHistoryEntry[]> {
+    await this.beforeDbCall("dbHistory", connectionId, limit, before);
+    this.dbConnection(connectionId);
+    const entries = this.dbHistoryEntries.get(connectionId) ?? [];
+    const index = before === null ? -1 : entries.findIndex(entry => entry.id === before);
+    if (before !== null && index < 0) return [];
+    return structuredClone(entries.slice(index + 1, index + 1 + Math.min(500, Math.max(1, Math.trunc(limit)))));
+  }
+
+  async dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
+    await this.beforeDbCall("dbExport", connectionId, database, sql, format, path);
+    const catalog = this.dbDatabase(connectionId, database);
+    const [stmt, ...more] = splitFakeSql(sql);
+    if (!stmt || more.length || stmt.kind !== "read" || !/^(?:SELECT|WITH|VALUES|TABLE)$/.test(stmt.keyword) || !path.trim()) {
+      throw dbError("invalid", "Export requires one read query and a path");
+    }
+    const source = this.fakeDbSource(sql.slice(stmt.from, stmt.to), catalog);
+    // Preview only. Report a size estimate without writing a file or generating the whole result.
+    return { rows: source.count, bytes: source.count * source.columns.length * (format === "csv" ? 12 : 24) };
+  }
+
+  private checkFakeDbStatements(sql: string, statements: DbStatement[], readOnly: boolean): void {
+    for (const [statement, stmt] of statements.entries()) {
+      const text = sql.slice(stmt.from, stmt.to);
+      const transaction = DB_TRANSACTION.exec(text);
+      const reason = transaction ? "transaction_control" : readOnly && stmt.kind !== "read" ? "read_only" : null;
+      if (!reason) continue;
+      const from = stmt.from;
+      const token = transaction?.[0] ?? text.slice(0, stmt.keyword.length);
+      throw {
+        ...dbError("rejected", "Statement blocked: " + token),
+        rejection: { statement, from, to: from + token.length, reason, token },
+      };
+    }
+  }
+
+  private fakeDbSource(text: string, catalog: Map<string, FakeDbObject[]>): FakeDbRows {
+    if (this.dbHuge && /^select\s+\*\s+from\s+big$/i.test(text)) return fakeBigSource();
+    const series = /\bgenerate_series\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)/i.exec(text);
+    if (series) {
+      const start = Number(series[1]);
+      const end = Number(series[2]);
+      if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && Number.isSafeInteger(end - start + 1)) {
+        return { columns: [{ name: "generate_series", type_name: "int4" }], count: Math.max(0, end - start + 1), row: i => [String(start + i)] };
+      }
+    }
+    const table = /\bfrom\s+(?:("(?:[^"]|"")*"|\w+)\s*\.\s*)?("(?:[^"]|"")*"|\w+)/i.exec(text);
+    const nameOf = (ident: string) => ident.startsWith('"') ? ident.slice(1, -1).replaceAll('""', '"') : ident.toLowerCase();
+    const name = table ? nameOf(table[2]!) : null;
+    const schema = table?.[1] ? nameOf(table[1]) : "public";
+    const info = catalog.get(schema)?.find(object => object.name === name)?.info;
+    if (info) {
+      const columns = info.columns.map(column => {
+        const type = column.data_type.replace(/\(.*/, "");
+        const names: Record<string, string> = { bigint: "int8", integer: "int4", "character varying": "varchar", "timestamp with time zone": "timestamptz" };
+        return { name: column.name, type_name: names[type] ?? type };
+      });
+      return {
+        columns,
+        count: info.row_estimate ?? 3,
+        row: i => columns.map(({ type_name }, col) => {
+          if (info.columns[col]!.nullable && i % 7 === 6) return null;
+          if (type_name === "numeric") return ((i + 1) * 100).toFixed(2);
+          if (type_name === "timestamptz") return new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString();
+          if (type_name.startsWith("int")) return String(i + 1);
+          return name + "-" + (i + 1);
+        }),
+      };
+    }
+    const scalar = /^select\s+(-?\d+)$/i.exec(text);
+    if (scalar) return { columns: [{ name: "?column?", type_name: "int4" }], count: 1, row: () => [scalar[1]!] };
+    return { columns: [{ name: "value", type_name: "int4" }], count: 3, row: i => [String(i + 1)] };
   }
 }

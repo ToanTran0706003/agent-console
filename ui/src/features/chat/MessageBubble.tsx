@@ -2,9 +2,8 @@ import type { ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { t, useT } from "../../i18n";
-import { errorText } from "../../ipc/errorText";
 import { Icon } from "../../ui/Icon";
-import { flash } from "../../ui/flash";
+import { copy } from "../../ui/copy";
 import { Tooltip } from "../../ui/Tooltip";
 
 /** The last folder or file name of a path, whichever slash it uses. */
@@ -12,14 +11,6 @@ export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at
 
 type HastNode = { value?: string; children?: HastNode[] };
 const textOf = (node: HastNode | undefined): string => (node ? (node.value ?? "") + (node.children ?? []).map(textOf).join("") : "");
-
-/** Puts `text` on the clipboard and says so with `done`. */
-function copy(text: string, done: string) {
-  navigator.clipboard.writeText(text).then(
-    () => flash(done),
-    e => flash(errorText(e)),
-  );
-}
 
 /** A fenced code block with its Copy button. The text copied is the code as written, without the line end markdown adds. */
 function CodeBlock(props: { code: string; language: string; children: ReactNode }) {

@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
@@ -11,6 +11,7 @@ import { agentError, groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
+import { TaskCard } from "./TaskCard";
 import { ToolRunGroup } from "./ToolRunGroup";
 import "./chat.css";
 
@@ -53,9 +54,21 @@ function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
 }
 
 // memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
-const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean }) {
+const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; listRef: RefObject<HTMLDivElement | null> }) {
   const t = useT();
-  const { sessionId, block, first, last } = props;
+  const { sessionId, block, first, last, listRef } = props;
+  const hadToolFocus = useRef(false);
+  // Record focus before React removes the expand button. A background task takes the same block key.
+  const trackToolButton = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => { hadToolFocus.current = button.ownerDocument.activeElement === button; };
+  }, []);
+  useLayoutEffect(() => {
+    if (block.kind === "task" && hadToolFocus.current) {
+      hadToolFocus.current = false;
+      listRef.current?.focus({ preventScroll: true });
+    }
+  }, [block.kind, listRef]);
   switch (block.kind) {
     case "user":
       return block.item.event.type === "user_message" ? (
@@ -76,7 +89,9 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <Line text={title} bad detail={detail} />;
     }
     case "tools":
-      return <ToolRunGroup block={block} />;
+      return <ToolRunGroup block={block} expandRef={trackToolButton} />;
+    case "task":
+      return <TaskCard block={block} />;
     case "turn-diff":
       return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
         <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>
@@ -130,7 +145,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
   const boundary = chat.mark_new ? lastSeen : null;
   const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs, boundary), [items, chat.turn_diffs, boundary]);
-  const firstUnseen = boundary !== null ? blocks.findIndex(block => keyOf(block) > boundary) : -1;
+  const firstUnseen = boundary !== null ? blocks.findIndex(block => (block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1;
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState<number | null>(null);
@@ -197,7 +212,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         {blocks.map((block, i) => i < start ? null : (
           <Fragment key={keyOf(block)}>
             {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
-            <BlockView sessionId={props.sessionId} block={block} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+            <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
           </Fragment>
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}

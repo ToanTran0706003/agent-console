@@ -97,6 +97,18 @@ type UiState = UiData & {
   reset(): void;
 };
 
+const EXPANDED_PROJECTS_KEY = "ac.sidebar.expandedProjects";
+
+function restoreExpandedProjects(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(EXPANDED_PROJECTS_KEY) ?? "[]");
+    if (Array.isArray(stored)) return new Set(stored.filter((id): id is string => typeof id === "string"));
+  } catch {
+    // Invalid or unavailable storage leaves every list capped at startup.
+  }
+  return new Set();
+}
+
 const initial = (): UiData => ({
   view: "chat",
   currentSessionId: null,
@@ -119,7 +131,7 @@ const initial = (): UiData => ({
   settingsTarget: null,
   settingsReturnView: "chat",
   openProjects: new Set(),
-  expandedSessionProjects: new Set(),
+  expandedSessionProjects: restoreExpandedProjects(),
   showDoneProjects: new Set(),
 });
 
@@ -221,7 +233,15 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ settingsTarget: null });
   },
   toggleProject: id => set(s => ({ openProjects: toggled(s.openProjects, id) })),
-  toggleProjectSessions: id => set(s => ({ expandedSessionProjects: toggled(s.expandedSessionProjects, id) })),
+  toggleProjectSessions: id => {
+    const expandedSessionProjects = toggled(get().expandedSessionProjects, id);
+    set({ expandedSessionProjects });
+    try {
+      localStorage.setItem(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedSessionProjects]));
+    } catch {
+      // The choice still applies for this run if storage is unavailable.
+    }
+  },
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
   // language in `beforeEach` (`setLanguage("en")`) and `renderWithApi` resets the stores after that.

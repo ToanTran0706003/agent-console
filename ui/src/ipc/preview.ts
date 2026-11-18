@@ -1,11 +1,31 @@
 import { FakeApi } from "./fake";
 import { fakeDbTable } from "./seed";
 
+function slowPreview(fake: FakeApi): FakeApi {
+  return new Proxy(fake, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      // accountLogin returns a pending promise without being declared async.
+      if (value.constructor.name !== "AsyncFunction" && key !== "accountLogin") return value.bind(target);
+      return async (...args: unknown[]) => {
+        try {
+          // Keep the original receiver so internal calls and events run at the fake's normal speed.
+          return await Reflect.apply(value, target, args);
+        } finally {
+          await new Promise<void>(resolve => setTimeout(resolve, 800));
+        }
+      };
+    },
+  });
+}
+
 /**
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
  * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4); db-huge; db-error.
+ * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
- * ponytail: browser preview only; the Tauri window and the tests never read it.
+ * ponytail: browser preview only; the Tauri window uses the real API.
  */
 export function previewFake(scenario = new URLSearchParams(location.search).get("scenario")): FakeApi {
   const fake = new FakeApi();
@@ -19,9 +39,14 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   if (scenario === "empty") {
     seed.projects = []; seed.sessions = []; seed.dbConnections = [];
     seed.dbCatalog.clear();
+    seed.settings.onboarding_done = false;
+    const path = "C:\\code\\demo";
+    fake.nextFolder = path;
+    seed.scans[path] = { kind: "repo", path, name: "demo", repos: [{ path, name: "demo", default_branch: "main" }] };
   }
   const firstDb = seed.dbConnections[0];
   if (scenario === "db-huge" && firstDb) {
+    fake.dbHuge = true;
     const schemas = seed.dbCatalog.get(firstDb.id)?.get(firstDb.database);
     const id = { name: "id", data_type: "bigint", nullable: false, default: null, comment: null };
     schemas?.set("public", Array.from({ length: 1000 }, (_, i) =>
@@ -34,7 +59,7 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       if (connectionId === firstDb.id) {
         fake.dbFailNext ??= {
           kind: "connect", message: "connection refused (os error 10061)",
-          sqlstate: null, detail: null, hint: null, position: null,
+          sqlstate: null, detail: null, hint: null, position: null, rejection: null,
         };
       }
       return databases(connectionId);
@@ -106,5 +131,5 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     fake.gitStatus = async () => { throw new Error("fatal: not a git repository (or any of the parent directories): .git"); };
     fake.repoBranches = async () => { throw new Error("git: command not found"); };
   }
-  return fake;
+  return scenario === "slow" ? slowPreview(fake) : fake;
 }

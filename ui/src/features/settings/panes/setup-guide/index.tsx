@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
+import { useAccounts } from "../../../../state/accounts";
+import { useSettings } from "../../../../state/settings";
 import { useProjects } from "../../../../state/projects";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
@@ -9,12 +12,18 @@ import { Icon } from "../../../../ui/Icon";
 import { checkEverything, ProviderLogin, ToolRows } from "../../../onboarding/OnboardingDialog";
 import { SETUP_STEPS, useSetupProgress, type SetupStep } from "../../../onboarding/setupGuide";
 import type { SettingsPane } from "../../registry";
+import { Segmented } from "../../primitives/Segmented";
+import { INSTALL_DOCS } from "../agents";
 import "./setup-guide.css";
 
 export function SetupGuidePane() {
   const t = useT(), api = useApi();
   const { complete, done, total } = useSetupProgress();
   const projects = useProjects(s => s.projects);
+  const settings = useSettings(s => s.settings);
+  const appInfo = useAccounts(s => s.appInfo);
+  const agentButtons = useRef<(HTMLButtonElement | null)[]>([]);
+  const [focusedAgent, focusAgent] = useState<"claude" | "codex" | null>(null);
   const [selected, select] = useState<SetupStep | null>(null);
   const active = selected ?? SETUP_STEPS.find(id => !complete[id]) ?? SETUP_STEPS[0];
   const [error, setError] = useState("");
@@ -30,6 +39,11 @@ export function SetupGuidePane() {
     setChecking(true); setError("");
     try { await checkEverything(); } catch (e) { setError(errorText(e)); } finally { setChecking(false); }
   };
+  const save = async (patch: SettingsPatch) => {
+    setError("");
+    try { useSettings.getState().set(await api.settingsSet(patch)); }
+    catch (e) { setError(errorText(e)); }
+  };
   // Prefer the current session's project, then a visible project; hidden projects still count for existing scripts.
   const sid = useUi(s => s.currentSessionId);
   const currentProject = useSessions(s => sid ? s.byId[sid]?.project_id : undefined);
@@ -39,7 +53,7 @@ export function SetupGuidePane() {
     <div className="setup-guide-layout">
       <nav className="setup-guide-rail" aria-label={t("sg.steps")}>
         {(["setup", "milestones"] as const).map(section => {
-          const ids = section === "setup" ? SETUP_STEPS.slice(0, 5) : SETUP_STEPS.slice(5);
+          const ids = section === "setup" ? SETUP_STEPS.slice(0, 6) : SETUP_STEPS.slice(6);
           return <section key={section} aria-label={t(`sg.${section}`)}>
             <div className="setup-guide-section"><h3>{t(`sg.${section}`)}</h3><span className="setup-guide-count">{ids.filter(id => complete[id]).length}/{ids.length}</span></div>
             <ol className="setup-guide-list">
@@ -59,6 +73,33 @@ export function SetupGuidePane() {
         <div className="setup-guide-panel ob-compact">
           {active === "tools" && <><ToolRows onError={setError} /><button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}><Icon name="refresh" />{t("settings.accounts.refresh")}</button></>}
           {active === "signin" && <div className="ob-list">{(["claude", "codex"] as const).map(provider => <ProviderLogin key={provider} provider={provider} defaultOnly onError={setError} />)}</div>}
+          {active === "agent" && <>
+            <div className="setup-guide-agents" role="radiogroup" aria-label={t("sg.agent.title")}>
+              {(["claude", "codex"] as const).map((agent, index) => {
+                const version = appInfo?.[`${agent}_version`];
+                const chosen = settings?.default_agent === agent;
+                const tabAgent = focusedAgent ?? (settings?.default_agent === "codex" ? "codex" : "claude");
+                return <div key={agent} className="setup-guide-agent-option">
+                  <button type="button" role="radio" aria-checked={chosen} className="btn btn-outline setup-guide-agent-tile" tabIndex={tabAgent === agent ? 0 : -1} ref={node => { agentButtons.current[index] = node; }} onFocus={() => focusAgent(agent)} onClick={() => { select("agent"); void save({ default_agent: agent }); }} onKeyDown={e => {
+                    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+                    e.preventDefault();
+                    agentButtons.current[1 - index]?.focus();
+                  }}>
+                    <span>{t(`agent.${agent}`)}</span>
+                    <span className="setup-guide-agent-selection" aria-hidden={!chosen}><Icon name="check" size={12} />{t("sg.agent.selected")}</span>
+                  </button>
+                  <div className="setup-guide-agent-status">
+                    <span className={version ? "setup-guide-agent-version" : "badge badge-outline ob-missing"}>{!version && <Icon name="alert" size={12} />}{version || t("sg.agent.notFound")}</span>
+                    {!version && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setError(errorText(e)))}><Icon name="external-link" />{t("a2a.installHelp")}</button>}
+                  </div>
+                </div>;
+              })}
+            </div>
+            {settings && <div><p className="settings-description" aria-hidden="true">{t("settings.a.openAs")}</p><Segmented label={t("settings.a.openAs")} value={settings.default_mode} options={[
+              { value: "chat", label: t("settings.a.chat") },
+              { value: "terminal", label: t("create.modeTerminal") },
+            ]} onChange={default_mode => { select("agent"); void save({ default_mode }); }} /></div>}
+          </>}
           {active === "project" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openDialog({ kind: "addProject" })}><Icon name="plus" />{t("sidebar.addProject")}</button>}
           {active === "notify" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettings("notifications")}><Icon name="bell" />{t("sg.openNotifications")}</button>}
           {active === "setup-script" && (project ? <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: `repo-${project.id}`, sectionId: "projects.setup" })}><Icon name="folder" />{t("sg.openProjectSettings")}</button> : <p className="settings-description">{t("sg.projectFirst")}</p>)}

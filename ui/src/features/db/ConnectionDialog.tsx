@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbConnectionInput } from "../../bindings/DbConnectionInput";
-import type { DbErrorKind } from "../../bindings/DbErrorKind";
 import type { DbServerInfo } from "../../bindings/DbServerInfo";
 import type { DbSslMode } from "../../bindings/DbSslMode";
 import { useT } from "../../i18n";
@@ -25,7 +24,7 @@ const roleSql = "CREATE ROLE agent_ro LOGIN PASSWORD '…';\nGRANT pg_read_all_d
 type Draft = Omit<DbConnectionInput, "id" | "port"> & { port: string };
 type Field = typeof fields[number] | "password" | "sslmode" | "color";
 type FieldErrors = Partial<Record<Field, string>>;
-type Failure = { kind: DbErrorKind; message: string };
+type Failure = { kind: string; message: string };
 type TestResult = { info: DbServerInfo } | { error: Failure };
 type Operation = "parse" | "test" | "save" | "delete";
 

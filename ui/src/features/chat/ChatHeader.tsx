@@ -74,7 +74,7 @@ export function ChatHeader(props: { session: Session }) {
         </Tooltip>
       ) : null}
       <Tooltip content={t("chat.details")}>
-      <button type="button" className={`btn btn-ghost btn-sm ch-details${detailsOpen ? " on" : ""}`} aria-label={t("chat.details")} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+      <button type="button" className={`btn btn-ghost btn-sm ch-details${detailsOpen ? " on" : ""}`} aria-label={t("chat.details")} aria-controls={detailsOpen ? "session-details" : undefined} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
         <Icon name="info" size={16} />
         <span className="ch-action-label">{t("chat.details")}</span>
       </button>

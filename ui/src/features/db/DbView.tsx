@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
+import type { DbObject } from "../../bindings/DbObject";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
@@ -8,15 +9,22 @@ import { Menu } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { PROJECT_COLORS } from "../sidebar/colors";
 import { ConnectionDialog } from "./ConnectionDialog";
+import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
-import { objectKey, objectLabel, type ObjectLocation } from "./catalog";
+import { dataTabId, hasStructure, objectKey, objectLabel, type ObjectLocation, type QueryCatalog } from "./catalog";
 import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
 import "./db.css";
 
-type TableTab = { id: string; connectionId: string; location: ObjectLocation };
-type TabsState = { all: TableTab[]; active: string | null };
+type QueryTab = { id: string; connectionId: string; database: string; number: number; name?: string };
+type Tab = { id: string; connectionId: string; location: ObjectLocation } | QueryTab;
+type TabsState = { all: Tab[]; active: string | null };
 type DialogTarget = { connection: DbConnection | null; startWithUri?: boolean };
+
+function cursorTabId(tab: Tab) {
+  if (!("location" in tab)) return tab.id;
+  if (hasStructure(tab.location.object.kind)) return dataTabId(tab.id);
+}
 
 const WIDTH_KEY = "ac.db.panelWidth";
 const MIN_WIDTH = 240;
@@ -37,7 +45,7 @@ function connectionColor({ color }: DbConnection): CSSProperties {
   return { "--db-connection-color": PROJECT_COLORS.find(swatch => swatch === color) ?? "var(--muted-foreground)" } as CSSProperties;
 }
 
-function withoutTabs(state: TabsState, remove: (tab: TableTab) => boolean): TabsState {
+function withoutTabs(state: TabsState, remove: (tab: Tab) => boolean): TabsState {
   const index = state.all.findIndex(tab => tab.id === state.active);
   const all = state.all.filter(tab => !remove(tab));
   return { all, active: all.some(tab => tab.id === state.active) ? state.active : all[Math.min(index, all.length - 1)]?.id ?? null };
@@ -57,9 +65,64 @@ export default function DbView() {
   const [dialog, setDialog] = useState<DialogTarget>();
   const [filter, setFilter] = useState("");
   const [tabs, setTabs] = useState<TabsState>({ all: [], active: null });
+  const [selectedDatabase, setSelectedDatabase] = useState<{ connectionId: string; name: string }>();
+  const [catalog, setCatalog] = useState<Record<string, QueryCatalog>>({});
+  const [closeError, setCloseError] = useState<{ id: string; error: unknown }>();
+  const nextQuery = useRef(1);
+  const openCursors = useRef(new Set<string>());
+  const closingCursors = useRef(new Map<string, Promise<void>>());
+  const mounted = useRef(false);
   const load = useCallback(() => api.dbConnectionsList(), [api]);
   const list = useDbRequest(load);
+  const latestList = useRef<DbConnection[]>([]);
+  const [savedConnections, setSavedConnections] = useState<{ base: DbConnection[]; data: DbConnection[] }>();
 
+  useLayoutEffect(() => {
+    if (list.state.status === "ready") latestList.current = list.state.data;
+  }, [list.state]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const cursors = openCursors.current;
+    const closing = closingCursors.current;
+    return () => {
+      mounted.current = false;
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        for (const id of cursors) if (!closing.has(id)) void api.dbCloseTab(id).catch(() => {});
+        cursors.clear();
+      });
+    };
+  }, [api]);
+
+  const cacheSchemas = useCallback((connectionId: string, database: string, schemas: string[]) => {
+    const key = JSON.stringify([connectionId, database]);
+    setCatalog(current => ({ ...current, [key]: { ...current[key], schemas, tables: current[key]?.tables ?? [] } }));
+  }, []);
+  const cacheObjects = useCallback((connectionId: string, database: string, schema: string, objects: DbObject[]) => {
+    const key = JSON.stringify([connectionId, database]);
+    setCatalog(current => {
+      const previous = current[key];
+      const tables = objects.filter(object => hasStructure(object.kind)).map(({ name }) => ({
+        schema, name, columns: previous?.tables.find(table => table.schema === schema && table.name === name)?.columns,
+      }));
+      const functions = new Set(objects.filter(object => object.kind === "function" || object.kind === "aggregate").map(object => object.name));
+      return { ...current, [key]: {
+        schemas: previous?.schemas ?? [schema], tables: [...(previous?.tables.filter(table => table.schema !== schema) ?? []), ...tables],
+        functions: [...(previous?.functions?.filter(fn => fn.schema !== schema) ?? []), ...[...functions].map(name => ({ schema, name }))],
+      } };
+    });
+  }, []);
+  const cacheColumns = useCallback((connectionId: string, { database, schema, object }: ObjectLocation, columns: string[]) => {
+    const key = JSON.stringify([connectionId, database]);
+    setCatalog(current => {
+      const previous = current[key];
+      if (!previous) return current;
+      return { ...current, [key]: {
+        ...previous, tables: previous.tables.map(table => table.schema === schema && table.name === object.name ? { ...table, columns } : table),
+      } };
+    });
+  }, []);
   useEffect(() => {
     try { localStorage.setItem(WIDTH_KEY, String(width)); }
     catch { /* The current width still works when storage is unavailable. */ }
@@ -67,7 +130,8 @@ export default function DbView() {
 
   if (list.state.status === "loading") return <DbLoading region="view" />;
   if (list.state.status === "error") return <DbFailure error={list.state.error} retry={list.retry} page />;
-  const connections = list.state.data;
+  const listed = list.state.data;
+  const connections = savedConnections?.base === listed ? savedConnections.data : listed;
   const current = connections.find(connection => connection.id === requestedId) ?? connections[0];
   const disconnected = Boolean(current && disconnectedIds.has(current.id));
 
@@ -86,7 +150,10 @@ export default function DbView() {
   }
 
   function select(id: string) {
-    if (id !== current?.id || disconnected) setFilter("");
+    if (id !== current?.id || disconnected) {
+      setFilter("");
+      setSelectedDatabase(undefined);
+    }
     setRequestedId(id);
     reconnect(id);
     setDisconnect(undefined);
@@ -107,10 +174,50 @@ export default function DbView() {
 
   function openObject(location: ObjectLocation, connectionId: string) {
     const id = objectKey(location, connectionId);
+    if (hasStructure(location.object.kind)) {
+      const cursor = dataTabId(id);
+      openCursors.current.add(cursor);
+      if (closeError?.id === cursor) setCloseError(undefined);
+    }
     setTabs(state => ({
       active: id,
       all: state.all.some(tab => tab.id === id) ? state.all : [...state.all, { id, connectionId, location }],
     }));
+  }
+
+  function openQuery(connection: DbConnection) {
+    const id = crypto.randomUUID();
+    const database = selectedDatabase?.connectionId === connection.id ? selectedDatabase.name : connection.database;
+    const number = nextQuery.current++;
+    openCursors.current.add(id);
+    setTabs(state => ({ active: id, all: [...state.all, { id, connectionId: connection.id, database, number }] }));
+  }
+
+  function closeCursor(id: string) {
+    openCursors.current.delete(id);
+    if (closingCursors.current.has(id)) return;
+    setCloseError(undefined);
+    const closing = api.dbCloseTab(id).then(() => {}, error => {
+      if (mounted.current && !openCursors.current.has(id)) {
+        openCursors.current.add(id);
+        setCloseError({ id, error });
+      }
+    }).finally(() => closingCursors.current.delete(id));
+    closingCursors.current.set(id, closing);
+  }
+
+  function closeTab(tab: Tab) {
+    const id = cursorTabId(tab);
+    if (id !== undefined) closeCursor(id);
+  }
+
+  function closeConnectionTabs(connectionId: string) {
+    for (const tab of tabs.all) {
+      if (tab.connectionId === connectionId) closeTab(tab);
+    }
+    setTabs(state => withoutTabs(state, tab => tab.connectionId === connectionId));
+    setCatalog(state => Object.fromEntries(Object.entries(state)
+      .filter(([key]) => (JSON.parse(key) as string[])[0] !== connectionId)));
   }
 
   return <>
@@ -143,14 +250,26 @@ export default function DbView() {
             {disconnect?.id === current.id && disconnect.pending === false && <DbFailure error={disconnect.error} retry={() => void disconnectCurrent(current.id)} />}
             {reconnectNotice(current.id) ?? <DbTree key={JSON.stringify([current.id, current.host, current.port, current.database, current.username])}
               connectionId={current.id} filter={filter} selected={tabs.active}
+              onDatabase={name => setSelectedDatabase({ connectionId: current.id, name })}
+              onSchemas={cacheSchemas} onObjects={cacheObjects}
               onOpen={location => openObject(location, current.id)} />}
           </div>
         </aside>
         <PanelSeparator width={width} onChange={setWidth} />
-        <DbTabs state={tabs} connections={connections} reconnectNotice={reconnectNotice}
+        <DbTabs state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog}
+          closingCursors={closingCursors.current}
+          closeFailure={closeError && <DbFailure error={closeError.error} retry={() => closeCursor(closeError.id)} />}
+          onNew={() => openQuery(current)} newDisabled={disconnected || Boolean(disconnect?.pending)}
           onFocusTree={() => (tree.current?.querySelector<HTMLElement>('[role="treeitem"]') ?? filterInput.current)?.focus()}
           onSelect={id => setTabs(state => ({ ...state, active: id }))}
-          onClose={setTabs} />
+          onRename={(id, name) => setTabs(state => ({
+            ...state, all: state.all.map(tab => tab.id === id && !("location" in tab) ? { ...tab, name } : tab),
+          }))}
+          onColumns={cacheColumns}
+          onClose={(tab, next) => {
+            setTabs(next);
+            closeTab(tab);
+          }} />
       </section>
     ) : (
       <section className="main-empty">
@@ -168,11 +287,19 @@ export default function DbView() {
     {dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
       onClose={() => setDialog(undefined)}
       onSaved={connection => {
+        const base = latestList.current;
+        setSavedConnections(saved => {
+          const data = saved?.base === base ? saved.data : base;
+          return { base, data: data.some(item => item.id === connection.id)
+            ? data.map(item => item.id === connection.id ? connection : item)
+            : [...data, connection] };
+        });
         const previous = dialog.connection;
         if (previous && (previous.host !== connection.host || previous.port !== connection.port ||
           previous.database !== connection.database || previous.username !== connection.username)) {
           // Close tabs from the old target. Their object names may not exist on the new target.
-          setTabs(state => withoutTabs(state, tab => tab.connectionId === connection.id));
+          closeConnectionTabs(connection.id);
+          setSelectedDatabase(undefined);
           setFilter("");
         }
         setDialog(undefined);
@@ -185,11 +312,12 @@ export default function DbView() {
         setDialog(undefined);
         if (id === current?.id) {
           setRequestedId(undefined);
+          setSelectedDatabase(undefined);
           setDisconnect(undefined);
           setFilter("");
         }
         reconnect(id);
-        setTabs(state => withoutTabs(state, tab => tab.connectionId === id));
+        closeConnectionTabs(id);
         list.retry();
       }} />}
   </>;
@@ -218,26 +346,43 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
     onLostPointerCapture={event => { if (drag.current?.pointer === event.pointerId) drag.current = undefined; }} />;
 }
 
-function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose }: {
+function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
+  onRename, catalog, onColumns, closeFailure, closingCursors }: {
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
-  onFocusTree(): void; onSelect(id: string): void; onClose(state: TabsState): void;
+  onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
+  onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
+  catalog: Record<string, QueryCatalog>; onColumns(connectionId: string, location: ObjectLocation, columns: string[]): void;
+  closeFailure?: JSX.Element;
+  closingCursors: ReadonlyMap<string, Promise<void>>;
 }) {
   const t = useT();
   const prefix = useId();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const [rename, setRename] = useState<string>();
   const tabs = state.all.flatMap(tab => {
     const connection = connections.find(item => item.id === tab.connectionId);
     return connection ? [{ ...tab, connection }] : [];
   });
 
-  function close(id: string, restoreFocus: boolean) {
-    const next = withoutTabs(state, tab => tab.id === id);
+  const labelFor = (tab: Tab) => "location" in tab ? `${tab.location.schema}.${objectLabel(tab.location.object)}`
+    : tab.name ?? t("db.query.name", { number: tab.number });
+
+  function close(tab: Tab, restoreFocus: boolean) {
+    const next = withoutTabs(state, item => item.id === tab.id);
+    if (rename === tab.id) setRename(undefined);
     if (restoreFocus) {
       const active = next.active ? buttons.current.get(next.active) : undefined;
       if (active) active.focus();
       else onFocusTree();
     }
-    onClose(next);
+    onClose(tab, next);
+  }
+
+  function finishRename(id: string, value?: string, focus = true) {
+    const name = value?.trim();
+    if (name) onRename(id, name);
+    setRename(undefined);
+    if (focus) queueMicrotask(() => buttons.current.get(id)?.focus());
   }
 
   function move(event: KeyboardEvent, index: number) {
@@ -258,38 +403,64 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
   }
 
   return <div className="db-workspace">
-    {tabs.length === 0 ? <p className="db-hint">{t("db.choose")}</p> : <>
+    <div className="db-tab-strip">
       <div className="db-tabs" role="tablist" aria-label={t("db.tabs")}>
-        {tabs.map(({ id, connection, location }, index) => {
-          const label = `${location.schema}.${objectLabel(location.object)}`;
+        {tabs.map((tab, index) => {
+          const { id, connection } = tab;
+          const label = labelFor(tab);
+          const query = !("location" in tab);
           const active = state.active === id;
           return <div className="db-tab" role="presentation" key={id} style={connectionColor(connection)}
-            onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(id, false); } }}>
+            onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(tab, false); } }}>
             <Tooltip content={label}>
               <button type="button" className="btn btn-ghost btn-sm db-tab-button" role="tab" id={`${prefix}-tab-${index}`}
                 aria-selected={active} aria-controls={`${prefix}-panel-${index}`} tabIndex={active ? 0 : -1}
                 ref={element => { if (element) buttons.current.set(id, element); else buttons.current.delete(id); }}
-                onClick={() => onSelect(id)} onKeyDown={event => move(event, index)}>
+                aria-keyshortcuts={query ? "F2" : undefined} hidden={rename === id}
+                onClick={() => onSelect(id)} onDoubleClick={() => { if (query) setRename(id); }} onKeyDown={event => {
+                  if (query && event.key === "F2" && !composing(event)) {
+                    event.preventDefault();
+                    setRename(id);
+                  } else move(event, index);
+                }}>
                 <span className="db-ellipsis">{label}</span>
                 <span className={`badge badge-secondary db-mode${connection.write_enabled ? " db-mode-write" : ""}`}>
                   <Icon name={connection.write_enabled ? "alert" : "eye"} size={12} />{t(connection.write_enabled ? "db.write" : "db.readonly")}
                 </span>
               </button>
             </Tooltip>
+            {rename === id && <input className="input input-compact db-tab-rename" aria-label={t("db.query.rename")}
+              defaultValue={label} autoFocus onFocus={event => event.currentTarget.select()}
+              onBlur={event => finishRename(id, event.currentTarget.value, false)} onKeyDown={event => {
+                if (composing(event) || (event.key !== "Enter" && event.key !== "Escape")) return;
+                event.preventDefault();
+                finishRename(id, event.key === "Enter" ? event.currentTarget.value : undefined);
+              }} />}
             <Tooltip content={t("db.closeTab", { name: label })}>
               <button className="btn btn-ghost btn-icon-xs" type="button" aria-label={t("db.closeTab", { name: label })}
-                onClick={() => close(id, true)}><Icon name="x" size={12} /></button>
+                onClick={() => close(tab, true)}><Icon name="x" size={12} /></button>
             </Tooltip>
           </div>;
         })}
       </div>
-      {tabs.map(({ id, connectionId, location }, index) => (
-        <div className="db-tab-panel" key={id} role="tabpanel" id={`${prefix}-panel-${index}`}
-          aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== id}>
-          <DbTable connectionId={connectionId} location={location} label={`${location.schema}.${objectLabel(location.object)}`}
-            blocked={reconnectNotice(connectionId)} />
+      <Tooltip content={t("db.query.new")}>
+        <button className="btn btn-ghost btn-icon-sm" type="button" aria-label={t("db.query.new")} disabled={newDisabled} onClick={onNew}>
+          <Icon name="plus" size={16} />
+        </button>
+      </Tooltip>
+    </div>
+    {closeFailure}
+    {tabs.length === 0 && <p className="db-hint">{t("db.choose")}</p>}
+    {tabs.map((tab, index) => (
+        <div className={`db-tab-panel${"location" in tab ? "" : " db-query-panel"}`} key={tab.id} role="tabpanel" id={`${prefix}-panel-${index}`}
+          aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== tab.id}>
+          {"location" in tab
+            ? <DbTable tabId={tab.id} active={state.active === tab.id} closing={closingCursors.get(dataTabId(tab.id))}
+                connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)} onColumns={onColumns}
+                blocked={reconnectNotice(tab.connectionId)} />
+            : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={state.active === tab.id}
+                blocked={reconnectNotice(tab.connectionId)} completions={catalog[JSON.stringify([tab.connectionId, tab.database])]} />}
         </div>
-      ))}
-    </>}
+    ))}
   </div>;
 }

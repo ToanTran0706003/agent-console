@@ -56,6 +56,11 @@ pub enum AgentEvent {
     SessionStarted {
         agent_ref: String,
         model: Option<String>,
+        /// The app's launch of the agent process this event belongs to (also on its `exited`); null in logs written
+        /// before it existed. The core stamps it, the CLIs do not send it.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        run_id: Option<String>,
     },
     UserMessage {
         text: String,
@@ -165,6 +170,11 @@ pub enum AgentEvent {
     },
     Exited {
         code: Option<i32>,
+        /// The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its
+        /// replacement started, so it ends only the tasks of its own run.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        run_id: Option<String>,
     },
 }
 

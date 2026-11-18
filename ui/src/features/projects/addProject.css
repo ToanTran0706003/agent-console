@@ -1,7 +1,7 @@
 /* @scale-checked */
 .ap-sub { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }
 .ap-opts { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-4); }
-.ap-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; align-items: center; gap: var(--space-3); width: 100%; height: auto; min-height: 64px; padding: var(--space-3); text-align: left; white-space: normal; }
+.btn.ap-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; align-items: center; gap: var(--space-3); width: 100%; height: auto; min-height: 64px; padding: var(--space-3); text-align: left; white-space: normal; }
 .ap-opt > .i { color: var(--muted-foreground); }
 .ap-opt span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ap-opt b { font-size: 14px; line-height: 20px; font-weight: 500; }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Ref } from "react";
 import { useT } from "../../i18n";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -70,13 +70,13 @@ const TOOL_ICON: Record<string, IconName> = { Bash: "terminal", PowerShell: "ter
  * A run of tool calls as one line ("Ran 3 commands, edited 2 files") that opens to what each one did: the tool, what it
  * was asked, whether it worked, and the diff of every file it changed.
  */
-export function ToolRunGroup(props: { block: ToolsBlock }) {
+export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLButtonElement> }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const rows = useMemo(() => toolRows(props.block), [props.block]);
   return (
     <div className="tr-tools">
-      <button type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={props.expandRef} type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="chevr" size={12} />
         <span>{toolSummary(props.block, t)}</span>
       </button>

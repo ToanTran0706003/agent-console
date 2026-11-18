@@ -46,6 +46,7 @@
   background: var(--card);
   border-left: 1px solid var(--border);
 }
+/* Keep in sync with DETAILS_OVERLAY in features/details/DetailsPane.tsx. */
 @media (max-width: 1099px) {
   .app.details-open { grid-template-columns: var(--railw) minmax(0, 1fr); }
   .details {

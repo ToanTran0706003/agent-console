@@ -131,6 +131,9 @@ struct Entry {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn Child + Send + Sync>>,
+    /// Kill-on-close job of the program's tree: closing it (kill, forget, app exit or crash) ends what the program
+    /// left behind too.
+    job: Mutex<crate::proc::JobGuard>,
     backlog: Mutex<Backlog>,
     subscriber: Mutex<Option<Subscriber>>,
     alive: AtomicBool,
@@ -156,6 +159,9 @@ impl Entry {
     }
 
     fn kill(&self) -> Result<()> {
+        // The root is killed first (its exit code tells a stop from a normal exit); closing the job then ends what is
+        // left, also after the program exited on its own.
+        let _close_job = CloseJob(&self.job);
         if !self.alive.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -181,6 +187,17 @@ impl Entry {
             .unwrap_or_else(PoisonError::into_inner)
             .kill()?;
         Ok(())
+    }
+}
+
+struct CloseJob<'a>(&'a Mutex<crate::proc::JobGuard>);
+
+impl Drop for CloseJob<'_> {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .close();
     }
 }
 
@@ -305,6 +322,13 @@ impl PtyManager {
         command.env("TERM", "xterm-256color");
         let child = pair.slave.spawn_command(command).map_err(pty_error)?;
         drop(pair.slave);
+        #[cfg(windows)]
+        let job = child
+            .as_raw_handle()
+            .map(crate::proc::JobGuard::from_handle)
+            .unwrap_or_default();
+        #[cfg(not(windows))]
+        let job = crate::proc::JobGuard::default();
         let entry = Arc::new(Entry {
             info: PtyInfo {
                 id: key.into(),
@@ -315,6 +339,7 @@ impl PtyManager {
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(Some(writer)),
             killer: Mutex::new(child),
+            job: Mutex::new(job),
             backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
             subscriber: Mutex::new(None),
             alive: AtomicBool::new(true),
@@ -525,6 +550,75 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-SE-3: closing a terminal ends what its program left behind, even after the program itself exited (job object).
+    #[cfg(windows)]
+    #[test]
+    fn forgetting_a_terminal_ends_descendants_of_its_exited_program() {
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::{
+                GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            },
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let command = crate::proc::tests::tree_command(dir.path());
+        let manager = PtyManager::new();
+        manager
+            .open(
+                "tree",
+                PtySpec {
+                    program: command.get_program().to_string_lossy().into_owned(),
+                    args: command
+                        .get_args()
+                        .map(|a| a.to_string_lossy().into_owned())
+                        .collect(),
+                    cwd: dir.path().to_path_buf(),
+                    env: command
+                        .get_envs()
+                        .filter_map(|(k, v)| {
+                            Some((
+                                k.to_string_lossy().into_owned(),
+                                v?.to_string_lossy().into_owned(),
+                            ))
+                        })
+                        .collect(),
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks::none(),
+            )
+            .unwrap();
+        crate::proc::tests::release_tree(dir.path());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let pid: u32 = loop {
+            let text = std::fs::read_to_string(dir.path().join("pid")).unwrap_or_default();
+            if let (Ok(pid), false) = (text.trim().parse(), manager.is_alive("tree")) {
+                break pid;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the program did not start its child and exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        assert!(!handle.is_null(), "descendant is not running");
+        let is_running = || {
+            let mut code = 0;
+            assert_ne!(unsafe { GetExitCodeProcess(handle, &mut code) }, 0);
+            code == 259
+        };
+        assert!(is_running(), "descendant ended before the terminal closed");
+        manager.forget("tree").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while is_running() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let survived = is_running();
+        unsafe { CloseHandle(handle) };
+        assert!(!survived, "descendant {pid} survived closing its terminal");
+    }
 
     // S-TM-2
     #[test]
