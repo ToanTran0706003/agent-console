@@ -1,0 +1,125 @@
+use std::sync::Arc;
+
+use ac_core::pgclient::model::{
+    DbConnection, DbConnectionInput, DbError, DbObject, DbObjectKind, DbSchema, DbServerInfo,
+    DbTableInfo,
+};
+use ac_core::pgclient::{parse_uri, PgClient};
+use tauri::AppHandle;
+
+use crate::state;
+
+fn pg(app: &AppHandle) -> Result<Arc<PgClient>, DbError> {
+    Ok(state::core(app).map_err(DbError::internal)?.pg.clone())
+}
+
+async fn blocking<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, DbError> + Send + 'static,
+) -> Result<T, DbError> {
+    tauri::async_runtime::spawn_blocking(call)
+        .await
+        .map_err(|error| DbError::internal(error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn db_connections_list(app: AppHandle) -> Result<Vec<DbConnection>, DbError> {
+    let pg = pg(&app)?;
+    blocking(move || pg.list()).await
+}
+
+#[tauri::command]
+pub async fn db_connection_save(
+    app: AppHandle,
+    input: DbConnectionInput,
+) -> Result<DbConnection, DbError> {
+    let pg = pg(&app)?;
+    blocking(move || pg.save(input)).await
+}
+
+#[tauri::command]
+pub async fn db_connection_delete(app: AppHandle, id: String) -> Result<(), DbError> {
+    let pg = pg(&app)?;
+    blocking(move || pg.delete(&id)).await
+}
+
+#[tauri::command]
+pub async fn db_connection_test(
+    app: AppHandle,
+    input: DbConnectionInput,
+) -> Result<DbServerInfo, DbError> {
+    pg(&app)?.test(input).await
+}
+
+#[tauri::command]
+pub fn db_parse_uri(uri: String) -> Result<DbConnectionInput, DbError> {
+    parse_uri(&uri)
+}
+
+#[tauri::command]
+pub async fn db_disconnect(app: AppHandle, id: String) -> Result<(), DbError> {
+    let pg = pg(&app)?;
+    blocking(move || {
+        pg.disconnect(&id);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn db_databases(app: AppHandle, connection_id: String) -> Result<Vec<String>, DbError> {
+    pg(&app)?.databases(&connection_id).await
+}
+
+#[tauri::command]
+pub async fn db_schemas(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+) -> Result<Vec<DbSchema>, DbError> {
+    pg(&app)?.schemas(&connection_id, &database).await
+}
+
+#[tauri::command]
+pub async fn db_objects(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+    schema: String,
+) -> Result<Vec<DbObject>, DbError> {
+    pg(&app)?.objects(&connection_id, &database, &schema).await
+}
+
+#[tauri::command]
+pub async fn db_table_info(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+    schema: String,
+    name: String,
+) -> Result<DbTableInfo, DbError> {
+    pg(&app)?
+        .table_info(&connection_id, &database, &schema, &name)
+        .await
+}
+
+#[tauri::command]
+pub async fn db_object_ddl(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+    schema: String,
+    name: String,
+    kind: DbObjectKind,
+    signature: Option<String>,
+) -> Result<String, DbError> {
+    pg(&app)?
+        .ddl(
+            &connection_id,
+            &database,
+            &schema,
+            &name,
+            kind,
+            signature.as_deref(),
+        )
+        .await
+}
