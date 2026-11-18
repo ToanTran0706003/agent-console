@@ -74,7 +74,7 @@ export function SessionCard(props: {
   }
 
   return (
-    <Tooltip content={[label, branch, s.note].filter(Boolean).join(" · ")} side="right">
+    <Tooltip content={[label, project?.name, branch, s.ticket, s.note].filter(Boolean).join(" · ")} side="right">
     <button
       type="button"
       className={classes}
@@ -103,7 +103,7 @@ export function SessionCard(props: {
         {layout === "detailed" ? (
           <span className="w2">
             {project ? (
-              <span className="wpj">
+              <span className="wpj" aria-label={project.name}>
                 {project.name}
               </span>
             ) : null}
@@ -113,7 +113,7 @@ export function SessionCard(props: {
             {badge?.not_logged ? <span className="wmeta">{t("ledger.chip.notLogged")}</span> : null}
             {badge && badge.tried > 0 ? <span className="wmeta">{t("ledger.chip.tried", { n: badge.tried })}</span> : null}
             {s.note ? (
-              <Tooltip content={s.note}><span className="wmeta" aria-label={s.note}>
+              <Tooltip content={s.note}><span className="wmeta wmeta-icon" aria-label={s.note}>
                 <Icon name="file" size={12} />
               </span></Tooltip>
             ) : null}

@@ -48,6 +48,8 @@ type UiData = {
   settingsReturnView: Exclude<View, "settings">;
   /** Projects whose row is expanded in the sidebar. */
   openProjects: Set<string>;
+  /** Projects showing more than the first ten sidebar sessions. */
+  expandedSessionProjects: Set<string>;
   /** Projects that show their finished sessions even when `settings.sidebar.show_done` is off. */
   showDoneProjects: Set<string>;
 };
@@ -81,6 +83,7 @@ type UiState = UiData & {
   openSettingsTarget(target: SettingsTarget): void;
   closeSettings(): void;
   toggleProject(id: string): void;
+  toggleProjectSessions(id: string): void;
   toggleShowDone(id: string): void;
   reset(): void;
 };
@@ -104,6 +107,7 @@ const initial = (): UiData => ({
   settingsTarget: null,
   settingsReturnView: "chat",
   openProjects: new Set(),
+  expandedSessionProjects: new Set(),
   showDoneProjects: new Set(),
 });
 
@@ -193,6 +197,7 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ settingsTarget: null });
   },
   toggleProject: id => set(s => ({ openProjects: toggled(s.openProjects, id) })),
+  toggleProjectSessions: id => set(s => ({ expandedSessionProjects: toggled(s.expandedSessionProjects, id) })),
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
   // language in `beforeEach` (`setLanguage("en")`) and `renderWithApi` resets the stores after that.

@@ -70,13 +70,19 @@
 .ngrp { display: flex; flex-direction: column; gap: 2px; }
 .nprow { position: relative; }
 .nprow > .tooltip-trigger { display: flex; width: 100%; }
-.nv.np { padding-right: 88px; }
-.mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
+.mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--project-color, var(--muted-foreground)) 16%, var(--sidebar)); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
 .nv.np .nn { flex: none; width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
-.nv.np .car { position: absolute; right: 4px; display: grid; color: var(--muted-foreground); transition: transform var(--dur-base) var(--ease-standard); }
-.nv.np.open .car { transform: rotate(90deg); }
-.project-actions { position: absolute; right: 24px; top: 4px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
-.nprow:hover .project-actions, .nprow:focus-within .project-actions, .nprow.selected .project-actions { opacity: 1; pointer-events: auto; }
+.nv.np .car { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 20px; height: 24px; background: var(--sidebar-accent); color: var(--muted-foreground); opacity: 0; }
+.nv.np.open .car .i { transform: rotate(90deg); }
+.project-actions { position: absolute; right: 24px; top: 4px; display: flex; gap: 4px; background: var(--sidebar-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
+.nprow:hover .nv.np, .nprow:focus-within .nv.np { background: var(--sidebar-accent); }
+.nprow:hover .car, .nprow:focus-within .car { opacity: 1; }
+.nprow:hover .project-actions, .nprow:focus-within .project-actions { opacity: 1; pointer-events: auto; }
+.sessions-toggle.btn { width: 100%; justify-content: flex-start; padding-left: var(--space-6); font-weight: 400; color: var(--muted-foreground); }
+.sessions-toggle.btn:hover { color: var(--foreground); }
+.pinned-section { min-width: 0; }
+.sidebar-collapsed .pinned-heading { display: none; }
+.sidebar-collapsed .pinned-section { width: 100%; border-top: 1px solid var(--sidebar-border); margin: var(--space-1) 0; }
 .nss { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: var(--space-3); } /* session titles line up with the project name (tile 20 + gap 8 - row padding) */
 .nsempty { padding: 4px 8px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
 .nhid { width: 100%; justify-content: flex-start; }

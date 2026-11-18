@@ -23,14 +23,14 @@ import "./cards.css";
 import "./sidebar.css";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
+const PROJECT_SESSION_LIMIT = 10;
 
 function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void }) {
   const t = useT();
   const badgeId = useId();
   const healthId = useId();
   const collapsed = useUi(sidebarIsCollapsed);
-  return (
-    <Tooltip content={props.label} side="right">
+  const button = (
     <button
       type="button"
       className={`nv${props.active ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
@@ -48,8 +48,9 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
         </span>
       ) : null}
     </button>
-    </Tooltip>
   );
+  // the open sidebar shows the label already; only the icon rail needs it as a tooltip (UI_AUDIT_2 A4)
+  return collapsed ? <Tooltip content={props.label} side="right">{button}</Tooltip> : button;
 }
 
 /**
@@ -64,6 +65,7 @@ export function Sidebar() {
   const collapsed = useUi(sidebarIsCollapsed);
   const hostFilter = useUi(s => s.hostFilter);
   const showDoneProjects = useUi(s => s.showDoneProjects);
+  const expandedSessionProjects = useUi(s => s.expandedSessionProjects);
   const setView = useUi(s => s.setView);
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
@@ -91,8 +93,8 @@ export function Sidebar() {
   }, [api]);
 
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
-  function cards(list: Session[], showProject: boolean): ReactNode {
-    return cardTree(list).map(({ session, child, depth }) => (
+  function cards(list: Session[], showProject: boolean, limit = list.length): ReactNode {
+    return cardTree(list).slice(0, limit).map(({ session, child, depth }) => (
       <SessionCard
         key={session.id}
         session={session}
@@ -115,9 +117,20 @@ export function Sidebar() {
       hostFilter,
     );
     const list = projectSessions.filter(s => !s.pinned || repeatPinned);
+    const expanded = expandedSessionProjects.has(p.id);
     return (
       <ProjectRow key={p.id} project={p} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
-        {list.length > 0 ? cards(list, false) : null}
+        {list.length > 0 ? <>
+          {cards(list, false, expanded ? list.length : PROJECT_SESSION_LIMIT)}
+          {list.length > PROJECT_SESSION_LIMIT && <button
+            type="button"
+            className="btn btn-ghost btn-xs sessions-toggle"
+            aria-expanded={expanded}
+            onClick={() => useUi.getState().toggleProjectSessions(p.id)}
+          >
+            {expanded ? t("sidebar.a2b.showLess") : t("sidebar.a2b.showMore", { n: list.length - PROJECT_SESSION_LIMIT })}
+          </button>}
+        </> : null}
       </ProjectRow>
     );
   }
@@ -166,8 +179,8 @@ export function Sidebar() {
         <HostsSection />
         <WorkspacesHeader hostName={host?.name} />
         <div className="ngrp">
-          {pinned.length > 0 && <section aria-label={t("settings.u.pinnedHeading")}>
-            <div className="wgh">{t("settings.u.pinnedHeading")}</div>
+          {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
+            <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
           </section>}
           {prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat()}
