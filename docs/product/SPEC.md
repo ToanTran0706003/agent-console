@@ -45,6 +45,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-SB-8** Project ⋯ menu: Project settings · Icon colour (6 swatches) · Show/Hide finished sessions · Hide from sidebar ("Show N hidden projects" link appears) · Remove project (two-step; app only, disk untouched).
 - **S-SB-9** Bottom pinned: Settings (with a dot when a health check fails) and Collapse. The middle scrolls.
 - **S-SB-10** Menus: arrow keys move, Enter activates, Esc closes, click outside closes, focus returns to the trigger.
+- **S-SB-11** Ctrl+click or Space toggles session selection, Shift+click selects a range in sidebar order, and Esc clears it. The bottom bar sleeps, marks read or deletes the selection with one delete confirmation, and the sidebar filter matches title, branch or ticket regardless of case or accents.
 
 ## 4. Create worktree dialog (1:1 with Orca, see DESIGN.md "New session dialog")
 
