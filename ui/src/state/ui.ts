@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { Language } from "../bindings/Language";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Session } from "../bindings/Session";
@@ -25,7 +26,7 @@ export type DetailsTab = "details" | "changes" | "files";
 export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string };
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
 export type Dialog = { kind: "addProject"; returnTo?: "createWorktree" };
-export type CreatePrefill = { name?: string; projectId?: string; parentId?: string };
+export type CreatePrefill = { name?: string; projectId?: string; parentId?: string; agent?: AgentKind };
 export type CreateDialog = { open: boolean } & CreatePrefill;
 
 type UiData = {

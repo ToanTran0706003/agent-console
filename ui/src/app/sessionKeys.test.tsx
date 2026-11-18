@@ -1,0 +1,170 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { FakeApi } from "../ipc/fake";
+import { useSettings } from "../state/settings";
+import { useSessions } from "../state/sessions";
+import { useUi } from "../state/ui";
+import { renderWithApi } from "../test/render";
+import App from "./App";
+
+const next = { key: "ArrowDown", ctrlKey: true, shiftKey: true };
+const previous = { ...next, key: "ArrowUp" };
+const focusSessions = { key: ")", code: "Digit0", ctrlKey: true, shiftKey: true };
+const press = (chord: KeyboardEventInit, target = document.activeElement ?? document.body) => fireEvent.keyDown(target, chord);
+const current = () => useUi.getState().currentSessionId;
+
+async function ready(configure?: (api: FakeApi) => void) {
+  const api = new FakeApi();
+  api.seed.settings.appearance.show_pinned_in_groups = true;
+  configure?.(api);
+  const result = renderWithApi(<App />, api);
+  const nav = await screen.findByRole("navigation");
+  await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+  act(() => useUi.setState({ openProjects: new Set(api.seed.projects.map(project => project.id)) }));
+  const cards = Array.from(nav.querySelectorAll<HTMLButtonElement>("[data-session-id]"));
+  const ids = [...new Set(cards.map(card => card.dataset.sessionId!))];
+  const card = (id: string) => cards.find(card => card.dataset.sessionId === id)!;
+  return { ...result, nav, ids, cards, card };
+}
+
+// S-GL-4
+test("cycles in sidebar order from the composer, wraps both ways, and falls back from an absent session", async () => {
+  const { ids } = await ready();
+  expect(current()).toBeNull();
+  press(next);
+  expect(current()).toBe(ids[0]);
+  press(previous);
+  expect(current()).toBe(ids.at(-1));
+  press(next);
+  expect(current()).toBe(ids[0]);
+
+  act(() => useUi.getState().openSession("s-wait"));
+  const composer = await screen.findByRole("textbox", { name: /nhắn/i });
+  composer.focus();
+  press(next);
+  expect(current()).toBe(ids[(ids.indexOf("s-wait") + 1) % ids.length]);
+  (await screen.findByRole("textbox", { name: /nhắn/i })).focus();
+  press(previous);
+  expect(current()).toBe("s-wait");
+
+  act(() => useUi.setState({ currentSessionId: "absent" }));
+  press(previous);
+  expect(current()).toBe(ids.at(-1));
+});
+
+// S-GL-4
+test("suppresses session shortcuts in Settings and while the palette is open", async () => {
+  const { ids } = await ready();
+  press(next);
+  expect(current()).toBe(ids[0]);
+  act(() => useUi.getState().openSettings("shortcuts"));
+  press(next);
+  expect(current()).toBe(ids[0]);
+
+  act(() => useUi.getState().closeSettings());
+  press({ key: "k", ctrlKey: true });
+  const palette = await screen.findByRole("dialog");
+  press(next, within(palette).getByRole("combobox"));
+  expect(current()).toBe(ids[0]);
+});
+
+// S-GL-4
+test("opens the numbered distinct session using the top row and ignores Alt codes and missing slots", async () => {
+  const { ids, cards } = await ready();
+  expect(cards.length).toBeGreaterThan(ids.length);
+  press({ key: "2", code: "Numpad2", altKey: true });
+  expect(current()).toBeNull();
+  press({ key: "2", code: "Digit2", altKey: true });
+  expect(current()).toBe(ids[1]);
+  act(() => useUi.setState({ currentSessionId: null }));
+  press({ key: "é", code: "Digit2", altKey: true });
+  expect(current()).toBe(ids[1]);
+  press({ key: "9", code: "Digit9", altKey: true });
+  expect(current()).toBe(ids[1]);
+});
+
+// S-GL-4
+test("focuses and scrolls the open card with physical Ctrl Shift 0 and keeps Ctrl 0 for zoom", async () => {
+  const { api, card, nav, ids } = await ready(api => { api.seed.settings.ui_scale = 125; });
+  press(focusSessions);
+  expect(card(ids[0]!)).toHaveFocus();
+  act(() => useUi.getState().openSession("s-wait"));
+  const openCard = card("s-wait");
+  const scroll = vi.fn();
+  openCard.scrollIntoView = scroll;
+  press(focusSessions);
+  expect(openCard).toHaveFocus();
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  expect(useSettings.getState().settings?.ui_scale).toBe(125);
+
+  openCard.blur();
+  press({ key: "0", code: "Digit0", ctrlKey: true });
+  await waitFor(() => expect(useSettings.getState().settings?.ui_scale).toBe(100));
+  expect(openCard).not.toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+
+  await act(async () => api.settingsSet({ ui_scale: 125 }));
+  await waitFor(() => expect(useSettings.getState().settings?.ui_scale).toBe(125));
+  press({ key: "0", code: "Numpad0", ctrlKey: true });
+  await waitFor(() => expect(useSettings.getState().settings?.ui_scale).toBe(100));
+
+  act(() => useUi.setState({ sidebarCollapsed: true }));
+  press(focusSessions);
+  expect(nav.querySelector("button.np")).toHaveFocus();
+});
+
+// S-GL-4
+test("arrows and Home/End move card focus in unique sidebar order and ignore IME events", async () => {
+  const { ids, card, cards, user } = await ready();
+  const duplicate = cards.find(button => button !== card(button.dataset.sessionId!))!;
+  const index = ids.indexOf(duplicate.dataset.sessionId!);
+  duplicate.focus();
+  press({ key: "ArrowDown", isComposing: true });
+  press({ key: "End", keyCode: 229 });
+  expect(duplicate).toHaveFocus();
+  press({ key: "ArrowDown" });
+  expect(card(ids[index + 1]!)).toHaveFocus();
+  press({ key: "ArrowUp" });
+  expect(card(ids[index]!)).toHaveFocus();
+  press({ key: "End" });
+  expect(card(ids.at(-1)!)).toHaveFocus();
+  press({ key: "Home" });
+  expect(card(ids[0]!)).toHaveFocus();
+  expect(current()).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(current()).toBe(ids[0]);
+  card(ids[1]!).focus();
+  await user.keyboard(" ");
+  expect(current()).toBe(ids[1]);
+});
+
+// S-GL-4
+test("keeps cycle and number slots distinct after rebinding", async () => {
+  const { ids } = await ready(api => {
+    api.seed.settings.shortcuts.bindings = { "session-cycle": ["Ctrl+F7", "Ctrl+F8"], "session-number": ["Alt+F7", "Alt+F8"] };
+  });
+  press(next);
+  expect(current()).toBeNull();
+  press({ key: "F7", ctrlKey: true });
+  expect(current()).toBe(ids.at(-1));
+  press({ key: "F8", ctrlKey: true });
+  expect(current()).toBe(ids[0]);
+  press({ key: "F8", altKey: true });
+  expect(current()).toBe(ids[1]);
+});
+
+// S-GL-4
+test("a bound new Claude session opens Create for the current project with an editable agent choice", async () => {
+  const { user } = await ready(api => {
+    api.seed.settings.default_agent = "codex";
+    api.seed.settings.shortcuts.bindings = { "new-claude-session": ["Ctrl+Shift+F8"] };
+  });
+  act(() => useUi.getState().openSession("s-wait"));
+  press({ key: "F8", ctrlKey: true, shiftKey: true });
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("combobox", { name: "Dự án" })).toHaveValue("b");
+  const agent = dialog.getByRole("combobox", { name: "Agent" });
+  expect(agent).toHaveValue("claude");
+  await user.selectOptions(agent, "codex");
+  expect(agent).toHaveValue("codex");
+});

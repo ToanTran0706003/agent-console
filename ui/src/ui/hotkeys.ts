@@ -10,6 +10,8 @@ export type HotkeyOptions = {
   allowWithOverlay?: boolean;
   /** `false` switches the shortcut off without unregistering it. */
   enabled?: boolean;
+  /** Registry identity for a shortcut without a default chord. */
+  actionId?: string;
 };
 
 type Combo = { mod: boolean; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean; key: string };
@@ -24,14 +26,16 @@ function parse(combo: string): Combo {
 }
 
 /** Missing override = default; [] = disabled. Read on keydown so mounted consumers follow changes immediately. */
-export function resolveCombo(combo: string): string[] | null {
+export function resolveCombo(combo: string, actionId?: string): string[] | null {
+  const bindings = useSettings.getState().settings?.shortcuts.bindings;
+  if (actionId !== undefined) return bindings?.[actionId] ?? null;
   const identity = comboIdentity(combo);
   const actions = shortcutActions.filter(action => action.defaults.some(value => comboIdentity(value) === identity));
   // Contextual Enter handlers cannot be identified by their default alone (send, reply, palette selection).
   // Preserve them until their owners can supply an action identity; never reroute an unrelated handler.
   if (actions.length > 1) return [combo];
   const action = actions[0];
-  const override = action && useSettings.getState().settings?.shortcuts.bindings[action.id];
+  const override = action && bindings?.[action.id];
   if (!override) return [combo];
   if (!override.length) return null;
   // A/D and J/K run different handlers: keep the binding slots rather than invoking the last handler for both.
@@ -43,7 +47,11 @@ export function resolveCombo(combo: string): string[] | null {
 }
 
 function matches(c: Combo, e: KeyboardEvent): boolean {
-  if (e.key.toLowerCase() !== c.key) return false;
+  if (/^[0-9]$/.test(c.key)) {
+    // The top row is physical. Use the key value for keypad digits without Alt and events without a physical code.
+    const byKey = !e.code || (!e.altKey && /^Numpad[0-9]$/.test(e.code));
+    if (byKey ? e.key !== c.key : e.code !== `Digit${c.key}`) return false;
+  } else if (e.key.toLowerCase() !== c.key) return false;
   if (c.mod ? !(e.ctrlKey || e.metaKey) : e.ctrlKey !== c.ctrl || e.metaKey !== c.meta) return false;
   if (e.altKey !== c.alt) return false;
   if (c.shift) return e.shiftKey;
@@ -77,7 +85,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
-    if (!resolveCombo(combo)?.some(value => matches(parse(value), e))) continue;
+    if (!resolveCombo(combo, opts.actionId)?.some(value => matches(parse(value), e))) continue;
     e.preventDefault();
     if (terminal) e.stopImmediatePropagation();
     handler(e);
