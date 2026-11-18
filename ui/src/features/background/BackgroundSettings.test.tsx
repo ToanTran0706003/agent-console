@@ -843,6 +843,36 @@ describe("background-settings.css", () => {
   const body = (selector: string) => rules.find(rule => rule.selector.split(",").map(s => s.trim()).includes(selector))?.body ?? "";
 
   // S-BG-3
+  it("wraps Fit below its label when its intrinsic options exceed the control column", () => {
+    const fit = '.settings-field[data-row="background.fit"]';
+    expect(body(fit)).toMatch(/flex-wrap:\s*wrap/);
+    expect(body(`${fit} > .settings-label`)).toMatch(/flex-basis:\s*calc\(100% - 280px - var\(--space-4\)\)/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*1000px\)[\s\S]*background\.fit[^{}]*> \.settings-label\s*\{[^}]*flex-basis:\s*calc\(100% - 240px - var\(--space-4\)\)/);
+    expect(body(`${fit} > .settings-control`)).toMatch(/min-width:\s*min-content/);
+    expect(body(`${fit} > .settings-control`)).toMatch(/max-width:\s*100%/);
+    const options = body(`${fit} .settings-control > .settings-segmented`);
+    expect(options).toMatch(/flex:\s*none/);
+    expect(options).toMatch(/width:\s*max-content/);
+    expect(options).toMatch(/max-width:\s*100%/);
+    expect(options).toMatch(/flex-wrap:\s*wrap/);
+    expect(options).not.toMatch(/padding\s*:/);
+  });
+
+  // S-BG-3
+  it.each(["vi", "en"] as const)("matches the responsive selectors to the rendered Fit row in %s only", async language => {
+    setup(still, language);
+    await ready();
+    const fitRules = rules.filter(rule => rule.selector.includes('data-row="background.fit"'));
+    expect(fitRules.length).toBeGreaterThanOrEqual(4);
+    for (const rule of fitRules) {
+      const elements = [...document.querySelectorAll(rule.selector)];
+      expect(elements.length, rule.selector).toBeGreaterThan(0);
+      for (const element of elements) expect(element.closest("[data-settings-row]")).toBe(row("fit"));
+    }
+    expect(within(row("fit")).getAllByRole("radio")).toHaveLength(4);
+  });
+
+  // S-BG-3
   it("is on the design scale, with a thumbnail slot of a reserved size", () => {
     expect(css.split("\n")[0]).toBe("/* @scale-checked */");
     expect(body(".bg-thumb")).toMatch(/width:\s*96px/);
@@ -869,7 +899,7 @@ describe("background-settings.css", () => {
     expect(css).not.toMatch(/overflow(-x|-y)?:\s*hidden/);
     expect(body(".bg-remove")).toMatch(/color:\s*var\(--destructive-text\)/);
     expect(body(".bg-remove .i")).toMatch(/color:\s*var\(--destructive\)/);
-    expect(css).not.toMatch(/\.settings-control[^{,]*\{[^}]*\b(width|flex|flex-basis)\s*:/);
+    expect(rules.filter(rule => rule.selector.endsWith(".settings-control") && /(?:^|[;\s])(width|flex|flex-basis)\s*:/.test(rule.body))).toEqual([]);
     expect(css).not.toMatch(/\.settings-description[^{,]*\{[^}]*white-space:\s*nowrap/);
   });
 });

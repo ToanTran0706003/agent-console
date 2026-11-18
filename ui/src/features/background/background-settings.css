@@ -19,6 +19,15 @@
 .bg-hint-line { display: block; }
 .bg-hint-line + .bg-hint-line { margin-top: var(--space-1); }
 
+/* Keep the normal label column; an intrinsic Fit group wider than the control column moves below it. */
+.settings-field[data-row="background.fit"] { flex-wrap: wrap; }
+.settings-field[data-row="background.fit"] > .settings-label { flex-basis: calc(100% - 280px - var(--space-4)); }
+.settings-field[data-row="background.fit"] > .settings-control { min-width: min-content; max-width: 100%; }
+.settings-field[data-row="background.fit"] .settings-control > .settings-segmented { flex: none; width: max-content; max-width: 100%; flex-wrap: wrap; }
+@media (max-width: 1000px) {
+  .settings-field[data-row="background.fit"] > .settings-label { flex-basis: calc(100% - 240px - var(--space-4)); }
+}
+
 /* a slider row: the range grows, its value keeps a fixed right-aligned box (C1) */
 .bg-slider { min-width: 0; flex: 1; accent-color: var(--primary); }
 .bg-slider-value { flex: none; width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
