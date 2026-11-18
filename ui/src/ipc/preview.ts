@@ -46,6 +46,7 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   }
   const firstDb = seed.dbConnections[0];
   if (scenario === "db-huge" && firstDb) {
+    fake.dbHuge = true;
     const schemas = seed.dbCatalog.get(firstDb.id)?.get(firstDb.database);
     const id = { name: "id", data_type: "bigint", nullable: false, default: null, comment: null };
     schemas?.set("public", Array.from({ length: 1000 }, (_, i) =>
@@ -58,7 +59,7 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       if (connectionId === firstDb.id) {
         fake.dbFailNext ??= {
           kind: "connect", message: "connection refused (os error 10061)",
-          sqlstate: null, detail: null, hint: null, position: null,
+          sqlstate: null, detail: null, hint: null, position: null, rejection: null,
         };
       }
       return databases(connectionId);

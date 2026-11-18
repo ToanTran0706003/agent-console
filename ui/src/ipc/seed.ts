@@ -4,6 +4,7 @@ import type { AgentModel } from "../bindings/AgentModel";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { DbColumn } from "../bindings/DbColumn";
+import type { DbColumnMeta } from "../bindings/DbColumnMeta";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { DbConstraint } from "../bindings/DbConstraint";
 import type { DbObject } from "../bindings/DbObject";
@@ -112,6 +113,33 @@ export type Seed = {
 };
 
 export type FakeDbObject = DbObject & { info?: DbTableInfo; ddl?: string };
+
+export type FakeDbRows = {
+  columns: DbColumnMeta[];
+  count: number;
+  row: (index: number) => (string | null)[];
+};
+
+export function fakeBigSource(): FakeDbRows {
+  const types = ["int4", "text", "numeric", "timestamptz", "bool", "jsonb", "text", "int4", "numeric", "text"];
+  const columns = types.map((type_name, index) => ({ name: "col_" + (index + 1), type_name }));
+  return {
+    columns,
+    count: 100_000,
+    row: row => columns.map(({ type_name }, col) => {
+      if ((row * columns.length + col + 1) % 7 === 0) return null;
+      const value = row + 1;
+      switch (type_name) {
+        case "int4": return String(value);
+        case "numeric": return (value + 0.25).toFixed(2);
+        case "timestamptz": return new Date(Date.UTC(2026, 0, 1) + row * 1000).toISOString();
+        case "bool": return String(row % 2 === 0);
+        case "jsonb": return JSON.stringify({ id: value });
+        default: return "Row " + value;
+      }
+    }),
+  };
+}
 
 function dbColumn(name: string, data_type: string, options: Partial<DbColumn> = {}): DbColumn {
   return { name, data_type, nullable: false, default: null, comment: null, ...options };

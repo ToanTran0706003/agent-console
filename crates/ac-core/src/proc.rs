@@ -68,6 +68,11 @@ impl JobGuard {
         #[cfg(not(windows))]
         false
     }
+
+    #[cfg(all(windows, any(test, feature = "testing")))]
+    pub(crate) fn is_assigned(&self) -> bool {
+        self.handle.is_some()
+    }
 }
 
 impl Drop for JobGuard {

@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "ac-core",
  "chrono",
+ "futures-util",
  "keyring",
  "native-tls",
  "portable-pty",
