@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
@@ -8,6 +8,9 @@ import { terminalEntries } from "./rows";
 import en from "../../../../i18n/settings/t.en";
 import vi from "../../../../i18n/settings/t.vi";
 import css from "./terminal-settings.css?raw";
+import settingsCss from "../../settings.css?raw";
+import { useUi } from "../../../../state/ui";
+import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
 
@@ -91,7 +94,7 @@ test("custom scrollback, shell and colours retain the rest of the block", async 
   await user.selectOptions(screen.getByLabelText("Default shell"), "custom");
   await user.type(screen.getByLabelText("Custom shell path"), "C:\\shell.exe{Enter}");
   await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "custom", path: "C:\\shell.exe" }));
-  await user.click(screen.getByRole("button", { name: "Edit colours" }));
+  await user.click(screen.getByRole("button", { name: "Colour overrides" }));
   const colour = screen.getByLabelText("Red", { selector: "input:not([type=color])" });
   expect(colour).toHaveValue("#cc0000");
   await user.clear(colour);
@@ -138,12 +141,13 @@ test("custom shell path only appears for the custom shell choice", async () => {
 });
 
 // S-SE-3
-test("colour editor has one row trigger and reset only for existing overrides", async () => {
+test("colour editor uses Disclosure and reset only for existing overrides", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
   await screen.findByLabelText("Default shell");
   expect(screen.queryByRole("button", { name: /Reset/ })).not.toBeInTheDocument();
-  const edit = screen.getByRole("button", { name: "Edit colours" });
-  expect(edit.closest("[data-settings-row]")).toHaveAttribute("data-row", "terminal.color_overrides");
+  const edit = screen.getByRole("button", { name: "Colour overrides" });
+  expect(edit).toHaveClass("settings-disclosure-toggle");
+  expect(edit.closest("[data-settings-section]")).toHaveAttribute("data-settings-section", "terminal.color_overrides");
   expect(edit).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("textbox", { name: "Red" })).not.toBeInTheDocument();
   await user.click(edit);
@@ -152,7 +156,8 @@ test("colour editor has one row trigger and reset only for existing overrides", 
   await user.clear(colour);
   await user.type(colour, "#112233{Enter}");
   const reset = await screen.findByRole("button", { name: "Reset" });
-  expect(reset.closest("[data-settings-row]")).toBe(edit.closest("[data-settings-row]"));
+  expect(reset.closest(".settings-disclosure")).toBe(edit.closest(".settings-disclosure"));
+  expect(reset).toHaveClass("btn", "btn-outline", "btn-sm");
   await user.click(reset);
   await waitFor(() => expect(api.seed.settings.terminal.color_overrides).toEqual({}));
   expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
@@ -170,13 +175,13 @@ test.each(["en", "vi"] as const)("every terminal search entry renders its descri
   const { container, user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
   const copy = language === "en" ? en : vi;
   await screen.findByLabelText(copy["settings.t.shell"]);
-  await user.click(screen.getByRole("button", { name: language === "en" ? "Edit colours" : "Chỉnh màu" }));
-  // colour cells are fields inside the "Custom colours" row, which carries the description
+  await user.click(screen.getByRole("button", { name: copy["settings.t.color_overrides"] }));
+  // Colour descriptions live in the disclosure; running-process descriptions live in the group heading.
   for (const entry of terminalEntries.filter(e => !e.id.startsWith("terminal.color."))) {
     expect(entry.descKey, entry.id).toBeTruthy();
     const row = container.querySelector(`[data-row="${entry.id}"]`);
     expect(row, entry.id).not.toBeNull();
-    const description = row?.querySelector(".settings-description");
+    const description = (entry.id === "terminal.running" ? row?.closest(".settings-group")?.querySelector(".settings-group-heading") : row)?.querySelector(".settings-description");
     expect(description, entry.id).toBeVisible();
     expect(description, entry.id).toHaveTextContent(copy[entry.descKey as keyof typeof copy]);
   }
@@ -222,7 +227,79 @@ test("T search rows have matching English and Vietnamese copy and stable control
     expect(vi).toHaveProperty(entry.titleKey);
     expect(entry.keywords?.some(word => /[à-ỹ]/.test(word))).toBe(true);
   }
-  expect(css).toMatch(/\.terminal-settings \.settings-control[^{]*\{[^}]*width: 280px/s);
+  expect(css).not.toMatch(/\.terminal-(?:settings|launch|network) \.settings-control\s*[,\{]/);
+  expect(css).not.toMatch(/\.settings-description[^}]*text-overflow:\s*ellipsis/s);
+  expect(css).not.toMatch(/\.settings-field[^}]*flex-wrap:\s*wrap/s);
+  expect(settingsCss).toMatch(/\.settings-control\s*\{[^}]*width: 280px/s);
+  expect(settingsCss).toMatch(/@media \(max-width: 1000px\)[\s\S]*\.settings-control\s*\{[^}]*width: 240px/);
+  expect(css).toMatch(/\.terminal-colour-grid[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)[^}]*column-gap: (?:32px|var\(--space-8\))/s);
+  expect(css).toMatch(/@media \(max-width: 1000px\)[\s\S]*\.terminal-colour-grid[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   expect(css).toContain("font-variant-numeric: tabular-nums");
   expect(Object.values(vi).join(" ")).not.toContain("Orca");
+});
+
+// S-SE-3
+test.each(["en", "vi"] as const)("colour cells are normal rows and search reveals the colour disclosure (%s)", async language => {
+  setLanguage(language);
+  const copy = language === "en" ? en : vi;
+  const { container, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText(copy["settings.t.shell"]);
+  const toggle = screen.queryByRole("button", { name: copy["settings.t.color_overrides"] });
+  expect(toggle).toBeInTheDocument();
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.type(screen.getByRole("combobox", { name: language === "en" ? "Search settings" : "Tìm cài đặt" }), copy["settings.t.color_overrides"]);
+  await user.click(await screen.findByRole("option", { name: new RegExp(copy["settings.t.color_overrides"]) }));
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(container.querySelector('[data-settings-section="terminal.color_overrides"]')).toHaveClass("settings-target-highlight");
+  const rows = container.querySelectorAll(".terminal-colour-grid [data-settings-row]");
+  expect(rows).toHaveLength(colourSlots.length);
+  for (const row of rows) {
+    expect(row.querySelectorAll('input[type="color"]')).toHaveLength(1);
+    expect(within(row as HTMLElement).getAllByRole("textbox")).toHaveLength(1);
+    expect(row.querySelector(".settings-description")).toBeNull();
+  }
+});
+
+// S-SE-3
+test("a colour error forces the disclosure open until a successful retry", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText("Default shell");
+  const toggle = screen.queryByRole("button", { name: "Colour overrides" });
+  expect(toggle).toBeInTheDocument();
+  await user.click(toggle!);
+  api.failNext("settingsSet", "Colour could not be saved");
+  fireEvent.change(screen.getByLabelText("Red", { selector: 'input[type="color"]' }), { target: { value: "#112233" } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Colour could not be saved");
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("textbox", { name: "Red" })).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Red", { selector: 'input[type="color"]' }), { target: { value: "#223344" } });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(api.seed.settings.terminal.color_overrides.red).toBe("#223344");
+  await user.click(toggle!);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+// S-SE-3
+test("a deep link opens the colour overrides disclosure", async () => {
+  const { container } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText("Default shell");
+  act(() => useUi.getState().openSettingsTarget({ pane: "terminal", sectionId: "terminal.color_overrides" }));
+  expect(screen.queryByRole("button", { name: "Colour overrides", expanded: true })).toBeInTheDocument();
+  expect(container.querySelector('[data-settings-section="terminal.color_overrides"]')).toHaveClass("settings-target-highlight");
+  expect(screen.getByRole("textbox", { name: "Red" })).toBeVisible();
+});
+
+// S-SE-3
+test("empty running terminals have only a status line and their description in the heading", async () => {
+  const { container } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent(en["settings.t.empty"]);
+  expect(status).toHaveClass("settings-description", "settings-empty");
+  const running = container.querySelector('[data-row="terminal.running"]')!;
+  expect(running.querySelector("table")).toBeNull();
+  expect(running).toHaveAttribute("data-settings-section", "terminal.running");
+  expect(running).toHaveAttribute("data-settings-search-title", "Running terminals");
+  expect(running).not.toHaveTextContent(en["settings.t.runningDescription"]);
+  expect(running.closest(".settings-group")?.querySelector(".settings-group-heading")).toHaveTextContent(en["settings.t.runningDescription"]);
 });
