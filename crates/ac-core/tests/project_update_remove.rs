@@ -34,16 +34,125 @@ fn update_hide_colour_rename() {
     assert!(p2.hidden);
     assert_eq!(p2.color, PROJECT_COLORS[3]);
     assert_eq!(p2.name, "Renamed");
+    // S-SE-5: black is a valid custom project colour.
+    assert_eq!(
+        core.projects
+            .update(
+                &p.id,
+                ProjectPatch {
+                    color: Some("#000000".into()),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .color,
+        "#000000"
+    );
+}
+
+// S-SE-5
+#[test]
+fn g2_custom_colours_normalize_and_invalid_colours_change_nothing() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    for (input, expected) in [
+        ("#ABC", "#aabbcc"),
+        ("def", "#ddeeff"),
+        ("A1b2C3", "#a1b2c3"),
+        ("#012345", "#012345"),
+    ] {
+        assert_eq!(
+            core.projects
+                .update(
+                    &project.id,
+                    ProjectPatch {
+                        color: Some(input.into()),
+                        ..Default::default()
+                    }
+                )
+                .unwrap()
+                .color,
+            expected
+        );
+    }
+    let before = core.projects.get(&project.id).unwrap();
+    let events = sink.events().len();
+    for input in [
+        "#12", "#1234", "1234567", "#ggg", "blue", "", " #abc", "##abc",
+    ] {
+        assert!(
+            core.projects
+                .update(
+                    &project.id,
+                    ProjectPatch {
+                        name: Some("changed".into()),
+                        color: Some(input.into()),
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+            "accepted {input:?}"
+        );
+        assert_eq!(core.projects.get(&project.id).unwrap(), before);
+        assert_eq!(sink.events().len(), events);
+    }
+}
+
+// S-SE-5: workflow validation rolls back preceding fields and emits no change.
+#[test]
+fn g2_invalid_workflow_changes_nothing() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    let events = sink.events().len();
+    let mut config = project.config.clone();
+    config.workflow.base_ref = Some("-x".into());
     assert!(core
         .projects
         .update(
-            &p.id,
+            &project.id,
             ProjectPatch {
-                color: Some("#000000".into()),
+                name: Some("changed".into()),
+                hidden: Some(true),
+                config: Some(config),
                 ..Default::default()
             }
         )
         .is_err());
+    assert_eq!(core.projects.get(&project.id).unwrap(), project);
+    assert_eq!(sink.events().len(), events);
+}
+
+// S-SE-5
+#[cfg(windows)]
+#[test]
+fn g2_update_refuses_drive_dependent_worktree_roots() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core);
+    let events = sink.events().len();
+    for root in ["C:wt", "\\wt", "/wt"] {
+        let mut config = project.config.clone();
+        config.workflow.worktree_root = Some(root.into());
+        let error = core
+            .projects
+            .update(
+                &project.id,
+                ProjectPatch {
+                    name: Some("changed".into()),
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .expect_err("drive-dependent worktree root must be refused");
+        assert!(error.to_string().contains("worktree_root"));
+        assert_eq!(core.projects.get(&project.id).unwrap(), project);
+        assert_eq!(sink.events().len(), events);
+    }
 }
 
 // S-SB-8

@@ -85,6 +85,17 @@ impl SettingsService {
     }
 
     fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
+        if let Some(Some(value)) = &patch.worktree_root {
+            let trimmed = value.trim();
+            if trimmed.contains('\0')
+                || (!trimmed.is_empty() && !std::path::Path::new(trimmed).is_absolute())
+            {
+                return Err(CoreError::Invalid(
+                    "worktree_root must be an absolute path without NUL".into(),
+                ));
+            }
+            patch.worktree_root = Some((!trimmed.is_empty()).then(|| trimmed.to_owned()));
+        }
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
         }
@@ -278,6 +289,41 @@ mod tests {
             .unwrap();
         let rows = stmt.query_map([], |r| r.get(0)).unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    // S-SE-5: invalid global roots reject the entire patch without writes or events.
+    #[test]
+    fn g2_global_root_validation_and_trimming() {
+        let (svc, db, sink) = service();
+        let before = svc.get().unwrap();
+        for root in ["relative", "../wt", "C:wt", "\\wt", "C:\\wt\0bad"] {
+            assert!(
+                svc.set(SettingsPatch {
+                    worktree_root: Some(Some(root.into())),
+                    language: Some(Language::En),
+                    ..Default::default()
+                })
+                .is_err(),
+                "accepted {root:?}"
+            );
+            assert_eq!(svc.get().unwrap(), before);
+            assert!(keys(&db).is_empty());
+            assert!(sink.events().is_empty());
+        }
+        for (input, expected) in [
+            ("  C:\\wt  ", Some("C:\\wt")),
+            (" \\\\server\\share\\wt ", Some("\\\\server\\share\\wt")),
+            (" \t ", None),
+            ("", None),
+        ] {
+            let saved = svc
+                .set(SettingsPatch {
+                    worktree_root: Some(Some(input.into())),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(saved.worktree_root.as_deref(), expected);
+        }
     }
 
     const BLOCKS: [&str; 14] = [

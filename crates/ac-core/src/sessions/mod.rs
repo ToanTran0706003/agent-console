@@ -230,7 +230,7 @@ impl SessionService {
                     &slug,
                 )
             });
-            let root = hooks::worktree::root(&settings, &project, repo_path);
+            let root = hooks::worktree::root(&settings, &project, repo_path)?;
             let path = unique_worktree_path(&root, "", &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -665,6 +665,12 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                let path = Path::new(&w.path);
+                if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
+                    return Err(CoreError::Git(
+                        "Worktree has modified or untracked files".into(),
+                    ));
+                }
                 hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
                 worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
                 if delete_branch {
