@@ -32,6 +32,24 @@ fn scan_multi_repo_parent() {
     );
 }
 
+// S-AP-2: a folder just made with `git init` has a `.git` but no commit yet; it is added like any other repository
+// (was "fatal: ambiguous argument 'HEAD'", also for a parent folder holding such a repo next to others)
+#[test]
+fn scan_repo_without_commits() {
+    let root = temp_dir();
+    for (name, branch) in [("api", "trunk"), ("web", "main")] {
+        let path = root.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        ac_core::git::run_git(&path, &["init", "-q", "-b", branch]).unwrap();
+        let s = scan_folder(&path).unwrap();
+        assert_eq!(
+            (s.kind, s.repos[0].default_branch.as_str()),
+            (ScanKind::Repo, branch)
+        );
+    }
+    assert_eq!(scan_folder(root.path()).unwrap().kind, ScanKind::MultiRepo);
+}
+
 #[test]
 fn scan_no_git_and_missing() {
     let root = temp_dir();

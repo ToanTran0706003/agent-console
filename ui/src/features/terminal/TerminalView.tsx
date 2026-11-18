@@ -73,7 +73,11 @@ export function TerminalView(props: { session: Session }) {
         .ptyOpen(id, term.cols, term.rows, data => {
           if (live) term.write(data);
         })
-        .catch(e => flash(errorText(e)));
+        .catch(e => {
+          // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
+          const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
+          flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
+        });
     attached.current = { term, open, fit: () => {
       fitAddon.fit();
       void api.ptyResize(id, term.cols, term.rows).catch(() => {});

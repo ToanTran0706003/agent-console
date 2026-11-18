@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
@@ -17,6 +17,8 @@ import "./chat.css";
 const NONE: TranscriptItem[] = [];
 /** How far from the bottom (px) the reader still counts as following the conversation. */
 const NEAR_BOTTOM = 40;
+/** How many blocks a transcript renders at first, and how many more each "Show earlier" adds (5k blocks took 0.85 s to open). */
+const PAGE = 200;
 
 /** "Thought": a line, or a button that opens the agent's summary of its reasoning when it gave one (usually it does not). */
 function Thinking(props: { summary: string | null }) {
@@ -50,7 +52,8 @@ function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
   );
 }
 
-function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean }) {
+// memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
+const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean }) {
   const t = useT();
   const { sessionId, block, first, last } = props;
   switch (block.kind) {
@@ -89,7 +92,7 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
     case "question":
       return <QuestionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
   }
-}
+});
 
 const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
 
@@ -132,6 +135,9 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const following = useRef(true);
   const [behind, setBehind] = useState(false);
   const sent = useRef(props.sendCount);
+  // ponytail: the newest blocks only; a "Mới" line older than them shows once the reader asks for earlier blocks
+  const [limit, setLimit] = useState(PAGE);
+  const start = Math.max(0, blocks.length - limit);
 
   // Anything new (an item, a longer draft): stay at the bottom, or tell the reader there is more.
   useLayoutEffect(() => {
@@ -164,7 +170,12 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     <div className="tr" data-testid="transcript">
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
-        {blocks.map((block, i) => (
+        {start > 0 ? (
+          <button type="button" className="btn btn-outline btn-sm tr-earlier" onClick={() => setLimit(n => n + PAGE)}>
+            {t("transcript.earlier", { n: Math.min(PAGE, start) })}
+          </button>
+        ) : null}
+        {blocks.map((block, i) => i < start ? null : (
           <Fragment key={keyOf(block)}>
             {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
             <BlockView sessionId={props.sessionId} block={block} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
