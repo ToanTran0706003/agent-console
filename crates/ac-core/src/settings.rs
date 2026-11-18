@@ -208,7 +208,8 @@ impl SettingsService {
             }
             if let Some((new, old)) = &prefix_moved {
                 moved_projects = tx.execute(
-                    "UPDATE projects SET config_json = json_set(config_json, '$.branch_prefix', json(?1))                      WHERE config_json -> '$.branch_prefix' = ?2",
+                    "UPDATE projects SET config_json = json_set(config_json, '$.branch_prefix', json(?1)) \
+                     WHERE config_json -> '$.branch_prefix' = ?2",
                     params![new, old],
                 )?;
             }
