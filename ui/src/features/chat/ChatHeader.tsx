@@ -1,4 +1,8 @@
+import { useEffect, useState } from "react";
 import type { Session } from "../../bindings/Session";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
+import { BUSY, SleepConfirm } from "../sidebar/SleepConfirm";
+import { CAN_SLEEP } from "../sidebar/SessionMenu";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
@@ -27,6 +31,13 @@ export function ChatHeader(props: { session: Session }) {
   const detailsOpen = useUi(u => u.detailsOpen);
   const setDetailsOpen = useUi(u => u.setDetailsOpen);
   const defaultAgent = useSettings(x => x.settings?.default_agent) ?? "claude";
+  const confirmRunning = useSettings(x => x.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
+  const [confirmSleep, setConfirmSleep] = useState<Session | null>(null);
+  const confirmedSession = useSessions(x => confirmSleep ? x.byId[confirmSleep.id] : undefined)
+    ?? (confirmSleep?.id === s.id ? s : confirmSleep);
+  useEffect(() => {
+    if (confirmedSession && !CAN_SLEEP.includes(confirmedSession.state)) setConfirmSleep(null);
+  }, [confirmedSession]);
   const worktree = s.worktree;
   // a running agent can be put to sleep; one that is not running (asleep, exited, failed) can be woken. Starting and done offer neither.
   const sleeps = s.state === "working" || s.state === "needs_permission" || s.state === "waiting_input";
@@ -67,7 +78,10 @@ export function ChatHeader(props: { session: Session }) {
       </div>
       {sleeps || wakes ? (
         <Tooltip content={t(restLabel)}>
-        <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(restLabel)} onClick={() => void rest()}>
+        <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(restLabel)} onClick={() => {
+          if (sleeps && confirmRunning && BUSY.includes(s.state)) setConfirmSleep(s);
+          else void rest();
+        }}>
           <Icon name={sleeps ? "moon" : s.state === "sleeping" ? "play" : "refresh"} size={16} />
           <span className="ch-action-label">{t(restLabel)}</span>
         </button>
@@ -79,6 +93,9 @@ export function ChatHeader(props: { session: Session }) {
         <span className="ch-action-label">{t("chat.details")}</span>
       </button>
       </Tooltip>
+      {confirmSleep && confirmedSession && CAN_SLEEP.includes(confirmedSession.state) ? <SleepConfirm onClose={() => setConfirmSleep(null)} onConfirm={() => {
+        void api.sessionSleep(confirmSleep.id).then(session => useSessions.getState().upsert(session), e => flash(errorText(e)));
+      }} /> : null}
     </header>
   );
 }
