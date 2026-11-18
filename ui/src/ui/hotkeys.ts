@@ -4,14 +4,14 @@ import { useSettings } from "../state/settings";
 import { comboIdentity, shortcutActions } from "../features/settings/panes/shortcuts/actions";
 
 export type HotkeyOptions = {
+  /** Identify a registry action explicitly when resolving its saved binding (also a shortcut without a default chord). */
+  actionId?: string;
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
   allowInInput?: boolean;
   /** Fire while a dialog, menu or palette is open. Default: no. */
   allowWithOverlay?: boolean;
   /** `false` switches the shortcut off without unregistering it. */
   enabled?: boolean;
-  /** Registry identity for a shortcut without a default chord. */
-  actionId?: string;
 };
 
 type Combo = { mod: boolean; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean; key: string };
@@ -28,7 +28,11 @@ function parse(combo: string): Combo {
 /** Missing override = default; [] = disabled. Read on keydown so mounted consumers follow changes immediately. */
 export function resolveCombo(combo: string, actionId?: string): string[] | null {
   const bindings = useSettings.getState().settings?.shortcuts.bindings;
-  if (actionId !== undefined) return bindings?.[actionId] ?? null;
+  // An action id names its own binding: missing = the default combo ("" = none), [] = disabled.
+  if (actionId !== undefined) {
+    const own = bindings?.[actionId];
+    return own ? (own.length ? own : null) : combo ? [combo] : null;
+  }
   const identity = comboIdentity(combo);
   const actions = shortcutActions.filter(action => action.defaults.some(value => comboIdentity(value) === identity));
   // Contextual Enter handlers cannot be identified by their default alone (send, reply, palette selection).
