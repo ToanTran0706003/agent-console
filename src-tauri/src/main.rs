@@ -166,6 +166,7 @@ fn main() {
             commands::system::open_in_editor,
             commands::system::open_in,
             commands::system::app_command_check,
+            commands::system::terminal_available_shells,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_stage,
