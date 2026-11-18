@@ -679,6 +679,8 @@ impl Default for SidebarPrefs {
 #[ts(export)]
 pub struct Settings {
     #[serde(default)]
+    pub background: crate::settings_blocks::BackgroundSettings,
+    #[serde(default)]
     pub terminal: crate::settings_blocks::TerminalSettings,
     #[serde(default)]
     pub network: crate::settings_blocks::NetworkSettings,
@@ -736,6 +738,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            background: Default::default(),
             terminal: Default::default(),
             network: Default::default(),
             agents_launch: Default::default(),
@@ -786,6 +789,9 @@ fn default_orca_import_enabled() -> bool {
 #[serde(default)]
 #[ts(export)]
 pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub background: Option<crate::settings_blocks::BackgroundSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub terminal: Option<crate::settings_blocks::TerminalSettings>,
@@ -898,6 +904,9 @@ where
 impl Settings {
     /// Overwrites every setting the patch names; leaves the others alone.
     pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.background {
+            self.background = v;
+        }
         if let Some(v) = p.terminal {
             self.terminal = v;
         }

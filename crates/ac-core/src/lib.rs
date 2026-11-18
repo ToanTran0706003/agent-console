@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agents;
 pub mod auth;
+pub mod background;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;
