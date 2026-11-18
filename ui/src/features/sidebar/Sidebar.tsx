@@ -31,8 +31,7 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
   const badgeId = useId();
   const healthId = useId();
   const collapsed = useUi(sidebarIsCollapsed);
-  return (
-    <Tooltip content={props.label} side="right">
+  const button = (
     <button
       type="button"
       className={`nv${props.active ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
@@ -50,8 +49,9 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
         </span>
       ) : null}
     </button>
-    </Tooltip>
   );
+  // the open sidebar shows the label already; only the icon rail needs it as a tooltip (UI_AUDIT_2 A4)
+  return collapsed ? <Tooltip content={props.label} side="right">{button}</Tooltip> : button;
 }
 
 /**
