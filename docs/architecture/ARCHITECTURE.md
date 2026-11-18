@@ -402,6 +402,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
 | `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
+| `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
 
 PTY output does **not** go through events; it uses the `Channel<PtyChunk>` given to `pty_open` (`PtyChunk { data: String }`, UTF-8 lossy).
 

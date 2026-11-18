@@ -8,6 +8,7 @@ mod logging;
 mod notify;
 mod state;
 mod tray;
+mod window_visible;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -28,13 +29,24 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
+        .manage(window_visible::WindowVisible::default())
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
             }
             match event {
+                WindowEvent::Resized(size) => {
+                    window_visible::set(
+                        window.app_handle(),
+                        size.width > 0
+                            && size.height > 0
+                            && !window.is_minimized().unwrap_or(false)
+                            && window.is_visible().unwrap_or(true),
+                    );
+                }
                 // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
                 WindowEvent::Focused(focused) => {
+                    window_visible::sync(window);
                     let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
                         return;
                     };
