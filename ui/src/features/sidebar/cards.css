@@ -37,7 +37,7 @@
 .wt { overflow: hidden; font-size: 13px; line-height: 18px; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .ns.unread .wt { font-weight: 600; }
 .w2 { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: 11px; line-height: 14px; white-space: nowrap; }
-.wbr { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
+.wbr { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .wbr.redundant { display: none; }
 .ns:is(:hover, :focus-visible, .on) .wbr.redundant { display: inline; }
 .ns.branch-only .w2 { display: none; }
@@ -47,7 +47,9 @@
 .ns.branch-only:is(:hover, :focus-visible, .on) .w1 { flex: 1; }
 .ns.branch-only .w2 { flex: 1; }
 .wmeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wpj { color: var(--muted-foreground); }
+.wpj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.w2 > .tooltip-trigger:has(.wmeta-icon) { flex: none; }
+.wmeta-icon { display: inline-flex; flex: none; width: 12px; }
 .ns.child { position: relative; width: calc(100% - var(--thread-depth) * 12px); margin-left: calc(var(--thread-depth) * 12px); }
 .ns.child::before { content: ""; position: absolute; top: 0; bottom: 50%; left: -6px; width: 4px; border-bottom: 1px solid var(--sidebar-border); border-left: 1px solid var(--sidebar-border); border-bottom-left-radius: 4px; }
 .srx { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

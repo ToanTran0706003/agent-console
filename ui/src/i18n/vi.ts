@@ -560,4 +560,7 @@ export const vi: Record<keyof typeof en, string> = {
   // --- G2 setup notices (Rust contract 00:21) ---
   "notice.setup_done": "Đã chạy xong script thiết lập worktree",
   "notice.setup_failed": "Script thiết lập worktree bị lỗi; agent vẫn khởi động bình thường",
+  // --- A2-B sidebar density ---
+  "sidebar.a2b.showMore": "Hiện thêm {n} phiên",
+  "sidebar.a2b.showLess": "Thu gọn",
 };
