@@ -11,6 +11,7 @@ pub mod git;
 pub mod health;
 pub mod hosts;
 pub mod ids;
+pub mod keybindings_file;
 pub mod ledger;
 pub mod login;
 pub mod model;
@@ -159,7 +160,14 @@ impl Core {
         let backend = Box::new(power::NoopPower);
         let power = Arc::new(Mutex::new(KeepAwakeGuard::new(backend)));
         let sink: Arc<dyn EventSink> = Arc::new(PowerSink::new(sink, power.clone(), db.clone())?);
-        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        let keybindings = data_dir.join("keybindings.json");
+        let settings = Arc::new(
+            SettingsService::new(db.clone(), sink.clone())
+                .with_keybindings_file(keybindings.clone()),
+        );
+        if !keybindings.exists() {
+            keybindings_file::write_or_warn(&keybindings, &settings.get()?.shortcuts);
+        }
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;

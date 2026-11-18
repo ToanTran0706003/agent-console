@@ -104,6 +104,8 @@ fn main() {
             commands::app::app_info,
             commands::app::settings_get,
             commands::app::settings_set,
+            commands::app::keybindings_path,
+            commands::app::keybindings_reload,
             commands::cleanup::cleanup_preview,
             commands::cleanup::cleanup_run,
             commands::cleanup::cleanup_confirm_rules,

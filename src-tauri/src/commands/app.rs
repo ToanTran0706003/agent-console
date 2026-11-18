@@ -29,6 +29,19 @@ pub async fn settings_get(app: AppHandle) -> Result<Settings, String> {
 }
 
 #[tauri::command]
+pub async fn keybindings_path(app: AppHandle) -> Result<String, String> {
+    Ok(state::core(&app)?.keybindings_path())
+}
+
+#[tauri::command]
+pub async fn keybindings_reload(
+    app: AppHandle,
+) -> Result<ac_core::keybindings_file::KeybindingsReload, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.keybindings_reload()).await
+}
+
+#[tauri::command]
 pub async fn settings_set(app: AppHandle, patch: SettingsPatch) -> Result<Settings, String> {
     let core = state::core(&app)?;
     super::blocking(move || {

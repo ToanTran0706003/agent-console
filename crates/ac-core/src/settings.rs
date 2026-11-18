@@ -16,6 +16,8 @@ use crate::{CoreError, Result};
 pub struct SettingsService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
+    keybindings_path: Option<std::path::PathBuf>,
+    pub(crate) shortcuts_lock: Mutex<()>,
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
     #[cfg(test)]
@@ -27,11 +29,18 @@ impl SettingsService {
         SettingsService {
             db,
             sink,
+            keybindings_path: None,
+            shortcuts_lock: Mutex::new(()),
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
             #[cfg(test)]
             block_validation_hook: None,
         }
+    }
+
+    pub(crate) fn with_keybindings_file(mut self, path: std::path::PathBuf) -> Self {
+        self.keybindings_path = Some(path);
+        self
     }
 
     /// The defaults with every stored value laid over them. A key this build does not know
@@ -61,6 +70,11 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        let _shortcuts = patch.shortcuts.as_ref().map(|_| {
+            self.shortcuts_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
         let _cleanup = patch.cleanup.as_ref().map(|_| {
             self.cleanup_lock
                 .lock()
@@ -84,7 +98,11 @@ impl SettingsService {
         Ok(())
     }
 
-    fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
+    pub(crate) fn set_inner(
+        &self,
+        mut patch: SettingsPatch,
+        trusted_cleanup: bool,
+    ) -> Result<Settings> {
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
         }
@@ -216,6 +234,11 @@ impl SettingsService {
             tx.commit()?;
         }
         let saved = self.get()?;
+        if touched.contains_key("shortcuts") {
+            if let Some(path) = &self.keybindings_path {
+                crate::keybindings_file::write_or_warn(path, &saved.shortcuts);
+            }
+        }
         self.sink.emit(CoreEvent::SettingsChanged(saved.clone()));
         if moved_projects > 0 {
             let projects =
