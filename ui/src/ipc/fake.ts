@@ -121,30 +121,41 @@ const DB_PAGE_SIZE = 1000;
 const DB_BUFFER_LIMIT = 10_000;
 const DB_PAGE_IDLE_MS = 5 * 60_000;
 const DB_TRANSACTION = /^(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|START\s+TRANSACTION|SET\s+TRANSACTION|END|ABORT)\b/i;
-const DB_READ = /^(?:SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|RAISE)\b/i;
+const DB_READ = /^(?:SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|RAISE)$/;
+const DB_WITH_WRITE = /^(?:INSERT|UPDATE|DELETE|MERGE)$/i;
 
 type FakeDbCursor = { source: FakeDbRows; offset: number; touchedAt: number };
 
 function splitFakeSql(sql: string): DbStatement[] {
   // ponytail: preview-only splitter. Rust handles the full PostgreSQL grammar and guard.
   const statements: DbStatement[] = [];
+  const wordOrDollar = /[a-z_\u0080-\uffff][\w$\u0080-\uffff]*|\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
   let from = -1;
   let to = 0;
+  let keyword = "?";
+  let withWrite = false;
   let quote = "";
+  let escapeString = false;
   const add = () => {
     if (from === -1) return;
-    const text = sql.slice(from, to);
-    const keyword = /^[a-z]+/i.exec(text)?.[0].toUpperCase() ?? "?";
-    const kind = /^(?:VACUUM|CLUSTER|REINDEX)$/.test(keyword) ? "alone" : DB_READ.test(text) ? "read" : "write";
+    const kind = /^(?:VACUUM|CLUSTER|REINDEX)$/.test(keyword) ? "alone" : DB_READ.test(keyword) && !withWrite ? "read" : "write";
     statements.push({ from, to, keyword, kind });
     from = -1;
+    keyword = "?";
+    withWrite = false;
   };
   for (let i = 0; i < sql.length; i++) {
+    const start = i;
     const char = sql[i]!;
     if (quote) {
-      if (char === quote) {
+      if (escapeString && char === "\\" && i + 1 < sql.length) {
+        i++;
+      } else if (char === quote) {
         if (sql[i + 1] === quote) i++;
-        else quote = "";
+        else {
+          quote = "";
+          escapeString = false;
+        }
       }
     } else if (sql.startsWith("--", i)) {
       const next = sql.indexOf("\n", i + 2);
@@ -159,9 +170,25 @@ function splitFakeSql(sql: string): DbStatement[] {
       continue;
     } else {
       if (/\s/.test(char)) continue;
-      if (char === "'" || char === '"') quote = char;
+      wordOrDollar.lastIndex = i;
+      const token = wordOrDollar.exec(sql)?.[0];
+      if (token?.startsWith("$")) {
+        const end = sql.indexOf(token, i + token.length);
+        i = end < 0 ? sql.length - 1 : end + token.length - 1;
+      } else if (token) {
+        if (from === -1) keyword = token.toUpperCase();
+        if (keyword === "WITH" && DB_WITH_WRITE.test(token)) withWrite = true;
+        i += token.length - 1;
+        if (/^e$/i.test(token) && sql[i + 1] === "'") {
+          i++;
+          quote = "'";
+          escapeString = true;
+        }
+      } else if (char === "'" || char === '"') {
+        quote = char;
+      }
     }
-    if (from === -1) from = i;
+    if (from === -1) from = start;
     to = i + 1;
   }
   add();
@@ -2002,9 +2029,10 @@ export class FakeApi implements Api {
   }
 
   async dbFetch(tabId: string): Promise<DbPage> {
-    await this.beforeDbCall("dbFetch", tabId);
-    if (this.dbActiveRuns.has(tabId)) throw dbError("invalid", "A query is already running in this tab");
     const cursor = this.dbCursors.get(tabId);
+    await this.beforeDbCall("dbFetch", tabId);
+    if (this.dbCursors.get(tabId) !== cursor) throw dbError("expired", "Query results have expired");
+    if (this.dbActiveRuns.has(tabId)) throw dbError("invalid", "A query is already running in this tab");
     if (!cursor || Date.now() - cursor.touchedAt >= DB_PAGE_IDLE_MS) {
       this.dbCursors.delete(tabId);
       throw dbError("expired", "Query results have expired");
@@ -2044,7 +2072,7 @@ export class FakeApi implements Api {
     await this.beforeDbCall("dbExport", connectionId, database, sql, format, path);
     const catalog = this.dbDatabase(connectionId, database);
     const [stmt, ...more] = splitFakeSql(sql);
-    if (!stmt || more.length || !/^(?:SELECT|WITH|VALUES|TABLE)$/.test(stmt.keyword) || !path.trim()) {
+    if (!stmt || more.length || stmt.kind !== "read" || !/^(?:SELECT|WITH|VALUES|TABLE)$/.test(stmt.keyword) || !path.trim()) {
       throw dbError("invalid", "Export requires one read query and a path");
     }
     const source = this.fakeDbSource(sql.slice(stmt.from, stmt.to), catalog);

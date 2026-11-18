@@ -27,7 +27,7 @@ export function isDbError(e: unknown): e is RecognizedDbError {
     && (detail === null || typeof detail === "string")
     && (hint === null || typeof hint === "string")
     && (position === null || typeof position === "number")
-    && (rejection === undefined || rejection === null || (typeof rejection === "object" && !Array.isArray(rejection))); // undefined: a DB-R1 core
+    && (rejection === null || (typeof rejection === "object" && !Array.isArray(rejection)));
 }
 
 export function dbErrorTitleKey(kind: string): `db.error.${DbErrorKind | "unknown"}` {
