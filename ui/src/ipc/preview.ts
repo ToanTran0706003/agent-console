@@ -2,7 +2,7 @@ import { FakeApi } from "./fake";
 
 /**
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
- * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding.
+ * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3).
  * ponytail: browser preview only; the Tauri window and the tests never read it.
  */
 export function previewFake(scenario = new URLSearchParams(location.search).get("scenario")): FakeApi {
@@ -37,6 +37,22 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     for (let i = 1; i <= 50; i++) seed.sessions.push({ ...structuredClone(base), id: `many-${i}`, title: `Phiên số ${i}`, pinned: false, unread: i % 7 === 0, state: (["working", "waiting_input", "done", "error", "sleeping"] as const)[i % 5]! });
     const files = seed.filesBySession["s-run"] ??= {};
     for (let i = 1; i <= 200; i++) files[`src/module-${String(Math.ceil(i / 20)).padStart(2, "0")}/file-${String(i).padStart(3, "0")}.ts`] = `export const n = ${i};\n`;
+  }
+  if (scenario === "huge") {
+    // UI_AUDIT_3: the data set of docs/reviews/PERF.md — 500 sessions in one project, one of them ("perf-5k") with a
+    // 5 000-message transcript of ~230 characters each and a tree of 25 000 files (src/m000…m199 × 100, flat/ × 5 000).
+    const base = seed.sessions.find(s => s.id === "s-run")!;
+    const clone = (id: string, title: string) => ({ ...structuredClone(base), id, title, state: "sleeping" as const, pinned: false, unread: false, parent_id: null, note: "" });
+    const text = "Mình đã kiểm tra lại luồng đồng bộ ngoại tuyến: đơn hàng được ghi vào hàng đợi trước, rồi gửi lên máy chủ khi có mạng; nếu máy chủ trả lỗi trùng mã thì bản ghi cục bộ được đánh dấu và hiện lại cho người dùng.";
+    seed.sessions.push(clone("perf-5k", "perf-5k"));
+    for (let i = seed.sessions.length; i < 500; i++) seed.sessions.push(clone(`huge-${i}`, `Phiên số ${i}`));
+    seed.transcripts["perf-5k"] = Array.from({ length: 5000 }, (_, i) => ({
+      seq: i + 1, at: new Date(Date.UTC(2026, 10, 18, 1, 0, i)).toISOString(),
+      event: i % 2 ? { type: "assistant_text" as const, id: `p5k${i}:0`, text } : { type: "user_message" as const, text, attachments: [], steered: false },
+    }));
+    const files: Record<string, string> = (seed.filesBySession["perf-5k"] = {});
+    for (let m = 0; m < 200; m++) for (let f = 0; f < 100; f++) files[`src/m${String(m).padStart(3, "0")}/f${f}.rs`] = "";
+    for (let f = 0; f < 5000; f++) files[`flat/f${f}.txt`] = "";
   }
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;
