@@ -38,7 +38,8 @@
 .sbi-percent {
   width: 4ch;
   flex: none;
-  overflow: hidden;
+  overflow-x: clip;
+  min-width: 0;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -67,7 +68,7 @@
 .usg { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .usage-account { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .usage-account-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 18px; font-weight: 500; }
-.usage-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-account-name { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .usage-account-heading > .badge { flex: none; }
 .ur { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; font-size: 12px; line-height: 16px; }
 .usage-window { color: var(--muted-foreground); overflow-wrap: anywhere; }

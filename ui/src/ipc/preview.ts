@@ -2,7 +2,7 @@ import { FakeApi } from "./fake";
 
 /**
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
- * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3).
+ * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window and the tests never read it.
  */
 export function previewFake(scenario = new URLSearchParams(location.search).get("scenario")): FakeApi {
@@ -53,6 +53,25 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     const files: Record<string, string> = (seed.filesBySession["perf-5k"] = {});
     for (let m = 0; m < 200; m++) for (let f = 0; f < 100; f++) files[`src/m${String(m).padStart(3, "0")}/f${f}.rs`] = "";
     for (let f = 0; f < 5000; f++) files[`flat/f${f}.txt`] = "";
+  }
+  if (scenario === "accents") {
+    // UI_AUDIT_4: the tallest Vietnamese letters (a capital with two marks above, Ẫ Ặ Ỡ Ẩ Ổ Ữ, and a dot below, Ặ Ộ Ợ Ự Ỵ) in
+    // everything the user names and the agent writes: projects, titles, notes, branches, messages, file names.
+    const titles = ["ĐẶT LẠI MẪU HOÁ ĐƠN ĐỎ", "Ổn định Ứng dụng: Ẩn Ấn phẩm Ỡm ờ", "SỬA LỖI ĐỒNG BỘ NGOẠI TUYẾN", "Ộp ẹp: Ợ hơi, Ự, Ỵ, Ặc Ẵm", "KIỂM THỬ GIỎ HÀNG QUÀ TẶNG", "Ẩm thực Ẫn Ỹ Ỷ Ễ Ữ", "TỐI ƯU TRUY VẤN TỒN KHO", "BỔ SUNG ỨNG DỤNG ĐỠ LỖI", "Ờ Ở Ỡ Ợ Ừ Ử Ữ Ự", "QUẢN LÝ ẤN PHẨM"];
+    seed.projects.forEach((p, i) => { p.name = ["ỨNG DỤNG BÁN HÀNG ĐỖ ẪM", "Ổ ĐĨA Ẩn Ỡ", "Ặc Ỡ Ợ Ự"][i % 3]!; });
+    seed.sessions.forEach((s, i) => {
+      s.title = titles[i % titles.length]!;
+      s.note = "Ghi chú: ẪM Ỡ ĐẶT LẠI, Ộp ẹp Ự";
+      if (s.worktree) s.worktree.branch = `ung-dung/ĐẶT-LẠI-MẪU-${i}`;
+    });
+    // a paragraph long enough to wrap, so a line's two marks meet the dot below of the line above it, and code
+    const para = "ĐẶT LẠI MẪU HOÁ ĐƠN ĐỎ, SỬA LỖI ĐỒNG BỘ NGOẠI TUYẾN, KIỂM THỬ GIỎ HÀNG QUÀ TẶNG, Ộp ẹp Ợ Ự Ỵ Ặc. ".repeat(4);
+    const code = "```ts\n// ĐẶT LẠI MẪU: SỬA LỖI ĐỒNG BỘ, Ộp ẹp Ợ Ự\nconst MẪU = \"Ỗ Ỡ Ữ Ặ Ẫ\";\nconst LỖI = \"ĐỒNG BỘ ỘP ẸP\";\n```";
+    for (const items of Object.values(seed.transcripts)) for (const item of items) {
+      if (item.event.type === "user_message" || item.event.type === "assistant_text") item.event.text = `ẪM Ỡ ĐẶT LẠI MẪU HOÁ ĐƠN, Ộp ẹp Ợ Ự Ỵ.\n\n${para}\n\n${item.event.type === "assistant_text" ? `${code}\n\n` : ""}${item.event.text}`;
+    }
+    (seed.filesBySession["s-run"] ??= {})["Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md"] = "# ĐẶT LẠI MẪU\n\nỔn định Ứng dụng: Ẩn Ấn phẩm\n";
+    seed.gitStatusBySession["s-run"]?.files.push({ path: "Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md", index: "?", worktree: "?", renamed_from: null });
   }
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;
