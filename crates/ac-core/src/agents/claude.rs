@@ -87,6 +87,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 out.push(AgentEvent::SessionStarted {
                     agent_ref: id.into(),
                     model: v["model"].as_str().map(str::to_owned),
+                    run_id: None,
                 });
             }
         }
@@ -590,7 +591,9 @@ impl ClaudeHandle {
                     reader_inbound(inbound);
                 }
             }),
-            Box::new(move |code| on_inbound(Inbound::Event(AgentEvent::Exited { code }))),
+            Box::new(move |code| {
+                on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
+            }),
         )?;
         process.write_line(&encode_initialize("init-1"))?;
         Ok(Self {
@@ -1061,7 +1064,8 @@ mod tests {
             vec![
                 Inbound::Event(AgentEvent::SessionStarted {
                     agent_ref: "71d3acf6-6e2e-4c8a-96a6-a90e239fcd4b".into(),
-                    model: Some("claude-haiku-5-5".into())
+                    model: Some("claude-haiku-5-5".into()),
+                    run_id: None,
                 }),
                 // S-PM-1: the init line tells the mode the CLI is in
                 Inbound::Mode(PermissionMode::Ask)

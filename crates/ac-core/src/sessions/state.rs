@@ -91,6 +91,7 @@ mod tests {
         let started = AgentEvent::SessionStarted {
             agent_ref: "r".into(),
             model: None,
+            run_id: None,
         };
         let perm = AgentEvent::PermissionRequested {
             request_id: "1".into(),

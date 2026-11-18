@@ -159,6 +159,20 @@ test("orphan lifecycle events create one task at their first event", () => {
   ]);
 });
 
+// S-CH-12: an exit names its own launch, so a late exit of a replaced process ends only that launch's tasks
+test("an exited with a run_id stops only the tasks of that run; without one it stops every open task", () => {
+  const started = (run_id: string | null) => at({ type: "session_started", agent_ref: "r", model: null, run_id });
+  const task = (id: string) => at({ type: "task_started", id, description: id, agent_type: null, background: true });
+  const exited = (run_id?: string | null) => at({ type: "exited", code: 0, run_id });
+  const status = (blocks: Block[]) => Object.fromEntries(blocks.flatMap(b => b.kind === "task" ? [[b.id, b.status]] : []));
+  expect(status(groupTranscript([started("1"), task("old"), started("2"), task("new"), exited("1")])))
+    .toEqual({ old: "stopped", new: "running" });
+  expect(status(groupTranscript([started("1"), task("old"), started("2"), task("new"), exited("1"), exited("2")])))
+    .toEqual({ old: "stopped", new: "stopped" });
+  expect(status(groupTranscript([started(null), task("a"), started("2"), task("b"), exited()])))
+    .toEqual({ a: "stopped", b: "stopped" });
+});
+
 test("noticeText translates keys and leaves any other text alone", () => {
   expect(noticeText("notice.steered", t)).toBe("Steered into the running turn");
   expect(noticeText("Renamed branch a → b", t)).toBe("Renamed branch a → b");
