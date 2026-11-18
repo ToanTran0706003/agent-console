@@ -30,6 +30,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -39,6 +40,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -365,6 +367,10 @@ export class TauriApi implements Api {
     return invoke<Hit[]>("session_search", { query });
   }
 
+  sessionSearchStatus(): Promise<SessionSearchStatus> {
+    return invoke<SessionSearchStatus>("session_search_status");
+  }
+
   uiSetOpenSession(id: string | null): Promise<void> {
     return invoke<void>("ui_set_open_session", { sessionId: id });
   }
@@ -480,6 +486,9 @@ export class TauriApi implements Api {
 
   sessionModels(id: string): Promise<AgentModel[]> {
     return invoke<AgentModel[]>("session_models", { id });
+  }
+  agentModels(agent: AgentKind): Promise<AgentModel[]> {
+    return invoke<AgentModel[]>("agent_models", { agent });
   }
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
     return invoke<Session>("session_set_model_settings", { id, model, effort });
