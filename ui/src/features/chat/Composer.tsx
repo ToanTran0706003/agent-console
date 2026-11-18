@@ -8,6 +8,7 @@ import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
@@ -127,6 +128,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
     "escape",
     e => {
       if (e.target instanceof Element && e.target !== input.current && e.target.closest("input, textarea, select")) return;
+      if (useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
       stopAgent();
     },
     { allowInInput: true, enabled: stop },
