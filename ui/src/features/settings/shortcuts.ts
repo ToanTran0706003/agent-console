@@ -18,4 +18,5 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "Ctrl P", labelKey: "settings.shortcut.go-to-file" },
   { combo: "", labelKey: "settings.shortcut.new-claude-session" },
   { combo: "", labelKey: "settings.shortcut.new-codex-session" },
+  { combo: "Ctrl Shift D", labelKey: "settings.shortcut.open-database" },
 ];

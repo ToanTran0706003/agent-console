@@ -28,6 +28,7 @@ const keywords: Record<string, string[]> = {
   "go-to-file": ["quick open file", "find file", "tìm và mở tệp"],
   "new-claude-session": ["create Claude worktree", "new agent session", "tạo phiên Claude"],
   "new-codex-session": ["create Codex worktree", "new agent session", "tạo phiên Codex"],
+  "open-database": ["open database", "mở cơ sở dữ liệu", "postgresql"],
 };
 
 const groups: Partial<Record<string, "chat" | "panes" | "agents">> = {

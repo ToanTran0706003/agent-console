@@ -3,6 +3,11 @@ import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AgentModel } from "../bindings/AgentModel";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AuthStatus } from "../bindings/AuthStatus";
+import type { DbColumn } from "../bindings/DbColumn";
+import type { DbConnection } from "../bindings/DbConnection";
+import type { DbConstraint } from "../bindings/DbConstraint";
+import type { DbObject } from "../bindings/DbObject";
+import type { DbTableInfo } from "../bindings/DbTableInfo";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
@@ -75,6 +80,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  dbConnections: DbConnection[];
+  dbCatalog: Map<string, Map<string, Map<string, FakeDbObject[]>>>;
   modelsBySession?: Record<string, AgentModel[]>;
   settings: Settings;
   appInfo: AppInfo;
@@ -103,6 +110,85 @@ export type Seed = {
   /** Paths flagged by Git in the fake's listings; a folder also flags its descendants. */
   ignoredPathsBySession?: Record<string, string[]>;
 };
+
+export type FakeDbObject = DbObject & { info?: DbTableInfo; ddl?: string };
+
+function dbColumn(name: string, data_type: string, options: Partial<DbColumn> = {}): DbColumn {
+  return { name, data_type, nullable: false, default: null, comment: null, ...options };
+}
+
+export function fakeDbTable(
+  name: string, columns: DbColumn[], row_estimate: number | null, total_bytes: number,
+  constraints: DbConstraint[] = [], indexes: DbTableInfo["indexes"] = [], triggers: DbTableInfo["triggers"] = [],
+): FakeDbObject {
+  return {
+    name, kind: "table", signature: null, row_estimate,
+    info: { kind: "table", columns, indexes, constraints, triggers, row_estimate, total_bytes, comment: null },
+  };
+}
+
+function demoDbCatalog(): Map<string, Map<string, FakeDbObject[]>> {
+  const id = dbColumn("id", "bigint", { default: "GENERATED ALWAYS AS IDENTITY" });
+  const orderData = [dbColumn("id", "bigint"), dbColumn("tong_tien", "numeric(14,2)")];
+  const viewInfo = {
+    columns: orderData, indexes: [], constraints: [], triggers: [], row_estimate: null, total_bytes: null, comment: null,
+  };
+  const primaryKey = (table: string): DbConstraint => ({ name: `${table}_pkey`, kind: "primary_key", definition: "PRIMARY KEY (id)" });
+  const orders = fakeDbTable(
+    "don_hang",
+    [id, dbColumn("ma", "character varying(24)"), dbColumn("khach_hang_id", "bigint"),
+      dbColumn("tong_tien", "numeric(14,2)", { default: "0" }), dbColumn("cap_nhat_luc", "timestamp with time zone", { default: "now()" })],
+    128405, 18_874_368,
+    [primaryKey("don_hang"),
+      { name: "don_hang_khach_fk", kind: "foreign_key", definition: "FOREIGN KEY (khach_hang_id) REFERENCES public.khach_hang(id)" },
+      { name: "don_hang_ma_key", kind: "unique", definition: "UNIQUE (ma)" },
+      { name: "don_hang_tong_check", kind: "check", definition: "CHECK (tong_tien >= 0)" }],
+    [{ name: "don_hang_pkey", definition: "CREATE UNIQUE INDEX don_hang_pkey ON public.don_hang USING btree (id)", primary: true, unique: true },
+      { name: "don_hang_ma_key", definition: "CREATE UNIQUE INDEX don_hang_ma_key ON public.don_hang USING btree (ma)", primary: false, unique: true },
+      { name: "don_hang_khach_idx", definition: "CREATE INDEX don_hang_khach_idx ON public.don_hang USING btree (khach_hang_id)", primary: false, unique: false }],
+    [{ name: "don_hang_bo_qua_cap_nhat_trung", definition: "CREATE TRIGGER don_hang_bo_qua_cap_nhat_trung BEFORE UPDATE ON public.don_hang FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()", enabled: true }],
+  );
+  const objects: FakeDbObject[] = [
+    orders,
+    fakeDbTable("khach_hang", [id, dbColumn("ten", "text"), dbColumn("email", "text", { nullable: true })], 8620, 1_048_576, [primaryKey("khach_hang")]),
+    fakeDbTable("san_pham", [id, dbColumn("ten", "text"), dbColumn("gia", "numeric(14,2)")], null, 8192, [primaryKey("san_pham")]),
+    fakeDbTable("chi_tiet_don_hang", [id, dbColumn("don_hang_id", "bigint"), dbColumn("san_pham_id", "bigint"), dbColumn("so_luong", "integer")], 384000, 32_505_856, [primaryKey("chi_tiet_don_hang"),
+      { name: "chi_tiet_don_hang_don_fk", kind: "foreign_key", definition: "FOREIGN KEY (don_hang_id) REFERENCES public.don_hang(id)" },
+      { name: "chi_tiet_don_hang_san_pham_fk", kind: "foreign_key", definition: "FOREIGN KEY (san_pham_id) REFERENCES public.san_pham(id)" }]),
+    { name: "v_don_hang", kind: "view", signature: null, row_estimate: null,
+      info: { ...viewInfo, kind: "view" },
+      ddl: `CREATE VIEW public.v_don_hang AS SELECT id, tong_tien FROM public.don_hang;` },
+    { name: "mv_doanh_thu", kind: "materialized_view", signature: null, row_estimate: 128405,
+      info: { ...viewInfo, kind: "materialized_view", row_estimate: 128405, total_bytes: 7_340_032 },
+      ddl: `CREATE MATERIALIZED VIEW public.mv_doanh_thu AS SELECT id, tong_tien FROM public.don_hang;` },
+    { name: "so_don_hang", kind: "sequence", signature: null, row_estimate: null,
+      ddl: `CREATE SEQUENCE public.so_don_hang AS bigint START WITH 1;` },
+    { name: "tong_don_hang", kind: "function", signature: "ma_khach bigint", row_estimate: null,
+      ddl: `CREATE FUNCTION public.tong_don_hang(ma_khach bigint) RETURNS numeric LANGUAGE sql AS $$ SELECT coalesce(sum(tong_tien), 0) FROM public.don_hang WHERE khach_hang_id = ma_khach $$;` },
+    { name: "tong_don_hang", kind: "function", signature: "ma_don text", row_estimate: null,
+      ddl: `CREATE FUNCTION public.tong_don_hang(ma_don text) RETURNS numeric LANGUAGE sql AS $$ SELECT tong_tien FROM public.don_hang WHERE ma = ma_don $$;` },
+    { name: "lam_moi_doanh_thu", kind: "procedure", signature: "", row_estimate: null,
+      ddl: `CREATE PROCEDURE public.lam_moi_doanh_thu() LANGUAGE sql AS $$ REFRESH MATERIALIZED VIEW public.mv_doanh_thu $$;` },
+  ];
+  return new Map([
+    ["banhang", new Map([["public", objects], ["kho", []], ["pg_catalog", []], ["information_schema", []]])],
+    ["postgres", new Map([["public", []], ["pg_catalog", []], ["information_schema", []]])],
+  ]);
+}
+
+function demoDbSeed(): Pick<Seed, "dbConnections" | "dbCatalog"> {
+  const base = {
+    port: 5432, database: "banhang", agent_access: false,
+    created_at: "2026-11-18T01:00:00.000Z", last_used_at: null,
+  };
+  const dbConnections: DbConnection[] = [
+    { ...base, id: "db-production", name: "Kho bán hàng (production)", host: "banhang.example.com",
+      username: "bao_cao", sslmode: "require", color: PROJECT_COLORS[0], has_password: true, write_enabled: false },
+    { ...base, id: "db-local", name: "Thử nghiệm cục bộ", host: "localhost",
+      username: "postgres", sslmode: "prefer", color: PROJECT_COLORS[2], has_password: false, write_enabled: true },
+  ];
+  return { dbConnections, dbCatalog: new Map(dbConnections.map(connection => [connection.id, demoDbCatalog()])) };
+}
 
 /** A file of the fake's folders: its text, or a stand-in the viewer refuses. */
 export type FakeFile = string | { refuse: "binary" | "too_large"; size: number };
@@ -230,6 +316,7 @@ export function defaultSeed(): Seed {
     ledger: { path: "docs/LEDGER.md", template: DEFAULT_LEDGER_TEMPLATE }, workflow: defaultProjectWorkflow(),
   };
   return {
+    ...demoDbSeed(),
     settings: {
       default_branch_prefix: "git_username",
       language: "vi",
