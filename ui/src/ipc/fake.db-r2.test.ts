@@ -40,6 +40,7 @@ it("classifies unquoted writes in WITH statements and rejects them on read-only 
     "WITH x AS (SELECT 1) uPdAtE t SET value = 2",
     "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
     "WITH x AS (SELECT 1) MERGE INTO t USING x ON false WHEN MATCHED THEN DO NOTHING",
+    "WITH x AS (SELECT 1) -- a line comment ends at CR too\r DELETE FROM t",
   ];
   for (const sql of writes) {
     await expect(api.dbSplit(sql)).resolves.toEqual([{ from: 0, to: sql.length, keyword: "WITH", kind: "write" }]);
@@ -47,7 +48,7 @@ it("classifies unquoted writes in WITH statements and rejects them on read-only 
       kind: "rejected", rejection: { reason: "read_only" },
     });
   }
-  const read = String.raw`WITH x AS (SELECT 'can''t DELETE', E'can\'t UPDATE', "UPD""ATE MERGE", $$INSERT$$, id$update /* DELETE */) SELECT * FROM x`;
+  const read = String.raw`WITH x AS (SELECT 'can''t DELETE', E'can\'t UPDATE', "UPD""ATE MERGE", $$INSERT$$, id$update /* DELETE */ /* outer /* inner */ UPDATE */) SELECT * FROM x`;
   await expect(api.dbSplit(read)).resolves.toEqual([{ from: 0, to: read.length, keyword: "WITH", kind: "read" }]);
 });
 

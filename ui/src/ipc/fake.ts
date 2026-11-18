@@ -158,12 +158,16 @@ function splitFakeSql(sql: string): DbStatement[] {
         }
       }
     } else if (sql.startsWith("--", i)) {
-      const next = sql.indexOf("\n", i + 2);
-      i = next < 0 ? sql.length : next;
+      const next = sql.slice(i + 2).search(/[\r\n]/); // a line comment ends at CR or LF
+      i = next < 0 ? sql.length : i + 2 + next;
       continue;
     } else if (sql.startsWith("/*", i)) {
-      const next = sql.indexOf("*/", i + 2);
-      i = next < 0 ? sql.length : next + 1;
+      // Block comments nest in PostgreSQL.
+      let depth = 1;
+      for (i += 2; i < sql.length && depth; i++) {
+        if (sql.startsWith("/*", i)) { depth++; i++; } else if (sql.startsWith("*/", i)) { depth--; i++; }
+      }
+      i--;
       continue;
     } else if (char === ";") {
       add();
