@@ -1,0 +1,185 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { setLanguage } from "../../../i18n";
+import { useSessions } from "../../../state/sessions";
+import { useUnsent } from "../../../state/unsent";
+import { mkSession } from "../../../test/factories";
+import { useFlash } from "../../../ui/flash";
+import { ResultsGrid } from "./ResultsGrid";
+
+const columns = [{ name: "id", type_name: "int4" }, { name: "payload", type_name: "jsonb" }];
+const rows = [["1", null], ["2", '{"items":[1,2]}']];
+const clipboard = vi.fn<(value: string) => Promise<void>>();
+
+function gridProps() { return { columns, rows, label: "Kết quả", hasMore: false }; }
+
+function openMenuItem(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Thao tác kết quả" }));
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+// S-DB-6
+describe("results grid", () => {
+  beforeEach(() => {
+    clipboard.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: clipboard }, configurable: true });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
+  });
+
+  afterEach(() => {
+    useSessions.getState().reset();
+    useUnsent.getState().reset();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  test("windows 100,000 rows and the columns as the viewport scrolls", () => {
+    const wide = Array.from({ length: 10 }, (_, i) => ({ name: `field_${i}`, type_name: "text" }));
+    const large = Array.from({ length: 100_000 }, (_, i) => wide.map((_, col) => `${i}:${col}`));
+    render(<ResultsGrid {...gridProps()} columns={wide} rows={large} />);
+    const grid = screen.getByRole("grid", { name: "Kết quả" });
+    expect(grid).toHaveAttribute("aria-rowcount", "100001");
+    expect(grid).toHaveAttribute("aria-colcount", "11");
+    expect(within(grid).getAllByRole("row").length).toBeLessThan(100);
+    expect(within(grid).queryByRole("columnheader", { name: /field_9/ })).not.toBeInTheDocument();
+    screen.getByRole("gridcell", { name: "0:0" }).focus();
+    fireEvent.scroll(grid, { target: { scrollTop: 28 * 50_000, scrollLeft: 1_000 } });
+    expect(screen.getByRole("gridcell", { name: "50000:9" }).closest('[role="row"]')).toHaveAttribute("aria-rowindex", "50002");
+    expect(within(grid).queryByRole("columnheader", { name: /field_0/ })).not.toBeInTheDocument();
+    expect(within(grid).getAllByRole("row").length).toBeLessThan(100);
+    const tabStops = within(grid).getAllByRole("gridcell").filter(cell => cell.tabIndex === 0);
+    expect(tabStops).toHaveLength(1);
+    expect(tabStops[0]).toHaveFocus();
+  });
+
+  test("distinguishes SQL NULL and numeric cells and adjusts width one step with the keyboard", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    expect(screen.getByRole("gridcell", { name: "NULL" })).toHaveClass("db-grid-null");
+    expect(screen.getByRole("gridcell", { name: "1" })).toHaveClass("db-grid-number");
+    const resize = screen.getByRole("separator", { name: "Đổi độ rộng cột id" });
+    const initial = Number(resize.getAttribute("aria-valuenow"));
+    resize.focus();
+    fireEvent.keyDown(resize, { key: "ArrowRight" });
+    expect(resize).toHaveAttribute("aria-valuenow", String(initial + 4));
+    expect(resize.closest('[role="columnheader"]')).toHaveStyle({ width: `${initial + 4}px` });
+  });
+
+  test("drags a column edge without measuring the rest of the loaded rows", () => {
+    const data = Array.from({ length: 1001 }, () => ["1", "short"]);
+    Object.defineProperty(data, 1000, { get: () => { throw new Error("read beyond the first page"); } });
+    render(<ResultsGrid {...gridProps()} rows={data} />);
+    const resize = screen.getByRole("separator", { name: "Đổi độ rộng cột id" });
+    const capture = vi.fn();
+    Object.defineProperty(resize, "setPointerCapture", { value: capture });
+    const initial = Number(resize.getAttribute("aria-valuenow"));
+    fireEvent.pointerDown(resize, { pointerId: 1, button: 0, clientX: 100 });
+    fireEvent.pointerMove(resize, { pointerId: 1, clientX: 120 });
+    fireEvent.pointerUp(resize, { pointerId: 1 });
+    fireEvent.pointerMove(resize, { pointerId: 1, clientX: 140 });
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(resize).toHaveAttribute("aria-valuenow", String(initial + 20));
+  });
+
+  test("expands JSON on Enter and Escape restores cell focus", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const cell = screen.getByRole("gridcell", { name: rows[1]![1]! });
+    fireEvent.doubleClick(cell);
+    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe('{\n  "items": [\n    1,\n    2\n  ]\n}');
+    fireEvent.keyDown(screen.getByRole("button", { name: "Đóng" }), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Giá trị ô" })).not.toBeInTheDocument();
+    expect(cell).toHaveFocus();
+    fireEvent.keyDown(cell, { key: "Enter" });
+    expect(screen.getByRole("region", { name: "Giá trị ô" })).toBeInTheDocument();
+  });
+
+  test("formats JSON without changing large numbers, duplicate keys or string escapes", () => {
+    const raw = '{"n":9007199254740993,"n":1e10000,"s":"\\u0061"}';
+    render(<ResultsGrid {...gridProps()} rows={[["1", raw]]} />);
+    fireEvent.doubleClick(screen.getByRole("gridcell", { name: raw }));
+    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe(
+      '{\n  "n": 9007199254740993,\n  "n": 1e10000,\n  "s": "\\u0061"\n}',
+    );
+  });
+
+  test("copies a range as TSV with empty NULLs, and a row number selects the full row", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const first = screen.getByRole("gridcell", { name: "1" });
+    fireEvent.click(first);
+    fireEvent.keyDown(first, { key: "ArrowRight", shiftKey: true });
+    const sqlNull = screen.getByRole("gridcell", { name: "NULL" });
+    expect(sqlNull).toHaveFocus();
+    fireEvent.keyDown(sqlNull, { key: "c", ctrlKey: true });
+    expect(clipboard).toHaveBeenLastCalledWith("1\t");
+    const last = screen.getByRole("gridcell", { name: rows[1]![1]! });
+    fireEvent.click(last, { shiftKey: true });
+    fireEvent.keyDown(last, { key: "c", ctrlKey: true });
+    expect(clipboard).toHaveBeenLastCalledWith('1\t\n2\t{"items":[1,2]}');
+    fireEvent.click(screen.getByRole("rowheader", { name: "Chọn dòng 2" }));
+    fireEvent.keyDown(document.activeElement!, { key: "c", ctrlKey: true });
+    expect(clipboard).toHaveBeenLastCalledWith('2\t{"items":[1,2]}');
+  });
+
+  test("copies the whole result as CSV, JSON or Markdown including escaped values", () => {
+    const data = [['a,"b"\nc', "left|right"], [null, ""]];
+    render(<ResultsGrid {...gridProps()} rows={data} />);
+    openMenuItem("Sao chép CSV");
+    expect(clipboard).toHaveBeenLastCalledWith('id,payload\r\n"a,""b""\nc",left|right\r\n,');
+    openMenuItem("Sao chép JSON");
+    expect(JSON.parse(clipboard.mock.lastCall![0])).toEqual([{ id: 'a,"b"\nc', payload: "left|right" }, { id: null, payload: "" }]);
+    const grid = screen.getByRole("grid");
+    fireEvent.contextMenu(grid, { clientX: 20, clientY: 30 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sao chép Markdown" }));
+    expect(clipboard).toHaveBeenLastCalledWith('| id | payload |\n| --- | --- |\n| a,"b"<br>c | left\\|right |\n|  |  |');
+  });
+
+  test("preserves duplicate column names and values in JSON and uses English labels when requested", () => {
+    setLanguage("en");
+    render(<ResultsGrid {...gridProps()} columns={[columns[0]!, columns[0]!]} rows={[["1", null]]} />);
+    expect(screen.getByText("1 row")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Result actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy JSON" }));
+    expect(JSON.parse(clipboard.mock.lastCall![0])).toEqual({ columns: ["id", "id"], rows: [["1", null]] });
+  });
+
+  test("adds SQL and only 50 result rows to the selected session draft and confirms", () => {
+    useSessions.getState().upsert(mkSession({ id: "first", title: "Phiên một" }));
+    useSessions.getState().upsert(mkSession({ id: "second", title: "Phiên hai" }));
+    useUnsent.getState().set("second", { text: "Bản nháp", attachments: ["keep.txt"] });
+    const data = Array.from({ length: 51 }, (_, i) => [`row_${i + 1}`, null]);
+    render(<ResultsGrid {...gridProps()} rows={data} sql="select id, payload from data" />);
+    openMenuItem("Gửi cho agent…");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Phiên hai" }));
+    expect(useUnsent.getState().bySession.first).toBeUndefined();
+    const draft = useUnsent.getState().bySession.second!;
+    expect(draft.text).toContain("Bản nháp\n\n```sql\nselect id, payload from data\n```");
+    expect(draft.text).toContain("| row\\_50 |  |");
+    expect(draft.text).not.toContain("row\\_51");
+    expect(draft.attachments).toEqual(["keep.txt"]);
+    expect(useFlash.getState().text).toContain("Phiên hai");
+  });
+
+  test("requests once near the end of each loaded page and shows a loading skeleton", () => {
+    const load = vi.fn();
+    const props = { ...gridProps(), rows: Array.from({ length: 100 }, () => rows[0]!), hasMore: true, onLoadMore: load };
+    const { rerender } = render(<ResultsGrid {...props} />);
+    const grid = screen.getByRole("grid");
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.scroll(grid, { target: { scrollTop: 28 * 90 } });
+    fireEvent.scroll(grid);
+    expect(load).toHaveBeenCalledTimes(1);
+    rerender(<ResultsGrid {...props} loadingMore />);
+    expect(screen.getByRole("status", { name: "Đang tải thêm dòng" })).toBeInTheDocument();
+    rerender(<ResultsGrid {...props} rows={[...props.rows, ...props.rows]} />);
+    fireEvent.scroll(grid, { target: { scrollTop: 28 * 190 } });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("200 dòng · còn nữa")).toBeInTheDocument();
+    rerender(<ResultsGrid {...props} hasMore={false} />);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  test("renders nothing for zero columns", () => {
+    const { container } = render(<ResultsGrid {...gridProps()} columns={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

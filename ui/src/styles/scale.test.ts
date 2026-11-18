@@ -50,6 +50,10 @@ describe("design scale (C3)", () => {
     expect(SHEETS["../features/accounts/accounts.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
   });
 
+  it("results-grid.css participates in the migrated stylesheet checks", () => {
+    expect(SHEETS["../features/db/grid/results-grid.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
+  });
+
   it("the checker rejects off-scale values and accepts tokens", () => {
     expect(violation("color", "#fff")).toMatch(/colour/);
     expect(violation("font-size", "13.5px")).toMatch(/font-size/);
