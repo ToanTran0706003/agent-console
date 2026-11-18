@@ -20,6 +20,14 @@ it("accepts structured errors from both the current and newer Rust commands", ()
 });
 
 // S-DB-3
+it("requires the DB-R2 rejection field even for errors that have no rejection", () => {
+  const base = { kind: "invalid", message: "message", sqlstate: null, detail: null, hint: null, position: null };
+  expect(isDbError(base)).toBe(false);
+  expect(isDbError({ ...base, rejection: undefined })).toBe(false);
+  expect(isDbError({ ...base, rejection: [] })).toBe(false);
+});
+
+// S-DB-3
 it("gives every rejection reason a short translation in both languages", () => {
   const reasons = ["transaction_control", "must_run_alone", "copy", "call", "do_block",
     "session_change", "agent_forbidden", "unsupported", "outside_transaction", "read_only"];

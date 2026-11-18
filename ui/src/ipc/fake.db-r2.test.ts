@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
+import * as seed from "./seed";
 
 const connection = "db-production";
 const database = "banhang";
@@ -16,6 +17,39 @@ it("splits SQL outside quotes and reports UTF-16 ranges", async () => {
   expect(parts.map(({ from, to }) => sql.slice(from, to))).toEqual(["select '🚀;it''s'", 'select "a;b"']);
   await expect(new FakeApi().dbSplit("-- select 1;\nselect 1 /* trailing ; */;"))
     .resolves.toEqual([{ from: 13, to: 21, keyword: "SELECT", kind: "read" }]);
+});
+
+// S-DB-3
+it("splits SQL outside dollar quotes and reports UTF-16 ranges", async () => {
+  const api = new FakeApi();
+  await expect(api.dbSplit("SELECT $$a;b$$; SELECT 2")).resolves.toEqual([
+    { from: 0, to: 14, keyword: "SELECT", kind: "read" },
+    { from: 16, to: 24, keyword: "SELECT", kind: "read" },
+  ]);
+  await expect(api.dbSplit("SELECT $é$🚀;$other$'\"$é$; SELECT 2")).resolves.toEqual([
+    { from: 0, to: 25, keyword: "SELECT", kind: "read" },
+    { from: 27, to: 35, keyword: "SELECT", kind: "read" },
+  ]);
+});
+
+// S-DB-3
+it("classifies unquoted writes in WITH statements and rejects them on read-only connections", async () => {
+  const api = new FakeApi();
+  const writes = [
+    "WITH x AS (INSERT INTO t DEFAULT VALUES RETURNING *) SELECT * FROM x",
+    "WITH x AS (SELECT 1) uPdAtE t SET value = 2",
+    "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
+    "WITH x AS (SELECT 1) MERGE INTO t USING x ON false WHEN MATCHED THEN DO NOTHING",
+    "WITH x AS (SELECT 1) -- a line comment ends at CR too\r DELETE FROM t",
+  ];
+  for (const sql of writes) {
+    await expect(api.dbSplit(sql)).resolves.toEqual([{ from: 0, to: sql.length, keyword: "WITH", kind: "write" }]);
+    await expect(api.dbRun("tab", connection, database, sql, null)).rejects.toMatchObject({
+      kind: "rejected", rejection: { reason: "read_only" },
+    });
+  }
+  const read = String.raw`WITH x AS (SELECT 'can''t DELETE', E'can\'t UPDATE', "UPD""ATE MERGE", $$INSERT$$, id$update /* DELETE */ /* outer /* inner */ UPDATE */) SELECT * FROM x`;
+  await expect(api.dbSplit(read)).resolves.toEqual([{ from: 0, to: read.length, keyword: "WITH", kind: "read" }]);
 });
 
 // S-DB-3
@@ -90,6 +124,26 @@ it("expires idle pages and discards them when the tab closes", async () => {
 });
 
 // S-DB-3
+it("expires a pending fetch when a new run replaces its cursor on the same tab", async () => {
+  const api = new FakeApi();
+  vi.useFakeTimers();
+  try {
+    await api.dbRun("tab", connection, database, "select * from generate_series(1, 4000)", null);
+    api.dbLatencyMs = 10;
+    const fetch = api.dbFetch("tab").then(() => null, (error: unknown) => error);
+    api.dbLatencyMs = 0;
+    await api.dbRun("tab", connection, database, "select * from generate_series(5001, 8000)", null);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await fetch).toMatchObject({ kind: "expired", rejection: null });
+    const next = await api.dbFetch("tab");
+    expect(next.rows[0]).toEqual(["6001"]);
+    expect(next.has_more).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// S-DB-3
 it("returns an EXPLAIN JSON plan and captures a notice", async () => {
   const api = new FakeApi();
   const explained = await api.dbRun("tab", connection, database, "select 1", { analyze: false });
@@ -102,12 +156,13 @@ it("returns an EXPLAIN JSON plan and captures a notice", async () => {
 // S-DB-3
 it("generates the 100k mixed-type preview rows page by page", async () => {
   const api = previewFake("db-huge");
-  const allocations = vi.spyOn(Array, "from");
+  const source = seed.fakeBigSource();
+  const generateRow = vi.spyOn(source, "row");
+  const createSource = vi.spyOn(seed, "fakeBigSource").mockReturnValueOnce(source);
   try {
     const query = await api.dbRun("tab", connection, database, "SeLeCt * fRoM BiG", null);
     const first = query.results[0]!;
-    const initialAllocations = allocations.mock.calls.map(([source]) => (source as ArrayLike<unknown>).length ?? 0);
-    expect(Math.max(...initialAllocations)).toBe(1000);
+    expect(generateRow).toHaveBeenCalledTimes(1000);
     expect(first.columns.map(column => column.type_name)).toEqual(expect.arrayContaining(
       ["int4", "text", "numeric", "timestamptz", "bool", "jsonb"],
     ));
@@ -118,7 +173,9 @@ it("generates the 100k mixed-type preview rows page by page", async () => {
 
     let rows = first.rows.length;
     for (let page = 1; page < 100; page++) {
+      generateRow.mockClear();
       const next = await api.dbFetch("tab");
+      expect(generateRow).toHaveBeenCalledTimes(1000);
       expect(next.rows[0]).toContain("Row " + (page * 1000 + 1));
       expect(next.rows).toHaveLength(1000);
       expect(next.has_more).toBe(page < 99);
@@ -127,7 +184,8 @@ it("generates the 100k mixed-type preview rows page by page", async () => {
     expect(rows).toBe(100_000);
     await expect(api.dbFetch("tab")).rejects.toMatchObject({ kind: "expired" });
   } finally {
-    allocations.mockRestore();
+    createSource.mockRestore();
+    generateRow.mockRestore();
   }
 });
 
@@ -141,5 +199,12 @@ it("simulates export and lets tests supply the next save path", async () => {
   await expect(api.dbExport(connection, database, "select * from generate_series(1, 1200)", "json", "rows.json"))
     .resolves.toEqual({ rows: 1200, bytes: expect.any(Number) });
   await expect(api.dbExport("db-local", database, "delete from don_hang", "json", "rows.json"))
+    .rejects.toMatchObject({ kind: "invalid" });
+});
+
+// S-DB-6
+it("refuses to export a write inside a WITH statement", async () => {
+  const sql = "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x";
+  await expect(new FakeApi().dbExport(connection, database, sql, "json", "rows.json"))
     .rejects.toMatchObject({ kind: "invalid" });
 });
