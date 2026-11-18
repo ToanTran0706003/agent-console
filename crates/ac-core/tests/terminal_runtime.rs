@@ -109,7 +109,7 @@ fn blank_terminal_session_runs_and_exits() {
     let items = t.core.sessions.open(&s.id).unwrap();
     assert!(items
         .iter()
-        .any(|i| matches!(i.event, AgentEvent::Exited { code: Some(0) })));
+        .any(|i| matches!(i.event, AgentEvent::Exited { code: Some(0), .. })));
 }
 
 // S-SB-7, S-TM-2
@@ -229,7 +229,7 @@ fn missing_program_reports_error() {
     let items = t.core.sessions.open(&s.id).unwrap();
     assert!(items
         .iter()
-        .any(|i| matches!(i.event, AgentEvent::Exited { code: None })));
+        .any(|i| matches!(i.event, AgentEvent::Exited { code: None, .. })));
     assert!(items.iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("definitely-not-a-program-xyz.exe"))));
 }
 
@@ -261,7 +261,7 @@ fn reporter_bell_respects_focus_and_exit_is_persisted() {
     );
     assert!(matches!(
         t.core.sessions.open(&s.id).unwrap().last().unwrap().event,
-        AgentEvent::Exited { code: Some(7) }
+        AgentEvent::Exited { code: Some(7), .. }
     ));
 }
 
@@ -316,7 +316,7 @@ fn agent_path_overrides_run_shell_with_cwd_and_term() {
             .open(&s.id)
             .unwrap()
             .iter()
-            .any(|item| { matches!(item.event, AgentEvent::Exited { code: Some(7) }) }));
+            .any(|item| { matches!(item.event, AgentEvent::Exited { code: Some(7), .. }) }));
     }
 }
 

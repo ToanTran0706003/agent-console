@@ -437,6 +437,65 @@ async fn sleep_then_wake_resumes_with_agent_ref() {
     );
 }
 
+/// (kind, run_id) of every session_started and exited in the stored transcript, in order.
+fn runs(core: &Core, id: &str) -> Vec<(String, Value)> {
+    core.sessions
+        .open(id)
+        .unwrap()
+        .into_iter()
+        .map(|item| serde_json::to_value(item.event).unwrap())
+        .filter(|v| v["type"] == "session_started" || v["type"] == "exited")
+        .map(|v| (v["type"].as_str().unwrap().to_owned(), v["run_id"].clone()))
+        .collect()
+}
+
+// S-CH-12
+#[tokio::test]
+async fn a_late_exit_of_the_old_process_names_its_own_run() {
+    let t = rt("claude-stream-json-permission.jsonl", vec![]);
+    t.core
+        .chat
+        .send(&t.session.id, "hi", vec![], false)
+        .unwrap();
+    wait_until(|| runs(&t.core, &t.session.id).len() == 1).await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    // Wake at once: the old process's exited may be stored after the new one started.
+    t.core.chat.wake(&t.session.id).unwrap();
+    t.core
+        .chat
+        .send(&t.session.id, "again", vec![], false)
+        .unwrap();
+    wait_until(|| {
+        runs(&t.core, &t.session.id)
+            .iter()
+            .filter(|(kind, _)| kind == "session_started")
+            .count()
+            == 2
+    })
+    .await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    wait_until(|| runs(&t.core, &t.session.id).len() == 4).await;
+    let events = runs(&t.core, &t.session.id);
+    let started: Vec<&Value> = events
+        .iter()
+        .filter(|(kind, _)| kind == "session_started")
+        .map(|(_, run)| run)
+        .collect();
+    let exited: Vec<&Value> = events
+        .iter()
+        .filter(|(kind, _)| kind == "exited")
+        .map(|(_, run)| run)
+        .collect();
+    assert!(started.iter().all(|run| run.is_string()), "{events:?}");
+    assert_ne!(started[0], started[1], "{events:?}");
+    // Whatever the order, each exit names the run it ends: the first run's exit never ends the second run.
+    let mut ended = exited.clone();
+    ended.sort_by_key(|run| run.to_string());
+    let mut runs_started = started.clone();
+    runs_started.sort_by_key(|run| run.to_string());
+    assert_eq!(ended, runs_started, "{events:?}");
+}
+
 /// `claude-commands.jsonl` cut down to what a fresh process does: it is sent `initialize`, answers with the commands,
 /// then waits for a message (so it stays alive, like the real one). Written into `dir`; returns its path.
 fn init_only_fixture(dir: &Path) -> String {
@@ -561,7 +620,7 @@ async fn process_crash_sets_error_and_keeps_queue() {
             .last()
             .unwrap()
             .event,
-        AgentEvent::Exited { code: Some(3) }
+        AgentEvent::Exited { code: Some(3), .. }
     ));
     assert_eq!(t.core.queue.list(&t.session.id).unwrap(), [queued]);
     assert!(!std::fs::read_to_string(&t.log).unwrap().contains("later"));
