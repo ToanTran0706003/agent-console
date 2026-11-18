@@ -80,7 +80,7 @@ export function SetupGuidePane() {
                 const chosen = settings?.default_agent === agent;
                 const tabAgent = focusedAgent ?? (settings?.default_agent === "codex" ? "codex" : "claude");
                 return <div key={agent} className="setup-guide-agent-option">
-                  <button type="button" role="radio" aria-checked={chosen} className="btn btn-outline setup-guide-agent-tile" tabIndex={tabAgent === agent ? 0 : -1} ref={node => { agentButtons.current[index] = node; }} onFocus={() => focusAgent(agent)} onClick={() => void save({ default_agent: agent })} onKeyDown={e => {
+                  <button type="button" role="radio" aria-checked={chosen} className="btn btn-outline setup-guide-agent-tile" tabIndex={tabAgent === agent ? 0 : -1} ref={node => { agentButtons.current[index] = node; }} onFocus={() => focusAgent(agent)} onClick={() => { select("agent"); void save({ default_agent: agent }); }} onKeyDown={e => {
                     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
                     e.preventDefault();
                     agentButtons.current[1 - index]?.focus();
@@ -98,7 +98,7 @@ export function SetupGuidePane() {
             {settings && <div><p className="settings-description" aria-hidden="true">{t("settings.a.openAs")}</p><Segmented label={t("settings.a.openAs")} value={settings.default_mode} options={[
               { value: "chat", label: t("settings.a.chat") },
               { value: "terminal", label: t("create.modeTerminal") },
-            ]} onChange={default_mode => void save({ default_mode })} /></div>}
+            ]} onChange={default_mode => { select("agent"); void save({ default_mode }); }} /></div>}
           </>}
           {active === "project" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openDialog({ kind: "addProject" })}><Icon name="plus" />{t("sidebar.addProject")}</button>}
           {active === "notify" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettings("notifications")}><Icon name="bell" />{t("sg.openNotifications")}</button>}

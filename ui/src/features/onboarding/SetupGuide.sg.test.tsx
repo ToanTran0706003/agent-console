@@ -73,6 +73,27 @@ test("default agent tiles show detection, save selection and session mode", asyn
 });
 
 // S-SE-3a, S-SE-3b
+test("automatically opened agent panel stays focused after selection and allows saving Terminal", async () => {
+  const api = new FakeApi();
+  api.seed.settings.default_agent = "blank";
+  const { user } = await guide(api);
+  expect(step(0)).toHaveAttribute("data-complete", "true");
+  expect(step(1)).toHaveAttribute("data-complete", "true");
+  expect(step(2)).toHaveAttribute("aria-current", "step");
+  const codex = screen.getByRole("radio", { name: /Codex/ });
+  await user.click(codex);
+  await waitFor(() => expect(step(2)).toHaveAttribute("data-complete", "true"));
+  expect(screen.getByRole("radiogroup", { name: "Choose your default agent" })).toBeInTheDocument();
+  expect(codex).toHaveFocus();
+  const terminal = within(screen.getByRole("radiogroup", { name: t("settings.a.openAs") })).getByRole("radio", { name: t("create.modeTerminal") });
+  await user.click(terminal);
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_mode: "terminal" }] }));
+  expect(terminal).toHaveAttribute("aria-checked", "true");
+  await user.click(step(3));
+  expect(step(3)).toHaveAttribute("aria-current", "step");
+});
+
+// S-SE-3a, S-SE-3b
 test("agent tiles support arrow focus and Enter or Space selection, including save errors", async () => {
   const { api, user } = await guide();
   await user.click(screen.getByRole("button", { name: "Choose your default agent" }));
