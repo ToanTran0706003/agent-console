@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { SessionSearchStatus } from "../../../../bindings/SessionSearchStatus";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
@@ -9,6 +10,134 @@ import { Palette } from "../../../palette/Palette";
 import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-14
+it("search status backs off consecutive errors, caps retries, and resets after success", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
+  const check = vi.spyOn(api, "sessionSearchStatus").mockRejectedValue(new Error("offline"));
+  vi.useFakeTimers();
+  const { unmount } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  try {
+    await act(async () => {});
+    let calls = 1;
+    for (const delay of [2000, 4000, 8000, 16000, 30000, 30000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
+      expect(check).toHaveBeenCalledTimes(calls);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(check).toHaveBeenCalledTimes(++calls);
+    }
+    check.mockResolvedValueOnce({ enabled: true, searchable_sessions: 3, backfill_complete: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(check).toHaveBeenCalledTimes(++calls);
+    for (const delay of [2000, 2000, 4000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
+      expect(check).toHaveBeenCalledTimes(calls);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(check).toHaveBeenCalledTimes(++calls);
+    }
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(check).toHaveBeenCalledTimes(calls);
+  } finally { unmount(); vi.useRealTimers(); }
+});
+
+// S-SE-14
+it("search status preserves the complete cadence on errors and cancels retries on opt-out", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
+  const check = vi.spyOn(api, "sessionSearchStatus")
+    .mockResolvedValueOnce({ enabled: true, searchable_sessions: 5, backfill_complete: true })
+    .mockRejectedValue(new Error("offline"));
+  vi.useFakeTimers();
+  const { unmount } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  try {
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(check).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+    expect(check).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(check).toHaveBeenCalledTimes(3);
+    act(() => useSettings.getState().set({ ...api.seed.settings, usage: { ...api.seed.settings.usage, session_search: false } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(check).toHaveBeenCalledTimes(3);
+  } finally { unmount(); vi.useRealTimers(); }
+});
+
+// S-SE-14
+it("search status does not mutate its live hint when visible text stays the same", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
+  const check = vi.spyOn(api, "sessionSearchStatus")
+    .mockResolvedValue({ enabled: true, searchable_sessions: 5, backfill_complete: false });
+  vi.useFakeTimers();
+  const { unmount } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  const mutations = vi.fn();
+  const observer = new MutationObserver(mutations);
+  try {
+    await act(async () => {});
+    const hint = screen.getByRole("status");
+    observer.observe(hint, { subtree: true, characterData: true, childList: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(mutations).not.toHaveBeenCalled();
+    check.mockResolvedValue({ enabled: true, searchable_sessions: 6, backfill_complete: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(hint).toHaveTextContent("6 sessions searchable");
+    expect(mutations).toHaveBeenCalledTimes(1);
+  } finally { observer.disconnect(); unmount(); vi.useRealTimers(); }
+});
+
+// S-SE-14
+it("search status retries errors, polls until complete, and ignores a late response after opt-out", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
+  let resolve!: (status: SessionSearchStatus) => void;
+  const check = vi.spyOn(api, "sessionSearchStatus")
+    .mockRejectedValueOnce(new Error("index unavailable"))
+    .mockResolvedValueOnce({ enabled: true, searchable_sessions: 3, backfill_complete: false })
+    .mockResolvedValueOnce({ enabled: true, searchable_sessions: 5, backfill_complete: true })
+    .mockImplementation(() => new Promise(done => { resolve = done; }));
+  vi.useFakeTimers();
+  const { unmount } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  try {
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("Could not check search status. Retrying… index unavailable");
+    expect(screen.getByRole("status").querySelector("svg")).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByRole("status")).toHaveTextContent("3 sessions searchable · Indexing in progress");
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByRole("status")).toHaveTextContent("5 sessions searchable · Indexing complete");
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+    expect(check).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(check).toHaveBeenCalledTimes(4);
+    act(() => useSettings.getState().set({ ...api.seed.settings, usage: { ...api.seed.settings.usage, session_search: false } }));
+    await act(async () => resolve({ enabled: true, searchable_sessions: 99, backfill_complete: true }));
+    expect(screen.getByRole("status")).toHaveTextContent("Search is off");
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(check).toHaveBeenCalledTimes(4);
+  } finally { unmount(); vi.useRealTimers(); }
+});
+
+// S-SE-14
+it("search status loads under the toggle and updates counts after opt-in and opt-out", async () => {
+  const api = new FakeApi();
+  let resolve!: (status: SessionSearchStatus) => void;
+  vi.spyOn(api, "sessionSearchStatus").mockImplementation(() => new Promise(done => { resolve = done; }));
+  const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  const toggle = await screen.findByRole("switch");
+  expect(screen.getByRole("status")).toHaveTextContent("Search is off");
+  await user.click(toggle);
+  const status = screen.getByRole("status");
+  expect(toggle.closest("[data-settings-row]")).toContainElement(status);
+  expect(status).toHaveTextContent("Checking search status…");
+  await act(async () => resolve({ enabled: true, searchable_sessions: 1234, backfill_complete: false }));
+  expect(status).toHaveTextContent("1,234 sessions searchable · Indexing in progress");
+  await user.click(toggle);
+  expect(status).toHaveTextContent("Search is off");
+  expect(status).not.toHaveTextContent("1,234");
+});
 
 // S-SE-14
 it("search session contents opens a focused palette and normal reopening restores all groups", async () => {
