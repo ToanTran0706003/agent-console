@@ -77,7 +77,7 @@ export function FileTree(props: {
         const look = letter ? (LETTERS[letter] ?? LETTERS.M!) : null;
         const on = !dir && props.openPath === row.path;
         const dirty = dir && marks.dirs.has(row.path);
-        const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null].filter(Boolean).join(" ");
+        const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null, row.ignored ? "ignored" : null].filter(Boolean).join(" ");
         return (
           <Tooltip key={row.path} content={row.path}>
           <div

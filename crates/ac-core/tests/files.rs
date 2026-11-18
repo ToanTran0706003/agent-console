@@ -1,4 +1,4 @@
-//! The Files tab's reads: what a folder holds minus what git ignores, one file for the viewer, the filter's matches.
+//! The Files tab's reads: entries with Git ignore flags, one file for the viewer, the filter's matches.
 use std::path::Path;
 
 use ac_core::files::{find_files, list_dir, read_file, MAX_FILE_BYTES, MAX_MATCHES};
@@ -55,12 +55,12 @@ fn a_subfolder_lists_its_entries_with_paths_from_the_root_using_slashes() {
     assert_eq!(list_dir(&r.path, "src/").unwrap(), src);
 }
 
-// S-DT-4
+// S-DT-4, S-SE-8
 #[test]
-fn what_gitignore_ignores_is_not_listed_but_untracked_files_are() {
+fn s_se_8_gitignored_entries_are_listed_with_flags_including_subfolders() {
     let r = TestRepo::new();
-    write(&r.path, ".gitignore", "target/\n*.log\n.env\n");
-    write(&r.path, "target/debug/app.exe", "x");
+    write(&r.path, ".gitignore", "dist/\n*.log\n.env\n");
+    write(&r.path, "dist/debug/app.exe", "x");
     write(&r.path, "build.log", "x");
     write(&r.path, "src/run.log", "x");
     write(&r.path, "src/keep.rs", "x");
@@ -69,10 +69,49 @@ fn what_gitignore_ignores_is_not_listed_but_untracked_files_are() {
     let root = list_dir(&r.path, "").unwrap();
     assert_eq!(
         names(&root),
-        ["src", ".gitignore", "README.md", "untracked.txt"]
+        [
+            "dist",
+            "src",
+            ".env",
+            ".gitignore",
+            "build.log",
+            "README.md",
+            "untracked.txt"
+        ]
     );
-    // the rule applies below the root too
-    assert_eq!(names(&list_dir(&r.path, "src").unwrap()), ["keep.rs"]);
+    for entry in &root {
+        assert_eq!(
+            serde_json::to_value(entry).unwrap()["ignored"],
+            matches!(entry.name.as_str(), "dist" | ".env" | "build.log"),
+            "{}",
+            entry.path
+        );
+    }
+    let src = list_dir(&r.path, "src").unwrap();
+    assert_eq!(names(&src), ["keep.rs", "run.log"]);
+    assert_eq!(serde_json::to_value(&src[0]).unwrap()["ignored"], false);
+    assert_eq!(serde_json::to_value(&src[1]).unwrap()["ignored"], true);
+    let dist = list_dir(&r.path, "dist").unwrap();
+    assert_eq!(serde_json::to_value(&dist[0]).unwrap()["ignored"], true);
+}
+
+// S-SE-8
+#[test]
+fn s_se_8_non_repo_entries_are_not_ignored_and_legacy_entries_default_to_false() {
+    let dir = temp_dir();
+    write(dir.path(), ".gitignore", "dist/\n*.log\n");
+    write(dir.path(), "dist/bundle.js", "x");
+    write(dir.path(), "build.log", "x");
+    let entries = list_dir(dir.path(), "").unwrap();
+    assert_eq!(names(&entries), ["dist", ".gitignore", "build.log"]);
+    for entry in entries {
+        assert_eq!(serde_json::to_value(entry).unwrap()["ignored"], false);
+    }
+    let legacy: FileEntry = serde_json::from_value(serde_json::json!({
+        "name": "a.txt", "path": "a.txt", "kind": "file"
+    }))
+    .unwrap();
+    assert_eq!(serde_json::to_value(legacy).unwrap()["ignored"], false);
 }
 
 // S-DT-4
@@ -82,7 +121,12 @@ fn a_tracked_file_stays_listed_even_when_a_pattern_would_ignore_it() {
     write(&r.path, ".gitignore", "*.log\n");
     write(&r.path, "forced.log", "x");
     run_git(&r.path, &["add", "-f", "forced.log"]).unwrap();
-    assert!(names(&list_dir(&r.path, "").unwrap()).contains(&"forced.log"));
+    let entries = list_dir(&r.path, "").unwrap();
+    let tracked = entries
+        .iter()
+        .find(|entry| entry.name == "forced.log")
+        .unwrap();
+    assert_eq!(serde_json::to_value(tracked).unwrap()["ignored"], false);
 }
 
 // S-DT-4

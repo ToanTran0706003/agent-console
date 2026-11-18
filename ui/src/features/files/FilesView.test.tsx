@@ -6,6 +6,7 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { useFlash } from "../../ui/flash";
 import { renderWithApi } from "../../test/render";
@@ -29,6 +30,40 @@ const listed = (api: FakeApi) => calls(api, "filesList").map(c => c.args[1]);
 const item = (name: string | RegExp) => screen.getByRole("treeitem", { name });
 const names = () => screen.queryAllByRole("treeitem").map(e => e.querySelector(".fl-name")?.textContent);
 
+// S-SE-8
+test("ignored files and folders hide live when off and reappear dimmed when on without reloading", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "filesList").mockResolvedValue([
+    { name: "dist", path: "dist", kind: "dir", ignored: true },
+    { name: "build.log", path: "build.log", kind: "file", ignored: true },
+    { name: "keep.txt", path: "keep.txt", kind: "file", ignored: false },
+  ]);
+  await renderFiles(api);
+  await screen.findByRole("treeitem", { name: "keep.txt" });
+  act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, show_git_ignored: false } }));
+  expect(screen.queryByRole("treeitem", { name: "dist" })).toBeNull();
+  expect(screen.queryByRole("treeitem", { name: "build.log" })).toBeNull();
+  expect(item("keep.txt")).not.toHaveClass("ignored");
+  const before = vi.mocked(api.filesList).mock.calls.length;
+  act(() => useSettings.getState().set(api.seed.settings));
+  expect(item("dist")).toHaveClass("ignored");
+  expect(item("build.log")).toHaveClass("ignored");
+  expect(vi.mocked(api.filesList).mock.calls).toHaveLength(before);
+});
+
+// S-SE-8
+test("ignored entries are dimmed by default and remain available to open", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "filesList").mockResolvedValue([
+    { name: "build.log", path: "build.log", kind: "file", ignored: true },
+  ]);
+  const { user } = await renderFiles(api);
+  const log = await screen.findByRole("treeitem", { name: "build.log" });
+  expect(log).toHaveClass("ignored");
+  await user.click(log);
+  expect(useUi.getState().viewer).toEqual({ kind: "file", sessionId: SID, path: "build.log" });
+});
+
 // S-DT-4, S-DT-5: P5 filter primitive, 12px indentation and non-colour git state.
 test("P5 files uses compact filter and accessible git letters", async () => {
   const { container, user } = await renderFiles();
@@ -46,7 +81,7 @@ test("the tree shows the folder's own entries first: folders, then files, and as
   const { api } = await renderFiles();
   await screen.findByRole("treeitem", { name: /README\.md/ });
   expect(screen.getByRole("tree", { name: "Tệp của phiên" })).toBeInTheDocument();
-  expect(names()).toEqual(["assets", "data", "docs", "src", ".gitignore", "package.json", "README.md"]);
+  expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", ".gitignore", "package.json", "README.md"]);
   for (const folder of ["assets", "data", "docs", "src"]) {
     expect(item(folder)).toHaveAttribute("aria-expanded", "false");
     expect(item(folder)).toHaveAttribute("aria-level", "1");
@@ -63,10 +98,10 @@ test("a folder loads when it is opened: its entries appear under it, one level d
   expect(item("src")).toHaveAttribute("aria-expanded", "true");
   await user.click(item("queries"));
   expect(await screen.findByRole("treeitem", { name: /orders\.sql/ })).toHaveAttribute("aria-level", "3");
-  expect(names()).toEqual(["assets", "data", "docs", "src", "queries", "orders.sql", "report.sql", ".gitignore", "package.json", "README.md"]);
+  expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", "queries", "orders.sql", "report.sql", ".gitignore", "package.json", "README.md"]);
   expect(listed(api)).toEqual(["", "src", "src/queries"]);
   await user.click(item("src")); // shut: the folders below go with it
-  expect(names()).toEqual(["assets", "data", "docs", "src", ".gitignore", "package.json", "README.md"]);
+  expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", ".gitignore", "package.json", "README.md"]);
   await user.click(item("src")); // open again: from what it knows
   expect(names()).toContain("orders.sql");
   expect(listed(api)).toEqual(["", "src", "src/queries"]);

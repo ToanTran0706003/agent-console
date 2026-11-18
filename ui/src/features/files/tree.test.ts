@@ -5,14 +5,26 @@ import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
 import { absolutePath, formatSize, isMarkdown, marksOf, rowsOf, rowsOfPaths } from "./tree";
 
-const dir = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "dir" });
-const file = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "file" });
+const dir = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "dir", ignored: false });
+const file = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "file", ignored: false });
 const status = (...files: [string, string, string][]): GitStatus => ({
   branch: "main",
   upstream: null,
   ahead: 0,
   behind: 0,
   files: files.map(([path, index, worktree]): GitFileStatus => ({ path, index, worktree, renamed_from: null })),
+});
+
+// S-SE-8
+test("hiding an ignored open folder removes all its descendants, and hiding a nested file preserves its siblings", () => {
+  const dirs = {
+    "": [{ ...dir("dist"), ignored: true }, dir("src")],
+    dist: [{ ...file("dist/bundle.js"), ignored: true }],
+    src: [{ ...file("src/build.log"), ignored: true }, file("src/main.rs")],
+  };
+  const open = new Set(["dist", "src"]);
+  expect(rowsOf(dirs, open, false).map(row => row.path)).toEqual(["src", "src/main.rs"]);
+  expect(rowsOf(dirs, open).filter(row => row.ignored).map(row => row.path)).toEqual(["dist", "dist/bundle.js", "src/build.log"]);
 });
 
 // S-DT-4

@@ -1065,6 +1065,8 @@ pub struct FileEntry {
     pub name: String,
     pub path: String,
     pub kind: FileKind,
+    #[serde(default)]
+    pub ignored: bool,
 }
 
 /// What the file viewer can show of a file: its text, or why it shows none.
