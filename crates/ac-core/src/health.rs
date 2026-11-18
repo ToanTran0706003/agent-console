@@ -1,7 +1,7 @@
 use std::{
     io::Read,
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -54,6 +54,37 @@ pub fn detect(
             webview: None,
         }
     })
+}
+
+/// The last report per configured CLI paths. A probe starts three processes and waits for the slowest (`codex --version`
+/// is a Node start, about 0.3 s), so `app_info` answers from here; Settings' checks ask for a fresh probe, which also
+/// replaces what is kept. A change of a CLI path is a new key, so it is probed.
+#[derive(Default)]
+pub struct HealthCache(Mutex<Option<(Option<String>, Option<String>, HealthReport)>>);
+
+impl HealthCache {
+    pub fn get(
+        &self,
+        fresh: bool,
+        claude_path: Option<&str>,
+        codex_path: Option<&str>,
+        probe: impl FnOnce(Option<&str>, Option<&str>) -> HealthReport,
+    ) -> HealthReport {
+        // Held while probing: a caller that comes meanwhile waits for this probe instead of starting its own.
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((claude, codex, report)) = &*last {
+            if !fresh && claude.as_deref() == claude_path && codex.as_deref() == codex_path {
+                return report.clone();
+            }
+        }
+        let report = probe(claude_path, codex_path);
+        *last = Some((
+            claude_path.map(str::to_owned),
+            codex_path.map(str::to_owned),
+            report.clone(),
+        ));
+        report
+    }
 }
 
 pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> HealthReport {
@@ -111,6 +142,31 @@ fn version_of_command(mut command: Command, timeout: Duration) -> Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // PERF.md: app_info took 151 ms because every call started the three version probes again.
+    #[test]
+    fn the_cache_probes_once_per_cli_paths_unless_asked_for_a_fresh_probe() {
+        let cache = HealthCache::default();
+        let probes = std::cell::Cell::new(0);
+        let probe = |claude: Option<&str>, _: Option<&str>| {
+            probes.set(probes.get() + 1);
+            HealthReport {
+                git: Some("git version 2.54.0".into()),
+                claude: claude.map(Into::into),
+                codex: None,
+                webview: None,
+            }
+        };
+        let first = cache.get(false, None, None, probe);
+        assert_eq!(cache.get(false, None, None, probe), first);
+        assert_eq!(probes.get(), 1);
+        let other = cache.get(false, Some("D:\\claude.exe"), None, probe);
+        assert_eq!(other.claude.as_deref(), Some("D:\\claude.exe"));
+        assert_eq!(probes.get(), 2);
+        cache.get(true, Some("D:\\claude.exe"), None, probe);
+        cache.get(false, Some("D:\\claude.exe"), None, probe);
+        assert_eq!(probes.get(), 3);
+    }
 
     #[test]
     fn detect_uses_configured_paths_and_reports_issues() {

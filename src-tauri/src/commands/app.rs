@@ -6,13 +6,9 @@ use crate::state;
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
     let core = state::core(&app)?;
-    // The version probes start processes: keep them off the async worker.
+    // The versions come from the last probe (warmed at startup); a first probe starts processes: off the async worker.
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = core.settings.get().map_err(|e| e.to_string())?;
-        let health = ac_core::health::detect_system(
-            settings.claude_path.as_deref(),
-            settings.codex_path.as_deref(),
-        );
+        let health = core.health(false).map_err(|e| e.to_string())?;
         Ok(AppInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             data_dir: core.data_dir.to_string_lossy().into_owned(),
@@ -50,11 +46,8 @@ pub async fn settings_set(app: AppHandle, patch: SettingsPatch) -> Result<Settin
 pub async fn health_check(app: AppHandle) -> Result<ac_core::health::HealthReport, String> {
     let core = state::core(&app)?;
     super::blocking(move || {
-        let settings = core.settings.get()?;
-        let mut report = ac_core::health::detect_system(
-            settings.claude_path.as_deref(),
-            settings.codex_path.as_deref(),
-        );
+        // probes again: Settings' checks run after the user installed or moved a CLI
+        let mut report = core.health(true)?;
         report.webview = tauri::webview_version().ok();
         Ok(report)
     })
