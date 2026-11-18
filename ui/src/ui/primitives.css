@@ -101,6 +101,11 @@
 }
 .textarea { height: auto; min-height: 64px; padding-block: var(--space-2); resize: vertical; }
 .input-compact, .select-compact { height: var(--h-field-compact); padding-inline: var(--space-2); background-color: color-mix(in srgb, var(--input) 50%, transparent); box-shadow: none; font-size: 12px; line-height: 16px; }
+/* A fixed height makes the field's text box as tall as the font's own ascent and descent, and it clips there: the top of
+   a capital's two marks (Ẫ) went. Sized by its line and padding instead, the same 36 and 28 px, the box is the whole line;
+   the compact line is 18 px, as 16 is still under the marks at 12 px. The text stays on the same baseline (UI_AUDIT_4). */
+.input { height: auto; padding-block: calc((var(--h-md) - 22px) / 2); }
+.input.input-compact { height: auto; padding-block: calc((var(--h-field-compact) - 20px) / 2); line-height: 18px; }
 .select {
   appearance: none;
   padding-right: var(--space-8);

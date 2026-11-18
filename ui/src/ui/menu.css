@@ -41,6 +41,7 @@
 [data-theme="dark"] .menu-item.danger:hover, [data-theme="dark"] .menu-item.danger:focus-visible, [data-theme="dark"] .menu-item.confirm { background: color-mix(in srgb, var(--destructive) 20%, transparent); }
 .menu-item.confirm .menu-label { white-space: normal; }
 .menu-item:has(small), .menu-item.confirm { height: auto; }
-.menu-sep { height: 1px; margin: var(--space-1) 0; background: var(--border); }
+/* a border, not a 1px fill: high contrast paints a fill as the canvas, so the line was gone, and keeps a border (UI_AUDIT_4) */
+.menu-sep { height: 0; margin: var(--space-1) 0; border-top: 1px solid var(--border); }
 .menu-head { padding: var(--space-1h) var(--space-2h) 2px; overflow-x: clip; min-width: 0; color: var(--muted-foreground); font: 500 11px/16px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
 .menu-custom { padding: var(--space-1) var(--space-2h); }

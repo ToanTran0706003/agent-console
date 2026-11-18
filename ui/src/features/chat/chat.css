@@ -314,7 +314,7 @@
   background: var(--muted);
   /* Inline code keeps its current half-pixel offset at the default setting. */
   --chat-inline-size: calc(var(--chat-code-size, 12px) + 0.5px);
-  font: 400 var(--chat-inline-size, 12.5px)/18px var(--font-mono);
+  font: 400 var(--chat-inline-size, 12.5px)/calc(var(--chat-inline-size, 12.5px) + 5.5px) var(--font-mono);
 }
 .md blockquote {
   padding-left: 12px;
@@ -529,12 +529,15 @@
   font-size: 11px;
   text-align: center;
 }
+/* centred by auto margins, not translateX(-50%), which puts a button of odd width on half a pixel and blurs its label */
 .tr-jump {
   position: absolute;
   bottom: 16px;
-  left: 50%;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin-inline: auto;
   z-index: var(--z-sticky);
-  transform: translateX(-50%);
   box-shadow: var(--shadow-floating);
 }
 .bub, .tr-tools, .tr-think, .compose textarea {
