@@ -63,9 +63,10 @@
 .gbar > .tooltip-trigger {
   margin-left: auto;
 }
-/* rows are as tall as their panes (S-SV-1), so "show more" sits right after them */
+/* Each row is as tall as its tallest pane's content, and the panes of a row share that height, so the reply boxes line up (S-SV-1, C4). */
 .gridv {
   display: grid;
+  grid-auto-rows: min-content;
   flex: none;
   gap: 12px;
   min-height: 0;
@@ -82,16 +83,12 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 150px;
+  min-height: 88px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--card);
   color: var(--card-foreground);
-}
-/* asleep with nothing unread: its title, its state and the reply box */
-.gp.quiet {
-  min-height: 0;
 }
 .gp.sel {
   outline: 2px solid var(--ring);
@@ -145,10 +142,11 @@
   color: var(--status-success);
 }
 .gp-need {
-  flex: 1;
   min-height: 0;
+  max-height: 56px;
   padding: 0 12px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 18px;
 }

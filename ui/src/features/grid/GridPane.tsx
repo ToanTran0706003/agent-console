@@ -102,7 +102,7 @@ export function GridPane(props: {
           {t(stateKey(s.state))}
         </span>
       </div>
-      {quiet ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
+      {quiet ? null : <div className={`gp-need${pending ? " perm" : ""}`} tabIndex={-1}>{need}</div>}
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">
