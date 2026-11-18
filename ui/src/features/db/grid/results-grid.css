@@ -14,18 +14,12 @@
   line-height: 16px;
 }
 
-.db-grid-toolbar,
 .db-grid-preview-head {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
   padding: var(--space-1) var(--space-2);
   min-height: var(--h-sm);
-}
-
-.db-grid-toolbar {
-  justify-content: flex-end;
-  border-bottom: 1px solid var(--border);
 }
 
 .db-grid-viewport {
@@ -87,6 +81,7 @@
 }
 
 .db-grid-head .db-grid-row-number {
+  justify-content: center;
   background: var(--muted);
 }
 

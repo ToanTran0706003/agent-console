@@ -1,13 +1,14 @@
-import { useLayoutEffect, useRef, type MutableRefObject } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type MutableRefObject, type Ref } from "react";
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, toggleComment } from "@codemirror/commands";
 import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { t } from "../../../i18n";
 import { useUi } from "../../../state/ui";
+import { composing } from "../../../ui/hotkeys";
 import type { QueryCatalog } from "../catalog";
 
 type Range = { from: number; to: number };
@@ -20,9 +21,13 @@ type Props = {
   errorRange?: Range | null;
   label: string;
   selectionRef?: MutableRefObject<(Range & { cursor: number }) | null>;
+  focusRef?: Ref<{ focus(): void }>;
 };
 
 const setError = StateEffect.define<Range | null>();
+// On Windows Ctrl+Enter belongs to the query shortcuts, including when they yield to IME.
+const editorKeymap = defaultKeymap.map(binding =>
+  binding.key === "Mod-Enter" ? { ...binding, key: undefined, mac: "Cmd-Enter" } : binding);
 const sqlHighlight = HighlightStyle.define(defaultHighlightStyle.specs.map(spec =>
   typeof spec.color === "string" ? { ...spec, color: `color-mix(in srgb, ${spec.color} 42%, var(--foreground))` } : spec));
 const errorMark = Decoration.mark({ class: "db-sql-error" });
@@ -66,15 +71,12 @@ export function SqlEditor(props: Props) {
   const external = useRef(false);
   const compartments = useRef({ language: new Compartment(), attributes: new Compartment(), phrases: new Compartment() });
   useLayoutEffect(() => { latest.current = props; });
+  useImperativeHandle(props.focusRef, () => ({ focus: () => view.current?.focus() }), []);
 
   useLayoutEffect(() => {
     const publishSelection = (state: EditorState) => {
       const { from, to, head } = state.selection.main;
       if (latest.current.selectionRef) latest.current.selectionRef.current = { from, to, cursor: head };
-    };
-    const run = (mode: "statement" | "all" | "explain") => () => {
-      latest.current.onRun(mode);
-      return true;
     };
     const config = compartments.current;
     const editor = new EditorView({
@@ -85,13 +87,19 @@ export function SqlEditor(props: Props) {
           lineNumbers(), history(), bracketMatching(), syntaxHighlighting(sqlHighlight),
           search(), autocompletion(), errors,
           config.language.of([]), config.attributes.of([]), config.phrases.of([]),
+          Prec.high(EditorView.domEventHandlers({
+            keydown(event) {
+              if (composing(event) || !event.ctrlKey || event.altKey || event.metaKey) return false;
+              if (event.key === "Enter") latest.current.onRun(event.shiftKey ? "all" : "statement");
+              else if (event.shiftKey && event.key.toLowerCase() === "e") latest.current.onRun("explain");
+              else if (!event.shiftKey && event.key === ".") latest.current.onCancel();
+              else return false;
+              return true;
+            },
+          })),
           keymap.of([
-            { key: "Ctrl-Enter", run: run("statement") },
-            { key: "Ctrl-Shift-Enter", run: run("all") },
-            { key: "Ctrl-Shift-e", run: run("explain") },
-            { key: "Ctrl-.", run: () => { latest.current.onCancel(); return true; } },
             { key: "Ctrl-/", run: toggleComment },
-            ...searchKeymap, ...completionKeymap, ...historyKeymap, ...defaultKeymap,
+            ...searchKeymap, ...completionKeymap, ...historyKeymap, ...editorKeymap,
           ]),
           EditorView.updateListener.of(update => {
             publishSelection(update.state);

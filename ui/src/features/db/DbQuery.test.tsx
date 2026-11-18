@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
@@ -38,6 +38,12 @@ function shortcut(editor: HTMLElement, key: string, shiftKey = false) {
   fireEvent.keyDown(editor, { key, ctrlKey: true, shiftKey, keyCode: key === "E" ? 69 : undefined });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 // S-DB-5, S-DB-6
 test("runs the statement at the cursor, runs all, and closes the renamed tab", async () => {
   const { api, editor } = await openQuery();
@@ -50,7 +56,9 @@ test("runs the statement at the cursor, runs all, and closes the renamed tab", a
   await waitFor(() => expect(api.calls).toContainEqual({
     name: "dbRun", args: [run.args[0], "db-production", "banhang", "select 1; select 42", null],
   }));
-  fireEvent.change(await screen.findByRole("combobox", { name: "Chọn kết quả theo câu lệnh" }), { target: { value: "0" } });
+  const picker = await screen.findByRole("combobox", { name: "Chọn kết quả theo câu lệnh" });
+  expect(picker.parentElement).toHaveClass("select-wrap");
+  fireEvent.change(picker, { target: { value: "0" } });
   expect(await screen.findByRole("gridcell", { name: "1" })).toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole("tab", { name: /Truy vấn 1/ }), { key: "F2" });
   const rename = screen.getByRole("textbox", { name: "Đổi tên truy vấn" });
@@ -58,6 +66,137 @@ test("runs the statement at the cursor, runs all, and closes the renamed tab", a
   fireEvent.keyDown(rename, { key: "Enter" });
   fireEvent.click(screen.getByRole("button", { name: /Đóng.*Kiểm tra/ }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "dbCloseTab", args: [run.args[0]] }));
+});
+
+// S-DB-6
+test("requires both write confirmations as soon as the connection is saved", async () => {
+  const { api, editor } = await openQuery();
+  const reload = vi.spyOn(api, "dbConnectionsList").mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sửa kết nối…" }));
+  const connection = within(screen.getByRole("dialog", { name: "Sửa kết nối" }));
+  fireEvent.click(connection.getByRole("switch", { name: "Cho phép ghi" }));
+  fireEvent.click(connection.getByRole("button", { name: "Bật ghi" }));
+  fireEvent.click(connection.getByRole("button", { name: "Lưu" }));
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  enterSql(editor, "UPDATE don_hang SET x = 1");
+  shortcut(editor, "Enter");
+  const confirm = within(await screen.findByRole("alertdialog", { name: "Xem lại truy vấn ghi" }));
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(0);
+  fireEvent.click(confirm.getByRole("button", { name: "Tiếp tục" }));
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(0);
+  fireEvent.click(confirm.getByRole("button", { name: "Xác nhận chạy" }));
+  expect(await screen.findByText("UPDATE: 1 dòng")).toBeInTheDocument();
+});
+
+// S-DB-6
+test("lets IME run and explain shortcuts through without starting a query", async () => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select 42");
+  const delivered: boolean[] = [];
+  for (const [key, shiftKey] of [["Enter", false], ["Enter", true], ["e", true]] as const) {
+    await act(async () => {
+      delivered.push(fireEvent.keyDown(editor, { key, ctrlKey: true, shiftKey, keyCode: 229 }));
+    });
+  }
+  expect(api.calls.filter(call => call.name === "dbSplit" || call.name === "dbRun")).toEqual([]);
+  expect(delivered).toEqual([true, true, true]);
+});
+
+// S-DB-6
+test("lets IME cancel shortcuts through without cancelling the query", async () => {
+  const api = new FakeApi();
+  const run = api.dbRun.bind(api);
+  const pending = deferred<void>();
+  const running = vi.spyOn(api, "dbRun").mockImplementationOnce(async (...args) => {
+    await pending.promise;
+    return run(...args);
+  });
+  const { editor } = await openQuery(api);
+  enterSql(editor, "select 42");
+  shortcut(editor, "Enter");
+  await waitFor(() => expect(running).toHaveBeenCalled());
+  const cancel = vi.spyOn(api, "dbCancel");
+  const delivered = fireEvent.keyDown(editor, { key: ".", ctrlKey: true, keyCode: 229 });
+  pending.resolve();
+  await screen.findByRole("gridcell", { name: "42" });
+  expect(cancel).not.toHaveBeenCalled();
+  expect(delivered).toBe(true);
+});
+
+// S-DB-6
+test("fetches the next page after cancelling a pending split", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select * from generate_series(1, 1005)");
+  shortcut(editor, "Enter");
+  const grid = await screen.findByRole("grid");
+  const statements = await api.dbSplit("select 1");
+  const pending = deferred<typeof statements>();
+  vi.spyOn(api, "dbSplit").mockReturnValueOnce(pending.promise);
+  shortcut(editor, "Enter");
+  fireEvent.scroll(grid, { target: { scrollTop: 28 * 998 } });
+  expect(api.calls.filter(call => call.name === "dbFetch")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+  pending.resolve(statements);
+  await screen.findByText("Đã hủy");
+  await waitFor(() => expect(grid.getAttribute("aria-rowcount")).toBe("1006"));
+  expect(api.calls.filter(call => call.name === "dbFetch")).toHaveLength(1);
+});
+
+// S-DB-6
+test.each([true, false])("preserves the right focus when a query ends (cancel focused: %s)", async focused => {
+  const api = new FakeApi();
+  const run = api.dbRun.bind(api);
+  const pending = deferred<void>();
+  vi.spyOn(api, "dbRun").mockImplementationOnce(async (...args) => {
+    await pending.promise;
+    return run(...args);
+  });
+  const { editor } = await openQuery(api);
+  enterSql(editor, "select 42");
+  shortcut(editor, "Enter");
+  const cancel = await screen.findByRole("button", { name: "Hủy" });
+  const filter = screen.getByRole("searchbox", { name: "Lọc bảng, view…" });
+  act(() => (focused ? cancel : filter).focus());
+  pending.resolve();
+  await screen.findByRole("gridcell", { name: "42" });
+  expect(document.activeElement === (focused ? editor : filter)).toBe(true);
+});
+
+// S-DB-6
+test.each([
+  ["Kết quả (0)", "Chạy truy vấn để xem kết quả"],
+  ["EXPLAIN", "Chạy EXPLAIN để xem kế hoạch truy vấn"],
+])("describes how to fill the empty %s tab", async (tab, hint) => {
+  await openQuery();
+  fireEvent.click(screen.getByRole("tab", { name: tab }));
+  expect(screen.queryByText(hint)).toBeInTheDocument();
+});
+
+// S-DB-6
+test("shows query status and history text through shared tooltips", async () => {
+  const { editor } = await openQuery();
+  async function tooltip(trigger: HTMLElement) {
+    expect(trigger.closest("[title]")).toBeNull();
+    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(trigger.textContent!);
+    fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
+  }
+  await tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
+  await tooltip(screen.getByText("0 dòng"));
+  await tooltip(screen.getByText("0 ms"));
+  const sql = "UPDATE don_hang SET x = 1";
+  enterSql(editor, sql);
+  shortcut(editor, "Enter");
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("tab", { name: "Lịch sử" }));
+  const entry = await screen.findByRole("button", { name: /UPDATE don_hang/ });
+  await tooltip(within(entry).getByText(sql));
+  const error = entry.querySelector<HTMLElement>(".db-query-warning")!;
+  expect(error).toBeInTheDocument();
+  await tooltip(error);
 });
 
 // S-DB-5, S-DB-6

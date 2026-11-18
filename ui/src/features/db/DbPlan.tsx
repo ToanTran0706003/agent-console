@@ -42,7 +42,7 @@ function readPlan(plan: string) {
 export function DbPlan({ plan }: { plan: string | null }) {
   const t = useT();
   const parsed = useMemo(() => plan === null ? null : readPlan(plan), [plan]);
-  if (!parsed?.roots.length) return <p className="db-query-message db-muted">{t(plan === null ? "db.empty" : "db.query.invalidPlan")}</p>;
+  if (!parsed?.roots.length) return <p className="db-query-message db-muted">{t(plan === null ? "db.query.emptyPlan" : "db.query.invalidPlan")}</p>;
 
   function tree(nodes: Node[]) {
     return <ul className="db-plan-tree">{nodes.map((node, index) => {

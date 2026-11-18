@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setLanguage } from "../../../i18n";
 import { useSessions } from "../../../state/sessions";
@@ -223,6 +224,18 @@ describe("results grid", () => {
     fireEvent.contextMenu(grid, { clientX: 20, clientY: 30 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Sao chép Markdown" }));
     expect(clipboard).toHaveBeenLastCalledWith('| id | payload |\n| --- | --- |\n| a,"b"<br>c | left\\|right |\n|  |  |');
+  });
+
+  // S-DB-6
+  test("opens result actions by keyboard from the first column header", async () => {
+    const user = userEvent.setup();
+    render(<ResultsGrid {...gridProps()} />);
+    const header = screen.getByRole("columnheader", { name: "Số dòng" });
+    const actions = within(header).queryByRole("button", { name: "Thao tác kết quả" });
+    expect(actions).toBeInTheDocument();
+    actions!.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: "Sao chép CSV" })).toBeInTheDocument();
   });
 
   // S-DB-6

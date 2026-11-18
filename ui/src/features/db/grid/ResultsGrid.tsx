@@ -215,8 +215,9 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
   }
 
   function onGridKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.defaultPrevented || composing(e) || !rows.length || (e.target as HTMLElement).getAttribute("role") === "separator") return;
-    const coord = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell;
+    const target = e.target as HTMLElement;
+    if (e.defaultPrevented || composing(e) || !rows.length || target.closest('button, [role="separator"]')) return;
+    const coord = target.closest<HTMLElement>("[data-cell]")?.dataset.cell;
     const [row, col] = coord?.split(":").map(Number) ?? [tabCell.row, tabCell.col];
     const cell = { row: row!, col: col! };
     const move = MOVES[e.key as keyof typeof MOVES];
@@ -298,14 +299,6 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
         closePreview();
       }
     }}>
-      <div className="db-grid-toolbar">
-        <Tooltip content={t("db.grid.actions")}>
-          <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.grid.actions")}
-            aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={e => setMenu(menu && "anchor" in menu ? undefined : { anchor: e.currentTarget })}>
-            <Icon name="dots" size={14} />
-          </button>
-        </Tooltip>
-      </div>
       <div ref={viewport} className="db-grid-viewport" role="grid" aria-label={label} aria-multiselectable="true"
         aria-rowcount={rows.length + 1} aria-colcount={columns.length + 1} tabIndex={rows.length ? -1 : 0}
         onScroll={e => {
@@ -332,7 +325,14 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
           width: layout.width, height: HEADER_HEIGHT + (rows.length + Number(Boolean(loadingMore))) * ROW_HEIGHT,
         }}>
           <div className="db-grid-line db-grid-head" role="row" aria-rowindex={1} style={{ height: HEADER_HEIGHT }}>
-            <div className="db-grid-row-number" role="columnheader" aria-colindex={1} aria-label={t("db.grid.rowNumber")} style={{ width: ROW_NUMBER_WIDTH }}>#</div>
+            <div className="db-grid-row-number" role="columnheader" aria-colindex={1} aria-label={t("db.grid.rowNumber")} style={{ width: ROW_NUMBER_WIDTH }}>
+              <Tooltip content={t("db.grid.actions")}>
+                <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.grid.actions")}
+                  aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={e => setMenu(menu && "anchor" in menu ? undefined : { anchor: e.currentTarget })}>
+                  <Icon name="dots" size={14} />
+                </button>
+              </Tooltip>
+            </div>
             {spacer}
             {columnIndices.map(col => {
               const column = columns[col]!;

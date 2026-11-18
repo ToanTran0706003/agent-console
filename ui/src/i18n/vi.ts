@@ -674,6 +674,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "db.query.pickResult": "Chọn kết quả theo câu lệnh",
   "db.query.rerun": "Chạy lại",
   "db.query.done": "Đã chạy",
+  "db.query.emptyResults": "Chạy truy vấn để xem kết quả",
+  "db.query.emptyPlan": "Chạy EXPLAIN để xem kế hoạch truy vấn",
   "db.query.affected": "{keyword}: {rows} dòng",
   "db.query.truncated": "Chỉ giữ 10 000 dòng đầu",
   "db.query.rowCount": "{rows} dòng",

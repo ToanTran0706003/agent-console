@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbObject } from "../../bindings/DbObject";
 import { useT } from "../../i18n";
@@ -68,6 +68,12 @@ export default function DbView() {
   const mounted = useRef(false);
   const load = useCallback(() => api.dbConnectionsList(), [api]);
   const list = useDbRequest(load);
+  const latestList = useRef<DbConnection[]>([]);
+  const [savedConnections, setSavedConnections] = useState<{ base: DbConnection[]; data: DbConnection[] }>();
+
+  useLayoutEffect(() => {
+    if (list.state.status === "ready") latestList.current = list.state.data;
+  }, [list.state]);
 
   useEffect(() => {
     mounted.current = true;
@@ -117,7 +123,8 @@ export default function DbView() {
 
   if (list.state.status === "loading") return <DbLoading region="view" />;
   if (list.state.status === "error") return <DbFailure error={list.state.error} retry={list.retry} page />;
-  const connections = list.state.data;
+  const listed = list.state.data;
+  const connections = savedConnections?.base === listed ? savedConnections.data : listed;
   const current = connections.find(connection => connection.id === requestedId) ?? connections[0];
   const disconnected = Boolean(current && disconnectedIds.has(current.id));
 
@@ -259,6 +266,13 @@ export default function DbView() {
     {dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
       onClose={() => setDialog(undefined)}
       onSaved={connection => {
+        const base = latestList.current;
+        setSavedConnections(saved => {
+          const data = saved?.base === base ? saved.data : base;
+          return { base, data: data.some(item => item.id === connection.id)
+            ? data.map(item => item.id === connection.id ? connection : item)
+            : [...data, connection] };
+        });
         const previous = dialog.connection;
         if (previous && (previous.host !== connection.host || previous.port !== connection.port ||
           previous.database !== connection.database || previous.username !== connection.username)) {

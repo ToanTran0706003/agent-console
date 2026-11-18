@@ -12,6 +12,7 @@ import { Icon } from "../../ui/Icon";
 import { Menu } from "../../ui/Menu";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
+import { Tooltip } from "../../ui/Tooltip";
 import { SqlEditor } from "./editor/SqlEditor";
 import { ResultsGrid } from "./grid/ResultsGrid";
 import { DbHistory } from "./DbHistory";
@@ -72,6 +73,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const [fetching, setFetching] = useState(false);
   const [menu, setMenu] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const editor = useRef<{ focus(): void }>(null);
   const operation = useRef<"split" | "confirm" | "run" | "cancel" | null>(null);
   const splitCancelled = useRef(false);
   const fetchingPage = useRef(false);
@@ -80,10 +83,12 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const previous = useRef<Request | null>(null);
   const live = useRef(false);
   const unavailable = useRef(blocked);
+  const writeEnabled = useRef(connection.write_enabled);
   const workspace = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; size: number } | null>(null);
   const [editorSize, setEditorSize] = useState(40);
   useLayoutEffect(() => { unavailable.current = blocked; }, [blocked]);
+  useLayoutEffect(() => { writeEnabled.current = connection.write_enabled; }, [connection.write_enabled]);
   useLayoutEffect(() => {
     live.current = true;
     return () => { live.current = false; };
@@ -107,6 +112,11 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       const from = offset + problem.position - 1;
       setErrorRange({ from, to: from + 1 });
     }
+  }
+
+  function finishPhase() {
+    if (active && cancelButton.current === document.activeElement) editor.current?.focus();
+    setPhase(undefined);
   }
 
   async function execute(execution: Execution) {
@@ -135,7 +145,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       await cancelRequest.current?.catch(() => {});
       operation.current = null;
       if (live.current) {
-        setPhase(undefined);
+        finishPhase();
         setCancelError(null);
       }
     }
@@ -160,7 +170,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       if (!live.current) return;
       const execution = queryFor(request, statements);
       if (splitCancelled.current || !execution || unavailable.current) return;
-      if (connection.write_enabled && affectedKinds(execution.statements).length) {
+      if (writeEnabled.current && affectedKinds(execution.statements).length) {
         operation.current = "confirm";
         setConfirm({ execution, step: 1 });
       } else {
@@ -171,7 +181,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     } finally {
       if (operation.current === "split") operation.current = null;
       if (splitCancelled.current && live.current) setError(CANCELLED_BEFORE_RUN);
-      if (live.current) setPhase(undefined);
+      if (live.current) finishPhase();
     }
   }
 
@@ -246,6 +256,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const rowLabel = t("db.query.rowCount", { rows });
   const durationLabel = t("db.query.duration", { ms: run?.duration_ms ?? 0 });
   const writable = run ? !run.read_only : connection.write_enabled;
+  const target = `${connection.name} · ${database}`;
   const disabled = Boolean(phase || confirm || blocked || fetching || !sql.trim());
   const summary = (item: DbRun["results"][number]) => t("db.query.resultOption", {
     index: item.statement + 1, keyword: item.keyword, rows: item.rows_affected ?? item.rows.length,
@@ -254,7 +265,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
 
   return <div className="db-query">
     {blocked}
-    <div className="db-query-toolbar">
+    <div className="db-query-toolbar db-query-controls">
       <button type="button" className="btn btn-sm" onClick={() => void start(currentRequest("statement"))} disabled={disabled} aria-keyshortcuts="Control+Enter">
         <Icon name="play" size={14} />{t("db.query.run")}
       </button>
@@ -269,18 +280,19 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         { kind: "item", label: t("db.query.explain"), onSelect: () => void start(currentRequest("explain")) },
         { kind: "item", label: t("db.query.analyze"), onSelect: () => void start(currentRequest("analyze")) },
       ]} />}
-      {phase && <>
+      <div className="db-query-activity" inert={!phase} aria-hidden={!phase}>
         <span role="status" className="db-query-running"><span className="db-query-spinner" aria-hidden="true" />{t("db.query.running")}</span>
-        <button type="button" className="btn btn-outline btn-sm" disabled={phase === "cancel"} onClick={() => void cancel()} aria-keyshortcuts="Control+.">
+        <button ref={cancelButton} type="button" className="btn btn-outline btn-sm" aria-disabled={phase === "cancel"}
+          onClick={() => { if (phase && phase !== "cancel") void cancel(); }} aria-keyshortcuts="Control+.">
           <Icon name="stop" size={14} />{t("db.query.cancel")}
         </button>
-      </>}
-      <span className="db-query-target db-muted db-ellipsis" title={`${connection.name} · ${database}`}>{connection.name} · {database}</span>
+      </div>
+      <Tooltip content={target}><span className="db-query-target db-muted db-ellipsis">{target}</span></Tooltip>
     </div>
     <div className="db-query-split" ref={workspace}>
       <div className="db-query-editor" style={{ flexBasis: `${editorSize}%` }}>
         <SqlEditor value={sql} label={t("db.query.editor")} onChange={change} selectionRef={selection} completions={completions}
-          errorRange={errorRange} onRun={mode => void start(currentRequest(mode))} onCancel={() => void cancel()} />
+          focusRef={editor} errorRange={errorRange} onRun={mode => void start(currentRequest(mode))} onCancel={() => void cancel()} />
       </div>
       <div className="db-query-divider" role="separator" tabIndex={0} aria-label={t("db.query.split")}
         aria-orientation="horizontal" aria-valuemin={20} aria-valuemax={75} aria-valuenow={editorSize}
@@ -306,21 +318,21 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       {cancelError !== null && <DbFailure error={cancelError} retry={() => void cancel()} />}
       <div className="db-subtabs db-query-subtabs">
         <Tabs<Section> label={t("db.tabSections", { name: label })} value={section} onChange={setSection} controls={id} items={[
-          { value: "results", label: <span className="db-ellipsis">{t("db.query.results", { count: run?.results.length ?? 0 })}</span> },
-          { value: "notices", label: <span className="db-ellipsis">{t("db.query.notices", { count: run?.notices.length ?? 0 })}</span> },
+          { value: "results", label: t("db.query.results", { count: run?.results.length ?? 0 }) },
+          { value: "notices", label: t("db.query.notices", { count: run?.notices.length ?? 0 }) },
           { value: "plan", label: t("db.query.explain") },
           { value: "history", label: t("db.query.history") },
         ]} />
       </div>
       <div id={id} role="tabpanel" aria-label={t("db.query.section", { name: label })} className="db-query-content">
         {section === "results" && (!result || !outcome
-          ? <p className="db-query-message db-muted">{t("db.empty")}</p>
+          ? <p className="db-query-message db-muted">{t(outcome || phase ? "db.empty" : "db.query.emptyResults")}</p>
           : <>
             {outcome.run.results.length > 1 && <div className="db-query-toolbar">
-              <select className="input input-compact db-ellipsis" aria-label={t("db.query.pickResult")} value={resultIndex}
+              <span className="select-wrap"><select className="select select-compact db-ellipsis" aria-label={t("db.query.pickResult")} value={resultIndex}
                 onChange={event => setResultIndex(Number(event.target.value))}>
                 {outcome.run.results.map((item, index) => <option key={index} value={index}>{summary(item)}</option>)}
-              </select>
+              </select></span>
             </div>}
             {lastResult && fetchError !== null && (expired
               ? <div className="db-query-toolbar" role="status">{t("db.error.expired")}
@@ -331,7 +343,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
             {result.columns.length ? <ResultsGrid key={`${tabId}-${outcome.id}-${resultIndex}`}
               columns={result.columns} rows={result.rows} hasMore={lastResult && result.has_more && !expired}
               loadingMore={lastResult && fetching}
-              onLoadMore={lastResult && !blocked && fetchError === null ? () => void loadMore() : undefined}
+              onLoadMore={lastResult && !phase && !confirm && !blocked && !fetching && fetchError === null ? () => void loadMore() : undefined}
               sql={outcome.execution.sql.slice(resultStatement?.from ?? 0, resultStatement?.to)} label={summary(result)} />
               : <p className="db-query-message">{result.rows_affected === null ? t("db.query.done") : t("db.query.affected", {
                 keyword: result.keyword, rows: result.rows_affected,
@@ -350,8 +362,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       </div>
     </div>
     <div className="db-query-status">
-      <span className="db-ellipsis" title={rowLabel}>{rowLabel}</span><span>·</span>
-      <span className="db-ellipsis" title={durationLabel}>{durationLabel}</span><span>·</span>
+      <Tooltip content={rowLabel}><span className="db-ellipsis">{rowLabel}</span></Tooltip><span>·</span>
+      <Tooltip content={durationLabel}><span className="db-ellipsis">{durationLabel}</span></Tooltip><span>·</span>
       <span className={writable ? "db-mode-write" : undefined}>{writable && <Icon name="alert" size={12} />}
         {t(writable ? "db.write" : "db.readonly")}
       </span>

@@ -3,6 +3,7 @@ import type { DbHistoryEntry } from "../../bindings/DbHistoryEntry";
 import { locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { useUi } from "../../state/ui";
+import { Tooltip } from "../../ui/Tooltip";
 import { DbFailure, DbLoading, useDbRequest } from "./requests";
 
 const PAGE_SIZE = 100;
@@ -47,13 +48,13 @@ export function DbHistory({ connectionId, onRestore }: { connectionId: string; o
       {entries.map(entry => {
         const timestamp = new Date(entry.started_at);
         return <li key={entry.id}>
-          <button type="button" className="btn btn-ghost" onClick={() => onRestore(entry.sql)} title={entry.sql}>
-            <code className="db-ellipsis">{entry.sql}</code>
+          <button type="button" className="btn btn-ghost" onClick={() => onRestore(entry.sql)}>
+            <Tooltip content={entry.sql}><code className="db-ellipsis">{entry.sql}</code></Tooltip>
             <span className="db-query-history-meta">
               <time dateTime={entry.started_at}>{Number.isNaN(timestamp.getTime()) ? entry.started_at : date.format(timestamp)}</time>
               <span>{t(entry.source === "agent" ? "db.query.agent" : "db.query.user")}</span>
               {entry.duration_ms !== null && <span>{t("db.query.duration", { ms: entry.duration_ms })}</span>}
-              {entry.error ? <span className="db-ellipsis db-query-warning" title={entry.error}>{entry.error}</span>
+              {entry.error ? <Tooltip content={entry.error}><span className="db-ellipsis db-query-warning">{entry.error}</span></Tooltip>
                 : entry.rows !== null && <span>{t("db.query.rowCount", { rows: entry.rows })}</span>}
             </span>
           </button>

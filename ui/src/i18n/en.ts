@@ -693,6 +693,8 @@ export const en = {
   "db.query.pickResult": "Select statement result",
   "db.query.rerun": "Run again",
   "db.query.done": "Completed",
+  "db.query.emptyResults": "Run a query to see results",
+  "db.query.emptyPlan": "Run EXPLAIN to see the query plan",
   "db.query.affected": "{keyword}: {rows} rows",
   "db.query.truncated": "Only the first 10,000 rows are kept",
   "db.query.rowCount": "{rows} rows",
