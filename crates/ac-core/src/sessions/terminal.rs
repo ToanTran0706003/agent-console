@@ -236,6 +236,17 @@ impl TerminalRuntime {
         self.sleep_locked(session_id)
     }
 
+    /// "Dừng" in Settings › Terminal: a PTY that runs a terminal session is put to sleep (a user stop, so no error
+    /// state and no toast, S-NT-2); any other PTY (a chat session's shell, a sign-in) is just killed.
+    pub fn kill(&self, key: &str) -> Result<()> {
+        let session_pty = self.trackers.lock().unwrap().contains_key(key);
+        if session_pty {
+            self.sleep(key)
+        } else {
+            self.pty.kill(key)
+        }
+    }
+
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);

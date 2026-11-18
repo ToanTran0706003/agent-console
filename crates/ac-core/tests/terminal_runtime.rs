@@ -164,6 +164,30 @@ fn notify_deleting_running_sessions_sleeps_them_before_removal() {
     }
 }
 
+// S-NT-2: "Dừng" in Settings › Terminal is a user stop, never an error toast.
+#[test]
+fn notify_killing_a_session_pty_from_settings_sleeps_it() {
+    let t = test_core(false);
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("cmd.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let s = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    assert!(t.core.pty.is_alive(&s.id));
+    t.core.terminal.kill(&s.id).unwrap();
+    wait_until(Duration::from_secs(10), || !t.core.pty.is_alive(&s.id));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        t.core.sessions.get(&s.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!t.sink.events().iter().any(|event| matches!(event, CoreEvent::SessionChanged(session)
+        if session.id == s.id && matches!(session.state, SessionState::Error | SessionState::Exited))));
+}
+
 // S-NT-2
 #[test]
 fn notify_shutdown_can_report_a_terminal_exit() {
