@@ -146,7 +146,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-DB-3: query engine is package DB-R2 (docs/design/DB_CLIENT.md §11), not started.
 - S-DB-4: agent tool is package DB-R3, not started.
 - S-DB-5: UI shell is package DB-U1, waiting for the DB-R1 contract (BOARD 16:08).
-- S-DB-6: IPC coverage includes the save dialog and export. The editor and grid are still planned for DB-U2 query/grid.
 - S-DB-7: settings pane is package DB-U3, after DB-R3.
 - S-DB-8: project binding is package DB-U3, after DB-R3.
 - S-DB-9: agent activity list and tool card are package DB-U3, after DB-R3.
