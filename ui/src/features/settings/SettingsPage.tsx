@@ -94,6 +94,10 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       el.classList.add("settings-target-highlight");
       const scroll = () => { el.scrollIntoView?.({ block: "center" }); };
       scroll();
+      const control = [...el.querySelectorAll<HTMLElement>('select, input, textarea, button, [role="switch"], [tabindex]:not([tabindex="-1"])')]
+        .find(node => node.tabIndex >= 0 && !node.matches(":disabled, [type=hidden]") && !node.closest("[hidden], [inert]"));
+      if (!control) el.tabIndex = -1;
+      (control ?? el).focus({ preventScroll: true });
       frame = requestAnimationFrame(scroll);
       timer = setTimeout(() => { el.classList.remove("settings-target-highlight"); }, SETTINGS_TARGET_HIGHLIGHT_MS);
       return true;

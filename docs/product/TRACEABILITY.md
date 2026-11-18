@@ -150,10 +150,10 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-DB-8: project binding is package DB-U3, after DB-R3.
 - S-DB-9: agent activity list and tool card are package DB-U3, after DB-R3.
 - S-SE-3: Terminal, spawn environment, proxy is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-4: Agents pane is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
+- S-SE-4: Agents pane is implemented and covered by AgentsSection and start-mode tests.
 - S-SE-5: Git prefix, worktree location, projects, session lifecycle is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-6: Shortcuts: rebinding is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-7: Chat appearance, sending behavior and per-turn diff summaries are covered. The New divider awaits a last-seen sequence in the UI store; only the unread boolean is exposed today.
+- S-SE-7: Chat appearance, sending behavior, per-turn diff summaries and the New divider using the last-seen sequence in the UI store are implemented and covered by tests.
 - S-SE-8: Appearance, sidebar, status bar is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-9: Notifications is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-10: General: confirmations, Open in is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.

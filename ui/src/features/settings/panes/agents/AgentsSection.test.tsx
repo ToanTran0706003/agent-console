@@ -11,6 +11,17 @@ import css from "./agents.css?raw";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-4
+it("offers Blank after Claude and Codex and saves it from a Claude default", async () => {
+  const api = new FakeApi();
+  api.seed.settings.default_agent = "claude";
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const select = await screen.findByLabelText("Default agent");
+  expect(within(select).getAllByRole("option").map(option => option.getAttribute("value"))).toEqual(["claude", "codex", "blank"]);
+  await user.selectOptions(select, "blank");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_agent: "blank" }] });
+});
+
+// S-SE-4
 it("renders the Agents groups in order (single-row settings share one untitled group), with a searchable anchor and description on every row", async () => {
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
   await screen.findByLabelText("Default agent");

@@ -8,6 +8,7 @@ import { SettingsPage } from "../../SettingsPage";
 import { SettingsEffects } from "../../SettingsEffects";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
+import settingsCss from "../../settings.css?raw";
 
 // S-SE-8
 it("shows the Git-ignored files switch and saves it while preserving other appearance preferences", async () => {
@@ -34,7 +35,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
     "general.theme", "general.language", "general.scale", "appearance.font",
-    "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
+    "appearance.cardLayout", "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
     "appearance.cache", "appearance.ttl", "appearance.tray",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
@@ -100,7 +101,7 @@ it("preserves two edits to the same block while the first save is still pending"
 // S-SE-8
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(12);
+  expect(pane.entries).toHaveLength(13);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -111,6 +112,83 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
   for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại", "gitignore", "bỏ qua"]) {
     expect(searchSettings(query, index).length, query).toBeGreaterThan(0);
   }
+});
+
+// S-SE-8
+it("hides scale Reset at 100, shows it at 110, and saves 100 when clicked", async () => {
+  setLanguage("en");
+  const { api, user, container } = renderWithApi(<><style>{settingsCss}</style><SettingsPage initialSection="appearance" /></>);
+  const scale = await screen.findByLabelText("Interface scale");
+  const resetSlot = container.querySelector(".settings-scale-reset")!;
+  expect(resetSlot).toBeInTheDocument();
+  expect(getComputedStyle(resetSlot).visibility).toBe("hidden");
+  expect(getComputedStyle(scale.parentElement!).flex).toBe("1 1 0%");
+  expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  await user.selectOptions(scale, "110");
+  const reset = await screen.findByRole("button", { name: "Reset" });
+  expect(reset).toHaveClass("btn", "btn-ghost", "btn-sm");
+  await user.click(reset);
+  await waitFor(() => expect(scale).toHaveValue("100"));
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ ui_scale: 100 }] });
+  expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+});
+
+// S-SE-8
+it("associates scale shortcuts and save errors with the select and keeps the alert icon", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const scale = await screen.findByLabelText("Interface scale");
+  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl = larger / Ctrl - smaller / Ctrl 0 reset`);
+  api.failNext("settingsSet", "Cannot save scale");
+  await user.selectOptions(scale, "110");
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent("Cannot save scale");
+  expect(error.querySelector("svg")).toBeInTheDocument();
+  expect(scale).toHaveAttribute("aria-invalid", "true");
+  expect(scale.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+});
+
+// S-SE-8
+it.each(["en", "vi"] as const)("shows scale shortcuts in the description with localized actions in %s", async language => {
+  setLanguage(language);
+  const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText(t("settings.uiScale"));
+  const description = container.querySelector('[data-row="general.scale"] .settings-label')!;
+  expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl =", "Ctrl -", "Ctrl 0"]);
+  for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
+});
+
+// S-SE-8
+it("saves Compact card layout while preserving sidebar siblings and reflects external store changes", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.settings.sidebar = { ...api.seed.settings.sidebar, collapsed: true, show_done: true, sort_by: "name" };
+  const originalSidebar = { ...api.seed.settings.sidebar };
+  const { user } = renderWithApi(<SettingsPage initialSection="appearance" />, api);
+  const group = await screen.findByRole("radiogroup", { name: "Card layout" });
+  const compact = within(group).getByRole("radio", { name: t("sidebar.layoutCompact") });
+  const detailed = within(group).getByRole("radio", { name: t("sidebar.layoutDetailed") });
+  expect(detailed).toHaveAttribute("aria-checked", "true");
+  await user.click(compact);
+  await waitFor(() => expect(compact).toHaveAttribute("aria-checked", "true"));
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ sidebar: { ...originalSidebar, layout: "compact" } }] });
+  act(() => useSettings.getState().set({ ...api.seed.settings, sidebar: { ...originalSidebar, layout: "detailed" } }));
+  expect(detailed).toHaveAttribute("aria-checked", "true");
+  detailed.focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(compact).toHaveAttribute("aria-checked", "true"));
+  expect(compact).toHaveFocus();
+});
+
+// S-SE-8
+it("reports a card-layout save failure inline and retains the saved layout", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const group = await screen.findByRole("radiogroup", { name: "Card layout" });
+  api.failNext("settingsSet", "Cannot save layout");
+  await user.click(within(group).getByRole("radio", { name: t("sidebar.layoutCompact") }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save layout");
+  expect(within(group).getByRole("radio", { name: t("sidebar.layoutDetailed") })).toHaveAttribute("aria-checked", "true");
 });
 
 // S-SE-8

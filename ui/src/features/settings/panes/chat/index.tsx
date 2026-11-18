@@ -4,6 +4,8 @@ import { useT } from "../../../../i18n";
 import { errorText } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
+import { useUi } from "../../../../state/ui";
+import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
 import { TextControl, type PreferenceProps } from "../../controls";
 import { NumberField } from "../../primitives/NumberField";
@@ -17,53 +19,68 @@ import "./chat.css";
 const defaults = SETTINGS_BLOCK_DEFAULTS.chat;
 const appearance = ({ contrast, font_family, font_size, code_font_size, width }: ChatSettings) => ({ contrast, font_family, font_size, code_font_size, width });
 
-export function ChatSection({ visible }: PreferenceProps) {
+export function ChatSection({ settings, visible }: PreferenceProps) {
   const t = useT();
   const [block, setBlock] = useSettingsBlock("chat");
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [contrast, setContrast] = useState(block.contrast);
   const pending = useRef(Promise.resolve(true));
   useEffect(() => setContrast(block.contrast), [block.contrast]);
   // Blur may write just before Reset. Serialize writes and merge against the latest complete block.
-  const write = (patch: Partial<ChatSettings>) => {
+  const write = (id: string | string[], patch: Partial<ChatSettings>) => {
+    const ids = typeof id === "string" ? [id] : id;
+    const report = (error: string) => setErrors(previous => ({ ...previous, ...Object.fromEntries(ids.map(row => [row, error])) }));
     const next = pending.current.then(async () => {
-      setError("");
       try {
         await setBlock({ ...(useSettings.getState().settings?.chat ?? defaults), ...patch });
+        report("");
         return true;
-      } catch (e) { setError(errorText(e)); return false; }
+      } catch (e) { report(errorText(e)); return false; }
     });
     pending.current = next;
     return next;
   };
   const commitContrast = () => {
-    if (contrast !== block.contrast) void write({ contrast });
+    if (contrast !== block.contrast) void write("chat.contrast", { contrast });
   };
   const changed = Object.entries(appearance(defaults)).some(([key, value]) => block[key as keyof ChatSettings] !== value);
   return <>
-    <SettingsGroup title={t("settings.c.appearance")} action={changed && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void write(appearance(defaults))}>{t("settings.c.reset")}</button>}>
-      {visible("chat.contrast") && <SettingsRow id="chat.contrast" label={t("settings.c.contrast")} description={t("settings.c.contrastDescription")} error={error}>
+    <SettingsGroup title={t("settings.c.appearance")} action={changed && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void write(["chat.contrast", "chat.font", "chat.size", "chat.codeSize", "chat.width"], appearance(defaults))}>{t("settings.c.reset")}</button>}>
+      {visible("chat.contrast") && <SettingsRow id="chat.contrast" label={t("settings.c.contrast")} description={t("settings.c.contrastDescription")} error={errors["chat.contrast"]}>
         <input id="chat.contrast" className="chat-contrast-slider" type="range" min={50} max={150} step={1} value={contrast} onChange={e => setContrast(Number(e.target.value))} onPointerUp={commitContrast} onKeyUp={commitContrast} onBlur={commitContrast} />
         <output className="chat-contrast-value" htmlFor="chat.contrast">{contrast}%</output>
       </SettingsRow>}
-      {visible("chat.font") && <SettingsRow id="chat.font" label={t("settings.c.font")} description={t("settings.c.fontDescription")}>
-        <TextControl id="chat.font" value={block.font_family} placeholder={t("settings.c.appFont")} save={font_family => write({ font_family: font_family.trim() })} />
+      {visible("chat.font") && <SettingsRow id="chat.font" label={t("settings.c.font")} description={t("settings.c.fontDescription")} error={errors["chat.font"]}>
+        <TextControl id="chat.font" value={block.font_family} placeholder={t("settings.c.appFont")} save={font_family => write("chat.font", { font_family: font_family.trim() })} />
       </SettingsRow>}
-      {visible("chat.size") && <NumberField id="chat.size" label={t("settings.c.size")} description={t("settings.c.sizeDescription")} value={block.font_size} min={12} max={20} integer suffix={t("settings.c.px")} onChange={font_size => void write({ font_size })} />}
-      {visible("chat.codeSize") && <NumberField id="chat.codeSize" label={t("settings.c.codeSize")} description={t("settings.c.codeSizeDescription")} value={block.code_font_size} min={10} max={18} integer suffix={t("settings.c.px")} onChange={code_font_size => void write({ code_font_size })} />}
-      {visible("chat.width") && <SettingsRow id="chat.width" label={t("settings.c.width")} description={t("settings.c.widthDescription")}>
-        <Segmented label={t("settings.c.width")} value={block.width} options={(["comfortable", "wide", "full"] as const).map(value => ({ value, label: t(`settings.c.${value}`) }))} onChange={width => void write({ width })} />
+      {visible("chat.size") && <NumberField id="chat.size" label={t("settings.c.size")} description={t("settings.c.sizeDescription")} error={errors["chat.size"]} value={block.font_size} min={12} max={20} integer suffix={t("settings.c.px")} onChange={font_size => void write("chat.size", { font_size })} />}
+      {visible("chat.codeSize") && <NumberField id="chat.codeSize" label={t("settings.c.codeSize")} description={t("settings.c.codeSizeDescription")} error={errors["chat.codeSize"]} value={block.code_font_size} min={10} max={18} integer suffix={t("settings.c.px")} onChange={code_font_size => void write("chat.codeSize", { code_font_size })} />}
+      {visible("chat.width") && <SettingsRow id="chat.width" label={t("settings.c.width")} description={t("settings.c.widthDescription")} error={errors["chat.width"]}>
+        <Segmented label={t("settings.c.width")} value={block.width} options={(["comfortable", "wide", "full"] as const).map(value => ({ value, label: t(`settings.c.${value}`) }))} onChange={width => void write("chat.width", { width })} />
       </SettingsRow>}
     </SettingsGroup>
     <SettingsGroup title={t("settings.c.sending")}>
-      {(["enter_queues", "scroll_on_send"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
-        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
+      {(["enter_queues", "scroll_on_send"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)} error={errors[`chat.${key}`]}>
+        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write(`chat.${key}`, { [key]: checked })} />
       </SettingsRow>)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.c.transcript")}>
-      {(["mark_new", "turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
-        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
+      {(["mark_new", "turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)} error={errors[`chat.${key}`]}>
+        <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write(`chat.${key}`, { [key]: checked })} />
       </SettingsRow>)}
+    </SettingsGroup>
+    <SettingsGroup>
+      {visible("chat.startModes") && <SettingsRow id="chat.startModes" label={t("settings.c.startModes")} description={t("settings.c.startModesDescription")}>
+        <div className="chat-start-modes">
+          {(["claude", "codex"] as const).map(agent => {
+            const mode = settings[`${agent}_defaults`].permission_mode;
+            return <span key={agent} className={mode === "bypass" ? "mode-bypass" : undefined}>
+              {mode === "bypass" && <Icon name="alert" size={14} />}{t(`agent.${agent}`)}: {t(`mode.${mode}`)}
+            </span>;
+          })}
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: "agents", sectionId: "agents.claude.mode" })}>{t("settings.c.changeInAgents")}</button>
+        </div>
+      </SettingsRow>}
     </SettingsGroup>
   </>;
 }
@@ -81,6 +98,7 @@ export const pane = {
     { id: "chat.scroll_on_send", titleKey: "settings.c.scroll_on_send", descKey: "settings.c.scroll_on_sendDescription", keywords: ["scroll send latest", "cuộn khi gửi"] },
     { id: "chat.mark_new", titleKey: "settings.c.mark_new", descKey: "settings.c.mark_newDescription", keywords: ["new line unread divider", "vạch mới", "chưa đọc"] },
     { id: "chat.turn_diffs", titleKey: "settings.c.turn_diffs", descKey: "settings.c.turn_diffsDescription", keywords: ["turn diff summary", "tóm tắt thay đổi"] },
+    { id: "chat.startModes", titleKey: "settings.c.startModes", descKey: "settings.c.startModesDescription", keywords: ["permission", "mode", "start", "quyền", "chế độ", "khởi động"] },
   ],
   Component: ChatSection,
 } satisfies SettingsPane;
