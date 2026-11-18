@@ -12,7 +12,7 @@ it("S-SE-9 the master switch writes the whole block and gates the per-kind toggl
   const master = await screen.findByRole("switch", { name: "Notifications" });
   expect(screen.getByLabelText("Needs permission")).toBeEnabled();
   await user.click(master);
-  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notifications: { enabled: false, suppress_when_focused: true } }] });
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notifications: { enabled: false, suppress_when_focused: true, session_error: true, session_exited: true } }] });
   expect(await screen.findByLabelText("Needs permission")).toBeDisabled();
   expect(screen.getByLabelText("Turn finished")).toBeDisabled();
   expect(screen.getByLabelText("Quiet while you are looking at the session")).toBeDisabled();
@@ -25,7 +25,7 @@ it("S-SE-9 suppress-while-focused writes the block; every row has a description"
   setLanguage("en");
   const { api, user, container } = renderWithApi(<SettingsPage initialSection="notifications" />);
   await user.click(await screen.findByRole("switch", { name: "Quiet while you are looking at the session" }));
-  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notifications: { enabled: true, suppress_when_focused: false } }] });
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notifications: { enabled: true, suppress_when_focused: false, session_error: true, session_exited: true } }] });
   for (const entry of pane.entries) {
     expect(entry.descKey, entry.id).toBeTruthy();
     expect(container.querySelector(`[data-settings-section="${entry.id}"] .settings-description`), entry.id).not.toBeNull();
