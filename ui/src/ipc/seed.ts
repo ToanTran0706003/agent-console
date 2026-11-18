@@ -100,6 +100,8 @@ export type Seed = {
    * refuses (binary, or over 1 MB) with the size it claims. A session that is not here has an empty folder. Seeded: `s-run`.
    */
   filesBySession: Record<string, Record<string, FakeFile>>;
+  /** Paths flagged by Git in the fake's listings; a folder also flags its descendants. */
+  ignoredPathsBySession?: Record<string, string[]>;
 };
 
 /** A file of the fake's folders: its text, or a stand-in the viewer refuses. */
@@ -171,6 +173,7 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     pinned: false,
     ticket: null,
     unread: false,
+    last_seen_seq: null,
     created_at: at(8),
     updated_at: at(8),
     permission_mode: "ask",
@@ -199,6 +202,7 @@ function seedSessions(projects: Project[]): Session[] {
     s("s-wait", "b", "b-main", "uat-95", "UAT-95 làm tròn tiền", {
       creature: "dolphin",
       unread: true,
+      last_seen_seq: 16,
       note: "check totals",
       ticket: "UAT-95",
       work_status: "in_review",
@@ -390,7 +394,9 @@ export function defaultSeed(): Seed {
     filesBySession: {
       "s-run": {
         "README.md": "# Tối ưu truy vấn\n\nDanh sách đơn hàng tải chậm vì quét cả bảng.\n\n- thêm chỉ mục theo ngày giao\n- đo lại bằng `EXPLAIN`\n\n```sql\nCREATE INDEX ix_orders_delivery_date ON orders (delivery_date DESC);\n```\n",
-        ".gitignore": "target/\n*.log\n",
+        ".gitignore": "target/\n*.log\nnode_modules/\ndist/\n",
+        "node_modules/demo/index.js": "export {};\n",
+        "dist/bundle.js": "console.log('demo');\n",
         "package.json": '{\n  "name": "demo-toi-uu-truy-van",\n  "private": true\n}\n',
         "src/queries/orders.sql": "SELECT id, total, delivery_date\nFROM orders\nWHERE delivery_date > now() - interval '30 days'\nORDER BY delivery_date DESC;\n",
         "src/queries/report.sql": "SELECT customer_id, sum(total) AS revenue\nFROM orders\nGROUP BY customer_id;\n",
@@ -399,6 +405,7 @@ export function defaultSeed(): Seed {
         "data/dump.sql": { refuse: "too_large", size: 5 * 1024 * 1024 },
       },
     },
+    ignoredPathsBySession: { "s-run": ["node_modules", "dist"] },
     usage: [
       // resets in the future (three days; two hours) whenever the seed is built, so the popover has a time to show
       { account_id: "system:claude", provider: "claude", window: "seven_day", used_percent: 82, resets_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString() },

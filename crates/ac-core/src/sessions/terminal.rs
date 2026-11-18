@@ -509,6 +509,7 @@ mod tests {
             pinned: false,
             ticket: None,
             unread: false,
+            last_seen_seq: None,
             created_at: String::new(),
             updated_at: String::new(),
             permission_mode: Default::default(),

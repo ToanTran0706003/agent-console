@@ -433,6 +433,7 @@ export class FakeApi implements Api {
       pinned: false,
       ticket: null,
       unread: false,
+      last_seen_seq: null,
       created_at: now,
       updated_at: now,
       permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
@@ -484,9 +485,7 @@ export class FakeApi implements Api {
 
   async sessionOpen(id: string): Promise<TranscriptItem[]> {
     this.log("sessionOpen", id);
-    const session = this.sessionById(id);
-    session.unread = false;
-    this.emit("session-changed", structuredClone(session));
+    this.setUnread(id, false);
     return structuredClone(this.seed.transcripts[id] ?? []);
   }
 
@@ -846,6 +845,10 @@ export class FakeApi implements Api {
   private setUnread(id: string, unread: boolean): void {
     const session = this.sessionById(id);
     session.unread = unread;
+    if (!unread) {
+      const items = this.seed.transcripts[id] ?? [];
+      session.last_seen_seq = items.reduce<number | null>((max, item) => max === null ? item.seq : Math.max(max, item.seq), null);
+    }
     this.emit("session-changed", structuredClone(session));
   }
 
@@ -1533,7 +1536,7 @@ export class FakeApi implements Api {
     for (const path of Object.keys(files)) {
       if (!path.startsWith(prefix)) continue;
       const [name = "", ...rest] = path.slice(prefix.length).split("/");
-      found.set(name, { name, path: prefix + name, kind: rest.length > 0 ? "dir" : "file" });
+      found.set(name, { name, path: prefix + name, kind: rest.length > 0 ? "dir" : "file", ignored: this.fileIgnored(sessionId, prefix + name) });
     }
     if (folder !== "" && found.size === 0) throw new Error(folder in files ? `${folder} is not a folder` : `not found: ${folder}`);
     return [...found.values()].sort((a, b) => Number(a.kind === "file") - Number(b.kind === "file") || byName(a.name, b.name));
@@ -1560,9 +1563,13 @@ export class FakeApi implements Api {
     const needle = query.trim().toLowerCase();
     if (needle === "") return { paths: [], truncated: false };
     const paths = Object.keys(this.folderFiles(sessionId))
-      .filter(p => p.toLowerCase().includes(needle))
+      .filter(p => !this.fileIgnored(sessionId, p) && p.toLowerCase().includes(needle))
       .sort(byName);
     return { paths: paths.slice(0, 300), truncated: paths.length > 300 };
+  }
+
+  private fileIgnored(sessionId: string, path: string): boolean {
+    return (this.seed.ignoredPathsBySession?.[sessionId] ?? []).some(ignored => path === ignored || path.startsWith(`${ignored}/`));
   }
 
   private folderFiles(sessionId: string) {
