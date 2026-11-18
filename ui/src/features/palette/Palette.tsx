@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { FileMatches } from "../../bindings/FileMatches";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
@@ -11,20 +14,48 @@ import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
-import { buildResults, type PaletteItem } from "./search";
+import { buildResults, type Group, type PaletteItem } from "./search";
 import "./palette.css";
+
+const FILE_LIMIT = 50;
 
 export function Palette() {
   const open = useUi(s => s.paletteOpen);
+  useHotkey("mod+p", () => useUi.getState().setPaletteOpen(true, "files"), { allowInInput: true });
   return open ? <OpenPalette /> : null;
+}
+
+function useFileSearch(sessionId: string | undefined, query: string) {
+  const api = useApi();
+  const [result, setResult] = useState<{ sessionId: string; query: string; data: FileMatches | { error: string } }>();
+  useEffect(() => {
+    setResult(undefined);
+    if (!sessionId || !query) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      const finish = (data: FileMatches | { error: string }) => {
+        if (active) setResult({ sessionId, query, data });
+      };
+      void api.filesFind(sessionId, query).then(finish, e => finish({ error: errorText(e) }));
+    }, 100);
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, sessionId, query]);
+  return result && result.sessionId === sessionId && result.query === query ? result.data : undefined;
 }
 
 function OpenPalette() {
   const t = useT();
   const byId = useSessions(s => s.byId);
   const projects = useProjects(s => s.projects);
+  const filesMode = useUi(s => s.paletteMode === "files");
+  const currentSessionId = useUi(s => s.currentSessionId);
+  const session = filesMode && currentSessionId ? byId[currentSessionId] : undefined;
   const [query, setQuery] = useState("");
-  const searchError = useSessionSearchSource(query);
+  const sessionSearchError = useSessionSearchSource(filesMode ? "" : query);
+  const fileResult = useFileSearch(session?.id, query.trim());
+  const matches = fileResult && "paths" in fileResult ? fileResult : undefined;
+  const fileError = fileResult && "error" in fileResult ? fileResult.error : undefined;
+  const searchError = filesMode ? fileError : sessionSearchError;
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -38,6 +69,11 @@ function OpenPalette() {
   };
   const action = (id: string, title: string, icon: PaletteItem["icon"], run: () => void, kbd?: string): PaletteItem =>
     ({ id, title, icon, run, kbd, badge: t("palette.action") });
+  const goToFile = action("go-to-file", t("palette.goToFile"), "file", () => {
+    setQuery("");
+    setSelected(0);
+    useUi.getState().setPaletteMode("files");
+  }, "Ctrl+P");
   const actions: PaletteItem[] = [
     action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid")),
     action("new", t("create.title"), "plus", () => useUi.getState().openCreate({ projectId: currentProject() }), "Ctrl+N"),
@@ -54,18 +90,46 @@ function OpenPalette() {
       const ui = useUi.getState();
       ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
+    goToFile,
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
   ];
-  const groups = buildResults(query, {
+  const groups: Group[] = filesMode ? [] : buildResults(query, {
     sessions: Object.values(byId), projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
   }, t);
+  const paths = matches?.paths.slice(0, FILE_LIMIT) ?? [];
+  if (session && paths.length) {
+    groups.push({
+      id: "files",
+      label: t("details.tab.files"),
+      items: paths.map(path => {
+        const split = path.lastIndexOf("/");
+        return {
+          id: path, icon: "file", title: path.slice(split + 1), sub: path.slice(0, Math.max(0, split)), badge: "",
+          run: () => {
+            const ui = useUi.getState();
+            if (ui.view !== "chat" || ui.currentSessionId !== session.id) ui.openSession(session.id);
+            ui.openViewer({ kind: "file", sessionId: session.id, path });
+          },
+        };
+      }),
+    });
+  }
+  const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile") : t("palette.title");
+  const emptyLine = filesMode
+    ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.empty") : ""
+    : t("palette.empty");
   const items = groups.flatMap(g => g.items);
   const mixedKinds = query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const run = (item = items[index]) => {
     if (!item) return;
-    close();
+    if (filesMode) {
+      item.run();
+      close();
+      return;
+    }
+    if (item !== goToFile) close();
     item.run();
   };
   const options = { allowInInput: true, allowWithOverlay: true, enabled: isTop };
@@ -75,22 +139,22 @@ function OpenPalette() {
   // a block body: Chromium answers scrollIntoView() with a Promise, and an effect must return a clean-up function or nothing
   useEffect(() => {
     row.current?.scrollIntoView?.({ block: "nearest" });
-  }, [index, query]);
+  }, [index, query, items[index]?.id]);
 
   let next = 0;
   return (
-    <Modal id={id} variant="palette" title={t("palette.title")} onClose={close}>
+    <Modal id={id} variant="palette" title={title} onClose={close}>
         <div className="palette-input">
           <Icon name="search" size={20} />
-          <input ref={input} autoFocus role="combobox" aria-label={t("palette.title")} aria-autocomplete="list" aria-expanded="true"
+          <input ref={input} autoFocus role="combobox" aria-label={title} aria-autocomplete="list" aria-expanded="true"
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
-            placeholder={t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
+            placeholder={filesMode ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
         {searchError && <p role="alert" className="settings-error">{searchError}</p>}
-        <div id={listId} role="listbox" aria-label={t("palette.title")} className="palette-list">
+        <div id={listId} role="listbox" aria-label={title} className="palette-list">
           {groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>
-              <div className="palette-heading" aria-hidden="true">{group.label}</div>
+              {!filesMode && <div className="palette-heading" aria-hidden="true">{group.label}</div>}
               {group.items.map(item => {
                 const i = next++;
                 const session = byId[item.id];
@@ -106,12 +170,17 @@ function OpenPalette() {
               })}
             </div>
           ))}
-          {items.length === 0 && <div className="palette-empty">{t("palette.empty")}</div>}
+          {items.length === 0 && emptyLine && <div className="palette-empty">{emptyLine}</div>}
         </div>
         <div className="palette-footer">
-          <span><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> {t("palette.move")}</span>
-          <span><kbd className="kbd">Enter</kbd> {t("palette.open")}</span>
-          <span><kbd className="kbd">Esc</kbd> {t("palette.close")}</span>
+          {matches && (matches.truncated || matches.paths.length > FILE_LIMIT) && (
+            <div className="palette-file-limit">{t("palette.filesTruncated", { n: paths.length })}</div>
+          )}
+          <div className="palette-keys">
+            <span><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> {t("palette.move")}</span>
+            <span><kbd className="kbd">Enter</kbd> {t("palette.open")}</span>
+            <span><kbd className="kbd">Esc</kbd> {t("palette.close")}</span>
+          </div>
         </div>
     </Modal>
   );

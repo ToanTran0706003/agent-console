@@ -138,6 +138,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 - **S-PA-1** Centered dialog, input "Search sessions, projects, settings and actions…", groups: "Needs you & recent" (no query) / "Sessions", "Projects", "Actions & settings", and last "Create worktree “<query>”" when a query is typed.
 - **S-PA-2** Matching is case- and diacritic-insensitive (Vietnamese: `đ` = `d`) over session title, branch, ticket, project name, action names.
 - **S-PA-3** ↑↓ move (wrap), Enter runs, Esc closes, hover selects; footer shows the keys.
+- **S-PA-4** Ctrl+P or the palette’s “Go to file…” action opens the palette in file mode for the current session’s folder. A non-empty query searches after a short delay, keeps only the latest reply, and shows up to 50 matches with their folders and a note when results are truncated. Enter or click opens the file in its session’s main area. With no session or an empty query, show a prompt without searching.
 
 ## 12. Status bar
 
