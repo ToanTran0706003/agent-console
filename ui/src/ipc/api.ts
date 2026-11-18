@@ -127,6 +127,8 @@ export interface Api {
   openInEditor(path: string): Promise<void>;
   /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
   openIn(id: string, path: string): Promise<void>;
+  /** Opens an HTTP or HTTPS URL in the default browser. The core rejects other schemes. */
+  openUrl(url: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".

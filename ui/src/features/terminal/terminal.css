@@ -3,6 +3,8 @@
 
 /* The terminal body keeps its original layout and terminal colour pair. */
 .term {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -16,6 +18,39 @@
   flex: 1;
   min-height: 0;
   margin: 12px 0 0 16px;
+}
+
+.term-find {
+  position: absolute;
+  z-index: var(--z-popover);
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  max-inline-size: calc(100% - 2 * var(--space-2));
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+.term-find > .input {
+  width: 8rem;
+  min-width: 0;
+}
+.term-find-count {
+  /* as wide as its longest text ("Không có kết quả"), so the buttons never move (C1); read next to the query */
+  flex: 0 0 7rem;
+  min-width: 0;
+  overflow-x: clip;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .term-exit {

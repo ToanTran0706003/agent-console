@@ -107,6 +107,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-TM-1** xterm.js full-size, fits on resize, copy on select, Ctrl V paste, scrollback 10 000 lines.
 - **S-TM-2** A terminal-mode session shows its terminal as its body. A chat-mode session has no terminal: until 17/11/2026 (user decision) it had a plain shell on a Terminal tab, spawned on first open; the tab is gone, the core still opens that shell if `pty_open` is called for a chat session (key `<id>:shell`), and nothing in the UI calls it.
 - **S-TM-3** Exiting the process shows "Process exited (code N) · Restart".
+- **S-TM-4** Ctrl F opens incremental terminal search with highlighted matches, a count and next/previous navigation when app shortcuts take precedence. Ctrl click opens an HTTP(S) link from terminal output in the default browser.
 
 ## 8. Changes
 
