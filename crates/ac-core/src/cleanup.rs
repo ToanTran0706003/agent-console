@@ -2,11 +2,11 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering, mpsc, Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::git::run_git;
 use crate::model::{Session, SessionState};
@@ -159,6 +159,89 @@ fn is_regenerable(path: &str) -> bool {
     parts.any(|part| REGENERABLE_DIRS.contains(&part))
 }
 
+/// What one worktree check may read while it looks for repositories inside its regenerable folders.
+#[derive(Clone, Copy)]
+struct WalkLimits {
+    entries: usize,
+    time: Duration,
+}
+
+// ponytail: ceiling = 20 000 entries or 2 s for ALL regenerable folders of one worktree check; a folder bigger than that
+// (a large node_modules or target) keeps its worktree instead of losing it. Raise it, or remember the answer per folder,
+// if that keeps too many worktrees. Only a `.git` entry is recognised: a bare repository in there is not.
+const NESTED_REPO_WALK: WalkLimits = WalkLimits {
+    entries: 20_000,
+    time: Duration::from_secs(2),
+};
+
+/// The allowance one worktree check has left for [`Walk::may_hold_repository`].
+struct Walk {
+    entries_left: usize,
+    deadline: Instant,
+}
+
+impl Walk {
+    fn new(limits: WalkLimits) -> Self {
+        Self {
+            entries_left: limits.entries,
+            deadline: Instant::now() + limits.time,
+        }
+    }
+
+    /// Whether a repository may live inside `folder`: a `.git` entry (a folder, or the file of a worktree or submodule)
+    /// at any depth, or the allowance ran out, or something could not be read. `git status` cannot see into an ignored
+    /// folder, and removing the worktree deletes whatever is in there. A link (junction or symlink) is never followed
+    /// and never counts, whether it is the folder itself or sits inside it: its target is not part of the worktree and
+    /// removal only unlinks it. Breadth first, so a repository near the top is found before the allowance goes on
+    /// build output below it.
+    fn may_hold_repository(&mut self, folder: &Path) -> bool {
+        match folder.symlink_metadata() {
+            Ok(meta) if meta.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+        let mut pending = VecDeque::from([folder.to_path_buf()]);
+        while let Some(dir) = pending.pop_front() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                return true;
+            };
+            for entry in entries {
+                if self.entries_left == 0 || Instant::now() >= self.deadline {
+                    return true;
+                }
+                self.entries_left -= 1;
+                let Ok(entry) = entry else {
+                    return true;
+                };
+                if entry.file_name().eq_ignore_ascii_case(".git") {
+                    return true;
+                }
+                // `file_type` does not follow links: a junction or symlink is neither a folder nor a file here.
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => pending.push_back(entry.path()),
+                    Ok(_) => {}
+                    Err(_) => return true,
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Whether one `!! path` entry of [`IGNORED_STATUS`] keeps the worktree: anything outside the regenerable folders does,
+/// and so does a regenerable folder a repository may live in.
+fn keeps_worktree(root: &Path, entry: &str, walk: &mut Walk) -> bool {
+    if !is_regenerable(entry) {
+        return true;
+    }
+    // A regenerable file (`src/__pycache__/a.pyc`) never counts; only a folder can hide a repository.
+    if !entry.ends_with('/') {
+        return false;
+    }
+    let folder: PathBuf = entry.split('/').filter(|part| !part.is_empty()).collect();
+    walk.may_hold_repository(&root.join(folder))
+}
+
 struct PreviewConfirmation {
     revision: u64,
     hash: String,
@@ -171,6 +254,8 @@ struct Service {
     sessions: Arc<SessionService>,
     pty: Arc<PtyManager>,
     preview: Mutex<Option<PreviewConfirmation>>,
+    /// A field, not the constant, so a test can shrink it.
+    nested_repo_walk: WalkLimits,
 }
 
 impl Service {
@@ -310,10 +395,11 @@ impl Service {
         }
         if rules.keep_when == KeepWhen::AnyLocalFiles {
             let ignored = git(&IGNORED_STATUS)?;
+            let mut walk = Walk::new(self.nested_repo_walk);
             if ignored
                 .split('\0')
                 .filter_map(|entry| entry.strip_prefix("!! "))
-                .any(|path| !is_regenerable(path))
+                .any(|entry| keeps_worktree(path, entry, &mut walk))
             {
                 return Err(Cause::IgnoredFiles);
             }
@@ -528,6 +614,7 @@ impl Scheduler {
             sessions,
             pty,
             preview: Mutex::new(None),
+            nested_repo_walk: NESTED_REPO_WALK,
         });
         let runner = service.clone();
         let (stop, rx) = mpsc::channel();
@@ -1320,6 +1407,246 @@ mod tests {
         ] {
             assert!(!is_regenerable(path), "{path}");
         }
+    }
+
+    /// Creates `file` (and the folders above it) under `root`.
+    fn put(root: &Path, file: &str) {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+
+    /// Git's own list of the ignored entries (`!! path`) of a worktree.
+    fn ignored_entries(root: &Path) -> Vec<String> {
+        run_git(root, &IGNORED_STATUS)
+            .unwrap()
+            .split('\0')
+            .filter(|entry| !entry.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    /// A project of the user's own: a commit nobody pushed, a changed file and an untracked one.
+    fn own_repository(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        for args in [
+            ["init", "-b", "main"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.com"],
+            ["config", "commit.gpgsign", "false"],
+        ] {
+            run_git(dir, &args).unwrap();
+        }
+        std::fs::write(dir.join("work.rs"), "fn main() {}\n").unwrap();
+        run_git(dir, &["add", "work.rs"]).unwrap();
+        run_git(dir, &["commit", "-m", "work nobody pushed"]).unwrap();
+        std::fs::write(dir.join("work.rs"), "fn main() { todo!() }\n").unwrap();
+        std::fs::write(dir.join("notes.txt"), "scratch\n").unwrap();
+    }
+
+    /// A directory junction, the kind of link `linked_paths` makes inside a worktree.
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        use std::os::windows::process::CommandExt;
+        let backslashes = |path: &Path| path.to_string_lossy().replace('/', "\\");
+        let mut command = crate::proc::cmd("cmd.exe");
+        command.args(["/D", "/C"]).raw_arg(format!(
+            "mklink /J \"{}\" \"{}\"",
+            backslashes(link),
+            backslashes(target)
+        ));
+        let made = crate::proc::run_capture(command, Duration::from_secs(30)).unwrap();
+        assert!(made.success, "{}", made.stderr);
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    }
+
+    // S-SE-13: an ignored folder hides a repository inside it from `git status`; removing the worktree would delete it.
+    #[test]
+    fn cleanup_a_repository_inside_a_regenerable_folder_keeps_the_worktree() {
+        let f = Fixture::new();
+        f.repo
+            .commit_file(".gitignore", ".env\nnode_modules/\ntarget/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        put(root, "target/debug/out.o");
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(
+            preview.remove.len(),
+            1,
+            "build output alone is no reason to keep: {preview:?}"
+        );
+        own_repository(&root.join("target").join("local-project"));
+        // Git itself sees nothing: no change, and the whole folder is one ignored entry.
+        assert_eq!(
+            run_git(
+                root,
+                &["status", "--porcelain", "-z", "--untracked-files=all"]
+            )
+            .unwrap(),
+            ""
+        );
+        assert_eq!(ignored_entries(root), ["!! target/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "{preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    // S-SE-13: a repository is a `.git` folder or `.git` file at any depth; `.gitignore` and friends are not one.
+    #[test]
+    fn cleanup_repository_search_finds_a_git_entry_at_any_depth_and_nothing_else() {
+        let temp = tempfile::tempdir().unwrap();
+        let search = |folder: &Path| Walk::new(NESTED_REPO_WALK).may_hold_repository(folder);
+        let plain = temp.path().join("plain");
+        for file in [
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            ".gitattributes",
+            "pkg/.gitmodules",
+            "deps/deeper/.gitkeep",
+            "git",
+            "build/debug/out.o",
+        ] {
+            put(&plain, file);
+        }
+        assert!(!search(&plain), "names that only start like a repository");
+        let empty = temp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(!search(&empty));
+        let folder = temp.path().join("folder");
+        std::fs::create_dir_all(folder.join("a/b/c/.git")).unwrap();
+        assert!(search(&folder), "a .git folder three levels down");
+        let file = temp.path().join("file");
+        put(&file.join("a/b"), ".git");
+        assert!(search(&file), "a worktree or submodule link is a .git file");
+        let upper = temp.path().join("upper");
+        std::fs::create_dir_all(upper.join("x/.GIT")).unwrap();
+        assert!(search(&upper), "NTFS ignores the case of the name");
+        assert!(
+            search(&temp.path().join("missing")),
+            "a folder it cannot read is a maybe"
+        );
+    }
+
+    // S-SE-13: out of entries or out of time the search does not know, and not knowing keeps the worktree.
+    #[test]
+    fn cleanup_repository_search_out_of_allowance_answers_maybe() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        // Five entries: a, b, sub, sub/c, sub/d.
+        for file in ["a", "b", "sub/c", "sub/d"] {
+            put(folder, file);
+        }
+        let search =
+            |entries, time| Walk::new(WalkLimits { entries, time }).may_hold_repository(folder);
+        let plenty = Duration::from_secs(60);
+        assert!(
+            !search(5, plenty),
+            "as many entries as allowed is an answer"
+        );
+        assert!(search(4, plenty), "one more than allowed is a maybe");
+        assert!(search(5, Duration::ZERO), "no time is a maybe");
+        // One worktree check shares one allowance between all its folders.
+        let mut walk = Walk::new(WalkLimits {
+            entries: 7,
+            time: plenty,
+        });
+        assert!(!walk.may_hold_repository(folder), "5 of 7 entries");
+        assert!(
+            walk.may_hold_repository(folder),
+            "the second folder runs out"
+        );
+    }
+
+    // S-SE-13: classify uses the allowance: a regenerable folder it cannot finish reading keeps the worktree.
+    #[test]
+    fn cleanup_regenerable_folder_bigger_than_the_search_allowance_keeps_the_worktree() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\ntarget/\n");
+        let s = f.session();
+        // Three entries: a.o, debug, debug/b.o.
+        for file in ["target/a.o", "target/debug/b.o"] {
+            put(Path::new(&s.cwd), file);
+        }
+        let rules = CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        };
+        f.rules(rules.clone());
+        let service = |entries| Service {
+            settings: Arc::clone(&f.core.settings),
+            // Not `.clone()`: ProjectService has a method of that name.
+            projects: Arc::clone(&f.core.projects),
+            sessions: Arc::clone(&f.core.sessions),
+            pty: Arc::clone(&f.core.pty),
+            preview: Mutex::new(None),
+            nested_repo_walk: WalkLimits {
+                entries,
+                time: Duration::from_secs(60),
+            },
+        };
+        let roomy = service(3).scan(&rules).unwrap();
+        assert_eq!(roomy.remove.len(), 1, "{roomy:?}");
+        let tight = service(2).scan(&rules).unwrap();
+        assert!(tight.remove.is_empty(), "{tight:?}");
+        assert_eq!(tight.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    /// The source repo's dependencies, one package with a repository of its own: what a `linked_paths` junction of a
+    /// worktree points at.
+    #[cfg(windows)]
+    fn source_dependencies() -> tempfile::TempDir {
+        let source = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(source.path().join("pkg/.git")).unwrap();
+        put(source.path(), "pkg/index.js");
+        source
+    }
+
+    // S-SE-13: a link inside a regenerable folder is never followed: its target is not part of the worktree, and
+    // removal only unlinks it.
+    #[cfg(windows)]
+    #[test]
+    fn cleanup_does_not_follow_a_link_inside_a_regenerable_folder() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        let source = source_dependencies();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        put(root, "node_modules/own.js");
+        junction(&root.join("node_modules").join("linked"), source.path());
+        assert_eq!(ignored_entries(root), ["!! node_modules/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(preview.remove.len(), 1, "followed the link: {preview:?}");
+    }
+
+    // S-SE-13: the same when the regenerable folder itself is the link (`linked_paths: ["node_modules"]`).
+    #[cfg(windows)]
+    #[test]
+    fn cleanup_does_not_follow_a_regenerable_folder_that_is_a_link() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        let source = source_dependencies();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        junction(&root.join("node_modules"), source.path());
+        assert_eq!(ignored_entries(root), ["!! node_modules/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(preview.remove.len(), 1, "followed the link: {preview:?}");
     }
 
     // S-SE-13: the spec's hidden `unchanged.afterDays` is 1 (workspace-cleanup.6).
