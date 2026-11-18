@@ -11,7 +11,7 @@
 .shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
 .shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
 .shortcuts-combo-trigger { width: 160px; }
-.shortcuts-combo { width: 140px; overflow-x: clip; min-width: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.shortcuts-combo { width: 140px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .shortcuts-unassigned { width: 160px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; text-align: center; }
 .shortcuts-change { width: 96px; }
 .shortcuts-ellipsis { overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

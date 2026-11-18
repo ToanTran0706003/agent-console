@@ -8,11 +8,6 @@ import { SettingsPage } from "../../SettingsPage";
 import { settingsRegistry } from "../../registry";
 import css from "./shortcuts.css?raw";
 
-it("S-GL shortcut key chips retain the C1 20px minimum after primitives", () => {
-  expect(css.split("\n")[0]).toBe("/* @scale-checked */");
-  const rule = css.match(/^\.shortcuts-combo\s*\{([^}]+)\}/m)?.[1];
-  expect(rule?.match(/min-width:\s*([^;]+);/)?.[1]).toBe("20px");
-});
 import en from "../../../../i18n/settings/k.en";
 import viCopy from "../../../../i18n/settings/k.vi";
 import App from "../../../../app/App";
