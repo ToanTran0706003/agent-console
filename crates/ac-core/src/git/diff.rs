@@ -188,8 +188,9 @@ fn recycle(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// A plain absolute path for the shell API (it does not accept the verbatim prefix and resolves a relative path
-/// against the process's current folder), double-NUL terminated. Anything else is refused: nothing is deleted.
+/// A plain absolute path for the shell API (it does not accept the verbatim prefix, does not reliably take `/` as a
+/// separator and resolves a relative path against the process's current folder), double-NUL terminated. Anything else
+/// is refused: nothing is deleted.
 #[cfg_attr(any(not(windows), feature = "testing"), allow(dead_code))]
 fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
     let text = path.to_string_lossy();
@@ -198,6 +199,8 @@ fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
         (None, Some(local)) => local.to_owned(),
         (None, None) => text.into_owned(),
     };
+    // A git path joined to the worktree (`dir/sub/x.txt`) keeps its `/`: make every separator a `\` before any check.
+    let plain = plain.replace('/', r"\");
     let bytes = plain.as_bytes();
     let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == br":\";
     let unc =
@@ -213,15 +216,20 @@ fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
             "the path is too long for the Recycle Bin (260 characters); nothing was deleted",
         ));
     }
+    // A `.` or `..` step is a relative step the shell resolves to another path than the one the checks looked at: refuse it.
+    if plain.split('\\').any(|name| matches!(name, "." | "..")) {
+        return Err(std::io::Error::other(
+            "a '.' or '..' step cannot go to the Recycle Bin; nothing was deleted",
+        ));
+    }
     // The shell trims a trailing dot or space from a name (`note.txt.` is `note.txt`), so it could pick another file than the
-    // one the checks looked at: refuse such a name. `.` and `..` are relative steps, not names. Both separators count (a
-    // git-style `dir/file` keeps its `/` once it is joined). Not names, so skipped: `C:`, or for `\\server\share` the two
-    // empty parts before the server, then the server and the share.
+    // one the checks looked at: refuse such a name. Not names, so skipped: `C:`, or for `\\server\share` the two empty parts
+    // before the server, then the server and the share.
     let before_names = if drive { 1 } else { 4 };
     if plain
-        .split(['\\', '/'])
+        .split('\\')
         .skip(before_names)
-        .any(|name| !matches!(name, "." | "..") && name.ends_with(['.', ' ']))
+        .any(|name| name.ends_with(['.', ' ']))
     {
         return Err(std::io::Error::other(
             "a name ending in a dot or a space cannot go to the Recycle Bin; nothing was deleted",
@@ -346,6 +354,13 @@ mod tests {
             r"\\?\C:\work\note.txt.",
             r"\\?\UNC\server\share\dir.\x",
             r"\\server\share\x ",
+            // `.` and `..` are relative steps the shell resolves to another path than the one that was checked (with the git
+            // `/` too)
+            r"C:\work\.\x",
+            r"C:\work\..\x",
+            r"C:\work\dir/./x",
+            r"C:\work\dir/../x",
+            r"\\?\C:\work\..\x",
         ] {
             match shell_path(Path::new(refused)) {
                 Ok(_) => panic!("{refused} was accepted"),
@@ -355,13 +370,11 @@ mod tests {
                 ),
             }
         }
-        // Dots and spaces inside a name, the relative steps `.` and `..`, a trailing separator and the drive or server and
-        // share names themselves are not trimmed by the shell.
+        // Dots and spaces inside a name, a trailing separator and the drive or server and share names themselves are not
+        // trimmed by the shell.
         for kept in [
             r"C:\work\.hidden",
             r"C:\work\a b\c.d",
-            r"C:\work\.\x",
-            r"C:\work\..\x",
             r"C:\work\dir\",
             r"\\server.\share\x",
         ] {
@@ -378,5 +391,17 @@ mod tests {
             .collect();
         assert_eq!(shell_path(Path::new(name)).unwrap(), expected);
         assert_eq!(expected[14], 0x00FA, "ú is one UTF-16 unit");
+    }
+
+    // S-CG-1: a git path joined to the worktree keeps its `/` (`C:\work\dir/sub/x.txt`), which the shell API does not take as a
+    // separator reliably, so a file in a subfolder would fail to recycle: it reaches the shell with `\` only.
+    #[test]
+    fn the_shell_path_turns_slashes_into_backslashes() {
+        let expected: Vec<u16> = concat!(r"C:\work\dir\sub\x.txt", "\0\0")
+            .encode_utf16()
+            .collect();
+        for joined in [r"C:\work\dir/sub/x.txt", r"\\?\C:\work\dir/sub/x.txt"] {
+            assert_eq!(shell_path(Path::new(joined)).unwrap(), expected, "{joined}");
+        }
     }
 }
