@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{atomic::Ordering, mpsc, Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -112,6 +113,50 @@ pub fn confirm_rules(core: &Core) -> Result<()> {
 /// Unix seconds; a backward clock adjustment never makes a run due early.
 pub fn due(now: i64, last_run: Option<i64>) -> bool {
     last_run.is_none_or(|last| now.saturating_sub(last) >= 3600)
+}
+
+// ponytail: one fixed list for every project; a per-project list (ProjectConfig) when a repo keeps real data in one of these.
+/// Folders a build or an install recreates: an ignored entry inside one never keeps a worktree
+/// ("node_modules and build output don't count", workspace-cleanup.11).
+const REGENERABLE_DIRS: [&str; 15] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".gradle",
+    "coverage",
+];
+
+/// The ignored files and folders of a worktree as `!! path` entries: a folder that matches an ignore pattern is one
+/// entry (`node_modules/`) instead of every file inside it. The explicit mode keeps a user's own
+/// `status.showUntrackedFiles=no` from making git refuse the command.
+const IGNORED_STATUS: [&str; 5] = [
+    "status",
+    "--ignored=matching",
+    "--porcelain",
+    "-z",
+    "--untracked-files=normal",
+];
+
+// ponytail: a constant, not a setting; a field of CleanupSettings if the pane ever gets a control for it.
+/// The spec's hidden `unchanged.afterDays` (1): a worktree nobody touched for this long (workspace-cleanup.6).
+const UNCHANGED_AFTER_SECS: i64 = 86_400;
+
+/// Whether a path of `git status --ignored=matching` is, or lies inside, a regenerable folder.
+fn is_regenerable(path: &str) -> bool {
+    let mut parts = path.split('/');
+    // The last part is a file name, or empty after the `/` of a folder entry: never a folder to look up.
+    parts.next_back();
+    parts.any(|part| REGENERABLE_DIRS.contains(&part))
 }
 
 struct PreviewConfirmation {
@@ -264,31 +309,30 @@ impl Service {
             return Err(Cause::UnpushedCommits);
         }
         if rules.keep_when == KeepWhen::AnyLocalFiles {
-            let ignored = git(&[
-                "status",
-                "--ignored",
-                "--porcelain",
-                "-z",
-                "--untracked-files=all",
-            ])?;
-            if ignored.split('\0').any(|entry| entry.starts_with("!! ")) {
+            let ignored = git(&IGNORED_STATUS)?;
+            if ignored
+                .split('\0')
+                .filter_map(|entry| entry.strip_prefix("!! "))
+                .any(|path| !is_regenerable(path))
+            {
                 return Err(Cause::IgnoredFiles);
             }
         }
+        // Seconds since the last activity of the session; only read when a rule needs it.
+        let idle = || {
+            chrono::DateTime::parse_from_rfc3339(&session.updated_at)
+                .map(|at| now.saturating_sub(at.timestamp()))
+                .map_err(|_| Cause::GitError)
+        };
         let mut reasons = Vec::new();
         if rules.merged && self.merged(session)? {
             reasons.push(Reason::Merged);
         }
-        if rules.unchanged && count(&repo.default_branch)? == 0 {
+        if rules.unchanged && idle()? >= UNCHANGED_AFTER_SECS && count(&repo.default_branch)? == 0 {
             reasons.push(Reason::Unchanged);
         }
-        if rules.inactive {
-            let activity = chrono::DateTime::parse_from_rfc3339(&session.updated_at)
-                .map_err(|_| Cause::GitError)?
-                .timestamp();
-            if now.saturating_sub(activity) > i64::from(rules.inactive_days) * 86400 {
-                reasons.push(Reason::Inactive);
-            }
+        if rules.inactive && idle()? > i64::from(rules.inactive_days) * 86400 {
+            reasons.push(Reason::Inactive);
         }
         if reasons.is_empty() {
             Err(Cause::NoRuleMatched)
@@ -372,6 +416,27 @@ impl Service {
             .cloned()
             .collect();
         rules.confirmed_rules_hash = Some(preview.hash.clone());
+        self.save(rules)
+    }
+
+    /// Every write of the block by the service (receipts, confirmation). Pins of sessions that no longer exist are
+    /// dropped here so they cannot fill the 500 cap; they match no session, so a review of these rules still holds.
+    fn save(&self, mut rules: CleanupSettings) -> Result<()> {
+        if !rules.pinned.is_empty() {
+            match self.sessions.list() {
+                Ok(sessions) => {
+                    let reviewed =
+                        rules.confirmed_rules_hash.as_deref() == Some(rules.rules_hash().as_str());
+                    let live: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+                    rules.pinned.retain(|id| live.contains(id.as_str()));
+                    if reviewed {
+                        rules.confirmed_rules_hash = Some(rules.rules_hash());
+                    }
+                }
+                // A failed read never unpins anything.
+                Err(error) => tracing::warn!(%error, "cannot drop pins of deleted sessions"),
+            }
+        }
         self.settings.save_cleanup(rules)
     }
 
@@ -440,7 +505,7 @@ impl Service {
         }
         rules.runs.insert(0, receipt.clone());
         rules.runs.truncate(20);
-        self.settings.save_cleanup(rules)?;
+        self.save(rules)?;
         Ok(receipt)
     }
 }
@@ -1178,5 +1243,250 @@ mod tests {
         assert!(receipt.removed.is_empty());
         assert!(still_alive);
         assert!(f.core.sessions.get(&s.id).is_ok());
+    }
+
+    // S-SE-13: "node_modules and build output don't count" (workspace-cleanup.11).
+    #[test]
+    fn cleanup_regenerable_ignored_folders_do_not_keep_a_worktree_but_a_local_file_does() {
+        let f = Fixture::new();
+        // A user's own `status.showUntrackedFiles=no` makes git refuse `--ignored=matching` unless the flag is explicit.
+        run_git(&f.repo.path, &["config", "status.showUntrackedFiles", "no"]).unwrap();
+        f.repo
+            .commit_file(".gitignore", ".env\nnode_modules/\ntarget/\n*.pyc\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        for file in [
+            "node_modules/x",
+            "target/debug/y",
+            "packages/web/node_modules/z",
+            "src/__pycache__/a.pyc",
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "regenerable").unwrap();
+        }
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        // Git's own answer: an ignored folder is one entry, not one entry per file inside it.
+        let raw = run_git(root, &IGNORED_STATUS).unwrap();
+        assert_eq!(
+            raw.split('\0')
+                .filter(|e| !e.is_empty())
+                .collect::<Vec<_>>(),
+            [
+                "!! node_modules/",
+                "!! packages/web/node_modules/",
+                "!! src/__pycache__/a.pyc",
+                "!! target/"
+            ]
+        );
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(
+            preview.remove.len(),
+            1,
+            "build output must not keep the worktree: {preview:?}"
+        );
+        std::fs::write(root.join(".env"), "secret").unwrap();
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "{preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    // S-SE-13
+    #[test]
+    fn cleanup_regenerable_means_a_folder_at_any_depth_never_a_file_with_that_name() {
+        for path in [
+            "node_modules/",
+            "target/debug/y",
+            "packages/web/node_modules/",
+            "src/__pycache__/a.pyc",
+            ".venv/lib/x",
+            "a/b/coverage/lcov.info",
+            ".next/",
+        ] {
+            assert!(is_regenerable(path), "{path}");
+        }
+        for path in [
+            ".env",
+            "config/.env",
+            "build",
+            "src/out",
+            "secrets/",
+            "docs/build.md",
+            "node_modules.bak",
+            "my-target/x",
+        ] {
+            assert!(!is_regenerable(path), "{path}");
+        }
+    }
+
+    // S-SE-13: the spec's hidden `unchanged.afterDays` is 1 (workspace-cleanup.6).
+    #[test]
+    fn cleanup_unchanged_needs_a_day_without_activity() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let idle_for = |hours: i64| {
+            let at = chrono::Utc::now() - chrono::Duration::hours(hours);
+            f.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET updated_at=?2 WHERE id=?1",
+                    rusqlite::params![s.id, at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
+                )
+                .unwrap();
+        };
+        idle_for(23);
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "23 h is too young: {preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::NoRuleMatched);
+        idle_for(24);
+        assert_eq!(candidates(&f.core).unwrap().remove.len(), 1, "24 h counts");
+        idle_for(25);
+        assert_eq!(
+            candidates(&f.core).unwrap().remove[0].reasons,
+            vec![Reason::Unchanged]
+        );
+    }
+
+    /// A worktree the user reviewed and confirmed under merged + inactive (`session()` ages it to 2000).
+    fn confirmed_session(f: &Fixture) -> Session {
+        let s = f.session();
+        f.rules(CleanupSettings {
+            merged: true,
+            inactive: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            candidates(&f.core).unwrap().remove[0].reasons,
+            vec![Reason::Merged, Reason::Inactive]
+        );
+        confirm_rules(&f.core).unwrap();
+        s
+    }
+
+    // S-SE-13: turning a rule off never asks again (workspace-cleanup.14).
+    #[test]
+    fn cleanup_turning_a_rule_off_keeps_the_review() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.merged = false;
+        f.rules(rules);
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert_eq!(
+            receipt.removed.len(),
+            1,
+            "the reviewed inactive worktree must go without a second review: {receipt:?}"
+        );
+        assert!(f.core.sessions.get(&s.id).is_err());
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
+    }
+
+    // S-SE-13: a rule that can match more worktrees needs a new review.
+    #[test]
+    fn cleanup_turning_a_rule_on_clears_the_review() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.unchanged = true;
+        f.rules(rules);
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert_eq!(stored.confirmed_rules_hash, None);
+        assert!(stored.confirmed_session_ids.is_empty());
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert!(receipt.removed.is_empty(), "{receipt:?}");
+        assert!(f.core.sessions.get(&s.id).is_ok());
+    }
+
+    // S-SE-13: pins of deleted sessions must not fill the 500 cap (workspace-cleanup.14 nit W9).
+    #[test]
+    fn cleanup_receipt_save_drops_pins_of_deleted_sessions_so_the_cap_never_blocks_a_write() {
+        let f = Fixture::new();
+        let pinned = f.session();
+        let other = f.session();
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.pinned = (0..499).map(|n| format!("deleted-{n}")).collect();
+        rules.pinned.push(pinned.id.clone());
+        f.rules(rules);
+        let mut more = f.core.settings.get().unwrap().cleanup;
+        more.pinned.push(other.id.clone());
+        assert!(
+            f.core
+                .settings
+                .set(SettingsPatch {
+                    cleanup: Some(more),
+                    ..Default::default()
+                })
+                .is_err(),
+            "501 pins are over the cap"
+        );
+        // A receipt is a write by the service: it drops the pins of sessions that no longer exist.
+        run(&f.core, Trigger::Manual, Some(vec![])).unwrap();
+        let left = f.core.settings.get().unwrap().cleanup.pinned;
+        assert!(
+            left == [pinned.id.clone()],
+            "{} pins left after the receipt save",
+            left.len()
+        );
+        let mut next = f.core.settings.get().unwrap().cleanup;
+        next.merged = true;
+        next.pinned.push(other.id.clone());
+        f.rules(next);
+        assert_eq!(
+            f.core.settings.get().unwrap().cleanup.pinned,
+            [pinned.id.clone(), other.id.clone()]
+        );
+    }
+
+    // S-SE-13: confirming prunes too, and dropping ids that match no session is not a rule change.
+    #[test]
+    fn cleanup_confirm_drops_dead_pins_and_keeps_the_review_valid() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            pinned: vec!["deleted".into()],
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert!(stored.pinned.is_empty(), "{:?}", stored.pinned);
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
+        assert_eq!(stored.confirmed_session_ids, vec![s.id.clone()]);
+        assert_eq!(
+            run(&f.core, Trigger::Hourly, None).unwrap().removed.len(),
+            1
+        );
+    }
+
+    // S-SE-13: an hourly run that prunes keeps the review it runs under.
+    #[test]
+    fn cleanup_run_drops_dead_pins_without_expiring_the_review() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.pinned.push("deleted".into());
+        f.rules(rules);
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert_eq!(receipt.removed.len(), 1, "{receipt:?}");
+        assert!(f.core.sessions.get(&s.id).is_err());
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert!(stored.pinned.is_empty(), "{:?}", stored.pinned);
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
     }
 }
