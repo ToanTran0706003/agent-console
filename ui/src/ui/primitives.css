@@ -238,6 +238,40 @@
 /* inside a tooltip the muted colour would sit on the inverted surface: take the tooltip's text colour */
 .tooltip .raw-detail { color: inherit; }
 
+.error-state {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+.error-state-page {
+  width: min(100%, 40rem);
+  margin: auto;
+  padding: var(--space-6);
+  text-align: center;
+}
+.error-state-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--destructive-text);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.error-state-title > .i { flex: none; color: var(--destructive); }
+.error-state-page .error-state-title { font-size: 18px; line-height: 28px; }
+.error-state-detail {
+  max-height: 6lh;
+  overflow: auto;
+  text-align: left;
+}
+.error-state-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.error-state-page :is(.error-state-title, .error-state-actions) { justify-content: center; }
+
 .tooltip-trigger { display: inline-flex; }
 .tooltip {
   position: fixed;

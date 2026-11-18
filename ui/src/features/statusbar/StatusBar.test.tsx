@@ -107,6 +107,69 @@ test("popover_lists_accounts_and_manage_link", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("S-GL-12 the usage popover shows account load diagnostics and retries from the keyboard", async () => {
+  const api = new FakeApi();
+  api.failNext("accountsList", "accounts database is locked");
+  const { user } = renderWithApi(<StatusBar />, api);
+  await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
+  const menu = within(await screen.findByRole("menu"));
+  const alert = within(await menu.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được tài khoản nhà cung cấp." })).toBeInTheDocument();
+  expect(alert.getByText("accounts database is locked")).toHaveClass("raw-detail");
+  await user.tab();
+  await user.tab();
+  expect(alert.getByRole("button", { name: "Thử lại" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.calls.filter(c => c.name === "accountsList")).toHaveLength(2));
+  expect(menu.queryByRole("alert")).toBeNull();
+  expect(menu.getByRole("menuitemradio", { name: "Mặc định của hệ thống" })).toHaveFocus();
+});
+
+// S-GL-12
+test("a failed keyboard retry restores focus to the new usage retry button", async () => {
+  const api = new FakeApi();
+  api.failNext("accountsList", "initial account error");
+  const { user } = renderWithApi(<StatusBar />, api);
+  await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
+  const menu = within(await screen.findByRole("menu"));
+  const retry = within(await menu.findByRole("alert")).getByRole("button", { name: "Thử lại" });
+  let rejectRetry!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => { rejectRetry = reject; });
+  vi.spyOn(api, "accountsList").mockReturnValueOnce(pending);
+
+  retry.focus();
+  await user.keyboard("{Enter}");
+  const focusedDuringRetry = document.activeElement;
+  await act(async () => { rejectRetry(new Error("account retry failed")); });
+
+  const newAlert = within(await menu.findByRole("alert"));
+  expect(newAlert.getByText("account retry failed")).toBeInTheDocument();
+  expect(newAlert.getByRole("button", { name: "Thử lại" })).toHaveFocus();
+  expect(focusedDuringRetry).toBe(menu.getByRole("menuitemradio", { name: "Mặc định của hệ thống" }));
+});
+
+// S-GL-12
+test("usage error details keep their scrolling keys and menu items keep arrow navigation", async () => {
+  const api = new FakeApi();
+  api.failNext("accountsList", "accounts database is locked");
+  const { user } = renderWithApi(<StatusBar />, api);
+  await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
+  const menu = within(await screen.findByRole("menu"));
+  const detail = await menu.findByText("accounts database is locked");
+  detail.focus();
+  for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+    expect(fireEvent.keyDown(detail, { key })).toBe(true);
+    expect(detail).toHaveFocus();
+  }
+
+  const system = menu.getByRole("menuitemradio", { name: "Mặc định của hệ thống" });
+  system.focus();
+  await user.keyboard("{ArrowDown}");
+  expect(menu.getByRole("menuitem", { name: "Thêm tài khoản khác…" })).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
+  expect(system).toHaveFocus();
+});
+
 test("the popover has a bar per row, as wide as the percent but never wider than the row, and a reset time or the pending word", async () => {
   const api = new FakeApi();
   api.seed.usage.push({ account_id: "system:claude", provider: "claude", window: "five_hour", used_percent: 130, resets_at: "2020-01-01T00:00:00Z" });
