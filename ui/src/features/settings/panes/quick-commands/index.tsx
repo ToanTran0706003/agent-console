@@ -16,6 +16,7 @@ import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
 import { useSettingsBlock } from "../../useSettingsBlock";
+import { composing } from "../../../../ui/hotkeys";
 import "./quick-commands.css";
 
 const length = (value: string) => Array.from(value).length;
@@ -58,7 +59,7 @@ function CommandForm({ initial, editing, onClose, onSave }: { initial: QuickComm
     <button type="submit" form="quick-command-form" className="btn btn-default" disabled={!valid || saving} aria-busy={saving}>{t("settings.q.save")}</button>
   </>}>
     <form id="quick-command-form" className="quick-form" onSubmit={e => { e.preventDefault(); void save(); }} onKeyDown={e => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); }
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !composing(e)) { e.preventDefault(); void save(); }
     }}>
       <SettingsRow id="quick-label" label={t("settings.q.label")} description={t("settings.q.labelDescription")} error={labelError}>
         <input id="quick-label" className="input" autoFocus value={draft.label} disabled={saving} onChange={e => patch({ label: e.target.value })} />

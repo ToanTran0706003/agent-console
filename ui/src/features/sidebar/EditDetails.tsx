@@ -6,6 +6,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Modal } from "../../ui/Modal";
+import { composing } from "../../ui/hotkeys";
 
 /**
  * "Edit details…": the display name and the note of a session. It sends only what changed: a new title ends the
@@ -71,7 +72,7 @@ export function EditDetails(props: { session: Session; onClose(): void }) {
             onFocus={e => e.currentTarget.select()}
             onChange={e => setTitle(e.target.value)}
             onKeyDown={e => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !composing(e)) {
                 e.preventDefault();
                 void save();
               }

@@ -5,6 +5,7 @@ import type { BranchPrefix } from "../../bindings/BranchPrefix";
 import type { Key } from "../../i18n";
 import { useT } from "../../i18n";
 import { Field } from "./Field";
+import { composing } from "../../ui/hotkeys";
 
 export type SectionProps = { visible: (id: string) => boolean; projectId?: string };
 export type PreferenceProps = SectionProps & {
@@ -24,7 +25,7 @@ export function TextControl({ id, value, save, multiline, placeholder, label }: 
     try { if (await save(text)) saved.current = text; }
     finally { pending.current = false; }
   };
-  const props = { id, value: text, placeholder, "aria-label": label, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setText(e.target.value), onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && (!multiline || !e.shiftKey)) { e.preventDefault(); void commit(); } } };
+  const props = { id, value: text, placeholder, "aria-label": label, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setText(e.target.value), onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && !composing(e) && (!multiline || !e.shiftKey)) { e.preventDefault(); void commit(); } } };
   return multiline ? <textarea className="textarea" {...props} rows={8} /> : <input className="input" {...props} />;
 }
 
@@ -49,6 +50,6 @@ export function PrefixControl({ id, labelKey, value, save, error }: { id: string
       <option value="git_username">{t("settings.prefix.username")}</option>
       <option value="custom">{t("settings.prefix.custom")}</option>
     </select>
-    {custom && <><label htmlFor={`${id}-custom`}>{t("settings.prefix.text")}</label><input className="input" id={`${id}-custom`} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} /></>}
+    {custom && <><label htmlFor={`${id}-custom`}>{t("settings.prefix.text")}</label><input className="input" id={`${id}-custom`} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commit(); } }} /></>}
   </Field>;
 }

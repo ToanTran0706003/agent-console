@@ -4,6 +4,7 @@ import { errorText } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { useSettingsBlock } from "../../useSettingsBlock";
+import { composing } from "../../../../ui/hotkeys";
 
 /** Inline number control for compound rows and decimal settings. */
 export function NumberInput({ id, label, value, min, max, step, onChange, onClear }: {
@@ -22,7 +23,7 @@ export function NumberInput({ id, label, value, min, max, step, onChange, onClea
   };
   return <input id={id} aria-label={label} type="number" className="input settings-number" value={draft} min={min} max={max} step={step}
     onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => {
-      if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); }
+      if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commit(); }
     }} />;
 }
 
@@ -69,7 +70,7 @@ export function TextRow({ id, label, description, value, error, multiline = fals
   const props = { id, value: draft, disabled: disabled || pending, "aria-label": label,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
     onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && !e.nativeEvent.isComposing && !(multiline && e.shiftKey)) { e.preventDefault(); void commit(); }
+      if (e.key === "Enter" && !composing(e) && !(multiline && e.shiftKey)) { e.preventDefault(); void commit(); }
     } };
   return <SettingsRow id={id} label={label} description={description} error={error}>
     {multiline ? <textarea className="textarea" rows={3} {...props} /> : <input className="input" {...props} />}

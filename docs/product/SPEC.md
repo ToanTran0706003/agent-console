@@ -23,6 +23,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-GL-7** Status colours (Orca vocabulary), always paired with a text label or tooltip: Working = amber spinner; needs you (permission or unseen finished turn) = orange; Error = red; Done = green; Sleeping / Exited / Starting = grey ring.
 - **S-GL-8** Screen readers hear what changes: a session that starts to need the user (a permission, an unseen finished turn, a failure) and every state change of the open session, as "<title>: <state>", in a polite live region that is on the page before it speaks; loading the sessions says nothing. Toasts speak the same way, from a region that exists before the first toast; an error is an alert (UI_AUDIT_3).
 - **S-GL-9** Contrast in both themes: text 4.5:1, and the focus ring and status marks 3:1, on every surface they are drawn on (selected, hovered and tinted rows included), computed from the tokens; error text uses `--destructive-text`. Under `prefers-reduced-motion` nothing animates, `::before`/`::after` included, and motion that carried meaning gets a still form (UI_AUDIT_3).
+- **S-GL-10** Input methods: a key that belongs to an IME composition (Microsoft Vietnamese Telex or VNI, Japanese, Chinese) is the IME's. Its Enter confirms the word and its Esc cancels it: neither sends, submits, saves, closes a dialog or runs a shortcut, in every field of the app. The app knows such a key by `isComposing` or by keyCode 229 (UI_AUDIT_4).
 
 ## 2. Window shell
 

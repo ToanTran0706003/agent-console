@@ -9,6 +9,7 @@ import { useUi, type SettingsTarget } from "../../state/ui";
 import { anyOpen } from "../../ui/overlay";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { composing } from "../../ui/hotkeys";
 import "../../ui/primitives.css";
 import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
 import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
@@ -61,7 +62,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   }, [api, initialSection]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
+      if (e.defaultPrevented || composing(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault(); search.current?.focus(); search.current?.select();
       } else if (e.key === "Escape") {
@@ -132,7 +133,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
         <Icon name="search" />
         <input ref={search} className="input" type="text" role="combobox" aria-label={t("settings.search")} placeholder={t("settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
           value={query} onChange={e => { setQuery(capSettingsQuery(e.target.value)); setActiveResult(-1); }} onKeyDown={e => {
-            if (e.nativeEvent.isComposing || !query) return;
+            if (composing(e) || !query) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               const count = results.length;

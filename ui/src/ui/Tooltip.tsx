@@ -1,5 +1,6 @@
 import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { composing } from "./hotkeys";
 import "./primitives.css";
 
 let lastClosedAt = -Infinity;
@@ -48,7 +49,7 @@ export function Tooltip({ children, content, side = "top" }: {
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || composing(event)) return;
       event.preventDefault();
       event.stopPropagation();
       close();
