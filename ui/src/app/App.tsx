@@ -36,7 +36,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
 export default function App() {
-  return <ErrorBoundary><AppBody /></ErrorBoundary>;
+  return <><ErrorBoundary><AppBody /></ErrorBoundary><Flash /></>;
 }
 
 function AppBody() {
@@ -167,7 +167,6 @@ function AppBody() {
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       {(view !== "settings" || settingsFailed) && <StatusBar />}
-      <Flash />
       <Announcer />
       <Palette />
       <CreateWorktreeDialog />

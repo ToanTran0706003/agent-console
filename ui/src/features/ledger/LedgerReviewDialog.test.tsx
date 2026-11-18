@@ -80,14 +80,19 @@ it("shows drafting and agent source, ignores a draft arriving after close", asyn
   vi.spyOn(api, "ledgerDraft").mockImplementation(() => new Promise(r => { resolve = r; }));
   const { unmount } = renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={vi.fn()} />, api);
   expect(screen.getByText("Drafting ledger entry…")).toBeInTheDocument();
+  await waitFor(() => expect(resolve).toBeDefined());
   await act(async () => resolve({ ...result, source: "agent", note: null }));
   expect(await screen.findByText("Drafted by Claude from the session")).toBeInTheDocument();
   unmount();
 });
 
-it("reports drafting failure inline", async () => {
+it("S-GL-12 reports drafting failure and retries", async () => {
   const api = new FakeApi();
   api.failNext("ledgerDraft", "draft failed");
-  renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={vi.fn()} />, api);
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("draft failed"));
+  const { user } = renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={vi.fn()} />, api);
+  expect(await screen.findByRole("alert")).toHaveTextContent("draft failed");
+  expect(screen.getByRole("heading", { name: "Could not load the ledger draft" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("textbox")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
