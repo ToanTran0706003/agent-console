@@ -158,16 +158,16 @@ test("Ctrl+P stays silent over another dialog", async () => {
 });
 
 // S-PA-4
-test("files mode shows the palette empty line and a rejected lookup's error", async () => {
+test("files mode says no file matches (not the session/branch hint) and shows a rejected lookup's error", async () => {
   const { api } = await setup();
   vi.useFakeTimers();
   press("p", true);
   query("no-such-file");
   await advance(100);
-  expect(screen.getByText("Không có kết quả. Thử tên phiên, nhánh, ticket, dự án hoặc cài đặt.")).toBeInTheDocument();
+  expect(screen.getByText("Không có tệp nào khớp")).toBeInTheDocument();
   vi.spyOn(api, "filesFind").mockRejectedValueOnce(new Error("Access denied"));
   query("blocked");
   await advance(100);
   expect(screen.getByRole("alert")).toHaveTextContent("Access denied");
-  expect(screen.queryByText(/Không có kết quả/)).toBeNull();
+  expect(screen.queryByText("Không có tệp nào khớp")).toBeNull();
 });

@@ -118,7 +118,7 @@ function OpenPalette() {
   }
   const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile") : t("palette.title");
   const emptyLine = filesMode
-    ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.empty") : ""
+    ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.filesNone") : ""
     : t("palette.empty");
   const items = groups.flatMap(g => g.items);
   const mixedKinds = query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
