@@ -21,6 +21,29 @@ const PALETTE = "Jump to sessions, projects and settings";
 const change = (name = PALETTE) => screen.getByRole("button", { name: `Change shortcut for ${name}` });
 
 // S-SE-6
+it("keeps every slot binding trigger in flow and positions only Remove controls absolutely", async () => {
+  const { container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
+  await screen.findByText("Ctrl+K");
+  const rules = [...container.querySelector("style")!.sheet!.cssRules] as CSSStyleRule[];
+  const absoluteRules = rules.filter(rule => rule.style?.position === "absolute");
+  expect(absoluteRules).not.toHaveLength(0);
+  for (const action of shortcutActions.filter(action => action.defaults.length > 1 && !action.fixed)) {
+    const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
+    const chips = row.querySelectorAll(".shortcuts-binding");
+    expect(chips).toHaveLength(action.defaults.length);
+    for (const chip of chips) {
+      const trigger = chip.querySelector(".shortcuts-combo-trigger")!.parentElement!;
+      expect(absoluteRules.some(rule => trigger.matches(rule.selectorText))).toBe(false);
+      expect(getComputedStyle(trigger).position).not.toBe("absolute");
+      expect(chip.querySelector(".shortcuts-remove")).toBeNull();
+    }
+  }
+  const positioned = [...container.querySelectorAll(".shortcuts-binding *")].filter(node => absoluteRules.some(rule => node.matches(rule.selectorText)));
+  expect(positioned.length).toBeGreaterThan(0);
+  for (const node of positioned) expect(node.querySelector('button[aria-label^="Remove "]')).not.toBeNull();
+});
+
+// S-SE-6
 it("C10 gives the first visible filtered row no top edge and retains later separators", async () => {
   const { user, container } = renderWithApi(<><style>{settingsCss}</style><SettingsPage initialSection="shortcuts" /></>);
   await screen.findByText("Ctrl+K");

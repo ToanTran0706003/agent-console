@@ -302,6 +302,24 @@ it("S-SE-2 search is a combobox, Ctrl F selects it, and content never filters", 
 });
 
 // S-SE-6
+it("settings search hints only the first effective binding and hides the hint when disabled", async () => {
+  const { api, container } = renderWithApi(<SettingsPage initialSection="agents" />);
+  await screen.findByLabelText("Default agent");
+  const hints = () => container.querySelectorAll(".settings-search > kbd");
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Ctrl F");
+  const bind = (bindings: string[]) => act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { ...api.seed.settings.shortcuts, bindings: { "settings.search": bindings } } }));
+  bind(["Ctrl+Shift+K", "Alt+F"]);
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Ctrl Shift K");
+  bind(["Alt+F", "Ctrl+Shift+K"]);
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Alt F");
+  bind([]);
+  expect(hints()).toHaveLength(0);
+});
+
+// S-SE-6
 it("settings search follows saved bindings live and can be disabled", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
   const field = await screen.findByLabelText("Default agent");
