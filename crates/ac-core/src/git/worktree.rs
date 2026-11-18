@@ -11,6 +11,11 @@ fn path_arg(path: &Path) -> Result<&str, GitError> {
 /// Fetch without a force refspec: Git rejects a non-FF update or a branch checked out anywhere.
 /// Remote selection follows the local branch's tracking configuration, falling back to origin.
 pub fn refresh_local_base(repo: &Path, base: &str) -> Result<(), GitError> {
+    refreshed_base_commit(repo, base).map(|_| ())
+}
+
+/// Fetches the base and returns a pinned commit without moving a checked-out branch.
+pub fn refreshed_base_commit(repo: &Path, base: &str) -> Result<String, GitError> {
     refresh_local_base_with_timeout(repo, base, std::time::Duration::from_secs(30))
 }
 
@@ -18,10 +23,10 @@ fn refresh_local_base_with_timeout(
     repo: &Path,
     base: &str,
     timeout: std::time::Duration,
-) -> Result<(), GitError> {
+) -> Result<String, GitError> {
     super::validate_ref_argument(base)?;
     let local = base.strip_prefix("refs/heads/").unwrap_or(base);
-    if run_git(
+    let is_local = run_git(
         repo,
         &[
             "show-ref",
@@ -30,29 +35,67 @@ fn refresh_local_base_with_timeout(
             &format!("refs/heads/{local}"),
         ],
     )
-    .is_err()
-    {
-        return Ok(()); // A remote ref or commit has no local branch to advance.
+    .is_ok();
+    let remote_base = base.strip_prefix("refs/remotes/").unwrap_or(base);
+    let remote_ref = if is_local {
+        None
+    } else {
+        run_git(repo, &["remote"])?
+            .lines()
+            .filter_map(|remote| {
+                remote_base
+                    .strip_prefix(&format!("{remote}/"))
+                    .map(|branch| (remote.to_owned(), branch.to_owned()))
+            })
+            .max_by_key(|(remote, _)| remote.len())
+    };
+    if !is_local && remote_ref.is_none() {
+        return run_git(
+            repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{base}^{{commit}}"),
+            ],
+        )
+        .map(|commit| commit.trim().to_owned());
     }
-    let remote = run_git(
-        repo,
-        &["config", "--get", &format!("branch.{local}.remote")],
-    )
-    .ok()
-    .map(|s| s.trim().to_string())
-    .filter(|s| !s.is_empty())
-    .unwrap_or_else(|| "origin".into());
-    let source = run_git(repo, &["config", "--get", &format!("branch.{local}.merge")])
+    let remote = if let Some((remote, _)) = &remote_ref {
+        remote.clone()
+    } else {
+        run_git(
+            repo,
+            &["config", "--get", &format!("branch.{local}.remote")],
+        )
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("refs/heads/{local}"));
+        .unwrap_or_else(|| "origin".into())
+    };
+    let source = if let Some((_, branch)) = &remote_ref {
+        format!("refs/heads/{branch}")
+    } else {
+        run_git(repo, &["config", "--get", &format!("branch.{local}.merge")])
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("refs/heads/{local}"))
+    };
     if !source.starts_with("refs/heads/") {
         return Err(GitError::Invalid(format!(
             "Invalid base upstream: {source}"
         )));
     }
     run_git(repo, &["check-ref-format", &source])?;
+    // A local upstream already names a current local commit and needs no network fetch.
+    if remote == "." {
+        return run_git(
+            repo,
+            &["rev-parse", "--verify", &format!("{source}^{{commit}}")],
+        )
+        .map(|commit| commit.trim().to_owned());
+    }
     let fetch = |args: &[&str]| {
         let output =
             crate::proc::run_capture(super::command(repo, args), timeout).ok_or_else(|| {
@@ -69,17 +112,29 @@ fn refresh_local_base_with_timeout(
         }
         Ok(())
     };
-    if checked_out_at(repo, local)?.is_some() {
-        // An empty refmap prevents custom remote fetch settings from moving other local refs.
-        return fetch(&["fetch", "--refmap=", "--", &remote, &source]);
+    let destination = format!(
+        "refs/remotes/{remote}/{}",
+        source
+            .strip_prefix("refs/heads/")
+            .expect("validated source")
+    );
+    run_git(repo, &["check-ref-format", &destination])?;
+    let remote_spec = format!("{source}:{destination}");
+    let local_spec = format!("{source}:refs/heads/{local}");
+    let mut args = vec!["fetch", "--refmap=", "--", &remote, &remote_spec];
+    if is_local && checked_out_at(repo, local)?.is_none() {
+        args.push(&local_spec);
     }
-    fetch(&[
-        "fetch",
-        "--refmap=",
-        "--",
-        &remote,
-        &format!("{source}:refs/heads/{local}"),
-    ])
+    fetch(&args)?;
+    run_git(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("{destination}^{{commit}}"),
+        ],
+    )
+    .map(|commit| commit.trim().to_owned())
 }
 
 pub fn add_worktree(
