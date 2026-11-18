@@ -30,6 +30,9 @@ vi.mock("@xterm/xterm", () => ({
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+// A terminal on Auto asks the page once whether it has WebGL2 (terminal.4), and jsdom's canvas would log "Not implemented" for
+// every such ask. Here the answer is no, quietly; a test of the GPU renderer replaces this with vi.spyOn.
+Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, writable: true, value: () => null });
 
 // jsdom has no matchMedia and `applyTheme("system")` needs one. A test can replace it with vi.stubGlobal.
 if (!window.matchMedia) {
