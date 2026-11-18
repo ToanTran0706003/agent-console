@@ -37,6 +37,7 @@ const MAX_INITIAL_WIDTH = 320;
 const MAX_WIDTH = 1600;
 const WIDTH_STEP = 4;
 const COLUMN_CHROME = 24;
+const HEADER_CHROME = 48;
 const ESTIMATED_CHAR_WIDTH = 8;
 const PAGE_SIZE = 1000;
 const ROW_OVERSCAN = 4;
@@ -55,7 +56,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const sameCell = (a: Cell, b: Cell) => a.row === b.row && a.col === b.col;
 
 function initialWidth(column: DbColumnMeta, rows: Props["rows"], index: number) {
-  let chars = Math.max(column.name.length, column.type_name.length);
+  let chars = 0;
   // Only inspect the first page. A single very long value is enough to reach the cap.
   const limit = Math.min(PAGE_SIZE, rows.length);
   const charLimit = (MAX_INITIAL_WIDTH - COLUMN_CHROME) / ESTIMATED_CHAR_WIDTH;
@@ -63,7 +64,9 @@ function initialWidth(column: DbColumnMeta, rows: Props["rows"], index: number) 
     const value = rows[row]?.[index];
     if (value != null) chars = Math.max(chars, value.length);
   }
-  const estimate = COLUMN_CHROME + chars * ESTIMATED_CHAR_WIDTH;
+  // The header also holds the resize gutter and the sort mark, so its text needs more room than a cell's.
+  const header = HEADER_CHROME + Math.max(column.name.length, column.type_name.length) * ESTIMATED_CHAR_WIDTH;
+  const estimate = Math.max(header, COLUMN_CHROME + chars * ESTIMATED_CHAR_WIDTH);
   return clamp(Math.ceil(estimate / WIDTH_STEP) * WIDTH_STEP, MIN_WIDTH, MAX_INITIAL_WIDTH);
 }
 

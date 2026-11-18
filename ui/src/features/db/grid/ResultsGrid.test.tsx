@@ -66,6 +66,14 @@ describe("results grid", () => {
     expect(resize.closest('[role="columnheader"]')).toHaveStyle({ width: `${initial + 4}px` });
   });
 
+  // S-DB-6: a short-valued column is still wide enough for its name next to the resize gutter and sort mark
+  test("sizes a column with short values to its header name", () => {
+    const name = "khach_hang_id";
+    render(<ResultsGrid columns={[{ name, type_name: "int8" }]} rows={[["1"], ["2"]]} label="Kết quả" hasMore={false} onSort={() => {}} />);
+    const width = Number(screen.getByRole("separator", { name: `Đổi độ rộng cột ${name}` }).getAttribute("aria-valuenow"));
+    expect(width).toBeGreaterThanOrEqual(48 + name.length * 8);
+  });
+
   // S-DB-6
   test("exposes a sortable header with its active direction", () => {
     const onSort = vi.fn();
@@ -126,7 +134,7 @@ describe("results grid", () => {
     expect(handle).toHaveFocus();
     fireEvent.scroll(grid, { target: { scrollLeft: 80 } });
     expect(handle).toHaveFocus();
-    fireEvent.scroll(grid, { target: { scrollLeft: 400 } });
+    fireEvent.scroll(grid, { target: { scrollLeft: 520 } });
     expect(handle).not.toBeInTheDocument();
     const cell = within(grid).getByRole("gridcell", { name: "field_5" });
     expect(cell).toHaveAttribute("tabindex", "0");
