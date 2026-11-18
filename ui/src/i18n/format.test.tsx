@@ -1,10 +1,29 @@
 import { act, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import * as i18n from "./index";
 import { ContextChip } from "../features/chat/AgentControls";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { FakeApi } from "../ipc/fake";
 import { renderWithApi } from "../test/render";
+import { useUi } from "../state/ui";
+import { formatSize } from "../features/files/tree";
+import { formatReset } from "../features/statusbar/chips";
+
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-8
+test.each([
+  ["vi-VN", "vi", "Hiện thêm 4.976 phiên", "4,0 KB", "đang đặt lại"],
+  ["en-US", "en", "Show 4,976 more sessions", "4.0 KB", "resetting"],
+] as const)("System supplies only a resolved language to formatters, files and chips (%s)", (locale, expected, count, size, reset) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  i18n.setLanguage("system");
+  const language = useUi.getState().language;
+  expect(language).toBe(expected);
+  expect(i18n.t("grid.more", { n: 4976 })).toBe(count);
+  expect(formatSize(4096, language)).toBe(size);
+  expect(formatReset("2026-01-01T00:00:00Z", new Date("2026-01-02T00:00:00Z"), language)).toBe(reset);
+});
 
 // S-GL-1
 test.each([

@@ -13,10 +13,18 @@ export const en: Record<string, string> = { ...baseEn, ...merge(settingsEn) };
 export const vi: Record<string, string> = { ...baseVi, ...merge(settingsVi) };
 export type Key = keyof typeof en;
 
+export type UiLanguage = Exclude<Language, "system">;
+
+/** The UI follows the browser's Windows language; other system languages use English. */
+export function resolveLanguage(language: Language): UiLanguage {
+  return language === "system" ? navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en" : language;
+}
+
 export const locales = { vi: "vi-VN", en: "en-US" } as const;
-const formatters = Object.fromEntries(Object.entries(locales).map(([language, locale]) => [language, {
-  number: new Intl.NumberFormat(locale), plural: new Intl.PluralRules(locale),
-}])) as Record<Language, { number: Intl.NumberFormat; plural: Intl.PluralRules }>;
+const formatter = (locale: string) => ({ number: new Intl.NumberFormat(locale), plural: new Intl.PluralRules(locale) });
+const formatters: Record<UiLanguage, ReturnType<typeof formatter>> = {
+  vi: formatter(locales.vi), en: formatter(locales.en),
+};
 
 /** Translate `key` into the current language; `{name}` in the text is replaced from `vars`. Falls back to English, then to the key. */
 export function t(key: Key, vars?: Record<string, string | number>): string {
@@ -47,7 +55,7 @@ export function formatDateTime(iso: string): string {
  * save the user's choice use `useUi.getState().setLanguage`.
  */
 export function setLanguage(lang: Language): void {
-  useUi.setState({ language: lang });
+  useUi.setState({ language: resolveLanguage(lang), languageSetting: lang });
 }
 
 /** `t` for a component: re-renders it when the language changes. */

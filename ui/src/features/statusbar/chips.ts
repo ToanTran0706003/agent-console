@@ -1,4 +1,4 @@
-import type { Language } from "../../bindings/Language";
+import type { UiLanguage } from "../../i18n";
 import type { Provider } from "../../bindings/Provider";
 import type { Session } from "../../bindings/Session";
 import type { UsageSnapshot } from "../../bindings/UsageSnapshot";
@@ -35,7 +35,7 @@ export function sessionCounts(sessions: Session[]): { working: number; needYou: 
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const words = (lang: Language) => (lang === "vi" ? vi : en);
+const words = (lang: UiLanguage) => (lang === "vi" ? vi : en);
 
 /** When a window resets: `null` without a usable time, `{ past: true }` when that moment has gone, else the clock time (`HH:mm` today, `dd/MM HH:mm` another day). */
 function resetOf(iso: string | null, now: Date): { past: true } | { past: false; time: string } | null {
@@ -49,13 +49,13 @@ function resetOf(iso: string | null, now: Date): { past: true } | { past: false;
 }
 
 /** The reset time in local time; `""` without one, and the "resetting" word when the time has passed (the reading is old). */
-export function formatReset(iso: string | null, now: Date, lang: Language): string {
+export function formatReset(iso: string | null, now: Date, lang: UiLanguage): string {
   const reset = resetOf(iso, now);
   return reset === null ? "" : reset.past ? words(lang)["status.resetPending"] : reset.time;
 }
 
 /** The small line under a popover row: "resets 18:00", "resetting", or nothing. */
-export function resetLine(iso: string | null, now: Date, lang: Language): string {
+export function resetLine(iso: string | null, now: Date, lang: UiLanguage): string {
   const reset = resetOf(iso, now);
   return reset === null ? "" : reset.past ? words(lang)["status.resetPending"] : words(lang)["status.resets"].replace("{time}", reset.time);
 }

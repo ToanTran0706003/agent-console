@@ -1,10 +1,46 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import App from "./App";
 import { FakeApi } from "../ipc/fake";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
+
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-8
+test.each([["vi-VN", "Xem song song", "vi"], ["en-US", "Split view", "en"]] as const)("System renders the app in %s at startup", async (locale, text, language) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  const api = new FakeApi();
+  api.seed.settings.language = "system";
+  renderWithApi(<App />, api);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe(language);
+  expect(useUi.getState().language).toBe(language);
+  expect(api.calls.filter(call => call.name === "settingsSet")).toEqual([]);
+});
+
+// S-SE-8
+test("System follows languagechange live but an explicit choice ignores it and unmount removes the listener", async () => {
+  const locale = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+  const api = new FakeApi();
+  api.seed.settings.language = "system";
+  const { unmount } = renderWithApi(<App />, api);
+  await screen.findByText("Split view");
+  locale.mockReturnValue("vi-VN");
+  fireEvent(window, new Event("languagechange"));
+  expect(await screen.findByText("Xem song song")).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("vi");
+  act(() => useUi.getState().setLanguage("en"));
+  fireEvent(window, new Event("languagechange"));
+  expect(await screen.findByText("Split view")).toBeInTheDocument();
+  act(() => useUi.getState().setLanguage("system"));
+  expect(await screen.findByText("Xem song song")).toBeInTheDocument();
+  unmount();
+  locale.mockReturnValue("en-US");
+  fireEvent(window, new Event("languagechange"));
+  expect(useUi.getState().language).toBe("vi");
+});
 
 // S-GL-1, S-SH-1
 test("palette language action switches strings and persists (D4)", async () => {
