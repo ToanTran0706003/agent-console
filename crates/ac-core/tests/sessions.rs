@@ -1340,10 +1340,11 @@ fn r8_delete_and_cleanup_preserve_linked_source() {
             .unwrap();
         assert!(made.status.success(), "{made:?}");
         if cleanup {
+            // `unchanged` waits a day after the last activity (S-SE-13), so age the row like the cleanup unit tests do.
             core.db
                 .conn()
                 .execute(
-                    "UPDATE sessions SET state='sleeping' WHERE id=?1",
+                    "UPDATE sessions SET state='sleeping', updated_at='2000-01-01T00:00:00Z' WHERE id=?1",
                     [&session.id],
                 )
                 .unwrap();

@@ -178,9 +178,23 @@ impl SettingsService {
                 block.confirmed_session_ids = old.confirmed_session_ids.clone();
             }
             if block.rules_hash() != old.rules_hash() {
-                block.confirmed_rules_hash = None;
-                block.confirmed_session_ids.clear();
                 self.cleanup_revision.fetch_add(1, Ordering::SeqCst);
+                // The cleanup service owns the confirmation it writes (it re-hashes after dropping dead pins).
+                if !trusted_cleanup {
+                    let reviewed =
+                        old.confirmed_rules_hash.as_deref() == Some(old.rules_hash().as_str());
+                    if reviewed && block.only_narrows(&old) {
+                        // A rule off, more days or more pins can only shrink what the reviewed run removes: the
+                        // review still holds (turning a rule off never asks, workspace-cleanup.14).
+                        block
+                            .confirmed_session_ids
+                            .retain(|id| !block.pinned.contains(id));
+                        block.confirmed_rules_hash = Some(block.rules_hash());
+                    } else {
+                        block.confirmed_rules_hash = None;
+                        block.confirmed_session_ids.clear();
+                    }
+                }
             }
             block.runs.truncate(20);
         }
@@ -614,5 +628,124 @@ mod tests {
         assert_eq!(s.theme, Theme::System);
         assert_eq!(s.language, Language::En);
         assert_eq!(s.keep_awake, Settings::default().keep_awake);
+    }
+
+    // S-SE-13: a cleanup rule write keeps a valid review only when it cannot make more worktrees match.
+    #[test]
+    fn cleanup_write_keeps_the_review_only_when_it_cannot_widen() {
+        use crate::settings_blocks::{cleanup::KeepWhen, CleanupSettings};
+        let strict = CleanupSettings {
+            merged: true,
+            inactive: true,
+            inactive_days: 30,
+            keep_when: KeepWhen::AnyLocalFiles,
+            pinned: vec!["a".into()],
+            ..Default::default()
+        };
+        let loose = CleanupSettings {
+            keep_when: KeepWhen::Uncommitted,
+            ..strict.clone()
+        };
+        // `from` is stored, reviewed (when `reviewed`), then `to` is written the way the pane writes it.
+        let after = |from: &CleanupSettings, to: &CleanupSettings, reviewed: bool| {
+            let (svc, _, _) = service();
+            let patch = |block: &CleanupSettings| SettingsPatch {
+                cleanup: Some(block.clone()),
+                ..Default::default()
+            };
+            svc.set(patch(from)).unwrap();
+            if reviewed {
+                svc.save_cleanup(CleanupSettings {
+                    confirmed_rules_hash: Some(from.rules_hash()),
+                    confirmed_session_ids: vec!["s1".into(), "s2".into()],
+                    ..from.clone()
+                })
+                .unwrap();
+            }
+            svc.set(patch(to)).unwrap();
+            svc.get().unwrap().cleanup
+        };
+        type Edit = fn(&mut CleanupSettings);
+        let no_merged = CleanupSettings {
+            merged: false,
+            ..strict.clone()
+        };
+        // (what is written, the stored rules it starts from, the edit, whether the review survives)
+        let cases: [(&str, &CleanupSettings, Edit, bool); 15] = [
+            ("merged off", &strict, |b| b.merged = false, true),
+            ("inactive off", &strict, |b| b.inactive = false, true),
+            ("more days", &strict, |b| b.inactive_days = 31, true),
+            (
+                "keep_when to any_local_files",
+                &loose,
+                |b| b.keep_when = KeepWhen::AnyLocalFiles,
+                true,
+            ),
+            ("id pinned", &strict, |b| b.pinned.push("b".into()), true),
+            (
+                "off, more days and pinned together",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.inactive_days = 60;
+                    b.pinned.push("b".into());
+                },
+                true,
+            ),
+            ("same rules", &strict, |_| (), true),
+            ("unchanged on", &strict, |b| b.unchanged = true, false),
+            ("merged on", &no_merged, |b| b.merged = true, false),
+            ("fewer days", &strict, |b| b.inactive_days = 29, false),
+            (
+                "keep_when to uncommitted",
+                &strict,
+                |b| b.keep_when = KeepWhen::Uncommitted,
+                false,
+            ),
+            ("id unpinned", &strict, |b| b.pinned.clear(), false),
+            (
+                "id swapped",
+                &strict,
+                |b| b.pinned = vec!["b".into()],
+                false,
+            ),
+            (
+                "off but fewer days",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.inactive_days = 29;
+                },
+                false,
+            ),
+            (
+                "off but unchanged on",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.unchanged = true;
+                },
+                false,
+            ),
+        ];
+        for (name, from, edit, keeps) in cases {
+            let mut to = from.clone();
+            edit(&mut to);
+            let stored = after(from, &to, true);
+            assert_eq!(stored.confirmed_rules_hash.is_some(), keeps, "{name}");
+            if keeps {
+                assert_eq!(stored.confirmed_rules_hash, Some(to.rules_hash()), "{name}");
+            } else {
+                assert!(stored.confirmed_session_ids.is_empty(), "{name}");
+            }
+        }
+        // Nothing was reviewed, so narrowing never invents a review.
+        let stored = after(&strict, &no_merged, false);
+        assert_eq!(stored.confirmed_rules_hash, None);
+        // A worktree that is now pinned leaves the reviewed list.
+        let mut pinned = strict.clone();
+        pinned.pinned.push("s1".into());
+        let stored = after(&strict, &pinned, true);
+        assert_eq!(stored.confirmed_session_ids, vec!["s2".to_string()]);
     }
 }
