@@ -21,6 +21,22 @@ import "./details.css";
 // Keep in sync with the Details overlay breakpoint in app/layout.css.
 const DETAILS_OVERLAY = "(max-width: 1099px)";
 
+const detailsToggle = () => document.querySelector<HTMLButtonElement>('button[aria-controls="session-details"]');
+
+function dismissDetails(event: Event, button = detailsToggle()) {
+  event.preventDefault();
+  button?.focus();
+  useUi.getState().setDetailsOpen(false);
+}
+
+export function dismissDetailsOnEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || composing(event) || anyOpen() ||
+      !document.getElementById("session-details") || !window.matchMedia(DETAILS_OVERLAY).matches) return false;
+  event.stopPropagation();
+  dismissDetails(event);
+  return true;
+}
+
 const TABS: { key: DetailsTab; label: Key }[] = [
   { key: "details", label: "details.tab.details" },
   { key: "changes", label: "details.tab.changes" },
@@ -47,22 +63,14 @@ export function DetailsPane(props: { sessionId: string }) {
   const pane = useRef<HTMLElement>(null);
   useEffect(() => {
     const overlay = window.matchMedia(DETAILS_OVERLAY);
-    const toggle = () => document.querySelector<HTMLButtonElement>('button[aria-controls="session-details"]');
-    function dismiss(event: Event, button = toggle()) {
-      event.preventDefault();
-      button?.focus();
-      useUi.getState().setDetailsOpen(false);
-    }
     function onKeyDown(event: KeyboardEvent) {
-      if (!overlay.matches || !pane.current || event.key !== "Escape" || composing(event) || anyOpen() || event.defaultPrevented) return;
-      event.stopPropagation();
-      dismiss(event);
+      if (!event.defaultPrevented) dismissDetailsOnEscape(event);
     }
     function onPointerDown(event: PointerEvent) {
-      if (!overlay.matches || !pane.current || !(event.target instanceof Node)) return;
-      const button = toggle();
+      if (!overlay.matches || !pane.current || anyOpen() || !(event.target instanceof Node)) return;
+      const button = detailsToggle();
       if (pane.current.contains(event.target) || button?.contains(event.target)) return;
-      dismiss(event, button);
+      dismissDetails(event, button);
     }
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pointerdown", onPointerDown, true);

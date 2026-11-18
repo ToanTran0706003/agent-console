@@ -21,19 +21,44 @@ const NOT_FOUND = "VS Code's `code` command was not found. In VS Code run: Shell
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function openDetails(overlay: boolean) {
+async function openDetails(overlay: boolean, sessionId = SID) {
   const matchMedia = window.matchMedia.bind(window);
   vi.stubGlobal("matchMedia", (query: string) =>
     query === "(max-width: 1099px)" ? { ...matchMedia(query), matches: overlay } : matchMedia(query),
   );
-  const { user } = renderWithApi(<App />);
+  const { api, user } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
-  await act(async () => useUi.getState().openSession(SID));
+  await act(async () => useUi.getState().openSession(sessionId));
   const toggle = await screen.findByRole("button", { name: "Chi tiết" });
   await user.click(toggle);
   const pane = screen.getByRole("complementary", { name: "Chi tiết phiên" });
-  return { user, toggle, pane };
+  return { api, user, toggle, pane };
 }
+
+// S-DT-1
+test("Escape closes the narrow Details pane before stopping a running agent", async () => {
+  const { api, user, toggle, pane } = await openDetails(true, "s-run");
+  expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveValue("");
+  screen.getByRole("tab", { name: "Chi tiết" }).focus();
+  await user.keyboard("{Escape}");
+  expect(api.calls.filter(c => c.name === "sessionStop")).toHaveLength(0);
+  expect(pane).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+});
+
+// S-DT-1
+test("the Files context menu copies a path without dismissing narrow Details", async () => {
+  const { api, user, pane } = await openDetails(true, "s-run");
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(within(pane).getByRole("tab", { name: "Tệp" }));
+  fireEvent.contextMenu(await within(pane).findByRole("treeitem", { name: /package\.json/ }));
+  const menu = screen.getByRole("menu", { name: "Tác vụ với tệp" });
+  await user.click(within(menu).getByRole("menuitem", { name: "Sao chép đường dẫn" }));
+  const root = api.sessions.find(s => s.id === "s-run")!.cwd;
+  expect(writeText).toHaveBeenCalledWith(`${root}\\package.json`);
+  expect(pane).toBeInTheDocument();
+  expect(menu).not.toBeInTheDocument();
+});
 
 // S-DT-1, S-SH-2
 test("Escape dismisses the narrow Details pane and returns focus to its toggle", async () => {
