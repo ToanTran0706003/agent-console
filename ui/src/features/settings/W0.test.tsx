@@ -195,9 +195,11 @@ it("S-SH-1 the window group is the last thing in the header, after the settings 
   expect(group.parentElement!.lastElementChild).toBe(group);
   expect(settingsClose.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(divider.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // a line, not spacing alone: 1 px wide in --border, and it says nothing to a screen reader
+  // a line, not spacing alone: a 1 px left border in --border (a border survives Windows high contrast, a fill does not; windows.test.ts), and it says nothing to a screen reader
   expect(divider).toHaveAttribute("aria-hidden", "true");
-  expect(css).toMatch(/\.settings-header-sep\s*\{[^}]*width:\s*1px[^}]*background:\s*var\(--border\)/);
+  const rule = /\.settings-header-sep\s*\{([^}]*)\}/.exec(css)![1]!;
+  expect(rule).toMatch(/border-left:\s*1px solid var\(--border\)/);
+  expect(rule).not.toMatch(/background/);
   // the header keeps its 48 px, and no right padding: the window buttons sit against the window's edge
   expect(getComputedStyle(header).getPropertyValue("flex")).toBe("0 0 48px");
   expect(getComputedStyle(header).paddingRight).toBe("0px");
