@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
@@ -86,6 +87,8 @@ export type EventName = keyof EventPayload;
 export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
+  keybindingsPath(): Promise<string>;
+  keybindingsReload(): Promise<KeybindingsReload>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
   /** S-BG-1 S-BG-3: native image picker; null when cancelled. */
   pickImage(): Promise<string | null>;
