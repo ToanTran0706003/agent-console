@@ -15,6 +15,7 @@
 .settings-search > .i { position: absolute; left: 24px; pointer-events: none; color: var(--muted-foreground); }
 .settings-search > input { padding-left: 36px; padding-right: 64px; }
 .settings-search > .kbd, .settings-search > .tooltip-trigger { position: absolute; right: 20px; }
+.settings-search > .kbd { display: block; max-width: 56px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .settings-nav, .settings-search-results { min-height: 0; overflow: auto; padding: 16px 12px; }
 .settings-nav { display: flex; flex-direction: column; gap: 20px; }
 .settings-nav-group { display: flex; flex-direction: column; gap: 4px; }
@@ -95,6 +96,7 @@
 .settings-segmented { display: inline-flex; }
 .settings-segmented > button { flex: 1; }
 .settings-segment-selected { background: var(--background); box-shadow: var(--shadow-sm); }
+.settings-segment-selected:hover, .settings-segment-selected:active { background: var(--background); }
 @media (max-width: 1000px) {
   .settings-column { padding-inline: 24px; }
   .settings-control { width: 240px; }

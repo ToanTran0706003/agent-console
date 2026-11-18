@@ -35,7 +35,7 @@ export default {
   "settings.g2.minutes30": "30 phút",
   "settings.g2.hour": "1 giờ",
   "settings.g2.idleMinutes": "Số phút không hoạt động",
-  "settings.g2.idleInvalid": "Nhập số phút nguyên trong khoảng 5–1440.",
+  "settings.g2.idleInvalid": "Nhập số phút nguyên trong khoảng 1–1440.",
   "settings.g2.identity": "Dự án",
   "settings.g2.nameDescription": "Tên hiển thị trong danh sách dự án.",
   "settings.g2.colorDescription": "Chọn màu dự án hiển thị ở thanh bên.",

@@ -11,6 +11,30 @@ const rules = Object.entries(sheets).flatMap(([file, css]) =>
 );
 const forced = uncommented(sheets["./styles/base.css"]!).match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
 
+// S-SE-6, S-GL-11: 64px padding minus the 8px inset leaves a 56px hint budget.
+test("Settings search hint stays inside the input padding with end ellipsis", () => {
+  const hint = rules.find(r => r.selector === ".settings-search > .kbd")?.body ?? "";
+  for (const declaration of [/max-width:\s*56px/, /display:\s*block/, /text-overflow:\s*ellipsis/, /overflow-x:\s*clip/, /min-width:\s*0/, /white-space:\s*nowrap/]) expect(hint).toMatch(declaration);
+});
+
+// S-SE-6
+test("shortcut policy wraps below its label before squeezing option padding", () => {
+  const sheet = sheets["./features/settings/panes/shortcuts/shortcuts.css"]!;
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-field\s*\{[^}]*flex-wrap:\s*wrap/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-label\s*\{[^}]*flex-basis:\s*240px/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-control\s*\{[^}]*max-width:\s*100%/);
+  const control = rules.find(r => r.selector === ".shortcuts-pane .settings-control")!.body;
+  expect(control).not.toMatch(/(?:^|[;\s])(?:width|flex|flex-basis)\s*:/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-control > \.settings-segmented\s*\{[^}]*width:\s*max-content/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-segmented > button\s*\{[^}]*flex:\s*1 0 auto/);
+});
+
+// S-SE-6
+test("selected settings segments retain their fill on hover and press", () => {
+  const state = rules.find(r => r.selector.includes(".settings-segment-selected:hover") && r.selector.includes(".settings-segment-selected:active"));
+  expect(state?.body ?? "").toMatch(/background:\s*var\(--background\)/);
+});
+
 // S-GL-11
 test("a line that ends in an ellipsis clips sideways only, so a capital's two marks (Ẫ) and the dot under a letter (Ặ) are never cut", () => {
   // a field clips its own text whatever its overflow; its box is checked below

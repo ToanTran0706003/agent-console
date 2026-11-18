@@ -1,5 +1,10 @@
 /* @scale-checked */
 .shortcuts-pane { min-width: 0; }
+.shortcuts-pane .settings-field { flex-wrap: wrap; }
+.shortcuts-pane .settings-label { flex-basis: 240px; }
+.shortcuts-pane .settings-control { max-width: 100%; justify-content: flex-start; }
+.shortcuts-pane .settings-control > .settings-segmented { flex: none; width: max-content; }
+.shortcuts-pane .settings-segmented > button { flex: 1 0 auto; }
 .shortcuts-file { margin-bottom: var(--space-6); min-width: 0; }
 .shortcuts-file-path { font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; min-height: 1lh; }
 .shortcuts-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -11,11 +16,15 @@
 .shortcuts-binding .shortcuts-combo-trigger { width: 160px; padding: 0; }
 .shortcuts-binding .shortcuts-combo { width: 160px; height: var(--h-xs); padding-right: var(--space-6); }
 .shortcuts-binding > .tooltip-trigger:has(> .shortcuts-remove) { position: absolute; right: 0; }
+.shortcuts-combo-trigger:hover .shortcuts-combo, .shortcuts-combo-trigger:active .shortcuts-combo, .shortcuts-remove:hover, .shortcuts-remove:active { background: var(--active-fill); }
+.shortcuts-combo-trigger:active:not(:focus-visible) .shortcuts-combo, .shortcuts-remove:active:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
+.shortcuts-disable.btn .i { width: 16px; height: 16px; }
 .shortcuts-badge-slot { display: inline-flex; min-width: 72px; min-height: 20px; vertical-align: middle; }
 .shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
 .shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
 .shortcuts-combo-trigger { width: 160px; }
-.shortcuts-combo { width: 140px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.shortcuts-combo { width: 160px; height: var(--h-xs); min-width: 0; }
+.shortcuts-combo-text { display: block; width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .shortcuts-unassigned { width: 160px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; text-align: center; }
 .shortcuts-change { width: 96px; }
 .shortcuts-ellipsis { overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

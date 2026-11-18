@@ -140,7 +140,7 @@ function SessionRows() {
   const idle = custom || (timer !== null && ![15, 30, 60].includes(timer)) ? "custom" : String(timer ?? "off");
   const commitMinutes = () => {
     const n = Number(minutes);
-    if (!minutes.trim() || !Number.isInteger(n) || n < 5 || n > 1440) { setIssue(t("settings.g2.idleInvalid")); return; }
+    if (!minutes.trim() || !Number.isInteger(n) || n < 1 || n > 1440) { setIssue(t("settings.g2.idleInvalid")); return; }
     setIssue(""); void save("idle", { idle_sleep_minutes: n });
   };
   return <div className="g2-settings">
@@ -152,7 +152,7 @@ function SessionRows() {
       <select id="worktree.idle" className="select" value={idle} onChange={e => { const next = e.target.value; setCustom(next === "custom"); setIssue(""); if (next !== "custom") void save("idle", { idle_sleep_minutes: next === "off" ? null : Number(next) }); }}>
         {[["off", "off"], ["15", "minutes15"], ["30", "minutes30"], ["60", "hour"], ["custom", "custom"]].map(([v, key]) => <option key={v} value={v}>{t(`settings.g2.${key}`)}</option>)}
       </select>
-      {idle === "custom" && <input className="input" type="number" min={5} max={1440} step={1} aria-label={t("settings.g2.idleMinutes")} aria-invalid={!!issue} value={minutes} onChange={e => setMinutes(e.target.value)} onBlur={commitMinutes} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commitMinutes(); } }} />}
+      {idle === "custom" && <input className="input" type="number" min={1} max={1440} step={1} aria-label={t("settings.g2.idleMinutes")} aria-invalid={!!issue} value={minutes} onChange={e => setMinutes(e.target.value)} onBlur={commitMinutes} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commitMinutes(); } }} />}
     </SettingsRow>
   </div>;
 }

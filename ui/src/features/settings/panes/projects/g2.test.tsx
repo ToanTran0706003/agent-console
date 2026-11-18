@@ -196,15 +196,32 @@ describe("S-SE-5 worktree and project settings", () => {
     await user.click(screen.getByRole("switch", { name: "Resume running sessions after restart" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Put idle sessions to sleep after" }), "custom");
     const minutes = screen.getByRole("spinbutton", { name: "Idle minutes" });
-    for (const value of ["4", "1441", "5.5", ""]) {
+    for (const value of ["0", "1441", "5.5", ""]) {
       fireEvent.change(minutes, { target: { value } }); fireEvent.blur(minutes);
-      expect(await screen.findByRole("alert")).toHaveTextContent("5–1440");
+      expect(await screen.findByRole("alert")).toHaveTextContent("1–1440");
       expect(api.seed.settings.worktree.idle_sleep_minutes).toBeNull();
     }
     fireEvent.change(minutes, { target: { value: "45" } }); fireEvent.blur(minutes);
     await waitFor(() => expect(api.seed.settings.worktree.idle_sleep_minutes).toBe(45));
     await user.selectOptions(screen.getByRole("combobox", { name: "Put idle sessions to sleep after" }), "off");
     await waitFor(() => expect(api.seed.settings.worktree.idle_sleep_minutes).toBeNull());
+  });
+
+  it("accepts and saves one idle minute with the core input bounds", async () => {
+    const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Put idle sessions to sleep after" }), "custom");
+    const minutes = screen.getByRole("spinbutton", { name: "Idle minutes" });
+    fireEvent.change(minutes, { target: { value: "1" } });
+    fireEvent.blur(minutes);
+    await waitFor(() => expect(api.seed.settings.worktree.idle_sleep_minutes).toBe(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(minutes).toHaveAttribute("min", "1");
+    expect(minutes).toHaveAttribute("max", "1440");
+  });
+
+  it("shows the core idle minute range in both languages", () => {
+    expect(en["settings.g2.idleInvalid"]).toBe("Enter a whole number of minutes in 1–1440.");
+    expect(vi["settings.g2.idleInvalid"]).toBe("Nhập số phút nguyên trong khoảng 1–1440.");
   });
 
   it("lists real branches and saves workflow without changing other project config", async () => {
