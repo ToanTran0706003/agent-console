@@ -115,6 +115,15 @@ test.each(["Agent", "Task"])("%s stays at its tool start and keeps only the late
   ]);
 });
 
+// S-CH-12: a lifecycle event without an agent type keeps the one the Agent/Task tool named
+test("task_started without agent_type keeps the subagent_type of its tool", () => {
+  const blocks = groupTranscript([
+    at({ type: "tool_started", id: "agent", name: "Agent", input: { description: "Find files", subagent_type: "Explore" } }),
+    at({ type: "task_started", id: "agent", description: "Find source files", agent_type: null, background: false }),
+  ]);
+  expect(blocks).toMatchObject([{ kind: "task", id: "agent", agentType: "Explore" }]);
+});
+
 // S-CH-12
 test("a background shell takes its tool position and a stopped foreground shell stays grouped", () => {
   const foreground = tool("fg", "Bash");

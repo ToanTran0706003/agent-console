@@ -156,7 +156,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "task_started": {
         const task = taskAt(e.id, item);
         if (e.description) task.description = e.description;
-        task.agentType = e.agent_type;
+        if (e.agent_type !== null) task.agentType = e.agent_type; // null: keep what the Agent/Task tool named
         task.background = e.background;
         break;
       }
