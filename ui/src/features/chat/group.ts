@@ -33,13 +33,14 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
  * limits and deltas show nothing (a turn end only closes the run of tools).
  */
-export function groupTranscript(items: TranscriptItem[], turnDiffs = false): Block[] {
+export function groupTranscript(items: TranscriptItem[], turnDiffs = false, lastSeen: number | null = null): Block[] {
   const blocks: Block[] = [];
   const asked = new Map<string, PermissionBlock>();
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
   const changes = new Map<string, TurnDiffBlock["files"][number]>();
+  let crossedReadBoundary = false;
 
   const push = (block: Block) => {
     blocks.push(block);
@@ -53,6 +54,12 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false): Blo
   };
 
   for (const item of items) {
+    if (lastSeen !== null && !crossedReadBoundary && item.seq > lastSeen) {
+      // Keep unseen tool events from being folded into a run before the divider.
+      run = null;
+      startedIn.clear();
+      crossedReadBoundary = true;
+    }
     const e = item.event;
     switch (e.type) {
       case "user_message":
@@ -161,7 +168,14 @@ export function pendingRequestId(items: TranscriptItem[] | undefined): string | 
   return undefined;
 }
 
-/** A `Notice` or `Error` text that starts with `notice.` is an i18n key (the core cannot know the language); any other text is shown as it is. */
+/** A notice that starts with `notice.` is an i18n key; any other notice text is shown as it is. */
 export function noticeText(text: string, t: Translate): string {
   return text.startsWith("notice.") ? t(text as Key) : text;
+}
+
+/** Agent errors keep translated UI prose separate from the CLI/OS diagnostic. */
+export function agentError(message: string, t: Translate): { title: string; detail: string | null } {
+  return message.startsWith("notice.")
+    ? { title: t(message as Key), detail: null }
+    : { title: t("error.agent"), detail: message.trim() || null };
 }

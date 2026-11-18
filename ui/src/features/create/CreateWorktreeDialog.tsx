@@ -15,7 +15,6 @@ import { useSettings } from "../../state/settings";
 import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
-import { Menu } from "../../ui/Menu";
 import { Tabs } from "../../ui/Tabs";
 import { Tooltip } from "../../ui/Tooltip";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
@@ -55,7 +54,6 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const filtered = useUi(s => s.hostFilter);
   const agentSelect = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
-  const [branchAnchor, setBranchAnchor] = useState<HTMLButtonElement | null>(null);
 
   // A choice the user has made is kept here; until then the form shows what the settings and the data say,
   // so settings or lists that arrive late still apply.
@@ -177,6 +175,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   // A taken branch asks for a choice. A branch the user named defaults to itself; a name that happens to collide, to a new branch.
   const taken = plan?.exists ? plan : null;
   const choice: BranchChoice = taken === null ? "new" : choicePick?.branch === taken.branch ? choicePick.choice : asked !== undefined ? "existing" : "new";
+  // A new branch starts from `from`; the dialog says so under the name and lets Advanced change it (CEO 09:22 #4: one control in "Tạo từ").
+  const branchesFrom = repo !== undefined && from !== "" && (active !== "branch" || (taken !== null && choice === "new"));
   const busyAt = taken !== null && choice === "existing" ? taken.checked_out_at : null; // git does not add a second worktree on it
   const newTaken = taken !== null && choice === "new" && newName.trim() !== "" && branches.includes(newName.trim());
   const blocked = busyAt !== null || newTaken;
@@ -318,23 +318,6 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               <label htmlFor={`${uid}-name`}>
                 {t("create.from")} <i>{t("p7.optional")}</i>
               </label>
-              {repo && (active !== "branch" || (taken !== null && choice === "new")) ? (
-                <>
-                  <Tooltip content={`${t("create.branchFrom")}: ${from || t("create.branchFromTip")}`}>
-                    <button type="button" className="btn btn-outline btn-sm cw-source" aria-label={`${t("create.branchFrom")}: ${from}`} aria-haspopup="menu" aria-expanded={branchAnchor !== null}
-                      onClick={event => setBranchAnchor(branchAnchor ? null : event.currentTarget)}>
-                      <Icon name="branch" size={16} /><span>{from || t("create.branchFrom")}</span><Icon name="chevd" size={16} />
-                    </button>
-                  </Tooltip>
-                  {branchAnchor ? <Menu label={t("create.branchFrom")} anchor={branchAnchor} onClose={() => setBranchAnchor(null)}
-                    items={[{ kind: "head", label: t("create.branchFrom") }, { kind: "custom", node:
-                      <span className="select-wrap"><select className="select" aria-label={t("create.branchFrom")} value={from}
-                        onChange={event => { setFromPick(event.target.value); setBranchAnchor(null); branchAnchor.focus(); }}>
-                        {branches.map(branch => <option key={branch} value={branch}>{branch}{branch === repo.default_branch ? t("create.defaultSuffix") : ""}</option>)}
-                      </select></span>
-                    }]} /> : null}
-                </>
-              ) : null}
             </div>
             <Tabs<Source> className="cw-tabs" label={t("p7.namingMode")} value={active} onChange={setSource}
               items={tabs.map(tab => ({ value: tab.key, label: <><Icon name={tab.icon} size={14} />{tab.label}</> }))} />
@@ -356,6 +339,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 }
               }}
             />
+            {branchesFrom ? <div className="cw-help">{t("create.branchFromHelp", { base: from })}</div> : null}
             <datalist id={`${uid}-list`}>
               {branches.map(b => (
                 <option key={b} value={b} />
@@ -495,7 +479,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 ))}
               </select></span>
               {agent !== defaultAgent ? (
-                <label className="cw-def">
+                <label className="cw-def cw-setdef">
                   <input type="checkbox" className="checkbox" checked={setDefault} onChange={e => setSetDefault(e.target.checked)} />
                   {t("create.setDefault")}
                 </label>
@@ -510,6 +494,16 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           </button>
           {advanced ? (
             <div className="cw-advb" id={`${uid}-adv`}>
+              {branchesFrom && branches.length > 0 ? (
+                <div className="cw-field">
+                  <div className="cw-lab">
+                    <label htmlFor={`${uid}-from`}>{t("create.branchFrom")}</label>
+                  </div>
+                  <span className="select-wrap"><select id={`${uid}-from`} className="select" value={from} onChange={e => setFromPick(e.target.value)}>
+                    {(branches.includes(from) ? branches : [from, ...branches]).map(branch => <option key={branch} value={branch}>{branch}{branch === repo?.default_branch ? t("create.defaultSuffix") : ""}</option>)}
+                  </select></span>
+                </div>
+              ) : null}
               {repo ? (
                 <div className="cw-field">
                   <div className="cw-lab">

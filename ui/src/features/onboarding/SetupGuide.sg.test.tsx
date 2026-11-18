@@ -1,0 +1,235 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+import { setLanguage, t } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { previewFake } from "../../ipc/preview";
+import { statusKey, useAccounts } from "../../state/accounts";
+import { useProjects } from "../../state/projects";
+import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
+import { mkSession, mkWorktree } from "../../test/factories";
+import { renderWithApi } from "../../test/render";
+import { Sidebar } from "../sidebar/Sidebar";
+import { buildSettingsIndex, searchSettings } from "../settings/filter";
+import { settingsPanes, settingsRegistry } from "../settings/registry";
+import { SettingsPage } from "../settings/SettingsPage";
+import guideCss from "../settings/panes/setup-guide/setup-guide.css?raw";
+
+beforeEach(() => { setLanguage("en"); localStorage.clear(); });
+
+const stepNames = ["Install the tools", "Sign in to an agent", "Add your first project", "Turn on notifications", "Prepare new worktrees automatically", "Run two sessions at once"];
+const step = (index: number) => screen.getByRole("button", { name: stepNames[index]! });
+
+async function guide(api = new FakeApi()) {
+  const result = renderWithApi(<SettingsPage initialSection="setup-guide" />, api);
+  await screen.findByRole("heading", { name: "Get started", level: 2 });
+  await waitFor(() => {
+    const { health, appInfo, status } = useAccounts.getState();
+    expect(health).not.toBeNull(); expect(appInfo).not.toBeNull();
+    for (const provider of ["claude", "codex"] as const) if (health?.[provider] !== null) {
+      expect(status[statusKey(provider, null)]).toBeDefined();
+      expect(status[statusKey(provider, null)]).not.toBe("checking");
+    }
+  });
+  return result;
+}
+
+// S-SE-1, S-SE-2
+test("setup guide is pinned first, remains searchable in both languages, and uses app interpolation", async () => {
+  const { user } = await guide();
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getAllByRole("button")[0]).toHaveAccessibleName("Get started");
+  expect(within(nav).getAllByRole("button")[0]?.closest('[role="group"]')).toBeNull();
+  expect(screen.getByText("The steps that make Agent Console useful from day one.")).toBeInTheDocument();
+  for (const language of ["vi", "en"] as const) {
+    act(() => setLanguage(language));
+    const index = buildSettingsIndex(settingsPanes(settingsRegistry, []), settingsRegistry, t);
+    for (const query of ["bắt đầu", "hướng dẫn", "get started", "setup guide", "onboarding"])
+      expect(searchSettings(query, index).some(result => result.pane === "setup-guide")).toBe(true);
+  }
+  act(() => setLanguage("vi"));
+  await user.click(screen.getByRole("button", { name: "Thêm dự án đầu tiên" }));
+  expect(screen.getByRole("heading", { name: "Thêm dự án đầu tiên", level: 3 })).toBeInTheDocument();
+});
+
+// S-OB-3, S-SE-1
+test("six steps derive completion live, ignore hidden projects and non-default logins, and never persist progress", async () => {
+  const { api } = await guide();
+  act(() => {
+    useAccounts.setState({ appInfo: { ...api.seed.appInfo, git_version: null }, status: {} });
+    useProjects.getState().setAll(api.seed.projects.map(p => ({ ...p, hidden: true })));
+    useSettings.getState().set({ ...api.seed.settings, notify_permission: true, notify_turn_done: false });
+    useSessions.setState({ byId: { a: mkSession({ id: "a", worktree: mkWorktree() }), b: mkSession({ id: "b" }) } });
+  });
+  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(6).fill("false"));
+  act(() => {
+    useAccounts.setState({ appInfo: { ...api.seed.appInfo, claude_version: null },
+      list: [{ id: "other", provider: "claude", label: "other", config_dir: "/other", is_default: false }],
+      status: { [statusKey("claude", "/other")]: { state: "logged_in", method: "account", email: "other@example.com", plan: null } } });
+    useProjects.getState().setAll(api.seed.projects.map((p, i) => ({ ...p, hidden: i !== 0,
+      config: { ...p.config, workflow: { ...p.config.workflow, setup_script: " \n " } } })));
+  });
+  expect(step(0)).toHaveAttribute("data-complete", "true");
+  expect(step(1)).toHaveAttribute("data-complete", "false");
+  expect(step(2)).toHaveAttribute("data-complete", "true");
+  expect(step(4)).toHaveAttribute("data-complete", "false");
+  act(() => {
+    useAccounts.setState({ status: { "codex|": { state: "logged_in", method: "account", email: "ada@example.com", plan: null } } });
+    useProjects.getState().setAll(api.seed.projects.map(p => ({ ...p, config: { ...p.config, workflow: { ...p.config.workflow, setup_script: "npm ci" } } })));
+    useSettings.getState().set({ ...api.seed.settings, notify_permission: true, notify_turn_done: true });
+    useSessions.getState().upsert(mkSession({ id: "b", worktree: mkWorktree({ id: "wt2" }) }));
+  });
+  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(6).fill("true"));
+  expect(screen.getByText("You're all set.")).toBeInTheDocument();
+  expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
+  expect(localStorage.length).toBe(0);
+});
+
+// S-OB-3
+test("tools share onboarding rows, recheck versions, and open install help", async () => {
+  const api = new FakeApi();
+  api.seed.appInfo.claude_version = null;
+  api.seed.appInfo.codex_version = null;
+  api.health.claude = null; api.health.codex = null;
+  const { user } = await guide(api);
+  expect(step(0)).toHaveAttribute("aria-current", "step");
+  await user.click(step(0));
+  const tools = screen.getByRole("list", { name: "Tools" });
+  expect(within(tools).getAllByRole("listitem")).toHaveLength(3);
+  await user.click(within(within(tools).getByRole("listitem", { name: "Claude Code" })).getByRole("button", { name: "How to install" }));
+  expect(api.calls.some(c => c.name === "openDocsUrl")).toBe(true);
+  api.health.claude = "new Claude"; api.seed.appInfo.claude_version = "new Claude";
+  await user.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await within(tools).findByText("new Claude")).toBeInTheDocument();
+  expect(step(0)).toHaveAttribute("data-complete", "true");
+});
+
+// S-OB-3
+test("sign-in panel uses default provider logins and the existing login action", async () => {
+  const api = new FakeApi(); api.seed.auth = {};
+  const { user } = await guide(api);
+  expect(step(1)).toHaveAttribute("aria-current", "step");
+  await user.click(step(1));
+  const claude = screen.getByRole("region", { name: "Claude" });
+  expect(within(claude).getByText("Not signed in")).toBeInTheDocument();
+  await user.click(within(claude).getByRole("button", { name: "Sign in" }));
+  await act(async () => api.finishLogin({ as: { state: "logged_in", method: "account", email: "new@example.com", plan: null } }));
+  expect(await within(claude).findByText("new@example.com")).toBeInTheDocument();
+  expect(step(1)).toHaveAttribute("data-complete", "true");
+});
+
+// S-SE-2, S-CW-1
+test("panels route to existing add-project, notification, setup-script and create actions", async () => {
+  const { api, user } = await guide();
+  await user.click(step(2));
+  await user.click(screen.getByRole("button", { name: "Add project" }));
+  expect(useUi.getState().dialog).toEqual({ kind: "addProject" });
+  act(() => useUi.getState().closeDialog());
+  await user.click(step(5));
+  await user.click(screen.getByRole("button", { name: "Create worktree" }));
+  expect(useUi.getState().createDialog.open).toBe(true);
+  act(() => useUi.getState().closeCreate());
+  await user.click(step(4));
+  await user.click(screen.getByRole("button", { name: "Open project settings" }));
+  await waitFor(() => expect(useUi.getState().settingsSection).toBe(`repo-${api.seed.projects[0]!.id}`));
+  await waitFor(() => expect(document.querySelector('[data-settings-section="projects.setup"]')).toHaveClass("settings-target-highlight"));
+  act(() => useUi.getState().openSettings("setup-guide"));
+  await screen.findByRole("heading", { name: "Get started", level: 2 });
+  await user.click(step(3));
+  await user.click(screen.getByRole("button", { name: "Open Notifications" }));
+  expect(await screen.findByRole("switch", { name: "Needs permission" })).toBeInTheDocument();
+});
+
+// S-SE-1, S-GL-6
+test("empty state has a project prerequisite and rail supports Up/Down then Enter", async () => {
+  const api = new FakeApi(); api.seed.projects = []; api.seed.sessions = [];
+  const { user } = await guide(api);
+  expect(step(2)).toHaveAttribute("aria-current", "step");
+  step(2).focus();
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(step(3)).toHaveFocus();
+  expect(step(3)).toHaveAttribute("aria-current", "step");
+  await user.keyboard("{ArrowUp}{Enter}");
+  expect(step(2)).toHaveFocus();
+  await user.click(step(4));
+  expect(screen.getByText("Add a project first")).toBeInTheDocument();
+});
+
+// S-SH-2, S-SE-1
+test("sidebar entry opens settings, dismisses per machine, and pane remains reachable", async () => {
+  const { api, user, unmount } = renderWithApi(<Sidebar />);
+  expect(screen.getByRole("button", { name: "Get started · 0/6" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Get started · 0/6" }));
+  expect(useUi.getState().settingsSection).toBe("setup-guide");
+  await user.click(screen.getByRole("button", { name: "Hide" }));
+  expect(localStorage.getItem("ac.setupGuide.dismissed")).toBe("true");
+  expect(screen.queryByRole("button", { name: /Get started ·/ })).toBeNull();
+  unmount();
+  renderWithApi(<SettingsPage initialSection="setup-guide" />, api);
+  expect(await screen.findByRole("heading", { name: "Get started", level: 2 })).toBeInTheDocument();
+});
+
+// S-SH-2
+test("collapsed entry is ring-only, updates live, and disappears when complete", async () => {
+  const { api } = renderWithApi(<Sidebar />);
+  act(() => useUi.setState({ sidebarCollapsed: true }));
+  const entry = screen.getByRole("button", { name: "Get started · 0/6" });
+  expect(entry).toHaveClass("btn-icon");
+  expect(entry.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(entry.textContent).toBe("");
+  act(() => {
+    useAccounts.setState({ appInfo: api.seed.appInfo, status: api.seed.auth });
+    useSettings.getState().set(api.seed.settings);
+    useProjects.getState().setAll(api.seed.projects.map(p => ({ ...p, config: { ...p.config, workflow: { ...p.config.workflow, setup_script: "echo ready" } } })));
+    useSessions.setState({ byId: Object.fromEntries(api.seed.sessions.map(s => [s.id, s])) });
+  });
+  expect(screen.queryByRole("button", { name: /Get started ·/ })).toBeNull();
+  expect(localStorage.getItem("ac.setupGuide.dismissed")).toBeNull();
+});
+
+// S-SH-2
+test("storage unavailable does not break dismissal or opening the app", async () => {
+  const getter = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+  Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("denied"); } });
+  try {
+    const { user } = renderWithApi(<Sidebar />);
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("button", { name: /Get started ·/ })).toBeNull();
+  } finally { Object.defineProperty(window, "localStorage", getter); }
+});
+
+// S-OB-3
+test("fresh browser preview represents a partially configured machine", () => {
+  const api = previewFake("fresh");
+  expect(api.seed.projects).toEqual([]);
+  expect(api.seed.sessions).toEqual([]);
+  expect(api.seed.appInfo.git_version).toBeTruthy();
+  expect(api.seed.appInfo.claude_version).toBeNull();
+  expect(Object.values(api.seed.auth).some(s => s.state === "logged_in")).toBe(false);
+});
+
+// S-SH-2, S-OB-3
+test("sidebar resolves existing default logins without requiring the guide to be opened", async () => {
+  const { api } = renderWithApi(<Sidebar />);
+  act(() => {
+    useAccounts.setState({ appInfo: api.seed.appInfo });
+    useSettings.getState().set(api.seed.settings);
+    useProjects.getState().setAll(api.seed.projects);
+    useSessions.setState({ byId: Object.fromEntries(api.seed.sessions.map(s => [s.id, s])) });
+  });
+  expect(await screen.findByRole("button", { name: "Get started · 5/6" })).toBeInTheDocument();
+});
+
+// S-SE-1, S-GL-6
+test("guide layout uses pane width, fixed rail and count boxes, tokens and shared focus primitives", async () => {
+  expect(guideCss.startsWith("/* @scale-checked */")).toBe(true);
+  expect(guideCss).toMatch(/@container \(min-width: 900px\)/);
+  expect(guideCss).toContain("grid-template-columns: 240px minmax(0, 1fr)");
+  expect(guideCss).toMatch(/\.setup-guide-count\s*\{[^}]*width: 32px/);
+  expect(guideCss).toContain("font-variant-numeric: tabular-nums");
+  expect(guideCss).not.toMatch(/var\(--(?:canvas|surface|bg2|blue|acc|bub|badge|line|text|sub|faint)\)|#[\da-f]{3,8}\b|\.btn[\s.:{]|\.menu[\s.:{]/i);
+  const { container } = await guide();
+  for (let i = 0; i < stepNames.length; i++) expect(step(i)).toHaveClass("btn", "btn-ghost");
+  expect(container.querySelector('[title]')).toBeNull();
+});

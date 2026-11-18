@@ -19,7 +19,7 @@ test("sessionPeek follows the transcript: an answered request is no longer pendi
   await api.sessionPermission("s-perm", "req-1", { type: "allow" });
   expect((await api.sessionPeek("s-perm")).pending_permission).toBeNull();
   // s-a2 failed: its error shows until a message of the user follows it
-  expect((await api.sessionPeek("s-a2")).last_error).toBe("The agent stopped: its connection was lost");
+  expect((await api.sessionPeek("s-a2")).last_error).toBe("API Error: Connection error.");
   await api.sessionSend("s-a2", "try again", [], false);
   expect((await api.sessionPeek("s-a2")).last_error).toBeNull();
 });

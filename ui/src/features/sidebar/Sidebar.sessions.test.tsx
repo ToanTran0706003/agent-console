@@ -22,7 +22,7 @@ async function renderSidebar(api = new FakeApi()) {
 // cards render only under expanded projects, so most tests expand them first
 const expandAll = () => act(() => useUi.setState({ openProjects: new Set(["a", "b", "c"]) }));
 const cardIds = () => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].map(c => c.dataset.sessionId);
-const options = () => screen.getByRole("button", { name: /Tuỳ chọn workspace|Workspace options/ });
+const options = () => screen.getByRole("button", { name: /Tuỳ chọn danh sách|Workspace options/ });
 
 // S-SB-6
 test("pinned sessions come first in Pinned, followed by the original project lists", async () => {
@@ -109,7 +109,7 @@ test("per_project_show_finished", async () => {
 test("the Workspaces header has options, add project and new workspace; the last two open their dialogs", async () => {
   const { user } = await renderSidebar();
   expect(options()).toHaveAttribute("aria-haspopup", "menu");
-  await user.click(screen.getByRole("button", { name: "Workspace mới" }));
+  await user.click(screen.getByRole("button", { name: "Phiên mới" }));
   expect(useUi.getState().createDialog).toEqual({ open: true });
   await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
   expect(useUi.getState().dialog).toEqual({ kind: "addProject" });

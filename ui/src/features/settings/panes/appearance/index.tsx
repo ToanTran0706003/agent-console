@@ -52,7 +52,9 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>
       {row("appearance.pinned", "settings.u.pinned", <Switch id="appearance.pinned" aria-label={t("settings.u.pinned")} checked={appearance.show_pinned_in_groups} onCheckedChange={show_pinned_in_groups => void saveAppearance("appearance.pinned", { show_pinned_in_groups })} />)}
-      {/* ponytail: show_git_ignored is stored but the Files view has no ignored flag yet, so no switch until it does */}
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.u.fileExplorer")}>
+      {row("appearance.gitIgnored", "settings.u.gitIgnored", <Switch id="appearance.gitIgnored" aria-label={t("settings.u.gitIgnored")} checked={appearance.show_git_ignored} onCheckedChange={show_git_ignored => void saveAppearance("appearance.gitIgnored", { show_git_ignored })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.statusbar")}>
       {row("statusbar.usage", "settings.u.usage", <Segmented label={t("settings.u.usage")} value={statusbar.usage_display} options={(["used", "remaining"] as const).map(value => ({ value, label: t(`settings.u.${value}`) }))} onChange={usage_display => void saveStatusbar("statusbar.usage", { usage_display })} />)}
@@ -75,6 +77,7 @@ export const pane = {
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
     { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
     { id: "appearance.pinned", titleKey: "settings.u.pinned", descKey: "settings.u.pinnedDescription", keywords: ["pinned", "ghim", "groups", "nhóm"] },
+    { id: "appearance.gitIgnored", titleKey: "settings.u.gitIgnored", descKey: "settings.u.gitIgnoredDescription", keywords: ["gitignore", "ignored", "bỏ qua", "tệp"] },
     { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },
     { id: "statusbar.claude", titleKey: "settings.u.claude", descKey: "settings.u.claudeDescription", keywords: ["Claude", "status bar", "thanh trạng thái"] },
     { id: "statusbar.codex", titleKey: "settings.u.codex", descKey: "settings.u.codexDescription", keywords: ["Codex", "status bar", "thanh trạng thái"] },

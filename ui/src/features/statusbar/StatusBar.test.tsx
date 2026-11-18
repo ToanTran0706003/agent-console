@@ -187,14 +187,14 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   const awake = screen.getByRole("button", { name: /thức|Keep awake/ });
   for (const value of language === "vi" ? ["Tự động", "Bật", "Tắt"] : ["Auto", "On", "Off"]) {
     expect(awake).toHaveClass("btn", "btn-ghost", "btn-xs", "sbi-awake");
-    expect(awake.querySelector(".cchip-label")).toHaveAttribute("data-longest", language === "vi" ? "Tự động" : "Auto");
+    expect([...awake.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option"))).toEqual(language === "vi" ? ["Tự động", "Bật", "Tắt"] : ["Auto", "On", "Off"]);
     expect(awake).toHaveTextContent(new RegExp(`^${value}$`));
     expect(awake).toHaveAccessibleName(new RegExp(value));
     expect(awake.querySelector("svg")).toBeInTheDocument();
     await user.click(awake);
   }
   await act(async () => useSessions.getState().load(api));
-  expect(document.querySelector(".sbi.static .cchip-label")).toHaveAttribute("data-longest", language === "vi" ? "99 đang làm · 99 cần bạn" : "99 working · 99 need you");
+  expect(document.querySelector(".sbi.static .cchip-sizer")).toHaveAttribute("data-option", language === "vi" ? "99 đang làm · 99 cần bạn" : "99 working · 99 need you");
   expect(document.querySelectorAll(".sbi[title]")).toHaveLength(0);
   expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(4);
   fireEvent.focus(awake);
@@ -204,7 +204,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   expect(css).toMatch(/\.sbi-percent\s*\{[^}]*width:\s*4ch/s);
   expect(css).not.toContain("data-language");
   expect(css).not.toMatch(/\.statusbar \.sbi\.static\s*\{[^}]*\bwidth:/s);
-  expect(primitivesCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
+  expect(primitivesCss).toMatch(/\.cchip-sizer::after\s*\{[^}]*content:\s*attr\(data-option\)/);
   expect(css).toMatch(/\.statusbar\s*\{[^}]*height:\s*24px/s);
   expect(css).toMatch(/\.statusbar \.sbi\s*\{[^}]*height:\s*24px[^}]*padding:\s*0 8px[^}]*border-radius:\s*4px/s);
   expect(css).toMatch(/\.sbi:focus-visible\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--ring\)/s);

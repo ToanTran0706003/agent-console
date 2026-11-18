@@ -7,7 +7,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Tooltip } from "../../ui/Tooltip";
-import { noticeText } from "../chat/group";
+import { agentError } from "../chat/group";
 import { stateKey, statusVisual } from "../sidebar/status";
 import "../sidebar/cards.css";
 import "./grid.css";
@@ -76,8 +76,13 @@ export function GridPane(props: {
         </span></Tooltip>
       </>
     );
-  } else if (peek?.last_error) {
-    need = <span className="gp-err">{noticeText(peek.last_error, t)}</span>;
+  } else if (peek?.last_error != null) {
+    const { title, detail } = agentError(peek.last_error, t);
+    need = detail === null ? <span className="gp-err">{title}</span> : (
+      <Tooltip content={<span className="raw-detail" translate="no">{detail}</span>}>
+        <span className="gp-err" tabIndex={0}>{title}</span>
+      </Tooltip>
+    );
   } else if (peek?.last_agent_text) {
     need = <span className="gp-text">{plain(peek.last_agent_text)}</span>;
   }

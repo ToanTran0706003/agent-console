@@ -33,7 +33,7 @@ test("P3 single host lives in Workspaces; add host remains in its options menu",
   const local = await screen.findByRole("button", { name: /Máy này/ });
   expect(local.closest(".wsh")).not.toBeNull();
   expect(document.querySelector(".nsec")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Tuỳ chọn workspace" }));
+  await user.click(screen.getByRole("button", { name: "Tuỳ chọn danh sách" }));
   await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
   expect(useUi.getState().settingsSection).toBe("hosts");
 });

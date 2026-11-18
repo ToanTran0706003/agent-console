@@ -434,6 +434,8 @@ pub struct Session {
     pub pinned: bool,
     pub ticket: Option<String>,
     pub unread: bool,
+    #[ts(type = "number | null")]
+    pub last_seen_seq: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
     /// How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
@@ -1065,6 +1067,8 @@ pub struct FileEntry {
     pub name: String,
     pub path: String,
     pub kind: FileKind,
+    #[serde(default)]
+    pub ignored: bool,
 }
 
 /// What the file viewer can show of a file: its text, or why it shows none.

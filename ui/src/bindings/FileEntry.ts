@@ -4,4 +4,4 @@ import type { FileKind } from "./FileKind";
 /**
  * One entry of a folder in the Files tab: `path` is relative to the session's folder and always uses `/`.
  */
-export type FileEntry = { name: string, path: string, kind: FileKind, };
+export type FileEntry = { name: string, path: string, kind: FileKind, ignored: boolean, };

@@ -61,8 +61,7 @@ export function ChatSection({ visible }: PreferenceProps) {
       </SettingsRow>)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.c.transcript")}>
-      {/* ponytail: chat.mark_new is stored but there is no last-seen seq to draw the divider yet (REQUEST→RUST 01:41), so no switch */}
-      {(["turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
+      {(["mark_new", "turn_diffs"] as const).map(key => visible(`chat.${key}`) && <SettingsRow key={key} id={`chat.${key}`} label={t(`settings.c.${key}`)} description={t(`settings.c.${key}Description`)}>
         <Switch id={`chat.${key}`} checked={block[key]} onCheckedChange={checked => void write({ [key]: checked })} />
       </SettingsRow>)}
     </SettingsGroup>
@@ -80,6 +79,7 @@ export const pane = {
     { id: "chat.width", titleKey: "settings.c.width", descKey: "settings.c.widthDescription", keywords: ["width", "comfortable wide full", "chiều rộng"] },
     { id: "chat.enter_queues", titleKey: "settings.c.enter_queues", descKey: "settings.c.enter_queuesDescription", keywords: ["enter queue steer", "xếp hàng", "chen vào lượt"] },
     { id: "chat.scroll_on_send", titleKey: "settings.c.scroll_on_send", descKey: "settings.c.scroll_on_sendDescription", keywords: ["scroll send latest", "cuộn khi gửi"] },
+    { id: "chat.mark_new", titleKey: "settings.c.mark_new", descKey: "settings.c.mark_newDescription", keywords: ["new line unread divider", "vạch mới", "chưa đọc"] },
     { id: "chat.turn_diffs", titleKey: "settings.c.turn_diffs", descKey: "settings.c.turn_diffsDescription", keywords: ["turn diff summary", "tóm tắt thay đổi"] },
   ],
   Component: ChatSection,

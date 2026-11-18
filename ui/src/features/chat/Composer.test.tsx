@@ -256,7 +256,7 @@ test("hint line per state", async () => {
   const api = new FakeApi();
   const err = await renderChat("s-a2", { api });
   await act(() => useTranscript.getState().fetch(api, "s-a2"));
-  expect(screen.getByText("The agent stopped: its connection was lost · Gửi tin nhắn để thử lại")).toBeInTheDocument();
+  expect(screen.getByText("Agent gặp lỗi · Gửi tin nhắn để thử lại")).toBeInTheDocument();
   err.unmount();
 });
 
@@ -342,7 +342,7 @@ test("opening another session replaces the transcript and the box, it does not a
   await act(async () => useUi.getState().openSession("s-a2"));
   expect(document.querySelectorAll(".tr-list")).toHaveLength(1);
   expect(document.querySelectorAll(".compose")).toHaveLength(1);
-  expect(screen.getByText("The agent stopped: its connection was lost")).toBeInTheDocument();
+  expect(screen.getByText("API Error: Connection error.")).toHaveAttribute("translate", "no");
   expect(screen.queryByText(/Truy vấn quét cả bảng/)).toBeNull();
   expect(error).not.toHaveBeenCalled();
   error.mockRestore();

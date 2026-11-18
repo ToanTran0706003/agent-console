@@ -25,6 +25,8 @@ export default {
   "settings.c.enter_queuesDescription": "While the agent works, Enter queues and Ctrl+Enter sends into the running turn. Turn off to swap these keys.",
   "settings.c.scroll_on_send": "Scroll to latest when sending",
   "settings.c.scroll_on_sendDescription": "Sending while scrolled up jumps to the latest message and follows the reply. Turn off to keep your place.",
+  "settings.c.mark_new": "Mark new messages",
+  "settings.c.mark_newDescription": "Draw a “New” line above what arrived while this session was not open.",
   "settings.c.turn_diffs": "Per-turn change summary",
   "settings.c.turn_diffsDescription": "Show the files each completed turn changed, with line counts when available, below the reply.",
   "hint.working.steer": "Enter steers · Ctrl+Enter queues · Esc stops",

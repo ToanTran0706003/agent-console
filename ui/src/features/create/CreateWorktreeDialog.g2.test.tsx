@@ -41,7 +41,7 @@ it("S-SE-5 the dialog inherits the project's base branch", async () => {
     useSettings.getState().set(await api.settingsGet());
     useUi.getState().openCreate({ projectId: "b" });
   });
-  expect(await screen.findByRole("button", { name: "Branch from: feat/login" })).toBeInTheDocument();
+  expect(await screen.findByText("The new branch starts from feat/login. Change it in Advanced.")).toBeInTheDocument();
   await user.keyboard("{Control>}{Enter}{/Control}");
   await waitFor(() => expect(api.calls.find(c => c.name === "sessionCreate")?.args[0]).toMatchObject({ base_ref: "feat/login" }));
 });

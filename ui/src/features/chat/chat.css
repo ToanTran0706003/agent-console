@@ -189,6 +189,21 @@
   scrollbar-width: none;
   font-family: var(--chat-font, var(--font-sans));
 }
+.tr-new {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tr-new::before, .tr-new::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
 .tr-row {
   display: flex;
   margin-top: 4px;
@@ -481,7 +496,9 @@
 }
 .tr-sys {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   margin: 12px 0 4px;
 }
 .tr-sys > span {
@@ -495,6 +512,12 @@
 }
 .tr-sys.err > span {
   color: var(--destructive);
+}
+/* the CLI's own words under the translated error line, in the line's size */
+.tr-sys > .raw-detail {
+  max-width: 100%;
+  font-size: 11px;
+  text-align: center;
 }
 .tr-jump {
   position: absolute;

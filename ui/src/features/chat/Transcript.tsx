@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
@@ -7,7 +7,7 @@ import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { groupTranscript, noticeText, type Block } from "./group";
+import { agentError, groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
@@ -41,10 +41,11 @@ function Thinking(props: { summary: string | null }) {
 }
 
 /** One system line: a notice, an exit, or (`bad`) an error. */
-function Line(props: { text: string; bad?: boolean }) {
+function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
   return (
     <div className={`tr-sys${props.bad ? " err" : ""}`}>
       <span>{props.text}</span>
+      {props.detail ? <div className="raw-detail" translate="no">{props.detail}</div> : null}
     </div>
   );
 }
@@ -66,8 +67,11 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
       if (e.type === "notice") return <Line text={noticeText(e.text, t)} />;
       return e.type === "exited" ? <Line text={e.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: e.code })} /> : null;
     }
-    case "error":
-      return block.item.event.type === "error" ? <Line text={noticeText(block.item.event.message, t)} bad /> : null;
+    case "error": {
+      if (block.item.event.type !== "error") return null;
+      const { title, detail } = agentError(block.item.event.message, t);
+      return <Line text={title} bad detail={detail} />;
+    }
     case "tools":
       return <ToolRunGroup block={block} />;
     case "turn-diff":
@@ -120,7 +124,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const items = useTranscript(s => s.bySession[props.sessionId]) ?? NONE;
   const draft = useTranscript(s => s.drafts[props.sessionId]);
   const chat = useSettings(s => s.settings?.chat) ?? SETTINGS_BLOCK_DEFAULTS.chat;
-  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs), [items, chat.turn_diffs]);
+  const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
+  const boundary = chat.mark_new ? lastSeen : null;
+  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs, boundary), [items, chat.turn_diffs, boundary]);
+  const firstUnseen = boundary !== null ? blocks.findIndex(block => keyOf(block) > boundary) : -1;
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState(false);
@@ -158,7 +165,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
         {blocks.map((block, i) => (
-          <BlockView key={keyOf(block)} sessionId={props.sessionId} block={block} first={kindAt(i - 1) !== block.kind} last={kindAt(i + 1) !== block.kind} />
+          <Fragment key={keyOf(block)}>
+            {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
+            <BlockView sessionId={props.sessionId} block={block} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+          </Fragment>
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>

@@ -1,5 +1,5 @@
-//! What the Files tab reads of a session's folder (S-DT-4..7): the folders and files inside a folder minus what git
-//! ignores, one file for the viewer, and the matches of the filter box. `root` is the session's folder (its worktree, or the
+//! What the Files tab reads of a session's folder (S-DT-4..7, S-SE-8): entries with Git ignore flags,
+//! one file for the viewer, and the matches of the filter box. `root` is the session's folder (its worktree, or the
 //! project's folder for a folder session); nothing outside it is ever listed or read.
 
 use std::collections::HashSet;
@@ -56,7 +56,7 @@ fn ignore_key(entry: &FileEntry) -> String {
 }
 
 /// Which of `keys` git ignores (`.gitignore`, `.git/info/exclude`, the global file). A tracked file is never ignored. When git
-/// cannot say (a folder that is not a repository, a path inside a submodule, git missing) nothing is hidden.
+/// cannot say (a folder that is not a repository, a path inside a submodule, git missing) nothing is marked ignored.
 fn ignored(root: &Path, keys: &[String]) -> HashSet<String> {
     if keys.is_empty() {
         return HashSet::new();
@@ -79,7 +79,7 @@ fn ignored(root: &Path, keys: &[String]) -> HashSet<String> {
 }
 
 /// What is directly inside the folder `dir` of `root` ("" is `root`): folders first, then files, each in name order ignoring
-/// case. `.git` and whatever git ignores are left out. A symlink counts as a file.
+/// case. `.git` is left out; ignored entries are flagged for the UI's appearance setting. A symlink counts as a file.
 pub fn list_dir(root: &Path, dir: &str) -> Result<Vec<FileEntry>> {
     let dir = dir.strip_suffix('/').unwrap_or(dir);
     let at = resolve(root, dir)?;
@@ -103,10 +103,17 @@ pub fn list_dir(root: &Path, dir: &str) -> Result<Vec<FileEntry>> {
         } else {
             format!("{dir}/{name}")
         };
-        entries.push(FileEntry { name, path, kind });
+        entries.push(FileEntry {
+            name,
+            path,
+            kind,
+            ignored: false,
+        });
     }
     let hidden = ignored(root, &entries.iter().map(ignore_key).collect::<Vec<_>>());
-    entries.retain(|entry| !hidden.contains(&ignore_key(entry)));
+    for entry in &mut entries {
+        entry.ignored = hidden.contains(&ignore_key(entry));
+    }
     entries.sort_by(|a, b| {
         (a.kind == FileKind::File)
             .cmp(&(b.kind == FileKind::File))
