@@ -107,6 +107,87 @@ fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
         .collect()
 }
 
+// S-CH-12
+#[tokio::test]
+async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = dir.path().join("replay.jsonl");
+    let raw = include_str!("../../../fixtures/protocol/claude-subagent.jsonl");
+    let replay = [
+        json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"initialize"}}}),
+        json!({"_dir":"host->cli","msg":{"type":"user"}}),
+    ]
+    .into_iter()
+    .chain(raw.lines().map(|line| {
+        json!({"_dir":"cli->host","msg":serde_json::from_str::<Value>(line).unwrap()})
+    }))
+    .map(|row| row.to_string())
+    .collect::<Vec<_>>()
+    .join("\n");
+    std::fs::write(&fixture, replay).unwrap();
+    let t = rt(
+        "claude-subagent.jsonl",
+        vec![
+            ("AC_FAKE_FIXTURE".into(), fixture.to_string_lossy().into()),
+            ("AC_FAKE_LOOP".into(), "1".into()),
+        ],
+    );
+    let id = &t.session.id;
+    t.core
+        .chat
+        .send(id, "Delegate this check", vec![], false)
+        .unwrap();
+    wait_state(&t.core, id, SessionState::WaitingInput).await;
+    wait_until(|| {
+        t.sink.events().iter().any(|e| {
+            matches!(e,
+                CoreEvent::SessionChanged(session)
+                    if &session.id == id && session.state == SessionState::WaitingInput
+            )
+        })
+    })
+    .await;
+
+    let kinds = transcript_kinds(&t.core, id);
+    let task_kinds: Vec<_> = kinds
+        .iter()
+        .filter(|kind| kind.starts_with("task_"))
+        .collect();
+    assert_eq!(
+        task_kinds,
+        ["task_started", "task_progress", "task_finished"]
+    );
+    let mut state = t.session.state;
+    let mut broadcast = Vec::new();
+    let mut turn_completed = false;
+    for event in t.sink.events() {
+        match event {
+            CoreEvent::SessionChanged(session) if &session.id == id => state = session.state,
+            CoreEvent::TranscriptAppended { session_id, item } if &session_id == id => {
+                let event = serde_json::to_value(item.event).unwrap();
+                let kind = event["type"].as_str().unwrap();
+                if kind.starts_with("task_") {
+                    assert!(!turn_completed);
+                    assert_eq!(state, SessionState::Working);
+                    broadcast.push(kind.to_owned());
+                }
+                if kind == "turn_completed" {
+                    assert_eq!(state, SessionState::Working);
+                    turn_completed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        broadcast,
+        task_kinds.into_iter().cloned().collect::<Vec<_>>()
+    );
+    assert!(turn_completed);
+    assert_eq!(state, SessionState::WaitingInput);
+}
+
 #[tokio::test]
 async fn core_drops_inside_tokio_test() {
     let data = tempfile::tempdir().unwrap();

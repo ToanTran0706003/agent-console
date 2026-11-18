@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { onSessionListKeyDown } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -289,7 +290,7 @@ export function Sidebar() {
             </button>
           </Tooltip>
         </div>}
-        <div className="ngrp">
+        <div className="ngrp" onKeyDown={onSessionListKeyDown}>
           {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
             <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>

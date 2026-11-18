@@ -62,7 +62,10 @@ it("the language chosen in Appearance switches the interface and is saved", asyn
 // S-SE-1
 it("shortcuts section lists every shortcut", async () => {
   renderWithApi(<SettingsPage initialSection="shortcuts" />);
-  expect(await screen.findAllByRole("row")).toHaveLength(SHORTCUTS.length);
+  for (const { labelKey } of SHORTCUTS) {
+    const row = await screen.findByText(t(labelKey));
+    expect(row).toBeVisible();
+  }
 });
 // S-SE-1
 it("no placeholder rows", async () => {
