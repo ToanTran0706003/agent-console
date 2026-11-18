@@ -41,10 +41,11 @@ function Thinking(props: { summary: string | null }) {
 }
 
 /** One system line: a notice, an exit, or (`bad`) an error. */
-function Line(props: { text: string; bad?: boolean }) {
+function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
   return (
     <div className={`tr-sys${props.bad ? " err" : ""}`}>
       <span>{props.text}</span>
+      {props.detail ? <div className="raw-detail" translate="no">{props.detail}</div> : null}
     </div>
   );
 }
@@ -69,10 +70,7 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
     case "error": {
       if (block.item.event.type !== "error") return null;
       const { title, detail } = agentError(block.item.event.message, t);
-      return <>
-        <Line text={title} bad />
-        {detail !== null ? <div className="raw-detail" translate="no">{detail}</div> : null}
-      </>;
+      return <Line text={title} bad detail={detail} />;
     }
     case "tools":
       return <ToolRunGroup block={block} />;
