@@ -1,4 +1,8 @@
 export default {
+  "sidebar.selection.sleepRunningText": "Có {n} agent đang chạy trong các phiên đã chọn. Dừng và cho ngủ sẽ ngắt công việc của các agent này.",
+  "settings.e.required": "Cần nhập tên và lệnh",
+  "settings.e.moveUp": "Chuyển {app} lên",
+  "settings.e.moveDown": "Chuyển {app} xuống",
   "settings.e.timeoutDescription": "Số phút agent chờ bạn cho phép hoặc từ chối một công cụ trước khi tự từ chối.",
   "settings.e.confirmations": "Xác nhận",
   "settings.e.closeRunning": "Dừng agent đang chạy",

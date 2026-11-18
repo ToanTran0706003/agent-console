@@ -418,6 +418,7 @@ test("an error that is a notice key is translated in the hint", async () => {
 test("header shows sleep or wake by state", async () => {
   const run = await renderChat("s-run");
   await run.user.click(screen.getByRole("button", { name: "Cho ngủ" }));
+  await run.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
   expect(run.api.calls.at(-1)).toEqual({ name: "sessionSleep", args: ["s-run"] });
   expect(await screen.findByRole("button", { name: "Đánh thức" })).toBeInTheDocument(); // the answer moved the session to sleeping
   await run.user.click(screen.getByRole("button", { name: "Đánh thức" }));
@@ -451,6 +452,7 @@ test("a failed sleep says why and leaves the header as it was", async () => {
   const { user } = await renderChat("s-run", { api });
   api.failNext("sessionSleep", "session service is closed");
   await user.click(screen.getByRole("button", { name: "Cho ngủ" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
   expect(useFlash.getState().text).toBe("session service is closed");
   expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
 });
