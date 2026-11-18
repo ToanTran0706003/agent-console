@@ -227,6 +227,8 @@ fn safe_logs(text: &str, home: Option<&str>, user: Option<&str>) -> String {
         // This module forwards raw agent stderr. Exclude its entire target at every level.
         if captures[1] == *"ac_core::agents::process"
             || captures[1].starts_with("ac_core::agents::process::")
+            || (captures[1] == *"ac_core::settings"
+                && line[captures.get(0).unwrap().end()..].starts_with("ignoring setting"))
         {
             continue;
         }
@@ -316,23 +318,72 @@ fn rename_new(source: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::hard_link(source, dest)
 }
 
-/// Hides connection strings (and their passwords), e-mail addresses, the home folder and the user name.
+/// Hides secrets (secret-named values, Authorization headers, URL user info, connection strings), e-mail addresses,
+/// the home folder and the user name.
 pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
+    static CONNINFO: std::sync::OnceLock<(Regex, Regex)> = std::sync::OnceLock::new();
+    let (conninfo, pair) = CONNINFO.get_or_init(|| {
+        let pair = r#"([a-z_][a-z0-9_]*)\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)"#;
+        (
+            Regex::new(&format!(r"(?i)\b{pair}(?:[\s;]+{pair})+")).unwrap(),
+            Regex::new(&format!(r"(?i)\b{pair}")).unwrap(),
+        )
+    });
+    // Discard a complete run only when one of its actual keys identifies conninfo.
+    let mut text = conninfo
+        .replace_all(text, |run: &regex::Captures<'_>| {
+            if pair.captures_iter(&run[0]).any(|field| {
+                matches!(
+                    field[1].to_ascii_lowercase().as_str(),
+                    "host"
+                        | "hostaddr"
+                        | "port"
+                        | "dbname"
+                        | "user"
+                        | "password"
+                        | "passfile"
+                        | "sslmode"
+                        | "sslkey"
+                        | "sslcert"
+                        | "service"
+                        | "options"
+                        | "application_name"
+                )
+            }) {
+                "<redacted>".to_owned()
+            } else {
+                run[0].to_owned()
+            }
+        })
+        .into_owned();
     static PATTERNS: std::sync::OnceLock<Vec<(Regex, &'static str)>> = std::sync::OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
+        // JSON held by a tracing field is escaped (`\"password\":\"x\"`, `\\\"` when escaped twice): a quote may carry
+        // backslashes, and a value may be `\"x\"`, which ends at the first quote with one or two backslashes (three
+        // or more is a quote inside the value).
+        // ponytail: escaped twice or more, a value runs on to the next quote with one or two backslashes, or to the
+        // last escaped quote of the line (more is hidden, never less); one pattern per escape level, closing on the
+        // opening's own backslash count, would make it exact.
+        let quote = r#"(?:\\*["'])?"#;
+        let quoted = r#"'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\\+"(?:[^\\]|\\+[^\\"]|\\{3,}")*\\+""#;
         vec![
             (
                 Regex::new(r"(?i)postgres(?:ql)?://\S+").unwrap(),
                 "postgres://<redacted>",
             ),
             (
-                // Conninfo: discard the complete contiguous key=value sequence, including quoted values.
-                Regex::new(r#"(?i)\b[a-z_][a-z0-9_]*\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)(?:[\s;]+[a-z_][a-z0-9_]*\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+))+"#).unwrap(),
+                Regex::new(&format!(r"(?i){quote}\b[a-z0-9_.-]*(?:password|passwd|secret|token|api_key|apikey)[a-z0-9_.-]*{quote}\s*[:=]\s*(?:{quoted}|[^\s;]+)")).unwrap(),
                 "<redacted>",
             ),
             (
-                Regex::new(r#"(?i)\b(?:password|api_key|token)\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)"#).unwrap(),
+                // Whatever the scheme (Basic, Bearer, Negotiate, Digest ...): a quoted value ends at its closing quote,
+                // anything else is the whole rest of the line, which is where a header value ends.
+                Regex::new(&format!(r"(?i){quote}\b[a-z0-9_.-]*authorization{quote}\s*[:=]\s*(?:{quoted}|[^\r\n]*)")).unwrap(),
                 "<redacted>",
+            ),
+            (
+                Regex::new(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@").unwrap(),
+                "${1}<redacted>@",
             ),
             (
                 Regex::new(r"(?i)\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]+").unwrap(),
@@ -344,7 +395,6 @@ pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
             ),
         ]
     });
-    let mut text = text.to_owned();
     for (pattern, replacement) in patterns {
         text = pattern.replace_all(&text, *replacement).into_owned();
     }
@@ -368,6 +418,134 @@ pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-SE-15
+    #[test]
+    fn logs_redact_secret_names_authorization_and_url_credentials() {
+        let mut failures = Vec::new();
+        for (input, expected) in [
+            ("PGPASSWORD=privateSecret", "<redacted>"),
+            ("DB_PASSWD: privateSecret", "<redacted>"),
+            ("MY_SECRET_VALUE='privateSecret with spaces'", "<redacted>"),
+            (
+                "ACCESS_TOKEN_SUFFIX=\"privateSecret with spaces\"",
+                "<redacted>",
+            ),
+            ("\"CUSTOM_API_KEY\": \"privateSecret\"", "<redacted>"),
+            ("'SERVICE_APIKEY': 'privateSecret'", "<redacted>"),
+            ("Authorization: Basic dTpw", "<redacted>"),
+            ("Authorization: Bearer x", "<redacted>"),
+            (
+                "https://alice:privateSecret@host/api",
+                "https://<redacted>@host/api",
+            ),
+            ("socks5://u:p@h", "socks5://<redacted>@h"),
+            // Authorization of any scheme: the whole value, to the end of the header (or of its JSON string).
+            ("Authorization: Negotiate dTpw", "<redacted>"),
+            (
+                r#"Authorization: Digest username="u", response="privateSecret""#,
+                "<redacted>",
+            ),
+            ("Proxy-Authorization: NTLM privateSecret", "<redacted>"),
+            // A header block inside a Debug string: `\nAuthorization` has no word boundary before the name.
+            (
+                r#"req="GET / HTTP/1.1\r\nAuthorization: Negotiate privateSecret\r\n""#,
+                r#"req="GET / HTTP/1.1\r\<redacted>"#,
+            ),
+            ("authorization: negotiate privateSecret", "<redacted>"),
+            ("authorization=Negotiate privateSecret", "<redacted>"),
+            (
+                r#"{"Authorization": "Negotiate privateSecret", "Accept": "*/*"}"#,
+                r#"{<redacted>, "Accept": "*/*"}"#,
+            ),
+            (
+                r#"{"proxy-authorization":"Digest username=\"u\", response=\"privateSecret\"","Accept":"*/*"}"#,
+                r#"{<redacted>,"Accept":"*/*"}"#,
+            ),
+            // JSON inside a tracing field is escaped: every quote carries backslashes (more when escaped twice).
+            (
+                r#"error="{\"password\":\"privateSecret\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+            (
+                r#"error="{\"token\": \"privateSecret with spaces\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+            (
+                r#"error="{\"api_key\":\"privateSecret\",\"user\":\"u\"}""#,
+                r#"error="{<redacted>,\"user\":\"u\"}""#,
+            ),
+            (
+                r#"error="{\\\"password\\\":\\\"privateSecret\\\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+            (
+                r#"error="{\"password\":\"a\\\"privateSecret\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+            (
+                r#"error="{\"Authorization\":\"Negotiate privateSecret\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+            (
+                r#"error="{\"Authorization\":\"Digest username=\\\"u\\\", response=\\\"privateSecret\\\"\"}""#,
+                r#"error="{<redacted>}""#,
+            ),
+        ] {
+            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {input}\n");
+            let output = safe_logs(&line, None, None);
+            if output != line.replace(input, expected) {
+                failures.push(format!("{input} => {output:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        // Escaped JSON without secrets and words that merely look like the names stay as they are.
+        for fields in [
+            r#"error="{\"user\":\"u\",\"code\":1}""#,
+            "authorized=true author=bob",
+        ] {
+            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {fields}\n");
+            assert_eq!(safe_logs(&line, None, None), line);
+        }
+    }
+
+    // S-SE-15
+    #[test]
+    fn versions_redact_prefixed_secret_names() {
+        assert_eq!(redact("PGPASSWORD=privateSecret", None, None), "<redacted>");
+    }
+
+    // S-SE-15
+    #[test]
+    fn logs_drop_legacy_raw_settings_warnings_only() {
+        let unsafe_lines = concat!(
+            "2026-11-18T01:02:03Z WARN ac_core::settings: ignoring setting \"network\": stored value is not JSON: mistyped-proxy-secret\n",
+            "2026-11-18T01:02:03Z WARN ac_core::settings: ignoring setting \"network\": cannot decode \"https://alice:privateSecret@host\"\n",
+        );
+        let safe_lines = concat!(
+            "2026-11-18T01:02:03Z WARN ac_core::settings: unrelated warning\n",
+            "2026-11-18T01:02:03Z INFO ac_core::app: ignoring setting elsewhere\n",
+        );
+        assert_eq!(
+            safe_logs(&format!("{unsafe_lines}{safe_lines}"), None, None),
+            safe_lines
+        );
+    }
+
+    // S-SE-15
+    #[test]
+    fn logs_preserve_tracing_fields_but_redact_conninfo_runs() {
+        for fields in ["session_id=abc error=failed", "code=1 stderr=failed"] {
+            let line = format!("2026-11-18T01:02:03Z WARN ac_core::app: {fields}\n");
+            assert_eq!(safe_logs(&line, None, None), line);
+        }
+        let line =
+            "2026-11-18T01:02:03Z WARN ac_core::app: host=db user=u password='a b' dbname=x\n";
+        assert_eq!(
+            safe_logs(line, None, None),
+            "2026-11-18T01:02:03Z WARN ac_core::app: <redacted>\n"
+        );
+    }
 
     #[cfg(windows)]
     fn unpack(dest: &Path, out: &Path) {
