@@ -530,6 +530,7 @@
 }
 .task-title, .task-chip > span, .task-progress {
   display: block;
+  min-width: 0;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
