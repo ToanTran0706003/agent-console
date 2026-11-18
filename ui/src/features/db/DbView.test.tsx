@@ -167,6 +167,7 @@ test("opens from the sidebar, Ctrl K and Ctrl Shift D and loads the view lazily"
   const { api, user } = await ready();
   expect(api.calls.some(call => call.name === "dbConnectionsList")).toBe(false);
   expect(appSource).toMatch(/lazy\(\(\) => import\("\.\.\/features\/db\/DbView"\)\)/);
+  expect(appSource).not.toMatch(/@codemirror|SqlEditor/);
   const split = screen.getByRole("button", { name: /Xem song song/ });
   const nav = screen.getByRole("button", { name: "Cơ sở dữ liệu" });
   expect(split.nextElementSibling).toBe(nav);

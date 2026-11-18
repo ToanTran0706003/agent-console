@@ -3,6 +3,11 @@ import type { DbObjectKind } from "../../bindings/DbObjectKind";
 import type { IconName } from "../../ui/Icon";
 
 export type ObjectLocation = { database: string; schema: string; object: DbObject };
+export type QueryCatalog = {
+  schemas: string[];
+  tables: { schema: string; name: string; columns?: string[] }[];
+  functions?: { schema: string; name: string }[];
+};
 
 const groups = {
   table: "table", partitioned_table: "table", foreign_table: "table",
