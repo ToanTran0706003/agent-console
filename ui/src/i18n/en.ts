@@ -3,7 +3,7 @@ import { APP_NAME } from "../app/constants";
 /** English dictionary, and the source of every key: `vi.ts` must have exactly the same ones. */
 export const en = {
   "accounts.import.label": "Use accounts already signed in on this computer",
-  "accounts.import.description": "Found {claude} Claude and {codex} Codex accounts already signed in on this computer; they are used without signing in again",
+  "accounts.import.description": "Found {claude} Claude and {codex} Codex accounts already signed in on this computer; they are used without signing in again.",
   "accounts.import.badge": "Linked",
   "accounts.import.removeBody": "Remove it from {app}. Its sign-in folder stays where it is, untouched.",
   "accounts.pageTitle": "AI provider accounts",

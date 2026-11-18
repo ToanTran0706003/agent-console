@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
 import { useT } from "../../../../i18n";
@@ -9,7 +9,7 @@ import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { terminalColour } from "../../../terminal/theme";
 import type { SettingsPane } from "../../registry";
-import { ColorField, NumberField, Segmented, SettingsGroup, SettingsRow } from "../../primitives";
+import { ColorField, Disclosure, NumberField, Segmented, SettingsGroup, SettingsRow } from "../../primitives";
 import { NumberInput, TextRow, useBlockEditor } from "./fields";
 import { colourSlots, flags, numbers, terminalEntries } from "./rows";
 import "./terminal-settings.css";
@@ -30,17 +30,16 @@ function RunningTerminals() {
     finally { if (mounted.current) setBusy(false); }
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
-  return <SettingsGroup title={t("settings.t.running")} action={<button className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>}>
+  return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<button className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>}>
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
-      <p className="settings-description">{t("settings.t.runningDescription")}</p>
       {error && <p role="alert" className="settings-error">{error}</p>}
-      <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
+      {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
         <tbody>{list.map(info => <tr key={info.id}>
           <td><Tooltip content={info.title ?? info.id}><span className="terminal-process-title" aria-label={info.title ?? info.id}>{info.title ?? info.id}</span></Tooltip></td>
           <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{new Date(info.started_at).toLocaleString()}</time></td>
           <td><button className="btn btn-destructive btn-xs" type="button" disabled={busy} aria-label={t("settings.t.killNamed", { name: info.title ?? info.id })} onClick={() => void refresh(info.id)}><Icon name="stop" size={12} />{t("settings.t.kill")}</button></td>
-        </tr>)}</tbody></table>
-      {!busy && !list.length && <p role="status" className="settings-description">{t("settings.t.empty")}</p>}
+        </tr>)}</tbody></table>}
+      {!busy && !list.length && <p role="status" className="settings-description settings-empty">{t("settings.t.empty")}</p>}
     </div>
   </SettingsGroup>;
 }
@@ -50,20 +49,10 @@ export function TerminalPane() {
   const { value: s, save, errors, revision } = useBlockEditor("terminal");
   const [customShell, setCustomShell] = useState(false);
   const [customScrollback, setCustomScrollback] = useState(false);
-  const [coloursOpen, setColoursOpen] = useState(false);
-  const coloursRoot = useRef<HTMLDivElement>(null);
-  const coloursId = useId();
-  useEffect(() => {
-    const root = coloursRoot.current;
-    const reveal = () => setColoursOpen(true);
-    root?.addEventListener("settings-target-reveal", reveal);
-    return () => root?.removeEventListener("settings-target-reveal", reveal);
-  }, []);
   const row = (key: string) => `terminal.${key}`;
   const label = (key: string) => t(`settings.t.${key}`);
   const description = (key: string) => label(`${key}Description`);
   const showCustomScrollback = customScrollback || ![5000, 10000, 25000, 50000].includes(s.scrollback);
-  const showColours = coloursOpen || !!errors[row("color_overrides")];
   const change = (key: keyof typeof s, value: typeof s[keyof typeof s]) => save(row(key), { [key]: value });
   const switches = (group: string) => flags.filter(f => f.group === group).map(({ key }) => <SettingsRow key={key} id={row(key)} label={label(key)} description={description(key)} error={errors[row(key)]}>
     <Switch id={row(key)} aria-label={label(key)} checked={s[key]} onCheckedChange={v => void change(key, v)} />
@@ -111,15 +100,19 @@ export function TerminalPane() {
     </SettingsGroup>
     <SettingsGroup title={label("clipboard")}>{switches("clipboard")}{text("word_separator")}</SettingsGroup>
     <SettingsGroup title={label("colours")}>{numeric("colours")}{switches("colours")}{themeRow("theme_dark")}{themeRow("theme_light")}
-      <div ref={coloursRoot} className="terminal-colours">
-      <SettingsRow id={row("color_overrides")} label={label("color_overrides")} description={description("color_overrides")} error={errors[row("color_overrides")]}>
-        <button id={row("color_overrides")} aria-label={label("editColours")} className="btn btn-ghost btn-sm" type="button" aria-expanded={showColours} aria-controls={coloursId} onClick={() => setColoursOpen(!showColours)}><Icon name={showColours ? "chevd" : "chevr"} size={14} />{label("editColours")}</button>
-        {Object.keys(s.color_overrides).length > 0 && <button className="btn btn-ghost btn-sm" type="button" onClick={() => void change("color_overrides", {})}>{label("resetColours")}</button>}
-      </SettingsRow>
-      <div id={coloursId} hidden={!showColours} className="terminal-colour-grid">
-        {colourSlots.map(slot => <ColorField key={`${slot}-${revision}`} id={`terminal.color.${slot}`} label={t(`settings.t.color.${slot}`)} value={s.color_overrides[slot] ?? ""} fallback={terminalColour(s, slot)}
-          onChange={v => void save(row("color_overrides"), latest => ({ color_overrides: { ...latest.color_overrides, [slot]: v } }))} />)}
-      </div></div>
+      <Disclosure title={label("color_overrides")} sectionId={row("color_overrides")} forceOpen={!!errors[row("color_overrides")]}>
+        <div data-row={row("color_overrides")}>
+          <div className="terminal-colour-heading">
+            <p className="settings-description">{description("color_overrides")}</p>
+            {Object.keys(s.color_overrides).length > 0 && <button className="btn btn-outline btn-sm" type="button" onClick={() => void change("color_overrides", {})}>{label("resetColours")}</button>}
+          </div>
+          {errors[row("color_overrides")] && <p role="alert" className="settings-error"><Icon name="alert" size={12} />{errors[row("color_overrides")]}</p>}
+          <div className="terminal-colour-grid">
+            {colourSlots.map(slot => <ColorField key={`${slot}-${revision}`} id={`terminal.color.${slot}`} label={t(`settings.t.color.${slot}`)} value={s.color_overrides[slot] ?? ""} fallback={terminalColour(s, slot)}
+              onChange={v => void save(row("color_overrides"), latest => ({ color_overrides: { ...latest.color_overrides, [slot]: v } }))} />)}
+          </div>
+        </div>
+      </Disclosure>
     </SettingsGroup>
     <SettingsGroup title={label("layout")}>{numeric("layout")}</SettingsGroup>
     <SettingsGroup title={label("attention")}>{switches("attention")}</SettingsGroup>

@@ -4,7 +4,7 @@ import type { en } from "./en";
 /** Vietnamese (default language). Address the user as "bạn"; commit, push, merge, branch, worktree, test, build stay English. */
 export const vi: Record<keyof typeof en, string> = {
   "accounts.import.label": "Dùng tài khoản đã đăng nhập sẵn trên máy",
-  "accounts.import.description": "Tìm thấy {claude} tài khoản Claude và {codex} tài khoản Codex đã đăng nhập sẵn trên máy này; dùng luôn, không cần đăng nhập lại",
+  "accounts.import.description": "Tìm thấy {claude} tài khoản Claude và {codex} tài khoản Codex đã đăng nhập sẵn trên máy này; dùng luôn, không cần đăng nhập lại.",
   "accounts.import.badge": "Liên kết",
   "accounts.import.removeBody": "Gỡ khỏi {app}. Thư mục đăng nhập của tài khoản vẫn giữ nguyên, không bị xoá.",
   "accounts.pageTitle": "Tài khoản nhà cung cấp AI",

@@ -69,7 +69,7 @@ it("no placeholder rows", async () => {
   const { api, container, user } = renderWithApi(<SettingsPage />);
   // The import row is conditional on finding Orca, so exercise the populated source.
   api.orcaImport = { detected: true, claude: 0, codex: 0 };
-  await screen.findByLabelText("Permission timeout (minutes)");
+  await screen.findByLabelText("Permission timeout");
   const ids = new Set<string>();
   for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
     await user.click(screen.getByRole("button", { name: section.title ?? t(section.titleKey) }));

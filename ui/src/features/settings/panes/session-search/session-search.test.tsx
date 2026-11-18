@@ -15,7 +15,11 @@ it("S-SE-14 clearing search requires confirmation and preserves other usage fiel
   api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true, claude_enabled: true };
   const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
   expect(await screen.findByRole("switch", { name: "Search sessions on this computer" })).toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Advanced", expanded: false }));
+  const toggle = screen.getByRole("button", { name: "Advanced", expanded: false });
+  expect(toggle).toHaveClass("settings-disclosure-toggle");
+  expect(toggle).not.toHaveClass("btn");
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
   await user.click(screen.getByRole("button", { name: "Clear" }));
   let dialog = screen.getByRole("alertdialog", { name: "Clear search data on this computer?" });
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));

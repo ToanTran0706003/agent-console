@@ -151,11 +151,12 @@ describe("S-SE-5 worktree and project settings", () => {
     expect(useSettings.getState().settings).not.toBeNull();
   });
 
-  it("C1 keeps the control column and previews fixed, with truncation and tabular numbers", () => {
-    expect(css).toMatch(/\.g2-settings \.settings-control\s*\{[^}]*width: 280px/);
-    expect(css).toMatch(/\.g2-preview\s*\{[^}]*width: 280px/);
+  it("C1 keeps the control column and previews fixed, with truncation", () => {
+    // the column is the row primitive's (280, 240 under 1000 px, tabular numbers): the pane does not size it (Settings audit, finding 1)
+    expect(css).not.toMatch(/\.g2-settings \.settings-control\s*\{/);
+    // the preview fills that column whatever the branch name, and cuts with an ellipsis
+    expect(css).toMatch(/\.g2-preview\s*\{[^}]*width: 100%/);
     expect(css).toContain("text-overflow: ellipsis");
-    expect(css).toContain("font-variant-numeric: tabular-nums");
     expect(css.startsWith("/* @scale-checked */")).toBe(true);
   });
 
