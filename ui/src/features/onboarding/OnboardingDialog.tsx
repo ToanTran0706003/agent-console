@@ -129,6 +129,8 @@ export function OnboardingDialog(props: { onClose: () => void }) {
     try {
       const { loaded, projects } = useProjects.getState();
       if ((loaded ? projects : await api.projectsList()).length > 0) return;
+      // the Bắt đầu button leaves with this dialog: make the empty screen's Add project the opener focus returns to
+      document.querySelector<HTMLButtonElement>('[data-testid="shell-empty"] .btn-default')?.focus();
       useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" });
     } catch (e) {
       flash(errorText(e), { kind: "error" });

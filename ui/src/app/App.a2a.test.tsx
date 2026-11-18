@@ -37,6 +37,8 @@ test("closing Add project on first run leaves the empty shell, no create dialog"
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.calls.map(c => c.name)).not.toContain("projectAdd");
   expect(screen.getByTestId("shell-empty")).toBeVisible();
+  // the Bắt đầu button is gone with the welcome dialog: focus lands on the empty screen's own Add project
+  expect(within(screen.getByTestId("shell-empty")).getByRole("button", { name: "Thêm dự án" })).toHaveFocus();
 });
 
 // S-OB-1
