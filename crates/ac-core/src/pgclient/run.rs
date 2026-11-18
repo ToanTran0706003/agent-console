@@ -18,7 +18,7 @@ use super::model::{
     DbColumnMeta, DbConnection, DbError, DbErrorKind, DbExplain, DbHistoryEntry, DbNotice, DbPage,
     DbQuerySource, DbResult, DbRun,
 };
-use super::script::{self, DbGuard, DbRejectReason, DbRejection, DbStatement, DbStatementKind};
+use super::script::{self, DbGuard, DbRejection, DbStatement, DbStatementKind};
 use super::{get_connection, history, PgClient};
 use crate::ids::{new_id, now_rfc3339};
 
@@ -949,15 +949,11 @@ fn script_position(sql: &str, start: u32, prefix: usize, position: u32) -> Optio
 }
 
 fn rejected(rejection: DbRejection) -> DbError {
-    let reason = match rejection.reason {
-        DbRejectReason::TransactionControl => "transaction_control",
-        DbRejectReason::MustRunAlone => "must_run_alone",
-        DbRejectReason::Copy => "copy",
-        DbRejectReason::Call => "call",
-        DbRejectReason::DoBlock => "do_block",
-        DbRejectReason::SessionChange => "session_change",
-        DbRejectReason::AgentForbidden => "agent_forbidden",
-    };
+    // the serde name, the same string the UI receives in `rejection.reason`
+    let reason = serde_json::to_value(rejection.reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default();
     let mut error = DbError::new(
         DbErrorKind::Rejected,
         format!("{reason}: {}", rejection.token),

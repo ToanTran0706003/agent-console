@@ -4,6 +4,7 @@
 #![allow(clippy::result_large_err)] // The IPC contract carries the optional structured rejection inline.
 
 mod connect;
+pub mod export;
 mod history;
 pub mod model;
 mod run;

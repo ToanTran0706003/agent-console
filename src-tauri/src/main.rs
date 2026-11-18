@@ -122,6 +122,7 @@ fn main() {
             commands::db::db_cancel,
             commands::db::db_close_tab,
             commands::db::db_history,
+            commands::db::db_export,
             commands::projects::projects_list,
             commands::projects::project_scan_folder,
             commands::projects::project_add,
