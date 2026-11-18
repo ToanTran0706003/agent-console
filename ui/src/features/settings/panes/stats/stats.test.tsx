@@ -3,10 +3,23 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSessions } from "../../../../state/sessions";
+import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-14
+it("S-SE-14 zero sessions shows one outline action that opens agent creation", async () => {
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />);
+  expect(await screen.findByText("No agent sessions yet")).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Agents spawned" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Time agents worked" })).not.toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "Start your first agent" });
+  expect(button).toHaveClass("btn", "btn-outline", "btn-sm");
+  await user.click(button);
+  expect(useUi.getState().createDialog.open).toBe(true);
+});
 
 it("S-SE-14 off never requests analytics and shows the opt-in empty state", async () => {
   const api = new FakeApi();
@@ -52,6 +65,7 @@ it("S-SE-14 session cards use the sessions store without an analytics request", 
   act(() => useSessions.getState().upsert({ ...base, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T01:30:00Z" }));
   expect(screen.getByLabelText("Agents spawned")).toHaveTextContent("1");
   expect(screen.getByLabelText("Time agents worked")).toHaveTextContent("1h 30m");
+  expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
   expect(api.calls.some(c => c.name === "usageStats")).toBe(false);
 });
 
