@@ -15,7 +15,7 @@ const lists = () => api.calls.filter(c => c.name === "filesList").map(c => c.arg
 // S-DT-4
 test("refresh loads the root of the folder, and says nothing is wrong", async () => {
   await useFiles.getState().refresh(api, SID);
-  expect(entry()!.dirs[""]!.map(e => e.name)).toEqual(["assets", "data", "docs", "src", ".gitignore", "package.json", "README.md"]);
+  expect(entry()!.dirs[""]!.map(e => e.name)).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", ".gitignore", "package.json", "README.md"]);
   expect(entry()!.error).toBeNull();
   expect(lists()).toEqual([""]);
 });

@@ -77,7 +77,7 @@ export function FileTree(props: {
         const look = letter ? (LETTERS[letter] ?? LETTERS.M!) : null;
         const on = !dir && props.openPath === row.path;
         const dirty = dir && marks.dirs.has(row.path);
-        const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null].filter(Boolean).join(" ");
+        const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null, row.ignored ? "ignored" : null].filter(Boolean).join(" ");
         return (
           <Tooltip key={row.path} content={row.path}>
           <div
@@ -90,7 +90,7 @@ export function FileTree(props: {
             aria-level={row.depth + 1}
             aria-expanded={dir ? row.open : undefined}
             aria-selected={dir ? undefined : on}
-            aria-label={look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name}
+            aria-label={(look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name) + (row.ignored ? t("files.ignored") : "")}
             tabIndex={row.path === stop ? 0 : -1}
             style={{ paddingLeft: `min(${8 + row.depth * 12}px, 50%)` }}
             onClick={() => {

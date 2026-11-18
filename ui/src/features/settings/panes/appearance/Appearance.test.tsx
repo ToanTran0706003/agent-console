@@ -10,6 +10,21 @@ import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
 
 // S-SE-8
+it("shows the Git-ignored files switch and saves it while preserving other appearance preferences", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText("Interface scale");
+  const toggle = screen.queryByRole("switch", { name: "Show Git-ignored files" });
+  expect(toggle).toBeInTheDocument();
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  await user.click(toggle!);
+  await waitFor(() => expect(api.seed.settings.appearance.show_git_ignored).toBe(false));
+  expect(api.seed.settings.appearance.app_font_family).toBe("");
+  act(() => setLanguage("vi"));
+  expect(await screen.findByRole("switch", { name: "Hiện tệp bị Git bỏ qua" })).toHaveAttribute("aria-checked", "false");
+});
+
+// S-SE-8
 it("orders appearance rows by frequency and describes every row, including the conditional TTL", async () => {
   setLanguage("en");
   const api = new FakeApi();
@@ -19,7 +34,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
     "general.theme", "general.language", "general.scale", "appearance.font",
-    "appearance.pinned", "statusbar.usage", "statusbar.claude", "statusbar.codex",
+    "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
     "appearance.cache", "appearance.ttl",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
@@ -85,7 +100,7 @@ it("preserves two edits to the same block while the first save is still pending"
 // S-SE-8
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(10);
+  expect(pane.entries).toHaveLength(11);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -93,7 +108,7 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
     expect(entry.descKey && t(entry.descKey)).toBeTruthy();
     expect(entry.keywords?.length).toBeGreaterThanOrEqual(2);
   }
-  for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại"]) {
+  for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại", "gitignore", "bỏ qua"]) {
     expect(searchSettings(query, index).length, query).toBeGreaterThan(0);
   }
 });

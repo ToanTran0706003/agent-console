@@ -509,6 +509,7 @@ export const en = {
   "files.empty": "This folder is empty",
   "files.noMatch": "No file matches",
   "files.truncated": "Showing the first {n} files: type more to narrow it down",
+  "files.ignored": " · ignored by Git",
   "files.named": "{name}, {status}",
   "files.menu": "File actions",
   "files.copyPath": "Copy path",

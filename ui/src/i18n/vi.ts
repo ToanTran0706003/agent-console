@@ -510,6 +510,7 @@ export const vi: Record<keyof typeof en, string> = {
   "files.empty": "Thư mục này trống",
   "files.noMatch": "Không có tệp nào khớp",
   "files.truncated": "Chỉ hiện {n} tệp đầu: gõ thêm để lọc",
+  "files.ignored": " · bị Git bỏ qua",
   "files.named": "{name}, {status}",
   "files.menu": "Tác vụ với tệp",
   "files.copyPath": "Sao chép đường dẫn",
