@@ -14,6 +14,7 @@ import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { HintLine } from "./HintLine";
 import { baseName } from "./MessageBubble";
@@ -152,6 +153,8 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   useHotkey(
     "escape",
     e => {
+      // The hotkey listener can run before the Details pane's own listener.
+      if (dismissDetailsOnEscape(e)) return;
       if (e.target instanceof Element && e.target !== input.current && e.target.closest("input, textarea, select")) return;
       if (e.key === "Escape" && useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
       stopAgent();
