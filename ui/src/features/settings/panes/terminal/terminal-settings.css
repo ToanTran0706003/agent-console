@@ -1,4 +1,7 @@
 /* @scale-checked */
+.terminal-contrast { display: grid; gap: var(--space-2); width: 100%; font-variant-numeric: tabular-nums; }
+.terminal-contrast-captions { display: flex; justify-content: space-between; }
+.terminal-contrast input[type="range"] { width: 100%; accent-color: var(--primary); }
 .terminal-scrollback { display: flex; align-items: center; gap: var(--space-2); }
 .terminal-scrollback > .select-wrap { flex: 1; min-width: 0; }
 .terminal-scrollback > .settings-number { width: 96px; flex: none; }

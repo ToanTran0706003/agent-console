@@ -15,6 +15,44 @@ import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
 
+// S-SE-3 (terminal.5/5a/5b)
+test("contrast modes save the whole block and show target and slider only for Custom", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  const group = await screen.findByRole("radiogroup", { name: "Minimum contrast" });
+  expect(within(group).getByRole("radio", { name: "Automatic" })).toBeChecked();
+  expect(screen.queryByRole("spinbutton", { name: "Contrast target" })).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Contrast target" })).toBeNull();
+  const original = structuredClone(api.seed.settings.terminal);
+  await user.click(within(group).getByRole("radio", { name: "Custom" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(4.5));
+  expect(api.calls.filter(c => c.name === "settingsSet").at(-1)?.args).toEqual([{ terminal: { ...original, min_contrast: 4.5 } }]);
+  const target = screen.getByRole("spinbutton", { name: "Contrast target" });
+  expect(target).toHaveAttribute("step", "0.1");
+  await user.clear(target);
+  await user.type(target, "30{Enter}");
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(21));
+  const slider = screen.getByRole("slider", { name: "Contrast target" });
+  fireEvent.change(slider, { target: { value: "6" } });
+  expect(api.seed.settings.terminal.min_contrast).toBe(21);
+  fireEvent.pointerUp(slider);
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(6));
+  await user.click(within(group).getByRole("radio", { name: "Off" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBe(1));
+  expect(screen.queryByRole("slider")).toBeNull();
+  await user.click(within(group).getByRole("radio", { name: "Automatic" }));
+  await waitFor(() => expect(api.seed.settings.terminal.min_contrast).toBeNull());
+});
+
+// S-SE-3 (terminal.5)
+test.each([1, 8])("stored contrast %s restores its mode", async value => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.min_contrast = value;
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const group = await screen.findByRole("radiogroup", { name: "Minimum contrast" });
+  expect(within(group).getByRole("radio", { name: value === 1 ? "Off" : "Custom" })).toBeChecked();
+  if (value !== 1) expect(screen.getByRole("spinbutton", { name: "Contrast target" })).toHaveValue(value);
+});
+
 // S-SE-3
 test("stopping all terminals focuses Refresh after the pending list refresh finishes", async () => {
   const api = new FakeApi();
