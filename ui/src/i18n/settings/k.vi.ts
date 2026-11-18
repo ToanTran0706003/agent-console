@@ -1,9 +1,9 @@
 // --- K shortcuts ---
 export default {
-  "settings.k.clearSearch": "Xóa tìm kiếm phím tắt",
+  "settings.k.clearSearch": "Xoá tìm kiếm phím tắt",
   "settings.k.add": "Thêm tổ hợp phím",
   "settings.k.addBinding": "Thêm tổ hợp phím cho {action}",
-  "settings.k.removeBinding": "Xóa tổ hợp {combo} cho {action}",
+  "settings.k.removeBinding": "Xoá tổ hợp {combo} cho {action}",
   "settings.k.enable": "Bật",
   "settings.k.enableFor": "Bật phím mặc định cho {action}",
   "settings.k.modified": "Đã đổi",
@@ -23,7 +23,7 @@ export default {
   "settings.k.group.global": "Toàn ứng dụng",
   "settings.k.group.chat": "Trò chuyện",
   "settings.k.group.panes": "Xem song song",
-  "settings.k.group.agents": "Tác nhân",
+  "settings.k.group.agents": "Agent",
   "settings.k.bindingsFor": "Phím tắt cho {action}",
   "settings.k.editBinding": "Đổi phím {combo} cho {action}",
   "settings.k.change": "Đổi",

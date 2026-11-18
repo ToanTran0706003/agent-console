@@ -7,6 +7,8 @@ import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 import { settingsRegistry } from "../../registry";
 import css from "./shortcuts.css?raw";
+import settingsCss from "../../settings.css?raw";
+import primitiveCss from "../../../../ui/primitives.css?raw";
 
 import en from "../../../../i18n/settings/k.en";
 import viCopy from "../../../../i18n/settings/k.vi";
@@ -19,6 +21,76 @@ beforeEach(() => setLanguage("en"));
 
 const PALETTE = "Jump to sessions, projects and settings";
 const change = (name = PALETTE) => screen.getByRole("button", { name: `Change shortcut for ${name}` });
+
+// S-SE-6, S-GL-11: keep the start visible and the full value available outside the clipped text.
+it("ellipsizes a recorded 23-character combo at the end inside its own block", async () => {
+  const { user, container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
+  await user.click(await screen.findByRole("button", { name: `Change shortcut for ${PALETTE}` }));
+  fireEvent.keyDown(window, { key: "PageDown", ctrlKey: true, altKey: true, shiftKey: true });
+  const combo = "Ctrl+Alt+Shift+PageDown";
+  const trigger = await screen.findByRole("button", { name: `Change ${combo} shortcut for ${PALETTE}` });
+  const text = within(trigger).getByText(combo);
+  expect(text).toHaveClass("shortcuts-combo-text");
+  const style = getComputedStyle(text);
+  expect(style.display).toBe("block");
+  expect(style.overflowX).toBe("clip");
+  expect(style.minWidth).toBe("0px");
+  expect(style.textOverflow).toBe("ellipsis");
+  expect(style.whiteSpace).toBe("nowrap");
+  expect(style.textAlign).toBe("left");
+  act(() => trigger.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(combo);
+  expect(container.querySelector("[title]")).toBeNull();
+});
+
+// S-SE-6: C2, C9. Source checks complement jsdom, which does not lay out or paint hover states.
+it("gives fixed chips the same 160 by 24 box and both chip actions visible hover and pressed states", () => {
+  expect(css).toMatch(/\.shortcuts-combo\s*\{[^}]*width:\s*160px;[^}]*height:\s*var\(--h-xs\)/);
+  expect(css).toMatch(/\.shortcuts-binding\s*\{[^}]*height:\s*var\(--h-xs\)/);
+  expect(css).toMatch(/\.shortcuts-binding[^{}]*:hover[^{}]*\{[^}]*background:\s*var\(--active-fill\)/);
+  expect(css).toMatch(/\.shortcuts-binding[^{}]*:active[^{}]*\{[^}]*box-shadow:\s*inset/);
+  expect(css).toMatch(/\.shortcuts-binding \.shortcuts-combo\s*\{[^}]*background:\s*transparent/);
+});
+
+// S-SE-6: C1/C2. Actual right-edge coordinates need the lead's browser screenshots.
+it("renders read-only chips with the editable binding box dimensions and preserves policy option padding", async () => {
+  const { container } = renderWithApi(<><style>{primitiveCss}{settingsCss}{css}</style><SettingsPage initialSection="shortcuts" /></>);
+  const editable = (await screen.findByRole("button", { name: `Change Ctrl+K shortcut for ${PALETTE}` })).closest(".shortcuts-binding")!;
+  const fixedRow = container.querySelector(`[data-row="${shortcutActions.find(action => action.id === "send")!.rowId}"]`)!;
+  const fixed = fixedRow.querySelector("kbd")!;
+  expect(getComputedStyle(fixed).width).toBe(getComputedStyle(editable).width);
+  expect(getComputedStyle(fixed).height).toBe(getComputedStyle(editable).height);
+  expect(getComputedStyle(fixed).borderRadius).toBe(getComputedStyle(editable).borderRadius);
+  const policy = screen.getByRole("radiogroup", { name: "Shortcuts in terminal" });
+  for (const option of within(policy).getAllByRole("radio")) {
+    expect(getComputedStyle(option).flexShrink).toBe("0");
+  }
+  expect(getComputedStyle(policy.closest(".settings-field")!).flexWrap).toBe("wrap");
+  expect(getComputedStyle(policy.closest(".settings-control")!).maxWidth).toBe("100%");
+});
+
+// S-SE-6: the 320px controls column has only 28px left after chips, Change, reset and three 4px gaps.
+it("uses a distinct 16px disable glyph in the existing 24px hit area, with a tooltip and accessible name", async () => {
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const disable = await screen.findByRole("button", { name: `Disable shortcut ${PALETTE}` });
+  const remove = screen.getByRole("button", { name: `Remove Ctrl+K binding for ${PALETTE}` });
+  expect(disable).toHaveClass("btn-icon-xs");
+  expect(disable.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(disable.querySelector("circle")).not.toBeNull();
+  expect(disable.innerHTML).not.toBe(remove.innerHTML);
+  expect(disable.querySelector("rect")).toBeNull();
+  act(() => disable.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(`Disable shortcut ${PALETTE}`);
+});
+
+// S-SE-6
+it("uses consistent Vietnamese shortcut copy", async () => {
+  setLanguage("vi");
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  expect(await screen.findByText("Agent")).toBeVisible();
+  expect(viCopy["settings.k.clearSearch"]).toBe("Xoá tìm kiếm phím tắt");
+  expect(viCopy["settings.k.removeBinding"]).toBe("Xoá tổ hợp {combo} cho {action}");
+});
 
 // S-SE-6: paired handlers consume fixed binding slots, not a list of alternatives.
 it("paired permission slots offer no Add binding control", async () => {
@@ -35,7 +107,7 @@ it("paired permission slots offer no per-binding Remove controls and retain row 
   expect(screen.queryByRole("button", { name: "Remove D binding for Allow / deny permission" })).toBeNull();
   expect(screen.getByRole("button", { name: "Change A shortcut for Allow / deny permission" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Change D shortcut for Allow / deny permission" })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Disable Allow / deny permission" }));
+  await user.click(screen.getByRole("button", { name: "Disable shortcut Allow / deny permission" }));
   await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.permission).toEqual([]));
   expect(screen.queryByRole("button", { name: "Add binding for Allow / deny permission" })).toBeNull();
   expect(screen.getByRole("button", { name: "Reset Allow / deny permission to default" })).toBeVisible();
@@ -130,7 +202,7 @@ it("Disable button shows Disabled and Enable restores default keys with a Modifi
   const row = screen.getByText(PALETTE).closest("[data-row]") as HTMLElement;
   act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { bindings: { palette: ["Ctrl+Shift+K"], sidebar: ["Alt+B"] }, terminal_policy: "app_first" } }));
   expect(within(row).getByText("Modified")).toHaveClass("badge", "badge-outline");
-  await user.click(within(row).getByRole("button", { name: `Disable ${PALETTE}` }));
+  await user.click(within(row).getByRole("button", { name: `Disable shortcut ${PALETTE}` }));
   await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.palette).toEqual([]));
   expect(within(row).getByText("Disabled")).toHaveClass("badge", "badge-outline");
   expect(within(row).queryByText("Modified")).toBeNull();
@@ -174,7 +246,7 @@ it("records Ctrl+Shift+K and writes the complete shortcuts block", async () => {
   expect(change()).toHaveAttribute("data-settings-key-recorder", "armed");
   fireEvent.keyDown(change(), { key: "K", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: { palette: ["Ctrl+Shift+K"] }, terminal_policy: "app_first" } }] }));
-  expect(await screen.findByText("Ctrl+Shift+K")).toHaveClass("kbd");
+  expect((await screen.findByText("Ctrl+Shift+K")).closest("kbd")).toHaveClass("kbd");
 });
 
 // S-SE-6
@@ -370,8 +442,8 @@ it("send and steer show their keys without Add, Remove or Change buttons", async
 it("shows session controls, displays arrow glyphs, and records and resets unassigned agent shortcuts", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   expect(await screen.findByText("Previous / next session")).toBeVisible();
-  expect(screen.getByText("Ctrl+Shift+↑")).toHaveClass("kbd");
-  expect(screen.getByText("Ctrl+Shift+↓")).toHaveClass("kbd");
+  expect(screen.getByText("Ctrl+Shift+↑").closest("kbd")).toHaveClass("kbd");
+  expect(screen.getByText("Ctrl+Shift+↓").closest("kbd")).toHaveClass("kbd");
   expect(screen.getByText("Open session 1–9")).toBeVisible();
   expect(screen.getByText("Focus the session list")).toBeVisible();
   expect(screen.getByText("Go to file")).toBeVisible();
@@ -387,7 +459,7 @@ it("shows session controls, displays arrow glyphs, and records and resets unassi
   expect(screen.getByRole("alert")).toHaveTextContent("Used by Focus the session list");
   expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
   fireEvent.keyDown(change(claude), { key: "ArrowLeft", ctrlKey: true });
-  expect(await screen.findByText("Ctrl+←")).toHaveClass("kbd");
+  expect((await screen.findByText("Ctrl+←")).closest("kbd")).toHaveClass("kbd");
   expect(useSettings.getState().settings?.shortcuts.bindings["new-claude-session"]).toEqual(["Ctrl+ArrowLeft"]);
   await user.click(screen.getByRole("button", { name: `Reset ${claude} to default` }));
   await waitFor(() => expect(within(screen.getByText(claude).closest("[data-row]") as HTMLElement).getByText("Unassigned")).toBeVisible());

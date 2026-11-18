@@ -31,7 +31,7 @@ export default {
   "settings.k.listening": "Press keys…",
   "settings.k.recordingHelp": "Press a shortcut. Esc cancels; Backspace disables. Press Esc again to leave Settings.",
   "settings.k.resetFor": "Reset {action} to default",
-  "settings.k.disableFor": "Disable {action}",
+  "settings.k.disableFor": "Disable shortcut {action}",
   "settings.k.unassigned": "Unassigned",
   "settings.k.usedBy": "Used by {actions}",
   "settings.k.zoom": "Interface zoom",

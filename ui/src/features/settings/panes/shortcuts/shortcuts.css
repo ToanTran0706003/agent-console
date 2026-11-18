@@ -1,17 +1,27 @@
 /* @scale-checked */
 .shortcuts-pane { min-width: 0; }
+.shortcuts-pane .settings-field { flex-wrap: wrap; }
+.shortcuts-pane .settings-label { flex-basis: 240px; }
+.shortcuts-pane .settings-control { max-width: 100%; justify-content: flex-start; }
+.shortcuts-pane .settings-control > .settings-segmented { flex: none; width: max-content; }
+.shortcuts-pane .settings-segmented > button { flex: 1 0 auto; }
 .shortcuts-filters { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-6); }
 .shortcuts-search { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
 .shortcuts-search > .input { flex: 1; min-width: 0; }
 .shortcuts-count { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.shortcuts-binding { display: flex; align-items: center; width: 160px; }
-.shortcuts-binding .shortcuts-combo-trigger { width: 136px; }
-.shortcuts-binding .shortcuts-combo { width: 116px; }
+.shortcuts-binding { display: flex; align-items: center; width: 160px; height: var(--h-xs); border-radius: 4px; background: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+.shortcuts-binding > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
+.shortcuts-binding .shortcuts-combo-trigger { width: 100%; padding: 0; }
+.shortcuts-binding .shortcuts-combo { width: 100%; border-color: transparent; background: transparent; }
+.shortcuts-binding .btn:hover { background: var(--active-fill); }
+.shortcuts-binding .btn:active:not(:focus-visible) { background: var(--active-fill); box-shadow: inset 0 0 0 1px var(--muted-foreground); }
+.shortcuts-disable.btn .i { width: 16px; height: 16px; }
 .shortcuts-badge-slot { display: inline-flex; min-width: 72px; min-height: 20px; vertical-align: middle; }
 .shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
 .shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
 .shortcuts-combo-trigger { width: 160px; }
-.shortcuts-combo { width: 140px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.shortcuts-combo { width: 160px; height: var(--h-xs); min-width: 0; }
+.shortcuts-combo-text { display: block; width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .shortcuts-unassigned { width: 160px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; text-align: center; }
 .shortcuts-change { width: 96px; }
 .shortcuts-ellipsis { overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -25,6 +35,8 @@
 .shortcuts-pane .settings-shortcuts td { width: 320px; }
 .shortcuts-pane .settings-shortcuts th { padding-right: var(--space-2); }
 @media (max-width: 1100px) {
+  .shortcuts-pane .settings-field { flex-direction: column; align-items: flex-start; }
+  .shortcuts-pane .settings-label { flex-basis: auto; }
   .shortcuts-pane .settings-shortcuts tr { display: flex; flex-direction: column; padding-block: var(--space-3); border-top: 1px solid var(--border); }
   .shortcuts-pane .settings-shortcuts tr[hidden] { display: none; }
   .shortcuts-pane .settings-shortcuts th, .shortcuts-pane .settings-shortcuts td { padding: 0; border: 0; }

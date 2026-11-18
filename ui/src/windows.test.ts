@@ -11,6 +11,25 @@ const rules = Object.entries(sheets).flatMap(([file, css]) =>
 );
 const forced = uncommented(sheets["./styles/base.css"]!).match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
 
+// S-SE-6, S-GL-11: 64px input padding minus the hint's 8px inset leaves a 56px hint budget.
+test("Settings search key hint stays inside the reserved input padding and clips only at its end", () => {
+  const hint = rules.find(r => r.selector === ".settings-search > .kbd")?.body ?? "";
+  expect(hint).toMatch(/max-width:\s*56px/);
+  expect(hint).toMatch(/display:\s*block/);
+  expect(hint).toMatch(/text-overflow:\s*ellipsis/);
+  expect(hint).toMatch(/overflow-x:\s*clip/);
+  expect(hint).toMatch(/min-width:\s*0/);
+});
+
+// S-SE-6: preserve the terminal policy options' padding by wrapping the row before squeezing the control.
+test("the shortcut policy row wraps its intrinsic-width control below its label", () => {
+  const sheet = sheets["./features/settings/panes/shortcuts/shortcuts.css"]!;
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-field\s*\{[^}]*flex-wrap:\s*wrap/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-control\s*\{[^}]*max-width:\s*100%/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-control > \.settings-segmented\s*\{[^}]*width:\s*max-content/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-segmented > button\s*\{[^}]*flex:\s*1 0 auto/);
+});
+
 // S-GL-11
 test("a line that ends in an ellipsis clips sideways only, so a capital's two marks (Ẫ) and the dot under a letter (Ặ) are never cut", () => {
   // a field clips its own text whatever its overflow; its box is checked below
