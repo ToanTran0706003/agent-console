@@ -269,7 +269,8 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .or_else(|| v["subtype"].as_str())
-                    .unwrap_or("Claude reported an error");
+                    // C5: a key the UI translates ("notice.agent_error"); the CLI's own text above stays raw
+                    .unwrap_or("notice.agent_error");
                 out.push(AgentEvent::Error {
                     message: message.into(),
                 });
@@ -966,6 +967,18 @@ mod tests {
         );
         assert!(
             matches!(out.last(), Some(Inbound::Event(AgentEvent::Error { message })) if message == "boom")
+        );
+    }
+    // C5: an error without text from the CLI carries a key the UI translates, never an English sentence of ours.
+    #[test]
+    fn error_result_without_text_carries_a_notice_key() {
+        let out = parse_line(
+            r#"{"type":"result","is_error":true,"duration_ms":1}"#,
+            &mut Default::default(),
+        );
+        assert!(
+            matches!(out.last(), Some(Inbound::Event(AgentEvent::Error { message })) if message == "notice.agent_error"),
+            "{out:?}"
         );
     }
     #[test]
