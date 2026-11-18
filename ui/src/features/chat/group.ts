@@ -1,3 +1,4 @@
+import type { TaskStatus } from "../../bindings/TaskStatus";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import type { Key } from "../../i18n";
 
@@ -7,8 +8,20 @@ export type ToolsBlock = { kind: "tools"; items: TranscriptItem[]; commands: num
 export type PermissionBlock = { kind: "permission"; request: TranscriptItem; resolved?: TranscriptItem };
 export type QuestionBlock = { kind: "question"; request: TranscriptItem; resolved?: TranscriptItem };
 export type TurnDiffBlock = { kind: "turn-diff"; item: TranscriptItem; files: { path: string; added: number | null; removed: number | null }[] };
+export type TaskBlock = {
+  kind: "task";
+  id: string;
+  item: TranscriptItem;
+  latestSeq: number;
+  description: string;
+  agentType: string | null;
+  background: boolean;
+  progress: string | null;
+  status: "running" | TaskStatus;
+  summary: string | null;
+};
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock;
 
 /** Count hunk lines only: headers are not edits, and a hunk's `+++text` is still an added line. */
 function lineCounts(diff: string | null): { added: number | null; removed: number | null } {
@@ -38,6 +51,12 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const asked = new Map<string, PermissionBlock>();
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
+  const tasks = new Map<string, TaskBlock>();
+  const taskIds = new Set<string>();
+  // A shell can become a background task after its tool row has already appeared.
+  for (const { event } of items) {
+    if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") taskIds.add(event.id);
+  }
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
   const changes = new Map<string, TurnDiffBlock["files"][number]>();
   let crossedReadBoundary = false;
@@ -49,6 +68,20 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const current = (): ToolsBlock => {
     if (run) return run;
     const block: ToolsBlock = { kind: "tools", items: [], commands: 0, edits: 0, other: 0, failed: 0 };
+    push(block);
+    return block;
+  };
+  const taskAt = (id: string, item: TranscriptItem): TaskBlock => {
+    const existing = tasks.get(id);
+    if (existing) {
+      existing.latestSeq = Math.max(existing.latestSeq, item.seq);
+      return existing;
+    }
+    const block: TaskBlock = {
+      kind: "task", id, item, latestSeq: item.seq, description: "", agentType: null, background: false,
+      status: "running", progress: null, summary: null,
+    };
+    tasks.set(id, block);
     push(block);
     return block;
   };
@@ -71,14 +104,32 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "thinking":
         push({ kind: "thinking", item });
         break;
-      case "notice":
       case "exited":
+        for (const task of tasks.values()) {
+          if (task.status === "running") {
+            task.status = "stopped";
+            task.latestSeq = Math.max(task.latestSeq, item.seq);
+          }
+        }
+        tasks.clear();
+        // fall through to show the process exit as a notice
+      case "notice":
         push({ kind: "notice", item });
         break;
       case "error":
         push({ kind: "error", item });
         break;
       case "tool_started": {
+        if (e.name === "Agent" || e.name === "Task" || taskIds.has(e.id)) {
+          const task = taskAt(e.id, item);
+          if (e.input && typeof e.input === "object") {
+            const input = e.input as Record<string, unknown>;
+            if (typeof input.description === "string") task.description = input.description;
+            else if (typeof input.command === "string") task.description = input.command;
+            if (typeof input.subagent_type === "string") task.agentType = input.subagent_type;
+          }
+          break;
+        }
         const block = current();
         block.items.push(item);
         if (COMMAND_TOOLS.has(e.name)) block.commands++;
@@ -88,9 +139,34 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         break;
       }
       case "tool_finished": {
+        const task = tasks.get(e.id);
+        if (task || taskIds.has(e.id)) {
+          // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
+          if (task && !taskIds.has(e.id)) {
+            task.status = e.ok ? "completed" : "failed";
+            task.latestSeq = Math.max(task.latestSeq, item.seq);
+          }
+          break;
+        }
         const block = startedIn.get(e.id) ?? current();
         block.items.push(item);
         if (!e.ok) block.failed++;
+        break;
+      }
+      case "task_started": {
+        const task = taskAt(e.id, item);
+        if (e.description) task.description = e.description;
+        if (e.agent_type !== null) task.agentType = e.agent_type; // null: keep what the Agent/Task tool named
+        task.background = e.background;
+        break;
+      }
+      case "task_progress":
+        taskAt(e.id, item).progress = e.description;
+        break;
+      case "task_finished": {
+        const task = taskAt(e.id, item);
+        task.status = e.status;
+        task.summary = e.summary;
         break;
       }
       case "file_changed": {

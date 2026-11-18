@@ -57,6 +57,7 @@ import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbSslMode } from "../bindings/DbSslMode";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
+import { t } from "../i18n";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
 import { defaultProjectWorkflow, defaultSeed, statusKey, type FakeDbObject, type Seed } from "./seed";
@@ -555,6 +556,7 @@ export class FakeApi implements Api {
 
   async sessionSleep(id: string): Promise<Session> {
     this.log("sessionSleep", id);
+    if (this.demoTasks.has(id)) this.cancelTurn(id);
     return this.moveTo(id, "sleeping");
   }
 
@@ -1266,6 +1268,8 @@ export class FakeApi implements Api {
   private queues = new Map<string, QueuedMessage[]>();
   /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
   private turns = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The demo tool and its latest event, so an interruption can close the card. */
+  private demoTasks = new Map<string, { id: string; lastEvent: AgentEvent["type"] | null }>();
   private nextQueuedId = 1;
   private nextMessageId = 1;
 
@@ -1397,6 +1401,8 @@ export class FakeApi implements Api {
       if (text.trim().toLowerCase() === "ask me") {
         // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
         this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
+      } else if (session.agent === "claude" && /\bsubagent\b/i.test(text)) {
+        this.demoSubagent(id, text);
       } else {
         this.turns.set(
           id,
@@ -1405,6 +1411,42 @@ export class FakeApi implements Api {
       }
     }
     return { type: "sent" };
+  }
+
+  private demoSubagent(sessionId: string, text: string): void {
+    const id = `fake-agent-${this.nextMessageId++}`;
+    const description = t("chat.task.demo.description");
+    const summary = t("chat.task.demo.summary");
+    const reply = t("chat.task.demo.reply", { text });
+    const events: AgentEvent[] = [
+      { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
+      { type: "task_started", id, description, agent_type: "Explore", background: true },
+      { type: "task_progress", id, description: t("chat.task.demo.searching") },
+      { type: "task_progress", id, description: t("chat.task.demo.reading") },
+      { type: "task_finished", id, status: "completed", summary },
+      { type: "tool_finished", id, ok: true, output_preview: summary },
+    ];
+    const task: { id: string; lastEvent: AgentEvent["type"] | null } = { id, lastEvent: null };
+    let index = 0;
+    this.demoTasks.set(sessionId, task);
+    const next = () => {
+      if (this.demoTasks.get(sessionId) !== task) return;
+      if (this.seed.sessions.find(s => s.id === sessionId)?.state !== "working") {
+        this.demoTasks.delete(sessionId);
+        this.turns.delete(sessionId);
+        return;
+      }
+      const event = events[index++];
+      if (event) {
+        task.lastEvent = event.type;
+        this.turns.set(sessionId, setTimeout(next, 300));
+        this.appendItem(sessionId, event);
+      } else {
+        this.demoTasks.delete(sessionId);
+        this.finishTurn(sessionId, reply);
+      }
+    };
+    this.turns.set(sessionId, setTimeout(next, 300));
   }
 
   /** The agent asks one question with three options and waits (the session needs an answer); a stopped turn asks nothing. */
@@ -1455,6 +1497,12 @@ export class FakeApi implements Api {
   private cancelTurn(id: string): void {
     clearTimeout(this.turns.get(id));
     this.turns.delete(id);
+    const task = this.demoTasks.get(id);
+    this.demoTasks.delete(id);
+    if (!task?.lastEvent || task.lastEvent === "tool_finished") return;
+    const completed = task.lastEvent === "task_finished";
+    if (!completed) this.appendItem(id, { type: "task_finished", id: task.id, status: "stopped", summary: null });
+    this.appendItem(id, { type: "tool_finished", id: task.id, ok: completed, output_preview: "" });
   }
 
   /** Tells the UI the queue as it is now (`queue-changed`) and returns it. */

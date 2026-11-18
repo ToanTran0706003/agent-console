@@ -95,6 +95,70 @@ test("a group with nothing to count still has a name", () => {
   expect(toolSummary(tools(b[0]), t)).toBe("Used 1 tool");
 });
 
+// S-CH-12
+test.each(["Agent", "Task"])("%s stays at its tool start and keeps only the latest progress", name => {
+  const blocks = groupTranscript([
+    tool("first", "Bash"),
+    at({ type: "tool_started", id: "agent", name, input: { description: "Find files", subagent_type: "Explore" } }),
+    tool("second", "Read"),
+    at({ type: "task_started", id: "agent", description: "Find source files", agent_type: "Explore", background: true }),
+    at({ type: "task_progress", id: "agent", description: "Listing files" }),
+    done("agent", true),
+    at({ type: "task_progress", id: "agent", description: "Reading files" }),
+    at({ type: "task_finished", id: "agent", status: "completed", summary: "Found two files" }),
+    tool("third", "Read"),
+  ]);
+  expect(blocks).toMatchObject([
+    { kind: "tools", commands: 1, other: 0 },
+    { kind: "task", id: "agent", description: "Find source files", agentType: "Explore", background: true, progress: "Reading files", status: "completed", summary: "Found two files" },
+    { kind: "tools", commands: 0, other: 2 },
+  ]);
+});
+
+// S-CH-12: a lifecycle event without an agent type keeps the one the Agent/Task tool named
+test("task_started without agent_type keeps the subagent_type of its tool", () => {
+  const blocks = groupTranscript([
+    at({ type: "tool_started", id: "agent", name: "Agent", input: { description: "Find files", subagent_type: "Explore" } }),
+    at({ type: "task_started", id: "agent", description: "Find source files", agent_type: null, background: false }),
+  ]);
+  expect(blocks).toMatchObject([{ kind: "task", id: "agent", agentType: "Explore" }]);
+});
+
+// S-CH-12
+test("a background shell takes its tool position and a stopped foreground shell stays grouped", () => {
+  const foreground = tool("fg", "Bash");
+  const stopped = done("fg", false);
+  const start = tool("bg", "PowerShell");
+  const blocks = groupTranscript([
+    foreground,
+    stopped,
+    start,
+    tool("read", "Read"),
+    done("bg", true),
+    at({ type: "task_started", id: "bg", description: "Watch logs", agent_type: null, background: true }),
+  ], false, start.seq);
+  expect(blocks).toMatchObject([
+    { kind: "tools", commands: 1, failed: 1, items: [foreground, stopped] },
+    { kind: "task", id: "bg", item: start, description: "Watch logs", agentType: null, background: true, status: "running" },
+    { kind: "tools", other: 1 },
+  ]);
+});
+
+// S-CH-12
+test("orphan lifecycle events create one task at their first event", () => {
+  const progress = at({ type: "task_progress", id: "lost", description: "Reading" });
+  expect(groupTranscript([
+    progress,
+    assistant("m:0", "Meanwhile"),
+    at({ type: "task_finished", id: "lost", status: "stopped", summary: null }),
+    at({ type: "task_finished", id: "lost-too", status: "failed", summary: null }),
+  ])).toMatchObject([
+    { kind: "task", id: "lost", item: progress, progress: "Reading", status: "stopped" },
+    { kind: "assistant" },
+    { kind: "task", id: "lost-too", status: "failed" },
+  ]);
+});
+
 test("noticeText translates keys and leaves any other text alone", () => {
   expect(noticeText("notice.steered", t)).toBe("Steered into the running turn");
   expect(noticeText("Renamed branch a → b", t)).toBe("Renamed branch a → b");
