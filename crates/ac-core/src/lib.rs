@@ -79,9 +79,22 @@ pub struct Core {
     pub(crate) orca_root: Option<PathBuf>,
     pub(crate) orca_sync: Mutex<()>,
     pub(crate) cleanup: cleanup::Scheduler,
+    health_cache: health::HealthCache,
 }
 
 impl Core {
+    /// Which git, Claude and Codex the app finds (`fresh`: probe again, as Settings' checks do; otherwise the last probe
+    /// for the configured CLI paths, see `HealthCache`).
+    pub fn health(&self, fresh: bool) -> Result<health::HealthReport> {
+        let settings = self.settings.get()?;
+        Ok(self.health_cache.get(
+            fresh,
+            settings.claude_path.as_deref(),
+            settings.codex_path.as_deref(),
+            health::detect_system,
+        ))
+    }
+
     /// Local opt-in token analytics. SQLite caches survive service and application restarts.
     pub fn usage_stats(
         &self,
@@ -232,6 +245,7 @@ impl Core {
             data_dir: data_dir.to_path_buf(),
             orca_root,
             orca_sync: Mutex::new(()),
+            health_cache: Default::default(),
         };
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");

@@ -25,7 +25,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
-| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-notification` (toasts), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard` |
+| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
 | Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects) | 0.59+ | keep-awake, no console flash, process-tree cleanup |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
@@ -71,7 +71,8 @@ agent-console/
     src/main.rs
     src/state.rs              AppState { core services }
     src/commands/*.rs         one file per area, each fn = #[tauri::command]
-    src/bridge.rs             TauriSink: impl EventSink -> app.emit(...)
+    src/bridge.rs             TauriSink: impl EventSink -> app.emit(...); Coalescing merges text deltas per message
+                              every 30 ms (one posted message per event; the window thread queues 10 000)
     tauri.conf.json
     capabilities/default.json
   ui/                         React app (Vite root)
@@ -363,7 +364,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session-changed` | `Session` | any field of a session changes (state, title, unread, …) |
 | `session-removed` | `{ id }` | session deleted |
 | `transcript-appended` | `{ session_id, item: TranscriptItem }` | a persisted event was appended |
-| `assistant-delta` | `{ session_id, id, delta }` | streaming text (not persisted) |
+| `assistant-delta` | `{ session_id, id, delta }` | streaming text (not persisted); one event may carry several tokens, merged by the bridge |
 | `queue-changed` | `{ session_id, items: Vec<QueuedMessage> }` | queue edited or drained |
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |

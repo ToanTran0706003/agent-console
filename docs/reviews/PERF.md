@@ -141,6 +141,18 @@ each one and emits 500 events. That happens once.
    - That ran the machine out of memory at about 09:10 and 10:22 on 18/11, and the 10:24 host restart followed. The
      logs say "The paging file is too small" (08:59) and "memory allocation of 1040384 bytes failed" (10:22).
    - The probes now use `NoopRuntime`. My G2 settings test does the same; it had started one real `claude`.
+4. **`app_info` answers from the last CLI probe** (`crates/ac-core/src/health.rs`, `HealthCache`).
+   - Problem: every call started `git`, `claude` and `codex --version` and waited for the slowest. That was 151 ms in the
+     IPC probe above, and 121 ms median (max 189) over 20 calls on the E2E build: over the 100 ms read budget. The app
+     asks for it at start, in Settings and in the new-worktree dialog.
+   - Fix: the core keeps the last report per configured CLI paths, and the app probes once while the window loads.
+     `health_check` (Settings' re-check, the sidebar's badge) still probes, and its report replaces the kept one. A
+     changed CLI path is a new key, so it is probed. The UI's re-check now calls `health_check` before `app_info`.
+   - Result, 20 calls each on the E2E build over CDP: `app_info` median 121 → 2.2 ms (max 189 → 3.9). `health_check` is
+     unchanged at 119 ms, because it probes by design.
+   - Tests: `the_cache_probes_once_per_cli_paths_unless_asked_for_a_fresh_probe` in `health.rs` was RED with the cache
+     disabled ("left: 2"). "re-checking the tools asks app_info only after health_check" in `accounts.test.tsx` was RED
+     on the old `Promise.all`.
 
 ## Over budget, not fixed (REQUEST→UI)
 
