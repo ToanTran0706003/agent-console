@@ -67,7 +67,7 @@
 .settings-target-highlight { border-radius: 8px; animation: settings-target-fade 3s ease-out; }
 @keyframes settings-target-fade { from { background-color: var(--accent); } to { background-color: transparent; } }
 .settings-number { width: 96px; font-variant-numeric: tabular-nums; }
-.settings-control > .input.settings-color { width: 40px; flex: none; }
+.settings-control > .input.settings-color { width: 40px; flex: none; padding: 4px; } /* Orca: w-10 p-1 */
 .settings-control > .input.settings-color + .input.settings-color-hex { width: 96px; flex: none; }
 .settings-searchable-select { display: flex; flex-direction: column; gap: 8px; }
 .settings-disclosure { border-top: 1px solid var(--border); }

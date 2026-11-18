@@ -88,7 +88,7 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
    - Both fields clip the path with no ellipsis.
    - **Fix:**
      - add one-line descriptions, reusing the Agent keys for Claude Code and Codex;
-     - use one button label, "Mở thư mục", which makes the fields equal;
+     - use one short visible label, "Mở", and name the folder in the accessible name ("Mở thư mục dữ liệu", "Mở thư mục nhật ký"); the two fields are then equal;
      - use `btn-sm` (finding 5).
 8. **Read-only values sit at two places (C2).** Agent › Đã cài đặt left-aligns the versions in the control column, while About right-aligns the same values. **Fix:** right-align them, as About does, because every control is right-anchored.
 9. **Rows repeat their own button.**
@@ -96,7 +96,8 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
    - Thông báo: the row "Gửi thông báo thử" holds the button "Gửi thông báo thử".
    - Máy chủ: the row "Phát hiện" holds the button "Phát hiện".
    - Elsewhere a list action lives in its group heading, for example Agent "Dò lại", Tài khoản "Thêm tài khoản" and Terminal "Làm mới danh sách".
-   - **Fix:** move "Thêm lệnh" to the "Lệnh đã lưu" heading and "Phát hiện" to the Máy chủ heading. The test-notification row stays, with the shorter button "Gửi thử".
+   - **Fix:** move "Thêm lệnh" to the "Lệnh đã lưu" heading, and host detection to the Máy chủ heading as "Dò lại", the label Agent uses for the same action.
+   - The test-notification row keeps "Gửi thông báo thử". Orca labels the row and its button the same way (notifications.10), so only the button size changes (finding 5).
 10. **Shortcut keys sit in two columns (C4).**
     - Fixed shortcuts (Gửi / xếp tin nhắn chờ, Chen vào lượt đang chạy) push their key box to the right edge, at x 1343–1483. Editable ones place it before "Đổi", at x 1177–1317.
     - **Cause:** `.shortcuts-controls` is `justify-content: flex-end`.
@@ -129,3 +130,21 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
 |---|---|---|---|
 | SA-1 `ui/settings-audit` | UI lead | 1 (non-terminal panes), 5, 6 (except Terminal), 7, 8, 9, 10, 11, 12, 13, 14 | settings.css (`.settings-empty`), primitives.css, appearance, projects, quick-commands, agents.css, about, notifications, stats, cleanup, shortcuts.css, hosts, general, i18n a/e/n/q/w0 |
 | SA-2 `ui/settings-audit-b` | Codex, reviewed by the lead | 1–4 for Terminal, the Disclosure primitive, 6 for Terminal | Disclosure.tsx, `.settings-disclosure*` and `.settings-color` in settings.css, terminal/* |
+
+## Result (18/11/2026, SA-1 and SA-2 merged)
+
+Same probes, panes, themes and widths as the Method section, run on `ui/settings-audit` (port 5312). Shots: `audit/after-sa-NN-<pane>-<theme>-<width>.png`, 72 files matching the before set.
+
+| Check | Before | After |
+|---|---|---|
+| Descriptions cut with an ellipsis | 4 at 1440, 16 at 960 | 0 and 0 |
+| Rows whose control is wider than the 240 px column at 960 | 123 | 3, Git's three template editors (full width by design) |
+| Row and heading actions at 36 px | 5 | 0 |
+| Disclosures | two patterns; title at x 554 against the 517 label edge; "Chỉnh màu" at x 915 | one pattern, 3 toggles; chevron on the label edge (x 517 at 1440, 325 at 960), 44 px high |
+| Empty lists | five treatments | Dọn dẹp, Lệnh nhanh, Terminal, Thống kê: one `.settings-empty` line (muted 12/16, 16 px padding) inside the list's card |
+| Terminal colour overrides | 255 px swatch bars, label above | 22 rows: name left, 40 px swatch (4 px padding, Orca `p-1`) and 96 px hex field right; two columns at 1440, one at 960 |
+| Terminal pane, every disclosure open, 1440 | 4,387 px tall | 3,598 px |
+
+- No pane stylesheet sets the control column any more. The colour cells use the primitive column too (52 % of a 313 px cell at 1440).
+- Chung's "Chưa thêm ứng dụng nào…" stays a muted line inside its row. It explains that row's default; it is not a list.
+- `SettingsConsistency.test.tsx` locks findings 1, 2, 5–8 and 10–14 on every pane. `TerminalSettings.test.tsx` and `primitives.test.tsx` lock findings 3, 4 and the Terminal half of 6.
