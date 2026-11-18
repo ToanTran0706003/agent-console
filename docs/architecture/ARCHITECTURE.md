@@ -54,6 +54,10 @@ agent-console/
     src/sessions/mod.rs       SessionService (create/delete/list/update, state machine)
     src/sessions/state.rs     SessionState transitions (pure)
     src/sessions/queue.rs     queued messages
+    src/sessions/runtime_chat/mod.rs   ChatRuntime: one agent process per chat session (start, send, queue,
+                                       sleep and wake, the agent's events into the transcript)
+    src/sessions/runtime_chat/asks.rs  what the agent asks the user (permissions, questions): tokens, deadline
+                                       timers, answers, cancellation when the agent stops
     src/pty.rs                PtyManager
     src/agents/mod.rs         AgentKind, AgentHandle trait, spawn()
     src/agents/event.rs       AgentEvent (normalized)
@@ -88,6 +92,14 @@ agent-console/
 ```
 
 Rule: **`ac-core` never imports tauri.** Everything the UI can do is a method on a core service; `src-tauri/src/commands` only converts arguments and calls it.
+
+Large files (18/11/2026):
+
+- **`runtime_chat` is split.** The asks have their own state: the `pending` map, its tokens and its timers. They were about
+  a fifth of the file's code, and the rest of the runtime only calls into them.
+- **`claude.rs` and `codex.rs` stay whole.** Each is one CLI's wire protocol: about 700 lines of code, with about 600
+  lines of tests beside it. A new message kind changes the parser, the encoder and the handle together, so splitting
+  each file into parse, encode and handle would spread one change over three files.
 
 ## 3. Data model (SQLite, `0001_init.sql`)
 
@@ -289,7 +301,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 
 ### 5.3 Permission timeout
 
-When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadline = now + settings.permission_timeout_secs` (default 600). A tokio timer answers `Deny { reason: Some("auto-denied: no answer before deadline") }` and emits `PermissionResolved { auto: true }` if the user has not answered. The UI only shows the countdown; it never decides.
+`sessions/runtime_chat/asks.rs`. When a `PermissionAsk` arrives the core emits `PermissionRequested` with `deadline = now + settings.permission_timeout_secs` (default 600). A tokio timer answers `Deny { reason: Some("auto-denied: no answer before deadline") }` and emits `PermissionResolved { auto: true }` if the user has not answered. The UI only shows the countdown; it never decides.
 
 ## 6. IPC contract
 
