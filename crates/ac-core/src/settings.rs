@@ -3,7 +3,7 @@ use std::sync::{
     Arc, Mutex, PoisonError,
 };
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::db::Db;
@@ -20,6 +20,10 @@ pub struct SettingsService {
     pub(crate) cleanup_revision: AtomicU64,
     #[cfg(test)]
     block_validation_hook: Option<fn(&str) -> Result<()>>,
+    #[cfg(test)]
+    pub(crate) search_backfill_hook: Option<Box<dyn Fn(usize) + Send + Sync>>,
+    #[cfg(test)]
+    pub(crate) before_write_hook: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl SettingsService {
@@ -31,6 +35,10 @@ impl SettingsService {
             cleanup_revision: AtomicU64::new(0),
             #[cfg(test)]
             block_validation_hook: None,
+            #[cfg(test)]
+            search_backfill_hook: None,
+            #[cfg(test)]
+            before_write_hook: None,
         }
     }
 
@@ -168,7 +176,6 @@ impl SettingsService {
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
         let mut next = self.get()?;
-        let previous_search = next.usage.session_search;
         let previous_prefix = next.default_branch_prefix.clone();
         next.apply(patch);
         // The prefix is "for branches created in new worktrees": projects still on the old default follow the new one,
@@ -186,9 +193,34 @@ impl SettingsService {
         let usage = next.usage.clone();
         let next = to_map(&next)?;
         let mut moved_projects = 0;
+        let mut backfill_search = false;
+        #[cfg(test)]
+        if let Some(hook) = &self.before_write_hook {
+            hook();
+        }
         {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
+            if touched.contains_key("usage") {
+                // Decide from the flag protected by this write transaction, not the earlier snapshot.
+                let stored: Option<String> = tx
+                    .query_row(
+                        "SELECT value_json FROM settings WHERE key='usage'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let previous_search = stored
+                    .and_then(|raw| {
+                        serde_json::from_str::<crate::settings_blocks::UsageSettings>(&raw).ok()
+                    })
+                    .unwrap_or_default()
+                    .session_search;
+                backfill_search = !previous_search && search_enabled;
+                if previous_search != search_enabled || !search_enabled {
+                    crate::session_index::reset_index(&tx)?;
+                }
+            }
             for key in touched.keys() {
                 if let Some(value) = next.get(key) {
                     tx.execute(
@@ -197,11 +229,6 @@ impl SettingsService {
                         params![key, value.to_string()],
                     )?;
                 }
-            }
-            if previous_search != search_enabled
-                || (touched.contains_key("usage") && !search_enabled)
-            {
-                crate::session_index::set_enabled(&tx, search_enabled)?;
             }
             if touched.contains_key("usage") {
                 crate::usage_analytics::UsageAnalytics::purge_disabled(&tx, &usage)?;
@@ -214,6 +241,16 @@ impl SettingsService {
                 )?;
             }
             tx.commit()?;
+        }
+        if backfill_search {
+            if let Err(error) = crate::session_index::backfill(&self.db, |_rows| {
+                #[cfg(test)]
+                if let Some(hook) = &self.search_backfill_hook {
+                    hook(_rows);
+                }
+            }) {
+                tracing::warn!("could not backfill session search index: {error}");
+            }
         }
         let saved = self.get()?;
         self.sink.emit(CoreEvent::SettingsChanged(saved.clone()));

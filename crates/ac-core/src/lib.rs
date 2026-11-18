@@ -258,6 +258,20 @@ impl Core {
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
         }
+        // Resume an interrupted or failed backfill without blocking application startup.
+        if core.settings.get()?.usage.session_search && session_index::needs_backfill(&core.db)? {
+            let db = core.db.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("session-search-backfill".into())
+                .spawn(move || {
+                    if let Err(error) = session_index::backfill(&db, |_| {}) {
+                        tracing::warn!("could not backfill session search index: {error}");
+                    }
+                })
+            {
+                tracing::warn!("could not start session search backfill: {error}");
+            }
+        }
         Ok(core)
     }
 

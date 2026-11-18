@@ -194,6 +194,7 @@ impl UsageAnalytics {
         .and_then(|days| today.checked_sub_days(Days::new(days)));
         let mut totals: BTreeMap<(String, String, String), UsageDay> = BTreeMap::new();
         let mut seen = HashSet::new();
+        let mut cwd_matches = HashMap::new();
         for (provider, root) in roots {
             if !match provider {
                 Provider::Claude => settings.claude_enabled,
@@ -210,14 +211,35 @@ impl UsageAnalytics {
                 &mut files,
             )?;
             for path in files {
-                let path = path.canonicalize()?;
+                let path = match path.canonicalize() {
+                    Ok(path) => path,
+                    Err(_) => {
+                        warn_unreadable(&path);
+                        continue;
+                    }
+                };
                 if !seen.insert((provider_name(*provider), normalized_path(&path))) {
                     continue;
                 }
-                for entry in self.cached(&path, *provider)? {
+                let entries = match self.cached(&path, *provider) {
+                    Ok(entries) => entries,
+                    Err(CoreError::Io(_)) => {
+                        warn_unreadable(&path);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                for entry in entries {
                     if settings.scope == UsageScope::ThisApp
-                        && (entry.cwd.is_empty()
-                            || !owned.contains(&normalized_path(Path::new(&entry.cwd))))
+                        && !*cwd_matches.entry(entry.cwd.clone()).or_insert_with(|| {
+                            if entry.cwd.is_empty() {
+                                return false;
+                            }
+                            let cwd = normalized_path(Path::new(&entry.cwd));
+                            owned
+                                .iter()
+                                .any(|root| Path::new(&cwd).starts_with(Path::new(root)))
+                        })
                     {
                         continue;
                     }
@@ -320,15 +342,34 @@ fn modified(metadata: &fs::Metadata) -> std::io::Result<String> {
     ))
 }
 
+fn warn_unreadable(path: &Path) {
+    tracing::warn!(file = ?path.file_name(), "skipping unreadable usage transcript or folder");
+}
+
 fn find_jsonl(root: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+        Err(_) => {
+            warn_unreadable(root);
+            return Ok(());
+        }
     };
     for entry in entries {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                warn_unreadable(root);
+                continue;
+            }
+        };
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(_) => {
+                warn_unreadable(&entry.path());
+                continue;
+            }
+        };
         if kind.is_dir() {
             find_jsonl(&entry.path(), files)?;
         } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "jsonl") {
@@ -660,6 +701,30 @@ mod tests {
 
     // S-SE-14
     #[test]
+    fn se_usage_skips_invalid_utf8_file_and_counts_good_file() {
+        let (svc, _) = service();
+        let dir = tempfile::tempdir().unwrap();
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "good.jsonl",
+            &[claude("2026-11-18", "/ours", "sonnet", 17)],
+        );
+        let bad = fixture(dir.path(), Provider::Claude, "bad.jsonl", &[]);
+        fs::write(bad, [0xff, 0xfe]).unwrap();
+        let stats = svc
+            .collect(
+                &options(json!({"claude_enabled":true,"scope":"all"})),
+                &[(Provider::Claude, dir.path().into())],
+                UsageRange::All,
+                today(),
+            )
+            .unwrap();
+        assert_eq!(stats.days[0].input, 17);
+    }
+
+    // S-SE-14
+    #[test]
     fn se_usage_scope_and_range_filter_cached_totals_without_reopening() {
         let (svc, spy) = service();
         svc.settings
@@ -677,6 +742,7 @@ mod tests {
             &[
                 claude("2026-11-11", "/ours", "sonnet", 100),
                 claude("2026-11-12", "/ours", "sonnet", 10),
+                claude("2026-11-18", "/ours/src", "sonnet", 7),
                 claude("2026-11-18", "/ours-neighbor", "sonnet", 20),
                 claude("2026-11-19", "/ours", "sonnet", 1000),
             ],
@@ -686,7 +752,7 @@ mod tests {
         let stats = svc
             .collect(&settings, &roots, UsageRange::D7, today())
             .unwrap();
-        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 10);
+        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 17);
         let stats = svc
             .collect(
                 &options(json!({"claude_enabled":true,"scope":"all"})),
@@ -695,7 +761,7 @@ mod tests {
                 today(),
             )
             .unwrap();
-        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 130);
+        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 137);
         assert_eq!(spy.0.lock().unwrap().len(), 1);
     }
 
