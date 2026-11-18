@@ -46,6 +46,10 @@
 .settings-label > label { font-size: 14px; line-height: 20px; font-weight: 500; }
 .settings-control { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: 280px; max-width: 52%; min-width: 0; font-variant-numeric: tabular-nums; }
 .settings-control > .select-wrap, .settings-searchable-select, .settings-searchable-select > .select-wrap { width: 100%; }
+.settings-control:has(> .settings-scale-reset) { gap: var(--space-2); }
+.settings-control:has(> .settings-scale-reset) > .select-wrap { flex: 1; min-width: 0; width: auto; }
+.settings-scale-reset { flex: none; }
+.settings-scale-reset:disabled { visibility: hidden; }
 .settings-control > .input:not([type="checkbox"]):not(.settings-number):not(.settings-color) { flex: 1; width: 128px; }
 .settings-control > label { flex-basis: 100%; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
 .settings-control > form, .settings-control > div { width: 100%; }

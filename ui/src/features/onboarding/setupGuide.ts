@@ -3,7 +3,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 
-export const SETUP_STEPS = ["tools", "signin", "project", "notify", "setup-script", "parallel"] as const;
+export const SETUP_STEPS = ["tools", "signin", "agent", "project", "notify", "setup-script", "parallel"] as const;
 export type SetupStep = typeof SETUP_STEPS[number];
 
 /** Completion is a view of live app state, never a saved checklist or interaction history. */
@@ -21,8 +21,9 @@ export function useSetupProgress() {
       const entry = status[statusKey(provider, active?.config_dir ?? null)];
       return typeof entry === "object" && entry.state === "logged_in";
     }),
+    agent: (settings?.default_agent === "claude" || settings?.default_agent === "codex") && !!info?.[`${settings.default_agent}_version`],
     project: projects.some(p => !p.hidden),
-    notify: settings?.notify_permission === true && settings.notify_turn_done === true,
+    notify: settings?.notifications.enabled === true && settings.notify_permission === true && settings.notify_turn_done === true,
     "setup-script": projects.some(p => p.config.workflow.setup_script.trim().length > 0),
     parallel: Object.values(sessions).filter(s => s.worktree !== null).length >= 2,
   };
