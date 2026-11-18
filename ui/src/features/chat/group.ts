@@ -12,6 +12,7 @@ export type TaskBlock = {
   kind: "task";
   id: string;
   item: TranscriptItem;
+  latestSeq: number;
   description: string;
   agentType: string | null;
   background: boolean;
@@ -72,9 +73,12 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   };
   const taskAt = (id: string, item: TranscriptItem): TaskBlock => {
     const existing = tasks.get(id);
-    if (existing) return existing;
+    if (existing) {
+      existing.latestSeq = Math.max(existing.latestSeq, item.seq);
+      return existing;
+    }
     const block: TaskBlock = {
-      kind: "task", id, item, description: "", agentType: null, background: false,
+      kind: "task", id, item, latestSeq: item.seq, description: "", agentType: null, background: false,
       status: "running", progress: null, summary: null,
     };
     tasks.set(id, block);
@@ -100,8 +104,16 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "thinking":
         push({ kind: "thinking", item });
         break;
-      case "notice":
       case "exited":
+        for (const task of tasks.values()) {
+          if (task.status === "running") {
+            task.status = "stopped";
+            task.latestSeq = Math.max(task.latestSeq, item.seq);
+          }
+        }
+        tasks.clear();
+        // fall through to show the process exit as a notice
+      case "notice":
         push({ kind: "notice", item });
         break;
       case "error":
@@ -130,7 +142,10 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         const task = tasks.get(e.id);
         if (task || taskIds.has(e.id)) {
           // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
-          if (task && !taskIds.has(e.id)) task.status = e.ok ? "completed" : "failed";
+          if (task && !taskIds.has(e.id)) {
+            task.status = e.ok ? "completed" : "failed";
+            task.latestSeq = Math.max(task.latestSeq, item.seq);
+          }
           break;
         }
         const block = startedIn.get(e.id) ?? current();

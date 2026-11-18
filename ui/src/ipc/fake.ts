@@ -47,6 +47,7 @@ import type { CleanupSettings } from "../bindings/CleanupSettings";
 import type { Cause } from "../bindings/Cause";
 import type { Reason } from "../bindings/Reason";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
+import { t } from "../i18n";
 import type { Api, EventName, EventPayload } from "./api";
 import { FAKE_COMMANDS } from "./fake.commands";
 import { defaultProjectWorkflow, defaultSeed, statusKey, type Seed } from "./seed";
@@ -1351,7 +1352,7 @@ export class FakeApi implements Api {
         // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
         this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
       } else if (session.agent === "claude" && /\bsubagent\b/i.test(text)) {
-        this.demoSubagent(id, `Received: ${text}`);
+        this.demoSubagent(id, text);
       } else {
         this.turns.set(
           id,
@@ -1362,15 +1363,16 @@ export class FakeApi implements Api {
     return { type: "sent" };
   }
 
-  private demoSubagent(sessionId: string, reply: string): void {
+  private demoSubagent(sessionId: string, text: string): void {
     const id = `fake-agent-${this.nextMessageId++}`;
-    const description = "Tìm nơi gọi truy vấn đơn hàng";
-    const summary = "Đã tìm thấy truy vấn danh sách đơn hàng và bài kiểm thử liên quan.";
+    const description = t("chat.task.demo.description");
+    const summary = t("chat.task.demo.summary");
+    const reply = t("chat.task.demo.reply", { text });
     const events: AgentEvent[] = [
       { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
       { type: "task_started", id, description, agent_type: "Explore", background: true },
-      { type: "task_progress", id, description: "Đang tìm các tệp truy vấn" },
-      { type: "task_progress", id, description: "Đang đọc bài kiểm thử đơn hàng" },
+      { type: "task_progress", id, description: t("chat.task.demo.searching") },
+      { type: "task_progress", id, description: t("chat.task.demo.reading") },
       { type: "task_finished", id, status: "completed", summary },
       { type: "tool_finished", id, ok: true, output_preview: summary },
     ];

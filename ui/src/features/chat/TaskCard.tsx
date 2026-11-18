@@ -39,7 +39,7 @@ export function TaskCard({ block }: { block: TaskBlock }) {
           {t(`chat.task.${status}`)}
         </span>
       </div>
-      {running ? <div className="task-progress" aria-live="polite">{progress}</div> : null}
+      {running || (status === "stopped" && progress) ? <div className="task-progress" aria-live={running ? "polite" : undefined}>{progress}</div> : null}
       {!running && summary ? (
         <>
           <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
