@@ -5,6 +5,9 @@
 .shortcuts-pane .settings-control { flex: none; width: max-content; max-width: 100%; justify-content: flex-start; }
 .shortcuts-pane .settings-control > .settings-segmented { flex: none; width: max-content; }
 .shortcuts-pane .settings-segmented > button { flex: 1 0 auto; }
+.shortcuts-file { margin-bottom: var(--space-6); min-width: 0; }
+.shortcuts-file-path { font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; min-height: 1lh; }
+.shortcuts-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .shortcuts-filters { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-6); }
 .shortcuts-search { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
 .shortcuts-search > .input { flex: 1; min-width: 0; }

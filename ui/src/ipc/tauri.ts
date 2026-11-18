@@ -1,3 +1,4 @@
+import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -7,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { t } from "../i18n";
 import type { Account } from "../bindings/Account";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -75,6 +77,14 @@ export class TauriApi implements Api {
 
   settingsGet(): Promise<Settings> {
     return invoke<Settings>("settings_get");
+  }
+
+  keybindingsPath(): Promise<string> {
+    return invoke<string>("keybindings_path");
+  }
+
+  keybindingsReload(): Promise<KeybindingsReload> {
+    return invoke<KeybindingsReload>("keybindings_reload");
   }
 
   // S-BG-1 S-BG-2 S-BG-3
@@ -228,6 +238,10 @@ export class TauriApi implements Api {
 
   openUrl(url: string): Promise<void> {
     return invoke<void>("open_url", { url });
+  }
+
+  terminalAvailableShells(): Promise<AvailableShells> {
+    return invoke<AvailableShells>("terminal_available_shells");
   }
 
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {

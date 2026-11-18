@@ -38,6 +38,7 @@ export default {
   "settings.s.cacheRead": "Cache read",
   "settings.s.cacheWrite": "Cache write",
   "settings.s.cacheReuse": "Cache reuse",
+  "settings.s.noCacheData": "No cache data",
   "settings.s.activeDays": "Active days",
   "settings.s.search": "Agent session search",
   "settings.s.searchDescription": "Search the chat sessions you ran in {app}.",

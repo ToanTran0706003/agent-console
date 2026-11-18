@@ -56,7 +56,7 @@ export function StatsPane() {
   const unavailable = loading || !!result?.error;
   const cards = [
     ...columns.map((column, i) => ({ label: t(`settings.s.${["input", "output", "cacheRead", "cacheWrite"][i]}`), value: number.format(totals[column]) })),
-    { label: t("settings.s.cacheReuse"), value: cacheInput > 0 ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(totals.cache_read / cacheInput) : "-" },
+    { label: t("settings.s.cacheReuse"), value: cacheInput > 0 ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(totals.cache_read / cacheInput) : t("settings.s.noCacheData") },
     { label: t("settings.s.activeDays"), value: number.format(activeDates.size) },
   ];
   const models = new Map<string, { provider: string; model: string; input: number; output: number; cache_read: number; cache_write: number }>();

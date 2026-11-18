@@ -1,4 +1,6 @@
 import type { Account } from "../bindings/Account";
+import type { KeybindingsReload } from "../bindings/KeybindingsReload";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { BackgroundError } from "../bindings/BackgroundError";
 import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
 import type { PtyInfo } from "../bindings/PtyInfo";
@@ -301,6 +303,17 @@ export class FakeApi implements Api {
   }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
+  keybindingsReloadResult: KeybindingsReload = { applied: 0, invalid: [] };
+
+  async keybindingsPath(): Promise<string> {
+    this.log("keybindingsPath");
+    return "C:\\Users\\you\\AppData\\Roaming\\com.agentconsole.app\\keybindings.json";
+  }
+
+  async keybindingsReload(): Promise<KeybindingsReload> {
+    this.log("keybindingsReload");
+    return structuredClone(this.keybindingsReloadResult);
+  }
   /** What `pickFolder` resolves with. Stays set until a test changes it. */
   nextFolder: string | null = null;
   private listeners = new Map<EventName, Set<(payload: never) => void>>();
@@ -797,6 +810,13 @@ export class FakeApi implements Api {
 
   async openUrl(url: string): Promise<void> {
     this.log("openUrl", url);
+  }
+
+  availableShells: AvailableShells = { windows_powershell: true, powershell7: true, git_bash: true, cmd: true };
+
+  async terminalAvailableShells(): Promise<AvailableShells> {
+    this.log("terminalAvailableShells");
+    return structuredClone(this.availableShells);
   }
 
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
