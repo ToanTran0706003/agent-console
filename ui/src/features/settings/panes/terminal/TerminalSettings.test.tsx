@@ -621,3 +621,39 @@ test.each(["en", "vi"] as const)("the GPU row is a search entry that reveals the
     language === "en" ? "and the standard renderer in high contrast" : "và dùng bộ kết xuất chuẩn khi bật tương phản cao",
   );
 });
+// S-SE-3: browser range margins must not offset the shared control edge.
+test("custom contrast slider uses the shared settings range margin reset", () => {
+  expect(settingsCss.match(/\.settings-control input\[type="range"\]\s*\{[^}]*\}/g)).toEqual([
+    expect.stringMatching(/\bmargin:\s*0\s*;/),
+  ]);
+});
+
+// S-SE-3: expanding Custom must keep the label and segmented control at the row top.
+test("minimum contrast alone is top-aligned", () => {
+  expect(css.match(/\.settings-field\[data-row="terminal\.min_contrast"\]\s*\{[^}]*\}/)?.[0] ?? "").toMatch(/align-items:\s*flex-start\s*;/);
+  expect(settingsCss.match(/\.settings-field\s*\{[^}]*\}/)?.[0]).toMatch(/align-items:\s*center\s*;/);
+});
+
+// S-SE-3: caption margins must not add to the stack's spacing step.
+test("the Custom contrast stack has uniform gaps", () => {
+  expect(css.match(/\.terminal-contrast\s*\{[^}]*\}/)?.[0]).toMatch(/gap:\s*var\(--space-2\)\s*;/);
+  expect(css.match(/\.terminal-contrast-captions\s*\{[^}]*\}/)?.[0] ?? "").toMatch(/margin:\s*0\s*;/);
+});
+
+// S-SE-3: the same row and controls stay anchored while either preset expands.
+test.each([null, 1])("contrast row keeps top alignment when switching %s to Custom", async value => {
+  const api = new FakeApi();
+  api.seed.settings.terminal.min_contrast = value;
+  renderWithApi(<><style>{css}{settingsCss}</style><SettingsPage initialSection="terminal" /></>, api);
+  const group = await screen.findByRole("radiogroup", { name: "Minimum contrast" });
+  const row = group.closest('[data-row="terminal.min_contrast"]')!;
+  const label = within(row as HTMLElement).getByText("Minimum contrast", { selector: "label" });
+  expect(getComputedStyle(row).alignItems).toBe("flex-start");
+  fireEvent.click(within(group).getByRole("radio", { name: "Custom" }));
+  await screen.findByRole("slider", { name: "Contrast target" });
+  expect(screen.getByRole("slider", { name: "Contrast target" }).closest("[data-row]")).toBe(row);
+  expect(screen.getByRole("radiogroup", { name: "Minimum contrast" })).toBe(group);
+  expect(within(row as HTMLElement).getByText("Minimum contrast", { selector: "label" })).toBe(label);
+  expect(getComputedStyle(row).alignItems).toBe("flex-start");
+  expect(getComputedStyle(row.querySelector(".terminal-contrast-captions")!).marginTop).toBe("0px");
+});
