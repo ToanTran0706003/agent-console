@@ -197,6 +197,8 @@ test("the card becomes one line when the core resolves the request, and then the
   await screen.findByText("Bạn đã từ chối · Bash · “không”");
   expect(screen.queryByRole("button", { name: /cho phép/i })).toBeNull();
   expect(screen.queryByRole("textbox", { name: /lý do/i })).toBeNull();
+  // The fake agent finishes its turn later; wait for its session-changed / ledger refresh before counting calls.
+  await screen.findByText("Understood, I will not run it.");
   const before = api.calls.length;
   await user.keyboard("a");
   expect(api.calls).toHaveLength(before);
