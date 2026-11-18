@@ -9,6 +9,7 @@ import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { formatSize } from "../files/tree";
 import { SettingsPage } from "../settings/SettingsPage";
+import { BackgroundLayer } from "./BackgroundLayer";
 import css from "./background-settings.css?raw";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
 
@@ -28,11 +29,11 @@ const still: Block = {
 const animated: Block = { ...still, file: ANIMATED, source_name: "rain.gif", animated: true, width: 1280, height: 720, bytes: 8000000 };
 const SERVER_OWNED = ["file", "source_name", "animated", "width", "height", "bytes"] as const;
 
-function setup(background?: Partial<Block>, language: "en" | "vi" = "en") {
+function setup(background?: Partial<Block>, language: "en" | "vi" = "en", layer = true) {
   setLanguage(language);
   const api = new FakeApi();
   if (background) api.seed.settings.background = { ...api.seed.settings.background, ...background };
-  return renderWithApi(<SettingsPage initialSection="appearance" />, api);
+  return renderWithApi(<>{layer && <BackgroundLayer />}<SettingsPage initialSection="appearance" /></>, api);
 }
 const imageRow = () => document.querySelector<HTMLElement>('[data-row="background.image"]')!;
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-row="background.${id}"]`)!;
@@ -41,8 +42,38 @@ const ready = () => screen.findByRole("button", { name: /^(Choose image\.\.\.|Ch
 const patches = (api: FakeApi) => api.calls.filter(call => call.name === "settingsSet").map(call => (call.args[0] as { background: Block }).background);
 
 beforeEach(() => {
+  vi.stubGlobal("Image", class { src = ""; decode = async () => {}; });
   vi.mocked(firstFrame).mockClear();
   vi.mocked(dropFirstFrame).mockClear();
+});
+
+describe("background layer slider ownership", () => {
+  // S-BG-3 S-BG-5
+  it.each([
+    ["dim", "dim", "--bg-dim", 55, 70, 25],
+    ["panel", "panel_transparency", "--bg-panel-less", 10, 30, 20],
+  ] as const)("keeps the newest %s draft across a late save reply and releases it after saving", async (id, field, variable, older, newer, external) => {
+    const { api } = setup(still, "en", true);
+    await ready();
+    await waitFor(() => expect(document.documentElement).toHaveAttribute("data-bg", "on"));
+    const slider = within(row(id)).getByRole("slider");
+    const real = api.settingsSet.bind(api);
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async patch => { await held; return real(patch); });
+    fireEvent.change(slider, { target: { value: String(older) } });
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: String(newer) } });
+    await act(async () => finish());
+    expect(slider).toHaveValue(String(newer));
+    expect(document.documentElement.style.getPropertyValue(variable)).toBe(`${newer}%`);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(api.seed.settings.background[field]).toBe(newer));
+    expect(document.documentElement.style.getPropertyValue(variable)).toBe(`${newer}%`);
+    act(() => useSettings.getState().set({ ...api.seed.settings, background: { ...api.seed.settings.background, [field]: external } }));
+    expect(slider).toHaveValue(String(external));
+    expect(document.documentElement.style.getPropertyValue(variable)).toBe(`${external}%`);
+  });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -549,12 +580,12 @@ describe("Fade", () => {
 
   // S-BG-3
   it("leaves no stale preview behind when it goes away mid-drag", async () => {
-    const { unmount } = setup(still);
+    const { rerender } = setup(still);
     await ready();
     const slider = await dim().findByRole("slider", { name: "Fade" });
     fireEvent.change(slider, { target: { value: "62" } });
     expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("62%");
-    unmount();
+    rerender(<BackgroundLayer />);
     expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("40%");
   });
 
@@ -607,7 +638,7 @@ describe("Panel transparency", () => {
 
   // S-BG-5
   it.each([false, true])("keeps a newer drag after an older save settles (rejected=%s)", async rejected => {
-    const { api, unmount } = setup(still);
+    const { api, rerender } = setup(still);
     await ready();
     const slider = within(row("panel")).getByRole("slider");
     const real = api.settingsSet.bind(api);
@@ -622,7 +653,7 @@ describe("Panel transparency", () => {
     fireEvent.keyUp(slider, { key: "ArrowRight" });
     await waitFor(() => expect(api.seed.settings.background.panel_transparency).toBe(30));
     fireEvent.change(slider, { target: { value: "5" } });
-    unmount();
+    rerender(<BackgroundLayer />);
     expect(document.documentElement.style.getPropertyValue("--bg-panel-less")).toBe("30%");
   });
 
@@ -717,7 +748,7 @@ describe("an animated image", () => {
   // S-BG-6
   it("keeps a placeholder tile, and no error, when the still cannot be made", async () => {
     vi.mocked(firstFrame).mockResolvedValueOnce(null);
-    setup(animated);
+    setup(animated, "en", false);
     await ready();
     await act(async () => {});
     expect(imageRow().querySelector(".bg-thumb")).not.toBeNull();

@@ -4,6 +4,7 @@ import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { fit } from "./fit";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
 import { shouldPlay } from "./playback";
+import { useBackgroundPreview } from "./preview";
 
 type ImageLoader = (url: string) => Promise<void>;
 type Decoded = { file: string; url: string | null; error: unknown };
@@ -26,6 +27,7 @@ function cssUrl(url: string): string {
 export function useBackground(loader: ImageLoader = decodeImage): { error: unknown } {
   const api = useApi();
   const [background] = useSettingsBlock("background");
+  const preview = useBackgroundPreview();
   const { file, dim, blur, animated, paused, pause_inactive, panel_transparency } = background;
   const { size, position, repeat } = fit(background.fit);
   const [decoded, setDecoded] = useState<Decoded | null>(null);
@@ -88,8 +90,8 @@ export function useBackground(loader: ImageLoader = decodeImage): { error: unkno
       html.style.setProperty("--bg-size", size);
       html.style.setProperty("--bg-position", position);
       html.style.setProperty("--bg-repeat", repeat);
-      html.style.setProperty("--bg-dim", `${dim}%`);
-      html.style.setProperty("--bg-panel-less", `${panel_transparency}%`);
+      html.style.setProperty("--bg-dim", `${preview.dim ?? dim}%`);
+      html.style.setProperty("--bg-panel-less", `${preview.panel ?? panel_transparency}%`);
       if (blur && !animated) html.setAttribute("data-bg-blur", "on");
       if (playing) html.setAttribute("data-bg-animated", "on");
       html.setAttribute("data-bg", "on");
@@ -100,7 +102,7 @@ export function useBackground(loader: ImageLoader = decodeImage): { error: unkno
       html.removeAttribute("data-bg-animated");
       for (const name of ["image", "size", "position", "repeat", "dim", "panel-less"]) html.style.removeProperty(`--bg-${name}`);
     };
-  }, [decoded, file, size, position, repeat, dim, blur, panel_transparency, animated, playing, imageUrl]);
+  }, [decoded, file, size, position, repeat, dim, blur, panel_transparency, animated, playing, imageUrl, preview]);
 
   return { error: decoded?.file === file ? decoded.error : null };
 }

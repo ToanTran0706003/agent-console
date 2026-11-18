@@ -18,6 +18,7 @@ import { useSettingsBlock } from "../settings/useSettingsBlock";
 import "./background-settings.css";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
 import { needsReadabilityHint, plateAlpha } from "./transparency";
+import { useBackgroundPreview } from "./preview";
 
 /**
  * The fields the user owns. The other six (file, source_name, animated, width, height, bytes) belong to the import and
@@ -98,6 +99,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const draft = useRef(block.dim);
   const committed = useRef(block.dim);
   const saving = useRef(0);
+  const mounted = useRef(true);
   const imageRef = useRef<HTMLDivElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
@@ -109,7 +111,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const preview = (value: number) => {
     draft.current = value;
     setDim(value);
-    document.documentElement.style.setProperty("--bg-dim", `${value}%`);
+    if (mounted.current) useBackgroundPreview.setState({ dim: value });
   };
   // Show what is stored once nothing newer is on its way. A drag that is not saved yet, or a save that is not answered yet, is the
   // user's last word: the reply to an older save, or a change made elsewhere, must not undo it (it is taken when they settle).
@@ -118,29 +120,30 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     const stored = useSettings.getState().settings?.background.dim ?? committed.current;
     committed.current = stored;
     if (stored !== draft.current) { draft.current = stored; setDim(stored); }
+    if (mounted.current) useBackgroundPreview.setState({ dim: null });
   };
   useEffect(settle, [block.dim]);
   const previewPanel = (value: number) => {
     const points = 100 - plateAlpha(100, value);
     panelDraft.current = points;
     setPanel(points);
-    document.documentElement.style.setProperty("--bg-panel-less", `${points}%`);
+    if (mounted.current) useBackgroundPreview.setState({ panel: points });
   };
   const settlePanel = () => {
     if (panelSaving.current > 0 || panelDraft.current !== panelCommitted.current) return;
     const stored = useSettings.getState().settings?.background.panel_transparency ?? panelCommitted.current;
     panelCommitted.current = stored;
     if (stored !== panelDraft.current) { panelDraft.current = stored; setPanel(stored); }
+    if (mounted.current) useBackgroundPreview.setState({ panel: null });
   };
   useEffect(settlePanel, [block.panel_transparency]);
-  useEffect(() => () => {
-    const stored = useSettings.getState().settings?.background.panel_transparency;
-    if (stored !== undefined && panelDraft.current !== stored) document.documentElement.style.setProperty("--bg-panel-less", `${stored}%`);
-  }, []);
-  // Going away in the middle of a drag must not leave the layer on a Fade that was never saved.
-  useEffect(() => () => {
-    const stored = useSettings.getState().settings?.background.dim;
-    if (stored !== undefined && draft.current !== stored) document.documentElement.style.setProperty("--bg-dim", `${stored}%`);
+  // Going away mid-drag restores the layer's stored values. Late saves cannot recreate this pane's preview.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      useBackgroundPreview.setState({ dim: null, panel: null });
+    };
   }, []);
   // The buttons are disabled while they work and Remove goes away with the picture, so the focus comes back to Choose. Not when the
   // user moved on meanwhile (to Fit, to Fade...): only a focus that was lost, or is still on a button of this row, comes back.
