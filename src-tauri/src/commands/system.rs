@@ -54,7 +54,12 @@ pub async fn attachments_from_clipboard(app: tauri::AppHandle) -> Result<Vec<Str
                 })
             }))
         })
-        .await?
+        .await
+        .map_err(|err| {
+            // Only a panicked reader gets here: its message stays in the log.
+            tracing::warn!(error = %err, "the clipboard reader failed");
+            "could not read the clipboard".to_owned()
+        })?
     }
     #[cfg(not(windows))]
     {
