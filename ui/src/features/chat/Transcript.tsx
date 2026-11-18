@@ -155,7 +155,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     } else {
       let added = 0;
       // A block's key is the item that opened it. Later events can update that block in place.
-      if (items.length > previous.length && items[previous.length - 1] === previous.at(-1)) {
+      // compare by seq, not identity: a re-fetch of the same session brings the same items as new objects
+      if (items.length > previous.length && items[previous.length - 1]?.seq === previous.at(-1)?.seq) {
         const appended = new Set(items.slice(previous.length).map(item => item.seq));
         for (let i = blocks.length - 1; i >= 0 && appended.has(keyOf(blocks[i]!)); i--) added++;
       }

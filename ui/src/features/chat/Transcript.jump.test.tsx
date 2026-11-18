@@ -111,3 +111,11 @@ test("counts one block for a tool run as its events arrive", () => {
   append({ type: "tool_finished", id: "tool", ok: true, output_preview: "done" });
   expect(screen.getByRole("button", { name: "1 tin mới" })).toBeInTheDocument();
 });
+
+// S-CH-3: re-opening the same session re-fetches its transcript as new objects; the arrivals still count
+test("counts arrivals that come with a re-fetch of the same session", () => {
+  showScrolledUp();
+  const at = "2026-11-18T09:00:00Z";
+  act(() => useTranscript.getState().load(sessionId, [1, 2].map(seq => ({ seq, at, event: { type: "notice" as const, text: "A notice" } }))));
+  expect(screen.getByRole("button", { name: "1 tin mới" })).toBeInTheDocument();
+});
