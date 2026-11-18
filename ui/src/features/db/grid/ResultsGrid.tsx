@@ -13,6 +13,7 @@ import { Tooltip } from "../../../ui/Tooltip";
 import { formatResult, prettyJson, sqlBlock } from "./resultFormats";
 import "./results-grid.css";
 
+// Mount ResultsGrid with a key per run to reset paging for each new result.
 type Props = {
   columns: DbColumnMeta[];
   rows: (string | null)[][];
@@ -92,6 +93,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
   const viewport = useRef<HTMLDivElement>(null);
   const previewClose = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef(false);
+  const pendingResizeFocus = useRef<Element | null>(null);
   const requestedLength = useRef<number | undefined>(undefined);
   const drag = useRef<{ pointer: number; x: number; width: number } | undefined>(undefined);
   const [view, setView] = useState(emptyViewport);
@@ -159,7 +161,9 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
   }
 
   useLayoutEffect(() => {
-    if (pendingFocus.current) {
+    const handle = pendingResizeFocus.current;
+    pendingResizeFocus.current = null;
+    if (pendingFocus.current || (handle && !handle.isConnected && document.activeElement === document.body)) {
       pendingFocus.current = false;
       focusCell(tabCell);
     }
@@ -211,7 +215,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
   }
 
   function onGridKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (composing(e) || !rows.length || (e.target as HTMLElement).getAttribute("role") === "separator") return;
+    if (e.defaultPrevented || composing(e) || !rows.length || (e.target as HTMLElement).getAttribute("role") === "separator") return;
     const coord = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell;
     const [row, col] = coord?.split(":").map(Number) ?? [tabCell.row, tabCell.col];
     const cell = { row: row!, col: col! };
@@ -223,7 +227,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
       const lines = rows.slice(top, bottom + 1).map(row =>
         Array.from({ length: Math.max(0, Math.min(right + 1, columns.length) - left) }, (_, index) => row[left + index] ?? "").join("\t"));
       copy(lines.join("\n"), t("chat.copied"));
-    } else if (move) {
+    } else if (move && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
       choose({ row: clamp(cell.row + move[0], 0, rows.length - 1), col: clamp(cell.col + move[1], 0, columns.length - 1) },
@@ -305,8 +309,10 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
       <div ref={viewport} className="db-grid-viewport" role="grid" aria-label={label} aria-multiselectable="true"
         aria-rowcount={rows.length + 1} aria-colcount={columns.length + 1} tabIndex={rows.length ? -1 : 0}
         onScroll={e => {
-          const cell = document.activeElement?.closest("[data-cell]");
+          const active = document.activeElement;
+          const cell = active?.closest("[data-cell]");
           const el = e.currentTarget;
+          pendingResizeFocus.current = active?.classList.contains("db-grid-resize") && el.contains(active) ? active : null;
           const coord = cell instanceof HTMLElement && el.contains(cell) ? cell.dataset.cell : undefined;
           if (coord) {
             const [row, col] = coord.split(":").map(Number);
@@ -331,13 +337,17 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
             {columnIndices.map(col => {
               const column = columns[col]!;
               const width = layout.sizes[col]!;
-              return <div key={col} className="db-grid-column" role="columnheader" aria-colindex={col + 2} style={{ width }} title={`${column.name} (${column.type_name})`}>
-                <span className="db-grid-clip">{column.name}</span>
-                <span className="db-grid-clip db-grid-type">{column.type_name}</span>
+              return <div key={col} className="db-grid-column" role="columnheader" aria-colindex={col + 2} style={{ width }}>
+                <Tooltip content={`${column.name} (${column.type_name})`} dismissOnEscape={!expanded}>
+                  <span>
+                    <span className="db-grid-clip">{column.name}</span>
+                    <span className="db-grid-clip db-grid-type">{column.type_name}</span>
+                  </span>
+                </Tooltip>
                 <div className="db-grid-resize" role="separator" aria-orientation="vertical" tabIndex={0}
                   aria-label={t("db.grid.resize", { name: column.name })} aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
                   onKeyDown={e => {
-                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    if (e.defaultPrevented || composing(e) || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
                     e.preventDefault();
                     e.stopPropagation();
                     resize(col, width + (e.key === "ArrowRight" ? WIDTH_STEP : -WIDTH_STEP));
@@ -384,7 +394,11 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
         </div>
         <pre tabIndex={0} className={previewValue == null ? "db-grid-null" : undefined}>{preview ?? t("db.grid.null")}</pre>
       </section>}
-      <div className="db-grid-footer" title={rowCount}>{rowCount}</div>
+      <div className="db-grid-footer">
+        <Tooltip content={rowCount} dismissOnEscape={!expanded}>
+          <span className="db-grid-clip">{rowCount}</span>
+        </Tooltip>
+      </div>
       {menu && <Menu {...menu} items={menuItems} label={t("db.grid.actions")} onClose={() => {
         setMenu(undefined);
         if ("point" in menu && document.activeElement?.closest('[role="menu"]')) focusCell(tabCell);
@@ -399,9 +413,12 @@ function SessionPicker({ onClose, onPick }: { onClose(): void; onPick(id: string
   const sessions = Object.values(useSessions(s => s.byId));
   return <Modal title={t("db.grid.pickSession")} size="list" closeLabel={t("common.close")} onClose={onClose}>
     {sessions.length === 0 ? <p>{t("db.grid.noSessions")}</p> : sessions.map(session =>
-      <button type="button" key={session.id} className="btn btn-ghost btn-sm db-grid-session"
-        onClick={() => onPick(session.id, session.title)} title={session.title}>
-        <span className="db-grid-clip">{session.title}</span>
-      </button>)}
+      <div key={session.id} className="db-grid-session">
+        <Tooltip content={session.title} dismissOnEscape={false}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onPick(session.id, session.title)}>
+            <span className="db-grid-clip">{session.title}</span>
+          </button>
+        </Tooltip>
+      </div>)}
   </Modal>;
 }

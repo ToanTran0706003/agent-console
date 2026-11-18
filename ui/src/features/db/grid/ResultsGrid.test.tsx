@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setLanguage } from "../../../i18n";
 import { useSessions } from "../../../state/sessions";
@@ -65,6 +65,90 @@ describe("results grid", () => {
     expect(resize.closest('[role="columnheader"]')).toHaveStyle({ width: `${initial + 4}px` });
   });
 
+  // S-DB-6
+  test.each([{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }])(
+    "ignores a resize arrow with %o",
+    ({ defaultPrevented, ...ime }) => {
+      render(<ResultsGrid {...gridProps()} />);
+      const handle = screen.getByRole("separator", { name: "Đổi độ rộng cột id" });
+      const initial = handle.getAttribute("aria-valuenow");
+      const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, ...ime });
+      if (defaultPrevented) event.preventDefault();
+      fireEvent(handle, event);
+      expect(handle).toHaveAttribute("aria-valuenow", initial);
+    },
+  );
+
+  // S-DB-6
+  test("leaves keys handled in capture to the app", () => {
+    render(<div onKeyDownCapture={event => event.preventDefault()}><ResultsGrid {...gridProps()} /></div>);
+    const cell = screen.getByRole("gridcell", { name: "1" });
+    cell.focus();
+    fireEvent.keyDown(cell, { key: "c", ctrlKey: true });
+    fireEvent.keyDown(cell, { key: "ArrowRight" });
+    expect.soft(clipboard).not.toHaveBeenCalled();
+    expect(cell).toHaveFocus();
+  });
+
+  // S-DB-6
+  test.each([{ ctrlKey: true }, { metaKey: true }, { altKey: true }])(
+    "leaves arrow navigation with %o to the app",
+    modifier => {
+      render(<ResultsGrid {...gridProps()} />);
+      const cell = screen.getByRole("gridcell", { name: "1" });
+      cell.focus();
+      expect(fireEvent.keyDown(cell, { key: "ArrowRight", ...modifier })).toBe(true);
+      expect(cell).toHaveFocus();
+    },
+  );
+
+  // S-DB-6
+  test("moves focus from a scrolled-out resize handle to the visible Tab cell", () => {
+    const wide = Array.from({ length: 10 }, (_, i) => ({ name: `field_${i}`, type_name: "text" }));
+    render(<ResultsGrid {...gridProps()} columns={wide} rows={[wide.map(column => column.name)]} />);
+    const grid = screen.getByRole("grid");
+    const handle = screen.getByRole("separator", { name: "Đổi độ rộng cột field_0" });
+    handle.focus();
+    expect(handle).toHaveFocus();
+    fireEvent.scroll(grid, { target: { scrollLeft: 80 } });
+    expect(handle).toHaveFocus();
+    fireEvent.scroll(grid, { target: { scrollLeft: 400 } });
+    expect(handle).not.toBeInTheDocument();
+    const cell = within(grid).getByRole("gridcell", { name: "field_5" });
+    expect(cell).toHaveAttribute("tabindex", "0");
+    expect(grid.contains(document.activeElement)).toBe(true);
+    expect(cell).toHaveFocus();
+  });
+
+  // S-DB-6
+  test("shows a shared column tooltip with the name and type", async () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const header = screen.getByRole("columnheader", { name: /payload.*jsonb/ });
+    expect(header).not.toHaveAttribute("title");
+    fireEvent.pointerEnter(within(header).getByText("payload"), { pointerType: "mouse" });
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("payload (jsonb)"));
+  });
+
+  // S-DB-6
+  test("shows the row count in a shared tooltip", async () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const count = screen.getByText("2 dòng");
+    expect(count).not.toHaveAttribute("title");
+    fireEvent.pointerEnter(count, { pointerType: "mouse" });
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("2 dòng"));
+  });
+
+  // S-DB-6
+  test("shows a shared session tooltip and keeps the button's accessible name", async () => {
+    useSessions.getState().upsert(mkSession({ id: "first", title: "Phiên một" }));
+    render(<ResultsGrid {...gridProps()} />);
+    openMenuItem("Gửi cho agent…");
+    const session = within(screen.getByRole("dialog")).getByRole("button", { name: "Phiên một" });
+    expect(session).not.toHaveAttribute("title");
+    fireEvent.pointerEnter(session, { pointerType: "mouse" });
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Phiên một"));
+  });
+
   test("drags a column edge without measuring the rest of the loaded rows", () => {
     const data = Array.from({ length: 1001 }, () => ["1", "short"]);
     Object.defineProperty(data, 1000, { get: () => { throw new Error("read beyond the first page"); } });
@@ -124,13 +208,20 @@ describe("results grid", () => {
     const data = [['a,"b"\nc', "left|right"], [null, ""]];
     render(<ResultsGrid {...gridProps()} rows={data} />);
     openMenuItem("Sao chép CSV");
-    expect(clipboard).toHaveBeenLastCalledWith('id,payload\r\n"a,""b""\nc",left|right\r\n,');
+    expect(clipboard).toHaveBeenLastCalledWith('id,payload\r\n"a,""b""\nc",left|right\r\n,""');
     openMenuItem("Sao chép JSON");
     expect(JSON.parse(clipboard.mock.lastCall![0])).toEqual([{ id: 'a,"b"\nc', payload: "left|right" }, { id: null, payload: "" }]);
     const grid = screen.getByRole("grid");
     fireEvent.contextMenu(grid, { clientX: 20, clientY: 30 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Sao chép Markdown" }));
     expect(clipboard).toHaveBeenLastCalledWith('| id | payload |\n| --- | --- |\n| a,"b"<br>c | left\\|right |\n|  |  |');
+  });
+
+  // S-DB-6
+  test("distinguishes NULL from empty text and quotes edge spaces in a one-column CSV", () => {
+    render(<ResultsGrid {...gridProps()} columns={[columns[0]!]} rows={[[" leading"], ["trailing "], [null], [""], [null]]} />);
+    openMenuItem("Sao chép CSV");
+    expect(clipboard).toHaveBeenLastCalledWith('id\r\n" leading"\r\n"trailing "\r\n\r\n""\r\n\r\n');
   });
 
   test("preserves duplicate column names and values in JSON and uses English labels when requested", () => {
