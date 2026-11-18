@@ -64,8 +64,9 @@ impl SessionRuntime for RuntimeRouter {
     }
 
     fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
-        self.terminal.stop(session_id)?;
-        self.chat().stop_then(session_id, change)
+        self.terminal.stop_then(session_id, &mut || {
+            self.chat().stop_then(session_id, change)
+        })
     }
 
     fn forget(&self, session_id: &str) -> Result<()> {

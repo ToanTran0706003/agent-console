@@ -1,4 +1,4 @@
-//! Windows toasts for a session that needs the user (S-NT-1). The rules live in `ac_core::notify_rules`; this file
+//! Windows toasts for session state changes (S-NT-1, S-NT-2). The rules live in `ac_core::notify_rules`; this file
 //! keeps what the rules need to know about the app (which state each session was in, whether the window is focused,
 //! which session is open) and shows the toast.
 
@@ -33,6 +33,7 @@ pub struct Notifier {
     /// The last state seen for every session, so a change can be told from a repeat.
     prev: Mutex<HashMap<String, SessionState>>,
     focused: AtomicBool,
+    shutting_down: AtomicBool,
     /// The session whose chat is on screen, as the UI reports it (`None` for the grid, the settings, nothing).
     open_session: Mutex<Option<String>>,
     /// The session of the last toast and when it was shown: the click on a toast is not reported (`show` sets no
@@ -45,9 +46,14 @@ impl Notifier {
         Self {
             prev: Mutex::new(HashMap::new()),
             focused: AtomicBool::new(focused),
+            shutting_down: AtomicBool::new(false),
             open_session: Mutex::new(None),
             pending_open: Mutex::new(None),
         }
+    }
+
+    pub fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
     }
 
     /// Remember where every session stands now, so the first change after the app starts is told from a repeat.
@@ -86,13 +92,19 @@ impl Notifier {
         settings: impl FnOnce() -> Option<Settings>,
         now: Instant,
     ) -> Option<(NotifyKind, Language)> {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return None;
+        }
         let prev = lock(&self.prev)
             .insert(session.id.clone(), session.state)
             .unwrap_or(SessionState::Starting);
         if prev == session.state
             || !matches!(
                 session.state,
-                SessionState::NeedsPermission | SessionState::WaitingInput
+                SessionState::NeedsPermission
+                    | SessionState::WaitingInput
+                    | SessionState::Error
+                    | SessionState::Exited
             )
         {
             return None;
@@ -354,6 +366,55 @@ mod tests {
         assert!(n.on_session(&ask, || None, now).is_none());
         // it did change to NeedsPermission, so the same state again is no news
         assert!(n.on_session(&ask, settings, now).is_none());
+    }
+
+    // S-NT-2
+    #[test]
+    fn notify_error_and_exit_use_settings_language_and_wait_for_core() {
+        let n = Notifier::new(false);
+        let now = Instant::now();
+        for (state, expected, language) in [
+            (SessionState::Error, NotifyKind::Error, Language::En),
+            (SessionState::Exited, NotifyKind::Exited, Language::Vi),
+        ] {
+            let stopped = session("s1", state, false);
+            n.seed(&[session("s1", SessionState::Working, false)]);
+            assert_eq!(
+                n.on_session(
+                    &stopped,
+                    || Some(Settings {
+                        language,
+                        ..Settings::default()
+                    }),
+                    now,
+                ),
+                Some((expected, language))
+            );
+
+            n.seed(&[session("s1", SessionState::Working, false)]);
+            assert!(n.on_session(&stopped, || None, now).is_none());
+            assert!(n.on_session(&stopped, settings, now).is_none());
+        }
+    }
+
+    // S-NT-2
+    #[test]
+    fn notify_is_silent_during_shutdown() {
+        let n = Notifier::new(false);
+        n.seed(&[
+            session("s1", SessionState::Working, false),
+            session("s2", SessionState::Working, false),
+        ]);
+        n.begin_shutdown();
+        for (id, state) in [("s1", SessionState::Error), ("s2", SessionState::Exited)] {
+            assert!(n
+                .on_session(
+                    &session(id, state, false),
+                    || panic!("settings read during shutdown"),
+                    Instant::now()
+                )
+                .is_none());
+        }
     }
 
     #[test]
