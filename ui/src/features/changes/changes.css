@@ -48,7 +48,7 @@
 .chg-ab span[aria-label] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chg-commit-err {
   margin: 0;
-  color: var(--destructive);
+  color: var(--destructive-text);
   font-size: 12px;
   line-height: 16px;
   white-space: pre-wrap;
@@ -117,7 +117,7 @@
 .chg-st { flex: none; width: 16px; font: 600 12px/16px var(--font-mono); text-align: center; }
 .chg-st.mod { color: var(--status-warning-text); }
 .chg-st.add { color: var(--status-success); }
-.chg-st.del { color: var(--destructive); }
+.chg-st.del { color: var(--destructive-text); }
 .chg-st.ren { color: var(--link); }
 .chg-st.con { color: var(--agent-question-text); }
 .chg-path { display: flex; min-width: 0; overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; white-space: nowrap; }
@@ -135,7 +135,7 @@
   transition: opacity var(--dur-base) var(--ease-standard);
 }
 .chg-row:hover .chg-acts, .chg-row:focus-within .chg-acts { opacity: 1; }
-.chg-confirm { color: var(--destructive); }
+.chg-confirm { color: var(--destructive-text); }
 .chg-st .sr-only, .chg-confirm .sr-only {
   position: absolute;
   width: 1px;
@@ -161,7 +161,7 @@
 .chg-commit-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .chg-diff { flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--background); color: var(--foreground); font-size: 13px; }
 .chg-note { margin: 28px 16px; color: var(--muted-foreground); font-size: 13px; line-height: 18px; text-align: center; }
-.chg-note.bad { color: var(--destructive); white-space: pre-wrap; word-break: break-word; }
+.chg-note.bad { color: var(--destructive-text); white-space: pre-wrap; word-break: break-word; }
 .dlines { min-width: max-content; padding: 4px 0; font: 12px/20px var(--font-mono); }
 .dl { display: grid; grid-template-columns: 52px 52px 16px minmax(0, 1fr); }
 .dl .no { padding: 0 8px 0 0; color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-align: right; user-select: none; }

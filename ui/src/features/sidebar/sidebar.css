@@ -60,11 +60,10 @@
 .wsh .hf { margin-left: 4px; color: var(--muted-foreground); }
 .wsh > .nl { padding-left: 8px; }
 .nv.nh { height: 28px; }
-.nv.nh .hc { width: 24px; margin-left: auto; overflow: hidden; font-size: 11px; line-height: 14px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.host-chip { flex: none; width: 52px; }
-.host-filter { width: 52px; }
+.nv.nh .hc { width: 4ch; margin-left: auto; overflow: hidden; font-size: 11px; line-height: 14px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.host-chip { flex: none; }
 .host-filter[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); box-shadow: inset 2px 0 0 var(--foreground); font-weight: 600; }
-.host-chip .hc { width: 16px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.host-chip .hc { width: 4ch; overflow: hidden; text-align: left; font-variant-numeric: tabular-nums; } /* up to 9999, the box stays (C1) */
 .sd { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .sd.ok { background: var(--status-success); }
 .ngrp { display: flex; flex-direction: column; gap: 2px; }

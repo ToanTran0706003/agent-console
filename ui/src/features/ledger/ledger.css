@@ -12,7 +12,7 @@
 .ledger-fallback, .wck.ledger-not-logged { color: var(--agent-question-text); }
 .wck.ledger-not-logged { background: color-mix(in srgb, var(--agent-question) 12%, transparent); }
 .wck.ledger-logged { color: var(--status-success); }
-.ledger-error { color: var(--destructive); }
+.ledger-error { color: var(--destructive-text); }
 .ledger-drafting { display: flex; align-items: center; gap: var(--space-2); }
 .ledger-spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--foreground); border-radius: 50%; animation: ledger-spin 1s linear infinite; }
 @keyframes ledger-spin { to { transform: rotate(360deg); } }

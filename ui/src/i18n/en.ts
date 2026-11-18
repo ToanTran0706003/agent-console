@@ -611,4 +611,11 @@ export const en = {
   // --- C5 errors ---
   "error.agent": "The agent hit an error",
   "notice.agent_error": "The agent hit an error",
+
+  // --- UI_AUDIT_3 ---
+  "files.more": "Show {n} more files",
+  "grid.more": "Show {n} more sessions",
+  "terminal.inputLabel": "Terminal. Press Ctrl+Tab to leave the terminal.",
+  "terminal.tooMuchOutput": "Too much output to read aloud. Move through the lines to read it.",
+  "announce.session": "{title}: {state}",
 } as const;

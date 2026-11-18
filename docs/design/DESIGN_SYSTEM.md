@@ -29,7 +29,7 @@ The user's verdict on the shipped UI: "values that don't match Orca, not uniform
 | C5 | **One label grammar.** A chip shows its VALUE, prefixed by the control's icon, not "Label: value" (Orca). The full "Model: Claude Sonnet 4.5" lives in tooltip + aria-label. App-owned words are translated in the current locale (vi: "Mặc định", en: "Default"); CLI-owned names (model display names) are shown as the CLI gives them, but decorations like "(recommended)" go into the menu as a badge, never into the chip. Never mix languages in one row. | `consistency`, `aria-labels` | i18n test: no chip text contains ":"; no English app word in vi locale for the toolbar |
 | C6 | **No placeholder glyphs as data.** Unknown values are not shown as "—"/"--"/"?" in a control. Hide the control until data exists, or show the control's name in muted text ("Context"). | `empty-states`, `loading-states` | test: meter with no data renders no "—" |
 | C7 | **One component per pattern.** Every dropdown chip uses the same trigger primitive (P2 `.btn-ghost.btn-xs` + chevron) and the same Menu component (current value checked, optional description line, danger items last and separated). No per-feature re-implementation of a chip, menu, tooltip, badge or dialog. | `consistency`, `system-controls` | review: grep for new `*.css` rules that restyle `.btn`/`.menu` |
-| C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive` text and icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
+| C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive-text` text and `--destructive` icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
 | C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 3 px halo), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
 | C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them against Orca before merge. | pre-delivery checklist | CEO review |
 
@@ -85,19 +85,20 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --border: #e5e5e5;
   --input: #e5e5e5;
   --control-border: #8c8c8c;      /* [dev] checkbox, switch-off, radio edge: 3.36:1 on white */
-  --ring: #8c8c8c;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.36:1 */
+  --ring: #808080;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #868690;       /* Orca; 3.6:1 on white */
   /* state */
   --destructive: #e40014;
   --destructive-foreground: #ffffff;
+  --destructive-text: #c10007;    /* [dev] error text: --destructive is 4.05-4.47:1 on hovered, selected and tinted rows; this is 5.34:1 or more */
   --status-success: #147638;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #ca8a04;
   --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
   --agent-working: #a16207;       /* [dev] Orca yellow-500 is ~1.9:1 on white; 4.92:1 */
-  --agent-question: #ea580c;      /* dot / icon, 3.56:1 on white */
+  --agent-question: #d9510b;      /* [dev] dot / icon: Orca #ea580c is 2.96:1 on a selected shell row; this is 3.40:1 (4.09:1 on white) */
   --agent-question-text: #c2410c; /* text, 5.18:1 */
   --unread: #3b82f6;
   --link: #0969da;                /* 5.19:1 */
@@ -152,11 +153,12 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --border: rgb(255 255 255 / 0.07);
   --input: rgb(255 255 255 / 0.15);
   --control-border: #737373;      /* 3.78:1 on card, 3.03:1 on sidebar */
-  --ring: #737373;
+  --ring: #949494;                /* [dev] #737373 was 2.19:1 on --accent and 2.59:1 on --sidebar-accent; this is 3.42:1 and 4.04:1 */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #71717a;
   --destructive: #ff6568;
   --destructive-foreground: #450a0a;
+  --destructive-text: #ffa2a2;    /* [dev] error text: --destructive is 3.61:1 on --accent; this is 5.40:1 */
   --status-success: #86efac;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
@@ -166,7 +168,7 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --agent-question: #f97316;
   --agent-question-text: #fdba74; /* 10.63:1 on card */
   --unread: #60a5fa;
-  --link: #4493f8;                /* 5.78:1 on card */
+  --link: #6cb6ff;                /* [dev] #4493f8 was 3.34:1 on a selected row (--accent); this is 4.83:1 there, 8.34:1 on card */
   --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
   --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
@@ -263,20 +265,24 @@ Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
 | `--muted-foreground` on `--sidebar` | 5.04 | 6.32 |
 | `--muted-foreground` on `--sidebar-accent` (selected row) | 4.56 | 5.4 |
 | `--primary-foreground` on `--primary` | 17.18 | 14.23 |
-| `--destructive` on `--card` (text) | 4.87 (4.47 on `--sidebar`: text not allowed there, dots only) | 6.24 |
+| `--destructive-text` (error text) on `--card` / `--sidebar-accent` / its 14 % tint | 6.42 / 5.34 / 4.99 | 9.34 / 6.39 / 7.72 |
+| `--destructive` (dot, icon) on `--card` / `--sidebar-accent` | 4.87 / 4.05 | 6.24 / 4.27 |
 | `--destructive-foreground` on `--destructive` | 4.87 | 5.62 |
 | `--status-success` on `--card` / `--sidebar` | 5.71 / 5.24 | 12.77 / 10.22 |
 | `--status-warning-text` on `--card` | 5.75 | 9.35 |
 | `--agent-working` on `--card` / `--sidebar` | 4.92 / 4.52 | 9.35 / 7.48 |
-| `--agent-question` (dot) on `--card` | 3.56 | 5.12 on `--sidebar` |
+| `--agent-question` (dot) on `--card` / `--sidebar-accent` | 4.09 / 3.40 | 6.40 / 4.38 |
 | `--agent-question-text` on `--card` | 5.18 | 10.63 |
-| `--link` on `--card` | 5.19 | 5.78 |
+| `--link` on `--card` / `--accent` (the R of a renamed file on a selected row) | 5.19 / 4.76 | 8.34 / 4.83 |
 | `--unread` (dot) on `--card` | 3.68 | n/a |
-| `--ring` / `--control-border` on `--background` | 3.36 | 4.18 |
-| `--ring` on `--card` | 3.36 | 3.78 |
+| `--ring` on `--background` / `--card` | 3.95 / 3.95 | 6.53 / 5.91 |
+| `--ring` on `--sidebar-accent` / `--accent` (selected or hovered row) | 3.28 / 3.62 | 4.04 / 3.42 |
+| `--control-border` on `--background` / `--sidebar` | 3.36 / 3.08 | 4.18 / 3.03 |
 | `--border` / `--input` on `--card` | 1.26 / 1.26 dec. | 1.20 / 1.57 dec. |
 | Region separation `--sidebar` vs `--background` | 1.09 + 1 px border | 1.38 + 1 px border |
 | Selected/hover row fill (`--sidebar-accent` vs `--sidebar`) | 1.10 | 1.17 |
+
+Every pair a token is drawn on, selected, hovered and tinted rows included, is computed from `tokens.css` by `ui/src/a11y.test.tsx` (S-GL-9, UI_AUDIT_3); a token below its minimum fails the build.
 
 Known limits, accepted: `--border` and `--input` are decorative (Orca values); an input is identified by its label and fill, not by its 1.26:1 edge, so text inputs/selects keep `--input`, while controls whose only visible shape is an edge (checkbox, switch off-state, radio) use `--control-border` (3:1). Because the shell fills differ by only 1.10-1.17:1 (Orca values), **[dev]** selected shell rows add a 2 px inset leading bar in `--foreground` and weight 600, plus `aria-current`; hover is the fill alone.
 
@@ -349,7 +355,7 @@ State recipes (primitives implement these; no component invents its own):
 | Focus-visible | primitives: `outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo)`. Inside overflow-hidden rows/menus: `box-shadow: inset 0 0 0 2px var(--ring)`. Everything else: the global `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }` stays in `base.css` (test `a11y.test.tsx:329`). Never remove the outline without one of the above (test `S-GL-6`). |
 | Disabled | `opacity: .5; pointer-events: none; cursor: default`; the disabled primary stays solid (do not fade it to a pale blue that reads as hover) |
 | Selected (tab, row, toggle) | row/tab-in-shell: `background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground)`; rows on `--card`/`--background`: `--accent` fill + weight 600; segmented tab: `--background` thumb + `--shadow-sm`; line tab: 2 px `--foreground` underline; always paired with `aria-selected` / `aria-current` / `aria-pressed` |
-| Invalid | `border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent)` (40% in dark); message below the field in `--destructive`, 12/16, with an icon |
+| Invalid | `border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent)` (40% in dark); message below the field in `--destructive-text`, 12/16, with an icon |
 | Loading | spinner replaces the icon, width unchanged, `aria-busy="true"`, button disabled |
 | Transition | `transition: color, background-color, border-color, box-shadow, opacity var(--dur-base) var(--ease-standard)` on every interactive primitive |
 
@@ -444,7 +450,7 @@ Pane 340 px, `--card`, left border `--border`. Tabs: line variant sm (7.7) in a 
 
 ### 7.13 Empty state, status bar, split view
 
-Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`). Status bar: 24 px (spec), `--sidebar` bg, top border `--sidebar-border`, chips h24 (full bar height) `px 8`, 11/16, hover `--sidebar-accent`, focus inset ring, separators 1 px; usage popover = popover surface 288 wide, anchored above the chip, left-aligned to it, clamped, progress 4 px high `--muted` track, fill `--status-success` (warning >= 80%, `--destructive` >= 95%). Split view: card `radius 14, border 1px --border, background --card`, header 13/600 + state text, preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; min row height 150 (spec `S-SV-1`).
+Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`). Status bar: 24 px (spec), `--sidebar` bg, top border `--sidebar-border`, chips h24 (full bar height) `px 8`, 11/16, hover `--sidebar-accent`, focus inset ring, separators 1 px; usage popover = popover surface 288 wide, anchored above the chip, left-aligned to it, clamped, progress 4 px high `--muted` track, fill `--status-success` (warning >= 80%, `--destructive` >= 95%). Split view: card `radius 14, border 1px --border, background --card`; header: the title 13/600 on its own line and the state (dot + 12/16 label) under it, their text on the same left edge as the preview and the reply field; preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; a card is at least 150 px tall, a quiet one (asleep, nothing unread) holds only title, state and reply field, and rows are as tall as their cards (spec `S-SV-1`).
 
 ### 7.14 Resize handle (only if D5 is approved)
 
@@ -479,7 +485,7 @@ Frozen by spec `S-SH-2` (`spec.test.tsx:52-57`): sidebar 272 px, rail 60 px, det
 | Chat column | `min(100% - 48px, 46rem)`, centred |
 | Header | `.ch` never overflows: title truncates, secondary buttons collapse to icon-only below 520 px column width |
 | Settings | column `min(100% - 48px, 784px)`; nav collapses to a select below 700 px |
-| Split view | `repeat(auto-fill, minmax(320px, 1fr))`, rows `minmax(150px, 1fr)` (spec) |
+| Split view | `repeat(auto-fill, minmax(320px, 1fr))`, rows as tall as their cards: a card at least 150 px, a quiet one compact (spec) |
 
 ## 11. Migration plan
 

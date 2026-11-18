@@ -81,5 +81,5 @@
 .account-switch-list h4 { margin: 8px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
 .signed-out-account { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted-foreground); }
 .signed-out-account small { display: block; font-size: 11px; line-height: 16px; }
-.usage-error { margin: 4px 0; color: var(--destructive); font-size: 12px; line-height: 16px; }
+.usage-error { margin: 4px 0; color: var(--destructive-text); font-size: 12px; line-height: 16px; }
 @keyframes usage-enter { from { opacity: 0; } to { opacity: 1; } }

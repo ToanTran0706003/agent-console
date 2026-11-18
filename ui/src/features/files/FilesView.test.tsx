@@ -14,6 +14,42 @@ import { FilesView } from "./FilesView";
 
 const SID = "s-run";
 
+// S-DT-6
+test("folder paging keeps keyboard focus on the first newly shown file", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  api.seed.filesBySession[SID] = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`flat/f${String(i).padStart(4, "0")}.txt`, "x"]));
+  const { user } = await renderFiles(api);
+  await user.click(await screen.findByRole("treeitem", { name: "flat" }));
+  expect(screen.getAllByRole("treeitem")).toHaveLength(502);
+  const more = item("Hiện thêm 500 tệp");
+  expect(more).toHaveAttribute("aria-level", "2");
+  expect(more).not.toHaveAttribute("aria-expanded");
+  expect(more).not.toHaveAttribute("aria-selected");
+  item("f0499.txt").focus();
+  await user.keyboard("{ArrowDown}");
+  expect(more).toHaveFocus();
+  await user.keyboard("{ArrowRight}{ContextMenu}{Shift>}{F10}{/Shift}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(screen.getAllByRole("treeitem")).toHaveLength(1002);
+  expect(item("f0500.txt")).toHaveFocus();
+  expect(item("f0500.txt")).toHaveAttribute("tabindex", "0");
+  await user.click(item("Hiện thêm 200 tệp"));
+  expect(screen.getAllByRole("treeitem")).toHaveLength(1201);
+  expect(screen.queryByRole("treeitem", { name: /Hiện thêm/ })).toBeNull();
+});
+
+// S-DT-6
+test("folder paging names the more row in English", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.filesBySession[SID] = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`flat/f${i}.txt`, "x"]));
+  const { user } = await renderFiles(api);
+  await user.click(await screen.findByRole("treeitem", { name: "flat" }));
+  expect(item("Show 500 more files")).toBeInTheDocument();
+});
+
 afterEach(() => {
   vi.useRealTimers();
 });

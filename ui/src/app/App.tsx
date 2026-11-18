@@ -21,6 +21,7 @@ import { useSessions } from "../state/sessions";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
+import { Announcer } from "../ui/announce";
 import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
@@ -165,6 +166,7 @@ function AppBody() {
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       {(view !== "settings" || settingsFailed) && <StatusBar />}
       <Flash />
+      <Announcer />
       <Palette />
       <CreateWorktreeDialog />
       <AccountDialogs />

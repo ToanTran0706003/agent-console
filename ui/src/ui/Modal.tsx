@@ -5,7 +5,7 @@ import { Tooltip } from "./Tooltip";
 import { isTopOverlay, useOverlayStore } from "./overlay";
 import "./modal.css";
 
-const FOCUSABLE =
+export const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
 
 /**

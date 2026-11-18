@@ -2,6 +2,8 @@ import type { Session } from "../../bindings/Session";
 import { activityRank } from "../../state/sessions";
 import { needsYou } from "../sidebar/status";
 
+export const GRID_PAGE = 24;
+
 /** How many columns the split view lays `n` panes in (S-SV-1): up to 4 in two, 9 in three, 16 in four, more in five. */
 export function gridColumns(n: number): number {
   return n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5;

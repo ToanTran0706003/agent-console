@@ -162,16 +162,21 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     list.scrollTop = list.scrollHeight - list.clientHeight;
     following.current = true;
     setBehind(false);
+    list.focus({ preventScroll: true }); // the pill goes away with the focus on it: the transcript takes it, not the page
+  };
+  const earlier = () => {
+    setLimit(n => n + PAGE);
+    if (start <= PAGE) listRef.current?.focus({ preventScroll: true }); // the last page: the button goes, the transcript keeps the focus
   };
 
   // A bubble belongs to a run when its neighbour is a bubble from the same side; the draft is the agent's next bubble.
   const kindAt = (i: number) => (i < blocks.length ? blocks[i]?.kind : draft ? "assistant" : undefined);
   return (
     <div className="tr" data-testid="transcript">
-      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} data-testid="transcript-list">
+      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
         {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
         {start > 0 ? (
-          <button type="button" className="btn btn-outline btn-sm tr-earlier" onClick={() => setLimit(n => n + PAGE)}>
+          <button type="button" className="btn btn-outline btn-sm tr-earlier" onClick={earlier}>
             {t("transcript.earlier", { n: Math.min(PAGE, start) })}
           </button>
         ) : null}
