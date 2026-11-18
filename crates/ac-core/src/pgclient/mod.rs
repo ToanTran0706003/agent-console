@@ -4,6 +4,7 @@
 mod connect;
 pub mod model;
 pub mod schema;
+pub mod script;
 pub mod secrets;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_cluster;
