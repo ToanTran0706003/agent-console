@@ -8,6 +8,7 @@ use ac_core::{
     pgclient::{
         bridge::ToolCall,
         model::{DbErrorKind, DbQuerySource},
+        parse_uri,
         test_cluster::{cluster, TestCluster},
     },
     Core,
@@ -148,6 +149,41 @@ fn pgclient_agent_dispatch_and_unbound_audit() {
 
 // S-DB-4
 #[test]
+fn pgclient_agent_refuses_explain_before_connecting_and_audits() {
+    with_fixture(async |fixture| {
+        let mut input = parse_uri("postgres://agent@localhost/database?sslmode=disable").unwrap();
+        // No server can be reached: rejection must happen before opening a backend.
+        input.host = "invalid\0host".into();
+        input.agent_access = true;
+        let id = fixture.core.pg.save(input).unwrap().id;
+        fixture.bind(Some(&id));
+        let expected =
+            "EXPLAIN is not available to agents; run the query itself (results are capped)";
+        for sql in [
+            "EXPLAIN SELECT 1",
+            "EXPLAIN (VERBOSE) SELECT repeat('x', 50000000)",
+            "EXPLAIN SELECT 1 WHERE 'a' = repeat('x', 50000000)",
+            "EXPLAIN ANALYZE SELECT 1",
+            "EXPLAIN (ANALYZE FALSE) SELECT 1",
+            "explain select 1",
+            "/* leading comment */ -- another comment\nEXPLAIN SELECT 1",
+        ] {
+            let error = fixture
+                .call("db_query", json!({"sql":sql}), "explain")
+                .await
+                .unwrap_err();
+            assert_eq!(error, expected, "{sql}");
+            let history = fixture.core.pg.history(&id, 50, None).unwrap();
+            let entry = history.iter().find(|entry| entry.sql == sql).unwrap();
+            assert_eq!(entry.error.as_deref(), Some(expected));
+            assert_eq!(entry.source, DbQuerySource::Agent);
+            assert_eq!(entry.session_id.as_deref(), Some(SESSION));
+        }
+    });
+}
+
+// S-DB-4
+#[test]
 fn pgclient_agent_streams_read_only_text_up_to_both_limits() {
     let Some(cluster) = cluster() else { return };
     with_fixture(async |fixture| {
@@ -203,7 +239,16 @@ fn pgclient_agent_streams_read_only_text_up_to_both_limits() {
             256 * 1024
         );
         assert!(result.truncated);
-        assert!(!run("EXPLAIN SELECT 1").await.unwrap().rows.is_empty());
+        assert_eq!(
+            run("SELECT true, 'a'::char(3)").await.unwrap().rows,
+            [vec![Some("true".into()), Some("a".into())]]
+        );
+        let shown = fixture
+            .call("db_query", json!({"sql":"SHOW work_mem"}), "show")
+            .await
+            .unwrap();
+        assert_eq!(shown["rows"].as_array().unwrap().len(), 1);
+        assert!(!shown["rows"][0][0].as_str().unwrap().is_empty());
         assert_eq!(
             run("SHOW transaction_read_only").await.unwrap().rows,
             [vec![Some("on".into())]]

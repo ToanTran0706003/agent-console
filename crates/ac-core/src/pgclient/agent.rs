@@ -365,13 +365,18 @@ impl PgClient {
     ) -> Result<DbAgentResult, DbError> {
         let started = Instant::now();
         let checked = script::check(sql, DbGuard::Agent);
-        let count = match &checked {
-            Ok(statements) => statements.len(),
+        let statements: Cow<'_, [script::DbStatement]> = match &checked {
+            Ok(statements) => Cow::Borrowed(statements),
             Err(error) if error.token.is_empty() => return Err(agent_rejected(error.clone())),
-            Err(_) => script::split(sql).len(),
+            Err(_) => Cow::Owned(script::split(sql)),
         };
-        if count != 1 {
+        if statements.len() != 1 {
             return Err(DbError::invalid("one statement per call"));
+        }
+        if statements[0].keyword == "EXPLAIN" {
+            return Err(DbError::invalid(
+                "EXPLAIN is not available to agents; run the query itself (results are capped)",
+            ));
         }
         let checked = checked.map_err(agent_rejected)?;
         let text = statement_texts(sql, &checked)
@@ -866,7 +871,7 @@ async fn stream_query(
                 }
             })?;
         "FETCH FORWARD 501 FROM ac_agent_cursor"
-    } else if matches!(statement.keyword.as_str(), "EXPLAIN" | "SHOW") {
+    } else if statement.keyword == "SHOW" {
         sql
     } else {
         return Err(
@@ -894,6 +899,7 @@ async fn stream_query(
 }
 
 fn bounded_select(sql: &str, columns: usize) -> String {
+    // Every cell is a ::text cast of its value: bool true/false, char(n) without padding.
     let probe = MAX_BYTES + 1;
     let source = format!("FROM (\n{sql}\n) AS q");
     if columns == 0 {
@@ -1129,6 +1135,27 @@ mod tests {
         input.agent_access = true;
         let id = pg.save(input).unwrap().id;
         (pg, id)
+    }
+
+    // S-DB-4
+    #[tokio::test]
+    async fn agent_refuses_explain_before_reading_secrets_and_audits() {
+        let (pg, id) = agent_test_connection(Arc::new(UnreadableStore));
+        let expected =
+            "EXPLAIN is not available to agents; run the query itself (results are capped)";
+        for sql in [
+            "EXPLAIN SELECT 1",
+            "EXPLAIN (VERBOSE) SELECT repeat('x', 50000000)",
+            "EXPLAIN ANALYZE SELECT 1",
+            "explain select 1",
+            "/* leading comment */ EXPLAIN SELECT 1",
+        ] {
+            let error = pg.agent_query("s", &id, sql).await.unwrap_err();
+            assert_eq!(error.message, expected, "{sql}");
+            let history = pg.history(&id, 50, None).unwrap();
+            let entry = history.iter().find(|entry| entry.sql == sql).unwrap();
+            assert_eq!(entry.error.as_deref(), Some(expected));
+        }
     }
 
     // S-DB-4
