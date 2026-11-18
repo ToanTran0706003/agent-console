@@ -1,4 +1,4 @@
 /* @scale-checked */
-.usage-token-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.usage-token-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); padding: var(--space-5) 0; }
 .usage-session-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-.usage-token-cards .usage-card strong { overflow-wrap: anywhere; }
+.usage-token-cards .usage-card strong { margin-top: auto; overflow-wrap: anywhere; }
