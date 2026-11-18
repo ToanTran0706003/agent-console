@@ -1,3 +1,5 @@
+import { completionStatus } from "@codemirror/autocomplete";
+import { EditorView } from "@codemirror/view";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
@@ -135,6 +137,43 @@ test("lets IME cancel shortcuts through without cancelling the query", async () 
   expect(delivered).toBe(true);
 });
 
+// S-DB-6: the run, explain and cancel shortcuts also end the completion being chosen from, and Ctrl+Enter never accepts it
+test.each([
+  ["Ctrl+Enter", "Enter", false, 1],
+  ["Ctrl+Shift+Enter", "Enter", true, 1],
+  ["Ctrl+Shift+E", "E", true, 1],
+  ["Ctrl+.", ".", false, 0],
+] as const)("closes the completion popup on %s without accepting it", async (_name, key, shiftKey, splits) => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select 1 fr");
+  const view = EditorView.findFromDOM(editor)!;
+  fireEvent.keyDown(editor, { key: " ", code: "Space", keyCode: 32, ctrlKey: true });
+  await waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+  expect(document.querySelector(".cm-tooltip-autocomplete")).toBeInTheDocument();
+  shortcut(editor, key, shiftKey);
+  expect(api.calls.filter(call => call.name === "dbSplit")).toHaveLength(splits);
+  expect(completionStatus(view.state)).toBeNull();
+  expect(document.querySelector(".cm-tooltip-autocomplete")).not.toBeInTheDocument();
+  expect(view.state.doc.toString()).toBe("select 1 fr");
+});
+
+// S-DB-6: while a query runs, a global hotkey takes Ctrl+. before the editor's own key handlers; the popup still closes
+test("closes the completion popup when Ctrl+. cancels a running query", async () => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select pg_sleep(60)");
+  shortcut(editor, "Enter");
+  await waitFor(() => expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(1));
+  enterSql(editor, " fr");
+  const view = EditorView.findFromDOM(editor)!;
+  fireEvent.keyDown(editor, { key: " ", code: "Space", keyCode: 32, ctrlKey: true });
+  await waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+  shortcut(editor, ".");
+  expect(completionStatus(view.state)).toBeNull();
+  expect(document.querySelector(".cm-tooltip-autocomplete")).not.toBeInTheDocument();
+  expect(await screen.findByText("Đã hủy")).toBeInTheDocument();
+  expect(api.calls.some(call => call.name === "dbCancel")).toBe(true);
+});
+
 // S-DB-6
 test("fetches the next page after cancelling a pending split", async () => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
@@ -186,13 +225,18 @@ test.each([
   expect(screen.queryByText(hint)).toBeInTheDocument();
 });
 
-// S-DB-6: a count growing from 9 to 10 must not move the tabs after it (C1), so it sits in a fixed-width slot
+// S-DB-6: a count growing from 9 to 10 must not move the tabs after it (C1), so it sits in a fixed-width slot: 4ch of its own
+// caption-size tabular font fits "(99)" and leaves "(0)" a smaller gap than the tab-size 5ch did. It is secondary text (muted).
 test("keeps the result and notice counts in fixed-width slots", async () => {
   await openQuery();
   for (const name of ["Kết quả (0)", "Thông báo (0)"]) {
     expect(screen.getByRole("tab", { name }).querySelector(".db-query-count")).toHaveTextContent("(0)");
   }
-  expect(/\.db-query-count\s*\{[^}]*min-inline-size:\s*5ch/.test(dbStyles)).toBe(true);
+  const rule = /\.db-query-count\s*\{([^}]*)\}/.exec(dbStyles)?.[1] ?? "";
+  expect(rule).toMatch(/min-inline-size:\s*4ch\s*;/);
+  expect(rule).toMatch(/font-variant-numeric:\s*tabular-nums\s*;/);
+  expect(rule).toMatch(/(?:^|[\s;])color:\s*var\(--muted-foreground\)\s*;/);
+  expect(rule).toMatch(/font-size:\s*11px\s*;/);
 });
 
 // S-DB-6

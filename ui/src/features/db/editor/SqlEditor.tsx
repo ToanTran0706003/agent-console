@@ -1,5 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type MutableRefObject, type Ref } from "react";
-import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
+import { autocompletion, closeCompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, toggleComment } from "@codemirror/commands";
 import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
@@ -25,6 +25,15 @@ type Props = {
 };
 
 const setError = StateEffect.define<Range | null>();
+
+/** What a key asks of the query: Ctrl+Enter runs the statement, Ctrl+Shift+Enter all, Ctrl+Shift+E explains, Ctrl+. cancels. */
+function queryShortcut(event: KeyboardEvent): "statement" | "all" | "explain" | "cancel" | null {
+  if (composing(event) || !event.ctrlKey || event.altKey || event.metaKey) return null;
+  if (event.key === "Enter") return event.shiftKey ? "all" : "statement";
+  if (event.shiftKey && event.key.toLowerCase() === "e") return "explain";
+  return !event.shiftKey && event.key === "." ? "cancel" : null;
+}
+
 // On Windows Ctrl+Enter belongs to the query shortcuts, including when they yield to IME.
 const editorKeymap = defaultKeymap.map(binding =>
   binding.key === "Mod-Enter" ? { ...binding, key: undefined, mac: "Cmd-Enter" } : binding);
@@ -89,11 +98,10 @@ export function SqlEditor(props: Props) {
           config.language.of([]), config.attributes.of([]), config.phrases.of([]),
           Prec.high(EditorView.domEventHandlers({
             keydown(event) {
-              if (composing(event) || !event.ctrlKey || event.altKey || event.metaKey) return false;
-              if (event.key === "Enter") latest.current.onRun(event.shiftKey ? "all" : "statement");
-              else if (event.shiftKey && event.key.toLowerCase() === "e") latest.current.onRun("explain");
-              else if (!event.shiftKey && event.key === ".") latest.current.onCancel();
-              else return false;
+              const shortcut = queryShortcut(event);
+              if (!shortcut) return false;
+              if (shortcut === "cancel") latest.current.onCancel();
+              else latest.current.onRun(shortcut);
               return true;
             },
           })),
@@ -108,10 +116,15 @@ export function SqlEditor(props: Props) {
         ],
       }),
     });
+    // A query shortcut ends the word being typed, so its completion popup closes with it. A capture listener, not a CodeMirror
+    // handler or observer: while a query runs, the global Ctrl+. hotkey prevents the key first and CodeMirror then ignores it.
+    const closePopup = (event: KeyboardEvent) => { if (queryShortcut(event)) closeCompletion(editor); };
+    editor.dom.addEventListener("keydown", closePopup, true);
     view.current = editor;
     publishSelection(editor.state);
     editor.focus();
     return () => {
+      editor.dom.removeEventListener("keydown", closePopup, true);
       editor.destroy();
       view.current = null;
       if (latest.current.selectionRef) latest.current.selectionRef.current = null;

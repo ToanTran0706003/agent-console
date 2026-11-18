@@ -129,6 +129,7 @@ export default {
   "settings.group.advanced": "Nâng cao",
   "settings.group.experimental": "Thử nghiệm",
   "settings.group.repositories": "Dự án",
+  "settings.nav.noProjects": "Chưa thêm dự án nào.",
   "settings.field.default": "Mặc định: {value}",
   "settings.field.searchOptions": "Tìm tuỳ chọn cho {label}",
   "settings.pane.general.description": "Lời nhắc cấp quyền và các tuỳ chọn ứng dụng.",
