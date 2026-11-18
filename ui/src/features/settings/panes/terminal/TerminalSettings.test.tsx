@@ -10,9 +10,60 @@ import vi from "../../../../i18n/settings/t.vi";
 import css from "./terminal-settings.css?raw";
 import settingsCss from "../../settings.css?raw";
 import { useUi } from "../../../../state/ui";
+import { useSessions } from "../../../../state/sessions";
 import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-3
+test("kill all requires confirmation with count, allows cancel and refreshes with stopped count", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  await api.ptyOpen("standalone", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const kill = await screen.findByRole("button", { name: "Kill all sessions" });
+  await waitFor(() => expect(kill).toBeEnabled());
+  expect(kill).toHaveClass("btn-destructive");
+  expect(kill.querySelector("svg")).not.toBeNull();
+  await user.click(kill);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("This will stop 2 sessions");
+  expect(api.calls.some(c => c.name === "ptyKillAll")).toBe(false);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(await api.ptyList()).toHaveLength(2);
+  await user.click(kill);
+  dialog = await screen.findByRole("alertdialog");
+  // The list may change after confirmation opens; report what the backend actually stopped.
+  await api.ptyKill("standalone");
+  await user.click(within(dialog).getByRole("button", { name: "Kill all sessions" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByText("1 session stopped")).toHaveAttribute("role", "status");
+  expect(screen.queryByRole("table", { name: "Running terminals" })).toBeNull();
+  expect(kill).toBeDisabled();
+});
+
+// S-SE-3
+test("running terminal rows show program and the known session title including auxiliary shells", async () => {
+  const api = new FakeApi();
+  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z" }];
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  act(() => useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, title: "Fix build" }));
+  expect(await screen.findByRole("cell", { name: "pwsh.exe · Fix build" })).toBeInTheDocument();
+});
+
+// S-SE-3
+test("kill all failure keeps sessions and reports the error", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const kill = await screen.findByRole("button", { name: "Kill all sessions" });
+  await waitFor(() => expect(kill).toBeEnabled());
+  api.failNext("ptyKillAll", "Cannot stop sessions");
+  await user.click(kill);
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Kill all sessions" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot stop sessions");
+  expect(await api.ptyList()).toHaveLength(1);
+});
 
 // S-SE-3
 test("terminal groups, whole-block writes and scrollback preset", async () => {

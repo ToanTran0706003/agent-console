@@ -232,6 +232,14 @@ export class TauriApi implements Api {
     return invoke<void>("pty_kill", { id });
   }
 
+  ptyKillAll(): Promise<number> {
+    return invoke<number>("pty_kill_all");
+  }
+
+  appCommandCheck(command: string): Promise<boolean> {
+    return invoke<boolean>("app_command_check", { command });
+  }
+
   accountsList(): Promise<Account[]> {
     return invoke<Account[]>("accounts_list");
   }

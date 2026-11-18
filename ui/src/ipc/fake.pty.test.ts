@@ -3,6 +3,31 @@ import type { EventPayload } from "./api";
 import { FakeApi } from "./fake";
 import { defaultSeed } from "./seed";
 
+// S-SE-3
+test("kill all stops seeded and standalone PTYs, returns the count and logs the command", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  await api.ptyOpen("standalone:shell", 80, 24, () => {});
+  expect(await api.ptyKillAll()).toBe(2);
+  expect(api.calls.at(-1)).toEqual({ name: "ptyKillAll", args: [] });
+  expect(await api.ptyList()).toEqual([]);
+  expect(api.sessions.find(s => s.id === "s-run")?.state).toBe("exited");
+  expect(await api.ptyKillAll()).toBe(0);
+});
+
+// S-SE-10
+test("command checks use configurable known commands and log without launching", async () => {
+  const api = new FakeApi();
+  expect(await api.appCommandCheck("code")).toBe(true);
+  expect(await api.appCommandCheck("cursor")).toBe(true);
+  expect(await api.appCommandCheck("missing")).toBe(false);
+  api.knownCommands.add("C:\\Editor\\app.exe");
+  expect(await api.appCommandCheck("C:\\Editor\\app.exe")).toBe(true);
+  expect(api.calls.at(-1)).toEqual({ name: "appCommandCheck", args: ["C:\\Editor\\app.exe"] });
+  api.failNext("appCommandCheck", "check unavailable");
+  await expect(api.appCommandCheck("code")).rejects.toThrow("check unavailable");
+});
+
 test("FakeApi pty echoes writes and can simulate exit", async () => {
   const api = new FakeApi(defaultSeed());
   const got: string[] = [];

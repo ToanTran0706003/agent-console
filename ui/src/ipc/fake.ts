@@ -280,6 +280,7 @@ export class FakeApi implements Api {
   /** Where each running pty's output goes: what its last `ptyOpen` was given. A pty that exited has none. */
   private ptys = new Map<string, (data: string) => void>();
   private ptyInfos = new Map<string, PtyInfo>();
+  knownCommands = new Set(["code", "cursor"]);
   private nextProjectId = 1;
   private nextSessionId = 1;
   private nextAccountId = 1;
@@ -733,6 +734,23 @@ export class FakeApi implements Api {
     if (!this.ptys.has(id)) return;
     if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
     else { this.ptys.delete(id); this.ptyInfos.delete(id); }
+  }
+
+  async ptyKillAll(): Promise<number> {
+    this.log("ptyKillAll");
+    let count = 0;
+    for (const id of [...this.ptyInfos.keys()]) {
+      if (!this.ptys.has(id)) continue;
+      if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
+      else { this.ptys.delete(id); this.ptyInfos.delete(id); }
+      count++;
+    }
+    return count;
+  }
+
+  async appCommandCheck(command: string): Promise<boolean> {
+    this.log("appCommandCheck", command);
+    return this.knownCommands.has(command);
   }
 
   async accountsList(): Promise<Account[]> {

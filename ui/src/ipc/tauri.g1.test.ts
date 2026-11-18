@@ -3,6 +3,25 @@ import { TauriApi } from "./tauri";
 
 afterEach(() => vi.unstubAllGlobals());
 
+// S-SE-3
+it("kill all invokes the backend and returns its stopped count", async () => {
+  const invoke = vi.fn().mockResolvedValue(3);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  expect(await new TauriApi().ptyKillAll()).toBe(3);
+  expect(invoke).toHaveBeenCalledWith("pty_kill_all", {}, undefined);
+});
+
+// S-SE-10
+it("command check forwards the executable and propagates errors", async () => {
+  const invoke = vi.fn().mockResolvedValue(false);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  const api = new TauriApi();
+  expect(await api.appCommandCheck("C:\\Editor\\app.exe")).toBe(false);
+  expect(invoke).toHaveBeenCalledWith("app_command_check", { command: "C:\\Editor\\app.exe" }, undefined);
+  invoke.mockRejectedValueOnce("check failed");
+  await expect(api.appCommandCheck("code")).rejects.toBe("check failed");
+});
+
 // S-SE-12
 it("commit suggestions invoke the Rust command with camelCase sessionId and propagate errors", async () => {
   const api = new TauriApi();

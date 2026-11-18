@@ -156,6 +156,8 @@ export interface Api {
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
   ptyList(): Promise<PtyInfo[]>;
   ptyKill(id: string): Promise<void>;
+  ptyKillAll(): Promise<number>;
+  appCommandCheck(command: string): Promise<boolean>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
   syncOrcaAccounts(): Promise<OrcaImportStatus>;
