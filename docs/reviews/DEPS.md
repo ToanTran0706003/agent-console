@@ -74,3 +74,15 @@ Zlib. `deny.toml` allows exactly these, so a new license fails the check until s
 ## Sources
 
 Every crate comes from crates.io. There are no git or path dependencies other than ours.
+
+## Database client dependencies (DB-R1, 18/11/2026 evening)
+
+The PostgreSQL client (`docs/design/DB_CLIENT.md`) adds four direct dependencies to ac-core: tokio-postgres 0.7.18
+(driver, on the existing tokio runtime), postgres-native-tls 0.5.3 and native-tls 0.2.18 (TLS through SChannel and the
+Windows certificate store, no OpenSSL to ship), keyring 3.6.3 with `windows-native` only (Windows Credential Manager for
+connection passwords). 44 crates enter `Cargo.lock`, all from crates.io.
+
+`cargo deny check advisories bans licenses sources` on `rust/db-r1`: advisories ok, bans ok, licenses ok (no new
+license: MIT / Apache-2.0 / BSD), sources ok. Duplicates 9 → 12, all warnings: base64 (0.21 under postgres-protocol, 0.22
+under Tauri), fallible-iterator (0.2 under postgres-protocol, 0.3 under rusqlite), windows-sys (keyring's 0.60 next to
+our 0.61).
