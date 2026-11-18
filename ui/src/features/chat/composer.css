@@ -141,7 +141,17 @@
   cursor: pointer;
   transition: background-color var(--dur-base) var(--ease-standard);
 }
-.slash-item.on, .slash-item:hover {
+.slash-files {
+  /* Border-box: 1px border + 6px top padding + eight 28px rows = 232px; the bottom padding scrolls in, so no ninth row peeks. */
+  max-height: min(232px, 45vh);
+}
+.slash-files .slash-item {
+  min-height: 28px;
+}
+.slash-item:hover {
+  background: var(--hover-fill);
+}
+.slash-item.on {
   background: var(--focus-fill-menu);
 }
 .slash-item:active {
