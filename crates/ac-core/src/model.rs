@@ -350,6 +350,7 @@ pub enum NotifyKind {
     TurnDone,
     Error,
     Exited,
+    Bell,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

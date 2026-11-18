@@ -280,6 +280,28 @@ fn bell_marks_unread() {
     });
 }
 
+// S-NT-1: ConPTY ends the window title it sends with a BEL (`ESC ] 0 ; title BEL`) when a shell starts: that is no
+// bell to toast about, and a real one is
+#[test]
+fn a_started_shell_does_not_ring_and_a_bell_character_does() {
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    let rings = || {
+        t.sink
+            .events()
+            .iter()
+            .filter(|e| matches!(e, CoreEvent::TerminalBell(b) if b.id == s.id))
+            .count()
+    };
+    // the shell has started and gone quiet: everything it said at its start has been through the tracker
+    wait_until(Duration::from_secs(15), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
+    });
+    assert_eq!(rings(), 0);
+    t.core.pty.write(&s.id, "Write-Host \"`a\"\r\n").unwrap();
+    wait_until(Duration::from_secs(10), || rings() >= 1);
+}
+
 #[test]
 fn reporter_bell_respects_focus_and_exit_is_persisted() {
     let t = test_core(false);
