@@ -16,7 +16,7 @@ import { StartModeField } from "./StartModeField";
 import "./agents.css";
 
 const AGENTS = ["claude", "codex"] as const;
-const INSTALL_DOCS = {
+export const INSTALL_DOCS = {
   claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
   codex: "https://github.com/openai/codex",
 };
