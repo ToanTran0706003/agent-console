@@ -11,6 +11,7 @@ import { agentError, groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
+import { TaskCard } from "./TaskCard";
 import { ToolRunGroup } from "./ToolRunGroup";
 import "./chat.css";
 
@@ -77,6 +78,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
     }
     case "tools":
       return <ToolRunGroup block={block} />;
+    case "task":
+      return <TaskCard block={block} />;
     case "turn-diff":
       return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
         <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>

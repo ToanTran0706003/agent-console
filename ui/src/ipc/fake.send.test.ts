@@ -17,6 +17,29 @@ function watch(api: FakeApi, id: string): AgentEvent[] {
 
 const stateOf = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!.state;
 
+// S-CH-12
+test("a Claude subagent demo streams task events and keeps the session working", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const id = "s-wait";
+  const seen = watch(api, id);
+  await api.sessionSend(id, "Demo subagent", [], false);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(seen.map(e => e.type)).toEqual(["user_message", "tool_started", "task_started"]);
+  expect(stateOf(api, id)).toBe("working");
+  await vi.advanceTimersByTimeAsync(600);
+  expect(seen.slice(-2).map(e => e.type)).toEqual(["task_progress", "task_progress"]);
+  expect(stateOf(api, id)).toBe("working");
+  await vi.runAllTimersAsync();
+  expect(seen.slice(5).map(e => e.type)).toEqual(["task_finished", "tool_finished", "assistant_text", "turn_completed"]);
+  const tool = seen[1];
+  expect(tool).toMatchObject({ type: "tool_started", name: "Agent" });
+  if (tool?.type !== "tool_started") throw new Error("Expected an Agent tool");
+  expect(seen.slice(2, 7)).toEqual(Array.from({ length: 5 }, () => expect.objectContaining({ id: tool.id })));
+  expect(seen[5]).toMatchObject({ status: "completed", summary: expect.any(String) });
+  expect(stateOf(api, id)).toBe("waiting_input");
+});
+
 test("fake send queues while working and drains after the echo", async () => {
   vi.useFakeTimers();
   const api = new FakeApi(defaultSeed());
