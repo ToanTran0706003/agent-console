@@ -250,6 +250,17 @@ every 20 ms over CDP. The CPU was at 70–80 % from other work.
 
 A real agent streams tens of deltas a second per session.
 
+## Database client (DB-R1, 18/11/2026)
+
+Budgets from `docs/design/DB_CLIENT.md` §1b that DB-R1 touches. Measured against the private initdb cluster
+(PostgreSQL 18 on loopback, debug build) with
+`cargo test -p ac-core --all-features --test pgclient_schema pgclient_tree_1000_tables -- --ignored --nocapture`.
+
+| Measure | Budget | Result |
+|---|---|---|
+| Connect + schema tree of a database with 1 000 tables (connect, databases, schemas, objects of `public`) | ≤ 1 s | 36 ms |
+| App start | unchanged (±5 %) | unchanged by construction: `PgClient::new` builds an empty map; no socket, task or pool exists before the first `db_databases` / `db_connection_test` (`pgclient_live` checks that saving opens no server connection). Migration 0012 (two tables, one index) runs once. |
+
 ## Not measured
 
 - Several transcripts open at once. The soak had one.
