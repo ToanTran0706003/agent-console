@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import type { DbObject } from "../../bindings/DbObject";
 import { locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { useUi } from "../../state/ui";
@@ -12,7 +13,7 @@ import "../files/files.css";
 
 type Leaf = { id: string; location: ObjectLocation; icon: IconName };
 type Branch = {
-  id: string; name: string; icon: IconName; system?: boolean; group?: { kind: GroupKind; count: number };
+  id: string; name: string; database: string; icon: IconName; system?: boolean; group?: { kind: GroupKind; count: number };
   children: Node[] | (() => Promise<Node[]>);
 };
 type Node = Branch | Leaf;
@@ -51,8 +52,11 @@ function treeRows(nodes: Node[], entries: Map<string, Load<Node[]>>, open: Set<s
   return rows;
 }
 
-export function DbTree({ connectionId, filter, selected, onOpen }: {
+export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, onSchemas, onObjects }: {
   connectionId: string; filter: string; selected: string | null; onOpen(location: ObjectLocation): void;
+  onDatabase(name: string): void;
+  onSchemas(id: string, database: string, schemas: string[]): void;
+  onObjects(id: string, database: string, schema: string, objects: DbObject[]): void;
 }) {
   const api = useApi();
   const t = useT();
@@ -65,23 +69,28 @@ export function DbTree({ connectionId, filter, selected, onOpen }: {
   const loadDatabases = useCallback(async (): Promise<Node[]> => {
     const databases = await api.dbDatabases(connectionId);
     return databases.map(database => ({
-      id: JSON.stringify([database]), name: database, icon: "database",
+      id: JSON.stringify([database]), name: database, database, icon: "database",
       children: async () => {
         const schemas = await api.dbSchemas(connectionId, database);
+        onSchemas(connectionId, database, schemas.map(schema => schema.name));
         return [...schemas].sort((a, b) => Number(a.system) - Number(b.system)).map(({ name: schema, system }) => ({
-          id: JSON.stringify([database, schema]), name: schema, system, icon: "folder" as const,
-          children: async () => groupObjects(await api.dbObjects(connectionId, database, schema)).map(({ kind, objects }) => ({
-            id: JSON.stringify([database, schema, kind]), name: kind, icon: groupIcons[kind],
-            group: { kind, count: objects.length },
-            children: objects.map(object => {
-              const location = { database, schema, object };
-              return { id: objectKey(location, connectionId), icon: groupIcons[kind], location };
-            }),
-          })),
+          id: JSON.stringify([database, schema]), name: schema, database, system, icon: "folder" as const,
+          children: async () => {
+            const objects = await api.dbObjects(connectionId, database, schema);
+            onObjects(connectionId, database, schema, objects);
+            return groupObjects(objects).map(({ kind, objects }) => ({
+              id: JSON.stringify([database, schema, kind]), name: kind, database, icon: groupIcons[kind],
+              group: { kind, count: objects.length },
+              children: objects.map(object => {
+                const location = { database, schema, object };
+                return { id: objectKey(location, connectionId), icon: groupIcons[kind], location };
+              }),
+            }));
+          },
         }));
       },
     }));
-  }, [api, connectionId]);
+  }, [api, connectionId, onSchemas, onObjects]);
   const root = useDbRequest(loadDatabases);
   const query = fold(filter.trim());
   const rows = root.state.status === "ready" ? treeRows(root.state.data, entries, open, query) : [];
@@ -98,6 +107,7 @@ export function DbTree({ connectionId, filter, selected, onOpen }: {
   }
 
   function activate({ node, opened }: Row) {
+    onDatabase("location" in node ? node.location.database : node.database);
     if ("location" in node) {
       onOpen(node.location);
       return;

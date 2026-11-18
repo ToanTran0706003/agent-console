@@ -7,8 +7,21 @@ import { NumberField } from "./NumberField";
 import { SearchableSelect } from "./SearchableSelect";
 import { Segmented } from "./Segmented";
 import { Disclosure } from "./Disclosure";
+import { SettingsRow } from "./SettingsRow";
 import settingsCss from "../settings.css?raw";
 import primitiveCss from "../../../ui/primitives.css?raw";
+
+// S-SE-2
+it.each([undefined, "Scale description"])("SettingsRow associates its hint and error with the control (description: %s)", description => {
+  renderWithApi(<SettingsRow id="scale" label="Scale" description={description} hint={<kbd>Ctrl 0</kbd>} error="Save failed"><select id="scale"><option>100%</option></select></SettingsRow>);
+  const control = screen.getByLabelText("Scale");
+  const hint = screen.getByText("Ctrl 0").closest("p")!;
+  expect(hint).toHaveClass("settings-description");
+  expect(hint.id).toBeTruthy();
+  expect(control.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+  expect(control).toHaveAccessibleDescription([description, "Ctrl 0", "Save failed"].filter(Boolean).join(" "));
+  expect(screen.getByRole("alert").querySelector("svg")).toBeInTheDocument();
+});
 
 // S-SE-2
 it("S-SE-2 Disclosure has its own full-width header on the label edge and keeps its body mounted", async () => {
