@@ -38,6 +38,8 @@ export function GridPane(props: {
   // a terminal session runs the agent in its PTY and a blank one has none: there is no chat to answer
   const chat = s.mode === "chat" && s.agent !== "blank";
   const visual = statusVisual(s);
+  // asleep with nothing unread: nothing to read or answer, so the pane is its title, its state and the reply box (S-SV-1)
+  const quiet = s.state === "sleeping" && !s.unread && !pending;
 
   const submit = async (steer: boolean) => {
     const body = text.trim();
@@ -88,7 +90,7 @@ export function GridPane(props: {
   }
 
   return (
-    <div role="group" aria-label={s.title} className={`gp${selected ? " sel" : ""}`} data-session-id={s.id} data-selected={selected} onPointerDown={onSelect}>
+    <div role="group" aria-label={s.title} className={`gp${selected ? " sel" : ""}${quiet ? " quiet" : ""}`} data-session-id={s.id} data-selected={selected} onPointerDown={onSelect}>
       <div className="gp-head">
         <Tooltip content={`${s.title} · ${s.worktree?.branch ?? s.cwd}`}>
           <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}><span>{s.title}</span></button>
@@ -98,7 +100,7 @@ export function GridPane(props: {
           {t(stateKey(s.state))}
         </span>
       </div>
-      <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>
+      {quiet ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">

@@ -450,7 +450,7 @@ Pane 340 px, `--card`, left border `--border`. Tabs: line variant sm (7.7) in a 
 
 ### 7.13 Empty state, status bar, split view
 
-Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`). Status bar: 24 px (spec), `--sidebar` bg, top border `--sidebar-border`, chips h24 (full bar height) `px 8`, 11/16, hover `--sidebar-accent`, focus inset ring, separators 1 px; usage popover = popover surface 288 wide, anchored above the chip, left-aligned to it, clamped, progress 4 px high `--muted` track, fill `--status-success` (warning >= 80%, `--destructive` >= 95%). Split view: card `radius 14, border 1px --border, background --card`, header 13/600 + state text, preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; min row height 150 (spec `S-SV-1`).
+Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`). Status bar: 24 px (spec), `--sidebar` bg, top border `--sidebar-border`, chips h24 (full bar height) `px 8`, 11/16, hover `--sidebar-accent`, focus inset ring, separators 1 px; usage popover = popover surface 288 wide, anchored above the chip, left-aligned to it, clamped, progress 4 px high `--muted` track, fill `--status-success` (warning >= 80%, `--destructive` >= 95%). Split view: card `radius 14, border 1px --border, background --card`; header: the title 13/600 on its own line and the state (dot + 12/16 label) under it, their text on the same left edge as the preview and the reply field; preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; a card is at least 150 px tall, a quiet one (asleep, nothing unread) holds only title, state and reply field, and rows are as tall as their cards (spec `S-SV-1`).
 
 ### 7.14 Resize handle (only if D5 is approved)
 
@@ -485,7 +485,7 @@ Frozen by spec `S-SH-2` (`spec.test.tsx:52-57`): sidebar 272 px, rail 60 px, det
 | Chat column | `min(100% - 48px, 46rem)`, centred |
 | Header | `.ch` never overflows: title truncates, secondary buttons collapse to icon-only below 520 px column width |
 | Settings | column `min(100% - 48px, 784px)`; nav collapses to a select below 700 px |
-| Split view | `repeat(auto-fill, minmax(320px, 1fr))`, rows `minmax(150px, 1fr)` (spec) |
+| Split view | `repeat(auto-fill, minmax(320px, 1fr))`, rows as tall as their cards: a card at least 150 px, a quiet one compact (spec) |
 
 ## 11. Migration plan
 

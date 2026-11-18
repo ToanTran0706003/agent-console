@@ -33,7 +33,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 ## 3. Sidebar
 
 - **S-SB-1** Top: **Split view** item with a count badge of sessions that need you.
-- **S-SB-2** **Hosts** section: one row per enabled host (icon, name, open-session count, running dot). Click filters the session list to that host and labels the Workspaces header "on <host>"; click again clears. "Add host" opens Settings › Hosts. In v1 only the local machine is enabled; detected WSL distros appear in Settings as "Detected — not supported yet".
+- **S-SB-2** **Hosts** section: one row per enabled host (icon, name, open-session count, running dot). Click filters the session list to that host and labels the Workspaces header "on <host>"; click again clears. "Add host" opens Settings › Hosts. In v1 only the local machine is enabled; detected WSL distros appear in Settings as "Detected — not supported yet". A host's count keeps room for four digits, in the header chip as in the rows (UI_AUDIT_4).
 - **S-SB-3** **Workspaces** header with three buttons: options (sliders icon), add project (folder icon), new workspace (+, same as Ctrl N).
 - **S-SB-4** Options menu: Group by (Project · Status · None), Sort by (Agent activity: needs-you first · Recent · Name), Card layout (Detailed 2 lines · Compact 1 line), Show finished. Choices persist.
 - **S-SB-5** Group by Project: one expandable row per project (colour monogram, name, needs-you count, hover ⋯ menu, + button). Group by Status: headers Todo / In progress / In review / Done with counts. None: flat list with a project chip on each card.
@@ -74,7 +74,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 
 - **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), Details toggle. Stopping the running turn lives in the composer (S-CH-5). **No tab strip** (user decision 17/11/2026, replacing the Chat · Terminal · Changes tabs): the body is only what the session was created as, the conversation with the message box for a chat session, the terminal for a terminal session; Changes moved into the Details pane (S-DT-2) and a file's diff opens in the main area (S-DT-3).
 - **S-CH-2** Transcript: user bubbles right, agent bubbles left; consecutive tool runs collapse into one line "Ran 3 commands, edited 2 files" that expands; Thinking shows "Thought" collapsed; FileChanged shows path + add/modify/delete with diff expandable; Notice lines centred grey; Error lines red with the message; TurnCompleted shows nothing except updating usage. Markdown in agent text (code blocks with copy button). Streaming deltas render live and are replaced by the final AssistantText.
-- **S-CH-3** Auto-scroll when at bottom; "Jump to latest" pill otherwise.
+- **S-CH-3** Auto-scroll when at bottom; "Jump to latest" pill otherwise. Pressing the pill, or the last "Show N earlier messages", gives the focus to the transcript as the button goes away, not to the page (UI_AUDIT_4).
 - **S-CH-4** Composer: attach button (file dialog; drag and drop onto the composer; chips with remove), input (placeholder "Message <agent>…"; multiline with Shift Enter), Send button.
 - **S-CH-5** Send button becomes **Stop** (square icon) while the session is Working or NeedsPermission and the input is empty. Esc does the same (S-GL-4).
 - **S-CH-6** While Working: Enter **queues** (stored, shown as dashed cards above the composer: text, Steer now, Edit, Delete; header "N queued, sent when the agent finishes its turn" + Clear all). Queued messages are sent one per finished turn, in order. Ctrl Enter **steers** (sent now; a Notice "Steered into the running turn" precedes it).
@@ -126,9 +126,9 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 
 ## 10. Split view
 
-- **S-SV-1** Grid of all non-done sessions (respecting host filter); columns by count (≤4 → 2, ≤9 → 3, ≤16 → 4, more → 5); min row height 150 px. At most 24 panes at first (what needs you first); "Show N more sessions" under the grid adds 24 and moves the focus to the first new pane; only the shown panes read their session; the counts stay whole (UI_AUDIT_3).
+- **S-SV-1** Grid of all non-done sessions (respecting host filter); columns by count (≤4 → 2, ≤9 → 3, ≤16 → 4, more → 5); a pane is at least 150 px tall and a row is as tall as its panes; a session asleep with nothing unread gets a compact pane: its title, its state and the reply box (UI_AUDIT_4). At most 24 panes at first (what needs you first); "Show N more sessions" under the grid adds 24 and moves the focus to the first new pane; only the shown panes read their session; the counts stay whole (UI_AUDIT_3).
 - **S-SV-2** Filter pills: All · Need you · Running · Sleeping, with counts.
-- **S-SV-3** Each pane: title + state chip; one block for what it needs (permission command, error text, or last agent message, 3 lines max); actions (Allow/Deny when permission pending); always-visible reply input (Enter sends/queues per S-CH-6).
+- **S-SV-3** Each pane: title (the whole first line) + state (dot and label, on the line under it); one block for what it needs (permission command, error text, or last agent message, 3 lines max); actions (Allow/Deny when permission pending); always-visible reply input (Enter sends/queues per S-CH-6).
 - **S-SV-4** Keys: arrows / J / K (any case) move selection; A / D allow / deny the selected pane; R or Enter focuses its reply box; Esc leaves the box; O opens the session.
 
 ## 11. Command palette (Ctrl K)
