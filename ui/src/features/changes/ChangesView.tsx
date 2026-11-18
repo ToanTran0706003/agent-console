@@ -6,6 +6,7 @@ import { useChanges } from "../../state/changes";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
+import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
 import { CommitBox } from "./CommitBox";
 import { FileList } from "./FileList";
@@ -24,7 +25,7 @@ export function ChangesView(props: { sessionId: string }) {
   const t = useT();
   const api = useApi();
   const [sourceControl] = useSettingsBlock("source_control");
-  const { status, error, loading, busy } = useSessionChanges(sessionId);
+  const { status, error, loading, busy, commandFailed } = useSessionChanges(sessionId);
   const viewer = useUi(s => s.viewer);
   // the file whose diff is open, followed to the list it moved to when it was staged
   const open = viewer?.kind === "diff" && viewer.sessionId === sessionId ? { group: viewer.group, path: viewer.path } : null;
@@ -71,12 +72,13 @@ export function ChangesView(props: { sessionId: string }) {
         </Tooltip>
       </header>
       <div className="chg-list">
-        {error !== null ? <div className="chg-clean chg-error" role="alert">
-          <Icon name="alert" size={32} strokeWidth={1.5} />
-          <h3>{t("a2a.gitStatusError")}</h3>
-          <div className="raw-detail" translate="no">{error}</div>
-          <button type="button" className="btn btn-outline btn-sm" disabled={loading} aria-busy={loading} onClick={() => void useChanges.getState().load(api, sessionId)}>{t("a2a.retry")}</button>
-        </div> : clean ? <div className="chg-clean">
+        {error !== null ? <ErrorState
+          title={t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
+          detail={error}
+          retrying={loading}
+          retryLabel={commandFailed ? t("changes.refresh") : undefined}
+          onRetry={() => void useChanges.getState().load(api, sessionId)}
+        /> : clean ? <div className="chg-clean">
           <Icon name="check" size={32} strokeWidth={1.5} />
           <h3>{t("changes.clean")}</h3>
           <p>{t("changes.cleanDescription")}</p>

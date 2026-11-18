@@ -26,6 +26,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
   const api = useApi();
   const { status } = useSessionChanges(session.id);
   const [shown, setShown] = useState<Shown | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const open = { group: viewer.group, path: viewer.path };
   const selected = status ? reconcile(open, status) : open;
   const gone = selected === null;
@@ -46,7 +47,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
     return () => {
       live = false;
     };
-  }, [api, session.id, group, path, status]);
+  }, [api, session.id, group, path, status, attempt]);
 
   const file = status?.files.find(f => f.path === path);
   const letter = file ? (group === "staged" ? file.index : file.worktree) : null;
@@ -69,7 +70,8 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
         </span>
         </Tooltip>
       </ViewerBar>
-      <DiffView path={path} text={current && "text" in current ? current.text : null} error={current && "error" in current ? current.error : null} />
+      <DiffView path={path} text={current && "text" in current ? current.text : null} error={current && "error" in current ? current.error : null}
+        onRetry={() => { setShown(null); setAttempt(n => n + 1); }} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useT } from "../i18n";
-import "./app.css";
+import { ErrorState } from "../ui/ErrorState";
 
 export class ErrorBoundary extends Component<{ children: ReactNode; onError?: () => void }, { error: Error | null; componentStack: string }> {
   state = { error: null as Error | null, componentStack: "" };
@@ -23,15 +23,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode; onError?: ()
 
 function ErrorPanel({ error, componentStack }: { error: Error; componentStack: string }) {
   const t = useT();
-  return <section className="error-panel" role="alert">
-    <h1>{t("error.title")}</h1>
-    <p>{error.message}</p>
-    <div>
-      <button type="button" className="btn btn-default btn-sm" onClick={() => location.reload()}>{t("error.reload")}</button>
-      <button type="button" className="btn btn-outline btn-sm" onClick={() => {
-        void navigator.clipboard.writeText(`${error.stack ?? error.toString()}\n${componentStack}`)
-          .catch(e => console.error("Could not copy error details", e));
-      }}>{t("error.copy")}</button>
-    </div>
-  </section>;
+  return <ErrorState
+    size="page"
+    title={t("error.title")}
+    detail={error.message}
+    copyDetail={`${error.stack ?? error.toString()}\n${componentStack}`}
+    onRetry={() => location.reload()}
+    retryLabel={t("error.reload")}
+  />;
 }
