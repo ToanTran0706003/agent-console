@@ -10,7 +10,7 @@ export default {
   "settings.wc.none": "Không có worktree nào để xoá.",
   "settings.wc.lastRun": "Lần chạy gần nhất: {when}",
   "settings.wc.nextRun": "Lần chạy tiếp theo: {when} ({at})",
-  "settings.wc.due": "vừa xong",
+  "settings.wc.due": "đến lượt chạy",
   "settings.wc.underMinute": "trong chưa đầy một phút",
   "settings.wc.freed": "Đã giải phóng: {size}",
   "settings.wc.sizeUnavailable": "Chưa có dung lượng đã giải phóng",

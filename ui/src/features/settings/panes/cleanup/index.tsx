@@ -37,11 +37,9 @@ export function CleanupSection({ visible }: PreferenceProps) {
   const needsConfirmation = rulesChanged || (enabled && cleanup.confirmed_rules_hash === null);
   const disabled = busy || review !== null;
   const lastRun = cleanup.runs[0];
+  const refreshPending = useRef(false);
+  const observedRuns = useRef(JSON.stringify(cleanup.runs));
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
   const nextAt = preview?.next_run_at;
   const remaining = nextAt ? Date.parse(nextAt) - now : 0;
   const minutes = Math.ceil(remaining / 60000);
@@ -62,6 +60,32 @@ export function CleanupSection({ visible }: PreferenceProps) {
     void load();
     return () => { live = false; };
   }, [api]);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = async () => {
+      const time = Date.now();
+      setNow(time);
+      // A preview also updates the backend's confirmation snapshot: never scan over an open review.
+      if (locked.current || review || (!refreshPending.current && (!nextAt || Date.parse(nextAt) > time))) return;
+      refreshPending.current = false;
+      locked.current = true; setBusy(true);
+      try {
+        const next = await api.cleanupPreview();
+        if (live) setPreview(next);
+      } catch (e) { if (live) setError(errorText(e)); }
+      finally { if (live) { locked.current = false; setBusy(false); } }
+    };
+    const timer = window.setInterval(() => void refresh(), 30000);
+    const unsubscribe = api.on("settings-changed", settings => {
+      const runs = JSON.stringify(settings.cleanup.runs);
+      if (runs === observedRuns.current) return;
+      observedRuns.current = runs;
+      refreshPending.current = true;
+      void refresh();
+    });
+    return () => { live = false; window.clearInterval(timer); unsubscribe(); };
+  }, [api, nextAt, review]);
 
   const perform = async (action: () => Promise<void>) => {
     if (locked.current) return;

@@ -9,13 +9,13 @@ import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 // S-SE-13: wc.1 distinguishes the under-a-minute boundary and an absent schedule.
 it.each([
   [30000, "Next run: in under a minute"],
   [60000, "Next run: in 1 minute"],
-  [0, "Next run: just now"],
+  [0, "Next run: due now"],
   [null, null],
 ] as const)("S-SE-13 next run boundary %s displays %s without inventing freed bytes", async (delay, expected) => {
   const { api, cleanupPreview } = setup();
@@ -30,6 +30,75 @@ it.each([
   if (expected) expect(status.getByText(text => text.startsWith(expected))).toBeVisible();
   else expect(status.queryByText(/Next run:/)).not.toBeInTheDocument();
   expect(status.queryByText(/Freed:/)).not.toBeInTheDocument();
+});
+
+it.each(["en", "vi"] as const)("S-SE-13 a run due now reads as due in %s", async language => {
+  const { api, cleanupPreview } = setup();
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: new Date(now).toISOString() });
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review worktrees" })).toBeEnabled());
+  act(() => setLanguage(language));
+  const status = within(container.querySelector('[data-row="cleanup.status"]')! as HTMLElement);
+  expect(status.getByText(language === "en" ? /Next run: due now/ : /Lần chạy tiếp theo: đến lượt chạy/)).toBeVisible();
+});
+
+it("S-SE-13 an open pane refreshes an expired schedule on ticks without rescanning in a loop", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+  const { api, cleanupPreview } = setup();
+  const due = "2026-11-19T00:00:30Z", next = "2026-11-19T01:00:30Z";
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: due });
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review worktrees" })).toBeEnabled());
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(cleanupPreview).toHaveBeenCalledTimes(2);
+  // The backend can still report the due schedule while its hourly run is finishing.
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: next });
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(cleanupPreview).toHaveBeenCalledTimes(3);
+  expect(container.querySelector('[data-row="cleanup.status"]')?.textContent).toContain(formatDateTime(next));
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(cleanupPreview).toHaveBeenCalledTimes(3);
+});
+
+it("S-SE-13 settings-changed refreshes the next schedule when a run finishes", async () => {
+  const { api, cleanupPreview } = setup();
+  const next = new Date(Date.now() + 3600000).toISOString();
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review worktrees" })).toBeEnabled());
+  act(() => api.emit("settings-changed", structuredClone(api.seed.settings)));
+  expect(cleanupPreview).toHaveBeenCalledOnce();
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: next });
+  api.seed.settings.cleanup.runs = [{ ...run, trigger: "hourly" }];
+  await act(async () => api.emit("settings-changed", structuredClone(api.seed.settings)));
+  expect(cleanupPreview).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-row="cleanup.status"]')?.textContent).toContain(formatDateTime(next));
+});
+
+it.each(["2026-11-19T00:00:30Z", "2026-11-19T00:30:00Z"])("S-SE-13 background ticks and finished runs preserve a candidate snapshot until review closes (schedule %s)", async due => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+  const { api, cleanupPreview } = setup();
+  const next = "2026-11-19T01:00:30Z";
+  cleanupPreview.mockResolvedValue({ ...preview, next_run_at: due });
+  const { user, container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review worktrees" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Review worktrees" }));
+  const dialog = screen.getByRole("dialog");
+  cleanupPreview.mockResolvedValue({ ...preview, remove: [], next_run_at: next });
+  api.seed.settings.cleanup.runs = [{ ...run, trigger: "hourly" }];
+  await act(async () => {
+    api.emit("settings-changed", structuredClone(api.seed.settings));
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expect(cleanupPreview).toHaveBeenCalledTimes(2);
+  expect(within(dialog).getByText("feature/orders")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(cleanupPreview).toHaveBeenCalledTimes(3);
+  expect(container.querySelector('[data-row="cleanup.status"]')?.textContent).toContain(formatDateTime(next));
 });
 
 // S-SE-13: wc.1 scheduled time and disk savings are visible in the status row.

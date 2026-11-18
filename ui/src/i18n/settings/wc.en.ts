@@ -12,7 +12,7 @@ export default {
   "settings.wc.none": "Nothing to clean up.",
   "settings.wc.lastRun": "Last run: {when}",
   "settings.wc.nextRun": "Next run: {when} ({at})",
-  "settings.wc.due": "just now",
+  "settings.wc.due": "due now",
   "settings.wc.underMinute": "in under a minute",
   "settings.wc.freed": "Freed: {size}",
   "settings.wc.sizeUnavailable": "Freed size unavailable",
