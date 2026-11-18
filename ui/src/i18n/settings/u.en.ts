@@ -26,7 +26,7 @@ export default {
   "settings.u.cacheDescription": "Count down Claude chat cache expiry after each idle turn.",
   "settings.u.window": "Window",
   "settings.u.tray": "Minimize to tray on close",
-  "settings.u.trayDescription": "When on, closing the window only hides Agent Console to the system tray; sessions keep running. Open it again or quit from the tray icon.",
+  "settings.u.trayDescription": "When on, closing the window only hides {app} to the system tray; sessions keep running. Open it again or quit from the tray icon.",
   "settings.u.ttl": "Timer duration",
   "settings.u.ttlDescription": "Match the timer to your provider's cache lifetime.",
   "settings.u.fiveMinutes": "5 minutes",

@@ -1,6 +1,7 @@
 //! Orca appearance.12 (S-SE-8): with "Thu nhỏ xuống khay khi đóng" on, closing the main window hides it and puts an
 //! icon in the tray, so running sessions go on. A click on the icon, its "Open" item, or launching the app again
 //! brings the window back; "Quit" quits. The icon lives only while the window is hidden.
+use crate::notify::APP_NAME;
 use ac_core::model::Language;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -29,11 +30,7 @@ pub fn hide(window: &Window) -> tauri::Result<()> {
         let open = MenuItem::with_id(
             app,
             "open",
-            if vi {
-                "Mở Agent Console"
-            } else {
-                "Open Agent Console"
-            },
+            format!("{} {APP_NAME}", if vi { "Mở" } else { "Open" }),
             true,
             None::<&str>,
         )?;
@@ -45,7 +42,7 @@ pub fn hide(window: &Window) -> tauri::Result<()> {
             None::<&str>,
         )?;
         let mut tray = TrayIconBuilder::with_id(ID)
-            .tooltip("Agent Console")
+            .tooltip(APP_NAME)
             .menu(&Menu::with_items(app, &[&open, &quit])?)
             .show_menu_on_left_click(false)
             .on_menu_event(|app, event| match event.id.as_ref() {
