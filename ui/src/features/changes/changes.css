@@ -54,7 +54,6 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.chg-error > .i { color: var(--destructive); }
 .chg-list { flex: 1; min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }
 .chg-clean {
   display: flex;
@@ -161,7 +160,7 @@
 .chg-commit-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .chg-diff { flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--background); color: var(--foreground); font-size: 13px; }
 .chg-note { margin: 28px 16px; color: var(--muted-foreground); font-size: 13px; line-height: 18px; text-align: center; }
-.chg-note.bad { color: var(--destructive-text); white-space: pre-wrap; word-break: break-word; }
+.chg-diff:has(> .error-state) { display: flex; }
 .dlines { min-width: max-content; padding: 4px 0; font: 12px/20px var(--font-mono); }
 .dl { display: grid; grid-template-columns: 52px 52px 16px minmax(0, 1fr); }
 .dl .no { padding: 0 8px 0 0; color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-align: right; user-select: none; }

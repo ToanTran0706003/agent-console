@@ -8,7 +8,7 @@ import { resetters } from "./registry";
 const REFRESH_AFTER_MS = 1000;
 
 /** What the app knows about one session's worktree: its `git status`, and what is going on with it. */
-export type ChangesEntry = { status: GitStatus | null; error: string | null; loading: boolean; busy: boolean };
+export type ChangesEntry = { status: GitStatus | null; error: string | null; loading: boolean; busy: boolean; commandFailed?: boolean };
 
 type ChangesState = {
   bySession: Record<string, ChangesEntry | undefined>;
@@ -49,9 +49,9 @@ export const useChanges = create<ChangesState>()(set => {
       patch(id, { loading: true });
       try {
         const status = await api.gitStatus(id);
-        if (mine === latest.get(id)) patch(id, { status, error: null });
+        if (mine === latest.get(id)) patch(id, { status, error: null, commandFailed: false });
       } catch (e) {
-        if (mine === latest.get(id)) patch(id, { error: errorText(e) });
+        if (mine === latest.get(id)) patch(id, { error: errorText(e), commandFailed: false });
       } finally {
         if (mine === latest.get(id)) patch(id, { loading: false });
       }
@@ -62,12 +62,12 @@ export const useChanges = create<ChangesState>()(set => {
       try {
         const status = await command();
         next(id); // and so is one that started while this ran
-        patch(id, { status, error: null, loading: false });
+        patch(id, { status, error: null, loading: false, commandFailed: false });
       } finally {
         patch(id, { busy: false });
       }
     },
-    fail: (id, error) => patch(id, { error }),
+    fail: (id, error) => patch(id, { error, commandFailed: error !== null }),
     reset: () => {
       for (const { stop } of watching.values()) stop();
       watching.clear();
