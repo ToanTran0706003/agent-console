@@ -239,6 +239,7 @@ export const en = {
   "tools.failed": "{n} failed",
   "thinking.label": "Thought",
   "transcript.jump": "Jump to latest",
+  "transcript.earlier": "Show {n} earlier messages",
   "notice.steered": "Steered into the running turn",
   "notice.stopped": "Stopped the running turn",
   "notice.cli_missing": "Agent CLI not found. Install it, then set its path in Settings › Agents.",

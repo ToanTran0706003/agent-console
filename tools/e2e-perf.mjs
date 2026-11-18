@@ -75,8 +75,9 @@ note('sidebar_dom', { session_rows_rendered: await rows(), dom_nodes: await page
 // file tree of 20k + 5k files: a folder project on FILES_DIR, one blank terminal session in it, Details › Tệp
 if (FILES_DIR) {
   const inv = (c, a) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [c, a ?? {}]);
-  const [project] = await inv('project_add', { input: { path: FILES_DIR, mode: 'folder' } });
-  const s = await inv('session_create', { input: { project_id: project.id, mode: 'terminal', agent: 'blank', run_setup: null, name: 'files-20k' } });
+  // a rerun on the same data folder finds the project and the session of the first run
+  const project = (await inv('projects_list')).find(p => p.root_path === FILES_DIR) ?? (await inv('project_add', { input: { path: FILES_DIR, mode: 'folder' } }))[0];
+  const s = (await inv('sessions_list')).find(x => x.title === 'files-20k') ?? await inv('session_create', { input: { project_id: project.id, mode: 'terminal', agent: 'blank', run_setup: null, name: 'files-20k' } });
   const root = await timed('files_list', { sessionId: s.id, dir: '' });
   const flat = await timed('files_list', { sessionId: s.id, dir: 'flat' });
   const find = await timed('files_find', { sessionId: s.id, query: 'f1999' });

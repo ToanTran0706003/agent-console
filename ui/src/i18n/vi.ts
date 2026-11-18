@@ -240,6 +240,7 @@ export const vi: Record<keyof typeof en, string> = {
   "tools.failed": "{n} lỗi",
   "thinking.label": "Đã suy nghĩ",
   "transcript.jump": "Tới mới nhất",
+  "transcript.earlier": "Hiện {n} tin cũ hơn",
   "notice.steered": "Chen vào lượt đang chạy, không ngắt agent",
   "notice.stopped": "Đã dừng lượt đang chạy",
   "notice.cli_missing": "Không tìm thấy CLI của agent. Cài đặt rồi chọn đường dẫn trong Cài đặt › Agent.",
