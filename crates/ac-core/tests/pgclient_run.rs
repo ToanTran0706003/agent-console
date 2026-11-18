@@ -255,6 +255,35 @@ async fn writes_commit_atomically_and_vacuum_runs_alone() {
 
 // S-DB-3
 #[tokio::test]
+async fn write_runs_restore_statement_timeout_on_the_same_backend() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_restore_timeout";
+    let (pg, id, _) = setup(&cluster, database, true).await;
+    let original = pg
+        .run("tab", &id, database, "SELECT pg_backend_pid()", None)
+        .await
+        .unwrap();
+    for sql in ["DISCARD ALL", "RESET ALL", "SET statement_timeout = 0"] {
+        pg.run("tab", &id, database, sql, None).await.unwrap();
+        let run = pg
+            .run(
+                "tab",
+                &id,
+                database,
+                "SHOW statement_timeout; SELECT pg_backend_pid()",
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(run.results[1].rows, original.results[0].rows);
+        assert_eq!(run.results[0].rows[0][0].as_deref(), Some("5min"), "{sql}");
+    }
+}
+
+// S-DB-3
+#[tokio::test]
 async fn returning_statements_report_rows_affected_in_write_runs() {
     let Some(cluster) = cluster() else {
         return;
@@ -296,6 +325,60 @@ async fn wait_for_sleep(admin: &Client) {
 
 async fn query_is_sleeping(admin: &Client) -> bool {
     admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND state = 'active' AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0)
+}
+
+// S-DB-3
+#[tokio::test]
+async fn cancelling_or_closing_before_polling_run_prevents_inserts() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_pending_write";
+    let (pg, id, admin) = setup(&cluster, database, true).await;
+    for _ in 0..50 {
+        let running = pg.run("tab", &id, database, "INSERT INTO t VALUES (99)", None);
+        let cancel = pg.cancel("tab");
+        assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Cancelled);
+        cancel.await.unwrap();
+
+        let running = pg.run("tab", &id, database, "INSERT INTO t VALUES (99)", None);
+        let close = pg.close_tab("tab");
+        assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Closed);
+        close.await.unwrap();
+    }
+    let inserted: i64 = admin
+        .query_one("SELECT count(*) FROM t WHERE a = 99", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(inserted, 0);
+    assert_eq!(backend_counts(&admin).await, (0, 0));
+}
+
+// S-DB-3
+#[tokio::test]
+async fn cancelling_or_closing_before_polling_fetch_stops_the_page() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_pending_fetch";
+    let (pg, id, _) = setup(&cluster, database, false).await;
+    let sql = "SELECT generate_series(1, 2500)";
+    pg.run("tab", &id, database, sql, None).await.unwrap();
+    let fetching = pg.fetch("tab");
+    let cancel = pg.cancel("tab");
+    assert_eq!(fetching.await.unwrap_err().kind, DbErrorKind::Cancelled);
+    cancel.await.unwrap();
+
+    pg.run("tab", &id, database, sql, None).await.unwrap();
+    let fetching = pg.fetch("tab");
+    let close = pg.close_tab("tab");
+    assert_eq!(fetching.await.unwrap_err().kind, DbErrorKind::Closed);
+    close.await.unwrap();
+    assert_eq!(
+        pg.fetch("tab").await.unwrap_err().kind,
+        DbErrorKind::Expired
+    );
 }
 
 // S-DB-3
