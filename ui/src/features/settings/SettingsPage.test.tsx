@@ -1,10 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
 import { paneEntries, settingsRegistry, settingsPanes } from "./registry";
 import { useProjects } from "../../state/projects";
+import { PROJECT_COLORS } from "../sidebar/colors";
+import { ProjectRow } from "../sidebar/ProjectRow";
+import sidebarCss from "../sidebar/sidebar.css?raw";
+import tokens from "../../styles/tokens.css?raw";
 import { SHORTCUTS } from "./shortcuts";
 
 beforeEach(() => setLanguage("en"));
@@ -124,5 +129,75 @@ it("search results never repeat the title as the pane name", async () => {
   for (const option of container.querySelectorAll(".settings-search-result")) {
     const small = option.querySelector("small");
     if (small) expect(small.textContent).not.toBe(option.querySelector("b")!.textContent);
+  }
+});
+
+/** The seed's first project under other names: the nav needs ids, names and colours, nothing else. */
+function apiWithProjects(names: string[]) {
+  const api = new FakeApi();
+  const base = api.seed.projects[0]!;
+  api.seed.projects = names.map((name, i) => ({ ...structuredClone(base), id: `p${i}`, name, color: PROJECT_COLORS[i % PROJECT_COLORS.length]!, sort: i }));
+  return api;
+}
+
+// S-SE-2 (c.10): one nav row per project; its icon is the project's own tile, the same one the sidebar shows
+it("a project row in the nav is a tile with the first letter of the project in its sidebar colour, not the folder icon", async () => {
+  const names = ["Alpha", "bravo", "Đồ án", "[wip] Shop", "###", "42 Bridge", "Ứng dụng"];
+  const letters = ["A", "B", "Đ", "W", "P", "4", "Ứ"];
+  const api = apiWithProjects(names);
+  const { container } = renderWithApi(<><SettingsPage /><div className="rail">{api.seed.projects.map(p => <ProjectRow key={p.id} project={p} />)}</div></>, api);
+  const railTiles = [...container.querySelectorAll(".rail .mono")];
+  expect(railTiles).toHaveLength(names.length);
+  for (const [i, project] of api.seed.projects.entries()) {
+    const row = await screen.findByRole("button", { name: project.name });
+    const tile = row.querySelector<HTMLElement>(".mono")!;
+    expect(tile.textContent).toBe(letters[i]);
+    expect(tile).toHaveAttribute("aria-hidden", "true");
+    expect(tile.style.getPropertyValue("--project-color")).toBe(project.color);
+    expect(row.querySelector("svg")).toBeNull();
+    // the same project starts with the same letter in the sidebar
+    expect(railTiles[i]!.textContent!.startsWith(letters[i]!)).toBe(true);
+  }
+  // the panes that are not projects keep their icon, and with projects there is no empty line
+  expect(screen.getByRole("button", { name: "General" }).querySelector("svg")).not.toBeNull();
+  expect(screen.queryByText("No projects added yet.")).toBeNull();
+});
+
+// S-SE-2 (c.10)
+it.each([["en", "No projects added yet."], ["vi", "Chưa thêm dự án nào."]] as const)("%s with no projects the Projects group stays and says so in one muted line", async (language, text) => {
+  setLanguage(language);
+  const api = new FakeApi();
+  api.seed.projects = [];
+  renderWithApi(<SettingsPage />, api);
+  // the store has not answered yet: no flash of "none" before the rows arrive
+  expect(screen.queryByText(text)).toBeNull();
+  const group = await screen.findByRole("group", { name: t("settings.group.repositories") });
+  const line = within(group).getByText(text);
+  expect(line.tagName).toBe("P");
+  expect(line).toHaveClass("settings-description");
+  expect(within(group).queryAllByRole("button")).toEqual([]);
+  // the first project replaces the line with its row
+  act(() => useProjects.getState().setAll(apiWithProjects(["Alpha"]).seed.projects));
+  expect(await within(group).findByRole("button", { name: "Alpha" })).toBeInTheDocument();
+  expect(within(group).queryByText(text)).toBeNull();
+});
+
+// S-SE-2, S-GL-9 (c.10): the tile text is --foreground on a tint of the project colour over --sidebar
+it("project tile text meets AA (4.5:1) on every project colour, light and dark", () => {
+  const rule = /\.mono\s*\{[^}]*\}/.exec(sidebarCss)![0];
+  const tint = Number(/background:\s*color-mix\(in srgb, var\(--project-color, var\(--muted-foreground\)\) (\d+)%, var\(--sidebar\)\)/.exec(rule)![1]) / 100;
+  expect(rule).toMatch(/color:\s*var\(--foreground\)/);
+  const blocks = [...tokens.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const theme = (mode: "light" | "dark") => Object.assign({}, ...blocks.filter(b => b[1]!.includes(":root") || b[1]!.includes(`data-theme="${mode}"`))
+    .map(b => Object.fromEntries([...b[2]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(d => [d[1]!, d[2]!.trim()])))) as Record<string, string>;
+  const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const luminance = (c: number[]) => c.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  for (const mode of ["light", "dark"] as const) {
+    const palette = theme(mode);
+    const text = luminance(rgb(palette["--foreground"]!)), sidebar = rgb(palette["--sidebar"]!);
+    for (const color of PROJECT_COLORS) {
+      const fill = luminance(rgb(color).map((c, i) => c * tint + sidebar[i]! * (1 - tint)));
+      expect((Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05), `${mode} ${color}`).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });
