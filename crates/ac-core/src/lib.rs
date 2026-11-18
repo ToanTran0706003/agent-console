@@ -4,6 +4,7 @@ pub mod auth;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod files;
