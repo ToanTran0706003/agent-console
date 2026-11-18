@@ -4,7 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Account } from "../bindings/Account";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -52,7 +52,14 @@ import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
-import type { Api, EventName, EventPayload } from "./api";
+import type { DbExplain } from "../bindings/DbExplain";
+import type { DbExportDone } from "../bindings/DbExportDone";
+import type { DbExportFormat } from "../bindings/DbExportFormat";
+import type { DbHistoryEntry } from "../bindings/DbHistoryEntry";
+import type { DbPage } from "../bindings/DbPage";
+import type { DbRun } from "../bindings/DbRun";
+import type { DbStatement } from "../bindings/DbStatement";
+import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
   setZoom(factor: number): Promise<void> {
@@ -424,6 +431,10 @@ export class TauriApi implements Api {
     return (await open({ multiple: true, directory: false })) ?? [];
   }
 
+  pickSavePath(defaultName: string, filters: SavePathFilter[]): Promise<string | null> {
+    return save({ defaultPath: defaultName, filters });
+  }
+
   attachmentsFromClipboard(): Promise<string[]> {
     return invoke("attachments_from_clipboard");
   }
@@ -512,5 +523,33 @@ export class TauriApi implements Api {
   }
   dbObjectDdl(connectionId: string, database: string, schema: string, name: string, kind: DbObjectKind, signature: string | null): Promise<string> {
     return invoke<string>("db_object_ddl", { connectionId, database, schema, name, kind, signature });
+  }
+
+  dbSplit(sql: string): Promise<DbStatement[]> {
+    return invoke("db_split", { sql });
+  }
+
+  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun> {
+    return invoke("db_run", { tabId, connectionId, database, sql, explain });
+  }
+
+  dbFetch(tabId: string): Promise<DbPage> {
+    return invoke("db_fetch", { tabId });
+  }
+
+  dbCancel(tabId: string): Promise<null> {
+    return invoke("db_cancel", { tabId });
+  }
+
+  dbCloseTab(tabId: string): Promise<null> {
+    return invoke("db_close_tab", { tabId });
+  }
+
+  dbHistory(connectionId: string, limit: number, before: string | null): Promise<DbHistoryEntry[]> {
+    return invoke("db_history", { connectionId, limit, before });
+  }
+
+  dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
+    return invoke("db_export", { connectionId, database, sql, format, path });
   }
 }

@@ -108,7 +108,7 @@ it("lists the seeded catalog and returns table structure and overload-specific D
 // S-DB-2
 it("delays answers and rejects only the next DB call with the injected error", async () => {
   const api = new FakeApi();
-  const error: DbError = { kind: "connect", message: "connection refused", sqlstate: null, detail: null, hint: null, position: null };
+  const error: DbError = { kind: "connect", message: "connection refused", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
   api.dbFailNext = error;
   api.dbLatencyMs = 20;
   vi.useFakeTimers();
