@@ -107,7 +107,7 @@ pub fn cursor_ok(stmt: &DbStatement) -> bool {
 
 /// Whether CommandComplete counts rows changed by the main command of a row-returning statement.
 pub(crate) fn affects_rows(sql: &str) -> bool {
-    let toks = lex(sql);
+    let toks = lex(sql, false);
     let s = Stmt { sql, toks: &toks };
     let first = s.lead();
     let command = if s.is_word(first, "with") {
