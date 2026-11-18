@@ -3,6 +3,9 @@ import type { en } from "./en";
 
 /** Vietnamese (default language). Address the user as "bạn"; commit, push, merge, branch, worktree, test, build stay English. */
 export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
+  "settings.agentModels.loading": "Đang tải danh sách model…",
+  "settings.agentModels.retry": "Thử lại danh sách model",
+  "settings.agentModels.unlisted": "{model} (không có trong danh sách)",
   "settings.bg.imageFilter": "Ảnh",
   "settings.bg.error.too_big": "Tệp quá lớn: {actual} MB, giới hạn là {limit} MB.",
   "settings.bg.error.too_many_pixels": "Ảnh này là {width} x {height} ({actual} megapixel). Giới hạn là {limit} megapixel. Hãy thu nhỏ rồi thử lại.",

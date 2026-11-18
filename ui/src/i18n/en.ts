@@ -2,6 +2,9 @@ import { APP_NAME } from "../app/constants";
 
 /** English dictionary, and the source of every key: `vi.ts` must have exactly the same ones. */
 export const en = {
+  "settings.agentModels.loading": "Loading models…",
+  "settings.agentModels.retry": "Retry model list",
+  "settings.agentModels.unlisted": "{model} (not in the list)",
   "settings.bg.imageFilter": "Images",
   "settings.bg.error.too_big": "This file is too big: {actual} MB, the limit is {limit} MB.",
   "settings.bg.error.too_many_pixels": "This image is {width} x {height} ({actual} megapixels). The limit is {limit} megapixels. Resize it and try again.",
