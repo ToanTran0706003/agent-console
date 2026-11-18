@@ -22,8 +22,68 @@ use ts_rs::TS;
 #[ts(export)]
 pub struct UsageStats {
     pub days: Vec<UsageDay>,
+    #[serde(default)]
+    pub providers: Vec<UsageProvider>,
+    #[serde(default)]
+    pub scanned_at: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub sessions_created: u64,
+    #[serde(default)]
+    pub tracking_since: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsageProvider {
+    pub provider: Provider,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub sessions: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub turns: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub zero_cache_turns: u64,
+    #[serde(default)]
+    pub projects: Vec<UsageProject>,
+    #[serde(default)]
+    pub errors: Vec<UsageScanError>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsageProject {
+    /// Exact transcript cwd; null is the sum of projects beyond the first 50.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub input: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub output: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub cache_read: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub cache_write: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub reasoning: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsageScanError {
+    pub file: String,
+    pub reason: String,
+}
+
+/// Codex reasoning may already be included in output_tokens (UNCONFIRMED).
+/// It is reported separately and never added to output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct UsageDay {
@@ -39,6 +99,9 @@ pub struct UsageDay {
     pub cache_read: u64,
     #[ts(type = "number")]
     pub cache_write: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub reasoning: u64,
 }
 
 /// All analytics transcript opens go through this boundary, including in privacy tests.
@@ -76,6 +139,19 @@ impl TranscriptReader for FileReader {
 struct Entry {
     cwd: String,
     day: UsageDay,
+    #[serde(default)]
+    turns: u64,
+    #[serde(default)]
+    zero_cache_turns: u64,
+}
+
+// An envelope deliberately rejects legacy arrays: reparse once to obtain turn counts.
+#[derive(Serialize, Deserialize)]
+struct CachedUsage {
+    #[serde(default)]
+    entries: Vec<Entry>,
+    #[serde(default)]
+    invalid_records: bool,
 }
 
 pub struct UsageAnalytics {
@@ -112,7 +188,7 @@ impl UsageAnalytics {
         let settings = self.settings.get()?.usage;
         // Privacy boundary: do not even discover folders when neither provider opted in.
         if !settings.claude_enabled && !settings.codex_enabled {
-            return Ok(UsageStats::default());
+            return self.with_lifetime(UsageStats::default());
         }
         let mut stats = self.collect(
             &settings,
@@ -125,6 +201,19 @@ impl UsageAnalytics {
             Provider::Claude => current.claude_enabled,
             Provider::Codex => current.codex_enabled,
         });
+        stats.providers.retain(|card| match card.provider {
+            Provider::Claude => current.claude_enabled,
+            Provider::Codex => current.codex_enabled,
+        });
+        self.with_lifetime(stats)
+    }
+
+    fn with_lifetime(&self, mut stats: UsageStats) -> Result<UsageStats> {
+        (stats.sessions_created, stats.tracking_since) = self.db.conn().query_row(
+            "SELECT sessions_created, tracking_since FROM lifetime_counters WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         Ok(stats)
     }
 
@@ -194,6 +283,27 @@ impl UsageAnalytics {
         .and_then(|days| today.checked_sub_days(Days::new(days)));
         let mut totals: BTreeMap<(String, String, String), UsageDay> = BTreeMap::new();
         let mut seen = HashSet::new();
+        let mut cwd_matches = HashMap::new();
+        let mut providers = BTreeMap::new();
+        for (provider, enabled) in [
+            (Provider::Claude, settings.claude_enabled),
+            (Provider::Codex, settings.codex_enabled),
+        ] {
+            if enabled {
+                providers.insert(
+                    provider_name(provider),
+                    UsageProvider {
+                        provider,
+                        sessions: 0,
+                        turns: 0,
+                        zero_cache_turns: 0,
+                        projects: Vec::new(),
+                        errors: Vec::new(),
+                    },
+                );
+            }
+        }
+        let mut projects = BTreeMap::<(&str, String), UsageProject>::new();
         for (provider, root) in roots {
             if !match provider {
                 Provider::Claude => settings.claude_enabled,
@@ -202,22 +312,50 @@ impl UsageAnalytics {
                 continue;
             }
             let mut files = Vec::new();
+            let card = providers.get_mut(provider_name(*provider)).unwrap();
             find_jsonl(
                 &root.join(match provider {
                     Provider::Claude => "projects",
                     Provider::Codex => "sessions",
                 }),
                 &mut files,
+                &mut card.errors,
             )?;
+            files.sort();
             for path in files {
-                let path = path.canonicalize()?;
+                let path = match path.canonicalize() {
+                    Ok(path) => path,
+                    Err(error) => {
+                        scan_error(&mut card.errors, &path, io_reason(&error));
+                        continue;
+                    }
+                };
                 if !seen.insert((provider_name(*provider), normalized_path(&path))) {
                     continue;
                 }
-                for entry in self.cached(&path, *provider)? {
+                let cached = match self.cached(&path, *provider) {
+                    Ok(cached) => cached,
+                    Err(CoreError::Io(error)) => {
+                        scan_error(&mut card.errors, &path, io_reason(&error));
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                if cached.invalid_records {
+                    scan_error(&mut card.errors, &path, "invalid JSON record");
+                }
+                let mut counted_session = false;
+                for entry in cached.entries {
                     if settings.scope == UsageScope::ThisApp
-                        && (entry.cwd.is_empty()
-                            || !owned.contains(&normalized_path(Path::new(&entry.cwd))))
+                        && !*cwd_matches.entry(entry.cwd.clone()).or_insert_with(|| {
+                            if entry.cwd.is_empty() {
+                                return false;
+                            }
+                            let cwd = normalized_path(Path::new(&entry.cwd));
+                            owned
+                                .iter()
+                                .any(|root| Path::new(&cwd).starts_with(Path::new(root)))
+                        })
                     {
                         continue;
                     }
@@ -227,6 +365,17 @@ impl UsageAnalytics {
                     if date > today || start.is_some_and(|start| date < start) {
                         continue;
                     }
+                    counted_session = true;
+                    card.turns = card.turns.saturating_add(entry.turns);
+                    card.zero_cache_turns =
+                        card.zero_cache_turns.saturating_add(entry.zero_cache_turns);
+                    let project = projects
+                        .entry((provider_name(*provider), entry.cwd.clone()))
+                        .or_insert_with(|| UsageProject {
+                            cwd: Some(entry.cwd.clone()),
+                            ..Default::default()
+                        });
+                    add_project(project, &entry.day);
                     let key = (
                         entry.day.date.clone(),
                         provider_name(*provider).into(),
@@ -238,10 +387,29 @@ impl UsageAnalytics {
                         totals.insert(key, entry.day);
                     }
                 }
+                if counted_session {
+                    card.sessions += 1;
+                }
+            }
+        }
+        for ((provider, _), project) in projects {
+            let card = providers.get_mut(provider).unwrap();
+            if card.projects.len() < 50 {
+                card.projects.push(project);
+            } else if let Some(other) = card.projects.get_mut(50) {
+                merge_project(other, &project);
+            } else {
+                card.projects.push(UsageProject {
+                    cwd: None,
+                    ..project
+                });
             }
         }
         Ok(UsageStats {
             days: totals.into_values().collect(),
+            providers: providers.into_values().collect(),
+            scanned_at: Utc::now().to_rfc3339(),
+            ..Default::default()
         })
     }
 
@@ -256,7 +424,7 @@ impl UsageAnalytics {
         rows.map(|r| Ok(normalized_path(Path::new(&r?)))).collect()
     }
 
-    fn cached(&self, path: &Path, provider: Provider) -> Result<Vec<Entry>> {
+    fn cached(&self, path: &Path, provider: Provider) -> Result<CachedUsage> {
         let metadata = fs::metadata(path)?;
         let size = metadata.len();
         let mtime = modified(&metadata)?;
@@ -268,7 +436,10 @@ impl UsageAnalytics {
             return Ok(entries);
         }
         let Some(raw) = self.reader.read(path, provider)? else {
-            return Ok(vec![]);
+            return Ok(CachedUsage {
+                entries: vec![],
+                invalid_records: false,
+            });
         };
         let entries = parse(&raw, provider);
         // A CLI may append while being read. Never mark a moving file as fully cached.
@@ -320,17 +491,58 @@ fn modified(metadata: &fs::Metadata) -> std::io::Result<String> {
     ))
 }
 
-fn find_jsonl(root: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn io_reason(error: &std::io::Error) -> &'static str {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => "file vanished",
+        std::io::ErrorKind::PermissionDenied => "permission denied",
+        std::io::ErrorKind::InvalidData => "invalid UTF-8",
+        _ => "read failed",
+    }
+}
+
+fn scan_error(errors: &mut Vec<UsageScanError>, path: &Path, reason: &str) {
+    if errors.len() < 20 {
+        errors.push(UsageScanError {
+            file: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            reason: reason.into(),
+        });
+    }
+}
+
+fn find_jsonl(
+    root: &Path,
+    files: &mut Vec<PathBuf>,
+    errors: &mut Vec<UsageScanError>,
+) -> std::io::Result<()> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+        Err(error) => {
+            scan_error(errors, root, io_reason(&error));
+            return Ok(());
+        }
     };
     for entry in entries {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                scan_error(errors, root, io_reason(&error));
+                continue;
+            }
+        };
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(error) => {
+                scan_error(errors, &entry.path(), io_reason(&error));
+                continue;
+            }
+        };
         if kind.is_dir() {
-            find_jsonl(&entry.path(), files)?;
+            find_jsonl(&entry.path(), files, errors)?;
         } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "jsonl") {
             files.push(entry.path());
         }
@@ -343,6 +555,29 @@ fn add(day: &mut UsageDay, other: &UsageDay) {
     day.output = day.output.saturating_add(other.output);
     day.cache_read = day.cache_read.saturating_add(other.cache_read);
     day.cache_write = day.cache_write.saturating_add(other.cache_write);
+    day.reasoning = day.reasoning.saturating_add(other.reasoning);
+}
+
+fn add_project(project: &mut UsageProject, day: &UsageDay) {
+    merge_project(
+        project,
+        &UsageProject {
+            cwd: None,
+            input: day.input,
+            output: day.output,
+            cache_read: day.cache_read,
+            cache_write: day.cache_write,
+            reasoning: day.reasoning,
+        },
+    );
+}
+
+fn merge_project(project: &mut UsageProject, other: &UsageProject) {
+    project.input = project.input.saturating_add(other.input);
+    project.output = project.output.saturating_add(other.output);
+    project.cache_read = project.cache_read.saturating_add(other.cache_read);
+    project.cache_write = project.cache_write.saturating_add(other.cache_write);
+    project.reasoning = project.reasoning.saturating_add(other.reasoning);
 }
 
 fn count(value: &serde_json::Value, key: &str) -> u64 {
@@ -350,15 +585,17 @@ fn count(value: &serde_json::Value, key: &str) -> u64 {
 }
 
 /// Parses only usage metadata; conversation text is never retained by analytics.
-fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
+fn parse(raw: &str, provider: Provider) -> CachedUsage {
     let mut entries = Vec::new();
+    let mut invalid_records = false;
     let mut claude_ids = HashMap::new();
     let mut cwd = String::new();
     let mut model = "unknown".to_string();
-    let mut previous = [0u64; 4];
+    let mut previous = [0u64; 5];
     for line in raw.lines() {
         // Ignore malformed/truncated records; a growing file is parsed again next refresh.
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            invalid_records |= !line.trim().is_empty();
             continue;
         };
         let kind = value["type"].as_str().unwrap_or("");
@@ -401,6 +638,7 @@ fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
                         count(usage, "output_tokens"),
                         count(usage, "cache_read_input_tokens"),
                         count(usage, "cache_creation_input_tokens"),
+                        0,
                     ],
                 )
             }
@@ -420,10 +658,11 @@ fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
                     count(usage, "output_tokens"),
                     count(usage, "cached_input_tokens"),
                     count(usage, "cache_write_input_tokens"),
+                    count(usage, "reasoning_output_tokens"),
                 ];
                 let mut delta = current;
                 if total.is_object() {
-                    for i in 0..4 {
+                    for i in 0..5 {
                         delta[i] = current[i].saturating_sub(previous[i]);
                     }
                     previous = current;
@@ -433,11 +672,13 @@ fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
                 (cwd.clone(), model.clone(), delta)
             }
         };
-        if counts.iter().all(|v| *v == 0) {
+        if provider == Provider::Codex && counts.iter().all(|v| *v == 0) {
             continue;
         }
         let entry = Entry {
             cwd: entry_cwd,
+            turns: 1,
+            zero_cache_turns: u64::from(counts[2] == 0),
             day: UsageDay {
                 date: timestamp.with_timezone(&Utc).date_naive().to_string(),
                 provider,
@@ -446,6 +687,7 @@ fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
                 output: counts[1],
                 cache_read: counts[2],
                 cache_write: counts[3],
+                reasoning: counts[4],
             },
         };
         // Claude can repeat the same assistant message while writing content blocks.
@@ -470,11 +712,18 @@ fn parse(raw: &str, provider: Provider) -> Vec<Entry> {
         );
         if let Some(total) = totals.get_mut(&key) {
             add(&mut total.day, &entry.day);
+            total.turns = total.turns.saturating_add(entry.turns);
+            total.zero_cache_turns = total
+                .zero_cache_turns
+                .saturating_add(entry.zero_cache_turns);
         } else {
             totals.insert(key, entry);
         }
     }
-    totals.into_values().collect()
+    CachedUsage {
+        entries: totals.into_values().collect(),
+        invalid_records,
+    }
 }
 
 #[cfg(test)]
@@ -483,6 +732,209 @@ mod tests {
     use crate::events::RecordingSink;
     use serde_json::json;
     use std::{fs, sync::Mutex};
+
+    // S-SE-14: cards count distinct files and deduplicated assistant records in range.
+    #[test]
+    fn se_usage_cards_survive_cache_and_report_invalid_files() {
+        let (svc, _) = service();
+        let dir = tempfile::tempdir().unwrap();
+        let mut repeated = claude("2026-11-18", "/one", "sonnet", 10);
+        repeated["message"]["id"] = json!("same");
+        repeated["message"]["usage"]["cache_read_input_tokens"] = json!(0);
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "one.jsonl",
+            &[
+                repeated.clone(),
+                repeated,
+                claude("2026-11-18", "/two", "sonnet", 20),
+                claude("2026-01-01", "/old", "sonnet", 1000),
+            ],
+        );
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "two.jsonl",
+            &[claude("2026-11-18", "/one", "sonnet", 30)],
+        );
+        fs::write(dir.path().join("projects/broken.jsonl"), "invalid json\n").unwrap();
+        let settings = options(json!({"claude_enabled":true,"scope":"all"}));
+        svc.settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(settings.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        for _ in 0..2 {
+            let stats = svc
+                .collect(
+                    &settings,
+                    &[(Provider::Claude, dir.path().into())],
+                    UsageRange::D7,
+                    today(),
+                )
+                .unwrap();
+            let value = serde_json::to_value(&stats).unwrap();
+            let card = &value["providers"][0];
+            assert_eq!(card["sessions"], 2);
+            assert_eq!(card["turns"], 3);
+            assert_eq!(card["zero_cache_turns"], 1);
+            assert_eq!(card["projects"].as_array().unwrap().len(), 2);
+            assert_eq!(card["projects"][0]["input"], 40);
+            assert_eq!(card["errors"][0]["file"], "broken.jsonl");
+            assert!(!card["errors"][0]["reason"].as_str().unwrap().is_empty());
+            assert!(
+                chrono::DateTime::parse_from_rfc3339(value["scanned_at"].as_str().unwrap()).is_ok()
+            );
+            assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 60);
+        }
+    }
+
+    // S-SE-14: zero-token assistant records are still turns; response collections are bounded.
+    #[test]
+    fn se_usage_zero_token_turns_and_bounded_projects_errors() {
+        let (svc, _) = service();
+        let dir = tempfile::tempdir().unwrap();
+        let mut zero = claude("2026-11-18", "/zero", "sonnet", 0);
+        zero["message"]["usage"] = json!({"input_tokens":0,"output_tokens":0});
+        fixture(dir.path(), Provider::Claude, "zero.jsonl", &[zero]);
+        let settings = options(json!({"claude_enabled":true,"scope":"all"}));
+        let roots = [(Provider::Claude, dir.path().into())];
+        let stats = svc
+            .collect(&settings, &roots, UsageRange::All, today())
+            .unwrap();
+        assert_eq!(stats.providers[0].turns, 1);
+        assert_eq!(stats.providers[0].sessions, 1);
+        assert_eq!(stats.providers[0].zero_cache_turns, 1);
+        for n in 0..52 {
+            fixture(
+                dir.path(),
+                Provider::Claude,
+                &format!("{n}.jsonl"),
+                &[claude(
+                    "2026-11-18",
+                    &format!("/project{n:02}"),
+                    "sonnet",
+                    1,
+                )],
+            );
+        }
+        for n in 0..25 {
+            fs::write(dir.path().join(format!("projects/bad{n}.jsonl")), [0xff]).unwrap();
+        }
+        let stats = svc
+            .collect(&settings, &roots, UsageRange::All, today())
+            .unwrap();
+        let card = &stats.providers[0];
+        assert_eq!(card.sessions, 53);
+        assert_eq!(card.turns, 53);
+        assert_eq!(card.projects.len(), 51);
+        assert!(card.projects[50].cwd.is_none());
+        assert_eq!(card.projects[50].input, 2);
+        assert_eq!(card.errors.len(), 20);
+        assert_eq!(card.projects.iter().map(|p| p.input).sum::<u64>(), 52);
+    }
+
+    // S-SE-14: upgrade old daily-only caches once; old IPC payloads retain safe defaults.
+    #[test]
+    fn se_usage_legacy_cache_reparsed_and_new_fields_default() {
+        let old: UsageStats = serde_json::from_value(json!({"days":[{
+            "date":"2026-11-18","provider":"codex","model":"gpt-6",
+            "input":1,"output":2,"cache_read":0,"cache_write":0
+        }]}))
+        .unwrap();
+        assert_eq!(old.days[0].reasoning, 0);
+        assert!(old.providers.is_empty());
+        assert_eq!(old.sessions_created, 0);
+        assert!(old.tracking_since.is_empty());
+        let (svc, spy) = service();
+        let dir = tempfile::tempdir().unwrap();
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "old.jsonl",
+            &[
+                claude("2026-11-18", "/ours", "sonnet", 1),
+                claude("2026-11-18", "/ours", "sonnet", 2),
+            ],
+        );
+        let settings = options(json!({"claude_enabled":true,"scope":"all"}));
+        svc.settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(settings.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        let roots = [(Provider::Claude, dir.path().into())];
+        svc.collect(&settings, &roots, UsageRange::All, today())
+            .unwrap();
+        svc.db
+            .conn()
+            .execute(
+                "UPDATE usage_file_cache SET totals_json=?1",
+                [json!([{
+                    "cwd":"/ours", "day":{"date":"2026-11-18","provider":"claude","model":"sonnet",
+                    "input":3,"output":4,"cache_read":6,"cache_write":8}
+                }])
+                .to_string()],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let stats = svc
+                .collect(&settings, &roots, UsageRange::All, today())
+                .unwrap();
+            assert_eq!(stats.providers[0].turns, 2);
+            assert_eq!(stats.days[0].input, 3);
+        }
+        assert_eq!(spy.0.lock().unwrap().len(), 2);
+    }
+
+    // S-SE-14: a vanished or permission-denied file cannot hide healthy usage.
+    #[test]
+    fn se_usage_reports_io_failures_without_aborting_scan() {
+        struct FailingReader(std::io::ErrorKind);
+        impl TranscriptReader for FailingReader {
+            fn read(&self, path: &Path, _: Provider) -> std::io::Result<Option<String>> {
+                if path.file_name().unwrap() == "bad.jsonl" {
+                    return Err(std::io::Error::from(self.0));
+                }
+                fs::read_to_string(path).map(Some)
+            }
+        }
+        for (kind, reason) in [
+            (std::io::ErrorKind::NotFound, "file vanished"),
+            (std::io::ErrorKind::PermissionDenied, "permission denied"),
+        ] {
+            let (mut svc, _) = service();
+            svc.reader = Arc::new(FailingReader(kind));
+            let dir = tempfile::tempdir().unwrap();
+            fixture(dir.path(), Provider::Claude, "bad.jsonl", &[]);
+            fixture(
+                dir.path(),
+                Provider::Claude,
+                "good.jsonl",
+                &[claude("2026-11-18", "/ours", "sonnet", 7)],
+            );
+            let stats = svc
+                .collect(
+                    &options(json!({"claude_enabled":true,"scope":"all"})),
+                    &[(Provider::Claude, dir.path().into())],
+                    UsageRange::All,
+                    today(),
+                )
+                .unwrap();
+            assert_eq!(stats.days[0].input, 7);
+            assert_eq!(stats.providers[0].sessions, 1);
+            assert_eq!(
+                stats.providers[0].errors,
+                vec![UsageScanError {
+                    file: "bad.jsonl".into(),
+                    reason: reason.into()
+                }]
+            );
+        }
+    }
 
     #[derive(Default)]
     struct Spy(Mutex<Vec<PathBuf>>);
@@ -650,12 +1102,36 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            serde_json::to_value(stats).unwrap(),
-            json!({"days":[
-                {"date":"2026-11-17","provider":"claude","model":"sonnet","input":60,"output":6,"cache_read":9,"cache_write":12},
-                {"date":"2026-11-18","provider":"claude","model":"opus","input":5,"output":2,"cache_read":3,"cache_write":4}
-            ]})
+            serde_json::to_value(stats.days).unwrap(),
+            json!([
+                {"date":"2026-11-17","provider":"claude","model":"sonnet","input":60,"output":6,"cache_read":9,"cache_write":12,"reasoning":0},
+                {"date":"2026-11-18","provider":"claude","model":"opus","input":5,"output":2,"cache_read":3,"cache_write":4,"reasoning":0}
+            ])
         );
+    }
+
+    // S-SE-14
+    #[test]
+    fn se_usage_skips_invalid_utf8_file_and_counts_good_file() {
+        let (svc, _) = service();
+        let dir = tempfile::tempdir().unwrap();
+        fixture(
+            dir.path(),
+            Provider::Claude,
+            "good.jsonl",
+            &[claude("2026-11-18", "/ours", "sonnet", 17)],
+        );
+        let bad = fixture(dir.path(), Provider::Claude, "bad.jsonl", &[]);
+        fs::write(bad, [0xff, 0xfe]).unwrap();
+        let stats = svc
+            .collect(
+                &options(json!({"claude_enabled":true,"scope":"all"})),
+                &[(Provider::Claude, dir.path().into())],
+                UsageRange::All,
+                today(),
+            )
+            .unwrap();
+        assert_eq!(stats.days[0].input, 17);
     }
 
     // S-SE-14
@@ -677,6 +1153,7 @@ mod tests {
             &[
                 claude("2026-11-11", "/ours", "sonnet", 100),
                 claude("2026-11-12", "/ours", "sonnet", 10),
+                claude("2026-11-18", "/ours/src", "sonnet", 7),
                 claude("2026-11-18", "/ours-neighbor", "sonnet", 20),
                 claude("2026-11-19", "/ours", "sonnet", 1000),
             ],
@@ -686,7 +1163,7 @@ mod tests {
         let stats = svc
             .collect(&settings, &roots, UsageRange::D7, today())
             .unwrap();
-        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 10);
+        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 17);
         let stats = svc
             .collect(
                 &options(json!({"claude_enabled":true,"scope":"all"})),
@@ -695,7 +1172,7 @@ mod tests {
                 today(),
             )
             .unwrap();
-        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 130);
+        assert_eq!(stats.days.iter().map(|d| d.input).sum::<u64>(), 137);
         assert_eq!(spy.0.lock().unwrap().len(), 1);
     }
 
@@ -850,12 +1327,14 @@ mod tests {
                 today(),
             )
             .unwrap();
+        assert_eq!(stats.providers[0].sessions, 1);
+        assert_eq!(stats.providers[0].turns, 2);
         assert_eq!(
-            serde_json::to_value(stats).unwrap(),
-            json!({"days":[
-                {"date":"2026-11-18","provider":"codex","model":"gpt-6","input":60,"output":10,"cache_read":40,"cache_write":2},
-                {"date":"2026-11-18","provider":"codex","model":"gpt-6-mini","input":30,"output":5,"cache_read":20,"cache_write":0}
-            ]})
+            serde_json::to_value(stats.days).unwrap(),
+            json!([
+                {"date":"2026-11-18","provider":"codex","model":"gpt-6","input":60,"output":10,"cache_read":40,"cache_write":2,"reasoning":1},
+                {"date":"2026-11-18","provider":"codex","model":"gpt-6-mini","input":30,"output":5,"cache_read":20,"cache_write":0,"reasoning":0}
+            ])
         );
     }
 

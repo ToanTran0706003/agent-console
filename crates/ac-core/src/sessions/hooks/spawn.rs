@@ -6,7 +6,10 @@ use crate::agents::{
 };
 use crate::model::{AgentKind, SessionMode, Settings};
 use crate::pty::PtySpec;
-use crate::settings_blocks::{agents_launch::LaunchExtras, terminal::ShellChoice};
+use crate::settings_blocks::{
+    agents_launch::LaunchExtras,
+    terminal::{AvailableShells, ShellChoice},
+};
 use crate::{CoreError, Result};
 
 pub(crate) fn shell(which: impl Fn(&str) -> bool) -> String {
@@ -35,32 +38,74 @@ fn find_shell(
         })
 }
 
+fn lookup_shell(
+    program: &str,
+    find: impl Fn(&str) -> Option<PathBuf>,
+    exists: impl Fn(&Path) -> bool,
+    program_files: Option<&Path>,
+) -> Option<PathBuf> {
+    find(program).or_else(|| {
+        (program == "bash.exe")
+            .then(|| program_files.map(|base| base.join("Git").join("bin").join(program)))
+            .flatten()
+            .filter(|path| exists(path))
+    })
+}
+
+fn available_shells(path: Option<&OsStr>, program_files: Option<&Path>) -> AvailableShells {
+    let available = |program| {
+        lookup_shell(
+            program,
+            |name| find_shell(name, path, Path::is_file),
+            Path::is_file,
+            program_files,
+        )
+        .is_some()
+    };
+    AvailableShells {
+        windows_powershell: available("powershell.exe"),
+        powershell7: available("pwsh.exe"),
+        git_bash: available("bash.exe"),
+        cmd: available("cmd.exe"),
+    }
+}
+
+/// Read-only file lookup; never starts a shell or changes the environment.
+pub fn terminal_available_shells() -> AvailableShells {
+    let path = std::env::var_os("PATH");
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    available_shells(path.as_deref(), program_files.as_deref())
+}
+
 pub(crate) fn resolve_shell(
     choice: &ShellChoice,
     find: impl Fn(&str) -> Option<PathBuf>,
     exists: impl Fn(&Path) -> bool,
     program_files: Option<&Path>,
 ) -> Result<String> {
+    let lookup = |name: &str| lookup_shell(name, &find, &exists, program_files);
     Ok(match choice {
-        ShellChoice::Auto => shell(|name| find(name).is_some()),
-        ShellChoice::WindowsPowerShell => "powershell.exe".into(),
-        ShellChoice::PowerShell7 => "pwsh.exe".into(),
-        ShellChoice::Cmd => "cmd.exe".into(),
+        ShellChoice::Auto => shell(|name| lookup(name).is_some()),
+        ShellChoice::WindowsPowerShell | ShellChoice::PowerShell7 | ShellChoice::Cmd => {
+            let (name, label) = match choice {
+                ShellChoice::WindowsPowerShell => ("powershell.exe", "Windows PowerShell"),
+                ShellChoice::PowerShell7 => ("pwsh.exe", "PowerShell 7"),
+                _ => ("cmd.exe", "Command Prompt"),
+            };
+            lookup(name)
+                .ok_or_else(|| {
+                    CoreError::Invalid(format!("{label} ({name}) was not found on PATH"))
+                })?
+                .to_string_lossy()
+                .into_owned()
+        }
         ShellChoice::Custom(path) => path.clone(),
         ShellChoice::GitBash => {
-            let from_path = find("bash.exe");
-            let path = from_path
-                .or_else(|| {
-                    program_files
-                        .map(|base| base.join("Git").join("bin").join("bash.exe"))
-                        .filter(|path| exists(path))
-                })
-                .ok_or_else(|| {
-                    CoreError::Invalid(
-                        "Git Bash was not found on PATH or in Program Files\\Git\\bin\\bash.exe"
-                            .into(),
-                    )
-                })?;
+            let path = lookup("bash.exe").ok_or_else(|| {
+                CoreError::Invalid(
+                    "Git Bash was not found on PATH or in Program Files\\Git\\bin\\bash.exe".into(),
+                )
+            })?;
             path.to_string_lossy().into_owned()
         }
     })
@@ -245,6 +290,97 @@ mod tests {
             settings.network.proxy_bypass = Some(bypass.into());
             assert!(launch_env(&settings, AgentKind::Claude).is_empty());
         }
+    }
+
+    // S-SE-3
+    #[test]
+    fn shell_probe_matches_resolution_for_all_installations() {
+        for mask in 0..32 {
+            let temp = tempfile::tempdir().unwrap();
+            let bin = temp.path().join("bin");
+            let wsl = temp.path().join("System32");
+            let program_files = temp.path().join("Program Files");
+            let git = program_files.join("Git").join("bin");
+            for dir in [&bin, &wsl, &git] {
+                std::fs::create_dir_all(dir).unwrap();
+            }
+            std::fs::write(wsl.join("bash.exe"), []).unwrap();
+            let names = ["powershell.exe", "pwsh.exe", "bash.exe", "cmd.exe"];
+            for (bit, name) in names.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    std::fs::write(bin.join(name), []).unwrap();
+                }
+            }
+            if mask & 16 != 0 {
+                std::fs::write(git.join("bash.exe"), []).unwrap();
+            }
+            let path = std::env::join_paths([&wsl, &bin]).unwrap();
+            let available = available_shells(Some(&path), Some(&program_files));
+            let flags = [
+                available.windows_powershell,
+                available.powershell7,
+                available.git_bash,
+                available.cmd,
+            ];
+            for (bit, choice) in [
+                ShellChoice::WindowsPowerShell,
+                ShellChoice::PowerShell7,
+                ShellChoice::GitBash,
+                ShellChoice::Cmd,
+            ]
+            .iter()
+            .enumerate()
+            {
+                let expected = mask & (1 << bit) != 0 || (bit == 2 && mask & 16 != 0);
+                assert_eq!(flags[bit], expected, "mask {mask}, {choice:?}");
+                let resolved = resolve_shell(
+                    choice,
+                    |name| find_shell(name, Some(&path), Path::is_file),
+                    Path::is_file,
+                    Some(&program_files),
+                );
+                assert_eq!(resolved.is_ok(), expected, "mask {mask}, {choice:?}");
+                if expected {
+                    let expected_path = if bit == 2 && mask & 4 == 0 {
+                        git.join(names[bit])
+                    } else {
+                        bin.join(names[bit])
+                    };
+                    assert_eq!(resolved.unwrap(), expected_path.to_string_lossy());
+                }
+            }
+            let auto = resolve_shell(
+                &ShellChoice::Auto,
+                |name| find_shell(name, Some(&path), Path::is_file),
+                Path::is_file,
+                Some(&program_files),
+            )
+            .unwrap();
+            assert_eq!(
+                auto,
+                if mask & 2 != 0 {
+                    "pwsh.exe"
+                } else {
+                    "powershell.exe"
+                }
+            );
+        }
+        let missing = available_shells(None, None);
+        assert!(
+            !missing.windows_powershell
+                && !missing.powershell7
+                && !missing.git_bash
+                && !missing.cmd
+        );
+    }
+
+    // S-SE-3
+    #[test]
+    fn missing_powershell7_has_clear_error() {
+        let error = resolve_shell(&ShellChoice::PowerShell7, |_| None, |_| false, None)
+            .expect_err("missing pwsh must fail before spawning");
+        assert!(matches!(error, CoreError::Invalid(ref message)
+            if message.contains("PowerShell 7") && message.contains("pwsh.exe")));
     }
 
     // S-SE-3

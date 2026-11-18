@@ -2,6 +2,13 @@ use std::path::PathBuf;
 
 use super::blocking;
 
+/// Shell availability uses the same read-only lookup as terminal spawning.
+#[tauri::command]
+pub async fn terminal_available_shells(
+) -> Result<ac_core::settings_blocks::terminal::AvailableShells, String> {
+    blocking(|| Ok(ac_core::terminal_available_shells())).await
+}
+
 /// Checks the configured command without starting a process. It stats files (an unreachable network share can stall
 /// that), so it runs off the main thread.
 #[tauri::command]

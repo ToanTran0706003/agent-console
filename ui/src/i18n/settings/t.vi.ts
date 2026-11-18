@@ -1,5 +1,8 @@
 // --- T terminal, spawn environment, proxy ---
 export default {
+  "settings.t.killAll": "Dừng tất cả terminal",
+  "settings.t.killAllDescription": "Thao tác này dừng {n} terminal. Các phiên terminal chuyển sang ngủ; các cuộc trò chuyện Agent vẫn tiếp tục chạy.",
+  "settings.t.stopped": "Đã dừng {n} terminal",
   "settings.t.pane": "Terminal",
   "settings.t.description": "Shell, giao diện và thao tác trong terminal.",
   "settings.t.typography": "Phông chữ",

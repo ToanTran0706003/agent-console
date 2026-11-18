@@ -62,6 +62,7 @@ pub struct ChatRuntime {
     /// What each session's agent last offered as slash commands (S-CH-10). In memory: a new process sends it again.
     commands: Mutex<HashMap<String, Vec<AgentCommand>>>,
     models: Mutex<HashMap<String, Vec<AgentModel>>>,
+    reported_models: Mutex<Vec<(AgentKind, AgentModel)>>,
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     usage: OnceLock<Arc<UsageTracker>>,
@@ -89,6 +90,7 @@ impl ChatRuntime {
             handles: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
             models: Mutex::new(HashMap::new()),
+            reported_models: Mutex::new(Vec::new()),
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             usage: OnceLock::new(),
@@ -126,6 +128,52 @@ impl ChatRuntime {
             .get(id)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// S-SE-5: a read-only Settings catalog, available without starting an agent.
+    /// Fallbacks first; additional reported ids are sorted so session/report order cannot reorder the picker.
+    pub fn agent_models(&self, agent: AgentKind) -> Vec<AgentModel> {
+        let fallback: &[(&str, &str)] = match agent {
+            // Claude CLI aliases; the initialize catalog is recorded in fixtures/protocol/claude-mode.jsonl.
+            AgentKind::Claude => &[
+                ("default", "Default"),
+                ("sonnet", "Sonnet"),
+                ("opus", "Opus"),
+                ("haiku", "Haiku"),
+            ],
+            // Offline evidence: PROTOCOLS.md §Codex (gpt-6-luna), codex-app-server-turn.jsonl (gpt-6.1-sol).
+            AgentKind::Codex => &[("gpt-6-luna", "gpt-6-luna"), ("gpt-6.1-sol", "gpt-6.1-sol")],
+            AgentKind::Blank => return vec![],
+        };
+        let mut models: Vec<_> = fallback
+            .iter()
+            .map(|(value, name)| AgentModel {
+                value: (*value).into(),
+                display_name: (*name).into(),
+                supported_efforts: vec![],
+                default_effort: None,
+                is_default: *value == "default",
+                resolved_model: None,
+            })
+            .collect();
+        let reported = self
+            .reported_models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut extra: Vec<_> = reported
+            .iter()
+            .filter(|(kind, _)| *kind == agent)
+            .map(|(_, model)| model)
+            .collect();
+        extra.sort_by(|a, b| a.value.cmp(&b.value));
+        for model in extra {
+            if let Some(existing) = models.iter_mut().find(|m| m.value == model.value) {
+                *existing = model.clone();
+            } else {
+                models.push(model.clone());
+            }
+        }
+        models
     }
 
     /// S-MD-1: serialize with sends and validate against the catalog actually reported by this agent.
@@ -1006,6 +1054,27 @@ impl ChatRuntime {
                     self.apply_mode(session_id, mode)?;
                 }
                 Inbound::Models(models) => {
+                    let kind = sessions.get(session_id)?.agent;
+                    {
+                        // Retain what this run learned even after a session is forgotten.
+                        let mut reported = self
+                            .reported_models
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner);
+                        for model in &models {
+                            if let Some((_, existing)) = reported
+                                .iter_mut()
+                                .find(|(agent, m)| *agent == kind && m.value == model.value)
+                            {
+                                *existing = model.clone();
+                            } else if reported.iter().filter(|(agent, _)| *agent == kind).count()
+                                < 100
+                            {
+                                // Bound the run-wide catalog per agent; existing ids still refresh.
+                                reported.push((kind, model.clone()));
+                            }
+                        }
+                    }
                     self.models
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)

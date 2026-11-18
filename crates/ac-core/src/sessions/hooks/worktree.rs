@@ -37,11 +37,20 @@ pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> 
     Ok(root)
 }
 
-pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Result<String> {
+pub(crate) fn before_create(
+    settings: &Settings,
+    repo: &Path,
+    base: &str,
+) -> Result<(String, Option<String>)> {
     crate::git::validate_ref_argument(base)?;
+    let mut warning = None;
     if settings.worktree.refresh_local_base {
-        if let Err(error) = worktree::refresh_local_base(repo, base) {
-            tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
+        match worktree::refreshed_base_commit(repo, base) {
+            Ok(commit) => return Ok((commit, None)),
+            Err(error) => {
+                tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
+                warning = Some("notice.base_refresh_failed".into());
+            }
         }
     }
     let commit = run_git(
@@ -54,7 +63,7 @@ pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Res
         ],
     )
     .map_err(|_| CoreError::Invalid(format!("Base ref does not exist: {base}")))?;
-    Ok(commit.trim().to_owned())
+    Ok((commit.trim().to_owned(), warning))
 }
 
 fn script_command(script: &str, repo: &Path, session: &Session) -> std::process::Command {

@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { UsageStats } from "../../../../bindings/UsageStats";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSessions } from "../../../../state/sessions";
@@ -10,6 +11,8 @@ import statsCss from "./stats.css?raw";
 import usageCss from "../../../usage/usage.css?raw";
 
 beforeEach(() => setLanguage("en"));
+
+const metadata = { providers: [], scanned_at: "", sessions_created: 0, tracking_since: "2026-11-18T00:00:00Z" };
 
 // S-SE-14
 it("token cards sum the selected range and provider and show cache reuse", async () => {
@@ -37,8 +40,8 @@ it("token cards sum the selected range and provider and show cache reuse", async
 it("active days count unique dates with any tokens across models and providers", async () => {
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
-  const row = { date: "2026-11-18", provider: "claude" as const, model: "sonnet", input: 0, output: 0, cache_read: 0, cache_write: 0 };
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [
+  const row = { date: "2026-11-18", provider: "claude" as const, model: "sonnet", input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [
     { ...row, input: 100 }, { ...row, model: "opus", output: 20 },
     { ...row, provider: "codex", cache_read: 50 },
     { ...row, date: "2026-11-17", cache_write: 10 },
@@ -55,7 +58,7 @@ it.each(["en", "vi"] as const)("cache reuse names missing data and keeps the loa
   setLanguage(language);
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
-  let resolve!: (value: { days: [] }) => void;
+  let resolve!: (value: UsageStats) => void;
   vi.spyOn(api, "usageStats").mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   await screen.findByRole("status");
@@ -63,10 +66,10 @@ it.each(["en", "vi"] as const)("cache reuse names missing data and keeps the loa
   expect(card.querySelector("strong")).toHaveTextContent("-");
   expect(document.querySelectorAll(".usage-token-cards strong")).toHaveLength(6);
   for (const value of document.querySelectorAll(".usage-token-cards strong")) expect(value).toHaveTextContent("-");
-  await act(async () => resolve({ days: [] }));
+  await act(async () => resolve({ ...metadata, days: [] }));
   expect(card.querySelector("strong")).toHaveTextContent(language === "en" ? "No cache data" : "Chưa có dữ liệu đệm");
   expect(screen.getByRole("group", { name: t("settings.s.activeDays") }).querySelector("strong")).toHaveTextContent("0");
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 0, output: 1, cache_read: 0, cache_write: 0 }] });
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 0, output: 1, cache_read: 0, cache_write: 0, reasoning: 0 }] });
   await user.click(screen.getByRole("button", { name: t("settings.s.refresh") }));
   await screen.findByRole("table", { name: t("settings.s.models") });
   expect(card.querySelector("strong")).toHaveTextContent(language === "en" ? "No cache data" : "Chưa có dữ liệu đệm");
@@ -138,8 +141,8 @@ it("S-SE-14 off never requests analytics and shows the opt-in empty state", asyn
 
 it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown; range and scope refetch", async () => {
   const api = new FakeApi();
-  const spy = vi.spyOn(api, "usageStats").mockResolvedValue({ days: [
-    { date: new Date().toISOString().slice(0, 10), provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345 },
+  const spy = vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [
+    { date: new Date().toISOString().slice(0, 10), provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345, reasoning: 0 },
   ] });
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   await user.click(await screen.findByRole("switch", { name: "Enable Claude usage analytics" }));
@@ -175,11 +178,14 @@ it("S-SE-14 session cards use the sessions store without an analytics request", 
 
 it("S-SE-14 fake analytics respects opt-ins and UTC date ranges", async () => {
   const api = new FakeApi();
-  expect(await api.usageStats("all")).toEqual({ days: [] });
+  expect(await api.usageStats("all")).toMatchObject({ days: [], providers: [], sessions_created: 0, scanned_at: "" });
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
   const week = await api.usageStats("d7");
   expect(week.days.length).toBeGreaterThan(0);
   expect(week.days.every(d => d.provider === "claude")).toBe(true);
+  expect(week.providers).toEqual([expect.objectContaining({ provider: "claude", sessions: 1, turns: 7, zero_cache_turns: 0, errors: [] })]);
+  expect(week.providers[0]!.projects[0]!.input).toBe(week.days.reduce((sum, day) => sum + day.input, 0));
+  expect(Number.isFinite(Date.parse(week.scanned_at))).toBe(true);
   const today = Date.parse(new Date().toISOString().slice(0, 10));
   expect(week.days.every(d => today - Date.parse(d.date) < 7 * 86400000)).toBe(true);
   expect((await api.usageStats("all")).days.length).toBeGreaterThan(week.days.length);
@@ -189,7 +195,7 @@ it("S-SE-14 formats token counts in Vietnamese without showing money", async () 
   setLanguage("vi");
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
-  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345 }] });
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345, reasoning: 0 }] });
   const { container } = renderWithApi(<SettingsPage initialSection="stats" />, api);
   const table = await screen.findByRole("table", { name: "Token theo mô hình" });
   expect(within(table).getByRole("cell", { name: "12.345" })).toBeInTheDocument();

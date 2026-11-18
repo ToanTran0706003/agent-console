@@ -3,6 +3,17 @@ import type { en } from "./en";
 
 /** Vietnamese (default language). Address the user as "bạn"; commit, push, merge, branch, worktree, test, build stay English. */
 export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
+  "settings.bg.imageFilter": "Ảnh",
+  "settings.bg.error.too_big": "Tệp quá lớn: {actual} MB, giới hạn là {limit} MB.",
+  "settings.bg.error.too_many_pixels": "Ảnh này là {width} x {height} ({actual} megapixel). Giới hạn là {limit} megapixel. Hãy thu nhỏ rồi thử lại.",
+  "settings.bg.error.unsupported": "Đây không phải ảnh được hỗ trợ. Hãy dùng PNG, JPG, WebP, AVIF, GIF hoặc APNG.",
+  "settings.bg.error.corrupt": "Ảnh có vẻ bị hỏng nên không đọc được.",
+  "settings.bg.error.not_found": "Không tìm thấy tệp. Có thể tệp đã bị di chuyển hoặc xoá.",
+  "settings.bg.error.invalid": "Không dùng được đường dẫn này.",
+  "settings.bg.error.io": "Không sao chép được tệp: {detail}",
+  "settings.bg.error.save": "Đã sao chép ảnh nhưng không lưu được cài đặt: {detail}",
+  "settings.bg.error.decode": "Ứng dụng không hiển thị được ảnh đã lưu. Hãy chọn ảnh khác hoặc xoá ảnh.",
+  "settings.bg.error.unknown": "Không đổi được ảnh nền: {detail}",
   "accounts.import.label": "Dùng tài khoản đã đăng nhập sẵn trên máy",
   "accounts.import.description": "Tìm thấy {claude} tài khoản Claude và {codex} tài khoản Codex đã đăng nhập sẵn trên máy này; dùng luôn, không cần đăng nhập lại.",
   "accounts.import.badge": "Liên kết",

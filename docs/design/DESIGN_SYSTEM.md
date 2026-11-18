@@ -251,6 +251,28 @@ So that P3-P7 can migrate file by file, P1 keeps every old token name alive. Neu
 | `--mono` | `var(--font-mono)` | |
 | `--blue`, `--blue-soft`, `--acc`, `--acc-hover`, `--on-acc`, `--bub`, `--badge`, `--branch` | unchanged | removed by the package that owns each user; P9 deletes the rest |
 
+### 2.5 Wallpaper mode
+
+Wallpaper mode is opt-in through `html[data-bg="on"]`. One fixed, decorative `.app-bg` layer sits behind the app; shell, canvas and Details surfaces use the plates below. Cleared wrappers sit inside a plate; cards, inputs, code, diffs, data, dialogs, menus and the terminal (DOM or WebGL) retain their existing fills. `features/background/surfaces.ts` records the inventory and its test rejects unclassified canvas, sidebar or card backgrounds.
+
+| Token | Light alpha | Dark alpha | Base colour |
+|---|---|---|---|
+| `--bg-alpha-canvas` | 97% | 80% | `--background` |
+| `--bg-alpha-shell` | 97% | 92% | `--sidebar` |
+| `--bg-alpha-card` | 97% | 84% | `--card` |
+
+These alphas are plain percentages in each theme block. The shared tokens below are declared once in `:root`:
+
+| Token | Value |
+|---|---|
+| `--bg-panel-less` | `0%` |
+| `--bg-panel-canvas` | `color-mix(in srgb, var(--background) calc(var(--bg-alpha-canvas) - var(--bg-panel-less)), transparent)` |
+| `--bg-panel-shell` | `color-mix(in srgb, var(--sidebar) calc(var(--bg-alpha-shell) - var(--bg-panel-less)), transparent)` |
+| `--bg-panel-card` | `color-mix(in srgb, var(--card) calc(var(--bg-alpha-card) - var(--bg-panel-less)), transparent)` |
+| `--bg-blur-radius` | `8px` |
+
+A separate Settings control may subtract 0–30 percentage points. The AA proof covers the DEFAULT only: reducing plate opacity gives up the arbitrary-image guarantee. Blur affects only the picture and extends its bounds by the blur radius to cover the viewport edges. Forced colours and reduced transparency hide the picture; reduced motion removes its opacity transition. With wallpaper off, no plate or cleared-wrapper override applies.
+
 ## 3. Contrast of the proposed pairs (WCAG 2.x, computed 17/11/2026)
 
 Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
@@ -285,6 +307,18 @@ Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
 Every pair a token is drawn on, selected, hovered and tinted rows included, is computed from `tokens.css` by `ui/src/a11y.test.tsx` (S-GL-9, UI_AUDIT_3); a token below its minimum fails the build.
 
 Known limits, accepted: `--border` and `--input` are decorative (Orca values); an input is identified by its label and fill, not by its 1.26:1 edge, so text inputs/selects keep `--input`, while controls whose only visible shape is an edge (checkbox, switch off-state, radio) use `--control-border` (3:1). Because the shell fills differ by only 1.10-1.17:1 (Orca values), **[dev]** selected shell rows add a 2 px inset leading bar in `--foreground` and weight 600, plus `aria-current`; hover is the fill alone.
+
+### Wallpaper worst case (default plates)
+
+`background.contrast.test.ts` reads base colours and plain theme alphas with `themeTokens()` and uses the shared colour helpers from `test/colour.ts` to composite each default plate over both black and white pixels at Fade 0, including translucent hover fills over that same plate. A structural companion checks the shared root formulae and zero transparency default. It checks the applicable text pairs at 4.5:1 and marks at 3:1, and verifies that their luminance stays on the opposite side of the whole possible backdrop interval. Opaque selected rows, fields, tints and action fills retain their existing contrast pairs.
+
+| Plate | Light minimum text / marks | Dark minimum text / marks |
+|---|---|---|
+| Canvas | 4.61 / 3.70 | 4.75 / 3.55 |
+| Card | 4.61 / 3.70 | 4.71 / 3.52 |
+| Shell | 4.72 / 3.39 | 4.75 / 3.55 |
+
+These are the Appendix A worst-case rows, rounded to two decimals; the test against current tokens is authoritative. Increasing Fade moves pixels toward the window colour. Text directly on the picture is outside this guarantee; the surface inventory must keep text inside a plate. Any nonzero `--bg-panel-less` also falls outside the default AA guarantee.
 
 ## 4. Typography
 

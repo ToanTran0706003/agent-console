@@ -189,6 +189,27 @@ fn claude_init() -> Vec<String> {
     ]
 }
 
+// S-SE-5, S-MD-1: Settings can choose defaults before any agent has started.
+#[test]
+fn g2_agent_models_without_sessions_use_offline_fallbacks() {
+    let data = tempfile::tempdir().unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let values = |agent| {
+        core.chat
+            .agent_models(agent)
+            .into_iter()
+            .map(|m| m.value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values(AgentKind::Claude),
+        ["default", "sonnet", "opus", "haiku"]
+    );
+    assert_eq!(values(AgentKind::Codex), ["gpt-6-luna", "gpt-6.1-sol"]);
+    assert!(values(AgentKind::Blank).is_empty());
+    assert!(core.sessions.list().unwrap().is_empty());
+}
+
 fn setup(kind: AgentKind, rows: Vec<String>) -> Harness {
     let data = tempfile::tempdir().unwrap();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
@@ -251,6 +272,143 @@ async fn wait(check: impl Fn() -> bool) {
     })
     .await
     .expect("control operation completed");
+}
+
+// S-SE-5, S-MD-1: a report supplements fallbacks without duplicating aliases or other sessions' ids.
+#[tokio::test]
+async fn g2_agent_models_merge_reports_once_and_keep_them_for_this_run() {
+    let custom =
+        json!({"value":"new-model","displayName":"New model","supportedEffortLevels":["high"]});
+    let t = setup(
+        AgentKind::Claude,
+        vec![
+            host(json!({"type":"control_request"})),
+            cli(
+                json!({"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{
+                    "commands":[],"models":[custom, custom, {"value":"sonnet","displayName":"Reported Sonnet","supportedEffortLevels":["low","high"]}]
+                }}}),
+            ),
+            cli(
+                json!({"type":"system","subtype":"init","session_id":"conversation","model":"sonnet"}),
+            ),
+            host(json!({"type":"control_request"})),
+        ],
+    );
+    wait(|| !t.core.chat.models(&t.session.id).is_empty()).await;
+    let second = t
+        .core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.session.project_id.clone(),
+            agent: AgentKind::Claude,
+            ..Default::default()
+        })
+        .unwrap();
+    wait(|| !t.core.chat.models(&second.id).is_empty()).await;
+    let models = t.core.chat.agent_models(AgentKind::Claude);
+    assert_eq!(
+        models.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
+        ["default", "sonnet", "opus", "haiku", "new-model"]
+    );
+    assert_eq!(models[1].display_name, "Reported Sonnet");
+    assert_eq!(models[1].supported_efforts, ["low", "high"]);
+    assert!(!t
+        .core
+        .chat
+        .agent_models(AgentKind::Codex)
+        .iter()
+        .any(|m| m.value == "new-model"));
+    for id in [&t.session.id, &second.id] {
+        t.core.chat.sleep(id).unwrap();
+        t.core.sessions.delete(id, false).unwrap();
+    }
+    assert!(t.core.chat.models(&t.session.id).is_empty());
+    assert_eq!(t.core.chat.agent_models(AgentKind::Claude), models);
+}
+
+// S-SE-5, S-MD-1: bound retained reports per agent across batches; keep updates at capacity.
+#[tokio::test]
+async fn g2_agent_models_cap_reports_per_agent_and_update_retained_ids() {
+    let rows = |kind| {
+        let mut rows = match kind {
+            AgentKind::Claude => vec![host(json!({"type":"control_request"}))],
+            AgentKind::Codex => vec![
+                host(json!({"method":"initialize"})),
+                cli(json!({"id":1,"result":{}})),
+                host(json!({"method":"thread/start"})),
+                cli(json!({"id":2,"result":{"thread":{"id":"thread"}}})),
+                host(json!({"method":"model/list"})),
+            ],
+            AgentKind::Blank => unreachable!(),
+        };
+        for models in [
+            (0..60).map(|i| json!({"value":format!("reported-{i:03}"),"model":format!("reported-{i:03}"),"displayName":"Original"})).collect::<Vec<_>>(),
+            (0..120).map(|i| json!({"value":format!("reported-{i:03}"),"model":format!("reported-{i:03}"),"displayName":"Original"})).collect(),
+            vec![json!({"value":"reported-000","model":"reported-000","displayName":"Updated"}), json!({"value":"overflow","model":"overflow","displayName":"Overflow"})],
+        ] {
+            rows.push(cli(match kind {
+                AgentKind::Claude => json!({"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{"commands":[],"models":models}}}),
+                AgentKind::Codex => json!({"id":4,"result":{"data":models,"nextCursor":null}}),
+                AgentKind::Blank => unreachable!(),
+            }));
+        }
+        rows.push(host(json!({"type":"control_request"})));
+        rows
+    };
+    let t = setup(AgentKind::Claude, rows(AgentKind::Claude));
+    wait(|| {
+        t.core
+            .chat
+            .models(&t.session.id)
+            .iter()
+            .any(|m| m.value == "overflow")
+    })
+    .await;
+    std::fs::write(&t.fixture, script(&rows(AgentKind::Codex))).unwrap();
+    t.core.chat.set_test_program(
+        AgentKind::Codex,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![("AC_FAKE_FIXTURE".into(), t.fixture.to_string_lossy().into())],
+    );
+    let codex = t
+        .core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.session.project_id.clone(),
+            agent: AgentKind::Codex,
+            ..Default::default()
+        })
+        .unwrap();
+    wait(|| {
+        t.core
+            .chat
+            .models(&codex.id)
+            .iter()
+            .any(|m| m.value == "overflow")
+    })
+    .await;
+    for (kind, id) in [
+        (AgentKind::Claude, &t.session.id),
+        (AgentKind::Codex, &codex.id),
+    ] {
+        let models = t.core.chat.agent_models(kind);
+        let reported: Vec<_> = models
+            .iter()
+            .filter(|m| m.value.starts_with("reported-"))
+            .collect();
+        assert_eq!(
+            reported.len(),
+            100,
+            "retained catalog must be capped per agent"
+        );
+        assert_eq!(reported[0].value, "reported-000");
+        assert_eq!(reported[0].display_name, "Updated");
+        assert_eq!(reported[99].value, "reported-099");
+        assert!(!models.iter().any(|m| m.value == "overflow"));
+        t.core.chat.sleep(id).unwrap();
+        t.core.sessions.delete(id, false).unwrap();
+        assert_eq!(t.core.chat.agent_models(kind), models);
+    }
 }
 
 // S-MD-1, S-CX-1, S-CX-2

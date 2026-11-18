@@ -73,3 +73,13 @@ pub async fn project_remove(app: AppHandle, id: String) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || core.remove_project(&id)).await
 }
+
+#[tauri::command]
+pub async fn project_dir_list(
+    app: AppHandle,
+    project_id: String,
+    rel_dir: String,
+) -> Result<Vec<ac_core::model::FileEntry>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.projects.dir_list(&project_id, &rel_dir)).await
+}

@@ -58,4 +58,5 @@ export default {
   "settings.wc.trigger.manual": "Dọn dẹp ngay",
   "settings.wc.trigger.startup": "Khi khởi động",
   "settings.wc.trigger.hourly": "Hằng giờ",
+  "settings.wc.trigger.rule_change": "Sau khi đổi quy tắc",
 };

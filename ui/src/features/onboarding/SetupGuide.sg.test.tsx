@@ -16,6 +16,13 @@ import { settingsPanes, settingsRegistry } from "../settings/registry";
 import { SettingsPage } from "../settings/SettingsPage";
 import guideCss from "../settings/panes/setup-guide/setup-guide.css?raw";
 
+test.each(["hover", "active"])("S-GL current setup step keeps its %s feedback", state => {
+  expect(guideCss.split("\n")[0]).toBe("/* @scale-checked */");
+  const selector = `.setup-guide-step[aria-current="step"]:${state}`;
+  const rule = guideCss.split(selector)[1]?.match(/^\s*\{([^}]+)\}/)?.[1];
+  expect(rule?.match(/background:\s*([^;]+);/)?.[1]).toBe(`var(--${state === "hover" ? "hover" : "active"}-fill)`);
+});
+
 beforeEach(() => { setLanguage("en"); localStorage.clear(); });
 
 // S-SE-2
