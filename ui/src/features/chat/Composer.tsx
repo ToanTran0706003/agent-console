@@ -25,6 +25,8 @@ const NOTHING: Unsent = { text: "", attachments: [] };
 const NO_COMMANDS: AgentCommand[] = [];
 const NO_PATHS: string[] = [];
 const FIND_AFTER_MS = 100;
+// ponytail: one clipboard read at a time for the whole app; it outlives a composer remounted while it is pending
+let pastePending = false;
 
 function mentionAt(text: string, caret: number | null) {
   if (caret === null) return null;
@@ -56,7 +58,6 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const insertedCaret = useRef<number | null>(null);
   const sending = useRef(false);
   const imeActive = useRef(false);
-  const pastePending = useRef(false);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
@@ -129,16 +130,16 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
     const { files, items } = e.clipboardData;
     if (!files?.length && !Array.from(items ?? []).some(item => item.type.startsWith("image/"))) return;
     e.preventDefault();
-    if (pastePending.current) return;
+    if (pastePending) return;
 
-    pastePending.current = true;
+    pastePending = true;
     try {
       const paths = await api.attachmentsFromClipboard();
       if (paths.length > 0) attach(paths);
     } catch (error) {
       flash(errorText(error));
     } finally {
-      pastePending.current = false;
+      pastePending = false;
     }
   };
 

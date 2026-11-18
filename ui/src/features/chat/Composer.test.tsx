@@ -105,6 +105,22 @@ test("a pending clipboard operation consumes another file paste without calling 
   expect(container.querySelector(".catts")).toBeNull();
 });
 
+// S-CH-4: the composer is remounted when the chat comes back from a file page; the pending read still counts
+test("a composer mounted again while a clipboard read is pending does not read again", async () => {
+  const api = new FakeApi();
+  let finish!: (paths: string[]) => void;
+  const pending = new Promise<string[]>(resolve => { finish = resolve; });
+  const readClipboard = vi.spyOn(api, "attachmentsFromClipboard").mockReturnValueOnce(pending);
+  const first = await renderChat("s-wait", { api });
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  first.unmount();
+
+  await renderChat("s-wait", { api });
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+  await act(async () => finish([]));
+});
+
 // S-CH-4
 test("file paste during IME composition is left to the browser", async () => {
   const { api } = await renderChat("s-wait");
