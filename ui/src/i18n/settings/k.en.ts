@@ -25,6 +25,7 @@ export default {
   "settings.k.disableFor": "Disable {action}",
   "settings.k.unassigned": "Unassigned",
   "settings.k.usedBy": "Used by {actions}",
+  "settings.k.zoom": "Interface zoom",
   "settings.k.reserved": "Choose a shortcut with Ctrl, Alt or Meta; system shortcuts are reserved.",
   "settings.k.noMatches": "No shortcuts match those filters.",
 };
