@@ -96,8 +96,8 @@ it("no placeholder rows", async () => {
     expect(container.querySelector("[data-row]")).not.toBeNull();
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  // Conditional controls (custom shell, agent model catalogs, the Pause rows of an animated background) are covered by their pane's own tests.
-  const conditional = new Set(["terminal.shell_path", "worktree.claude.model", "worktree.claude.effort", "worktree.codex.model", "worktree.codex.effort", "background.paused", "background.pauseInactive"]);
+  // Conditional controls (custom shell, agent effort levels, the Pause rows of an animated background) are covered by their pane's own tests.
+  const conditional = new Set(["terminal.shell_path", "worktree.claude.effort", "worktree.codex.effort", "background.paused", "background.pauseInactive"]);
   expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].filter(id => !conditional.has(id)).sort());
 });
 // S-SE-1
