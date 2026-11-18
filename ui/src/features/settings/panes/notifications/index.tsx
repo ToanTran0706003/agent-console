@@ -40,6 +40,12 @@ export function NotificationsSection({ settings: s, save, errors, visible }: Pre
       {visible("notify.done") && <SettingsRow id="notify.done" label={t("settings.notify.done")} description={t("settings.n.doneDescription")} error={errors["notify.done"]}>
         <Switch id="notify.done" disabled={off} checked={s.notify_turn_done} onCheckedChange={checked => void save("notify.done", { notify_turn_done: checked })} />
       </SettingsRow>}
+      {visible("notify.error") && <SettingsRow id="notify.error" label={t("settings.n.error")} description={t("settings.n.errorDescription")}>
+        <Switch id="notify.error" disabled={off} checked={block.session_error} onCheckedChange={session_error => write({ ...block, session_error })} />
+      </SettingsRow>}
+      {visible("notify.exited") && <SettingsRow id="notify.exited" label={t("settings.n.exited")} description={t("settings.n.exitedDescription")}>
+        <Switch id="notify.exited" disabled={off} checked={block.session_exited} onCheckedChange={session_exited => write({ ...block, session_exited })} />
+      </SettingsRow>}
       {visible("notify.focused") && <SettingsRow id="notify.focused" label={t("settings.n.focused")} description={t("settings.n.focusedDescription")}>
         <Switch id="notify.focused" disabled={off} checked={block.suppress_when_focused} onCheckedChange={suppress_when_focused => write({ ...block, suppress_when_focused })} />
       </SettingsRow>}
@@ -60,6 +66,8 @@ export const pane = {
     { id: "notify.enabled", titleKey: "settings.n.enabled", descKey: "settings.n.enabledDescription", keywords: ["notifications", "toast", "thông báo", "bật tắt"] },
     { id: "notify.permission", titleKey: "settings.notify.permission", descKey: "settings.n.permissionDescription", keywords: ["notification", "permission", "thông báo", "cấp quyền"] },
     { id: "notify.done", titleKey: "settings.notify.done", descKey: "settings.n.doneDescription", keywords: ["notification", "turn done", "thông báo", "xong lượt"] },
+    { id: "notify.error", titleKey: "settings.n.error", descKey: "settings.n.errorDescription", keywords: ["notification", "error", "thông báo", "lỗi"] },
+    { id: "notify.exited", titleKey: "settings.n.exited", descKey: "settings.n.exitedDescription", keywords: ["notification", "exit", "thông báo", "thoát"] },
     { id: "notify.focused", titleKey: "settings.n.focused", descKey: "settings.n.focusedDescription", keywords: ["focused", "quiet", "đang xem", "im lặng"] },
     { id: "notify.test", titleKey: "settings.notify.test", descKey: "settings.n.testDescription", keywords: ["test", "toast", "thử"] },
   ],
