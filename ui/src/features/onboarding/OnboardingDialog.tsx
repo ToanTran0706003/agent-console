@@ -5,19 +5,19 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
 import { Modal } from "../../ui/Modal";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { ProviderAccounts } from "../settings/panes/accounts";
 import "../accounts/accounts.css";
 
 const PROVIDERS: Provider[] = ["claude", "codex"];
 /** What the app needs on the machine: the name, where its version is in the health report, and how to get it. */
 const TOOLS = [
-  { id: "git", name: "settings.about.git", hint: "onboarding.hint.git" },
-  { id: "claude", name: "agent.claude", hint: "onboarding.hint.claude" },
-  { id: "codex", name: "agent.codex", hint: "onboarding.hint.codex" },
-] as const satisfies readonly { id: "git" | Provider; name: Key; hint: Key }[];
+  { id: "git", name: "settings.about.git", docs: null },
+  { id: "claude", name: "agent.claude", docs: "https://docs.anthropic.com/en/docs/claude-code/setup" },
+  { id: "codex", name: "agent.codex", docs: "https://github.com/openai/codex" },
+] as const satisfies readonly { id: "git" | Provider; name: Key; docs: string | null }[];
 
 /** Reads the tools, then who is logged in under the default login of each tool that is there and under every account. */
 async function checkEverything() {
@@ -30,12 +30,37 @@ async function checkEverything() {
   await Promise.all([...logins.values()].map(([provider, configDir]) => store.check(provider, configDir)));
 }
 
-/** One login: the provider's default one (with or without an account for it yet) or an account's own folder. */
+/** A compact provider summary; account selection and management stay in Settings. */
+function ProviderLogin({ provider, onError }: { provider: Provider; onError: (message: string) => void }) {
+  const t = useT();
+  const api = useApi();
+  const list = useAccounts(s => s.list);
+  const statuses = useAccounts(s => s.status);
+  const pending = useAccounts(s => s.pending[provider]);
+  const health = useAccounts(s => s.health);
+  const own = list.filter(a => a.provider === provider);
+  const active = own.find(a => a.is_default);
+  const system = statuses[statusKey(provider, null)];
+  const signed = (entry: typeof system) => typeof entry === "object" && entry.state === "logged_in";
+  const fallback = own.find(a => signed(statuses[statusKey(provider, a.config_dir)]));
+  const account = active ?? (signed(system) ? undefined : fallback);
+  const entry = account ? statuses[statusKey(provider, account.config_dir)] : system;
+  const signedIn = signed(entry);
+  const email = typeof entry === "object" ? entry.email : null;
+  const reading = (!entry && health?.[provider] !== null) || entry === "checking";
+  const label = reading ? t("accounts.status.checking") : signedIn ? email ?? account?.label ?? t("accounts.status.apiKey") : t("a2a.signedOut");
+  return <section className="ob-row ob-login" aria-label={t(`status.provider.${provider}`)}>
+    <span className="ob-name">{t(`status.provider.${provider}`)}</span>
+    <Tooltip content={label}><span className="ob-login-label" tabIndex={0} aria-label={label}>{label}</span></Tooltip>
+    {!signedIn ? <button type="button" className="btn btn-outline btn-sm" disabled={reading || health?.[provider] === null || (!!pending && !pending.url)} aria-busy={!!pending}
+      onClick={() => void (pending?.url ? api.openLoginUrl(pending.url) : useAccounts.getState().login(provider, account?.id)).catch(e => onError(errorText(e)))}>{t("a2a.signIn")}</button> : null}
+  </section>;
+}
 
 /**
  * The welcome flow (S-OB-3) for a first run and for "Run setup again": are Git, Claude Code and Codex installed (with how to
- * install what is not), and is each logged in. A login that exists on this machine is used as it is, with no sign-in; one
- * that does not is made with the CLI's own sign-in in a terminal (`LoginDialog`). Finishing or skipping turns
+ * install what is not), and is each logged in. Existing logins are shown as they are; a missing login uses the accounts
+ * store's sign-in action. Finishing or skipping turns
  * `onboarding_done` on (S-OB-1), so it is not asked again; it can be run again from Settings › Accounts.
  */
 export function OnboardingDialog(props: { onClose: () => void }) {
@@ -44,6 +69,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
   const health = useAccounts(s => s.health);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     void checkEverything().catch(e => setError(errorText(e)));
@@ -56,9 +82,11 @@ export function OnboardingDialog(props: { onClose: () => void }) {
     try {
       if (useSettings.getState().settings?.onboarding_done !== true) useSettings.getState().set(await api.settingsSet({ onboarding_done: true }));
       props.onClose();
+      return true;
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
+      return false;
     }
   };
 
@@ -66,23 +94,27 @@ export function OnboardingDialog(props: { onClose: () => void }) {
     <Modal
       title={t("onboarding.title")}
       size="list"
-      description={t("onboarding.intro")}
+      description={t("a2a.onboardingIntro")}
       closeLabel={t("common.close")}
       onClose={() => void finish()}
       footer={
         <>
-          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void finish()}>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void finish()}>
             {t("onboarding.skip")}
           </button>
           <button type="button" className="btn btn-default" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
-            {t("onboarding.finish")}
+            {t("a2a.getStarted")}
           </button>
         </>
       }
     >
+      <div className="ob-compact">
       <div className="ob-head">
         <h3>{t("onboarding.tools")}</h3>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => void checkEverything()}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => {
+          setChecking(true); setError("");
+          void checkEverything().catch(e => setError(errorText(e))).finally(() => setChecking(false));
+        }}>
           <Icon name="refresh" />
           {t("settings.accounts.refresh")}
         </button>
@@ -102,11 +134,11 @@ export function OnboardingDialog(props: { onClose: () => void }) {
                 </Tooltip>
               ) : health !== null ? (
                 <>
-                  <span className="acc-status bad badge badge-destructive">
+                  <span className="acc-status badge badge-outline ob-missing">
                     <Icon name="alert" size={12} />
                     <span className="acc-status-text">{t("onboarding.notInstalled")}</span>
                   </span>
-                  <small className="ob-hint">{t(tool.hint)}</small>
+                  {tool.docs ? <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(tool.docs).catch(e => setError(errorText(e)))}>{t("a2a.installHelp")}</button> : null}
                 </>
               ) : null}
             </li>
@@ -114,15 +146,17 @@ export function OnboardingDialog(props: { onClose: () => void }) {
         })}
       </ul>
       <div className="ob-head">
-        <h3>{t("onboarding.accounts")}</h3>
+        <h3>{t("a2a.signIn")}</h3>
       </div>
-      <div className="provider-accounts">{PROVIDERS.map(provider => <ProviderAccounts key={provider} provider={provider} />)}</div>
+      <div className="ob-list">{PROVIDERS.map(provider => <ProviderLogin key={provider} provider={provider} onError={setError} />)}</div>
+      <button type="button" className="btn btn-link btn-sm ob-manage" disabled={busy} onClick={() => void finish().then(done => { if (done) useUi.getState().openSettings("accounts"); })}>{t("a2a.manageAccounts")}</button>
       {error ? (
         <p role="alert" className="login-note bad">
           <Icon name="alert" size={12} />
           {error}
         </p>
       ) : null}
+      </div>
     </Modal>
   );
 }

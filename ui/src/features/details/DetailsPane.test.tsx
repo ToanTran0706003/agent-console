@@ -99,11 +99,13 @@ test("P5 styles enforce density and stable widths with semantic tokens", () => {
   for (const css of [detailsCss, changesCss, filesCss, terminalCss, viewerCss]) {
     expect(css.startsWith("/* @scale-checked */")).toBe(true);
     expect(css).not.toMatch(/var\(--(?:canvas|surface|bg2|bg3|blue|blue-soft|acc|line|line-strong|text|sub|faint|mono|term|termtext|ok|bad|warn|org)(?:-soft)?\)/);
-    expect(css).not.toContain("overflow-wrap: anywhere");
+    // Raw git errors may wrap; paths and data rows retain their truncation rules.
+    expect(css.replace(/\.chg-error \.settings-description\s*\{[^}]*\}/g, "")).not.toContain("overflow-wrap: anywhere");
   }
   expect(changesCss).toMatch(/\.chg-row\s*\{[^}]*height:\s*28px/s);
   expect(changesCss).toMatch(/\.chg-acts\s*\{[^}]*opacity:\s*0\.6/s);
-  expect(changesCss).toMatch(/\.chg-branch\s*\{[^}]*width:\s*136px/s);
+  expect(changesCss).toMatch(/\.chg-branch\s*\{[^}]*width:\s*100%/s);
+  expect(changesCss).toMatch(/\.chg-head > \.tooltip-trigger:first-child\s*\{[^}]*flex:\s*1/s);
   expect(changesCss).toMatch(/\.chg-commit textarea\s*\{[^}]*font:\s*13px\/20px var\(--font-sans\)/s);
   expect(changesCss).toContain("background: var(--diff-add-bg)");
   expect(changesCss).toContain("background: var(--diff-del-bg)");

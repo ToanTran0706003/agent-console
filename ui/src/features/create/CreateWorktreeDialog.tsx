@@ -8,6 +8,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
+import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -40,6 +41,12 @@ export function CreateWorktreeDialog() {
 function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const t = useT();
   const api = useApi();
+  const appInfo = useAccounts(s => s.appInfo);
+  useEffect(() => {
+    let live = true;
+    if (appInfo === null) void api.appInfo().then(info => { if (live) useAccounts.setState({ appInfo: info }); }, () => undefined);
+    return () => { live = false; };
+  }, [api, appInfo]);
   const uid = useId();
   const projects = useProjects(s => s.projects);
   const hosts = useHosts(s => s.hosts);
@@ -93,6 +100,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const agent = agentPick ?? defaultAgent;
   const blank = agent === "blank";
   const mode = modePick ?? settings?.default_mode ?? "chat";
+  const missingCli = !blank && appInfo !== null && appInfo[agent === "claude" ? "claude_version" : "codex_version"] === null;
+  const cliBlocked = missingCli && mode === "chat";
   const siblings = Object.values(sessions).filter(s => s.project_id === project?.id);
   const parentId = siblings.some(s => s.id === parentPick) ? parentPick : "";
 
@@ -190,7 +199,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   }
 
   async function submit() {
-    if (inFlight.current || !project || blocked) return;
+    if (inFlight.current || !project || blocked || cliBlocked) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -242,7 +251,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           <Icon name="alert" size={16} />{error}
         </div>
       ) : null}
-      <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked} onClick={() => void submit()}>
+      <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked} onClick={() => void submit()}>
         <Icon name="plus" size={16} />
         {busy ? t("create.creating") : t("create.submit")}
         <kbd className="kbd" aria-hidden="true">Ctrl Enter</kbd>
@@ -492,6 +501,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 </label>
               ) : null}
             </div>
+            {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
           </div>
 
           <button type="button" className="btn btn-ghost btn-sm cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>

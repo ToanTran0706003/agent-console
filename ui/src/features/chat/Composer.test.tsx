@@ -282,10 +282,10 @@ test("header shows sleep or wake by state", async () => {
   expect(sleep.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-sleep"] });
 });
 
-test("sleep is offered while the agent works, waits for you or for a permission; wake when it sleeps, exited or failed; neither in between", async () => {
+test("sleep while working or waiting; wake sleeping sessions, restart exited or failed sessions; neither in between", async () => {
   const offered = async (id: string) => {
     const { unmount } = await renderChat(id);
-    const found = [screen.queryByRole("button", { name: "Cho ngủ" }) ? "sleep" : "", screen.queryByRole("button", { name: "Đánh thức" }) ? "wake" : ""].filter(Boolean);
+    const found = [screen.queryByRole("button", { name: "Cho ngủ" }) ? "sleep" : "", screen.queryByRole("button", { name: "Đánh thức" }) ? "wake" : "", screen.queryByRole("button", { name: "Khởi động lại" }) ? "restart" : ""].filter(Boolean);
     unmount();
     return found;
   };
@@ -293,8 +293,8 @@ test("sleep is offered while the agent works, waits for you or for a permission;
   expect(await offered("s-wait")).toEqual(["sleep"]); // waiting_input
   expect(await offered("s-perm")).toEqual(["sleep"]); // needs_permission
   expect(await offered("s-sleep")).toEqual(["wake"]); // sleeping
-  expect(await offered("s-exit")).toEqual(["wake"]); // exited
-  expect(await offered("s-a2")).toEqual(["wake"]); // error
+  expect(await offered("s-exit")).toEqual(["restart"]); // exited
+  expect(await offered("s-a2")).toEqual(["restart"]); // error
   expect(await offered("s-start")).toEqual([]); // starting
   expect(await offered("s-a3")).toEqual([]); // done
 });
