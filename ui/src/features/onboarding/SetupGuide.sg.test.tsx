@@ -18,7 +18,100 @@ import guideCss from "../settings/panes/setup-guide/setup-guide.css?raw";
 
 beforeEach(() => { setLanguage("en"); localStorage.clear(); });
 
-const stepNames = ["Install the tools", "Sign in to an agent", "Add your first project", "Turn on notifications", "Prepare new worktrees automatically", "Run two sessions at once"];
+// S-SE-2
+test("notify completion requires the master switch and both notification flags", async () => {
+  const { api } = await guide();
+  for (const [enabled, permission, turn, done] of [[false, true, true, false], [true, true, true, true], [true, false, true, false], [true, true, false, false]] as const) {
+    act(() => useSettings.getState().set({ ...api.seed.settings, notifications: { ...api.seed.settings.notifications, enabled }, notify_permission: permission, notify_turn_done: turn }));
+    expect(screen.getByRole("button", { name: "Turn on notifications" })).toHaveAttribute("data-complete", String(done));
+  }
+});
+
+// S-SE-3, S-SE-3a, S-SE-3b
+test("default agent tiles show detection, save selection and session mode", async () => {
+  const api = new FakeApi();
+  api.seed.appInfo.codex_version = null;
+  const { user } = await guide(api);
+  await user.click(screen.getByRole("button", { name: "Choose your default agent" }));
+  const group = screen.getByRole("radiogroup", { name: "Choose your default agent" });
+  const selection = (agent: string) => within(group).getByRole("radio", { name: new RegExp(agent) }).querySelector(".setup-guide-agent-selection");
+  expect(selection("Claude")).toHaveTextContent("Selected");
+  expect(selection("Claude")).toHaveAttribute("aria-hidden", "false");
+  expect(selection("Codex")).toHaveTextContent("Selected");
+  expect(selection("Codex")).toHaveAttribute("aria-hidden", "true");
+  expect(within(group).getByText(api.seed.appInfo.claude_version!)).toBeInTheDocument();
+  expect(within(group).getByText("Not found on PATH yet")).toBeInTheDocument();
+  await user.click(within(group).getByRole("radio", { name: /Codex/ }));
+  await waitFor(() => expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { default_agent?: string }).default_agent === "codex")).toBe(true));
+  expect(within(group).getByRole("radio", { name: /Codex/ })).toHaveAttribute("aria-checked", "true");
+  expect(selection("Claude")).toHaveAttribute("aria-hidden", "true");
+  expect(selection("Codex")).toHaveAttribute("aria-hidden", "false");
+  const agentStep = screen.getByRole("button", { name: "Choose your default agent" });
+  expect(agentStep).toHaveAttribute("data-complete", "false");
+  act(() => useAccounts.setState({ appInfo: { ...api.seed.appInfo, codex_version: "codex 1.2.3" } }));
+  expect(within(group).getByText("codex 1.2.3")).toBeInTheDocument();
+  expect(agentStep).toHaveAttribute("data-complete", "true");
+  const mode = screen.getByRole("radiogroup", { name: t("settings.a.openAs") });
+  expect(screen.getByText(t("settings.a.openAs"))).toHaveAttribute("aria-hidden", "true");
+  await user.click(within(mode).getByRole("radio", { name: t("create.modeTerminal") }));
+  await waitFor(() => expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { default_mode?: string }).default_mode === "terminal")).toBe(true));
+  expect(within(mode).getByRole("radio", { name: t("create.modeTerminal") })).toHaveAttribute("aria-checked", "true");
+  act(() => useAccounts.setState({ appInfo: { ...api.seed.appInfo, codex_version: null } }));
+  const install = within(group).getByRole("button", { name: "How to install" });
+  expect(install.closest('[role="radio"]')).toBeNull();
+  expect(install.closest(".setup-guide-agent-option")).toContainElement(within(group).getByRole("radio", { name: /Codex/ }));
+  expect(install.parentElement).toContainElement(within(group).getByText("Not found on PATH yet"));
+  install.focus();
+  expect(install).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(api.calls.some(c => c.name === "openDocsUrl" && c.args[0] === "https://github.com/openai/codex")).toBe(true);
+  api.failNext("openDocsUrl", "cannot open docs");
+  await user.click(install);
+  expect(await screen.findByRole("alert")).toHaveTextContent("cannot open docs");
+  act(() => useAccounts.setState({ appInfo: { ...api.seed.appInfo, codex_version: "codex 1.2.3" } }));
+  expect(within(group).queryByRole("button", { name: "How to install" })).toBeNull();
+});
+
+// S-SE-3a, S-SE-3b
+test("agent tiles support arrow focus and Enter or Space selection, including save errors", async () => {
+  const { api, user } = await guide();
+  await user.click(screen.getByRole("button", { name: "Choose your default agent" }));
+  const group = screen.getByRole("radiogroup", { name: "Choose your default agent" });
+  const claude = within(group).getByRole("radio", { name: /Claude/ });
+  const codex = within(group).getByRole("radio", { name: /Codex/ });
+  claude.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(codex).toHaveFocus();
+  expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(codex).toHaveAttribute("aria-checked", "true"));
+  await user.keyboard("{ArrowDown}");
+  expect(claude).toHaveFocus();
+  api.failNext("settingsSet", "save failed");
+  await user.keyboard(" ");
+  expect(await screen.findByRole("alert")).toHaveTextContent("save failed");
+  expect(codex).toHaveAttribute("aria-checked", "true");
+  await user.keyboard(" ");
+  await waitFor(() => expect(claude).toHaveAttribute("aria-checked", "true"));
+});
+
+// S-SE-3
+test("agent completion follows the saved agent and live detection only", async () => {
+  const { api, user } = await guide();
+  const agentStep = screen.getByRole("button", { name: "Choose your default agent" });
+  for (const [agent, claude, codex, done] of [["blank", "c", "x", false], ["claude", null, "x", false], ["claude", "c", null, true], ["codex", "c", null, false], ["codex", null, "x", true]] as const) {
+    act(() => {
+      useSettings.getState().set({ ...api.seed.settings, default_agent: agent });
+      useAccounts.setState({ appInfo: { ...api.seed.appInfo, claude_version: claude, codex_version: codex } });
+    });
+    expect(agentStep).toHaveAttribute("data-complete", String(done));
+  }
+  act(() => setLanguage("vi"));
+  await user.click(screen.getByRole("button", { name: "Chọn tác tử mặc định" }));
+  expect(screen.getByText("Chưa tìm thấy trên PATH")).toBeInTheDocument();
+});
+
+const stepNames = ["Install the tools", "Sign in to an agent", "Choose your default agent", "Add your first project", "Turn on notifications", "Prepare new worktrees automatically", "Run two sessions at once"];
 const step = (index: number) => screen.getByRole("button", { name: stepNames[index]! });
 
 async function guide(api = new FakeApi()) {
@@ -54,15 +147,15 @@ test("setup guide is pinned first, remains searchable in both languages, and use
 });
 
 // S-OB-3, S-SE-1
-test("six steps derive completion live, ignore hidden projects and non-default logins, and never persist progress", async () => {
+test("seven steps derive completion live, ignore hidden projects and non-default logins, and never persist progress", async () => {
   const { api } = await guide();
   act(() => {
-    useAccounts.setState({ appInfo: { ...api.seed.appInfo, git_version: null }, status: {} });
+    useAccounts.setState({ appInfo: { ...api.seed.appInfo, git_version: null, claude_version: null }, status: {} });
     useProjects.getState().setAll(api.seed.projects.map(p => ({ ...p, hidden: true })));
     useSettings.getState().set({ ...api.seed.settings, notify_permission: true, notify_turn_done: false });
     useSessions.setState({ byId: { a: mkSession({ id: "a", worktree: mkWorktree() }), b: mkSession({ id: "b" }) } });
   });
-  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(6).fill("false"));
+  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(7).fill("false"));
   act(() => {
     useAccounts.setState({ appInfo: { ...api.seed.appInfo, claude_version: null },
       list: [{ id: "other", provider: "claude", label: "other", config_dir: "/other", is_default: false }],
@@ -72,15 +165,15 @@ test("six steps derive completion live, ignore hidden projects and non-default l
   });
   expect(step(0)).toHaveAttribute("data-complete", "true");
   expect(step(1)).toHaveAttribute("data-complete", "false");
-  expect(step(2)).toHaveAttribute("data-complete", "true");
-  expect(step(4)).toHaveAttribute("data-complete", "false");
+  expect(step(3)).toHaveAttribute("data-complete", "true");
+  expect(step(5)).toHaveAttribute("data-complete", "false");
   act(() => {
-    useAccounts.setState({ status: { "codex|": { state: "logged_in", method: "account", email: "ada@example.com", plan: null } } });
+    useAccounts.setState({ appInfo: api.seed.appInfo, status: { "codex|": { state: "logged_in", method: "account", email: "ada@example.com", plan: null } } });
     useProjects.getState().setAll(api.seed.projects.map(p => ({ ...p, config: { ...p.config, workflow: { ...p.config.workflow, setup_script: "npm ci" } } })));
     useSettings.getState().set({ ...api.seed.settings, notify_permission: true, notify_turn_done: true });
     useSessions.getState().upsert(mkSession({ id: "b", worktree: mkWorktree({ id: "wt2" }) }));
   });
-  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(6).fill("true"));
+  expect(stepNames.map((_, i) => step(i).dataset.complete)).toEqual(Array(7).fill("true"));
   expect(screen.getByText("You're all set.")).toBeInTheDocument();
   expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
   expect(localStorage.length).toBe(0);
@@ -122,21 +215,21 @@ test("sign-in panel uses default provider logins and the existing login action",
 // S-SE-2, S-CW-1
 test("panels route to existing add-project, notification, setup-script and create actions", async () => {
   const { api, user } = await guide();
-  await user.click(step(2));
+  await user.click(step(3));
   await user.click(screen.getByRole("button", { name: "Add project" }));
   expect(useUi.getState().dialog).toEqual({ kind: "addProject" });
   act(() => useUi.getState().closeDialog());
-  await user.click(step(5));
+  await user.click(step(6));
   await user.click(screen.getByRole("button", { name: "Create worktree" }));
   expect(useUi.getState().createDialog.open).toBe(true);
   act(() => useUi.getState().closeCreate());
-  await user.click(step(4));
+  await user.click(step(5));
   await user.click(screen.getByRole("button", { name: "Open project settings" }));
   await waitFor(() => expect(useUi.getState().settingsSection).toBe(`repo-${api.seed.projects[0]!.id}`));
   await waitFor(() => expect(document.querySelector('[data-settings-section="projects.setup"]')).toHaveClass("settings-target-highlight"));
   act(() => useUi.getState().openSettings("setup-guide"));
   await screen.findByRole("heading", { name: "Get started", level: 2 });
-  await user.click(step(3));
+  await user.click(step(4));
   await user.click(screen.getByRole("button", { name: "Open Notifications" }));
   expect(await screen.findByRole("switch", { name: "Needs permission" })).toBeInTheDocument();
 });
@@ -145,22 +238,22 @@ test("panels route to existing add-project, notification, setup-script and creat
 test("empty state has a project prerequisite and rail supports Up/Down then Enter", async () => {
   const api = new FakeApi(); api.seed.projects = []; api.seed.sessions = [];
   const { user } = await guide(api);
-  expect(step(2)).toHaveAttribute("aria-current", "step");
-  step(2).focus();
-  await user.keyboard("{ArrowDown}{Enter}");
-  expect(step(3)).toHaveFocus();
   expect(step(3)).toHaveAttribute("aria-current", "step");
+  step(3).focus();
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(step(4)).toHaveFocus();
+  expect(step(4)).toHaveAttribute("aria-current", "step");
   await user.keyboard("{ArrowUp}{Enter}");
-  expect(step(2)).toHaveFocus();
-  await user.click(step(4));
+  expect(step(3)).toHaveFocus();
+  await user.click(step(5));
   expect(screen.getByText("Add a project first")).toBeInTheDocument();
 });
 
 // S-SH-2, S-SE-1
 test("sidebar entry opens settings, dismisses per machine, and pane remains reachable", async () => {
   const { api, user, unmount } = renderWithApi(<Sidebar />);
-  expect(screen.getByRole("button", { name: "Get started · 0/6" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Get started · 0/6" }));
+  expect(screen.getByRole("button", { name: "Get started · 0/7" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Get started · 0/7" }));
   expect(useUi.getState().settingsSection).toBe("setup-guide");
   await user.click(screen.getByRole("button", { name: "Hide" }));
   expect(localStorage.getItem("ac.setupGuide.dismissed")).toBe("true");
@@ -174,7 +267,7 @@ test("sidebar entry opens settings, dismisses per machine, and pane remains reac
 test("collapsed entry is ring-only, updates live, and disappears when complete", async () => {
   const { api } = renderWithApi(<Sidebar />);
   act(() => useUi.setState({ sidebarCollapsed: true }));
-  const entry = screen.getByRole("button", { name: "Get started · 0/6" });
+  const entry = screen.getByRole("button", { name: "Get started · 0/7" });
   expect(entry).toHaveClass("btn-icon");
   expect(entry.querySelector("svg")).toHaveAttribute("width", "16");
   expect(entry.textContent).toBe("");
@@ -218,7 +311,7 @@ test("sidebar resolves existing default logins without requiring the guide to be
     useProjects.getState().setAll(api.seed.projects);
     useSessions.setState({ byId: Object.fromEntries(api.seed.sessions.map(s => [s.id, s])) });
   });
-  expect(await screen.findByRole("button", { name: "Get started · 5/6" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Get started · 6/7" })).toBeInTheDocument();
 });
 
 // S-SE-1, S-GL-6
@@ -228,8 +321,12 @@ test("guide layout uses pane width, fixed rail and count boxes, tokens and share
   expect(guideCss).toContain("grid-template-columns: 240px minmax(0, 1fr)");
   expect(guideCss).toMatch(/\.setup-guide-count\s*\{[^}]*width: 32px/);
   expect(guideCss).toContain("font-variant-numeric: tabular-nums");
+  expect(guideCss).toMatch(/\.setup-guide-agent-selection\s*\{[^}]*min-height: 16px/);
+  expect(guideCss).toContain('.setup-guide-agent-selection[aria-hidden="true"] { visibility: hidden; }');
   expect(guideCss).not.toMatch(/var\(--(?:canvas|surface|bg2|blue|acc|bub|badge|line|text|sub|faint)\)|#[\da-f]{3,8}\b|\.btn[\s.:{]|\.menu[\s.:{]/i);
   const { container } = await guide();
   for (let i = 0; i < stepNames.length; i++) expect(step(i)).toHaveClass("btn", "btn-ghost");
+  expect(within(screen.getByRole("region", { name: "Setup" })).getAllByRole("button")).toHaveLength(6);
+  expect(within(screen.getByRole("region", { name: "Milestones" })).getAllByRole("button")).toHaveLength(1);
   expect(container.querySelector('[title]')).toBeNull();
 });
