@@ -99,6 +99,12 @@
   font-weight: 600;
 }
 
+.db-grid-column > .tooltip-trigger,
+.db-grid-footer > .tooltip-trigger,
+.db-grid-session > .tooltip-trigger {
+  display: block;
+}
+
 .db-grid-type,
 .db-grid-null {
   color: var(--muted-foreground);
@@ -175,9 +181,6 @@
   flex: 0 0 auto;
   min-width: 0;
   padding: var(--space-1) var(--space-2);
-  overflow-x: clip;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   border-top: 1px solid var(--border);
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
@@ -226,7 +229,7 @@
   overflow-wrap: anywhere;
 }
 
-.db-grid-session {
+.db-grid-session button {
   display: flex;
   width: 100%;
   justify-content: flex-start;

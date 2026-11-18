@@ -3,7 +3,11 @@ import type { DbColumnMeta } from "../../../bindings/DbColumnMeta";
 type Rows = (string | null)[][];
 type Format = "csv" | "json" | "markdown";
 
-const csvCell = (value: string) => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+function csvCell(value: string | null) {
+  if (value === null) return "";
+  return value === "" || value.startsWith(" ") || value.endsWith(" ") || /[",\r\n]/.test(value)
+    ? `"${value.replaceAll('"', '""')}"` : value;
+}
 const markdownCell = (value: string) => value
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replace(/[\\|`*_~\[\]]/g, "\\$&").replace(/\r\n|[\r\n]/g, "<br>");
@@ -18,7 +22,10 @@ export function formatResult(format: Format, columns: DbColumnMeta[], rows: Rows
       : { columns: names, rows: rows.map(values) }, null, 2);
   }
   if (format === "csv") {
-    return [names.map(csvCell).join(","), ...rows.map(row => values(row).map(value => csvCell(value ?? "")).join(","))].join("\r\n");
+    const lines = [names.map(csvCell).join(","), ...rows.map(row => values(row).map(csvCell).join(","))];
+    // Terminate a final one-column NULL record so it survives as a blank line.
+    if (names.length === 1 && lines.at(-1) === "") lines.push("");
+    return lines.join("\r\n");
   }
   const line = (cells: string[]) => `| ${cells.map(markdownCell).join(" | ")} |`;
   return [line(names), line(names.map(() => "---")), ...rows.map(row => line(values(row).map(value => value ?? "")))].join("\n");
