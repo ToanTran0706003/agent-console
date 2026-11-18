@@ -209,7 +209,7 @@ test("the transcript follows new items while the reader is at the bottom", () =>
   size.scrollHeight = 2300;
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m:0", "b") }));
   expect(list.scrollTop).toBe(1800);
-  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /new messages?|Jump to latest/ })).toBeNull();
 });
 
 // S-CH-3
@@ -221,11 +221,11 @@ test("jump to latest appears when scrolled up", async () => {
   fireEvent.scroll(list);
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull(); // nothing new yet
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m:0", "b") }));
-  const pill = screen.getByRole("button", { name: "Jump to latest" });
+  const pill = screen.getByRole("button", { name: "1 new message" });
   expect(list.scrollTop).toBe(0); // the reader is left where they were
   await user.click(pill);
   expect(list.scrollTop).toBe(1500);
-  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /new messages?|Jump to latest/ })).toBeNull();
 });
 
 // S-CH-3
