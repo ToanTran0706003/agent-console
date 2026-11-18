@@ -7,6 +7,7 @@ import dbStyles from "./db.css?raw";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
+import DbView from "./DbView";
 
 const dialog = vi.hoisted(() => vi.fn<typeof ConnectionDialog>(() => null));
 vi.mock("./ConnectionDialog", () => ({ ConnectionDialog: dialog }));
@@ -36,8 +37,115 @@ async function openTable() {
   await openSchema();
   await expand(/Bảng.*4/);
   await expand("don_hang");
+  fireEvent.click(screen.getByRole("tab", { name: "Cấu trúc" }));
   await screen.findByText("character varying(24)");
 }
+
+const runs = (api: FakeApi) => api.calls.filter(call => call.name === "dbRun");
+const tableSql = 'SELECT * FROM "public"."don_hang"';
+
+// S-DB-2, S-DB-6
+test("opens data by default, keeps it on sub-tab changes, and closes its cursor", async () => {
+  const { api } = renderWithApi(<DbView />);
+  await openSchema();
+  await expand(/Bảng.*4/);
+  expect(runs(api)).toHaveLength(0);
+  await expand("don_hang");
+  expect(screen.getByRole("tab", { name: "Dữ liệu" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findAllByRole("gridcell", { name: "don_hang-1" })).not.toHaveLength(0);
+  const grid = screen.getByRole("grid");
+  const id = 'data:["db-production","banhang","public","table","don_hang",null]';
+  expect(runs(api).map(call => call.args)).toEqual([[id, "db-production", "banhang", tableSql, null]]);
+  fireEvent.click(screen.getByRole("tab", { name: "Cấu trúc" }));
+  expect(await screen.findByText("character varying(24)")).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));
+  expect(screen.getByRole("grid")).toBe(grid);
+  expect(runs(api)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Đóng public.don_hang" }));
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "dbCloseTab", args: [id] }));
+});
+
+// S-DB-6
+test("appends data pages and reruns an expired cursor in a fresh grid", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
+  try {
+    const { api } = renderWithApi(<DbView />);
+    await openSchema();
+    await expand(/Bảng.*4/);
+    await expand("don_hang");
+    const grid = await screen.findByRole("grid");
+    expect(grid).toHaveAttribute("aria-rowcount", "1001");
+    fireEvent.scroll(grid, { target: { scrollTop: 28 * 998 } });
+    await waitFor(() => expect(grid).toHaveAttribute("aria-rowcount", "2001"));
+    expect(within(grid).getAllByRole("gridcell", { name: "don_hang-1005" }).length).toBeGreaterThan(0);
+    expect(api.calls.filter(call => call.name === "dbFetch")).toEqual([{ name: "dbFetch", args: [runs(api)[0]!.args[0]] }]);
+    api.dbFailNext = { kind: "expired", message: "Expired", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
+    fireEvent.scroll(grid, { target: { scrollTop: 28 * 1998 } });
+    expect(await screen.findByText("Kết quả đã hết hạn")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Chạy lại" }));
+    await waitFor(() => expect(screen.getByRole("grid")).not.toBe(grid));
+    expect(runs(api).map(call => call.args[3])).toEqual([tableSql, tableSql]);
+  } finally {
+    height.mockRestore();
+    width.mockRestore();
+  }
+});
+
+// S-DB-2, S-DB-6
+test("quotes identifiers, cycles sort, and applies or clears one WHERE condition", async () => {
+  const api = new FakeApi();
+  const objects = api.seed.dbCatalog.get("db-production")!.get("banhang")!.get("public")!;
+  const table = objects.find(object => object.name === "don_hang")!;
+  table.name = 'don"hang';
+  table.info!.columns[0]!.name = 'ma"don';
+  renderWithApi(<DbView />, api);
+  await openSchema();
+  await expand(/Bảng.*4/);
+  await expand('don"hang');
+  const sql = 'SELECT * FROM "public"."don""hang"';
+  const order = '\nORDER BY "ma""don"';
+  const grid = await screen.findByRole("grid");
+  expect(runs(api)[0]!.args[3]).toBe(sql);
+  for (const [index, suffix] of [`${order} ASC`, `${order} DESC`, ""].entries()) {
+    const previous = screen.getByRole("grid");
+    fireEvent.click(within(previous).getByRole("button", { name: /ma"don/ }));
+    await waitFor(() => expect(screen.getByRole("grid")).not.toBe(previous));
+    expect(runs(api)[index + 1]!.args[3]).toBe(sql + suffix);
+  }
+  const filter = screen.getByRole("textbox", { name: "Bộ lọc WHERE" });
+  act(() => filter.focus());
+  fireEvent.change(filter, { target: { value: ' "ma""don" = 1 ' } });
+  expect(runs(api)).toHaveLength(4);
+  fireEvent.keyDown(filter, { key: "Enter" });
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(sql + ' WHERE "ma""don" = 1'));
+  await screen.findByRole("grid");
+  fireEvent.change(filter, { target: { value: "1=1; DELETE FROM t" } });
+  fireEvent.keyDown(filter, { key: "Enter" });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Bộ lọc phải là một điều kiện, không phải câu lệnh");
+  expect(runs(api)).toHaveLength(5);
+  fireEvent.keyDown(filter, { key: "Escape" });
+  expect(filter).toHaveValue("");
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(sql));
+  expect(await screen.findByRole("grid")).not.toBe(grid);
+
+  // A line comment ending the filter must not swallow the ORDER BY a header click adds.
+  fireEvent.change(filter, { target: { value: "true -- new orders" } });
+  fireEvent.keyDown(filter, { key: "Enter" });
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(sql + " WHERE true -- new orders"));
+  const filtered = await screen.findByRole("grid");
+  fireEvent.click(within(filtered).getByRole("button", { name: /ma"don/ }));
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(`${sql} WHERE true -- new orders${order} ASC`));
+
+  // Enter with a modifier, or a key the app already handled, does not apply the filter.
+  const count = runs(api).length;
+  fireEvent.keyDown(filter, { key: "Enter", ctrlKey: true });
+  const handled = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  handled.preventDefault();
+  filter.dispatchEvent(handled);
+  await act(async () => {});
+  expect(runs(api)).toHaveLength(count);
+});
 
 function connectionAction(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
@@ -167,6 +275,7 @@ test("opens from the sidebar, Ctrl K and Ctrl Shift D and loads the view lazily"
   const { api, user } = await ready();
   expect(api.calls.some(call => call.name === "dbConnectionsList")).toBe(false);
   expect(appSource).toMatch(/lazy\(\(\) => import\("\.\.\/features\/db\/DbView"\)\)/);
+  expect(appSource).not.toMatch(/@codemirror|SqlEditor/);
   const split = screen.getByRole("button", { name: /Xem song song/ });
   const nav = screen.getByRole("button", { name: "Cơ sở dữ liệu" });
   expect(split.nextElementSibling).toBe(nav);
@@ -226,6 +335,7 @@ test("shows relation structure, copies DDL and distinguishes the connection mode
   await openSchema();
   await expand(/Bảng.*4/);
   await expand(/^don_hang/);
+  fireEvent.click(screen.getByRole("tab", { name: "Cấu trúc" }));
   expect(await screen.findByText("character varying(24)")).toBeInTheDocument();
   expect(screen.getByText("don_hang_khach_idx")).toBeInTheDocument();
   expect(screen.getByText("don_hang_khach_fk")).toBeInTheDocument();
@@ -305,7 +415,7 @@ test("retries an individual schema and collapses the tree on disconnect, then re
   const picker = screen.getByRole("button", { name: "Kho bán hàng (production)" });
   fireEvent.click(picker);
   fireEvent.click(screen.getByRole("menuitem", { name: "Ngắt kết nối" }));
-  await screen.findByRole("button", { name: "Kết nối lại" });
+  await within(screen.getByRole("tabpanel", { name: "Dữ liệu" })).findByRole("button", { name: "Kết nối lại" });
   expect(screen.queryByRole("tree")).toBeNull();
   expect(tab).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "dbDisconnect", args: ["db-production"] });
