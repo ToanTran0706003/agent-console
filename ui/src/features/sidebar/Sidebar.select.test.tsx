@@ -38,11 +38,15 @@ test.each([true, false])("S-SE-10 bulk Sleep confirms only if a selected agent i
   const settings = await api.settingsGet();
   settings.general.confirm_close_running = true;
   act(() => useSettings.getState().set(settings));
-  // An idle selection contains no sleepable process; it must never open a stop dialog.
-  if (!busy) act(() => useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, state: "sleeping" }));
+  // Idle agents can sleep without stopping an in-flight turn.
+  if (!busy) act(() => {
+    for (const id of ["s-run", "s-sleep"]) {
+      useSessions.getState().upsert({ ...api.sessions.find(s => s.id === id)!, state: "waiting_input" });
+    }
+  });
   fireEvent.click(card("s-run"), { ctrlKey: true });
   fireEvent.click(card("s-sleep"), { ctrlKey: true });
-  if (!busy) expect(button("Sleep")).toBeDisabled();
+  if (!busy) expect(button("Sleep")).toBeEnabled();
   await user.click(button("Sleep"));
   if (busy) {
     expect(screen.getByRole("dialog")).toHaveTextContent("1 running agent");
@@ -52,7 +56,10 @@ test.each([true, false])("S-SE-10 bulk Sleep confirms only if a selected agent i
     await user.click(button("Sleep"));
     await user.click(button("Stop and sleep"));
     expect(api.calls.filter(c => c.name === "sessionSleep")).toHaveLength(1);
-  } else expect(screen.queryByRole("dialog")).toBeNull();
+  } else {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(api.calls.filter(c => c.name === "sessionSleep").map(c => c.args)).toEqual([["s-run"], ["s-sleep"]]));
+  }
 });
 
 // S-SE-10

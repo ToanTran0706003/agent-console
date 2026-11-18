@@ -123,8 +123,8 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
             setApps(current => current.some(a => a.id === app.id) ? current.map(a => a.id === app.id ? next : a) : [...current, next],
               () => setDrafts(rows => rows.filter(a => a.id !== app.id)));
           }} onRemove={() => {
-            if (drafts.some(a => a.id === app.id)) setDrafts(rows => rows.filter(a => a.id !== app.id));
-            else setApps(current => current.filter(a => a.id !== app.id));
+            setDrafts(rows => rows.filter(a => a.id !== app.id));
+            setApps(current => current.filter(a => a.id !== app.id));
           }} onMove={delta => {
             setApps(current => {
               const index = current.findIndex(a => a.id === app.id);

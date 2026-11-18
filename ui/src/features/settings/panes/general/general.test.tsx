@@ -59,6 +59,27 @@ it("S-SE-10 move down swaps saved apps with disabled boundary buttons and no nat
 });
 const lastGeneral = (api: FakeApi) => api.calls.filter(c => c.name === "settingsSet" && "general" in (c.args[0] as object)).at(-1)?.args[0] as { general: { open_in: { id: string; label: string; program: string; args: string[] }[]; confirm_delete_worktree: boolean } };
 
+// S-SE-10
+it("S-SE-10 removing a draft during its pending blur save removes the saved app too", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+  await user.click(await screen.findByRole("button", { name: "Add custom app" }));
+  const save = api.settingsSet.bind(api);
+  let release!: () => void;
+  let started = false;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  api.settingsSet = async patch => { started = true; await pending; return save(patch); };
+  await user.type(screen.getByRole("textbox", { name: "App 1 name" }), "Fleet");
+  await user.type(screen.getByRole("textbox", { name: "App 1 command" }), "fleet");
+  await user.tab();
+  expect(started).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Remove New app" }));
+  await act(async () => release());
+  await waitFor(() => expect(lastGeneral(api).general.open_in).toEqual([]));
+  expect((await api.settingsGet()).general.open_in).toEqual([]);
+  expect(screen.queryByRole("textbox", { name: "App 1 name" })).toBeNull();
+  expect(screen.queryByDisplayValue("Fleet")).toBeNull();
+});
+
 it("S-SE-10 remove and re-add follows saved order; drafts stay last with moves disabled", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
   await user.click(await screen.findByRole("button", { name: "Add VS Code" }));

@@ -1,5 +1,6 @@
 import type { SessionState } from "../../bindings/SessionState";
 import { useT } from "../../i18n";
+import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 
 /** A turn is in flight: sleeping now stops it. */
@@ -11,6 +12,6 @@ export function SleepConfirm({ runningCount, onConfirm, onClose }: { runningCoun
   return <Modal title={t("session.sleepRunningTitle")} description={runningCount === undefined ? t("session.sleepRunningText") : t("sidebar.selection.sleepRunningText", { n: runningCount })}
     onClose={onClose} size="confirm" closeLabel={t("common.close")} footer={<>
       <button type="button" className="btn btn-outline" autoFocus onClick={onClose}>{t("common.cancel")}</button>
-      <button type="button" className="btn btn-destructive" onClick={() => { onConfirm(); onClose(); }}>{t("session.sleepRunningConfirm")}</button>
+      <button type="button" className="btn btn-destructive" onClick={() => { onConfirm(); onClose(); }}><Icon name="moon" size={14} />{t("session.sleepRunningConfirm")}</button>
     </>}>{null}</Modal>;
 }
