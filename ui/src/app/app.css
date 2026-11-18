@@ -1,5 +1,0 @@
-/* @scale-checked */
-.error-panel { margin: auto; padding: 24px; max-width: 640px; color: var(--foreground); background: var(--background); }
-.error-panel h1 { font-size: 18px; line-height: 28px; font-weight: 600; }
-.error-panel p { color: var(--destructive-text); font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.error-panel > div { display: flex; gap: 8px; }

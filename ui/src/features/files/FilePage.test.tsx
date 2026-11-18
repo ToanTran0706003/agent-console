@@ -134,17 +134,23 @@ test("a file that is gone says so, in the viewer", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("not found: src/gone.rs");
 });
 
-// S-DT-7
+// S-DT-7, S-GL-12
 test("a file that cannot be read says why, in the viewer, and the next read works", async () => {
   const api = new FakeApi();
   const read = api.filesRead.bind(api);
+  let denied = true;
   // (not failNext: a strict-mode render asks twice, and the first answer is dropped)
   api.filesRead = async (id, path) => {
-    if (path === "README.md") throw new Error("Access is denied");
+    if (denied && path === "README.md") throw new Error("Access is denied");
     return read(id, path);
   };
-  await renderFile("README.md", api);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Access is denied");
+  const { user } = await renderFile("README.md", api);
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không đọc được tệp" })).toBeInTheDocument();
+  expect(alert.getByText("Access is denied")).toHaveClass("raw-detail");
+  denied = false;
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByRole("region", { name: "Nội dung của README.md" })).toBeInTheDocument();
   act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "package.json" }));
   expect(await screen.findByRole("region", { name: "Nội dung của package.json" })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();

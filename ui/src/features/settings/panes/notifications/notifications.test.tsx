@@ -31,3 +31,17 @@ it("S-SE-9 suppress-while-focused writes the block; every row has a description"
     expect(container.querySelector(`[data-settings-section="${entry.id}"] .settings-description`), entry.id).not.toBeNull();
   }
 });
+
+// S-NT-2
+it("S-NT-2 error and exit toasts have their own switches, written in the block and gated by the master switch", async () => {
+  setLanguage("vi");
+  const { api, user } = renderWithApi(<SettingsPage initialSection="notifications" />);
+  const error = await screen.findByRole("switch", { name: "Thông báo khi phiên gặp lỗi" });
+  const exited = screen.getByRole("switch", { name: "Thông báo khi phiên thoát" });
+  expect(error).toBeChecked();
+  expect(exited).toBeChecked();
+  await user.click(error);
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notifications: { enabled: true, suppress_when_focused: true, session_error: false, session_exited: true } }] });
+  await user.click(screen.getByRole("switch", { name: "Thông báo" }));
+  expect(await screen.findByRole("switch", { name: "Thông báo khi phiên thoát" })).toBeDisabled();
+});
