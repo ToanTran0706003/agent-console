@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi as vitest } from "vitest";
+import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
@@ -13,6 +14,93 @@ import { useUi } from "../../../../state/ui";
 import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-3
+test("missing shells remain visible and selected with accessible warning; probe once", async () => {
+  const api = new FakeApi();
+  api.availableShells = { windows_powershell: true, powershell7: false, git_bash: false, cmd: true };
+  api.seed.settings.terminal = { ...api.seed.settings.terminal, shell: { kind: "git_bash" } };
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const shell = await screen.findByLabelText("Default shell");
+  await waitFor(() => expect(screen.getByRole("option", { name: "Git Bash" })).toBeDisabled());
+  expect(shell).toHaveValue("git_bash");
+  const warning = screen.getByText("Not installed. Install Git Bash to use it.");
+  expect(warning).toHaveAttribute("role", "status");
+  expect(warning).toHaveClass("terminal-shell-warning");
+  expect(screen.getByRole("option", { name: "Git Bash" })).toHaveAttribute("aria-describedby", warning.id);
+  await user.selectOptions(shell, "auto");
+  expect(await screen.findByText("Auto uses Windows PowerShell now and switches to PowerShell 7+ when installed.")).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "PowerShell 7+" })).toBeDisabled();
+  await user.click(screen.getByRole("link", { name: "Download PowerShell 7+" }));
+  expect(api.calls.find(c => c.name === "openUrl")?.args).toEqual(["https://github.com/PowerShell/PowerShell/releases/latest"]);
+  expect(api.calls.filter(c => c.name === "terminalAvailableShells")).toHaveLength(1);
+});
+
+// S-SE-3
+test("a failed shell probe leaves every choice enabled", async () => {
+  const api = new FakeApi();
+  api.failNext("terminalAvailableShells", "probe failed");
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  await screen.findByLabelText("Default shell");
+  await waitFor(() => expect(api.calls.some(c => c.name === "terminalAvailableShells")).toBe(true));
+  for (const option of screen.getAllByRole("option")) expect(option).not.toBeDisabled();
+});
+
+// S-SE-3
+test("shell choices stay enabled while pending; all missing executables get hints without writes", async () => {
+  const api = new FakeApi();
+  let resolve!: (shells: AvailableShells) => void;
+  const probe = vitest.spyOn(api, "terminalAvailableShells").mockReturnValue(new Promise(done => { resolve = done; }));
+  renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const select = await screen.findByLabelText("Default shell");
+  for (const option of within(select).getAllByRole("option")) expect(option).not.toBeDisabled();
+  await act(async () => resolve({ windows_powershell: false, powershell7: false, git_bash: false, cmd: false }));
+  for (const name of ["Windows PowerShell", "PowerShell 7", "Git Bash", "Command Prompt"]) {
+    const option = within(select).getByRole("option", { name });
+    expect(option).toBeDisabled();
+    expect(option).toHaveAccessibleDescription(`Not installed. Install ${name} to use it.`);
+  }
+  expect(select).toHaveValue("auto");
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
+});
+
+// S-SE-3
+test("PowerShell segments save the existing shell contract and hide for other shells", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  await user.click(await screen.findByRole("radio", { name: "PowerShell 7+" }));
+  await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "power_shell7" }));
+  await user.click(screen.getByRole("radio", { name: "Windows PowerShell" }));
+  await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "windows_power_shell" }));
+  await user.selectOptions(screen.getByLabelText("Default shell"), "cmd");
+  await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "PowerShell version" })).toBeNull());
+});
+
+// S-SE-3
+test("proxy preserves every Rust scheme, case and trailing slash without UI rejection", async () => {
+  const { api } = renderWithApi(<SettingsPage initialSection="advanced" />);
+  const input = await screen.findByLabelText("Proxy URL");
+  for (const scheme of ["http", "https", "socks", "socks4", "socks5", "socks5h"]) {
+    const url = `${scheme.toUpperCase()}://localhost:1080/`;
+    fireEvent.change(input, { target: { value: url } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(api.seed.settings.network.proxy_url).toBe(url));
+  }
+});
+
+// S-SE-3
+test.each(["en", "vi"] as const)("proxy Rust validation errors are localized in %s", async language => {
+  setLanguage(language);
+  const api = new FakeApi();
+  const { user } = renderWithApi(<SettingsPage initialSection="advanced" />, api);
+  const input = await screen.findByLabelText(language === "en" ? "Proxy URL" : "Địa chỉ proxy");
+  api.failNext("settingsSet", "network.proxy_url must use http, https, socks, socks4, socks5 or socks5h://host[:port] (optional trailing /; no credentials, path, query or fragment)");
+  await user.type(input, "ftp://host{Enter}");
+  const alert = await screen.findByRole("alert");
+  expect(alert).not.toHaveTextContent("network.proxy_url");
+  expect(alert).toHaveTextContent("socks5h");
+  expect(alert).toHaveTextContent(language === "en" ? "Proxy URL must use" : "Địa chỉ proxy phải dùng");
+});
 
 // S-SE-3
 test("terminal groups, whole-block writes and scrollback preset", async () => {

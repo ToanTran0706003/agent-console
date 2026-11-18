@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
 import { formatDateTime, useT } from "../../../../i18n";
@@ -46,8 +47,21 @@ function RunningTerminals() {
 
 export function TerminalPane() {
   const t = useT();
+  const api = useApi();
+  const hintPrefix = useId();
+  const [available, setAvailable] = useState<AvailableShells | null>(null);
+  const probe = useRef<{ api: typeof api; promise: Promise<AvailableShells> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setAvailable(null);
+    // Reuse the mount's request when React replays effects in Strict Mode.
+    if (probe.current?.api !== api) probe.current = { api, promise: api.terminalAvailableShells() };
+    void probe.current.promise.then(result => { if (live) setAvailable(result); }, () => {});
+    return () => { live = false; };
+  }, [api]);
   const { value: s, save, errors, revision } = useBlockEditor("terminal");
   const [customShell, setCustomShell] = useState(false);
+  const [linkError, setLinkError] = useState("");
   const [customScrollback, setCustomScrollback] = useState(false);
   const row = (key: string) => `terminal.${key}`;
   const label = (key: string) => t(`settings.t.${key}`);
@@ -69,6 +83,14 @@ export function TerminalPane() {
   const text = (key: "font_family" | "word_separator") => <TextRow id={row(key)} label={label(key)} description={description(key)} value={s[key] ?? ""} error={errors[row(key)]}
     onCommit={v => change(key, key === "word_separator" ? v || null : v)} />;
   const shellKinds: ShellChoice["kind"][] = ["auto", "windows_power_shell", "power_shell7", "cmd", "git_bash", "custom"];
+  const shellProbeKeys = { windows_power_shell: "windows_powershell", power_shell7: "powershell7", cmd: "cmd", git_bash: "git_bash" } as const;
+  const missing = (kind: ShellChoice["kind"]) => kind in shellProbeKeys && available?.[shellProbeKeys[kind as keyof typeof shellProbeKeys]] === false;
+  const shellHintId = (kind: string) => `${hintPrefix}-${kind}`;
+  const shellHints = shellKinds.filter(missing).map(kind => <span key={kind} id={shellHintId(kind)}
+    className={`terminal-shell-hint${s.shell.kind === kind ? " terminal-shell-warning" : ""}`} role={s.shell.kind === kind ? "status" : undefined}>
+    {s.shell.kind === kind && <Icon name="alert" size={12} />}{t("settings.t.missingShell", { name: label(`shell.${kind}`) })}
+  </span>);
+  const powerShellKinds = ["auto", "windows_power_shell", "power_shell7"] as const;
   const themeRow = (key: "theme_dark" | "theme_light") => <SettingsRow id={row(key)} label={label(key)} error={errors[row(key)]} description={description(key)}>
     <select id={row(key)} className="select" value={s[key]} disabled={key === "theme_light" && !s.use_separate_light} onChange={e => void change(key, e.target.value)}>
       <option value="">{t("settings.t.appTokens")}</option><option value="app">{t("settings.t.appSurface")}</option><option value="terminal">{t("settings.t.terminalPalette")}</option>
@@ -122,13 +144,25 @@ export function TerminalPane() {
     </SettingsGroup>
     <SettingsGroup title={label("attention")}>{switches("attention")}</SettingsGroup>
     <SettingsGroup title={label("shellGroup")}>
-      <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]}>
+      <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]} hint={shellHints.length ? shellHints : undefined}>
         <select id={row("shell")} className="select" value={customShell || s.shell.kind === "custom" ? "custom" : s.shell.kind} onChange={e => {
           const kind = e.target.value as ShellChoice["kind"];
           setCustomShell(kind === "custom");
           if (kind !== "custom") void change("shell", { kind });
-        }}>{shellKinds.map(kind => <option key={kind} value={kind}>{label(`shell.${kind}`)}</option>)}</select>
+        }}>{shellKinds.map(kind => <option key={kind} value={kind} disabled={missing(kind)} aria-disabled={missing(kind) || undefined} aria-describedby={missing(kind) ? shellHintId(kind) : undefined}>{label(`shell.${kind}`)}</option>)}</select>
       </SettingsRow>
+      {!customShell && powerShellKinds.some(kind => kind === s.shell.kind) && <SettingsRow id={row("powershell_version")} label={label("powerShellVersion")}
+        description={label(available?.powershell7 === false ? "powerShellFallback" : "powerShellVersionDescription")}
+        hint={available?.powershell7 === false ? <a className="btn btn-link btn-sm" href="https://github.com/PowerShell/PowerShell/releases/latest" onClick={e => {
+          e.preventDefault(); void api.openUrl(e.currentTarget.href).catch(e => setLinkError(errorText(e)));
+        }}>{label("downloadPowerShell")}</a> : undefined}>
+        <div className="terminal-powershell" aria-describedby={shellKinds.filter(missing).map(shellHintId).join(" ") || undefined}>
+          <Segmented label={label("powerShellVersion")} value={s.shell.kind} options={powerShellKinds.map(value => ({ value,
+            label: value === "power_shell7" ? label("powerShell7") : label(`shell.${value}`), disabled: missing(value) }))}
+            onChange={kind => void change("shell", { kind })} />
+        </div>
+      </SettingsRow>}
+      {linkError && <p role="alert" className="settings-error">{linkError}</p>}
       {(customShell || s.shell.kind === "custom") && <TextRow id={row("shell_path")} label={label("shell_path")} description={description("shell_path")} value={s.shell.kind === "custom" ? s.shell.path : ""} error={errors[row("shell")]}
         onCommit={path => change("shell", { kind: "custom", path })} />}
     </SettingsGroup>

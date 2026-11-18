@@ -3,6 +3,20 @@ import type { EventPayload } from "./api";
 import { FakeApi } from "./fake";
 import { defaultSeed } from "./seed";
 
+// S-SE-3
+test("available shells are configurable, copied and logged without arguments", async () => {
+  const api = new FakeApi();
+  expect(await api.terminalAvailableShells()).toEqual({ windows_powershell: true, powershell7: true, git_bash: true, cmd: true });
+  api.availableShells.powershell7 = false;
+  const result = await api.terminalAvailableShells();
+  expect(result.powershell7).toBe(false);
+  result.cmd = false;
+  expect(api.availableShells.cmd).toBe(true);
+  api.failNext("terminalAvailableShells", "probe failed");
+  await expect(api.terminalAvailableShells()).rejects.toThrow("probe failed");
+  expect(api.calls[0]).toEqual({ name: "terminalAvailableShells", args: [] });
+});
+
 test("FakeApi pty echoes writes and can simulate exit", async () => {
   const api = new FakeApi(defaultSeed());
   const got: string[] = [];

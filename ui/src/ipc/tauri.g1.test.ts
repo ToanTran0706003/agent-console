@@ -3,6 +3,15 @@ import { TauriApi } from "./tauri";
 
 afterEach(() => vi.unstubAllGlobals());
 
+// S-SE-3
+it("probes available terminal shells without arguments", async () => {
+  const shells = { windows_powershell: true, powershell7: false, git_bash: false, cmd: true };
+  const invoke = vi.fn().mockResolvedValue(shells);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  expect(await new TauriApi().terminalAvailableShells()).toEqual(shells);
+  expect(invoke).toHaveBeenCalledWith("terminal_available_shells", {}, undefined);
+});
+
 // S-SE-12
 it("commit suggestions invoke the Rust command with camelCase sessionId and propagate errors", async () => {
   const api = new TauriApi();

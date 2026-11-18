@@ -1,5 +1,12 @@
 // --- T terminal, spawn environment, proxy ---
 export default {
+  "settings.t.missingShell": "Not installed. Install {name} to use it.",
+  "settings.t.powerShellVersion": "PowerShell version",
+  "settings.t.powerShellVersionDescription": "Choose between Windows PowerShell and PowerShell 7+ for new terminal panes.",
+  "settings.t.powerShellFallback": "Auto uses Windows PowerShell now and switches to PowerShell 7+ when installed.",
+  "settings.t.downloadPowerShell": "Download PowerShell 7+",
+  "settings.t.powerShell7": "PowerShell 7+",
+  "settings.t.proxyInvalid": "Proxy URL must use http, https, socks, socks4, socks5 or socks5h://host[:port] (optional trailing /; no credentials, path, query or fragment). Maximum 4096 characters.",
   "settings.t.pane": "Terminal",
   "settings.t.description": "Shell, appearance and terminal behaviour.",
   "settings.t.typography": "Typography",
@@ -83,7 +90,7 @@ export default {
   "settings.t.network": "Network",
   "settings.t.proxy_url": "Proxy URL",
   "settings.t.proxy_bypass": "Proxy bypass rules",
-  "settings.t.proxyHint": "Supports http, https and socks5. Leave empty to inherit the environment. Applies to the next launch.",
+  "settings.t.proxyHint": "Supports http, https, socks, socks4, socks5 and socks5h. Leave empty to inherit the environment. Applies to the next launch.",
   "settings.t.launch": "Launch environment",
   "settings.t.claude.args": "Claude arguments",
   "settings.t.claude.env": "Claude environment",
