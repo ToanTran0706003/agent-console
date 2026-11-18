@@ -66,7 +66,7 @@
   color: var(--status-success);
 }
 .tr-sys.no > span {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .tr-sys.ok .i, .tr-sys.no .i {
   margin-right: 4px;

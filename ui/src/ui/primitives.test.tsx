@@ -38,7 +38,8 @@ test.each(["light", "dark"])("%s: primitive sizes, focus and disabled states are
     act(() => control.focus());
     const style = getComputedStyle(control);
     expect(style.boxShadow).toContain("3px");
-    expect(style.borderTopColor).toBe(theme === "light" ? "rgb(140, 140, 140)" : "rgb(115, 115, 115)");
+    // --ring, 3:1 on every surface it is drawn on (UI_AUDIT_3: was #8c8c8c / #737373, 2.80 and 2.19:1 on selected rows)
+    expect(style.borderTopColor).toBe(theme === "light" ? "rgb(128, 128, 128)" : "rgb(148, 148, 148)");
   }
   const disabled = getComputedStyle(screen.getByRole("button", { name: "Disabled" }));
   expect(disabled.opacity).toBe("0.5");

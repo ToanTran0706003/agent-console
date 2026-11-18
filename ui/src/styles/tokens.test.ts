@@ -17,8 +17,8 @@ const themes = {
 describe("P1 design-system palette and compatibility", () => {
   test("both themes expose the colour and scale values agreed in the design system", () => {
     const specified = {
-      light: { "--background": "#ffffff", "--foreground": "#0a0a0a", "--sidebar": "#f5f5f5", "--primary": "#171717", "--primary-foreground": "#fafafa", "--muted-foreground": "#696969", "--ring": "#8c8c8c" },
-      dark: { "--background": "#0a0a0a", "--foreground": "#f0f0f0", "--sidebar": "#2a2a2a", "--primary": "#e5e5e5", "--primary-foreground": "#171717", "--muted-foreground": "#acacac", "--ring": "#737373" },
+      light: { "--background": "#ffffff", "--foreground": "#0a0a0a", "--sidebar": "#f5f5f5", "--primary": "#171717", "--primary-foreground": "#fafafa", "--muted-foreground": "#696969", "--ring": "#808080" },
+      dark: { "--background": "#0a0a0a", "--foreground": "#f0f0f0", "--sidebar": "#2a2a2a", "--primary": "#e5e5e5", "--primary-foreground": "#171717", "--muted-foreground": "#acacac", "--ring": "#949494" },
     };
     for (const [theme, actual] of Object.entries(themes)) {
       for (const [name, value] of Object.entries({ ...specified[theme as keyof typeof specified], "--radius-md": "8px", "--chat-max": "46rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
@@ -47,6 +47,7 @@ describe("P1 design-system palette and compatibility", () => {
   });
 
   test("text, placeholders, state, control edges and focus pairs meet WCAG in both themes", () => {
+    // the full table, with selected, hovered and tinted rows and see-through surfaces, is in a11y.test.tsx (S-GL-9)
     type RGB = [number, number, number];
     const colour = (name: string, palette: Record<string, string>): RGB => {
       const value = palette[`--${name}`];

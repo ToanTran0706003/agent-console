@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
-import { useT } from "../../i18n";
+import { t as translate, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
@@ -38,6 +38,12 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const deferredQuery = useDeferredValue(query);
   const results = searchSettings(deferredQuery, buildSettingsIndex(panes, registry, t));
   const close = () => useUi.getState().closeSettings();
+  // Closing brings the shell back without the control that opened Settings (it went with the shell): a focus left on the
+  // page goes to the sidebar's Settings entry, not to the top of the page (UI_AUDIT_3 finding 5).
+  useEffect(() => () => void requestAnimationFrame(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>(`.sidebar .nv[aria-label="${CSS.escape(translate("sidebar.settings"))}"]`)?.focus();
+  }), []);
 
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => {
