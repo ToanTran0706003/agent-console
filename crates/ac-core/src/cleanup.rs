@@ -4,7 +4,10 @@ use ts_rs::TS;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::Ordering, mpsc, Arc, Mutex, PoisonError};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex, PoisonError,
+};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -54,6 +57,8 @@ pub struct Candidate {
 pub struct Kept {
     pub session_id: String,
     pub cause: Cause,
+    #[serde(default)]
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -61,6 +66,9 @@ pub struct Kept {
 pub struct CleanupPreview {
     pub remove: Vec<Candidate>,
     pub kept: Vec<Kept>,
+    // RFC 3339 UTC, aligned with the scheduler's next automatic tick. None when all rules are off.
+    #[serde(default)]
+    pub next_run_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -70,6 +78,7 @@ pub enum Trigger {
     Manual,
     Startup,
     Hourly,
+    RuleChange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -77,6 +86,15 @@ pub enum Trigger {
 pub struct Removed {
     pub session_id: String,
     pub branch: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub reasons: Vec<Reason>,
+    #[serde(default)]
+    pub project: String,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub freed_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -94,6 +112,13 @@ pub struct CleanupRun {
     pub removed: Vec<Removed>,
     pub kept_count: usize,
     pub errors: Vec<CleanupError>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub freed_bytes: Option<u64>,
+    #[serde(default)]
+    pub kept: Vec<Kept>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 pub fn candidates(core: &Core) -> Result<CleanupPreview> {
@@ -107,7 +132,30 @@ pub fn run(
     core.cleanup.service.run(trigger, confirmed_ids)
 }
 pub fn confirm_rules(core: &Core) -> Result<()> {
-    core.cleanup.service.confirm()
+    if !core.cleanup.service.confirm()? {
+        return Ok(());
+    }
+    if let Some((sender, _)) = core
+        .cleanup
+        .thread
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
+        if !core
+            .cleanup
+            .service
+            .rule_change_pending
+            .swap(true, Ordering::SeqCst)
+        {
+            sender
+                .send(SchedulerMessage::RuleChange)
+                .map_err(|_| CoreError::Invalid("cleanup scheduler stopped".into()))?;
+        }
+        Ok(())
+    } else {
+        Err(CoreError::Invalid("cleanup scheduler stopped".into()))
+    }
 }
 
 /// Unix seconds; a backward clock adjustment never makes a run due early.
@@ -173,6 +221,47 @@ const NESTED_REPO_WALK: WalkLimits = WalkLimits {
     entries: 20_000,
     time: Duration::from_secs(2),
 };
+
+/// Best-effort logical file bytes, bounded independently of the protection walk. Links/reparse points contribute
+/// no target bytes. Failure, overflow or an exhausted allowance means unknown, never a reason to keep/delete.
+fn worktree_bytes(root: &Path, limits: WalkLimits) -> Option<u64> {
+    let mut walk = Walk::new(limits);
+    let meta = root.symlink_metadata().ok()?;
+    if is_link(&meta) || !meta.is_dir() {
+        return None;
+    }
+    let mut bytes = 0u64;
+    let mut pending = VecDeque::from([root.to_path_buf()]);
+    while let Some(dir) = pending.pop_front() {
+        if walk.spent() {
+            return None;
+        }
+        // Recheck queued directories before opening: never intentionally traverse a link/reparse point.
+        let meta = dir.symlink_metadata().ok()?;
+        if is_link(&meta) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&dir).ok()? {
+            if walk.spent() {
+                return None;
+            }
+            walk.entries_left -= 1;
+            let entry = entry.ok()?;
+            let meta = entry.metadata().ok()?;
+            if is_link(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                pending.push_back(entry.path());
+            } else if meta.is_file() {
+                bytes = bytes.checked_add(meta.len())?;
+            } else {
+                return None;
+            }
+        }
+    }
+    (!walk.out_of_time()).then_some(bytes)
+}
 
 /// A link of any kind is never walked: on Windows every reparse point (a junction or symlink, and the tags std does not
 /// call a symlink either), elsewhere a symlink. Its target is not part of the worktree, and removal only unlinks it.
@@ -275,6 +364,7 @@ struct PreviewConfirmation {
     revision: u64,
     hash: String,
     ids: Vec<String>,
+    confirmed: bool,
 }
 
 struct Service {
@@ -283,8 +373,11 @@ struct Service {
     sessions: Arc<SessionService>,
     pty: Arc<PtyManager>,
     preview: Mutex<Option<PreviewConfirmation>>,
+    rule_change_pending: AtomicBool,
     /// A field, not the constant, so a test can shrink it.
     nested_repo_walk: WalkLimits,
+    size_walk: WalkLimits,
+    next_run: Mutex<i64>,
 }
 
 impl Service {
@@ -479,6 +572,7 @@ impl Service {
                 Err(cause) => preview.kept.push(Kept {
                     session_id: session.id,
                     cause,
+                    title: session.title,
                 }),
             }
         }
@@ -492,8 +586,14 @@ impl Service {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let rules = self.settings.get()?.cleanup;
-        let preview = self.scan(&rules)?;
-        *self.preview.lock().unwrap_or_else(PoisonError::into_inner) = Some(PreviewConfirmation {
+        let mut preview = self.scan(&rules)?;
+        if rules.enabled() {
+            let at = *self.next_run.lock().unwrap_or_else(PoisonError::into_inner);
+            preview.next_run_at = chrono::DateTime::from_timestamp(at, 0)
+                .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        }
+        let mut previous = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut snapshot = PreviewConfirmation {
             revision: self.settings.cleanup_revision.load(Ordering::SeqCst),
             hash: rules.rules_hash(),
             ids: preview
@@ -501,20 +601,28 @@ impl Service {
                 .iter()
                 .map(|c| c.session_id.clone())
                 .collect(),
+            confirmed: false,
+        };
+        snapshot.confirmed = previous.as_ref().is_some_and(|p| {
+            p.confirmed
+                && p.revision == snapshot.revision
+                && p.hash == snapshot.hash
+                && p.ids == snapshot.ids
         });
+        *previous = Some(snapshot);
         Ok(preview)
     }
 
-    fn confirm(&self) -> Result<()> {
+    fn confirm(&self) -> Result<bool> {
         let _rules = self
             .settings
             .cleanup_lock
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut rules = self.settings.get()?.cleanup;
-        let preview = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut preview = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
         let preview = preview
-            .as_ref()
+            .as_mut()
             .filter(|p| {
                 p.revision == self.settings.cleanup_revision.load(Ordering::SeqCst)
                     && p.hash == rules.rules_hash()
@@ -522,6 +630,9 @@ impl Service {
             .ok_or_else(|| {
                 CoreError::Invalid("preview cleanup rules again before confirming".into())
             })?;
+        if preview.confirmed {
+            return Ok(false);
+        }
         // Confirmation never adds newly eligible IDs to the reviewed list.
         let current = self.scan(&rules)?;
         rules.confirmed_session_ids = preview
@@ -531,7 +642,9 @@ impl Service {
             .cloned()
             .collect();
         rules.confirmed_rules_hash = Some(preview.hash.clone());
-        self.save(rules)
+        self.save(rules)?;
+        preview.confirmed = true;
+        Ok(true)
     }
 
     /// Every write of the block by the service (receipts, confirmation). Pins of sessions that no longer exist are
@@ -556,20 +669,38 @@ impl Service {
     }
 
     fn run(&self, trigger: Trigger, confirmed_ids: Option<Vec<String>>) -> Result<CleanupRun> {
-        let _rules = self
-            .settings
-            .cleanup_lock
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut rules = self.settings.get()?.cleanup;
-        let preview = self.scan(&rules)?;
+        let lock = self.settings.cleanup_lock.lock();
+        let poisoned = lock.is_err();
+        let _rules = lock.unwrap_or_else(PoisonError::into_inner);
+        let rules = self.settings.get()?.cleanup;
         let mut receipt = CleanupRun {
             at: crate::ids::now_rfc3339(),
             trigger,
             removed: vec![],
-            kept_count: preview.kept.len() + preview.remove.len(),
+            kept_count: 0,
             errors: vec![],
+            freed_bytes: Some(0),
+            kept: vec![],
+            error: None,
         };
+        // Record failures before any removal. Recovering a poisoned guard is only for saving the failure receipt.
+        let preview = (|| {
+            if poisoned {
+                return Err(CoreError::Invalid("cleanup lock poisoned".into()));
+            }
+            let cwd = std::env::current_dir()?;
+            run_git(&cwd, &["--version"])?;
+            self.scan(&rules)
+        })();
+        let preview = match preview {
+            Ok(preview) => preview,
+            Err(error) => {
+                receipt.error = Some(error.to_string());
+                return self.record(rules, receipt);
+            }
+        };
+        receipt.kept_count = preview.kept.len() + preview.remove.len();
+        receipt.kept = preview.kept.into_iter().take(50).collect();
         let automatic = trigger != Trigger::Manual;
         if automatic && !rules.enabled() {
             return Ok(receipt);
@@ -595,6 +726,21 @@ impl Service {
                 let merged = self.merged(&session).map_err(|cause| {
                     CoreError::Invalid(format!("cleanup protection: {cause:?}"))
                 })?;
+                let removed = Removed {
+                    session_id: candidate.session_id.clone(),
+                    branch: candidate.branch.clone(),
+                    title: session.title.clone(),
+                    reasons: candidate.reasons.clone(),
+                    project: self
+                        .projects
+                        .get(&session.project_id)
+                        .map(|p| p.name)
+                        .unwrap_or_default(),
+                    freed_bytes: worktree_bytes(
+                        Path::new(&candidate.worktree_path),
+                        self.size_walk,
+                    ),
+                };
                 self.sessions
                     .delete_checked(&candidate.session_id, merged, &|session| {
                         self.classify(session, &rules, chrono::Utc::now().timestamp())
@@ -602,15 +748,17 @@ impl Service {
                             .map_err(|cause| {
                                 CoreError::Invalid(format!("cleanup protection: {cause:?}"))
                             })
-                    })
+                    })?;
+                Ok::<_, CoreError>(removed)
             })();
             match result {
-                Ok(_) => {
+                Ok(removed) => {
                     receipt.kept_count -= 1;
-                    receipt.removed.push(Removed {
-                        session_id: candidate.session_id.clone(),
-                        branch: candidate.branch.clone(),
-                    });
+                    receipt.freed_bytes = receipt
+                        .freed_bytes
+                        .zip(removed.freed_bytes)
+                        .and_then(|(total, bytes)| total.checked_add(bytes));
+                    receipt.removed.push(removed);
                 }
                 Err(error) => receipt.errors.push(CleanupError {
                     session_id: candidate.session_id.clone(),
@@ -618,6 +766,10 @@ impl Service {
                 }),
             }
         }
+        self.record(rules, receipt)
+    }
+
+    fn record(&self, mut rules: CleanupSettings, receipt: CleanupRun) -> Result<CleanupRun> {
         rules.runs.insert(0, receipt.clone());
         rules.runs.truncate(20);
         self.save(rules)?;
@@ -625,9 +777,14 @@ impl Service {
     }
 }
 
+enum SchedulerMessage {
+    Stop,
+    RuleChange,
+}
+
 pub(crate) struct Scheduler {
     service: Arc<Service>,
-    thread: Mutex<Option<(mpsc::Sender<()>, JoinHandle<()>)>>,
+    thread: Mutex<Option<(mpsc::Sender<SchedulerMessage>, JoinHandle<()>)>>,
 }
 
 impl Scheduler {
@@ -643,7 +800,10 @@ impl Scheduler {
             sessions,
             pty,
             preview: Mutex::new(None),
+            rule_change_pending: AtomicBool::new(false),
             nested_repo_walk: NESTED_REPO_WALK,
+            size_walk: NESTED_REPO_WALK,
+            next_run: Mutex::new(chrono::Utc::now().timestamp() + 3600),
         });
         let runner = service.clone();
         let (stop, rx) = mpsc::channel();
@@ -656,9 +816,24 @@ impl Scheduler {
                 }
             }
             let mut last_run = Some(chrono::Utc::now().timestamp());
-            while let Err(mpsc::RecvTimeoutError::Timeout) =
-                rx.recv_timeout(Duration::from_secs(60))
-            {
+            *runner
+                .next_run
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = last_run.unwrap() + 3600;
+            let mut poll = Instant::now() + Duration::from_secs(60);
+            loop {
+                match rx.recv_timeout(poll.saturating_duration_since(Instant::now())) {
+                    Ok(SchedulerMessage::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Ok(SchedulerMessage::RuleChange) => {
+                        // One queued request may accumulate while this run is executing.
+                        runner.rule_change_pending.store(false, Ordering::SeqCst);
+                        if let Err(error) = runner.run(Trigger::RuleChange, None) {
+                            tracing::warn!(%error, "rule-change cleanup failed");
+                        }
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
                 let now = chrono::Utc::now().timestamp();
                 if due(now, last_run) {
                     match runner.settings.get() {
@@ -672,6 +847,15 @@ impl Scheduler {
                         _ => (),
                     }
                 }
+                poll = Instant::now() + Duration::from_secs(60);
+                let next_poll = chrono::Utc::now().timestamp() + 60;
+                let due_at = last_run.unwrap_or(now) + 3600;
+                let ticks = (due_at - next_poll).max(0).div_euclid(60)
+                    + i64::from((due_at - next_poll).max(0) % 60 != 0);
+                *runner
+                    .next_run
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = next_poll + ticks * 60;
             }
         });
         let _ = started.recv();
@@ -688,7 +872,7 @@ impl Scheduler {
             .unwrap_or_else(PoisonError::into_inner)
             .take()
         {
-            let _ = stop.send(());
+            let _ = stop.send(SchedulerMessage::Stop);
             let _ = handle.join();
         }
     }
@@ -708,6 +892,334 @@ mod tests {
     use crate::model::{AddProjectInput, CreateSessionInput, Session, SettingsPatch};
     use crate::settings_blocks::{cleanup::KeepWhen, CleanupSettings};
     use crate::testing::TestRepo;
+
+    // S-SE-13: receipts survive deletion of the session and retain the reasons and measured bytes.
+    #[test]
+    fn wc2_receipt_keeps_removed_metadata_and_bytes() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        assert!(f.core.sessions.get(&s.id).is_err());
+        let value = serde_json::to_value(&receipt).unwrap();
+        let removed = &value["removed"][0];
+        assert_eq!(removed["title"], s.title);
+        assert_eq!(
+            removed["project"],
+            f.core.projects.get(&f.project).unwrap().name
+        );
+        assert_eq!(removed["reasons"], serde_json::json!(["unchanged"]));
+        assert!(
+            removed["freed_bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0),
+            "{value}"
+        );
+        assert_eq!(value["freed_bytes"], removed["freed_bytes"]);
+        assert_eq!(value["kept"], serde_json::json!([]));
+        assert_eq!(value["error"], serde_json::Value::Null);
+    }
+
+    // S-SE-13: old on-disk receipts have none of the new fields.
+    #[test]
+    fn wc2_old_receipt_decodes_with_defaults() {
+        let receipt: CleanupRun = serde_json::from_str(
+            r#"{
+            "at":"2026-11-18T01:00:00Z","trigger":"manual",
+            "removed":[{"session_id":"old","branch":"feature/old"}],
+            "kept_count":3,"errors":[]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(receipt.removed[0].title, "");
+        assert_eq!(receipt.removed[0].project, "");
+        assert!(receipt.removed[0].reasons.is_empty());
+        assert_eq!(receipt.removed[0].freed_bytes, None);
+        assert_eq!(receipt.freed_bytes, None);
+        assert!(receipt.kept.is_empty());
+        assert_eq!(receipt.error, None);
+    }
+
+    // S-SE-13: byte accounting returns unknown on unreadable paths or exhausted budgets.
+    #[test]
+    fn wc2_bytes_are_bounded_and_exact_for_small_trees() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("nested")).unwrap();
+        std::fs::write(dir.path().join("a"), b"abc").unwrap();
+        std::fs::write(dir.path().join("nested/b"), b"12345").unwrap();
+        let measure = |entries, time| worktree_bytes(dir.path(), WalkLimits { entries, time });
+        assert_eq!(measure(10, Duration::from_secs(60)), Some(8));
+        assert_eq!(measure(1, Duration::from_secs(60)), None);
+        assert_eq!(measure(10, Duration::ZERO), None);
+        assert_eq!(
+            worktree_bytes(&dir.path().join("missing"), NESTED_REPO_WALK),
+            None
+        );
+    }
+
+    // S-SE-13: junction targets are never counted, including a root that is itself a reparse point.
+    #[cfg(windows)]
+    #[test]
+    fn wc2_bytes_do_not_follow_junctions() {
+        let root = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        std::fs::write(source.path().join("external"), b"never count these bytes").unwrap();
+        std::fs::write(root.path().join("own"), b"abc").unwrap();
+        let link = root.path().join("linked");
+        junction(&link, source.path());
+        assert_eq!(worktree_bytes(root.path(), NESTED_REPO_WALK), Some(3));
+        assert_eq!(worktree_bytes(&link, NESTED_REPO_WALK), None);
+        assert!(source.path().join("external").exists());
+    }
+
+    // S-SE-13: byte measurement is optional data and may never veto a checked removal.
+    #[test]
+    fn wc2_unknown_bytes_do_not_block_deletion() {
+        let f = Fixture::new();
+        let s = f.session();
+        let rules = CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        };
+        f.rules(rules);
+        let service = Service {
+            settings: Arc::clone(&f.core.settings),
+            projects: Arc::clone(&f.core.projects),
+            sessions: Arc::clone(&f.core.sessions),
+            pty: Arc::clone(&f.core.pty),
+            preview: Mutex::new(None),
+            rule_change_pending: AtomicBool::new(false),
+            nested_repo_walk: NESTED_REPO_WALK,
+            size_walk: WalkLimits {
+                entries: 0,
+                time: Duration::ZERO,
+            },
+            next_run: Mutex::new(0),
+        };
+        let receipt = service
+            .run(Trigger::Manual, Some(vec![s.id.clone()]))
+            .unwrap();
+        assert_eq!(receipt.removed[0].session_id, s.id);
+        assert_eq!(receipt.removed[0].freed_bytes, None);
+        assert_eq!(receipt.freed_bytes, None);
+        assert!(f.core.sessions.get(&s.id).is_err());
+    }
+
+    // S-SE-13: keep a useful, bounded explanation of protected worktrees, not just the number.
+    #[test]
+    fn wc2_kept_receipt_has_title_and_cause() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            pinned: vec![s.id.clone()],
+            ..Default::default()
+        });
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        let value = serde_json::to_value(receipt).unwrap();
+        assert_eq!(value["kept"][0]["session_id"], s.id);
+        assert_eq!(value["kept"][0]["cause"], "pinned");
+        assert_eq!(value["kept"][0]["title"], s.title);
+    }
+
+    // S-SE-13: receipts list at most 50 kept rows while preserving the full count.
+    #[test]
+    fn wc2_kept_receipt_is_capped_at_fifty() {
+        let f = Fixture::new();
+        let s = f.session();
+        for n in 0..51 {
+            f.core.db.conn().execute(
+                "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,pinned) \
+                 SELECT ?1,project_id,worktree_id,host_id,?2,creature,agent,mode,state,created_at,updated_at,1 FROM sessions WHERE id=?3",
+                rusqlite::params![format!("kept-{n}"), format!("Title {n}"), s.id],
+            ).unwrap();
+        }
+        f.rules(CleanupSettings {
+            unchanged: true,
+            pinned: vec![s.id],
+            ..Default::default()
+        });
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![])).unwrap();
+        assert_eq!(receipt.kept_count, 52);
+        assert_eq!(receipt.kept.len(), 50);
+        assert!(receipt
+            .kept
+            .iter()
+            .all(|row| row.cause == Cause::Pinned && !row.title.is_empty()));
+    }
+
+    // S-SE-13: an aborted scan is a run failure, not a per-session deletion failure.
+    #[test]
+    fn wc2_scan_failure_is_a_persisted_run_error() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        f.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='not-a-state' WHERE id=?1",
+                [&s.id],
+            )
+            .unwrap();
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id])).unwrap();
+        assert!(receipt.error.is_some(), "{receipt:?}");
+        assert!(receipt.errors.is_empty());
+        assert!(receipt.removed.is_empty());
+        assert!(Path::new(&s.cwd).exists());
+        assert_eq!(f.core.settings.get().unwrap().cleanup.runs[0], receipt);
+    }
+
+    // S-SE-13: a poisoned cleanup lock must produce a failed receipt and never continue deleting.
+    #[test]
+    fn wc2_poisoned_lock_is_a_persisted_run_error() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = f.core.settings.cleanup_lock.lock().unwrap();
+            panic!("poison cleanup lock for test");
+        }));
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id])).unwrap();
+        assert!(
+            receipt
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("poison")),
+            "{receipt:?}"
+        );
+        assert!(receipt.removed.is_empty());
+        assert!(Path::new(&s.cwd).exists());
+        assert_eq!(f.core.settings.get().unwrap().cleanup.runs[0], receipt);
+    }
+
+    // S-SE-13: the preview exposes the scheduler's due time, only while some automatic rule is on.
+    #[test]
+    fn wc2_preview_exposes_next_automatic_tick() {
+        let f = Fixture::new();
+        let off = serde_json::to_value(candidates(&f.core).unwrap()).unwrap();
+        assert_eq!(off.get("next_run_at"), Some(&serde_json::Value::Null));
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let before = chrono::Utc::now();
+        let on = serde_json::to_value(candidates(&f.core).unwrap()).unwrap();
+        let next =
+            chrono::DateTime::parse_from_rfc3339(on["next_run_at"].as_str().expect("next tick"))
+                .unwrap();
+        assert!(next > before);
+        assert!(next <= before + chrono::Duration::hours(1));
+        assert_eq!(
+            serde_json::to_value(candidates(&f.core).unwrap()).unwrap()["next_run_at"],
+            on["next_run_at"]
+        );
+    }
+
+    // S-SE-13: confirming reviewed rules queues an immediate background run with its own trigger.
+    #[test]
+    fn wc2_confirm_runs_immediately_after_rule_change() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let runs = f.core.settings.get().unwrap().cleanup.runs;
+            if let Some(receipt) = runs.first() {
+                assert_eq!(
+                    serde_json::to_value(receipt).unwrap()["trigger"],
+                    "rule_change"
+                );
+                assert_eq!(receipt.removed[0].session_id, s.id);
+                break;
+            }
+            assert!(Instant::now() < deadline, "no rule-change receipt");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // S-SE-13: repeated confirmation of the same reviewed snapshot must not evict useful receipts.
+    #[test]
+    fn wc2_repeated_confirms_record_one_rule_change() {
+        let f = Fixture::new();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        for _ in 0..30 {
+            confirm_rules(&f.core).unwrap();
+        }
+        // Refreshing an identical preview must not make the snapshot new again.
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        // Stop drains the messages already queued; assertions need no timing guesses.
+        f.core.cleanup.stop();
+        let runs = f.core.settings.get().unwrap().cleanup.runs;
+        assert_eq!(runs.len(), 1, "repeated confirms created extra receipts");
+        assert_eq!(runs[0].trigger, Trigger::RuleChange);
+    }
+
+    // S-SE-13: confirmation returns even if the subsequent removal blocks in the runtime.
+    #[test]
+    fn wc2_rule_change_removal_is_off_the_callers_thread() {
+        struct BlockingStop {
+            entered: mpsc::Sender<()>,
+            release: Mutex<Option<mpsc::Receiver<()>>>,
+        }
+        impl crate::sessions::runtime::SessionRuntime for BlockingStop {
+            fn start(&self, _: &Session) -> Result<()> {
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                false
+            }
+            fn stop(&self, _: &str) -> Result<()> {
+                if let Some(release) = self.release.lock().unwrap().take() {
+                    self.entered.send(()).unwrap();
+                    release
+                        .recv_timeout(Duration::from_secs(60))
+                        .map_err(|_| CoreError::Invalid("test runtime was not released".into()))?;
+                }
+                Ok(())
+            }
+        }
+        let (entered, entering) = mpsc::channel();
+        let (release, releasing) = mpsc::channel();
+        let f = Fixture::with_runtime(Arc::new(BlockingStop {
+            entered,
+            release: Mutex::new(Some(releasing)),
+        }));
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let blocked = entering.recv_timeout(Duration::from_secs(60)).is_ok();
+        let returned_before_removal = f.core.settings.get().unwrap().cleanup.runs.is_empty();
+        release.send(()).unwrap();
+        f.core.cleanup.stop();
+        assert!(blocked && returned_before_removal);
+        let receipt = &f.core.settings.get().unwrap().cleanup.runs[0];
+        assert_eq!(receipt.trigger, Trigger::RuleChange);
+        assert_eq!(receipt.removed[0].session_id, s.id);
+    }
 
     struct Fixture {
         core: Core,
@@ -1048,13 +1560,9 @@ mod tests {
             ]),
         )
         .unwrap();
-        assert_eq!(
-            r.removed,
-            vec![Removed {
-                session_id: second.id.clone(),
-                branch: second.worktree.unwrap().branch
-            }]
-        );
+        assert_eq!(r.removed.len(), 1);
+        assert_eq!(r.removed[0].session_id, second.id);
+        assert_eq!(r.removed[0].branch, second.worktree.unwrap().branch);
         assert_eq!(r.kept_count, 1);
         assert!(f.core.sessions.get(&first.id).is_ok());
         assert!(f.core.sessions.get(&second.id).is_err());
@@ -1088,7 +1596,8 @@ mod tests {
             .is_empty());
         assert!(confirm_rules(&f.core).is_err());
         candidates(&f.core).unwrap();
-        confirm_rules(&f.core).unwrap();
+        // This test isolates hourly scope; background rule-change execution is covered by wc2_confirm_runs_immediately.
+        f.core.cleanup.service.confirm().unwrap();
         let unseen = f.session();
         assert_eq!(
             run(&f.core, Trigger::Hourly, None).unwrap().removed.len(),
@@ -1116,7 +1625,7 @@ mod tests {
             "a preview from before a rule change must expire"
         );
         candidates(&f.core).unwrap();
-        confirm_rules(&f.core).unwrap();
+        f.core.cleanup.service.confirm().unwrap();
         assert_eq!(
             run(&f.core, Trigger::Hourly, None).unwrap().removed.len(),
             1
@@ -1210,7 +1719,13 @@ mod tests {
             .conn()
             .execute("UPDATE sessions SET worktree_id=NULL WHERE id=?1", [&s.id])
             .unwrap();
-        assert_eq!(candidates(&f.core).unwrap(), CleanupPreview::default());
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty());
+        assert!(preview.kept.is_empty());
+        assert!(
+            preview.next_run_at.is_some(),
+            "the enabled scheduler still has a next tick"
+        );
     }
 
     struct RacingRuntime {
@@ -1274,7 +1789,8 @@ mod tests {
             ..Default::default()
         });
         candidates(&f.core).unwrap();
-        confirm_rules(&f.core).unwrap();
+        // Persist only: reopening below must be what starts this test's Startup run.
+        f.core.cleanup.service.confirm().unwrap();
         let unseen = f.session();
         // Replaying an old settings payload cannot erase confirmation or inject IDs.
         let mut payload = f.core.settings.get().unwrap().cleanup;
@@ -1653,10 +2169,13 @@ mod tests {
             sessions: Arc::clone(&f.core.sessions),
             pty: Arc::clone(&f.core.pty),
             preview: Mutex::new(None),
+            rule_change_pending: AtomicBool::new(false),
             nested_repo_walk: WalkLimits {
                 entries,
                 time: Duration::from_secs(60),
             },
+            size_walk: NESTED_REPO_WALK,
+            next_run: Mutex::new(chrono::Utc::now().timestamp() + 3600),
         };
         let roomy = service(3).scan(&rules).unwrap();
         assert_eq!(roomy.remove.len(), 1, "{roomy:?}");
@@ -1762,7 +2281,8 @@ mod tests {
             candidates(&f.core).unwrap().remove[0].reasons,
             vec![Reason::Merged, Reason::Inactive]
         );
-        confirm_rules(&f.core).unwrap();
+        // Rule narrowing is tested independently of the background run after public confirmation.
+        f.core.cleanup.service.confirm().unwrap();
         s
     }
 
@@ -1852,7 +2372,7 @@ mod tests {
             ..Default::default()
         });
         candidates(&f.core).unwrap();
-        confirm_rules(&f.core).unwrap();
+        f.core.cleanup.service.confirm().unwrap();
         let stored = f.core.settings.get().unwrap().cleanup;
         assert!(stored.pinned.is_empty(), "{:?}", stored.pinned);
         assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
@@ -1873,7 +2393,7 @@ mod tests {
             ..Default::default()
         });
         candidates(&f.core).unwrap();
-        confirm_rules(&f.core).unwrap();
+        f.core.cleanup.service.confirm().unwrap();
         let mut rules = f.core.settings.get().unwrap().cleanup;
         rules.pinned.push("deleted".into());
         f.rules(rules);

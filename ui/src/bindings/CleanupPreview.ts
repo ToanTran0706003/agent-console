@@ -2,4 +2,4 @@
 import type { Candidate } from "./Candidate";
 import type { Kept } from "./Kept";
 
-export type CleanupPreview = { remove: Array<Candidate>, kept: Array<Kept>, };
+export type CleanupPreview = { remove: Array<Candidate>, kept: Array<Kept>, next_run_at: string | null, };
