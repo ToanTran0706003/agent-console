@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Provider } from "../../bindings/Provider";
 import { useT, type Key } from "../../i18n";
 import { errorText } from "../../ipc/errorText";
@@ -25,6 +25,8 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const systemOption = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let live = true;
     setLoadError(null);
@@ -33,6 +35,15 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
       .catch(e => { if (live) setLoadError(errorText(e)); });
     return () => { live = false; };
   }, [provider, loadAttempt]);
+  useLayoutEffect(() => {
+    if (loadError !== null && loadAttempt > 0 && document.activeElement === systemOption.current)
+      retryButton.current?.focus();
+  }, [loadError, loadAttempt]);
+  const retryLoad = () => {
+    systemOption.current?.focus();
+    setLoadError(null);
+    setLoadAttempt(n => n + 1);
+  };
   const active = accounts.find(a => a.is_default);
   const signedOut = (a: typeof accounts[number]) => provider === "claude" && typeof statuses[statusKey(provider, a.config_dir)] === "object" && (statuses[statusKey(provider, a.config_dir)] as { state: string }).state !== "logged_in";
   const rows = Object.values(byKey).filter(s => s.provider === provider && Number.isFinite(s.used_percent));
@@ -83,11 +94,11 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
     </div> },
     { kind: "head", label: t("accounts.accountHeading", { provider: t(`status.provider.${provider}`) }) },
     { kind: "custom", node: <div className="account-switch-list">
-      <button className="menu-item" type="button" role="menuitemradio" aria-checked={!active} aria-disabled={!active || busy || !!pending} onClick={() => { if (active) select(null); }}><span className="ck">{!active && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{t("accounts.system")}</span></button>
+      <button ref={systemOption} className="menu-item" type="button" role="menuitemradio" aria-checked={!active} aria-disabled={!active || busy || !!pending} onClick={() => { if (active) select(null); }}><span className="ck">{!active && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{t("accounts.system")}</span></button>
       {accounts.filter(a => !signedOut(a)).map(a => <button className="menu-item" key={a.id} type="button" role="menuitemradio" aria-checked={a.is_default} aria-disabled={a.is_default || busy || !!pending} onClick={() => { if (!a.is_default) select(a.id); }}><span className="ck">{a.is_default && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{accountDisplayLabel(a, accounts)}</span></button>)}
       {accounts.some(signedOut) && <><h4>{t("accounts.signedOut")}</h4>{accounts.filter(signedOut).map(a => <div key={a.id} className="signed-out-account"><span className="usage-account-name">{a.label}<small>{t("accounts.signInNeeded")}</small></span><button className="btn btn-ghost btn-xs" type="button" role="menuitem" disabled={busy || !!pending} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>{t("accounts.signIn")}</button></div>)}</>}
       {pending && <button className="menu-item" type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
-      {loadError !== null && <ErrorState title={t("accounts.loadFailed")} detail={loadError} onRetry={() => setLoadAttempt(n => n + 1)} />}
+      {loadError !== null && <ErrorState title={t("accounts.loadFailed")} detail={loadError} onRetry={retryLoad} retryRef={retryButton} />}
       {error && <p role="alert" className="usage-error">{error}</p>}
     </div> },
     { kind: "sep" },

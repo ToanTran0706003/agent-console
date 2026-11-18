@@ -56,7 +56,7 @@ export function FilesView(props: { sessionId: string }) {
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[sessionId]);
-  const { dirs, open, error, failedDir } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
+  const { dirs, open, error, failedDir, refreshing } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
   const { status } = useSessionChanges(sessionId);
   const viewer = useUi(s => s.viewer);
   const showGitIgnored = useSettings(s => s.settings?.appearance.show_git_ignored ?? true);
@@ -134,6 +134,7 @@ export function FilesView(props: { sessionId: string }) {
       </header>
       <div className="fl-body">
         {error !== null ? <ErrorState title={t(failedDir ? "error.folderLoad" : "error.filesLoad")} detail={error}
+          retrying={failedDir ? open.has(failedDir) : refreshing}
           onRetry={() => {
             const files = useFiles.getState();
             const current = files.bySession[sessionId];

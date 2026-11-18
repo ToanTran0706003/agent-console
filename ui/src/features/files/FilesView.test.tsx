@@ -159,6 +159,28 @@ test("S-GL-12 a failed files load shows diagnostics and retry restores the tree"
   expect(listed(api)).toEqual(["", ""]);
 });
 
+// S-GL-12
+test("a late failed Files retry cannot overwrite a newer successful refresh", async () => {
+  const api = new FakeApi();
+  api.failNext("filesList", "initial error");
+  const { user } = await renderFiles(api);
+  const retry = within(await screen.findByRole("alert")).getByRole("button", { name: "Thử lại" });
+  let rejectRetry!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => { rejectRetry = reject; });
+  vi.spyOn(api, "filesList").mockReturnValueOnce(pending);
+
+  await user.click(retry);
+  const busy = retry.getAttribute("aria-busy");
+  const disabled = (retry as HTMLButtonElement).disabled;
+  await user.click(screen.getByRole("button", { name: "Làm mới" }));
+  await screen.findByRole("treeitem", { name: /README\.md/ });
+  await act(async () => { rejectRetry(new Error("stale error")); });
+
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("treeitem", { name: /README\.md/ })).toBeInTheDocument();
+  expect({ busy, disabled }).toEqual({ busy: "true", disabled: true });
+});
+
 test("S-GL-12 a failed folder load retries that folder without clearing the tree", async () => {
   const { api, user } = await renderFiles();
   const folder = await screen.findByRole("treeitem", { name: "src" });

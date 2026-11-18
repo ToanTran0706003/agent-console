@@ -5,7 +5,7 @@ import { errorText } from "../ipc/errorText";
 import { resetters } from "./registry";
 
 /** What the Files tab knows of one session's folder: the folders it has read (by path, "" is the root), which are open, and what went wrong. */
-export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: string | null; failedDir?: string };
+export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: string | null; failedDir?: string; refreshing?: boolean };
 
 /** What a session that was never asked about has. One object, so a selector that returns it does not re-render. */
 export const EMPTY_FILES: FilesEntry = { dirs: {}, open: new Set(), error: null };
@@ -26,6 +26,7 @@ const without = (set: ReadonlySet<string>, item: string) => new Set([...set].fil
  * make the user open them again. A folder is read when it is first opened and whenever the tab refreshes.
  */
 export const useFiles = create<FilesState>()((set, get) => {
+  const latestRefresh = new Map<string, symbol>();
   const patch = (id: string, change: (entry: FilesEntry) => Partial<FilesEntry>) =>
     set(s => {
       const entry = s.bySession[id] ?? EMPTY_FILES;
@@ -46,7 +47,10 @@ export const useFiles = create<FilesState>()((set, get) => {
       }
     },
     refresh: async (api, id) => {
+      const request = Symbol();
+      latestRefresh.set(id, request);
       const loaded = Object.keys(get().bySession[id]?.dirs ?? {}).filter(dir => dir !== "");
+      patch(id, () => ({ refreshing: true }));
       const answers = await Promise.all(
         ["", ...loaded].map(async dir => {
           try {
@@ -56,6 +60,8 @@ export const useFiles = create<FilesState>()((set, get) => {
           }
         }),
       );
+      if (latestRefresh.get(id) !== request) return;
+      latestRefresh.delete(id);
       patch(id, entry => {
         const dirs = { ...entry.dirs };
         let open = entry.open;
@@ -68,10 +74,13 @@ export const useFiles = create<FilesState>()((set, get) => {
             open = without(open, answer.dir);
           }
         }
-        return { dirs, open, error, failedDir: undefined };
+        return { dirs, open, error, failedDir: undefined, refreshing: false };
       });
     },
-    reset: () => set({ bySession: {} }),
+    reset: () => {
+      latestRefresh.clear();
+      set({ bySession: {} });
+    },
   };
 });
 
