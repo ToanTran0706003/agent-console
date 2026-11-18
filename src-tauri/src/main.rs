@@ -120,6 +120,8 @@ fn main() {
             commands::app::settings_set,
             commands::background::background_import,
             commands::background::background_clear,
+            commands::app::keybindings_path,
+            commands::app::keybindings_reload,
             commands::cleanup::cleanup_preview,
             commands::cleanup::cleanup_run,
             commands::cleanup::cleanup_confirm_rules,

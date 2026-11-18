@@ -16,6 +16,8 @@ use crate::{CoreError, Result};
 pub struct SettingsService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
+    keybindings_path: Option<std::path::PathBuf>,
+    pub(crate) shortcuts_lock: Mutex<()>,
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
     pub(crate) background_lock: Mutex<()>,
@@ -33,6 +35,8 @@ impl SettingsService {
         SettingsService {
             db,
             sink,
+            keybindings_path: None,
+            shortcuts_lock: Mutex::new(()),
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
             background_lock: Mutex::new(()),
@@ -44,6 +48,11 @@ impl SettingsService {
             #[cfg(test)]
             before_write_hook: None,
         }
+    }
+
+    pub(crate) fn with_keybindings_file(mut self, path: std::path::PathBuf) -> Self {
+        self.keybindings_path = Some(path);
+        self
     }
 
     /// The defaults with every stored value laid over them. A key this build does not know
@@ -73,6 +82,11 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        let _shortcuts = patch.shortcuts.as_ref().map(|_| {
+            self.shortcuts_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
         let _cleanup = patch.cleanup.as_ref().map(|_| {
             self.cleanup_lock
                 .lock()
@@ -117,7 +131,7 @@ impl SettingsService {
         )
     }
 
-    fn set_inner(
+    pub(crate) fn set_inner(
         &self,
         mut patch: SettingsPatch,
         trusted_cleanup: bool,
@@ -323,6 +337,11 @@ impl SettingsService {
             }
         }
         let saved = self.get()?;
+        if touched.contains_key("shortcuts") {
+            if let Some(path) = &self.keybindings_path {
+                crate::keybindings_file::write_or_warn(path, &saved.shortcuts);
+            }
+        }
         self.sink.emit(CoreEvent::SettingsChanged(saved.clone()));
         if moved_projects > 0 {
             let projects =
