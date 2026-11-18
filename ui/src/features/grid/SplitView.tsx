@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
@@ -12,7 +12,7 @@ import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { GridPane } from "./GridPane";
-import { filterGrid, GRID_FILTERS, gridColumns, type GridFilter } from "./layout";
+import { filterGrid, GRID_FILTERS, GRID_PAGE, gridColumns, type GridFilter } from "./layout";
 import "./grid.css";
 
 /** How long a burst of events of a session is waited out before its pane reads it again. */
@@ -84,26 +84,43 @@ export function SplitView() {
   const byId = useSessions(s => s.byId);
   const hostId = useUi(s => s.hostFilter);
   const [filter, setFilter] = useState<GridFilter>("all");
+  const [limit, setLimit] = useState(GRID_PAGE);
+  const [pageHost, setPageHost] = useState(hostId);
+  const section = useRef<HTMLElement>(null);
+  const focusId = useRef<string | null>(null);
   // the ring sits on a session (so it stays on it when the panes change places); `index` is where it goes when that session leaves
   const [cursor, setCursor] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
+  // Reset before committing: an effect would briefly peek the previous page size on the new host.
+  if (pageHost !== hostId) {
+    setPageHost(hostId);
+    setLimit(GRID_PAGE);
+    setCursor({ id: null, index: 0 });
+  }
   const all = useMemo(() => Object.values(byId), [byId]);
   const counts = useMemo(() => Object.fromEntries(GRID_FILTERS.map(f => [f, filterGrid(all, f, hostId).length])) as Record<GridFilter, number>, [all, hostId]);
   const shown = useMemo(() => filterGrid(all, filter, hostId), [all, filter, hostId]);
-  const peeks = usePeeks(shown.map(s => s.id));
+  const visible = shown.slice(0, limit);
+  const peeks = usePeeks(visible.map(s => s.id));
+  useLayoutEffect(() => {
+    if (focusId.current === null) return;
+    section.current?.querySelector<HTMLButtonElement>(`[data-session-id="${CSS.escape(focusId.current)}"] .gp-title`)?.focus();
+    focusId.current = null;
+  }, [visible]);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const answered = useRef(new Set<string>());
 
-  const columns = gridColumns(shown.length);
-  const found = cursor.id === null ? -1 : shown.findIndex(s => s.id === cursor.id);
-  const index = Math.max(0, Math.min(found >= 0 ? found : cursor.index, shown.length - 1));
-  const current: Session | undefined = shown[index];
+  const columns = gridColumns(visible.length);
+  const found = cursor.id === null ? -1 : visible.findIndex(s => s.id === cursor.id);
+  const index = Math.max(0, Math.min(found >= 0 ? found : cursor.index, visible.length - 1));
+  const current: Session | undefined = visible[index];
 
   const select = (to: number) => {
-    const i = Math.max(0, Math.min(to, shown.length - 1));
-    setCursor({ id: shown[i]?.id ?? null, index: i });
+    const i = Math.max(0, Math.min(to, visible.length - 1));
+    setCursor({ id: visible[i]?.id ?? null, index: i });
   };
   const choose = (f: GridFilter) => {
     setFilter(f);
+    setLimit(GRID_PAGE);
     setCursor({ id: null, index: 0 });
   };
   const open = (s: Session) => useUi.getState().openSession(s.id);
@@ -120,7 +137,7 @@ export function SplitView() {
   };
 
   // S-SV-4. `useHotkey` leaves the letters to a field while the user types in one and stays silent behind a dialog.
-  const keys = { enabled: shown.length > 0 };
+  const keys = { enabled: visible.length > 0 };
   useHotkey("arrowright", () => select(index + 1), keys);
   useHotkey("arrowleft", () => select(index - 1), keys);
   useHotkey("arrowdown", () => select(index + columns), keys);
@@ -143,7 +160,7 @@ export function SplitView() {
   );
 
   return (
-    <section className="split" aria-label={t("sidebar.splitView")}>
+    <section ref={section} className="split" aria-label={t("sidebar.splitView")}>
       <div className="gbar">
         <div className="gcount">
           <Icon name="terminal" size={16} />
@@ -165,7 +182,7 @@ export function SplitView() {
         <p className="gnone">{t("grid.empty")}</p>
       ) : (
         <div className="gridv" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-          {shown.map((s, i) => (
+          {visible.map((s, i) => (
             <GridPane
               key={s.id}
               session={s}
@@ -182,6 +199,14 @@ export function SplitView() {
           ))}
         </div>
       )}
+      {shown.length > limit ? (
+        <button type="button" className="btn btn-outline btn-sm gmore" onClick={() => {
+          const next = shown[limit]!;
+          focusId.current = next.id;
+          setCursor({ id: next.id, index: limit });
+          setLimit(limit + GRID_PAGE);
+        }}>{t("grid.more", { n: Math.min(GRID_PAGE, shown.length - limit) })}</button>
+      ) : null}
     </section>
   );
 }

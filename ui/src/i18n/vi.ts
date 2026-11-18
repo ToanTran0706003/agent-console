@@ -612,4 +612,11 @@ export const vi: Record<keyof typeof en, string> = {
   // --- C5 errors ---
   "error.agent": "Agent gặp lỗi",
   "notice.agent_error": "Agent gặp lỗi",
+
+  // --- UI_AUDIT_3 ---
+  "files.more": "Hiện thêm {n} tệp",
+  "grid.more": "Hiện thêm {n} phiên",
+  "terminal.inputLabel": "Terminal. Nhấn Ctrl+Tab để rời khỏi terminal.",
+  "terminal.tooMuchOutput": "Quá nhiều nội dung để đọc to. Di chuyển qua từng dòng để đọc.",
+  "announce.session": "{title}: {state}",
 };

@@ -41,12 +41,15 @@ resetters.push(() => {
   useFlash.setState({ text: null, messages: [] });
 });
 
-/** Mount once; each message owns its live-region priority and timeout. */
+/**
+ * Mount once. The stack is on the page from the start, empty: a polite live region only speaks what is added to it after
+ * it exists, so a region born with its first toast is often not read (UI_AUDIT_3 finding 4). An error is also an alert.
+ */
 export function Flash() {
   const t = useT();
   const messages = useFlash(state => state.messages);
-  return messages.length === 0 ? null : createPortal(
-    <div className="flash-stack">
+  return createPortal(
+    <div className="flash-stack" aria-live="polite" aria-relevant="additions text">
       {messages.map(message => {
         const kind = message.kind ?? "info";
         return <div key={message.id} className={`flash flash-${kind}`} role={kind === "error" ? "alert" : "status"} aria-live={kind === "error" ? "assertive" : "polite"}>

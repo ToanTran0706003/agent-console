@@ -74,4 +74,4 @@
   text-align: center;
 }
 .startup-failure h1 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
-.startup-failure p { max-width: 640px; margin: 0; color: var(--destructive); font-family: var(--font-mono); font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.startup-failure p { max-width: 640px; margin: 0; color: var(--destructive-text); font-family: var(--font-mono); font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }

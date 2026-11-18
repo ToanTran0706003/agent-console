@@ -51,7 +51,7 @@
 .settings-control > form, .settings-control > div { width: 100%; }
 .settings-description, .settings-error { margin: 4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .settings-description { color: var(--muted-foreground); }
-.settings-error { color: var(--destructive); }
+.settings-error { color: var(--destructive-text); }
 /* an empty list: one muted line inside the list's card (Settings audit, finding 6) */
 .settings-empty { margin: 0; padding: var(--space-4) 0; }
 .settings-control > .input[readonly] { text-overflow: ellipsis; }
@@ -62,10 +62,12 @@
 .settings-shortcuts th, .settings-shortcuts td { padding: 14px 0; border-top: 1px solid var(--border); text-align: left; font-size: 14px; line-height: 20px; font-weight: 500; }
 .settings-shortcuts tr:first-child > * { border-top: 0; }
 .settings-shortcuts td { text-align: right; width: 160px; }
-.settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius-md); color: var(--destructive); background: color-mix(in srgb, var(--destructive) 8%, transparent); font-size: 12px; line-height: 16px; }
+.settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius-md); color: var(--destructive-text); background: color-mix(in srgb, var(--destructive) 8%, transparent); font-size: 12px; line-height: 16px; }
 .settings-confirm > span { flex-basis: 100%; }
 .settings-target-highlight { border-radius: 8px; animation: settings-target-fade 3s ease-out; }
 @keyframes settings-target-fade { from { background-color: var(--accent); } to { background-color: transparent; } }
+/* no fade under reduced motion: the target keeps a still fill until the class goes (SETTINGS_TARGET_HIGHLIGHT_MS) */
+@media (prefers-reduced-motion: reduce) { .settings-target-highlight { background-color: var(--accent); } }
 .settings-number { width: 96px; font-variant-numeric: tabular-nums; }
 .settings-control > .input.settings-color { width: 40px; flex: none; padding: 4px; } /* Orca: w-10 p-1 */
 .settings-control > .input.settings-color + .input.settings-color-hex { width: 96px; flex: none; }

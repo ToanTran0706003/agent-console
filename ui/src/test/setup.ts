@@ -7,6 +7,7 @@ import { setLanguage } from "../i18n";
 // tab gets this stand-in. TerminalView.test.tsx mocks the same modules itself, with a mock it can look into.
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
+    static strings = { promptLabel: "Terminal input", tooMuchOutput: "Too much output to announce" };
     cols = 80;
     rows = 24;
     options = {};

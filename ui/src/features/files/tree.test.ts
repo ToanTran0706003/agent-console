@@ -4,6 +4,26 @@ import type { FileEntry } from "../../bindings/FileEntry";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
 import { absolutePath, formatSize, isMarkdown, marksOf, rowsOf, rowsOfPaths } from "./tree";
+import { setLanguage } from "../../i18n";
+
+// S-DT-4
+test("folder pages cap visible entries independently, including the root", () => {
+  setLanguage("vi");
+  const entries = Array.from({ length: 1200 }, (_, i) => file(`src/f${i}`));
+  const dirs = { "": [dir("src")], src: entries };
+  const open = new Set(["src"]);
+  expect(rowsOf(dirs, open)).toHaveLength(502);
+  expect(rowsOf(dirs, open).at(-1)).toEqual({ kind: "more", path: "\u0000more:src", dir: "src", depth: 1, rest: 700 });
+  expect(rowsOf(dirs, open, true, new Map([["src", 1000]]))).toHaveLength(1002);
+  expect(rowsOf(dirs, open, true, new Map([["src", 1000]])).at(-1)).toMatchObject({ kind: "more", rest: 200 });
+  expect(rowsOf(dirs, open, true, new Map([["src", 1500]]))).toHaveLength(1201);
+  expect(rowsOf({ "": entries }, new Set())).toHaveLength(501);
+  expect(rowsOf({ "": entries.map((e, i) => ({ ...e, ignored: i < 800 })) }, new Set(), false)).toHaveLength(400);
+  const nested = rowsOf({ "": [dir("src"), ...entries], src: entries }, open);
+  expect(nested[1]?.path).toBe("src/f0");
+  expect(nested[501]).toMatchObject({ kind: "more", dir: "src", rest: 700 });
+  expect(nested.at(-1)).toMatchObject({ kind: "more", dir: "", rest: 701 });
+});
 
 const dir = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "dir", ignored: false });
 const file = (path: string): FileEntry => ({ name: path.split("/").at(-1)!, path, kind: "file", ignored: false });
@@ -24,18 +44,18 @@ test("hiding an ignored open folder removes all its descendants, and hiding a ne
   };
   const open = new Set(["dist", "src"]);
   expect(rowsOf(dirs, open, false).map(row => row.path)).toEqual(["src", "src/main.rs"]);
-  expect(rowsOf(dirs, open).filter(row => row.ignored).map(row => row.path)).toEqual(["dist", "dist/bundle.js", "src/build.log"]);
+  expect(rowsOf(dirs, open).filter(row => row.kind !== "more" && row.ignored).map(row => row.path)).toEqual(["dist", "dist/bundle.js", "src/build.log"]);
 });
 
 // S-DT-4
 test("the rows are the loaded entries, with the entries of each open folder right under it", () => {
   const dirs = { "": [dir("src"), dir("docs"), file("a.md")], src: [dir("src/q"), file("src/m.rs")], "src/q": [file("src/q/o.sql")] };
-  expect(rowsOf(dirs, new Set()).map(r => [r.path, r.depth, r.open])).toEqual([
+  expect(rowsOf(dirs, new Set()).map(r => [r.path, r.depth, r.kind !== "more" && r.open])).toEqual([
     ["src", 0, false],
     ["docs", 0, false],
     ["a.md", 0, false],
   ]);
-  expect(rowsOf(dirs, new Set(["src", "src/q"])).map(r => [r.path, r.depth, r.open])).toEqual([
+  expect(rowsOf(dirs, new Set(["src", "src/q"])).map(r => [r.path, r.depth, r.kind !== "more" && r.open])).toEqual([
     ["src", 0, true],
     ["src/q", 1, true],
     ["src/q/o.sql", 2, false],
@@ -47,7 +67,7 @@ test("the rows are the loaded entries, with the entries of each open folder righ
 
 // S-DT-4
 test("an open folder whose entries have not arrived yet shows none, and nothing is shown before the root arrives", () => {
-  expect(rowsOf({ "": [dir("src")] }, new Set(["src"])).map(r => [r.path, r.open])).toEqual([["src", true]]);
+  expect(rowsOf({ "": [dir("src")] }, new Set(["src"])).map(r => [r.path, r.kind !== "more" && r.open])).toEqual([["src", true]]);
   expect(rowsOf({}, new Set())).toEqual([]);
 });
 

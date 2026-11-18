@@ -63,14 +63,16 @@
 .gbar > .tooltip-trigger {
   margin-left: auto;
 }
+/* grows to fill the view (few panes stretch their rows) but never shrinks below its rows, so "show more" sits after them */
 .gridv {
   display: grid;
-  flex: 1;
+  flex: 1 0 auto;
   grid-auto-rows: minmax(150px, 1fr);
   gap: 12px;
   min-height: 0;
   padding: 16px;
 }
+.gmore { flex: none; align-self: center; margin: 0 0 16px; }
 .gnone {
   margin: 0;
   padding: 40px;
@@ -136,7 +138,7 @@
   color: var(--agent-question-text);
 }
 .gp-chip.fail {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .gp-chip.done {
   color: var(--status-success);
@@ -166,7 +168,7 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .gp-tool {
   color: var(--muted-foreground);

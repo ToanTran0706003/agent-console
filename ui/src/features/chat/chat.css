@@ -66,7 +66,7 @@
   color: var(--agent-question-text);
 }
 .ch-state.fail {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .ch-state.done {
   color: var(--status-success);
@@ -476,7 +476,7 @@
   color: var(--status-success);
 }
 .tg-st.failed, .tg-out, .tg-diff .del {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .tg-out {
   display: -webkit-box;
@@ -517,7 +517,7 @@
   overflow-wrap: anywhere;
 }
 .tr-sys.err > span {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 /* the CLI's own words under the translated error line, in the line's size */
 .tr-sys > .raw-detail {
@@ -582,4 +582,4 @@
   font-variant-numeric: tabular-nums;
 }
 .turn-diff-counts > :first-child { color: var(--status-success); }
-.turn-diff-counts > :last-child { color: var(--destructive); }
+.turn-diff-counts > :last-child { color: var(--destructive-text); }

@@ -4,7 +4,9 @@ import type { GitStatus } from "../../bindings/GitStatus";
 import type { Language } from "../../bindings/Language";
 
 /** One visible row of the Files tab's tree. `open` is for a folder: its entries are (or are being) shown below it. */
-export type Row = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean };
+export type EntryRow = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean };
+export type Row = EntryRow | { kind: "more"; path: string; dir: string; depth: number; rest: number };
+export const FOLDER_PAGE = 500;
 
 /** What the status of the worktree says about the tree: the letter of each changed file, and every folder that holds one. */
 export type Marks = { files: ReadonlyMap<string, string>; dirs: ReadonlySet<string> };
@@ -17,19 +19,22 @@ const compare = (a: string, b: string) => (lower(a) < lower(b) ? -1 : lower(a) >
  * The rows of the lazily loaded tree: the entries of `dir` (the root by default), and right under each open folder the
  * entries of that folder. A folder that is open but whose entries have not arrived yet has none below it.
  */
-export function rowsOf(dirs: Record<string, FileEntry[] | undefined>, open: ReadonlySet<string>, showGitIgnored = true, dir = "", depth = 0): Row[] {
-  return (dirs[dir] ?? []).flatMap(entry => {
-    if (entry.ignored && !showGitIgnored) return [];
+export function rowsOf(dirs: Record<string, FileEntry[] | undefined>, open: ReadonlySet<string>, showGitIgnored = true, limits: ReadonlyMap<string, number> = new Map(), dir = "", depth = 0): Row[] {
+  const entries = (dirs[dir] ?? []).filter(entry => showGitIgnored || !entry.ignored);
+  const limit = limits.get(dir) ?? FOLDER_PAGE;
+  const rows = entries.slice(0, limit).flatMap((entry): Row[] => {
     const isOpen = entry.kind === "dir" && open.has(entry.path);
     const row: Row = { ...entry, depth, open: isOpen };
-    return isOpen ? [row, ...rowsOf(dirs, open, showGitIgnored, entry.path, depth + 1)] : [row];
+    return isOpen ? [row, ...rowsOf(dirs, open, showGitIgnored, limits, entry.path, depth + 1)] : [row];
   });
+  if (entries.length > limit) rows.push({ kind: "more", path: "\u0000more:" + dir, dir, depth, rest: entries.length - limit });
+  return rows;
 }
 
 type Node = { dirs: Map<string, Node>; files: string[] };
 
 /** The rows for the filter box: the matched files with the folders above them, in the tree's order, every folder open. */
-export function rowsOfPaths(paths: readonly string[]): Row[] {
+export function rowsOfPaths(paths: readonly string[]): EntryRow[] {
   const root: Node = { dirs: new Map(), files: [] };
   for (const path of paths) {
     const parts = path.split("/");
@@ -41,12 +46,12 @@ export function rowsOfPaths(paths: readonly string[]): Row[] {
     }
     node.files.push(parts.at(-1)!);
   }
-  const walk = (node: Node, prefix: string, depth: number): Row[] => [
-    ...[...node.dirs.keys()].sort(compare).flatMap((name): Row[] => [
+  const walk = (node: Node, prefix: string, depth: number): EntryRow[] => [
+    ...[...node.dirs.keys()].sort(compare).flatMap((name): EntryRow[] => [
       { path: prefix + name, name, kind: "dir", ignored: false, depth, open: true },
       ...walk(node.dirs.get(name)!, `${prefix}${name}/`, depth + 1),
     ]),
-    ...node.files.sort(compare).map((name): Row => ({ path: prefix + name, name, kind: "file", ignored: false, depth, open: false })),
+    ...node.files.sort(compare).map((name): EntryRow => ({ path: prefix + name, name, kind: "file", ignored: false, depth, open: false })),
   ];
   return walk(root, "", 0);
 }
