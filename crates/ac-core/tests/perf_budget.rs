@@ -1,14 +1,22 @@
 //! Performance budget probes (docs/reviews/PERF.md). Ignored by default: run with
 //! `cargo test -p ac-core --release --test perf_budget -- --ignored --nocapture --test-threads=1`.
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use ac_core::agents::event::AgentEvent;
 use ac_core::events::RecordingSink;
 use ac_core::files::{find_files, list_dir};
 use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput};
+use ac_core::sessions::runtime::NoopRuntime;
 use ac_core::testing::{temp_dir, TestRepo};
 use ac_core::Core;
+
+// A chat session starts its agent CLI on create: with `Core::open` each of the 500 sessions spawned the real
+// `claude` from PATH (~300 MB each) and ran the machine out of memory (09:10 and 10:22, 18/11). Never spawn here.
+fn open_core(dir: &Path) -> Core {
+    Core::open_with_runtime(dir, RecordingSink::new(), Arc::new(NoopRuntime)).unwrap()
+}
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
@@ -17,7 +25,7 @@ fn ms(t: Instant) -> f64 {
 fn folder_core() -> (tempfile::TempDir, tempfile::TempDir, Core, String) {
     let data = temp_dir();
     let folder = temp_dir();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let core = open_core(data.path());
     let project = core
         .projects
         .add(AddProjectInput {
@@ -161,7 +169,7 @@ fn perf_seed_app_data() {
         return;
     };
     let folder = std::env::var("PERF_SEED_FOLDER").expect("PERF_SEED_FOLDER");
-    let core = Core::open(Path::new(&dir), RecordingSink::new()).unwrap();
+    let core = open_core(Path::new(&dir));
     let project = core
         .projects
         .add(AddProjectInput {
