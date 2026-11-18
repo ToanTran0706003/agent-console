@@ -19,6 +19,7 @@ pub struct SettingsService {
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
     pub(crate) background_lock: Mutex<()>,
+    pub(crate) background_import_lock: Mutex<()>,
     #[cfg(test)]
     pub(crate) block_validation_hook: Option<fn(&str) -> Result<()>>,
 }
@@ -31,6 +32,7 @@ impl SettingsService {
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
             background_lock: Mutex::new(()),
+            background_import_lock: Mutex::new(()),
             #[cfg(test)]
             block_validation_hook: None,
         }
