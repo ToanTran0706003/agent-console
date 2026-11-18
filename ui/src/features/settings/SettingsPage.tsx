@@ -144,8 +144,8 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
     </aside>
     <div className="settings-main">
       <header className="settings-header"><nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip></header>
-      <div className="settings-content" ref={content}>
-        <div className="settings-column">
+      <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
+        <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
           {loadError && <p role="alert" className="settings-error">{loadError}</p>}
           {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>

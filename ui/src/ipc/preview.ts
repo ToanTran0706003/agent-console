@@ -14,6 +14,12 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
 
   if (scenario === "empty") { seed.projects = []; seed.sessions = []; }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
+  if (scenario === "fresh") {
+    seed.projects = []; seed.sessions = []; seed.accounts = []; seed.auth = {};
+    fake.orcaImport = { detected: false, claude: 0, codex: 0 };
+    seed.appInfo.claude_version = null; seed.appInfo.codex_version = null;
+    fake.health.claude = null; fake.health.codex = null;
+  }
   if (scenario === "long") {
     const long = "Sửa lỗi làm tròn tiền khuyến mại khi đơn hàng có nhiều dòng quà tặng trùng mã";
     seed.projects[0]!.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
