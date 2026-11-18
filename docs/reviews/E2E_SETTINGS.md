@@ -34,7 +34,7 @@ Vietnamese UI.
 | Package | Setting changed | What the running app did | First run | Fixed build |
 |---|---|---|---|---|
 | G2 | Worktree location → `<fixtures>\wt-root` | New session worktree at `wt-root\repo\term-…` | pass | pass |
-| G2 | Branch prefix → Custom `e2e`, **project added before the change** | Branch `tonadev/term-…` (still the Git user name) | **FAIL** | `e2e/term-…` |
+| G2 | Branch prefix → Custom `e2e`, **project added before the change** | Branch `<git user name>/term-…` (still the Git user name) | **FAIL** | `e2e/term-…` |
 | G2 | Branch prefix, project added after the change | `e2e/p2-…` | pass | pass |
 | T | Font size 19 | `.xterm-rows` computed `font-size: 19px` | pass¹ | pass |
 | T | Cursor style bar | Cursor element `xterm-cursor xterm-cursor-bar` | pass¹ | pass |
