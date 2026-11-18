@@ -99,3 +99,37 @@ fn perf_file_tree_20k() {
     let found = find_files(&r.path, "f1999").unwrap();
     println!("PERF find_files over 25k files: {:.1} ms ({} matches)", ms(t), found.paths.len());
 }
+
+/// Fills the data folder named by `PERF_SEED_DIR` (a throwaway app's, never the user's) with a folder project holding 500
+/// sessions, one of them ("perf-5k") with 5k transcript events, for the real-app timings in PERF.md.
+#[test]
+#[ignore]
+fn perf_seed_app_data() {
+    let Ok(dir) = std::env::var("PERF_SEED_DIR") else { return };
+    let folder = std::env::var("PERF_SEED_FOLDER").expect("PERF_SEED_FOLDER");
+    let core = Core::open(Path::new(&dir), RecordingSink::new()).unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput { path: folder, mode: AddMode::Folder })
+        .unwrap()
+        .remove(0)
+        .id;
+    for i in 0..499 {
+        core.sessions
+            .create(CreateSessionInput { project_id: project.clone(), name: Some(format!("perf-{i:03}")), ..Default::default() })
+            .unwrap();
+    }
+    let s = core
+        .sessions
+        .create(CreateSessionInput { project_id: project, name: Some("perf-5k".into()), ..Default::default() })
+        .unwrap();
+    for i in 0..5000 {
+        let text = format!("message {i} {}", "lorem ipsum dolor sit amet ".repeat(8));
+        let ev = if i % 2 == 0 {
+            AgentEvent::UserMessage { text, attachments: vec![], steered: false }
+        } else {
+            AgentEvent::AssistantText { id: format!("a{i}"), text }
+        };
+        core.sessions.append_event(&s.id, ev).unwrap();
+    }
+}
