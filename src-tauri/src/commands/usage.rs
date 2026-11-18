@@ -27,3 +27,11 @@ pub async fn session_search(
     let core = state::core(&app)?;
     super::blocking(move || core.session_search(&query, 50)).await
 }
+
+#[tauri::command]
+pub async fn session_search_status(
+    app: AppHandle,
+) -> Result<ac_core::session_index::SessionSearchStatus, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.session_search_status()).await
+}

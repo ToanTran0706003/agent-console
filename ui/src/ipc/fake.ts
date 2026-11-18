@@ -28,6 +28,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -233,6 +234,8 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  private sessionsCreated = 0;
+  private readonly trackingSince = new Date().toISOString();
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
 
   async syncOrcaAccounts(): Promise<OrcaImportStatus> {
@@ -595,6 +598,7 @@ export class FakeApi implements Api {
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
+    this.sessionsCreated++;
     this.emit("session-changed", structuredClone(session));
     const prior = session.ticket ? this.ledgerPrior(project, session.ticket) : null;
     if (prior) {
@@ -1302,18 +1306,37 @@ export class FakeApi implements Api {
   async usageStats(range?: UsageRange): Promise<UsageStats> {
     this.log("usageStats", range);
     const usage = this.seed.settings.usage;
-    if (!usage.claude_enabled && !usage.codex_enabled) return { days: [] };
+    const metadata = { sessions_created: this.sessionsCreated, tracking_since: this.trackingSince };
+    if (!usage.claude_enabled && !usage.codex_enabled) return { days: [], providers: [], scanned_at: "", ...metadata };
     const count = { d7: 7, d30: 30, d90: 90, all: 120 }[range ?? usage.range];
     const today = Date.parse(new Date().toISOString().slice(0, 10));
-    return { days: Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
+    const days = Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
       .filter(provider => usage[`${provider}_enabled`])
       .map(provider => {
         const scale = usage.scope === "all" ? 2 : 1;
         return { date: new Date(today - i * 86400000).toISOString().slice(0, 10), provider,
           model: provider === "claude" ? "claude-sonnet-4-5" : "gpt-5.3-codex",
           input: (12000 + (i % 7) * 1800) * scale, output: (2400 + (i % 5) * 320) * scale,
-          cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0 };
-      })).flat() };
+          cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0,
+          reasoning: provider === "codex" ? 320 * scale : 0 };
+      })).flat();
+    const providers = (["claude", "codex"] as const).filter(provider => usage[`${provider}_enabled`]).map(provider => {
+      const rows = days.filter(day => day.provider === provider);
+      const project = { cwd: this.seed.projects[0]?.root_path ?? "", input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+      for (const row of rows) for (const key of ["input", "output", "cache_read", "cache_write", "reasoning"] as const) project[key] += row[key];
+      return { provider, sessions: 1, turns: rows.length, zero_cache_turns: 0, projects: [project], errors: [] };
+    });
+    return { days, providers, scanned_at: new Date().toISOString(), ...metadata };
+  }
+
+  async sessionSearchStatus(): Promise<SessionSearchStatus> {
+    this.log("sessionSearchStatus");
+    const enabled = this.seed.settings.usage.session_search;
+    const fields = new Set(["text", "summary", "output_preview", "message", "input", "questions", "answers", "diff"]);
+    const searchable_sessions = enabled ? this.seed.sessions.filter(session =>
+      (this.seed.transcripts[session.id] ?? []).some(item => Object.entries(item.event).some(([key, value]) =>
+        fields.has(key) && value != null && (typeof value === "string" ? value.trim().length > 0 : true)))).length : 0;
+    return { enabled, searchable_sessions, backfill_complete: enabled };
   }
 
   async sessionSearch(query: string): Promise<Hit[]> {

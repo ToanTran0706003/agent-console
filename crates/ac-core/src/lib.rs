@@ -110,6 +110,10 @@ impl Core {
             .search(query, limit)
     }
 
+    pub fn session_search_status(&self) -> Result<session_index::SessionSearchStatus> {
+        session_index::SessionIndex::new(self.db.clone(), self.settings.clone()).status()
+    }
+
     pub fn create_session(&self, input: model::CreateSessionInput) -> Result<model::Session> {
         let session = self.sessions.create(input)?;
         self.ledger.on_session_created(&session)?;

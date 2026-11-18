@@ -22,6 +22,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -217,6 +218,7 @@ export interface Api {
   usageList(): Promise<UsageSnapshot[]>;
   /** S-SE-14: local token analytics, empty until a provider is opted in. */
   usageStats(range?: UsageRange): Promise<UsageStats>;
+  sessionSearchStatus(): Promise<SessionSearchStatus>;
   /** S-SE-14: at most 50 transcript hits; empty when search is disabled. */
   sessionSearch(query: string): Promise<Hit[]>;
   /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */

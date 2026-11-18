@@ -11,6 +11,20 @@ import { SettingsPage } from "../../SettingsPage";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-14
+it("S-SE-14 fake search status counts sessions and clears on opt-out", async () => {
+  const api = new FakeApi();
+  expect(await api.sessionSearchStatus()).toEqual({ enabled: false, searchable_sessions: 0, backfill_complete: false });
+  api.seed.settings.usage.session_search = true;
+  const status = await api.sessionSearchStatus();
+  expect(status.enabled).toBe(true);
+  expect(status.backfill_complete).toBe(true);
+  expect(status.searchable_sessions).toBeGreaterThan(0);
+  expect(status.searchable_sessions).toBeLessThanOrEqual(api.seed.sessions.length);
+  api.seed.settings.usage.session_search = false;
+  expect((await api.sessionSearchStatus()).searchable_sessions).toBe(0);
+});
+
+// S-SE-14
 it("S-SE-14 search copy limits indexing to chat sessions run in the app", async () => {
   renderWithApi(<SettingsPage initialSection="session-search" />);
   expect(await screen.findByText(`Search the chat sessions you ran in ${t("app.name")}.`)).toBeInTheDocument();
