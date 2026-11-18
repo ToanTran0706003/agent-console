@@ -63,11 +63,10 @@
 .gbar > .tooltip-trigger {
   margin-left: auto;
 }
-/* grows to fill the view (few panes stretch their rows) but never shrinks below its rows, so "show more" sits after them */
+/* rows are as tall as their panes (S-SV-1), so "show more" sits right after them */
 .gridv {
   display: grid;
-  flex: 1 0 auto;
-  grid-auto-rows: minmax(150px, 1fr);
+  flex: none;
   gap: 12px;
   min-height: 0;
   padding: 16px;
@@ -83,26 +82,30 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
+  min-height: 150px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--card);
   color: var(--card-foreground);
 }
+/* asleep with nothing unread: its title, its state and the reply box */
+.gp.quiet {
+  min-height: 0;
+}
 .gp.sel {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+/* the title has the whole first line and the state the line under it, so a narrow pane still tells sessions apart (C1);
+   the ghost title button reaches into the padding, so its text lines up with the state, the preview and the reply box */
 .gp-head {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  flex-direction: column;
+  padding: 8px 4px 4px;
 }
 .gp-head > .tooltip-trigger {
-  flex: 1;
   min-width: 0;
 }
 .btn.gp-title { /* .btn centres its content; a card title reads from the left edge */
@@ -120,12 +123,10 @@
   white-space: nowrap;
 }
 .gp-chip {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
-  width: 104px;
+  padding: 0 8px;
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 16px;
@@ -194,6 +195,7 @@
   flex: none;
   flex-direction: column;
   gap: 8px;
+  margin-top: auto; /* at the foot of a pane its row stretched */
   padding: 8px 12px 12px;
 }
 .gp-btns {

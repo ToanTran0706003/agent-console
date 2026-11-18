@@ -42,7 +42,7 @@ export function HostsSection({ compact = false }: { compact?: boolean }) {
               >
                 <Icon name={h.kind === "local" ? "monitor" : "terminal"} size={16} />
                 {!compact && <span className="nl">{h.kind === "local" ? t("host.local") : h.name}</span>}
-                {open > 0 ? <span className="hc">{open}</span> : null}
+                <span className="hc">{open > 0 ? open : null}</span>
                 {!compact && <span className="sd ok" aria-hidden="true" />}
               </button>
               </Tooltip>

@@ -57,12 +57,23 @@ describe("the stylesheets", () => {
     expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*42px\s+minmax\(0,\s*1fr\)\s+24px/);
   });
 
-  it("S-SV-1 give a pane row at least 150 px", () => {
-    expect(withoutComments(style("./features/grid/grid.css"))).toMatch(/\.gridv\s*\{[^}]*grid-auto-rows:\s*minmax\(150px,\s*1fr\)/);
+  it("S-SV-1 give a pane at least 150 px, a quiet one only what it holds, and rows the height of their panes", () => {
+    const css = withoutComments(style("./features/grid/grid.css"));
+    expect(css).toMatch(/\.gp\s*\{[^}]*min-height:\s*150px/);
+    expect(css).toMatch(/\.gp\.quiet\s*\{[^}]*min-height:\s*0/);
+    expect(css).not.toMatch(/grid-auto-rows:\s*minmax\(150px,\s*1fr\)/);
   });
 
-  it("S-SV-3 cut what a pane needs from you after 3 lines", () => {
-    expect(withoutComments(style("./features/grid/grid.css"))).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
+  it("S-SV-3 cut what a pane needs from you after 3 lines, and give its title the whole first line", () => {
+    const css = withoutComments(style("./features/grid/grid.css"));
+    expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*flex-direction:\s*column/); // the state goes on the line under the title
+  });
+
+  it("S-SB-2 keep room for four digits in a host's count", () => {
+    const css = withoutComments(style("./features/sidebar/sidebar.css"));
+    expect(css).toMatch(/\.host-chip \.hc\s*\{[^}]*width:\s*4ch/);
+    expect(css).toMatch(/\.nv\.nh \.hc\s*\{[^}]*width:\s*4ch/);
   });
 });
 
