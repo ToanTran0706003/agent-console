@@ -69,11 +69,11 @@ describe("the stylesheets", () => {
     expect(css).toMatch(/\.gp-chip\s*\{[^}]*line-height:\s*16px;\s*white-space:\s*nowrap;/);
   });
 
-  it("S-SV-1 caps the pane body and scrolls the overflow inside it", () => {
+  it("S-SV-1 the pane body grows with its text only up to the three-line clamp, and panes stretch to their row", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
-    const body = css.match(/\.gp-need\s*\{([^}]*)\}/)?.[1];
-    expect(body).toMatch(/max-height:\s*56px;/);
-    expect(body).toMatch(/overflow-y:\s*auto;/);
+    expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3;/);
+    expect(css.match(/\.gp-need\s*\{([^}]*)\}/)?.[1]).not.toMatch(/flex:\s*1|max-height/);
+    expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
   });
 
   it("S-SV-3 cut what a pane needs from you after 3 lines, and give its title the whole first line", () => {
