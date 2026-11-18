@@ -1,7 +1,10 @@
 //! Export diagnostics (S-SE-15): the logs, the versions and the settings in one zip, redacted, written by Windows'
 //! own `tar.exe` (no dependency).
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+};
 
 use regex::Regex;
 
@@ -28,6 +31,15 @@ pub fn export(
             "The diagnostics file must end in .zip".into(),
         ));
     }
+    match std::fs::symlink_metadata(dest) {
+        Ok(_) => {
+            return Err(CoreError::Invalid(
+                "The diagnostics destination already exists".into(),
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     let stage = std::env::temp_dir().join(format!(
         "agent-console-diagnostics-{}",
         crate::ids::new_id()
@@ -36,22 +48,154 @@ pub fn export(
         let logs = stage.join("logs");
         std::fs::create_dir_all(&logs)?;
         for log in newest_logs(logs_dir) {
-            let bytes = std::fs::read(&log)?;
-            let tail = &bytes[bytes.len().saturating_sub(MAX_LOG_BYTES)..];
+            let tail = read_log_tail(&log)?;
             let name = log.file_name().expect("a listed file has a name");
             std::fs::write(
                 logs.join(name),
-                redact(&String::from_utf8_lossy(tail), home, user),
+                safe_logs(&String::from_utf8_lossy(&tail), home, user),
             )?;
         }
         std::fs::write(stage.join("versions.txt"), redact(versions, home, user))?;
-        let settings = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
-        std::fs::write(stage.join("settings.json"), redact(&settings, home, user))?;
+        let settings = serde_json::to_string_pretty(&safe_settings(settings))
+            .map_err(std::io::Error::other)?;
+        std::fs::write(stage.join("settings.json"), settings)?;
         zip(&stage, dest)
     })();
-    let _ = std::fs::remove_dir_all(&stage);
+    if let Err(error) = std::fs::remove_dir_all(&stage) {
+        tracing::warn!(%error, "could not remove diagnostics staging folder");
+    }
     result?;
     Ok(std::fs::metadata(dest)?.len())
+}
+
+fn read_log_tail(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(MAX_LOG_BYTES as u64);
+    file.seek(SeekFrom::Start(start))?;
+    let mut tail = Vec::new();
+    // take also bounds the read if the active log grows after metadata was read.
+    file.take(MAX_LOG_BYTES as u64).read_to_end(&mut tail)?;
+    if start > 0 {
+        let skip = tail
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(tail.len(), |n| n + 1);
+        tail.drain(..skip);
+    }
+    Ok(tail)
+}
+
+/// Explicit field allowlist. New fields (including nested fields) are excluded until reviewed.
+/// Only named numeric/boolean fields and literal enum choices retain values; text is presence-only.
+fn safe_settings(settings: &serde_json::Value) -> serde_json::Value {
+    use serde_json::{json, Value};
+    let mut out = json!({});
+    let groups = [
+        ("", "ui_scale keep_awake permission_timeout_secs notify_permission notify_turn_done onboarding_done orca_import_enabled", "default_branch_prefix claude_path codex_path worktree_root"),
+        ("terminal", "font_size font_weight font_weight_bold line_height cursor_blink scrollback scroll_sensitivity fast_scroll_sensitivity scroll_on_input copy_on_select copy_trims_gutter right_click_paste allow_osc52 min_contrast use_separate_light padding_x padding_y middle_click_paste bell_notify attention_highlight max_terminals", "font_family word_separator theme_dark theme_light color_overrides shell"),
+        ("network", "", "proxy_url proxy_bypass"),
+        ("agents_launch", "trust_workspace", ""),
+        ("chat", "contrast font_size code_font_size turn_diffs enter_queues scroll_on_send mark_new", "font_family"),
+        ("appearance", "show_git_ignored show_pinned_in_groups cache_timer cache_timer_ttl_secs minimize_to_tray_on_close", "app_font_family"),
+        ("statusbar", "show_claude show_codex", ""),
+        ("notifications", "enabled suppress_when_focused session_error session_exited", ""),
+        ("general", "confirm_close_running confirm_delete_worktree", "open_in open_in_default"),
+        ("quick_commands", "", "items"),
+        ("source_control", "auto_rename_branch auto_name_session ai_enabled", "recipes custom_command"),
+        ("worktree", "nest_by_project refresh_local_base auto_resume_on_restart idle_sleep_minutes", "default_model default_effort"),
+        ("cleanup", "merged unchanged inactive inactive_days", "pinned runs confirmed_rules_hash confirmed_session_ids"),
+        ("usage", "claude_enabled codex_enabled session_search", ""),
+        ("shortcuts", "", "bindings terminal_policy"),
+        ("sidebar", "show_done collapsed", "group_by sort_by layout"),
+        ("claude_defaults", "", "permission_mode"),
+        ("codex_defaults", "", "permission_mode"),
+    ];
+    for (group, scalars, text) in groups {
+        let source = if group.is_empty() {
+            settings
+        } else {
+            &settings[group]
+        };
+        let target = if group.is_empty() {
+            &mut out
+        } else {
+            out[group] = json!({});
+            &mut out[group]
+        };
+        for key in scalars.split_whitespace() {
+            if let Some(value) = source.get(key) {
+                if value.is_boolean() || value.is_number() || value.is_null() {
+                    target[key] = value.clone();
+                }
+            }
+        }
+        for key in text.split_whitespace() {
+            if let Some(value) = source.get(key) {
+                target[key] = presence(value);
+            }
+        }
+    }
+    for (group, key, choices) in [
+        ("", "theme", "system dark light"),
+        ("", "language", "vi en"),
+        ("", "keep_awake", "auto on off"),
+        ("", "default_agent", "claude codex blank"),
+        ("", "default_mode", "chat terminal"),
+        ("terminal", "cursor_style", "block bar underline"),
+        ("terminal", "gpu", "auto on off"),
+        ("chat", "width", "comfortable wide full"),
+        ("statusbar", "usage_display", "used remaining"),
+        ("cleanup", "keep_when", "uncommitted any_local_files"),
+        ("usage", "scope", "this_app all"),
+        ("usage", "range", "d7 d30 d90 all"),
+    ] {
+        let source = if group.is_empty() {
+            settings
+        } else {
+            &settings[group]
+        };
+        if let Some(value) = source.get(key) {
+            let safe = value
+                .as_str()
+                .is_some_and(|s| choices.split_whitespace().any(|v| v == s));
+            let target = if group.is_empty() {
+                &mut out
+            } else {
+                &mut out[group]
+            };
+            target[key] = if safe { value.clone() } else { presence(value) };
+        }
+    }
+    for agent in ["claude", "codex"] {
+        let extras = &settings["agents_launch"][agent];
+        if let Some(args) = extras.get("args") {
+            out["agents_launch"][agent]["args"] = presence(args);
+        }
+        if let Some(env) = extras["env"].as_array() {
+            out["agents_launch"][agent]["env"] = Value::Array(
+                env.iter()
+                    .filter_map(|pair| {
+                        // Env is Vec<(String, String)>; preserve only names, never values.
+                        let name = pair.get(0)?.as_str()?;
+                        Some(json!([name, "<set>"]))
+                    })
+                    .collect(),
+            );
+        }
+    }
+    out
+}
+
+fn presence(value: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    let empty = match value {
+        Value::Null => true,
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    };
+    Value::String(if empty { "<empty>" } else { "<set>" }.into())
 }
 
 fn newest_logs(dir: &Path) -> Vec<PathBuf> {
@@ -69,41 +213,130 @@ fn newest_logs(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn safe_logs(text: &str, home: Option<&str>, user: Option<&str>) -> String {
+    static HEADER: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    // tracing_subscriber::fmt, ANSI disabled: timestamp, padded level, target, message.
+    let header = HEADER.get_or_init(|| Regex::new(
+        r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+(?:WARN|ERROR|INFO)\s+([A-Za-z0-9_:]+): "
+    ).unwrap());
+    let mut out = String::new();
+    for line in text.lines() {
+        let Some(captures) = header.captures(line) else {
+            continue;
+        };
+        // This module forwards raw agent stderr. Exclude its entire target at every level.
+        if captures[1] == *"ac_core::agents::process"
+            || captures[1].starts_with("ac_core::agents::process::")
+        {
+            continue;
+        }
+        out.push_str(&redact(line, home, user));
+        out.push('\n');
+    }
+    out
+}
+
 fn zip(stage: &Path, dest: &Path) -> std::io::Result<()> {
-    // By absolute path: a tar.exe planted in the working folder or on PATH is never run.
-    let root =
-        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-    let tar = root.join("System32").join("tar.exe");
-    let output = crate::proc::cmd(&tar)
-        .arg("-a")
-        .arg("-c")
-        .arg("-f")
-        .arg(dest)
-        .arg("-C")
-        .arg(stage)
-        .args(["logs", "versions.txt", "settings.json"])
-        .output()?;
-    if !output.status.success() {
-        return Err(std::io::Error::other(format!(
-            "tar.exe could not write the zip: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let temp = parent.join(format!(".diagnostics-{}.zip", crate::ids::new_id()));
+    // Reserve an unpredictable name without replacing anything already on disk.
+    drop(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?,
+    );
+    let result = (|| {
+        // By absolute path: a tar.exe planted in the working folder or on PATH is never run.
+        let root = std::env::var_os("SystemRoot")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        let tar = root.join("System32").join("tar.exe");
+        let output = crate::proc::cmd(&tar)
+            .arg("-a")
+            .arg("-c")
+            .arg("-f")
+            .arg(&temp)
+            .arg("-C")
+            .arg(stage)
+            .args(["logs", "versions.txt", "settings.json"])
+            .output()?;
+        if !output.status.success() {
+            tracing::warn!(stderr = %String::from_utf8_lossy(&output.stderr), code = ?output.status.code(), "diagnostics tar failed");
+            return Err(std::io::Error::other(format!(
+                "tar.exe could not write the diagnostics zip (exit code: {})",
+                output
+                    .status
+                    .code()
+                    .map_or_else(|| "unknown".into(), |code| code.to_string())
+            )));
+        }
+        rename_new(&temp, dest)
+    })();
+    if let Err(error) = std::fs::remove_file(&temp) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(%error, "could not remove diagnostics temporary archive");
+        }
+    }
+    result
+}
+
+#[cfg(windows)]
+fn rename_new(source: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    // std::fs::rename replaces files on Windows. MoveFileW atomically refuses an existing destination.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileW(source: *const u16, dest: *const u16) -> i32;
+    }
+    let wide = |path: &Path| -> std::io::Result<Vec<u16>> {
+        let value: Vec<_> = path.as_os_str().encode_wide().collect();
+        if value.contains(&0) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "path contains NUL",
+            ));
+        }
+        Ok(value.into_iter().chain(Some(0)).collect())
+    };
+    let source = wide(source)?;
+    let dest = wide(dest)?;
+    // SAFETY: both buffers are NUL-terminated and live until the synchronous call returns.
+    if unsafe { MoveFileW(source.as_ptr(), dest.as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn rename_new(source: &Path, dest: &Path) -> std::io::Result<()> {
+    // Atomic no-clobber publication on other platforms; the caller removes the temporary name.
+    std::fs::hard_link(source, dest)
+}
+
 /// Hides connection strings (and their passwords), e-mail addresses, the home folder and the user name.
 pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
-    static PATTERNS: std::sync::OnceLock<[(Regex, &str); 3]> = std::sync::OnceLock::new();
+    static PATTERNS: std::sync::OnceLock<Vec<(Regex, &'static str)>> = std::sync::OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
-        [
+        vec![
             (
                 Regex::new(r"(?i)postgres(?:ql)?://\S+").unwrap(),
                 "postgres://<redacted>",
             ),
             (
-                Regex::new(r"(?i)\bpassword\s*=\s*\S+").unwrap(),
-                "password=<redacted>",
+                // Conninfo: discard the complete contiguous key=value sequence, including quoted values.
+                Regex::new(r#"(?i)\b[a-z_][a-z0-9_]*\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)(?:[\s;]+[a-z_][a-z0-9_]*\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+))+"#).unwrap(),
+                "<redacted>",
+            ),
+            (
+                Regex::new(r#"(?i)\b(?:password|api_key|token)\s*=\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\s;]+)"#).unwrap(),
+                "<redacted>",
+            ),
+            (
+                Regex::new(r"(?i)\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]+").unwrap(),
+                "<redacted>",
             ),
             (
                 Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(),
@@ -120,7 +353,11 @@ pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
             continue;
         };
         // JSON escapes backslashes: hide both spellings of a path.
-        for spelling in [value.to_owned(), value.replace('\\', r"\\")] {
+        for spelling in [
+            value.to_owned(),
+            value.replace('\\', r"\\"),
+            value.replace('\\', "/"),
+        ] {
             let pattern = Regex::new(&format!(r"(?i){}", regex::escape(&spelling))).unwrap();
             text = pattern.replace_all(&text, replacement).into_owned();
         }
@@ -131,6 +368,195 @@ pub fn redact(text: &str, home: Option<&str>, user: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    fn unpack(dest: &Path, out: &Path) {
+        std::fs::create_dir_all(out).unwrap();
+        let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("tar.exe");
+        assert!(crate::proc::cmd(tar)
+            .arg("-xf")
+            .arg(dest)
+            .arg("-C")
+            .arg(out)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn settings_export_uses_an_allowlist_before_serialization() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("diag.zip");
+        let mut settings = serde_json::to_value(crate::model::Settings::default()).unwrap();
+        settings["agents_launch"]["claude"]["env"] =
+            serde_json::json!([["ANTHROPIC_API_KEY", "sk-private"]]);
+        settings["agents_launch"]["claude"]["args"] = "--secret=private".into();
+        settings["network"]["proxy_url"] = "http://u:p@host".into();
+        settings["claude_path"] = r"C:\Users\Alice\private.exe".into();
+        settings["new_field"] = "future-secret".into();
+        settings["terminal"]["new_field"] = "future-secret".into();
+        export(&dest, dir.path(), "", &settings, None, None).unwrap();
+        let out = dir.path().join("out");
+        unpack(&dest, &out);
+        let text = std::fs::read_to_string(out.join("settings.json")).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for secret in [
+            "sk-private",
+            "--secret=private",
+            "http://u:p@host",
+            "Alice",
+            "private.exe",
+            "future-secret",
+            "new_field",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked in {text}");
+        }
+        assert_eq!(
+            value["agents_launch"]["claude"]["env"],
+            serde_json::json!([["ANTHROPIC_API_KEY", "<set>"]])
+        );
+        assert_eq!(value["claude_path"], "<set>");
+        assert_eq!(value["theme"], "system");
+        assert_eq!(value["terminal"]["font_size"], 13);
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn log_export_only_keeps_safe_levels_and_targets_and_redacts_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        std::fs::write(logs.join("app.log"), concat!(
+            "2026-11-18T01:02:03Z DEBUG ac_core::app: debug-secret\n",
+            "2026-11-18T01:02:03Z TRACE ac_core::app: trace-secret\n",
+            "2026-11-18T01:02:03Z  INFO ac_core::agents::process: stdout-secret\n",
+            "2026-11-18T01:02:03Z  WARN ac_core::agents::process: stderr-secret\n",
+            "unstructured-secret INFO ac_core::app: fake\n",
+            "continuation-secret\n",
+            "2026-11-18T01:02:03Z  INFO ac_core::app: safe-info\n",
+            "2026-11-18T01:02:03Z  WARN ac_core::app: password='a b'\n",
+            "2026-11-18T01:02:03Z ERROR ac_core::app: host=private-db user=private-user password='c d' dbname=private-dbname\n",
+            "2026-11-18T01:02:03Z  INFO ac_core::app: Bearer bearer-secret sk-secret api_key=api-secret token='token secret'\n"
+        )).unwrap();
+        let dest = dir.path().join("diag.zip");
+        export(&dest, &logs, "", &settings_json(), None, None).unwrap();
+        let out = dir.path().join("out");
+        unpack(&dest, &out);
+        let log = std::fs::read_to_string(out.join("logs/app.log")).unwrap();
+        for secret in [
+            "debug-secret",
+            "trace-secret",
+            "stdout-secret",
+            "stderr-secret",
+            "unstructured-secret",
+            "continuation-secret",
+            "a b",
+            "c d",
+            "private-db",
+            "private-user",
+            "private-dbname",
+            "bearer-secret",
+            "sk-secret",
+            "api-secret",
+            "token secret",
+        ] {
+            assert!(!log.contains(secret), "{secret} leaked in {log}");
+        }
+        assert_eq!(log.lines().count(), 4);
+        assert!(log.contains("safe-info"));
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn export_refuses_existing_files_folders_and_links_without_changing_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        let file = dir.path().join("file.zip");
+        std::fs::write(&file, "keep me").unwrap();
+        let folder = dir.path().join("folder.zip");
+        std::fs::create_dir(&folder).unwrap();
+        for dest in [&file, &folder] {
+            let error = export(dest, &logs, "", &settings_json(), None, None).unwrap_err();
+            assert!(error.to_string().contains("already exists"), "{error}");
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep me");
+        assert!(folder.is_dir());
+        let link = dir.path().join("link.zip");
+        // Directory junctions do not require Developer Mode / symlink privileges on Windows.
+        assert!(crate::proc::cmd("cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&folder)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let error = export(&link, &logs, "", &settings_json(), None, None).unwrap_err();
+        assert!(error.to_string().contains("already exists"), "{error}");
+        std::fs::remove_dir(&link).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn bounded_log_tail_discards_the_first_partial_line() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        let mut file = std::fs::File::create(logs.join("large.log")).unwrap();
+        file.set_len((MAX_LOG_BYTES + 100) as u64).unwrap();
+        file.seek(SeekFrom::Start(100)).unwrap();
+        file.write_all(b"2026-11-18T01:02:03Z INFO ac_core::app: partial-secret\n")
+            .unwrap();
+        let final_line = b"\n2026-11-18T01:02:03Z INFO ac_core::app: complete\n";
+        file.seek(SeekFrom::End(-(final_line.len() as i64)))
+            .unwrap();
+        file.write_all(final_line).unwrap();
+        drop(file);
+        let dest = dir.path().join("diag.zip");
+        export(&dest, &logs, "", &settings_json(), None, None).unwrap();
+        let out = dir.path().join("out");
+        unpack(&dest, &out);
+        let log = std::fs::read_to_string(out.join("logs/large.log")).unwrap();
+        assert!(!log.contains("partial-secret"), "{log}");
+        assert!(log.contains("complete"));
+        assert_eq!(
+            redact("C:/Users/Alice/private", Some(r"C:\Users\Alice"), None),
+            "%USERPROFILE%/private"
+        );
+    }
+
+    // S-SE-15
+    #[cfg(windows)]
+    #[test]
+    fn tar_failure_has_a_fixed_message_and_removes_the_temporary_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = zip(
+            &dir.path().join("private-stage-secret"),
+            &dir.path().join("diag.zip"),
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("tar.exe could not write the diagnostics zip (exit code: "),
+            "{error}"
+        );
+        assert!(
+            !error.to_string().contains("private-stage-secret"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     // S-SE-15
     #[test]
@@ -166,7 +592,7 @@ mod tests {
         std::fs::create_dir_all(&logs).unwrap();
         std::fs::write(
             logs.join("agent-console.log.2026-11-18"),
-            "connect postgres://u:p@h/db for Alice\n",
+            "2026-11-18T01:02:03Z INFO ac_core::app: connect postgres://u:p@h/db for Alice\n",
         )
         .unwrap();
         let dest = dir.path().join("out").join("diag.zip");
@@ -208,7 +634,7 @@ mod tests {
         );
         let settings = std::fs::read_to_string(out.join("settings.json")).unwrap();
         assert!(
-            !settings.contains("Alice") && settings.contains("%USERPROFILE%"),
+            !settings.contains("Alice") && settings.contains("<set>"),
             "{settings}"
         );
         assert!(std::fs::read_to_string(out.join("versions.txt"))
