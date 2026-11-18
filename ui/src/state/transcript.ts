@@ -10,7 +10,7 @@ export type Draft = { id: string; text: string };
 
 type TranscriptState = {
   bySession: Record<string, TranscriptItem[]>;
-  /** Read boundary captured before sessionOpen marks read, retained until the next open. */
+  /** Read boundary captured before sessionOpen marks read, retained until the next open; null when nothing was unseen then. */
   lastSeenOnOpen: Record<string, number | null>;
   /** One draft per session. It goes when the message's final text arrives (see `endsDraft`). */
   drafts: Record<string, Draft | undefined>;
@@ -51,8 +51,12 @@ export const useTranscript = create<TranscriptState>()((set, get) => ({
   fetch: async (api, id) => {
     // On startup the session list may not have arrived yet; read its boundary before opening.
     const session = useSessions.getState().byId[id] ?? (await api.sessionsList()).find(s => s.id === id);
-    set(s => ({ lastSeenOnOpen: { ...s.lastSeenOnOpen, [id]: session?.last_seen_seq ?? null } }));
-    get().load(id, await api.sessionOpen(id));
+    const seen = session?.last_seen_seq ?? null;
+    const items = await api.sessionOpen(id);
+    // Only what arrived while away is new: nothing unseen at open means no line, even when more arrives while reading.
+    const boundary = seen !== null && items.some(item => item.seq > seen) ? seen : null;
+    set(s => ({ lastSeenOnOpen: { ...s.lastSeenOnOpen, [id]: boundary } }));
+    get().load(id, items);
   },
   append: (id, item) =>
     set(s => {

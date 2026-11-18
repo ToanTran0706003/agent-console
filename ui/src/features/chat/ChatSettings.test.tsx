@@ -78,6 +78,15 @@ describe("S-SE-7 Chat consumers", () => {
     } finally { unmount(); off(); }
   });
 
+  it("draws no divider above what arrives while the chat is open", async () => {
+    const { off, unmount } = await showDivider(7);
+    try {
+      act(() => useTranscript.getState().append("s-run", { seq: 8, at: "t", event: { type: "assistant_text", id: "live", text: "live reply" } }));
+      expect(screen.getByText("live reply")).toBeInTheDocument();
+      expect(screen.queryByRole("separator", { name: "New" })).toBeNull();
+    } finally { unmount(); off(); }
+  });
+
   it("places the divider inside a tool run that crosses the read boundary", async () => {
     const { off, unmount } = await showDivider();
     try {
