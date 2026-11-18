@@ -26,6 +26,7 @@ it("shows the Git-ignored files switch and saves it while preserving other appea
 });
 
 // S-SE-8
+// S-BG-3: the Background group is the second group, right after theme, language, scale and font; empty, it is one row
 it("orders appearance rows by frequency and describes every row, including the conditional TTL", async () => {
   setLanguage("en");
   const api = new FakeApi();
@@ -34,7 +35,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   await screen.findByLabelText("Interface scale");
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
-    "general.theme", "general.language", "general.scale", "appearance.font",
+    "general.theme", "general.language", "general.scale", "appearance.font", "background.image",
     "appearance.cardLayout", "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
     "appearance.cache", "appearance.ttl", "appearance.tray",
   ]);
@@ -99,9 +100,11 @@ it("preserves two edits to the same block while the first save is still pending"
 });
 
 // S-SE-8
+// S-BG-3: six search entries for the Background group, with bilingual keywords
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(13);
+  expect(pane.entries).toHaveLength(19);
+  expect(pane.entries.slice(13).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.blur", "background.paused", "background.pauseInactive"]);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -111,6 +114,15 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
   }
   for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại", "gitignore", "bỏ qua"]) {
     expect(searchSettings(query, index).length, query).toBeGreaterThan(0);
+  }
+  // every Background row is found by its English and its Vietnamese words (S-BG-3)
+  for (const [query, id] of [
+    ["wallpaper", "background.image"], ["ảnh nền", "background.image"], ["gif", "background.image"],
+    ["tile", "background.fit"], ["vị trí", "background.fit"], ["fade", "background.dim"], ["độ phủ", "background.dim"],
+    ["blur", "background.blur"], ["làm nhoè", "background.blur"], ["pause", "background.paused"], ["tạm dừng", "background.paused"],
+    ["inactive", "background.pauseInactive"], ["không hoạt động", "background.pauseInactive"],
+  ] as const) {
+    expect(searchSettings(query, index).map(result => result.sectionId), query).toContain(id);
   }
 });
 

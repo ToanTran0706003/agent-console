@@ -1,0 +1,37 @@
+// --- BG Background image (Settings > Appearance > Background, S-BG-3) ---
+// The ten settings.bg.error.* titles and settings.bg.imageFilter are defined once, in i18n/en.ts and vi.ts beside backgroundErrorTitleKey
+// (BG-U1). Do not repeat them here: the fragments are merged last-wins, so a copy would silently replace the original.
+// The three Panel transparency keys (settings.bg.panel*) belong to BG-U7 and are not here.
+export default {
+  "settings.bg.title": "Background",
+  "settings.bg.image": "Image",
+  "settings.bg.imageDescription": "Show a picture or animation behind the whole app. A copy is kept in the app's data folder; the original file is never read again.",
+  "settings.bg.limits": "PNG, JPG, WebP or AVIF: up to 20 MB and 3840 x 2160. GIF, WebP or PNG animations: up to 40 MB and 1920 x 1080.",
+  "settings.bg.choose": "Choose image...",
+  "settings.bg.chooseAnother": "Choose another...",
+  "settings.bg.remove": "Remove",
+  "settings.bg.importing": "Copying...",
+  "settings.bg.previewAlt": "Preview of the background image",
+  "settings.bg.info": "{name} · {width} x {height} · {size}",
+  "settings.bg.infoAnimated": "{name} · {width} x {height} · {size} · animated",
+  "settings.bg.flash": "Animations that flash can be harmful. The app cannot check your file.",
+  "settings.bg.fit": "Picture position",
+  "settings.bg.fitDescription": "Choose how the picture fills the window.",
+  "settings.bg.fit.cover": "Fill",
+  "settings.bg.fit.contain": "Fit",
+  "settings.bg.fit.tile": "Tile",
+  "settings.bg.fit.center": "Center",
+  "settings.bg.dim": "Fade",
+  "settings.bg.dimDescription": "Covers the picture with the window colour so text stays easy to read. Higher means a fainter picture.",
+  "settings.bg.blur": "Soften picture",
+  "settings.bg.blurDescription": "Blurs the picture itself, not the panels. Costs a little GPU for still images.",
+  "settings.bg.blurUnavailable": "Not available for animations.",
+  "settings.bg.paused": "Pause animation",
+  "settings.bg.pausedDescription": "Shows the first frame instead of playing the animation.",
+  "settings.bg.pauseInactive": "Pause when the window is not active",
+  "settings.bg.pauseInactiveDescription": "Saves CPU while you work in another window. The animation always pauses when the window is minimised or hidden.",
+  "settings.bg.reducedMotion": "Paused because your system asks to reduce motion.",
+  "settings.bg.highContrast": "The background is hidden while Windows high contrast is on.",
+  "settings.bg.set": "Background set.",
+  "settings.bg.removed": "Background removed.",
+};

@@ -78,6 +78,8 @@ it("no placeholder rows", async () => {
   const { api, container, user } = renderWithApi(<SettingsPage />);
   // The import row is conditional on finding Orca, so exercise the populated source.
   api.orcaImport = { detected: true, claude: 0, codex: 0 };
+  // The Background choices (fit, fade, soften) exist only once an image is set; the Pause rows only for an animation.
+  api.seed.settings.background = { ...api.seed.settings.background, file: "bg-gradient-1.png", source_name: "sunset.png", width: 3840, height: 2160, bytes: 2516582 };
   await screen.findByLabelText("Permission timeout");
   const ids = new Set<string>();
   for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
@@ -88,8 +90,8 @@ it("no placeholder rows", async () => {
     await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
-  // Conditional controls (custom shell, agent model catalogs) are covered by their pane's own tests.
-  const conditional = new Set(["terminal.shell_path", "worktree.claude.model", "worktree.claude.effort", "worktree.codex.model", "worktree.codex.effort"]);
+  // Conditional controls (custom shell, agent model catalogs, the Pause rows of an animated background) are covered by their pane's own tests.
+  const conditional = new Set(["terminal.shell_path", "worktree.claude.model", "worktree.claude.effort", "worktree.codex.model", "worktree.codex.effort", "background.paused", "background.pauseInactive"]);
   expect([...ids].sort()).toEqual([...new Set(settingsRegistry.panes.flatMap(p => paneEntries(p, settingsRegistry).map(e => e.id)))].filter(id => !conditional.has(id)).sort());
 });
 // S-SE-1
