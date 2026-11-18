@@ -13,6 +13,7 @@ import { SettingsRow } from "../../primitives/SettingsRow";
 import { Segmented } from "../../primitives/Segmented";
 import type { SettingsContribution, SettingsEntry } from "../../registry";
 import { DraftRow, useWorktreeEditor } from "./fields";
+import { composing } from "../../../../ui/hotkeys";
 import "./projects.css";
 
 export const entry = (id: string, key: string, description: string, keywords: string[]): SettingsEntry => ({ id, titleKey: `settings.g2.${key}`, descKey: `settings.g2.${description}`, keywords });
@@ -56,7 +57,7 @@ function BranchRows({ settings, save: saveSettings, errors: settingsErrors }: Pr
       <Segmented label={t("settings.g2.prefix")} value={mode} options={[
         { value: "git_username", label: t("settings.g2.username") }, { value: "custom", label: t("settings.g2.custom") }, { value: "none", label: t("settings.g2.none") },
       ]} onChange={next => { prefixRevision.current++; setMode(next); setIssue(""); if (next !== "custom") void persist(next as BranchPrefix); }} />
-      {mode === "custom" && <input className="input" aria-label={t("settings.g2.customPrefix")} aria-invalid={!!issue} value={draft} onChange={e => { prefixRevision.current++; setDraft(e.target.value); }} onBlur={() => void persist({ custom: draft })} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void persist({ custom: draft }); } }} />}
+      {mode === "custom" && <input className="input" aria-label={t("settings.g2.customPrefix")} aria-invalid={!!issue} value={draft} onChange={e => { prefixRevision.current++; setDraft(e.target.value); }} onBlur={() => void persist({ custom: draft })} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); void persist({ custom: draft }); } }} />}
       {preview && <span role="status" className="settings-description g2-preview">{t("settings.g2.preview", { example: preview })}</span>}
     </SettingsRow>
     <SettingsRow id="worktree.refresh" label={t("settings.g2.refresh")} description={t("settings.g2.refreshDescription")} error={errors["worktree.refresh"]}>
@@ -138,7 +139,7 @@ function SessionRows() {
       <select id="worktree.idle" className="select" value={idle} onChange={e => { const next = e.target.value; setCustom(next === "custom"); setIssue(""); if (next !== "custom") void save("idle", { idle_sleep_minutes: next === "off" ? null : Number(next) }); }}>
         {[["off", "off"], ["15", "minutes15"], ["30", "minutes30"], ["60", "hour"], ["custom", "custom"]].map(([v, key]) => <option key={v} value={v}>{t(`settings.g2.${key}`)}</option>)}
       </select>
-      {idle === "custom" && <input className="input" type="number" min={5} max={1440} step={1} aria-label={t("settings.g2.idleMinutes")} aria-invalid={!!issue} value={minutes} onChange={e => setMinutes(e.target.value)} onBlur={commitMinutes} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commitMinutes(); } }} />}
+      {idle === "custom" && <input className="input" type="number" min={5} max={1440} step={1} aria-label={t("settings.g2.idleMinutes")} aria-invalid={!!issue} value={minutes} onChange={e => setMinutes(e.target.value)} onBlur={commitMinutes} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commitMinutes(); } }} />}
     </SettingsRow>
   </div>;
 }

@@ -10,7 +10,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
-import { useHotkey } from "../../ui/hotkeys";
+import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { ComposerToolbar } from "./ComposerToolbar";
@@ -107,7 +107,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
-    if (e.nativeEvent.isComposing) return;
+    if (composing(e)) return;
     const picked = matches[index];
     if (picked && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();

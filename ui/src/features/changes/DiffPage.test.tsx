@@ -179,7 +179,7 @@ test("diff_view_truncates_after_3000_lines", async () => {
   const diff = await screen.findByRole("region", { name: "Diff của b.txt" });
   await waitFor(() => expect(rows(diff)).toHaveLength(DIFF_RENDER_LIMIT));
   expect(DIFF_RENDER_LIMIT).toBe(3000);
-  expect(screen.getByText("Còn 1001 dòng chưa hiện")).toBeInTheDocument();
+  expect(screen.getByText("Còn 1.001 dòng chưa hiện")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Hiện tất cả" }));
   expect(rows(diff)).toHaveLength(4001);
   expect(screen.queryByRole("button", { name: "Hiện tất cả" })).toBeNull();

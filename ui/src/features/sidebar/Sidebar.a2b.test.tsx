@@ -54,7 +54,8 @@ test("pinned project subtitle truncates on its own element and exposes the full 
   await act(async () => useProjects.getState().load(api));
   const subtitle = screen.getByText(api.seed.projects[0]!.name);
   expect(subtitle).toHaveClass("wpj");
-  for (const declaration of ["min-width: 0", "overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"]) {
+  // UI_AUDIT_4: clipped sideways only, so the marks over a capital (Ẫ) are not cut (S-GL-11)
+  for (const declaration of ["min-width: 0", "overflow-x: clip", "text-overflow: ellipsis", "white-space: nowrap"]) {
     expect(rule(cardsCss, ".wpj")).toContain(declaration);
   }
   expect(subtitle).toHaveAttribute("aria-label", api.seed.projects[0]!.name);

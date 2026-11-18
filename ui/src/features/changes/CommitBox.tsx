@@ -5,6 +5,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { commitCommandText } from "./commitCommand";
+import { composing } from "../../ui/hotkeys";
 
 /**
  * The commit box, pinned under the file list: a message, Commit (needs something staged and a message that is not blank)
@@ -53,7 +54,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !composing(e)) {
       e.preventDefault();
       void commit();
     }

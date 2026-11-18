@@ -35,7 +35,7 @@
   white-space: nowrap;
 }
 .chg-branch .i { flex: none; color: var(--muted-foreground); }
-.chg-branch .bn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chg-branch .bn { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .chg-ab {
   display: inline-flex;
   flex: none;
@@ -45,7 +45,7 @@
   font-variant-numeric: tabular-nums;
 }
 .chg-ab > .tooltip-trigger { width: 40px; min-width: 0; }
-.chg-ab span[aria-label] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg-ab span[aria-label] { overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .chg-commit-err {
   margin: 0;
   color: var(--destructive-text);
@@ -121,10 +121,10 @@
 .chg-st.ren { color: var(--link); }
 .chg-st.con { color: var(--agent-question-text); }
 .chg-path { display: flex; min-width: 0; overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; white-space: nowrap; }
-.chg-path .dir, .chg-path .old { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: 12px; text-overflow: ellipsis; }
+.chg-path .dir, .chg-path .old { min-width: 0; overflow-x: clip; color: var(--muted-foreground); font-size: 12px; text-overflow: ellipsis; }
 .chg-path .old { text-decoration: line-through; }
 .chg-path .arrow { flex: none; color: var(--muted-foreground); white-space: pre; }
-.chg-path .name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.chg-path .name { flex: none; max-width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
 .chg-acts {
   display: flex;
   flex: none;

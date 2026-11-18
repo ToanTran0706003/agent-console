@@ -24,7 +24,7 @@ test("groups consecutive tools with counts", () => {
   const b = groupTranscript([user("hi"), tool("t1", "Bash"), done("t1", true), tool("t2", "Write"), done("t2", false), fileChanged("t3", "a.ts"), assistant("m:0", "ok"), turnDone()]);
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant"]);
   expect(b[1]).toMatchObject({ commands: 1, edits: 2, other: 0, failed: 1 });
-  expect(toolSummary(tools(b[1]), t)).toBe("Ran 1 commands, edited 2 files, 1 failed");
+  expect(toolSummary(tools(b[1]), t)).toBe("Ran 1 command, edited 2 files, 1 failed");
 });
 
 test("pairs permission request with resolution", () => {
@@ -46,7 +46,7 @@ test("the end of a tool that waited for permission joins the run it started in, 
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "permission", "assistant"]);
   expect(tools(b[1]).items.map(i => i.event.type)).toEqual(["tool_started", "tool_finished"]);
   expect(b[1]).toMatchObject({ commands: 0, edits: 1, other: 0, failed: 0 });
-  expect(toolSummary(tools(b[1]), t)).toBe("Edited 1 files");
+  expect(toolSummary(tools(b[1]), t)).toBe("Edited 1 file");
   // a failure that comes late is counted in the group it belongs to
   const failed = groupTranscript([tool("t1", "Write"), permReq("r1"), permRes("r1", "allow"), done("t1", false)]);
   expect(failed[0]).toMatchObject({ kind: "tools", failed: 1 });
@@ -56,7 +56,7 @@ test("the Windows shell tool is a command, any other tool is a tool, and a file 
   const b = groupTranscript([tool("a", "PowerShell"), tool("b", "Bash"), tool("c", "Read"), tool("d", "Edit"), fileChanged("d", "x.ts"), tool("e", "MultiEdit"), tool("f", "NotebookEdit")]);
   expect(b).toHaveLength(1);
   expect(b[0]).toMatchObject({ commands: 2, other: 1, edits: 3 });
-  expect(toolSummary(tools(b[0]), t)).toBe("Ran 2 commands, edited 3 files, used 1 tools");
+  expect(toolSummary(tools(b[0]), t)).toBe("Ran 2 commands, edited 3 files, used 1 tool");
 });
 
 test("turn_completed ends a run, thinking and text break it, and rate limits and deltas are invisible", () => {
@@ -92,7 +92,7 @@ test("toolSummary joins the parts that are not zero and starts with a capital", 
 
 test("a group with nothing to count still has a name", () => {
   const b = groupTranscript([done("lost", true)]);
-  expect(toolSummary(tools(b[0]), t)).toBe("Used 1 tools");
+  expect(toolSummary(tools(b[0]), t)).toBe("Used 1 tool");
 });
 
 test("noticeText translates keys and leaves any other text alone", () => {

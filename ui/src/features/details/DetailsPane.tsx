@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Account } from "../../bindings/Account";
-import { useT, type Key } from "../../i18n";
+import { formatDateTime, useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
@@ -21,15 +21,6 @@ const TABS: { key: DetailsTab; label: Key }[] = [
   { key: "changes", label: "details.tab.changes" },
   { key: "files", label: "details.tab.files" },
 ];
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** `dd/MM/yyyy HH:mm` in local time; the same in both languages, so it never reads as month/day. */
-function formatCreated(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  return `${pad(at.getDate())}/${pad(at.getMonth() + 1)}/${at.getFullYear()} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
 
 /**
  * The right column of the chat view (S-DT-1, S-DT-2), in tabs (user decision 17/11/2026). Details: where a session lives
@@ -118,7 +109,7 @@ export function DetailsPane(props: { sessionId: string }) {
     { term: t("details.agent"), value: value(t(`agent.${session.agent}`)) },
     { term: t("details.account"), value: value(account) },
     { term: t("details.ticket"), value: value(session.ticket) },
-    { term: t("details.created"), value: value(formatCreated(session.created_at)) },
+    { term: t("details.created"), value: value(formatDateTime(session.created_at)) },
   ];
 
   return (

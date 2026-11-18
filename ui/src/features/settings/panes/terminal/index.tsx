@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
-import { useT } from "../../../../i18n";
+import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { Icon } from "../../../../ui/Icon";
@@ -36,7 +36,7 @@ function RunningTerminals() {
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
         <tbody>{list.map(info => <tr key={info.id}>
           <td><Tooltip content={info.title ?? info.id}><span className="terminal-process-title" aria-label={info.title ?? info.id}>{info.title ?? info.id}</span></Tooltip></td>
-          <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{new Date(info.started_at).toLocaleString()}</time></td>
+          <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{formatDateTime(info.started_at)}</time></td>
           <td><button className="btn btn-destructive btn-xs" type="button" disabled={busy} aria-label={t("settings.t.killNamed", { name: info.title ?? info.id })} onClick={() => void refresh(info.id)}><Icon name="stop" size={12} />{t("settings.t.kill")}</button></td>
         </tr>)}</tbody></table>}
       {!busy && !list.length && <p role="status" className="settings-description settings-empty">{t("settings.t.empty")}</p>}

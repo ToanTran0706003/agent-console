@@ -5,7 +5,7 @@
 .cleanup-item > .btn { flex-shrink: 0; min-width: 88px; }
 .cleanup-item-content { display: grid; flex: 1; min-width: 0; gap: var(--space-1); }
 .cleanup-item-content .tooltip-trigger { display: block; min-width: 0; }
-.cleanup-title, .cleanup-branch, .cleanup-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-title, .cleanup-branch, .cleanup-path { display: block; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .cleanup-title { font-weight: 500; }
 .cleanup-branch, .cleanup-path { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
 .cleanup-reasons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
