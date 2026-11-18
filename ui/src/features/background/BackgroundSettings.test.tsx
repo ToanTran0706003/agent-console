@@ -147,6 +147,36 @@ describe("choosing an image", () => {
   });
 
   // S-BG-3
+  it("does not take the focus back when the user moved on to another control while it copied", async () => {
+    const { api, user } = setup(still);
+    api.nextPickedImage = "C:\\Pictures\\other.png";
+    const real = api.backgroundImport.bind(api);
+    let finish!: () => void;
+    vi.spyOn(api, "backgroundImport").mockImplementation(path => new Promise(resolve => { finish = () => resolve(real(path)); }));
+    await user.click(await ready());
+    await screen.findByRole("button", { name: "Copying..." });
+    act(() => within(row("fit")).getByRole("radio", { name: "Tile" }).focus());
+    await act(async () => finish());
+    expect(await screen.findByRole("button", { name: "Choose image..." })).toBeEnabled();
+    expect(within(row("fit")).getByRole("radio", { name: "Tile" })).toHaveFocus();
+  });
+
+  // S-BG-3
+  it("gives the focus back to Choose when it was lost while the button was disabled", async () => {
+    const { api, user } = setup(still);
+    api.nextPickedImage = "C:\\Pictures\\other.png";
+    const real = api.backgroundImport.bind(api);
+    let finish!: () => void;
+    vi.spyOn(api, "backgroundImport").mockImplementation(path => new Promise(resolve => { finish = () => resolve(real(path)); }));
+    await user.click(await ready());
+    // a browser drops the focus of a button that gets disabled
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.body).toHaveFocus();
+    await act(async () => finish());
+    expect(await screen.findByRole("button", { name: "Choose image..." })).toHaveFocus();
+  });
+
+  // S-BG-3
   it("a second click while the dialog is still open opens nothing more and imports once", async () => {
     const { api, user } = setup();
     let answer!: (path: string | null) => void;
@@ -423,6 +453,97 @@ describe("Fade", () => {
     expect(await dim().findByRole("alert")).toHaveTextContent("disk is full");
     expect(slider).toHaveValue("40");
     expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("40%");
+  });
+
+  // S-BG-3
+  it("keeps a drag that is newer than a save when the reply to that save lands in the middle of it", async () => {
+    const { api } = setup(still);
+    await ready();
+    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const real = api.settingsSet.bind(api);
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async patch => { await held; return real(patch); });
+    fireEvent.change(slider, { target: { value: "55" } });
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "70" } });
+    await act(async () => answer());
+    await waitFor(() => expect(api.seed.settings.background.dim).toBe(55));
+    expect(slider).toHaveValue("70");
+    expect(row("dim").querySelector("output")).toHaveTextContent("70%");
+    expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("70%");
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(api.seed.settings.background.dim).toBe(70));
+    expect(patches(api).map(patch => patch.dim)).toEqual([55, 70]);
+    expect(slider).toHaveValue("70");
+  });
+
+  // S-BG-3
+  it("keeps the newest value when two saves are on their way and the first one is answered", async () => {
+    const { api } = setup(still);
+    await ready();
+    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const real = api.settingsSet.bind(api);
+    const answers: (() => void)[] = [];
+    vi.spyOn(api, "settingsSet").mockImplementation(async patch => { await new Promise<void>(resolve => answers.push(resolve)); return real(patch); });
+    fireEvent.change(slider, { target: { value: "55" } });
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.pointerUp(slider);
+    // the saves go one after the other: the second one starts when the first is answered
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!());
+    expect(slider).toHaveValue("70");
+    expect(row("dim").querySelector("output")).toHaveTextContent("70%");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!());
+    await waitFor(() => expect(api.seed.settings.background.dim).toBe(70));
+    expect(slider).toHaveValue("70");
+    expect(patches(api).map(patch => patch.dim)).toEqual([55, 70]);
+  });
+
+  // S-BG-3
+  it("when the save of an older value fails, the drag that came after it stays and can still be saved", async () => {
+    const { api } = setup(still);
+    await ready();
+    const slider = await dim().findByRole("slider", { name: "Fade" });
+    let refuse!: () => void;
+    const held = new Promise<void>(resolve => { refuse = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async () => { await held; throw new Error("disk is full"); });
+    fireEvent.change(slider, { target: { value: "55" } });
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "70" } });
+    await act(async () => refuse());
+    expect(await dim().findByRole("alert")).toHaveTextContent("disk is full");
+    expect(slider).toHaveValue("70");
+    expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("70%");
+    // the refused value is not stored: dragging back to it is a change that has to be saved
+    fireEvent.change(slider, { target: { value: "55" } });
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(api.seed.settings.background.dim).toBe(55));
+    await waitFor(() => expect(dim().queryByRole("alert")).toBeNull());
+    expect(slider).toHaveValue("55");
+  });
+
+  // S-BG-3
+  it("when the older of two saves is refused and the newer one is stored, nothing is saved twice", async () => {
+    const { api } = setup(still);
+    await ready();
+    const slider = await dim().findByRole("slider", { name: "Fade" });
+    let refuse!: () => void;
+    const held = new Promise<void>(resolve => { refuse = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async () => { await held; throw new Error("disk is full"); });
+    fireEvent.change(slider, { target: { value: "55" } });
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.pointerUp(slider);
+    await act(async () => refuse());
+    await waitFor(() => expect(api.seed.settings.background.dim).toBe(70));
+    await waitFor(() => expect(dim().queryByRole("alert")).toBeNull());
+    expect(slider).toHaveValue("70");
+    fireEvent.blur(slider);
+    await act(async () => {});
+    expect(patches(api).map(patch => patch.dim)).toEqual([70]);
   });
 
   // S-BG-3

@@ -89,8 +89,10 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const pending = useRef(Promise.resolve(true));
   const picking = useRef(false);
   const refocus = useRef(false);
+  // Fade, for the callbacks that finish after a render: what the slider shows, the newest value handed to a save (or taken from the store), the saves not answered yet.
+  const draft = useRef(block.dim);
   const committed = useRef(block.dim);
-  const previewing = useRef(false);
+  const saving = useRef(0);
   const imageRef = useRef<HTMLDivElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
@@ -99,15 +101,32 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const url = has ? api.backgroundUrl(block.file) : "";
   const decodeFailed = has && undecodable === block.file;
 
-  useEffect(() => { setDim(block.dim); committed.current = block.dim; previewing.current = false; }, [block.dim]);
+  const preview = (value: number) => {
+    draft.current = value;
+    setDim(value);
+    document.documentElement.style.setProperty("--bg-dim", `${value}%`);
+  };
+  // Show what is stored once nothing newer is on its way. A drag that is not saved yet, or a save that is not answered yet, is the
+  // user's last word: the reply to an older save, or a change made elsewhere, must not undo it (it is taken when they settle).
+  const settle = () => {
+    if (saving.current > 0 || draft.current !== committed.current) return;
+    const stored = useSettings.getState().settings?.background.dim ?? committed.current;
+    committed.current = stored;
+    if (stored !== draft.current) { draft.current = stored; setDim(stored); }
+  };
+  useEffect(settle, [block.dim]);
   // Going away in the middle of a drag must not leave the layer on a Fade that was never saved.
   useEffect(() => () => {
     const stored = useSettings.getState().settings?.background.dim;
-    if (previewing.current && stored !== undefined) document.documentElement.style.setProperty("--bg-dim", `${stored}%`);
+    if (stored !== undefined && draft.current !== stored) document.documentElement.style.setProperty("--bg-dim", `${stored}%`);
   }, []);
-  // The buttons are disabled while they work and Remove goes away with the picture: the focus returns to Choose.
+  // The buttons are disabled while they work and Remove goes away with the picture, so the focus comes back to Choose. Not when the
+  // user moved on meanwhile (to Fit, to Fade...): only a focus that was lost, or is still on a button of this row, comes back.
   useEffect(() => {
-    if (busy === null && refocus.current) { refocus.current = false; chooseRef.current?.focus(); }
+    if (busy !== null || !refocus.current) return;
+    refocus.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || imageRef.current?.contains(active)) chooseRef.current?.focus();
   }, [busy, block.file]);
 
   // One write at a time, each merged into the latest complete block: a patch carries all 12 keys and the six that are not
@@ -163,19 +182,21 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     }
   }
 
-  const preview = (value: number) => {
-    setDim(value);
-    previewing.current = true;
-    document.documentElement.style.setProperty("--bg-dim", `${value}%`);
-  };
   const commitDim = () => {
-    if (dim === committed.current) return;
+    const value = draft.current;
+    if (value === committed.current) return;
     const previous = committed.current;
-    committed.current = dim;
-    void write("background.dim", { dim }).then(ok => {
-      if (ok) return;
-      committed.current = previous;
-      preview(useSettings.getState().settings?.background.dim ?? previous);
+    committed.current = value;
+    saving.current++;
+    void write("background.dim", { dim: value }).then(ok => {
+      saving.current--;
+      if (!ok && saving.current === 0) {
+        // The newest save was refused, so the stored value is the truth again: a slider that still shows the refused value goes
+        // back to it, a drag that came after it goes on.
+        committed.current = useSettings.getState().settings?.background.dim ?? previous;
+        if (draft.current === value) preview(committed.current);
+      }
+      settle();
     });
   };
 
