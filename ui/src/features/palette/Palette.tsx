@@ -19,16 +19,6 @@ import "./palette.css";
 
 const FILE_LIMIT = 50;
 
-// S-SE-14: a group target belongs to one opening; normal palette opens remain unfiltered.
-let openingGroup: "session-contents" | undefined;
-useUi.subscribe(state => { if (!state.paletteOpen) openingGroup = undefined; });
-export function openSessionContentsPalette() {
-  if (useUi.getState().paletteOpen) return;
-  openingGroup = "session-contents";
-  useUi.getState().setPaletteOpen(true);
-  if (!useUi.getState().paletteOpen) openingGroup = undefined;
-}
-
 export function Palette() {
   const open = useUi(s => s.paletteOpen);
   useHotkey("mod+p", () => useUi.getState().setPaletteOpen(true, "files"), { allowInInput: true });
@@ -55,10 +45,11 @@ function useFileSearch(sessionId: string | undefined, query: string) {
 
 function OpenPalette() {
   const t = useT();
-  const [groupTarget] = useState(openingGroup);
   const byId = useSessions(s => s.byId);
   const projects = useProjects(s => s.projects);
-  const filesMode = useUi(s => s.paletteMode === "files");
+  const paletteMode = useUi(s => s.paletteMode);
+  const filesMode = paletteMode === "files";
+  const contentsMode = paletteMode === "contents";
   const currentSessionId = useUi(s => s.currentSessionId);
   const session = filesMode && currentSessionId ? byId[currentSessionId] : undefined;
   const [query, setQuery] = useState("");
@@ -109,7 +100,7 @@ function OpenPalette() {
   const groups: Group[] = filesMode ? [] : buildResults(query, {
     sessions: Object.values(byId), projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
-  }, t).filter(group => !groupTarget || group.id === groupTarget);
+  }, t).filter(group => !contentsMode || group.id === "session-contents");
   const paths = matches?.paths.slice(0, FILE_LIMIT) ?? [];
   if (session && paths.length) {
     groups.push({
@@ -128,10 +119,10 @@ function OpenPalette() {
       }),
     });
   }
-  const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile") : groupTarget ? t("settings.s.contents") : t("palette.title");
+  const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile") : contentsMode ? t("settings.s.contents") : t("palette.title");
   const emptyLine = filesMode
     ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.filesNone") : ""
-    : t("palette.empty");
+    : contentsMode ? t(query.trim() ? "palette.contentsNone" : "palette.contentsHint") : t("palette.empty");
   const items = groups.flatMap(g => g.items);
   const mixedKinds = query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
   const index = Math.min(selected, Math.max(0, items.length - 1));
@@ -173,7 +164,7 @@ function OpenPalette() {
           <Icon name="search" size={20} />
           <input ref={input} autoFocus role="combobox" aria-label={title} aria-autocomplete="list" aria-expanded="true"
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
-            placeholder={filesMode || groupTarget ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
+            placeholder={filesMode || contentsMode ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
         {searchError && <p role="alert" className="settings-error">{searchError}</p>}
         <div id={listId} role="listbox" aria-label={title} className="palette-list">

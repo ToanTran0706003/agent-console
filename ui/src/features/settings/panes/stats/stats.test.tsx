@@ -6,6 +6,7 @@ import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
+import statsCss from "./stats.css?raw";
 
 beforeEach(() => setLanguage("en"));
 
@@ -76,8 +77,19 @@ it("S-SE-14 zero sessions shows one outline action that opens agent creation", a
   expect(screen.queryByRole("group", { name: "Time agents worked" })).not.toBeInTheDocument();
   const button = screen.getByRole("button", { name: "Start your first agent" });
   expect(button).toHaveClass("btn", "btn-outline", "btn-sm");
+  const empty = button.parentElement!;
+  expect(empty).toHaveClass("settings-empty", "usage-session-empty");
+  expect(empty.parentElement).toHaveClass("settings-group-card");
+  expect(empty.parentElement?.parentElement).toHaveClass("settings-group");
+  expect(within(empty).getByText("No agent sessions yet")).toHaveClass("settings-description");
   await user.click(button);
   expect(useUi.getState().createDialog.open).toBe(true);
+});
+
+// S-SE-14: use the card's shared content inset, with scale spacing between message and action.
+it("session empty card spaces its content on the scale without oversized token cards", () => {
+  expect(statsCss).toMatch(/\.usage-session-empty\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*align-items:\s*flex-start;[^}]*gap:\s*var\(--space-3\);/);
+  expect(statsCss).not.toMatch(/min-height\s*:/);
 });
 
 it("S-SE-14 off never requests analytics and shows the opt-in empty state", async () => {

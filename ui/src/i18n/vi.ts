@@ -450,6 +450,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "palette.goToFile": "Đi tới tệp…",
   "palette.filesTitle": "Đi tới tệp trong {name}",
   "palette.filesHint": "Gõ một phần tên tệp",
+  "palette.contentsHint": "Nhập để tìm trong nội dung hội thoại với agent.",
+  "palette.contentsNone": "Không có hội thoại nào khớp.",
   "palette.filesNone": "Không có tệp nào khớp",
   "palette.filesNoSession": "Mở một phiên để tìm tệp của nó.",
   "palette.filesTruncated": "Chỉ hiện {n} tệp đầu, gõ thêm để thu hẹp",

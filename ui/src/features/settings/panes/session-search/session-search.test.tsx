@@ -18,7 +18,7 @@ it("search session contents opens a focused palette and normal reopening restore
   const { user } = renderWithApi(<><SettingsPage initialSection="session-search" /><Palette /></>, api);
   act(() => useUi.getState().openSettings("session-search"));
   await user.click(await screen.findByRole("button", { name: "Search session contents" }));
-  expect(useUi.getState()).toMatchObject({ view: "chat", settingsTarget: null, paletteOpen: true });
+  expect(useUi.getState()).toMatchObject({ view: "chat", settingsTarget: null, paletteOpen: true, paletteMode: "contents" });
   const input = screen.getByRole("combobox", { name: "Session contents" });
   expect(input).toHaveFocus();
   expect(screen.queryByRole("group", { name: t("palette.actions") })).not.toBeInTheDocument();

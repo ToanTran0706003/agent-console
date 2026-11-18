@@ -67,10 +67,10 @@ export function StatsPane() {
     models.set(id, row);
   }
   return <div className="usage-pane">
-    {!sessions.length ? <div className="settings-empty">
+    {!sessions.length ? <SettingsGroup><div className="settings-empty usage-session-empty">
       <p className="settings-description">{t("settings.s.noSessions")}</p>
       <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate()}>{t("settings.s.startFirst")}</button>
-    </div> : <div className="usage-cards">
+    </div></SettingsGroup> : <div className="usage-cards">
       <div className="usage-card" role="group" aria-label={t("settings.s.agents")}><span><Icon name="users" />{t("settings.s.agents")}</span><strong>{number.format(sessions.length)}</strong></div>
       <div className="usage-card" role="group" aria-label={t("settings.s.time")}><span><Icon name="clock" />{t("settings.s.time")}</span><strong>{t("settings.s.duration", { hours: number.format(Math.floor(minutes / 60)), minutes: number.format(minutes % 60) })}</strong><p className="settings-description">{t("settings.s.timeDescription")}</p></div>
     </div>}
