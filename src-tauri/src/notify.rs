@@ -132,9 +132,9 @@ impl Notifier {
 
 /// The settings test toast: the product name and a line in the current language.
 pub fn test_text(language: Language) -> (String, String) {
-    let body = match language {
+    let body = match language.resolved() {
         Language::Vi => "Thông báo thử nghiệm",
-        Language::En => "Test notification",
+        Language::En | Language::System => "Test notification",
     };
     (APP_NAME.to_string(), body.to_string())
 }
@@ -486,6 +486,10 @@ mod tests {
 
     #[test]
     fn test_notification_text_follows_the_language() {
+        assert_eq!(
+            test_text(Language::System),
+            test_text(Language::System.resolved())
+        );
         assert_eq!(
             test_text(Language::En),
             ("Agent Console".to_string(), "Test notification".to_string())

@@ -414,6 +414,19 @@ mod tests {
         assert_eq!(keys(&db), vec!["language"]);
     }
 
+    // S-SE-2: a persisted system language loads through the normal settings read path.
+    #[test]
+    fn se_settings_get_loads_system_language() {
+        let (svc, db, _) = service();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('language', '\"system\"')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(svc.get().unwrap().language, Language::System);
+    }
+
     // S-SE-2
     #[test]
     fn settings_blocks_terminal_patch_stores_only_terminal_and_round_trips() {
