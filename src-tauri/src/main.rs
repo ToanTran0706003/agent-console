@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background_scheme;
 mod bridge;
 #[cfg(any(windows, test))]
 mod clipboard;
@@ -30,6 +31,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
         .manage(window_visible::WindowVisible::default())
+        .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
@@ -116,6 +118,8 @@ fn main() {
             commands::app::app_info,
             commands::app::settings_get,
             commands::app::settings_set,
+            commands::background::background_import,
+            commands::background::background_clear,
             commands::cleanup::cleanup_preview,
             commands::cleanup::cleanup_run,
             commands::cleanup::cleanup_confirm_rules,
