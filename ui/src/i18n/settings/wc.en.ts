@@ -6,6 +6,7 @@ export default {
   "settings.wc.off": "Automatic cleanup is off",
   "settings.wc.paused": "Automatic cleanup is waiting for review",
   "settings.wc.count": "{count} worktrees would be removed.",
+  "settings.wc.matches": "Matches {count} now",
   "settings.wc.count.one": "{count} worktree would be removed.",
   "settings.wc.none": "Nothing to clean up.",
   "settings.wc.lastRun": "Last run: {when}",

@@ -157,7 +157,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SE-8: Appearance, sidebar, status bar is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-9: Notifications is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-10: General: confirmations, Open in is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-11: Quick commands is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
+- S-SE-11: Quick commands is implemented and covered by the UI and core tests listed above.
 - S-SE-12: Source control: AI recipes, auto-rename, compare base is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-13: Worktree cleanup is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
 - S-SE-14: Usage analytics and session search is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.

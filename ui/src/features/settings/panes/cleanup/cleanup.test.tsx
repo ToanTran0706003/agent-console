@@ -40,6 +40,40 @@ function setup() {
 }
 const lastBlock = (api: FakeApi) => (api.calls.filter(c => c.name === "settingsSet" && "cleanup" in (c.args[0] as object)).at(-1)?.args[0] as { cleanup: CleanupSettings }).cleanup;
 
+// S-SE-13
+it("S-SE-13 enabled rules show their own match counts and hide them when switched off", async () => {
+  const { api, cleanupPreview } = setup();
+  Object.assign(api.seed.settings.cleanup, { merged: true, unchanged: true, inactive: true });
+  cleanupPreview.mockResolvedValue({ remove: [
+    { ...preview.remove[0]!, reasons: ["merged"] },
+    { ...preview.remove[0]!, session_id: "another", reasons: ["merged"] },
+    preview.remove[1]!,
+  ], kept: [] });
+  const { user, container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  const row = (rule: string) => within(container.querySelector(`[data-row="cleanup.${rule}"]`)! as HTMLElement);
+  expect(await row("merged").findByText(/Matches 2 now/)).toBeInTheDocument();
+  expect(row("unchanged").getByText(/Matches 0 now/)).toBeInTheDocument();
+  expect(row("inactive").getByText(/Matches 1 now/)).toBeInTheDocument();
+  await user.click(row("merged").getByRole("switch"));
+  await waitFor(() => expect(row("merged").queryByText(/Matches \d+ now/)).not.toBeInTheDocument());
+  expect(row("inactive").getByText(/Matches 1 now/)).toBeInTheDocument();
+});
+
+// S-SE-13
+it("S-SE-13 enabled rule descriptions show checking while the preview loads", async () => {
+  const { api, cleanupPreview } = setup();
+  let resolve!: (value: CleanupPreview) => void;
+  cleanupPreview.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const toggle = await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  const row = within(container.querySelector('[data-row="cleanup.merged"]')! as HTMLElement);
+  expect(row.getByText(/Checking/)).toBeInTheDocument();
+  await act(async () => resolve(preview));
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(row.queryByText(/Checking/)).not.toBeInTheDocument();
+});
+
 it("S-SE-13 rule switch saves the whole block and preserves backend confirmation fields", async () => {
   const { api } = setup();
   api.seed.settings.cleanup.confirmed_rules_hash = "old-confirmation";
