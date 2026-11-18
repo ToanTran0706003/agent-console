@@ -66,18 +66,18 @@ it("a single-default action adds and executes an alternate binding, then removes
 it("counts filtered shortcuts politely and clears the query with an accessible tooltip", async () => {
   const { user, container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
-  expect(screen.getByText("18/18")).toHaveAttribute("aria-live", "polite");
-  expect(getComputedStyle(screen.getByText("18/18")).fontVariantNumeric).toBe("tabular-nums");
+  expect(screen.getByText("19/19")).toHaveAttribute("aria-live", "polite");
+  expect(getComputedStyle(screen.getByText("19/19")).fontVariantNumeric).toBe("tabular-nums");
   expect(screen.queryByRole("button", { name: "Clear shortcut search" })).toBeNull();
   fireEvent.change(search, { target: { value: "palette" } });
-  expect(screen.getByText("1/18")).toBeVisible();
+  expect(screen.getByText("1/19")).toBeVisible();
   const clear = screen.getByRole("button", { name: "Clear shortcut search" });
   expect(clear).not.toHaveAttribute("title");
   act(() => clear.focus());
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Clear shortcut search");
   await user.click(clear);
   expect(search).toHaveValue("");
-  expect(screen.getByText("18/18")).toBeVisible();
+  expect(screen.getByText("19/19")).toBeVisible();
   expect(container.querySelector("[title]")).toBeNull();
 });
 
@@ -95,6 +95,26 @@ it("caps shortcut search at 2 KiB without splitting Unicode characters", async (
   const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
   fireEvent.change(search, { target: { value: "ắ".repeat(1000) } });
   expect(search).toHaveValue("ắ".repeat(682));
+});
+
+// S-SE-6: shortcuts.15
+it("settings search has default keys, bilingual keywords and reports core rejection at its row", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const button = await screen.findByRole("button", { name: "Change shortcut for Search settings" });
+  const row = button.closest("[data-row]") as HTMLElement;
+  expect(within(row).getByText("Ctrl+F")).toBeVisible();
+  const action = shortcutActions.find(action => action.id === "settings.search")!;
+  expect(action.group).toBe("global");
+  expect(action.keywords).toEqual(expect.arrayContaining(["find settings", "tìm cài đặt"]));
+  expect(within(row).queryByRole("alert")).toBeNull();
+  await user.click(button);
+  api.failNext("settingsSet", "unknown shortcut action: settings.search");
+  fireEvent.keyDown(button, { key: "K", ctrlKey: true, shiftKey: true });
+  expect(await within(row).findByRole("alert")).toHaveTextContent("unknown shortcut action: settings.search");
+  expect(useSettings.getState().settings?.shortcuts.bindings["settings.search"]).toBeUndefined();
+  expect(within(row).getByText("Ctrl+F")).toBeVisible();
+  act(() => setLanguage("vi"));
+  expect(within(row).getByText("Tìm trong cài đặt")).toBeVisible();
 });
 
 // S-SE-6: shortcuts.9
@@ -272,7 +292,7 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   expect(screen.getByText("Create worktree")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
-  expect(entries).toHaveLength(19);
+  expect(entries).toHaveLength(20);
   expect(entries).toContainEqual(expect.objectContaining({ titleKey: "settings.shortcut.open-database" }));
   expect(entries.every(entry => (entry.keywords?.length ?? 0) >= 3)).toBe(true);
   const filters = screen.getByRole("radiogroup", { name: "Shortcut status filters" });

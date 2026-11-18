@@ -10,15 +10,18 @@ import { useUi, type SettingsTarget } from "../../state/ui";
 import { anyOpen } from "../../ui/overlay";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { composing } from "../../ui/hotkeys";
+import { composing, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
 import "../../ui/primitives.css";
 import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
 import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
 import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
+import { shortcutActions } from "./panes/shortcuts/actions";
 import "./settings.css";
 
 export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
+const searchAction = shortcutActions.find(action => action.id === "settings.search")!;
+const searchCombo = searchAction.defaults[0]!;
 
 export function SettingsPage({ initialSection, registry = settingsRegistry }: { initialSection?: string; registry?: SettingsRegistry }) {
   const api = useApi(), t = useT();
@@ -65,7 +68,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      if (matchesHotkey(searchCombo, e, searchAction.id)) {
         e.preventDefault(); search.current?.focus(); search.current?.select();
       } else if (e.key === "Escape") {
         e.preventDefault();
@@ -148,7 +151,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
               document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: "nearest" });
             } else if (e.key === "Enter") { e.preventDefault(); pick(activeResult < 0 ? 0 : activeResult); }
           }} />
-        {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : <kbd className="kbd">Ctrl F</kbd>}
+        {query ? <Tooltip content={t("settings.clearSearch")}><button className="btn btn-ghost btn-icon-xs settings-search-clear" type="button" aria-label={t("settings.clearSearch")} onClick={() => { setQuery(""); setActiveResult(-1); search.current?.focus(); }}><Icon name="x" size={12} /></button></Tooltip> : resolveCombo(searchCombo, searchAction.id)?.map(combo => <kbd className="kbd" key={combo}>{combo.replaceAll("+", " ")}</kbd>)}
       </div>
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
