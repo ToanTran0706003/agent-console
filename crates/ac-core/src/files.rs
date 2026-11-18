@@ -58,23 +58,32 @@ fn ignore_key(entry: &FileEntry) -> String {
 /// Which of `keys` git ignores (`.gitignore`, `.git/info/exclude`, the global file). A tracked file is never ignored. When git
 /// cannot say (a folder that is not a repository, a path inside a submodule, git missing) nothing is marked ignored.
 fn ignored(root: &Path, keys: &[String]) -> HashSet<String> {
+    // Asked with the index, check-ignore scans every index entry for each name (1.5 s for 5k names in a 25k-file worktree,
+    // docs/reviews/PERF.md); against the patterns alone it is cheap. So the patterns pick the candidates and only those
+    // are asked again with the index, where a tracked file drops out. ponytail: a folder of thousands of matching names
+    // (an expanded node_modules/) still pays names x index; read `git ls-files -- <dir>` once if that shows up.
+    let candidates = check_ignore(root, keys, &["--no-index"]);
+    check_ignore(root, &candidates, &[]).into_iter().collect()
+}
+
+fn check_ignore(root: &Path, keys: &[String], extra: &[&str]) -> Vec<String> {
     if keys.is_empty() {
-        return HashSet::new();
+        return Vec::new();
     }
     let input: String = keys.iter().flat_map(|key| [key.as_str(), "\0"]).collect();
     // check-ignore reads file names, but rejects the runner's implicit `literal` pathspec magic.
-    match run_git_stdin_allow_codes(
-        root,
+    let args = [
         &["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"],
-        &input,
-        &[0, 1],
-    ) {
+        extra,
+    ]
+    .concat();
+    match run_git_stdin_allow_codes(root, &args, &input, &[0, 1]) {
         Ok(out) => out
             .split('\0')
             .filter(|key| !key.is_empty())
             .map(str::to_string)
             .collect(),
-        Err(_) => HashSet::new(),
+        Err(_) => Vec::new(),
     }
 }
 

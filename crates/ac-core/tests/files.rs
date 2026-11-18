@@ -114,6 +114,30 @@ fn s_se_8_non_repo_entries_are_not_ignored_and_legacy_entries_default_to_false()
     assert_eq!(serde_json::to_value(legacy).unwrap()["ignored"], false);
 }
 
+// S-SE-8: the pattern-only first pass must not decide a folder; asked with the index, one holding a tracked file is not ignored
+#[test]
+fn a_folder_holding_a_tracked_file_is_not_ignored_even_when_a_pattern_matches_it() {
+    let r = TestRepo::new();
+    write(
+        &r.path,
+        ".gitignore",
+        "build/
+",
+    );
+    write(&r.path, "build/keep.txt", "x");
+    run_git(&r.path, &["add", "-f", "build/keep.txt"]).unwrap();
+    write(&r.path, "build/out.bin", "x");
+    let flag = |entry: &FileEntry| serde_json::to_value(entry).unwrap()["ignored"].clone();
+    let root = list_dir(&r.path, "").unwrap();
+    assert_eq!(
+        flag(root.iter().find(|e| e.name == "build").unwrap()),
+        false
+    );
+    for entry in list_dir(&r.path, "build").unwrap() {
+        assert_eq!(flag(&entry), entry.name == "out.bin", "{}", entry.path);
+    }
+}
+
 // S-DT-4
 #[test]
 fn a_tracked_file_stays_listed_even_when_a_pattern_would_ignore_it() {

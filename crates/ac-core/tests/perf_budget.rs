@@ -7,6 +7,7 @@ use std::time::Instant;
 use ac_core::agents::event::AgentEvent;
 use ac_core::events::RecordingSink;
 use ac_core::files::{find_files, list_dir};
+use ac_core::git::run_git;
 use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput};
 use ac_core::sessions::runtime::NoopRuntime;
 use ac_core::testing::{temp_dir, TestRepo};
@@ -130,6 +131,15 @@ fn perf_file_tree_20k() {
     for i in 0..5_000 {
         write(&r.path, &format!("flat/f{i}.txt"));
     }
+    // A worktree's files are tracked: git consults the index for each name it is asked about.
+    std::fs::write(
+        r.path.join(".gitignore"),
+        "flat/f1.txt
+",
+    )
+    .unwrap();
+    run_git(&r.path, &["add", "-A"]).unwrap();
+    run_git(&r.path, &["commit", "-qm", "perf fixture"]).unwrap();
     let t = Instant::now();
     let root = list_dir(&r.path, "").unwrap();
     println!(
