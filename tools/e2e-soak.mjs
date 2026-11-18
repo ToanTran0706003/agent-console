@@ -19,7 +19,7 @@ const SESSIONS = Number(env.SESSIONS ?? 10), MINUTES = Number(env.MINUTES ?? 20)
 const DELTAS = Number(env.DELTAS ?? (MODE === 'soak' ? 60 : 20000)), PACE_MS = MODE === 'soak' ? Number(env.PACE_MS ?? 30) : 0;
 const win = p => p.replaceAll('/', '\\');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const out = { mode: MODE, sessions: SESSIONS, deltas_per_turn: DELTAS, pace_ms: PACE_MS };
+const out = { mode: MODE, sessions: SESSIONS, deltas_per_turn: DELTAS, pace_ms: PACE_MS, toasts: env.TOASTS === '1' };
 const save = () => writeFileSync(OUT, JSON.stringify(out, null, 2));
 
 // The recorded turn, with the initialize answer moved before the user line (so a replayed turn does not answer it again)
@@ -42,7 +42,8 @@ await page.waitForFunction(() => window.__TAURI_INTERNALS__, null, { polling: 10
 const inv = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [cmd, args ?? {}]);
 
 const s0 = await inv('settings_get');
-await inv('settings_set', { patch: { onboarding_done: true, claude_path: win(FAKE), agents_launch: { ...s0.agents_launch, claude: { args: '', env: [['AC_FAKE_FIXTURE', win(FIXTURE)], ['AC_FAKE_PACE_MS', String(PACE_MS)], ['AC_FAKE_LOOP', '1']] } } } });
+// TOASTS=1 keeps the turn-done toasts on: one per finished turn of a session not on screen, several a second here
+await inv('settings_set', { patch: { onboarding_done: true, notify_turn_done: env.TOASTS === '1', claude_path: win(FAKE), agents_launch: { ...s0.agents_launch, claude: { args: '', env: [['AC_FAKE_FIXTURE', win(FIXTURE)], ['AC_FAKE_PACE_MS', String(PACE_MS)], ['AC_FAKE_LOOP', '1']] } } } });
 const known = (await inv('projects_list')).find(p => p.root_path.toLowerCase() === win(FOLDER).toLowerCase());
 const project = known ?? (await inv('project_add', { input: { path: win(FOLDER), mode: 'folder' } })).find(p => p.root_path.toLowerCase() === win(FOLDER).toLowerCase());
 // a first launch opens the onboarding dialog over the shell: load the page again now that it is marked done
@@ -51,18 +52,19 @@ const stamp = Date.now().toString(36);
 const make = async n => Promise.all(Array.from({ length: n }, (_, i) => inv('session_create', { input: { project_id: project.id, mode: 'chat', agent: 'claude', run_setup: null, name: `${MODE}-${stamp}-${i}` } })));
 const states = async ids => { const all = await inv('sessions_list'); return new Map(all.filter(s => ids.includes(s.id)).map(s => [s.id, s.state])); };
 const send = id => inv('session_send', { id, text: 'Go on.', attachments: [], steer: false });
-const ready = async ids => { for (let i = 0; i < 240; i++) { const now = await states(ids); if ([...now.values()].every(s => s === 'waiting_input')) return; await sleep(250); } throw new Error('sessions did not start'); };
+/** Every session done with its turn (a new session stays `starting` until its first message). */
+const idle = async (ids, poll = 250) => { for (let i = 0; i < 1200; i++) { const now = await states(ids); if ([...now.values()].every(s => s === 'waiting_input')) return; await sleep(poll); } throw new Error(`sessions did not finish their turn: ${JSON.stringify([...(await states(ids)).values()])}`); };
 
 /** The app and every process under it; WebView2 and the fake agents are counted apart. */
 function sample() {
-  const all = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,HandleCount,ThreadCount,WorkingSetSize,PrivatePageCount | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
+  const all = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,HandleCount,ThreadCount,WorkingSetSize,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
   const kids = new Map();
   for (const p of all) { if (!kids.has(p.ParentProcessId)) kids.set(p.ParentProcessId, []); kids.get(p.ParentProcessId).push(p); }
   const tree = [], stack = [APP_PID];
   while (stack.length) for (const c of kids.get(stack.pop()) ?? []) { if (c.ProcessId !== APP_PID) { tree.push(c); stack.push(c.ProcessId); } }
   const mb = b => Math.round(Number(b) / 1048576 * 10) / 10;
   const sum = (list, k) => list.reduce((a, p) => a + Number(p[k]), 0);
-  const group = list => ({ count: list.length, ws_mb: mb(sum(list, 'WorkingSetSize')), private_mb: mb(sum(list, 'PrivatePageCount')), handles: sum(list, 'HandleCount'), threads: sum(list, 'ThreadCount') });
+  const group = list => ({ count: list.length, ws_mb: mb(sum(list, 'WorkingSetSize')), private_mb: mb(sum(list, 'PrivatePageCount')), handles: sum(list, 'HandleCount'), threads: sum(list, 'ThreadCount'), cpu_s: Math.round((sum(list, 'KernelModeTime') + sum(list, 'UserModeTime')) / 1e6) / 10 });
   const app = all.find(p => p.ProcessId === APP_PID);
   return { app: group(app ? [app] : []), webview: group(tree.filter(p => /msedgewebview2/i.test(p.Name))), agents: group(tree.filter(p => /fake/i.test(p.Name))), other: group(tree.filter(p => !/msedgewebview2|fake/i.test(p.Name))), other_names: [...new Set(tree.filter(p => !/msedgewebview2|fake/i.test(p.Name)).map(p => p.Name))] };
 }
@@ -72,10 +74,12 @@ if (MODE === 'throughput') {
   // send → the agent's state is back to waiting: deltas the core read, parsed and emitted per second
   const run = async n => {
     const ids = (await make(n)).map(s => s.id);
-    await ready(ids);
+    await Promise.all(ids.map(send)); // the first turn also starts the agents: not timed
+    await idle(ids);
     const t = Date.now();
     await Promise.all(ids.map(send));
-    for (;;) { const now = await states(ids); if ([...now.values()].every(s => s === 'waiting_input')) break; await sleep(20); }
+    await sleep(100);
+    await idle(ids, 20);
     const ms = Date.now() - t;
     return { sessions: n, ms, deltas_per_s: Math.round(n * DELTAS / (ms / 1000)) };
   };
@@ -83,13 +87,14 @@ if (MODE === 'throughput') {
   out.many = await run(SESSIONS); save(); console.log('many', out.many);
 } else {
   const ids = (await make(SESSIONS)).map(s => s.id);
-  await ready(ids);
   // the first session open in the UI, as for a user watching it stream
   const row = () => page.locator(`text="${MODE}-${stamp}-0" >> visible=true`);
   if (!(await row().count())) await page.locator(`text="${project.name}" >> visible=true`).first().click().catch(() => {});
   await sleep(500); await row().first().click().catch(e => console.log('could not open the session in the UI', String(e)));
-  const seen = new Map(ids.map(id => [id, 'idle'])); // idle → sent → working → idle
-  let turns = 0, sends = 0;
+  // idle → sent → working → idle; a new session is `starting` until its first message, so each gets one at once
+  const seen = new Map(ids.map(id => [id, 'sent'])), sentAt = new Map(ids.map(id => [id, Date.now()]));
+  await Promise.all(ids.map(send));
+  let turns = 0, sends = ids.length;
   const t0 = Date.now(), end = t0 + MINUTES * 60_000;
   out.samples = [];
   let next = t0;
@@ -98,8 +103,9 @@ if (MODE === 'throughput') {
     for (const id of ids) {
       const state = now.get(id), phase = seen.get(id);
       if (phase === 'sent' && state === 'working') seen.set(id, 'working');
-      else if (phase === 'working' && state === 'waiting_input') { seen.set(id, 'idle'); turns++; }
-      if (seen.get(id) === 'idle' && state === 'waiting_input') { seen.set(id, 'sent'); sends++; void send(id).catch(e => console.log('send failed', String(e))); }
+      // a turn shorter than one poll is never seen working
+      else if ((phase === 'working' || (phase === 'sent' && Date.now() - sentAt.get(id) > 15_000)) && state === 'waiting_input') { seen.set(id, 'idle'); turns++; }
+      if (seen.get(id) === 'idle' && state === 'waiting_input') { seen.set(id, 'sent'); sentAt.set(id, Date.now()); sends++; void send(id).catch(e => console.log('send failed', String(e))); }
     }
     if (Date.now() >= next) {
       const s = { t_s: Math.round((Date.now() - t0) / 1000), turns, deltas_per_s: Math.round(turns * DELTAS / Math.max(1, (Date.now() - t0) / 1000)), states: Object.fromEntries([...new Set(now.values())].map(v => [v, [...now.values()].filter(x => x === v).length])), ...sample(), ...(await pageSample()) };
