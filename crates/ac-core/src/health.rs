@@ -60,7 +60,10 @@ pub fn detect(
 /// is a Node start, about 0.3 s), so `app_info` answers from here; Settings' checks ask for a fresh probe, which also
 /// replaces what is kept. A change of a CLI path is a new key, so it is probed.
 #[derive(Default)]
-pub struct HealthCache(Mutex<Option<(Option<String>, Option<String>, HealthReport)>>);
+pub struct HealthCache(Mutex<Option<Probed>>);
+
+/// The Claude and Codex paths a report was probed with, and the report.
+type Probed = (Option<String>, Option<String>, HealthReport);
 
 impl HealthCache {
     pub fn get(
