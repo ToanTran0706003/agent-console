@@ -73,7 +73,7 @@ test("limits_empty_groups_and_excludes_hidden_projects", () => {
   const d = data();
   d.projects = Array.from({ length: 10 }, (_, i) => ({ ...d.projects[0]!, id: `p-${i}`, name: `Project ${i}`, hidden: i === 0 }));
   d.actions = Array.from({ length: 12 }, (_, i) => ({ ...d.actions[0]!, id: `a-${i}`, title: `Action ${i}` }));
-  expect(buildResults(" ", d, t).filter(g => g.id !== "settings").map(g => g.items.length)).toEqual([6, 6, 7]); // seven actions: "Đi tới tệp…" (S-PA-4) joined the six
+  expect(buildResults(" ", d, t).filter(g => g.id !== "settings").map(g => g.items.length)).toEqual([6, 6, 8]);
   expect(buildResults("project", d, t).find(g => g.id === "projects")!.items).toHaveLength(9);
   expect(buildResults("action", d, t).find(g => g.id === "actions")!.items).toHaveLength(8);
   expect(buildResults("unmatched", d, t).map(g => g.id)).toEqual(["create"]);

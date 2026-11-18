@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
-import { needsYouCount, useSessions } from "../../state/sessions";
+import { needsYouCount, subscribeSessions, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
+import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { Sidebar } from "./Sidebar";
 
@@ -23,6 +24,50 @@ async function renderSidebar(api = new FakeApi()) {
 const expandAll = () => act(() => useUi.setState({ openProjects: new Set(["a", "b", "c"]) }));
 const cardIds = () => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].map(c => c.dataset.sessionId);
 const options = () => screen.getByRole("button", { name: /Tuỳ chọn danh sách|Workspace options/ });
+
+const EXPANDED_PROJECTS_KEY = "ac.sidebar.expandedProjects";
+afterEach(() => localStorage.removeItem(EXPANDED_PROJECTS_KEY));
+
+function cappedProjectApi() {
+  const api = new FakeApi();
+  api.seed.settings.sidebar.sort_by = "name";
+  api.seed.sessions = Array.from({ length: 12 }, (_, index) => {
+    const n = String(index + 1).padStart(2, "0");
+    return mkSession({ id: `cap-${n}`, title: `Phiên ${n}` });
+  });
+  return api;
+}
+
+// S-SB-6
+test("a project's expanded session list is restored and collapsing saves the choice", async () => {
+  localStorage.setItem(EXPANDED_PROJECTS_KEY, '["a"]');
+  const { user } = await renderSidebar(cappedProjectApi());
+  await expandAll();
+  expect(cardIds()).toHaveLength(12);
+  await user.click(screen.getByRole("button", { name: "Thu gọn", expanded: true }));
+  expect(cardIds()).toHaveLength(10);
+  expect(localStorage.getItem(EXPANDED_PROJECTS_KEY)).toBe("[]");
+  await user.click(screen.getByRole("button", { name: "Hiện thêm 2 phiên" }));
+  expect(localStorage.getItem(EXPANDED_PROJECTS_KEY)).toBe('["a"]');
+});
+
+// S-SB-6
+test("a capped session needing permission appears after visible cards and leaves the hidden count", async () => {
+  const { api } = await renderSidebar(cappedProjectApi());
+  await expandAll();
+  const visible = cardIds();
+  expect(visible).toHaveLength(10);
+  expect(visible).not.toContain("cap-12");
+  expect(screen.getByRole("button", { name: "Hiện thêm 2 phiên" })).toBeInTheDocument();
+  const off = subscribeSessions(api);
+  try {
+    act(() => api.emit("session-changed", { ...api.sessions[11]!, state: "needs_permission" }));
+    expect(cardIds()).toEqual([...visible, "cap-12"]);
+    expect(screen.getByRole("button", { name: "Hiện thêm 1 phiên" })).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    off();
+  }
+});
 
 // S-SB-6
 test("pinned sessions come first in Pinned, followed by the original project lists", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { onSessionListKeyDown } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
@@ -12,13 +12,17 @@ import { needsYouCount, useSessions, visibleSessions } from "../../state/session
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
+import { composing } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
+import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
+import { fold } from "../settings/filter";
+import { BulkDeleteSessionDialog } from "./DeleteSessionDialog";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
-import { SessionMenu } from "./SessionMenu";
-import { workStatusKey } from "./status";
+import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
+import { needsYou, workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
@@ -74,6 +78,17 @@ export function Sidebar() {
   const projects = useProjects(s => s.projects);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
   const byId = useSessions(s => s.byId);
+  const selected = useUi(s => s.selectedSessions);
+  const nav = useRef<HTMLElement>(null);
+  const rangeAnchor = useRef<HTMLButtonElement | null>(null);
+  const filterInput = useRef<HTMLInputElement>(null);
+  const [filter, setFilter] = useState("");
+  const [closedFilterProjects, setClosedFilterProjects] = useState<Set<string>>(() => new Set());
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const query = collapsed ? "" : fold(filter.trim());
+  const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
+  const deleteSessions = deleteIds?.map(id => byId[id]).filter((s): s is Session => s !== undefined) ?? [];
   const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
   const repeatPinned = useSettings(s => s.settings?.appearance.show_pinned_in_groups ?? false);
   const hidden = projects.filter(p => p.hidden);
@@ -94,9 +109,69 @@ export function Sidebar() {
     return () => { live = false; unlisten(); };
   }, [api]);
 
+  useEffect(() => {
+    const dismissSelection = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || composing(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
+          !useUi.getState().selectedSessions.size) return;
+      if (e.target instanceof Element && e.target.closest(".term-host, .xterm")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      useUi.getState().clearSelection();
+    };
+    document.addEventListener("keydown", dismissSelection, true);
+    return () => document.removeEventListener("keydown", dismissSelection, true);
+  }, []);
+
+  useEffect(() => {
+    if (deleteIds && !deleteSessions.length) setDeleteIds(null);
+  }, [deleteIds, deleteSessions.length]);
+
+  function changeFilter(value: string) {
+    setFilter(value);
+    setClosedFilterProjects(new Set());
+  }
+
+  function matches(session: Session) {
+    return !query || [session.title, session.worktree?.branch, session.ticket].some(text => text && fold(text).includes(query));
+  }
+
+  function selectRange(id: string, target: HTMLButtonElement) {
+    const ui = useUi.getState();
+    const cards = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-session-id]") ?? [])];
+    const ordered = cards.map(card => card.dataset.sessionId!);
+    const anchor = rangeAnchor.current;
+    // A pinned card can appear twice. Prefer the actual occurrence when it is still visible.
+    const occurrence = anchor && anchor.dataset.sessionId === ui.selectionAnchor ? cards.indexOf(anchor) : -1;
+    const from = occurrence >= 0 ? occurrence : ordered.findIndex(id => id === ui.selectionAnchor);
+    ui.selectRange(id, ordered, { from, to: cards.indexOf(target) });
+    if (from === -1) rangeAnchor.current = target;
+  }
+
+  function deselectSessions(ids: string[]) {
+    useUi.setState(state => {
+      const remaining = new Set(state.selectedSessions);
+      for (const id of ids) remaining.delete(id);
+      return remaining.size === state.selectedSessions.size ? state : { selectedSessions: remaining };
+    });
+  }
+
+  async function runBulk(action: "sleep" | "read", sessions: Session[]) {
+    const ids = sessions.map(s => s.id);
+    setBulkBusy(true);
+    try {
+      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? api.sessionSleep(id) : api.sessionMarkRead(id)));
+      const failures = results.filter(result => result.status === "rejected");
+      if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
+      else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
+    } finally {
+      setBulkBusy(false);
+      deselectSessions(ids);
+    }
+  }
+
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
-  function cards(list: Session[], showProject: boolean, limit = list.length): ReactNode {
-    return cardTree(list).slice(0, limit).map(({ session, child, depth }) => (
+  function cards(list: Session[], showProject: boolean, rows = cardTree(list)): ReactNode {
+    return rows.map(({ session, child, depth }) => (
       <SessionCard
         key={session.id}
         session={session}
@@ -105,7 +180,15 @@ export function Sidebar() {
         showProject={showProject}
         childCount={list.filter(s => s.parent_id === session.id).length}
         layout={prefs.layout}
-        onOpen={id => useUi.getState().openSession(id)}
+        selected={selected.has(session.id)}
+        onSelectionAnchor={card => { rangeAnchor.current = card; }}
+        onToggleSelection={useUi.getState().toggleSelected}
+        onSelectRange={selectRange}
+        onOpen={id => {
+          const ui = useUi.getState();
+          ui.clearSelection();
+          ui.openSession(id);
+        }}
         onContextMenu={(id, x, y) => setMenu({ id, x, y })}
       />
     ));
@@ -114,23 +197,35 @@ export function Sidebar() {
   /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
   function projectRow(p: Project) {
     const projectSessions = visibleSessions(
-      all.filter(s => s.project_id === p.id),
+      all.filter(s => s.project_id === p.id && matches(s)),
       { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
       hostFilter,
     );
     const list = projectSessions.filter(s => !s.pinned || repeatPinned);
-    const expanded = expandedSessionProjects.has(p.id);
+    if (query && !list.length) return null; // its only matches are already in Pinned
+    const expanded = Boolean(query) || expandedSessionProjects.has(p.id);
+    const expansion = query ? {
+      open: !closedFilterProjects.has(p.id),
+      toggle: () => setClosedFilterProjects(closed => {
+        const next = new Set(closed);
+        if (!next.delete(p.id)) next.add(p.id);
+        return next;
+      }),
+    } : undefined;
+    const rows = cardTree(list);
+    const capped = rows.filter(({ session }, index) => index < PROJECT_SESSION_LIMIT || needsYou(session));
+    const hiddenCount = rows.length - capped.length;
     return (
-      <ProjectRow key={p.id} project={p} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
+      <ProjectRow key={p.id} project={p} expansion={expansion} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
         {list.length > 0 ? <>
-          {cards(list, false, expanded ? list.length : PROJECT_SESSION_LIMIT)}
-          {list.length > PROJECT_SESSION_LIMIT && <button
+          {cards(list, false, expanded ? rows : capped)}
+          {!query && hiddenCount > 0 && <button
             type="button"
             className="btn btn-ghost btn-xs sessions-toggle"
             aria-expanded={expanded}
             onClick={() => useUi.getState().toggleProjectSessions(p.id)}
           >
-            {expanded ? t("sidebar.a2b.showLess") : t("sidebar.a2b.showMore", { n: list.length - PROJECT_SESSION_LIMIT })}
+            {expanded ? t("sidebar.a2b.showLess") : t("sidebar.a2b.showMore", { n: hiddenCount })}
           </button>}
         </> : null}
       </ProjectRow>
@@ -138,14 +233,8 @@ export function Sidebar() {
   }
 
   /** Group by Status and None list the sessions of the projects that are in the sidebar, in one go. */
-  function flat() {
-    const shown = new Set(projects.filter(p => !p.hidden).map(p => p.id));
-    const list = visibleSessions(
-      all.filter(s => shown.has(s.project_id) && (!s.pinned || repeatPinned)),
-      prefs,
-      hostFilter,
-    );
-    if (list.length === 0) return <div className="nsempty">{t("sidebar.noSessions")}</div>;
+  function flat(list: Session[]) {
+    if (list.length === 0) return query ? null : <div className="nsempty">{t("sidebar.noSessions")}</div>;
     if (prefs.group_by === "none") return <div className="nss flat">{cards(list, true)}</div>;
     return WORK_STATUSES.map(status => {
       const group = list.filter(s => s.work_status === status);
@@ -162,13 +251,20 @@ export function Sidebar() {
   }
 
   const shownProjects = new Set(projects.filter(p => !p.hidden).map(p => p.id));
+  const flatSessions = prefs.group_by === "project" ? [] : visibleSessions(
+    all.filter(s => shownProjects.has(s.project_id) && (!s.pinned || repeatPinned) && matches(s)), prefs, hostFilter,
+  );
   const pinned = visibleSessions(
-    all.filter(s => s.pinned && shownProjects.has(s.project_id) && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
+    all.filter(s => s.pinned && shownProjects.has(s.project_id) && matches(s) && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
     { ...prefs, show_done: true }, hostFilter,
   );
+  const groups = prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat(flatSessions);
+  const noMatches = query && !pinned.length && (Array.isArray(groups) ? groups.every(group => group === null) : groups === null);
+  const sleepable = selectedSessions.filter(s => CAN_SLEEP.includes(s.state));
+  const unread = selectedSessions.filter(s => s.unread);
 
   return (
-    <nav className="sidebar" aria-label={t("sidebar.label")}>
+    <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")}>
       <div className="side-scroll">
         <NavButton
           icon="grid"
@@ -178,15 +274,34 @@ export function Sidebar() {
           badgeTestId="splitview-badge"
           onClick={() => setView("grid")}
         />
+        <NavButton icon="database" label={t("db.title")} active={view === "db"} onClick={() => setView("db")} />
         <HostsSection />
         <WorkspacesHeader hostName={host?.name} />
+        {!collapsed && <div className="session-filter">
+          <input ref={filterInput} className="input input-compact" type="search"
+            aria-label={t("sidebar.filter.placeholder")} placeholder={t("sidebar.filter.placeholder")}
+            value={filter} onChange={e => changeFilter(e.target.value)}
+            onKeyDown={e => {
+              if (filter && e.key === "Escape" && !composing(e) && !anyOpen()) {
+                e.preventDefault();
+                changeFilter("");
+              }
+            }} />
+          <Tooltip content={t("sidebar.filter.clear")}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("sidebar.filter.clear")} disabled={!filter}
+              onClick={() => { changeFilter(""); filterInput.current?.focus(); }}>
+              <Icon name="x" size={12} />
+            </button>
+          </Tooltip>
+        </div>}
         <div className="ngrp" onKeyDown={onSessionListKeyDown}>
           {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
             <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
           </section>}
-          {prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat()}
-          {hidden.length > 0 ? (
+          {groups}
+          {noMatches && <div className="nsempty" role="status">{t("sidebar.filter.noMatches")}</div>}
+          {!query && hidden.length > 0 ? (
             <button
               type="button"
               className="nhid btn btn-ghost btn-xs"
@@ -200,7 +315,46 @@ export function Sidebar() {
         </div>
       </div>
       {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
+      {deleteSessions.length > 0 && <BulkDeleteSessionDialog sessions={deleteSessions} onClose={() => setDeleteIds(null)}
+        onDone={() => {
+          deselectSessions(deleteSessions.map(s => s.id));
+          if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
+        }} />}
       <div className="side-bottom">
+        {!collapsed && selected.size > 0 && <div className="session-bulk">
+          <div className="session-bulk-heading">
+            <Tooltip content={t("sidebar.selection.count", { n: selected.size })}>
+              <span className="session-bulk-count">{t("sidebar.selection.count", { n: selected.size })}</span>
+            </Tooltip>
+            <Tooltip content={t("sidebar.selection.clear")}>
+              <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("sidebar.selection.clear")}
+                disabled={bulkBusy} onClick={() => {
+                  useUi.getState().clearSelection();
+                  filterInput.current?.focus();
+                }}><Icon name="x" size={12} /></button>
+            </Tooltip>
+          </div>
+          <div className="session-bulk-actions">
+            <Tooltip content={t("sidebar.selection.sleep")}>
+              <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.sleep")}
+                disabled={bulkBusy || !sleepable.length} onClick={() => void runBulk("sleep", sleepable)}>
+                <Icon name="moon" size={12} /><span>{t("sidebar.selection.sleep")}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("sidebar.selection.markRead")}>
+              <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.markRead")}
+                disabled={bulkBusy || !unread.length} onClick={() => void runBulk("read", unread)}>
+                <Icon name="eye" size={12} /><span>{t("sidebar.selection.markReadShort")}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("sidebar.selection.delete")}>
+              <button type="button" className="btn btn-ghost btn-xs session-bulk-danger" aria-label={t("sidebar.selection.delete")}
+                disabled={bulkBusy} onClick={() => setDeleteIds([...selected])}>
+                <Icon name="trash" size={12} /><span>{t("sidebar.selection.delete")}</span>
+              </button>
+            </Tooltip>
+          </div>
+        </div>}
         <SetupGuideSidebarEntry />
         <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} healthIssues={healthIssues} onClick={() => openSettings()} />
         <NavButton

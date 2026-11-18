@@ -605,10 +605,17 @@
   bottom: 16px;
   left: 0;
   right: 0;
-  width: max-content;
+  width: 160px;
   margin-inline: auto;
   z-index: var(--z-sticky);
   box-shadow: var(--shadow-floating);
+  font-variant-numeric: tabular-nums;
+}
+.tr-jump > span {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bub, .tr-tools, .tr-think, .compose textarea {
   filter: contrast(var(--chat-contrast, 1));

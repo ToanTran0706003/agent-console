@@ -18,7 +18,7 @@ import { workStatusKey } from "./status";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 /** A session can be put to sleep while it has a process, and woken once that has ended on purpose or by itself. Error and Done have neither. */
-const CAN_SLEEP: SessionState[] = ["starting", "working", "needs_permission", "waiting_input"];
+export const CAN_SLEEP: SessionState[] = ["starting", "working", "needs_permission", "waiting_input"];
 const CAN_WAKE: SessionState[] = ["sleeping", "exited"];
 /** A turn is in flight: sleeping now stops it. */
 const BUSY: SessionState[] = ["starting", "working", "needs_permission"];

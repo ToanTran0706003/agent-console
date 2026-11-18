@@ -1,0 +1,67 @@
+/* @scale-checked */
+.db-view { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.db-panel { display: flex; flex: none; flex-direction: column; min-height: 0; background: var(--background); }
+.db-controls { display: grid; gap: 8px; padding: 8px; border-bottom: 1px solid var(--border); }
+.db-controls > .tooltip-trigger { display: flex; min-width: 0; }
+.db-controls .db-picker { justify-content: flex-start; width: 100%; min-width: 0; }
+.db-picker .db-ellipsis { flex: 1; text-align: start; }
+.db-picker .i { flex: none; }
+.db-connection-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--db-connection-color); }
+.db-ellipsis { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.db-tree-scroll { min-height: 0; flex: 1; overflow: auto; padding: 4px 8px 12px; }
+.db-tree-scroll .tooltip-trigger { display: flex; min-width: 0; }
+.db-system-start { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+.db-row-estimate { flex: none; min-width: 5ch; text-align: end; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.db-node-error { margin-block: 4px; }
+.db-reconnect { display: grid; justify-items: start; gap: 8px; padding: 8px; color: var(--muted-foreground); }
+.db-reconnect p { margin: 0; }
+.db-resize {
+  flex: 0 0 8px;
+  background: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color var(--dur-base) var(--ease-standard);
+}
+.db-resize:hover { background-color: var(--hover-fill); }
+.db-resize:active { background-color: var(--active-fill); }
+.db-resize:focus-visible { outline: 1px solid var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
+.db-workspace { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.db-tabs { display: flex; flex: none; overflow-x: auto; gap: 4px; padding: 0 8px 4px; border-bottom: 1px solid var(--border); }
+.db-tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 160px;
+  max-width: 320px;
+  gap: 4px;
+  padding: 4px;
+  border-top: 3px solid var(--db-connection-color);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.db-tab:has([aria-selected="true"]) { background: var(--accent); }
+.db-tab > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
+.db-tab > .tooltip-trigger:last-child { flex: none; }
+.db-tab .db-tab-button { display: flex; justify-content: space-between; width: 100%; min-width: 0; }
+.db-tab .db-mode { flex: none; justify-content: center; }
+.db-mode-write { color: var(--destructive-text); background: color-mix(in srgb, var(--danger, var(--destructive)) 10%, transparent); }
+.db-mode-write .i { color: var(--danger, var(--destructive)); }
+.db-tab-panel { min-height: 0; overflow: auto; }
+.db-subtabs { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.db-table-meta, .db-comment, .db-hint { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.db-table-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
+.db-table-meta > :first-child { color: var(--foreground); font-weight: 600; }
+.db-comment { margin: 0; padding: 0 12px 8px; overflow-wrap: anywhere; }
+.db-hint { margin: auto; padding: 16px; text-align: center; }
+.db-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.db-structure { display: grid; gap: 12px; padding: 4px 12px 12px; }
+.db-structure section { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.db-structure h3 { margin: 0; padding: 4px 8px; background: var(--muted); font-size: 13px; line-height: 20px; }
+.db-structure ul { list-style: none; margin: 0; padding: 0; }
+.db-structure li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; overflow-wrap: anywhere; }
+.db-structure li + li { border-top: 1px solid var(--border); }
+.db-structure p { margin: 0; padding: 4px 8px; }
+.db-muted, .db-structure code { color: var(--muted-foreground); }
+.db-structure code, .db-ddl pre { font: 12px/20px var(--font-mono); }
+.db-ddl { padding: 8px 12px 12px; }
+.db-ddl pre { margin: 8px 0 0; padding: 8px; overflow: auto; white-space: pre; background: var(--muted); border-radius: var(--radius-sm); }
