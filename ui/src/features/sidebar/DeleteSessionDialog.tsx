@@ -12,8 +12,8 @@ import { Icon } from "../../ui/Icon";
  * does that when the branch is merged). When git refuses (the worktree has changes) the message is flashed and the
  * dialog stays, so nothing is lost. A session without a worktree (a folder project) is only taken out of the app.
  */
-export function DeleteSessionDialog(props: { session: Session; onClose(): void }) {
-  const { session, onClose } = props;
+export function DeleteSessionDialog(props: { session: Session; onClose(): void; onDeleted?(): void }) {
+  const { session, onClose, onDeleted } = props;
   const t = useT();
   const api = useApi();
   const [alsoBranch, setAlsoBranch] = useState(false);
@@ -27,6 +27,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
       const wantBranch = worktree !== null && alsoBranch;
       const branchDeleted = await api.sessionDelete(session.id, wantBranch);
       flash(wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
+      onDeleted?.();
       onClose();
     } catch (e) {
       flash(errorText(e), { kind: "error", persistent: true });
@@ -67,7 +68,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void }
 export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
   sessions: Session[];
   onClose(): void;
-  onDone(): void;
+  onDone(deletedIds: string[]): void;
 }) {
   const t = useT();
   const api = useApi();
@@ -92,7 +93,7 @@ export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
       const branchKept = results.some(result => result.status === "fulfilled" && result.value);
       flash(t("sidebar.selection.deleted", { n: results.length }), { kind: "success", body: branchKept ? t("sidebar.selection.branchKept") : undefined });
     }
-    onDone();
+    onDone(sessions.filter((_, i) => results[i]?.status === "fulfilled").map(session => session.id));
     onClose();
   }
 

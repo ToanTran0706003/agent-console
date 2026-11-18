@@ -166,6 +166,100 @@ test("arrows and Home/End move card focus in unique sidebar order and ignore IME
 });
 
 // S-GL-4
+test("F2 edits the focused card and Cancel returns focus to that occurrence", async () => {
+  const { api, cards, card, user } = await ready();
+  const focused = cards.find(button => button !== card(button.dataset.sessionId!))!;
+  focused.focus();
+  press({ key: "F2" });
+  const dialog = screen.getByRole("dialog", { name: "Sửa chi tiết" });
+  const session = api.seed.sessions.find(session => session.id === focused.dataset.sessionId)!;
+  expect(within(dialog).getByRole("textbox", { name: "Tên hiển thị" })).toHaveValue(session.title);
+  await user.click(within(dialog).getByRole("button", { name: "Huỷ" }));
+  expect(focused).toHaveFocus();
+});
+
+// S-GL-4
+test("Delete always confirms even with confirmation disabled, then focuses the next card", async () => {
+  const { api, ids, card, user } = await ready(api => { api.seed.settings.general.confirm_delete_worktree = false; });
+  const focused = card("s-a1");
+  const next = card(ids[ids.indexOf("s-a1") + 1]!);
+  expect(next).toBeDefined();
+  focused.focus();
+  press({ key: "Delete" });
+  const dialog = screen.getByRole("dialog", { name: "Xoá worktree" });
+  expect(api.calls.filter(call => call.name === "sessionDelete")).toEqual([]);
+  await user.click(within(dialog).getByRole("button", { name: "Huỷ" }));
+  expect(focused).toHaveFocus();
+  press({ key: "Delete" });
+  await user.click(within(screen.getByRole("dialog", { name: "Xoá worktree" })).getByRole("button", { name: "Xoá" }));
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(api.calls.filter(call => call.name === "sessionDelete").map(call => call.args)).toEqual([["s-a1", false]]);
+});
+
+// S-GL-4 S-SB-11
+test("Delete on a card confirms the multi-selection and Escape returns focus to the card", async () => {
+  const { api, card, cards, user } = await ready();
+  const ids = ["s-a1", "s-a2"];
+  for (const id of ids) {
+    card(id).focus();
+    await user.keyboard(" ");
+  }
+  press({ key: "Delete" });
+  const dialog = screen.getByRole("dialog", { name: "Xoá 2 phiên" });
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+  expect(api.calls.filter(call => call.name === "sessionDelete")).toEqual([]);
+  await user.keyboard("{Escape}");
+  expect(dialog).not.toBeInTheDocument();
+  const focused = card("s-a2");
+  expect(focused).toHaveFocus();
+
+  const next = cards.slice(cards.indexOf(focused) + 1).find(button => !ids.includes(button.dataset.sessionId!));
+  expect(next).toBeDefined();
+  // The command can finish before the removal events reach the sidebar.
+  const remove = api.sessionDelete.bind(api);
+  const deleteSession = vi.spyOn(api, "sessionDelete").mockResolvedValue(false);
+  press({ key: "Delete" });
+  await user.click(within(screen.getByRole("dialog", { name: "Xoá 2 phiên" })).getByRole("button", { name: "Xoá 2 phiên" }));
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(deleteSession.mock.calls).toEqual([["s-a1", false], ["s-a2", false]]);
+  await act(async () => { await Promise.all(ids.map(id => remove(id, false))); });
+  expect(next).toHaveFocus();
+});
+
+// S-GL-4
+test("deleting the last card with the keyboard focuses the filter", async () => {
+  const { cards, user } = await ready();
+  const focused = cards.at(-1)!;
+  focused.focus();
+  press({ key: "Delete" });
+  const dialog = screen.getByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Xoá" }));
+  await waitFor(() => expect(screen.getByRole("searchbox")).toHaveFocus());
+});
+
+// S-GL-4
+test("card actions ignore inputs, IME, modifiers and open overlays", async () => {
+  const { card } = await ready();
+  const filter = screen.getByRole("searchbox");
+  const focused = card("s-a1");
+  for (const key of ["F2", "Delete"]) {
+    filter.focus();
+    press({ key });
+    focused.focus();
+    press({ key, isComposing: true });
+    press({ key, keyCode: 229 });
+    press({ key, shiftKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  press({ key: "k", ctrlKey: true });
+  const palette = screen.getByRole("dialog");
+  focused.focus();
+  press({ key: "F2" });
+  press({ key: "Delete" });
+  expect(screen.getAllByRole("dialog")).toEqual([palette]);
+});
+
+// S-GL-4
 test("keeps cycle and number slots distinct after rebinding", async () => {
   const { ids } = await ready(api => {
     api.seed.settings.shortcuts.bindings = { "session-cycle": ["Ctrl+F7", "Ctrl+F8"], "session-number": ["Alt+F7", "Alt+F8"] };

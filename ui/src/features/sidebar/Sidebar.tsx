@@ -17,7 +17,8 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
 import { fold } from "../settings/filter";
-import { BulkDeleteSessionDialog } from "./DeleteSessionDialog";
+import { BulkDeleteSessionDialog, DeleteSessionDialog } from "./DeleteSessionDialog";
+import { EditDetails } from "./EditDetails";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
@@ -30,6 +31,8 @@ import "./sidebar.css";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 const PROJECT_SESSION_LIMIT = 10;
+
+type KeyboardDialog = { kind: "edit" | "delete"; session: Session } | { kind: "bulkDelete"; sessions: Session[] };
 
 function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void }) {
   const t = useT();
@@ -85,10 +88,14 @@ export function Sidebar() {
   const [filter, setFilter] = useState("");
   const [closedFilterProjects, setClosedFilterProjects] = useState<Set<string>>(() => new Set());
   const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
+  const [keyboardDialog, setKeyboardDialog] = useState<KeyboardDialog | null>(null);
+  const keyboardFocus = useRef<{ dialog: KeyboardDialog; cards: HTMLButtonElement[]; deletedIds: string[] } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
-  const deleteSessions = deleteIds?.map(id => byId[id]).filter((s): s is Session => s !== undefined) ?? [];
+  const bulkFromKeyboard = keyboardDialog?.kind === "bulkDelete";
+  const deleteSessions = bulkFromKeyboard ? keyboardDialog.sessions
+    : deleteIds?.map(id => byId[id]).filter((s): s is Session => s !== undefined) ?? [];
   const prefs = useSettings(s => s.settings?.sidebar) ?? DEFAULT_SIDEBAR;
   const repeatPinned = useSettings(s => s.settings?.appearance.show_pinned_in_groups ?? false);
   const hidden = projects.filter(p => p.hidden);
@@ -125,6 +132,40 @@ export function Sidebar() {
   useEffect(() => {
     if (deleteIds && !deleteSessions.length) setDeleteIds(null);
   }, [deleteIds, deleteSessions.length]);
+
+  useEffect(() => {
+    const restore = keyboardFocus.current;
+    if (keyboardDialog || !restore) return;
+    keyboardFocus.current = null;
+    const visible = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-session-id]") ?? [])];
+    for (const card of restore.cards) {
+      if (restore.deletedIds.includes(card.dataset.sessionId!)) continue;
+      const target = visible.includes(card) ? card : visible.find(row => row.dataset.sessionId === card.dataset.sessionId);
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
+    filterInput.current?.focus();
+  }, [keyboardDialog]);
+
+  function openKeyboardDialog(kind: "edit" | "delete", card: HTMLButtonElement) {
+    const session = byId[card.dataset.sessionId!];
+    if (!session) return;
+    const visible = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-session-id]") ?? [])];
+    // Always confirm keyboard deletion so one keystroke can never delete a session.
+    const dialog: KeyboardDialog = kind === "delete" && selectedSessions.length > 1
+      ? { kind: "bulkDelete", sessions: selectedSessions }
+      : { kind, session };
+    keyboardFocus.current = { dialog, cards: visible.slice(visible.indexOf(card)), deletedIds: [] };
+    setKeyboardDialog(dialog);
+  }
+
+  const closeKeyboardDialog = () => setKeyboardDialog(current => current === keyboardDialog ? null : current);
+  function recordKeyboardDeletion(ids: string[]) {
+    const restore = keyboardFocus.current;
+    if (restore && restore.dialog === keyboardDialog) restore.deletedIds = ids;
+  }
 
   function changeFilter(value: string) {
     setFilter(value);
@@ -291,7 +332,7 @@ export function Sidebar() {
             </button>
           </Tooltip>
         </div>}
-        <div className="ngrp" onKeyDown={onSessionListKeyDown}>
+        <div className="ngrp" onKeyDown={event => onSessionListKeyDown(event, openKeyboardDialog)}>
           {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
             <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
@@ -312,10 +353,15 @@ export function Sidebar() {
         </div>
       </div>
       {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
-      {deleteSessions.length > 0 && <BulkDeleteSessionDialog sessions={deleteSessions} onClose={() => setDeleteIds(null)}
-        onDone={() => {
+      {keyboardDialog?.kind === "edit" && <EditDetails session={keyboardDialog.session} onClose={closeKeyboardDialog} />}
+      {keyboardDialog?.kind === "delete" && <DeleteSessionDialog session={keyboardDialog.session} onClose={closeKeyboardDialog}
+        onDeleted={() => recordKeyboardDeletion([keyboardDialog.session.id])} />}
+      {deleteSessions.length > 0 && <BulkDeleteSessionDialog sessions={deleteSessions}
+        onClose={bulkFromKeyboard ? closeKeyboardDialog : () => setDeleteIds(null)}
+        onDone={deletedIds => {
           deselectSessions(deleteSessions.map(s => s.id));
-          if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
+          if (bulkFromKeyboard) recordKeyboardDeletion(deletedIds);
+          else if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
         }} />}
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">

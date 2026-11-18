@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { useSessions } from "../state/sessions";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { composing, useHotkey } from "../ui/hotkeys";
+import { anyOpen } from "../ui/overlay";
 
 const SIDEBAR = "nav.sidebar";
 const SESSION_CARD = "button[data-session-id]";
@@ -54,10 +55,19 @@ function focusSessions() {
   focusButton((ui.currentSessionId ? cards.get(ui.currentSessionId) : undefined) ?? cards.values().next().value);
 }
 
-export function onSessionListKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+export function onSessionListKeyDown(
+  event: ReactKeyboardEvent<HTMLDivElement>,
+  openDialog: (action: "edit" | "delete", card: HTMLButtonElement) => void,
+) {
   const { key, target } = event;
   if (event.defaultPrevented || composing(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (!(target instanceof HTMLButtonElement) || !target.matches(SESSION_CARD)) return;
+  if (key === "F2" || key === "Delete") {
+    if (anyOpen()) return;
+    event.preventDefault();
+    openDialog(key === "F2" ? "edit" : "delete", target);
+    return;
+  }
   if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
 
   const cards = sessionCards(event.currentTarget);
