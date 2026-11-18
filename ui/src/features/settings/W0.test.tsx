@@ -18,12 +18,14 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-2
-it("S-SE-2 nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
+it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
   renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
   await screen.findByLabelText("Permission timeout (minutes)");
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const row = screen.getByRole("button", { name: "General" });
-  expect(nav.querySelector(".tooltip-trigger")).toBeNull();
+  // SG pins its progress tooltip above the groups; ordinary pane rows keep the W0 contract.
+  expect(nav.querySelector(".settings-nav-group .tooltip-trigger")).toBeNull();
+  expect(screen.getByRole("button", { name: "Get started" }).closest(".tooltip-trigger")).not.toBeNull();
   expect(row).not.toHaveClass("btn");
   expect(row.parentElement).toHaveClass("settings-nav-group");
   expect(row.querySelector("svg")).toHaveAttribute("width", "16");
