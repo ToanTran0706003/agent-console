@@ -8,6 +8,13 @@ import { terminalEntries } from "./rows";
 import en from "../../../../i18n/settings/t.en";
 import vi from "../../../../i18n/settings/t.vi";
 import css from "./terminal-settings.css?raw";
+
+test("S-GL custom scrollback reserves seven digits, padding, borders and native spinner", () => {
+  expect(css.split("\n")[0]).toBe("/* @scale-checked */");
+  const rule = css.match(/\.terminal-scrollback > \.settings-number\s*\{([^}]+)\}/)?.[1];
+  expect(rule?.match(/width:\s*([^;]+);/)?.[1]).toBe("calc(8ch + var(--space-6) + 2px + var(--space-5))");
+  expect(settingsCss).toMatch(/\.settings-number\s*\{[^}]*width: 96px;[^}]*font-variant-numeric: tabular-nums;/);
+});
 import settingsCss from "../../settings.css?raw";
 import { useUi } from "../../../../state/ui";
 import { useSessions } from "../../../../state/sessions";

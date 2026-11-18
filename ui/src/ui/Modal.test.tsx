@@ -10,6 +10,13 @@ import flashCss from "./flash.css?raw";
 import primitives from "./primitives.css?raw";
 import tokens from "../styles/tokens.css?raw";
 
+test.each(["hover", "active"])("S-GL modal close keeps its %s fill after primitives", state => {
+  expect(modalCss.split("\n")[0]).toBe("/* @scale-checked */");
+  const rule = modalCss.match(new RegExp(`\\.modal-x:${state}\\s*\\{([^}]+)\\}`))?.[1];
+  expect(rule?.match(/background:\s*([^;]+);/)?.[1]).toBe(`var(--${state === "hover" ? "hover" : "active"}-fill)`);
+  expect(modalCss).toMatch(/\.modal \.modal-x\.btn-icon-xs \.i\s*\{[^}]*width: 16px; height: 16px;/);
+});
+
 // S-GL-4, S-GL-6
 test("focus trap, escape closes, overlay registered", async () => {
   const close = vi.fn();
