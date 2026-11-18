@@ -912,7 +912,7 @@ fn concurrent_appends_have_contiguous_sequences() {
 
 // S-SE-7: the last explicit read is stable while more transcript items arrive.
 #[test]
-fn last_seen_seq_tracks_mark_read_not_appends_or_mark_unread() {
+fn last_seen_seq_tracks_reads_and_focused_appends_not_mark_unread() {
     let (_dir, svc, sink, p, db) = folder_with(Arc::new(NoopRuntime));
     let s = svc
         .create(CreateSessionInput {
@@ -953,10 +953,10 @@ fn last_seen_seq_tracks_mark_read_not_appends_or_mark_unread() {
         seen(svc.get(&s.id).unwrap()),
         Some(serde_json::json!(third.seq))
     );
-    let fourth = append(); // focused appends also leave the explicit-read boundary alone
+    let fourth = append(); // a focused append is seen as it arrives, like seen_seq: the line agrees with the unread dot
     assert_eq!(
         seen(svc.get(&s.id).unwrap()),
-        Some(serde_json::json!(third.seq))
+        Some(serde_json::json!(fourth.seq))
     );
     svc.mark_read(&s.id).unwrap();
     assert_eq!(

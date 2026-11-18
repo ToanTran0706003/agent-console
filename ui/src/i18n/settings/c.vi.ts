@@ -25,6 +25,8 @@ export default {
   "settings.c.enter_queuesDescription": "Khi agent đang làm, Enter xếp hàng, Ctrl+Enter gửi vào lượt đang chạy. Tắt để hoán đổi hai phím này.",
   "settings.c.scroll_on_send": "Cuộn đến tin mới nhất khi gửi",
   "settings.c.scroll_on_sendDescription": "Khi đang đọc tin cũ, gửi tin sẽ cuộn xuống cuối và theo dõi câu trả lời. Tắt để giữ vị trí đang đọc.",
+  "settings.c.mark_new": "Đánh dấu tin mới",
+  "settings.c.mark_newDescription": "Kẻ vạch “Mới” phía trên những gì đến khi bạn không mở phiên này.",
   "settings.c.turn_diffs": "Tóm tắt thay đổi theo lượt",
   "settings.c.turn_diffsDescription": "Hiện các tệp đã thay đổi dưới câu trả lời sau mỗi lượt, kèm số dòng nếu có dữ liệu.",
   "hint.working.steer": "Enter chen vào lượt · Ctrl+Enter xếp hàng · Esc để dừng",

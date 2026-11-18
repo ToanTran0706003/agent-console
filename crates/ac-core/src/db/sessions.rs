@@ -267,7 +267,8 @@ pub(crate) fn append(
         ],
     )?;
     conn.execute(
-        "UPDATE sessions SET last_seq = ?2, seen_seq = CASE WHEN ?3 THEN ?2 ELSE seen_seq END WHERE id = ?1",
+        "UPDATE sessions SET last_seq = ?2, seen_seq = CASE WHEN ?3 THEN ?2 ELSE seen_seq END, \
+         last_seen_seq = CASE WHEN ?3 THEN ?2 ELSE last_seen_seq END WHERE id = ?1",
         params![s.id, item.seq, focused],
     )?;
     save(conn, s)
