@@ -3,8 +3,12 @@
 .quick-list .settings-label > .settings-description, .quick-mono { font-family: var(--font-mono); }
 .quick-list .settings-control { flex-wrap: nowrap; }
 .quick-scope { width: 104px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: center; }
-.quick-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: 0 0 124px; }
+/* the scope badge and the run-mode badge stack in one 104 px column, so Edit, Copy, Duplicate and Delete still fit the control column (240 px under 1000 px) */
+.quick-badges { display: flex; flex: 0 0 104px; flex-direction: column; gap: var(--space-1); }
+.quick-mode { justify-content: center; min-width: 0; }
+.quick-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: 0 0 128px; }
 .quick-counter { width: 100%; text-align: right; font-size: 12px; line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.quick-counter-over { color: var(--destructive-text); }
 .quick-form .settings-control > textarea { width: 100%; }
 /* in the 480px dialog the label sits above its control so neither is squeezed */
 .quick-form .settings-field { flex-direction: column; align-items: stretch; gap: var(--space-2); }
