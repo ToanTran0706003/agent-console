@@ -25,6 +25,7 @@ function RunningTerminals() {
   const [stopped, setStopped] = useState<number | null>(null);
   const sessions = useSessions(s => s.byId);
   const mounted = useRef(false);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const refresh = async (kill?: string, all = false) => {
     setBusy(true);
     setError("");
@@ -42,8 +43,11 @@ function RunningTerminals() {
     finally { if (mounted.current) setBusy(false); }
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
+  useEffect(() => {
+    if (!busy && !confirm && stopped !== null) refreshButton.current?.focus();
+  }, [busy, confirm, stopped]);
   return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<div className="terminal-process-actions">
-    <button className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
+    <button ref={refreshButton} className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
     <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
   </div>}>
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">

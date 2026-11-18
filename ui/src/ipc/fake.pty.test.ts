@@ -6,12 +6,18 @@ import { defaultSeed } from "./seed";
 // S-SE-3
 test("kill all stops seeded and standalone PTYs, returns the count and logs the command", async () => {
   const api = new FakeApi();
-  await api.ptyOpen("s-run", 80, 24, () => {});
+  api.sessions.find(s => s.id === "s-sleep")!.state = "working";
+  await api.ptyOpen("s-sleep", 80, 24, () => {});
+  await api.ptyOpen("s-run:shell", 80, 24, () => {});
   await api.ptyOpen("standalone:shell", 80, 24, () => {});
-  expect(await api.ptyKillAll()).toBe(2);
+  const changes: string[] = [];
+  api.on("session-changed", s => changes.push(`${s.id}:${s.state}`));
+  expect(await api.ptyKillAll()).toBe(3);
   expect(api.calls.at(-1)).toEqual({ name: "ptyKillAll", args: [] });
   expect(await api.ptyList()).toEqual([]);
-  expect(api.sessions.find(s => s.id === "s-run")?.state).toBe("exited");
+  expect(api.sessions.find(s => s.id === "s-sleep")?.state).toBe("sleeping");
+  expect(api.sessions.find(s => s.id === "s-run")?.state).toBe("working");
+  expect(changes).toEqual(["s-sleep:sleeping"]);
   expect(await api.ptyKillAll()).toBe(0);
 });
 

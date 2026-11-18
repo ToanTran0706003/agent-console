@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
@@ -16,18 +16,51 @@ import { colourSlots } from "./rows";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-3
+test("stopping all terminals focuses Refresh after the pending list refresh finishes", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-sleep", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const opener = await screen.findByRole("button", { name: /all/ });
+  await waitFor(() => expect(opener).toBeEnabled());
+  await user.click(opener);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  api.ptyList = async () => { await pending; return []; };
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /all/ }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  const refresh = screen.getByRole("button", { name: "Refresh terminals" });
+  expect(refresh).toBeDisabled();
+  await act(async () => release());
+  await waitFor(() => expect(refresh).toHaveFocus());
+  expect(refresh).toBeEnabled();
+  expect(opener).toBeDisabled();
+});
+
+// S-SE-3
+test.each([0, 1, 2])("stop all copy counts terminals and explains session behavior (%s)", n => {
+  const behavior = "Terminal sessions go to sleep; Agent chats keep running.";
+  expect(t("settings.t.killAll")).toBe("Stop all terminals");
+  expect(t("settings.t.killAllDescription", { n })).toBe(`This stops ${n} ${n === 1 ? "terminal" : "terminals"}. ${behavior}`);
+  expect(t("settings.t.stopped", { n })).toBe(`${n} ${n === 1 ? "terminal" : "terminals"} stopped`);
+  setLanguage("vi");
+  expect(t("settings.t.killAll")).toBe("Dừng tất cả terminal");
+  expect(t("settings.t.killAllDescription", { n })).toBe(`Thao tác này dừng ${n} terminal. Các phiên terminal chuyển sang ngủ; các cuộc trò chuyện Agent vẫn tiếp tục chạy.`);
+  expect(t("settings.t.stopped", { n })).toBe(`Đã dừng ${n} terminal`);
+});
+
+// S-SE-3
 test("kill all requires confirmation with count, allows cancel and refreshes with stopped count", async () => {
   const api = new FakeApi();
   await api.ptyOpen("s-run", 80, 24, () => {});
   await api.ptyOpen("standalone", 80, 24, () => {});
   const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
-  const kill = await screen.findByRole("button", { name: "Kill all sessions" });
+  const kill = await screen.findByRole("button", { name: "Stop all terminals" });
   await waitFor(() => expect(kill).toBeEnabled());
   expect(kill).toHaveClass("btn-destructive");
   expect(kill.querySelector("svg")).not.toBeNull();
   await user.click(kill);
   let dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("This will stop 2 sessions");
+  expect(dialog).toHaveTextContent("This stops 2 terminals");
   expect(api.calls.some(c => c.name === "ptyKillAll")).toBe(false);
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(await api.ptyList()).toHaveLength(2);
@@ -35,9 +68,9 @@ test("kill all requires confirmation with count, allows cancel and refreshes wit
   dialog = await screen.findByRole("alertdialog");
   // The list may change after confirmation opens; report what the backend actually stopped.
   await api.ptyKill("standalone");
-  await user.click(within(dialog).getByRole("button", { name: "Kill all sessions" }));
+  await user.click(within(dialog).getByRole("button", { name: "Stop all terminals" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(screen.getByText("1 session stopped")).toHaveAttribute("role", "status");
+  expect(screen.getByText("1 terminal stopped")).toHaveAttribute("role", "status");
   expect(screen.queryByRole("table", { name: "Running terminals" })).toBeNull();
   expect(kill).toBeDisabled();
 });
@@ -56,11 +89,11 @@ test("kill all failure keeps sessions and reports the error", async () => {
   const api = new FakeApi();
   await api.ptyOpen("s-run", 80, 24, () => {});
   const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
-  const kill = await screen.findByRole("button", { name: "Kill all sessions" });
+  const kill = await screen.findByRole("button", { name: "Stop all terminals" });
   await waitFor(() => expect(kill).toBeEnabled());
   api.failNext("ptyKillAll", "Cannot stop sessions");
   await user.click(kill);
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Kill all sessions" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Stop all terminals" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cannot stop sessions");
   expect(await api.ptyList()).toHaveLength(1);
 });
@@ -96,7 +129,7 @@ test("running terminal table refreshes and kills a fake terminal", async () => {
   await api.ptyOpen("s-sleep", 80, 24, () => {});
   const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
   expect(await screen.findByRole("cell", { name: "Dò lỗi bằng terminal" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Kill Dò lỗi/ }));
+  await user.click(screen.getByRole("button", { name: /Stop Dò lỗi/ }));
   await waitFor(() => expect(screen.queryByRole("cell", { name: "Dò lỗi bằng terminal" })).toBeNull());
   expect(api.calls.some(c => c.name === "ptyKill" && c.args[0] === "s-sleep")).toBe(true);
   await user.click(screen.getByRole("button", { name: "Refresh terminals" }));

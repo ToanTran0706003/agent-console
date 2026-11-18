@@ -57,14 +57,14 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
     let current = true;
     setCommandFound(null);
     const [command] = commandTokens(program);
-    if (!command) return;
+    if (draft || !command) return;
     const timer = setTimeout(() => {
       void api.appCommandCheck(command).then(found => {
         if (current) setCommandFound(found);
       }, () => { if (current) setCommandFound(null); });
     }, 300);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, program]);
+  }, [api, program, draft]);
   useEffect(() => { setLabel(app.label); setProgram(savedCommand); }, [app.label, savedCommand]);
   const commit = () => {
     const [executable, ...extra] = commandTokens(program);

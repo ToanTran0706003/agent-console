@@ -741,8 +741,9 @@ export class FakeApi implements Api {
     let count = 0;
     for (const id of [...this.ptyInfos.keys()]) {
       if (!this.ptys.has(id)) continue;
-      if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
-      else { this.ptys.delete(id); this.ptyInfos.delete(id); }
+      if (this.seed.sessions.some(s => s.id === id && s.mode === "terminal")) this.moveTo(id, "sleeping");
+      this.ptys.delete(id);
+      this.ptyInfos.delete(id);
       count++;
     }
     return count;

@@ -9,6 +9,25 @@ import { pane } from "./index";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-10
+it("PATH checks skip unsaved drafts and start after the same command is saved", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+  await user.click(await screen.findByRole("button", { name: "Add custom app" }));
+  const input = screen.getByRole("textbox", { name: "App 1 command" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: "missing -n" } });
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(api.calls.filter(c => c.name === "appCommandCheck")).toEqual([]);
+    expect(input).not.toHaveAttribute("aria-describedby");
+    fireEvent.change(screen.getByRole("textbox", { name: "App 1 name" }), { target: { value: "Editor" } });
+    await act(async () => { fireEvent.blur(input); });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(api.calls.filter(c => c.name === "appCommandCheck")).toEqual([{ name: "appCommandCheck", args: ["missing"] }]);
+    expect(input).toHaveAccessibleDescription(/Not found on PATH/);
+  } finally { vi.useRealTimers(); }
+});
+
+// S-SE-10
 it("PATH checks debounce typing, ignore stale answers and skip empty commands", async () => {
   const api = new FakeApi();
   api.seed.settings.general = { ...api.seed.settings.general, open_in: [{ id: "vscode", label: "VS Code", program: "code", args: ["{path}"] }] };
