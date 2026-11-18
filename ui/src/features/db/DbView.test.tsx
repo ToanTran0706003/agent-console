@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import appSource from "../../app/App.tsx?raw";
 import App from "../../app/App";
 import dbStyles from "./db.css?raw";
@@ -11,6 +11,12 @@ import DbView from "./DbView";
 
 const dialog = vi.hoisted(() => vi.fn<typeof ConnectionDialog>(() => null));
 vi.mock("./ConnectionDialog", () => ({ ConnectionDialog: dialog }));
+afterEach(() => vi.useRealTimers());
+
+// findBy and waitFor give up after 1 s by default, which fits work that is quick. A step here renders the whole <App /> in jsdom and loads the tree
+// from the FakeApi, and with two vitest runs sharing the CPUs (the merge gate) the first tree row took longer than 1 s to show. These calls poll the
+// state the test needs, so a longer limit costs nothing once it arrives. It stays below the 15 s testTimeout.
+configure({ asyncUtilTimeout: 10_000 });
 
 async function ready(api = new FakeApi()) {
   const rendered = renderWithApi(<App />, api);
@@ -377,6 +383,10 @@ test("shows the translated connection failure with raw detail and retries it", a
 
 // S-DB-5
 test("starts each initial request once in Strict Mode and delays the tree skeleton", async () => {
+  // The skeleton waits 150 ms before it shows. On a clock that runs by itself a loaded machine spent more than that on the role queries
+  // between "the request started" and "no skeleton yet", so the assertion failed. The test owns the clock instead.
+  // DbView is rendered itself: App loads it through a real import(), which a fake clock cannot wait for.
+  vi.useFakeTimers();
   const api = new FakeApi();
   const databases = api.dbDatabases.bind(api);
   let release: () => void = () => {};
@@ -385,17 +395,21 @@ test("starts each initial request once in Strict Mode and delays the tree skelet
     await pending;
     return databases(id);
   });
-  renderWithApi(<StrictMode><App /></StrictMode>, api);
-  fireEvent.click(await screen.findByRole("button", { name: "Cơ sở dữ liệu" }));
-  await waitFor(() => expect(load).toHaveBeenCalled());
+  renderWithApi(<StrictMode><DbView /></StrictMode>, api);
+  await act(() => vi.advanceTimersByTimeAsync(0));
   expect(load).toHaveBeenCalledTimes(1);
   expect(api.calls.filter(call => call.name === "dbConnectionsList")).toHaveLength(1);
   const view = within(screen.getByRole("region", { name: "Cơ sở dữ liệu" }));
-  expect(view.queryByRole("status", { name: "Đang tải cơ sở dữ liệu…" })).toBeNull();
-  expect(await view.findByRole("status", { name: "Đang tải cơ sở dữ liệu…" })).toBeInTheDocument();
-  await act(async () => release());
-  await findRow("banhang");
-  expect(view.queryByRole("status", { name: "Đang tải cơ sở dữ liệu…" })).toBeNull();
+  const skeleton = () => view.queryByRole("status", { name: "Đang tải cơ sở dữ liệu…" });
+  expect(skeleton()).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(skeleton()).toBeInTheDocument();
+  await act(async () => {
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(row("banhang")).toBeInTheDocument();
+  expect(skeleton()).toBeNull();
 });
 
 // S-DB-2, S-DB-5
