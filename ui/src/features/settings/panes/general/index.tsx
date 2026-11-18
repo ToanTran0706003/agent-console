@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GeneralSettings } from "../../../../bindings/GeneralSettings";
 import type { OpenIn } from "../../../../bindings/OpenIn";
 import { useT } from "../../../../i18n";
 import { errorText } from "../../../../ipc/errorText";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
+import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
+import { Tooltip } from "../../../../ui/Tooltip";
 import type { PreferenceProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
@@ -20,17 +23,47 @@ const PRESETS: OpenIn[] = [
   { id: "zed", label: "Zed", program: "zed", args: ["{path}"] },
 ];
 
-/** One app: name and command commit on blur, so a half-typed command is never saved. */
-function AppRow({ app, index, onChange, onRemove }: { app: OpenIn; index: number; onChange(next: OpenIn): void; onRemove(): void }) {
+const commandText = (app: OpenIn) => app.program ? [app.program, ...app.args.filter(arg => arg !== "{path}")]
+  .map(token => /\s/.test(token) || !token ? `"${token}"` : token).join(" ") : "";
+
+/** Double quotes group a token; backslashes in Windows paths stay literal. */
+function commandTokens(command: string): string[] {
+  const tokens: string[] = [];
+  let token = "", quoted = false, started = false;
+  for (const char of command.trim()) {
+    if (char === '"') { quoted = !quoted; started = true; }
+    else if (/\s/.test(char) && !quoted) {
+      if (started) tokens.push(token);
+      token = ""; started = false;
+    } else { token += char; started = true; }
+  }
+  if (started) tokens.push(token);
+  return tokens;
+}
+
+/** One app: name and command commit together on blur. */
+function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: OpenIn; index: number; last: boolean; draft: boolean; onChange(next: OpenIn): void; onRemove(): void; onMove(delta: number): void }) {
   const t = useT();
-  const [label, setLabel] = useState(app.label), [program, setProgram] = useState(app.program);
-  useEffect(() => { setLabel(app.label); setProgram(app.program); }, [app.label, app.program]);
-  const commit = () => { if (label !== app.label || program !== app.program) onChange({ ...app, label: label.trim(), program: program.trim() }); };
+  const savedCommand = commandText(app);
+  const [label, setLabel] = useState(app.label), [program, setProgram] = useState(savedCommand);
+  const [invalid, setInvalid] = useState(false);
+  useEffect(() => { setLabel(app.label); setProgram(savedCommand); }, [app.label, savedCommand]);
+  const commit = () => {
+    const [executable, ...extra] = commandTokens(program);
+    if (!label.trim() || !executable) { setInvalid(true); return; }
+    setInvalid(false);
+    if (draft || label.trim() !== app.label || program !== savedCommand) onChange({ ...app, label: label.trim(), program: executable, args: [...extra, "{path}"] });
+  };
   const name = app.label || t("settings.e.newApp");
   return <li className="open-in-app">
     <input className="input" aria-label={t("settings.e.appName", { n: index + 1 })} placeholder={t("settings.e.appNamePlaceholder")} value={label} onChange={e => setLabel(e.target.value)} onBlur={commit} />
     <input className="input open-in-program" aria-label={t("settings.e.appCommand", { n: index + 1 })} placeholder={t("settings.e.commandPlaceholder")} spellCheck={false} value={program} onChange={e => setProgram(e.target.value)} onBlur={commit} />
-    <button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.remove", { app: name })} title={t("settings.e.remove", { app: name })} onClick={onRemove}><Icon name="trash" size={14} /></button>
+    <div className="open-in-row-actions">
+      <Tooltip content={t("settings.e.moveUp", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveUp", { app: name })} disabled={draft || index === 0} onClick={() => onMove(-1)}><Icon name="chevron-up" size={14} /></button></Tooltip>
+      <Tooltip content={t("settings.e.moveDown", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveDown", { app: name })} disabled={draft || last} onClick={() => onMove(1)}><Icon name="chevd" size={14} /></button></Tooltip>
+      <Tooltip content={t("settings.e.remove", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.remove", { app: name })} onClick={onRemove}><Icon name="trash" size={14} /></button></Tooltip>
+    </div>
+    {invalid && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{t("settings.e.required")}</p>}
   </li>;
 }
 
@@ -39,14 +72,40 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
   const t = useT();
   const [general, setGeneral] = useSettingsBlock("general");
   const [blockError, setBlockError] = useState("");
+  const [drafts, setDrafts] = useState<OpenIn[]>([]);
+  const nextCustomId = useRef(general.open_in.reduce((next, app) => {
+    const match = /^custom-(\d+)$/.exec(app.id);
+    return match ? Math.max(next, Number(match[1]) + 1) : next;
+  }, 1));
+  const pending = useRef(Promise.resolve());
   const [minutes, setMinutes] = useState(String(s.permission_timeout_secs / 60));
   const [invalid, setInvalid] = useState(false);
   useEffect(() => setMinutes(String(s.permission_timeout_secs / 60)), [s.permission_timeout_secs]);
-  const write = (next: GeneralSettings) => { setBlockError(""); setGeneral(next).catch(e => setBlockError(errorText(e))); };
-  const apps = general.open_in;
+  const write = (update: (current: GeneralSettings) => GeneralSettings, onSaved?: () => void) => {
+    pending.current = pending.current.then(async () => {
+      setBlockError("");
+      try {
+        await setGeneral(update(useSettings.getState().settings?.general ?? SETTINGS_BLOCK_DEFAULTS.general));
+        onSaved?.();
+      } catch (e) { setBlockError(errorText(e)); }
+    });
+  };
+  const apps = [...general.open_in, ...drafts.filter(d => !general.open_in.some(a => a.id === d.id))];
   const full = apps.length >= MAX_APPS;
-  const setApps = (open_in: OpenIn[]) => write({ ...general, open_in, open_in_default: open_in.some(a => a.id === general.open_in_default) ? general.open_in_default : null });
-  const customId = () => { let n = 1; while (apps.some(a => a.id === `custom-${n}`)) n++; return `custom-${n}`; };
+  const setApps = (update: (current: OpenIn[]) => OpenIn[], onSaved?: () => void) => {
+    write(current => {
+      const open_in = update(current.open_in);
+      return { ...current, open_in, open_in_default: open_in.some(a => a.id === current.open_in_default) ? current.open_in_default : null };
+    }, onSaved);
+  };
+  const customId = () => {
+    for (const app of apps) {
+      const match = /^custom-(\d+)$/.exec(app.id);
+      if (match) nextCustomId.current = Math.max(nextCustomId.current, Number(match[1]) + 1);
+    }
+    while (apps.some(a => a.id === `custom-${nextCustomId.current}`)) nextCustomId.current++;
+    return `custom-${nextCustomId.current++}`;
+  };
   return <>
     <SettingsGroup>
       {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
@@ -62,26 +121,40 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
     </SettingsGroup>
     <SettingsGroup title={t("settings.e.confirmations")}>
       {visible("general.confirm_close_running") && <SettingsRow id="general.confirm_close_running" label={t("settings.e.closeRunning")} description={t("settings.e.closeRunningDescription")}>
-        <Switch id="general.confirm_close_running" checked={general.confirm_close_running} onCheckedChange={v => write({ ...general, confirm_close_running: v })} />
+        <Switch id="general.confirm_close_running" checked={general.confirm_close_running} onCheckedChange={v => write(current => ({ ...current, confirm_close_running: v }))} />
       </SettingsRow>}
       {visible("general.confirm_delete_worktree") && <SettingsRow id="general.confirm_delete_worktree" label={t("settings.e.deleteWorktree")} description={t("settings.e.deleteWorktreeDescription")}>
-        <Switch id="general.confirm_delete_worktree" checked={general.confirm_delete_worktree} onCheckedChange={v => write({ ...general, confirm_delete_worktree: v })} />
+        <Switch id="general.confirm_delete_worktree" checked={general.confirm_delete_worktree} onCheckedChange={v => write(current => ({ ...current, confirm_delete_worktree: v }))} />
       </SettingsRow>}
     </SettingsGroup>
     {visible("general.open_in") && <SettingsGroup title={t("settings.e.openIn")}>
       <div className="settings-field open-in" data-settings-row data-row="general.open_in" data-settings-section="general.open_in" data-settings-search-title={t("settings.e.openIn")}>
         <div className="settings-label"><span>{t("settings.e.openInApps")}</span><p className="settings-description">{t("settings.e.openInDescription")}</p></div>
-        {apps.length ? <ol className="open-in-list">{apps.map((app, i) => <AppRow key={app.id} app={app} index={i}
-          onChange={next => setApps(apps.map(a => a.id === app.id ? next : a))} onRemove={() => setApps(apps.filter(a => a.id !== app.id))} />)}</ol>
+        {apps.length ? <ol className="open-in-list">{apps.map((app, i) => <AppRow key={app.id} app={app} index={i} last={i === general.open_in.length - 1} draft={!general.open_in.some(a => a.id === app.id)}
+          onChange={next => {
+            setApps(current => current.some(a => a.id === app.id) ? current.map(a => a.id === app.id ? next : a) : [...current, next],
+              () => setDrafts(rows => rows.filter(a => a.id !== app.id)));
+          }} onRemove={() => {
+            setDrafts(rows => rows.filter(a => a.id !== app.id));
+            setApps(current => current.filter(a => a.id !== app.id));
+          }} onMove={delta => {
+            setApps(current => {
+              const index = current.findIndex(a => a.id === app.id);
+              if (index < 0 || index + delta < 0 || index + delta >= current.length) return current;
+              const reordered = [...current];
+              [reordered[index], reordered[index + delta]] = [reordered[index + delta]!, reordered[index]!];
+              return reordered;
+            });
+          }} />)}</ol>
           : <p className="settings-description open-in-empty">{t("settings.e.noApps")}</p>}
         <div className="open-in-add">
           {PRESETS.map(p => {
             const added = apps.some(a => a.id === p.id);
-            return <button key={p.id} type="button" className="btn btn-outline btn-sm" disabled={added || full} aria-label={t("settings.e.addPreset", { app: p.label })} onClick={() => setApps([...apps, p])}>
+            return <button key={p.id} type="button" className="btn btn-outline btn-sm" disabled={added || full} aria-label={t("settings.e.addPreset", { app: p.label })} onClick={() => setApps(current => current.some(a => a.id === p.id) || current.length >= MAX_APPS ? current : [...current, p])}>
               <Icon name={added ? "check" : "plus"} size={12} />{p.label}
             </button>;
           })}
-          <button type="button" className="btn btn-ghost btn-sm" disabled={full} onClick={() => setApps([...apps, { id: customId(), label: "", program: "", args: ["{path}"] }])}><Icon name="plus" size={12} />{t("settings.e.addCustom")}</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={full} onClick={() => setDrafts([...drafts, { id: customId(), label: "", program: "", args: ["{path}"] }])}><Icon name="plus" size={12} />{t("settings.e.addCustom")}</button>
         </div>
         {blockError && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{blockError}</p>}
       </div>

@@ -22,7 +22,7 @@ export const flags: { key: FlagKey; group: string }[] = [
 ];
 export const colourSlots = ["foreground", "background", "cursor", "cursorAccent", "selectionBackground", "selectionForeground",
   "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
-const rowKeys = ["font_family", "font_weight", "font_weight_bold", ...numbers.map(n => n.key), ...flags.map(f => f.key), "cursor_style", "scrollback_preset", "word_separator", "theme_dark", "theme_light", "color_overrides", "shell", "shell_path", "running"];
+const rowKeys = ["font_family", "font_weight", "font_weight_bold", ...numbers.map(n => n.key), ...flags.map(f => f.key), "cursor_style", "scrollback_preset", "word_separator", "theme_dark", "theme_light", "color_overrides", "gpu", "shell", "shell_path", "running"];
 export const terminalEntries: SettingsEntry[] = rowKeys.map(key => ({ id: `terminal.${key}`, titleKey: `settings.t.${key}`,
   descKey: `settings.t.${key}Description`,
   keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "clipboard", "bảng nhớ tạm"] }));

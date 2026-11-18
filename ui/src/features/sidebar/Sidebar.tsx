@@ -23,6 +23,8 @@ import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
 import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
+import { BUSY, SleepConfirm } from "./SleepConfirm";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { needsYou, workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
@@ -91,6 +93,8 @@ export function Sidebar() {
   const [keyboardDialog, setKeyboardDialog] = useState<KeyboardDialog | null>(null);
   const keyboardFocus = useRef<{ dialog: KeyboardDialog; cards: HTMLButtonElement[]; deletedIds: string[] } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [sleepBatch, setSleepBatch] = useState<Session[] | null>(null);
+  const confirmRunning = useSettings(s => s.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
   const bulkFromKeyboard = keyboardDialog?.kind === "bulkDelete";
@@ -201,6 +205,14 @@ export function Sidebar() {
   }
 
   async function runBulk(action: "sleep" | "read", sessions: Session[]) {
+    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state))) {
+      setSleepBatch(sessions);
+      return;
+    }
+    await executeBulk(action, sessions);
+  }
+
+  async function executeBulk(action: "sleep" | "read", sessions: Session[]) {
     const ids = sessions.map(s => s.id);
     setBulkBusy(true);
     try {
@@ -370,6 +382,8 @@ export function Sidebar() {
           if (bulkFromKeyboard) recordKeyboardDeletion(deletedIds);
           else if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
         }} />}
+      {sleepBatch && <SleepConfirm runningCount={sleepBatch.filter(s => BUSY.includes(s.state)).length}
+        onClose={() => setSleepBatch(null)} onConfirm={() => { void executeBulk("sleep", sleepBatch); }} />}
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">
           <div className="session-bulk-heading">

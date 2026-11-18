@@ -9,7 +9,7 @@ import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { Modal } from "../../ui/Modal";
+import { BUSY, SleepConfirm } from "./SleepConfirm";
 import { flash } from "../../ui/flash";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
@@ -21,7 +21,6 @@ const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"]
 export const CAN_SLEEP: SessionState[] = ["starting", "working", "needs_permission", "waiting_input"];
 const CAN_WAKE: SessionState[] = ["sleeping", "exited"];
 /** A turn is in flight: sleeping now stops it. */
-const BUSY: SessionState[] = ["starting", "working", "needs_permission"];
 
 /**
  * The right-click menu of a session card (S-SB-7), opened at (x, y) and closed with `onClose`. Edit details… and
@@ -141,12 +140,7 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       ) : null}
       {dialog === "edit" ? <EditDetails session={session} onClose={onClose} /> : null}
       {dialog === "delete" ? <DeleteSessionDialog session={session} onClose={onClose} /> : null}
-      {dialog === "sleep" ? (
-        <Modal title={t("session.sleepRunningTitle")} description={t("session.sleepRunningText")} onClose={onClose} size="confirm" closeLabel={t("common.close")} footer={<>
-          <button type="button" className="btn btn-outline" autoFocus onClick={onClose}>{t("common.cancel")}</button>
-          <button type="button" className="btn btn-destructive" onClick={() => { void api.sessionSleep(session.id).catch(fail); onClose(); }}>{t("session.sleepRunningConfirm")}</button>
-        </>}>{null}</Modal>
-      ) : null}
+      {dialog === "sleep" ? <SleepConfirm onClose={onClose} onConfirm={() => { void api.sessionSleep(session.id).catch(fail); }} /> : null}
     </>
   );
 }
