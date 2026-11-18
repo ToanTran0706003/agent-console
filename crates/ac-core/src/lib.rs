@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use error::{CoreError, Result};
+pub use sessions::hooks::spawn::terminal_available_shells;
 
 use accounts::AccountService;
 use db::Db;
@@ -262,6 +263,20 @@ impl Core {
         }
         if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
             tracing::warn!("could not sweep backgrounds: {error}");
+        }
+        // Resume an interrupted or failed backfill without blocking application startup.
+        if core.settings.get()?.usage.session_search && session_index::needs_backfill(&core.db)? {
+            let db = core.db.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("session-search-backfill".into())
+                .spawn(move || {
+                    if let Err(error) = session_index::backfill(&db, |_| {}) {
+                        tracing::warn!("could not backfill session search index: {error}");
+                    }
+                })
+            {
+                tracing::warn!("could not start session search backfill: {error}");
+            }
         }
         Ok(core)
     }

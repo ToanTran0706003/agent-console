@@ -35,6 +35,15 @@ pub enum ShellChoice {
     Custom(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AvailableShells {
+    pub windows_powershell: bool,
+    pub powershell7: bool,
+    pub git_bash: bool,
+    pub cmd: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]

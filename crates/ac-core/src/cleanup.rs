@@ -2,10 +2,11 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use std::path::Path;
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering, mpsc, Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::git::run_git;
 use crate::model::{Session, SessionState};
@@ -114,6 +115,162 @@ pub fn due(now: i64, last_run: Option<i64>) -> bool {
     last_run.is_none_or(|last| now.saturating_sub(last) >= 3600)
 }
 
+// ponytail: one fixed list for every project; a per-project list (ProjectConfig) when a repo keeps real data in one of these.
+/// Folders a build or an install recreates: an ignored entry inside one never keeps a worktree
+/// ("node_modules and build output don't count", workspace-cleanup.11).
+const REGENERABLE_DIRS: [&str; 15] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".gradle",
+    "coverage",
+];
+
+/// The ignored files and folders of a worktree as `!! path` entries: a folder that matches an ignore pattern is one
+/// entry (`node_modules/`) instead of every file inside it. The explicit mode keeps a user's own
+/// `status.showUntrackedFiles=no` from making git refuse the command.
+const IGNORED_STATUS: [&str; 5] = [
+    "status",
+    "--ignored=matching",
+    "--porcelain",
+    "-z",
+    "--untracked-files=normal",
+];
+
+// ponytail: a constant, not a setting; a field of CleanupSettings if the pane ever gets a control for it.
+/// The spec's hidden `unchanged.afterDays` (1): a worktree nobody touched for this long (workspace-cleanup.6).
+const UNCHANGED_AFTER_SECS: i64 = 86_400;
+
+/// Whether a path of `git status --ignored=matching` is, or lies inside, a regenerable folder.
+fn is_regenerable(path: &str) -> bool {
+    let mut parts = path.split('/');
+    // The last part is a file name, or empty after the `/` of a folder entry: never a folder to look up.
+    parts.next_back();
+    parts.any(|part| REGENERABLE_DIRS.contains(&part))
+}
+
+/// What one worktree check may read while it looks for repositories inside its regenerable folders.
+#[derive(Clone, Copy)]
+struct WalkLimits {
+    entries: usize,
+    time: Duration,
+}
+
+// ponytail: ceiling = 20 000 entries or 2 s for ALL regenerable folders of one worktree check; a folder bigger than that
+// (a large node_modules or target) keeps its worktree instead of losing it. Raise it, or remember the answer per folder,
+// if that keeps too many worktrees. Only a `.git` entry is recognised: a bare repository in there is not.
+const NESTED_REPO_WALK: WalkLimits = WalkLimits {
+    entries: 20_000,
+    time: Duration::from_secs(2),
+};
+
+/// A link of any kind is never walked: on Windows every reparse point (a junction or symlink, and the tags std does not
+/// call a symlink either), elsewhere a symlink. Its target is not part of the worktree, and removal only unlinks it.
+#[cfg(windows)]
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // FILE_ATTRIBUTE_REPARSE_POINT
+    meta.file_attributes() & 0x400 != 0
+}
+
+#[cfg(not(windows))]
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+/// The allowance one worktree check has left for [`Walk::may_hold_repository`].
+struct Walk {
+    entries_left: usize,
+    deadline: Instant,
+}
+
+impl Walk {
+    fn new(limits: WalkLimits) -> Self {
+        Self {
+            entries_left: limits.entries,
+            deadline: Instant::now() + limits.time,
+        }
+    }
+
+    fn out_of_time(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    /// No time left, or no entries left to look at.
+    fn spent(&self) -> bool {
+        self.entries_left == 0 || self.out_of_time()
+    }
+
+    /// Whether a repository may live inside `folder`: a `.git` entry (a folder, or the file of a worktree or submodule)
+    /// at any depth, or the allowance ran out, or something could not be read. `git status` cannot see into an ignored
+    /// folder, and removing the worktree deletes whatever is in there. A link ([`is_link`]) is never followed and never
+    /// counts, whether it is the folder itself or sits inside it. Breadth first, so a repository near the top is found
+    /// before the allowance goes on build output below it.
+    fn may_hold_repository(&mut self, folder: &Path) -> bool {
+        match folder.symlink_metadata() {
+            Ok(meta) if is_link(&meta) => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+        let mut pending = VecDeque::from([folder.to_path_buf()]);
+        while let Some(dir) = pending.pop_front() {
+            // Before every read, also of a folder that turns out empty: no allowance left is a maybe.
+            if self.spent() {
+                return true;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                return true;
+            };
+            for entry in entries {
+                if self.spent() {
+                    return true;
+                }
+                self.entries_left -= 1;
+                let Ok(entry) = entry else {
+                    return true;
+                };
+                // The name comes first: a link called `.git` still counts.
+                if entry.file_name().eq_ignore_ascii_case(".git") {
+                    return true;
+                }
+                // `DirEntry::metadata` does not follow links.
+                match entry.metadata() {
+                    Ok(meta) if is_link(&meta) => {}
+                    Ok(meta) if meta.is_dir() => pending.push_back(entry.path()),
+                    Ok(_) => {}
+                    Err(_) => return true,
+                }
+            }
+        }
+        // "No repository" is only the answer of a walk that still had time.
+        self.out_of_time()
+    }
+}
+
+/// Whether one `!! path` entry of [`IGNORED_STATUS`] keeps the worktree: anything outside the regenerable folders does,
+/// and so does a regenerable folder a repository may live in.
+fn keeps_worktree(root: &Path, entry: &str, walk: &mut Walk) -> bool {
+    if !is_regenerable(entry) {
+        return true;
+    }
+    // A regenerable file (`src/__pycache__/a.pyc`) never counts; only a folder can hide a repository.
+    if !entry.ends_with('/') {
+        return false;
+    }
+    let folder: PathBuf = entry.split('/').filter(|part| !part.is_empty()).collect();
+    walk.may_hold_repository(&root.join(folder))
+}
+
 struct PreviewConfirmation {
     revision: u64,
     hash: String,
@@ -126,6 +283,8 @@ struct Service {
     sessions: Arc<SessionService>,
     pty: Arc<PtyManager>,
     preview: Mutex<Option<PreviewConfirmation>>,
+    /// A field, not the constant, so a test can shrink it.
+    nested_repo_walk: WalkLimits,
 }
 
 impl Service {
@@ -264,31 +423,31 @@ impl Service {
             return Err(Cause::UnpushedCommits);
         }
         if rules.keep_when == KeepWhen::AnyLocalFiles {
-            let ignored = git(&[
-                "status",
-                "--ignored",
-                "--porcelain",
-                "-z",
-                "--untracked-files=all",
-            ])?;
-            if ignored.split('\0').any(|entry| entry.starts_with("!! ")) {
+            let ignored = git(&IGNORED_STATUS)?;
+            let mut walk = Walk::new(self.nested_repo_walk);
+            if ignored
+                .split('\0')
+                .filter_map(|entry| entry.strip_prefix("!! "))
+                .any(|entry| keeps_worktree(path, entry, &mut walk))
+            {
                 return Err(Cause::IgnoredFiles);
             }
         }
+        // Seconds since the last activity of the session; only read when a rule needs it.
+        let idle = || {
+            chrono::DateTime::parse_from_rfc3339(&session.updated_at)
+                .map(|at| now.saturating_sub(at.timestamp()))
+                .map_err(|_| Cause::GitError)
+        };
         let mut reasons = Vec::new();
         if rules.merged && self.merged(session)? {
             reasons.push(Reason::Merged);
         }
-        if rules.unchanged && count(&repo.default_branch)? == 0 {
+        if rules.unchanged && idle()? >= UNCHANGED_AFTER_SECS && count(&repo.default_branch)? == 0 {
             reasons.push(Reason::Unchanged);
         }
-        if rules.inactive {
-            let activity = chrono::DateTime::parse_from_rfc3339(&session.updated_at)
-                .map_err(|_| Cause::GitError)?
-                .timestamp();
-            if now.saturating_sub(activity) > i64::from(rules.inactive_days) * 86400 {
-                reasons.push(Reason::Inactive);
-            }
+        if rules.inactive && idle()? > i64::from(rules.inactive_days) * 86400 {
+            reasons.push(Reason::Inactive);
         }
         if reasons.is_empty() {
             Err(Cause::NoRuleMatched)
@@ -372,6 +531,27 @@ impl Service {
             .cloned()
             .collect();
         rules.confirmed_rules_hash = Some(preview.hash.clone());
+        self.save(rules)
+    }
+
+    /// Every write of the block by the service (receipts, confirmation). Pins of sessions that no longer exist are
+    /// dropped here so they cannot fill the 500 cap; they match no session, so a review of these rules still holds.
+    fn save(&self, mut rules: CleanupSettings) -> Result<()> {
+        if !rules.pinned.is_empty() {
+            match self.sessions.list() {
+                Ok(sessions) => {
+                    let reviewed =
+                        rules.confirmed_rules_hash.as_deref() == Some(rules.rules_hash().as_str());
+                    let live: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+                    rules.pinned.retain(|id| live.contains(id.as_str()));
+                    if reviewed {
+                        rules.confirmed_rules_hash = Some(rules.rules_hash());
+                    }
+                }
+                // A failed read never unpins anything.
+                Err(error) => tracing::warn!(%error, "cannot drop pins of deleted sessions"),
+            }
+        }
         self.settings.save_cleanup(rules)
     }
 
@@ -440,7 +620,7 @@ impl Service {
         }
         rules.runs.insert(0, receipt.clone());
         rules.runs.truncate(20);
-        self.settings.save_cleanup(rules)?;
+        self.save(rules)?;
         Ok(receipt)
     }
 }
@@ -463,6 +643,7 @@ impl Scheduler {
             sessions,
             pty,
             preview: Mutex::new(None),
+            nested_repo_walk: NESTED_REPO_WALK,
         });
         let runner = service.clone();
         let (stop, rx) = mpsc::channel();
@@ -1182,5 +1363,525 @@ mod tests {
         assert!(receipt.removed.is_empty());
         assert!(still_alive);
         assert!(f.core.sessions.get(&s.id).is_ok());
+    }
+
+    // S-SE-13: "node_modules and build output don't count" (workspace-cleanup.11).
+    #[test]
+    fn cleanup_regenerable_ignored_folders_do_not_keep_a_worktree_but_a_local_file_does() {
+        let f = Fixture::new();
+        // A user's own `status.showUntrackedFiles=no` makes git refuse `--ignored=matching` unless the flag is explicit.
+        run_git(&f.repo.path, &["config", "status.showUntrackedFiles", "no"]).unwrap();
+        f.repo
+            .commit_file(".gitignore", ".env\nnode_modules/\ntarget/\n*.pyc\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        for file in [
+            "node_modules/x",
+            "target/debug/y",
+            "packages/web/node_modules/z",
+            "src/__pycache__/a.pyc",
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "regenerable").unwrap();
+        }
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        // Git's own answer: an ignored folder is one entry, not one entry per file inside it.
+        let raw = run_git(root, &IGNORED_STATUS).unwrap();
+        assert_eq!(
+            raw.split('\0')
+                .filter(|e| !e.is_empty())
+                .collect::<Vec<_>>(),
+            [
+                "!! node_modules/",
+                "!! packages/web/node_modules/",
+                "!! src/__pycache__/a.pyc",
+                "!! target/"
+            ]
+        );
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(
+            preview.remove.len(),
+            1,
+            "build output must not keep the worktree: {preview:?}"
+        );
+        std::fs::write(root.join(".env"), "secret").unwrap();
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "{preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    // S-SE-13
+    #[test]
+    fn cleanup_regenerable_means_a_folder_at_any_depth_never_a_file_with_that_name() {
+        for path in [
+            "node_modules/",
+            "target/debug/y",
+            "packages/web/node_modules/",
+            "src/__pycache__/a.pyc",
+            ".venv/lib/x",
+            "a/b/coverage/lcov.info",
+            ".next/",
+        ] {
+            assert!(is_regenerable(path), "{path}");
+        }
+        for path in [
+            ".env",
+            "config/.env",
+            "build",
+            "src/out",
+            "secrets/",
+            "docs/build.md",
+            "node_modules.bak",
+            "my-target/x",
+        ] {
+            assert!(!is_regenerable(path), "{path}");
+        }
+    }
+
+    /// Creates `file` (and the folders above it) under `root`.
+    fn put(root: &Path, file: &str) {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+
+    /// Git's own list of the ignored entries (`!! path`) of a worktree.
+    fn ignored_entries(root: &Path) -> Vec<String> {
+        run_git(root, &IGNORED_STATUS)
+            .unwrap()
+            .split('\0')
+            .filter(|entry| !entry.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    /// A project of the user's own: a commit nobody pushed, a changed file and an untracked one.
+    fn own_repository(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        for args in [
+            ["init", "-b", "main"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.com"],
+            ["config", "commit.gpgsign", "false"],
+        ] {
+            run_git(dir, &args).unwrap();
+        }
+        std::fs::write(dir.join("work.rs"), "fn main() {}\n").unwrap();
+        run_git(dir, &["add", "work.rs"]).unwrap();
+        run_git(dir, &["commit", "-m", "work nobody pushed"]).unwrap();
+        std::fs::write(dir.join("work.rs"), "fn main() { todo!() }\n").unwrap();
+        std::fs::write(dir.join("notes.txt"), "scratch\n").unwrap();
+    }
+
+    /// A directory junction, the kind of link `linked_paths` makes inside a worktree.
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        use std::os::windows::process::CommandExt;
+        let backslashes = |path: &Path| path.to_string_lossy().replace('/', "\\");
+        let mut command = crate::proc::cmd("cmd.exe");
+        command.args(["/D", "/C"]).raw_arg(format!(
+            "mklink /J \"{}\" \"{}\"",
+            backslashes(link),
+            backslashes(target)
+        ));
+        let made = crate::proc::run_capture(command, Duration::from_secs(30)).unwrap();
+        assert!(made.success, "{}", made.stderr);
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    }
+
+    // S-SE-13: an ignored folder hides a repository inside it from `git status`; removing the worktree would delete it.
+    #[test]
+    fn cleanup_a_repository_inside_a_regenerable_folder_keeps_the_worktree() {
+        let f = Fixture::new();
+        f.repo
+            .commit_file(".gitignore", ".env\nnode_modules/\ntarget/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        put(root, "target/debug/out.o");
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(
+            preview.remove.len(),
+            1,
+            "build output alone is no reason to keep: {preview:?}"
+        );
+        own_repository(&root.join("target").join("local-project"));
+        // Git itself sees nothing: no change, and the whole folder is one ignored entry.
+        assert_eq!(
+            run_git(
+                root,
+                &["status", "--porcelain", "-z", "--untracked-files=all"]
+            )
+            .unwrap(),
+            ""
+        );
+        assert_eq!(ignored_entries(root), ["!! target/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "{preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    // S-SE-13: a repository is a `.git` folder or `.git` file at any depth; `.gitignore` and friends are not one.
+    #[test]
+    fn cleanup_repository_search_finds_a_git_entry_at_any_depth_and_nothing_else() {
+        let temp = tempfile::tempdir().unwrap();
+        let search = |folder: &Path| Walk::new(NESTED_REPO_WALK).may_hold_repository(folder);
+        let plain = temp.path().join("plain");
+        for file in [
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            ".gitattributes",
+            "pkg/.gitmodules",
+            "deps/deeper/.gitkeep",
+            "git",
+            "build/debug/out.o",
+        ] {
+            put(&plain, file);
+        }
+        assert!(!search(&plain), "names that only start like a repository");
+        let empty = temp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(!search(&empty));
+        let folder = temp.path().join("folder");
+        std::fs::create_dir_all(folder.join("a/b/c/.git")).unwrap();
+        assert!(search(&folder), "a .git folder three levels down");
+        let file = temp.path().join("file");
+        put(&file.join("a/b"), ".git");
+        assert!(search(&file), "a worktree or submodule link is a .git file");
+        let upper = temp.path().join("upper");
+        std::fs::create_dir_all(upper.join("x/.GIT")).unwrap();
+        assert!(search(&upper), "NTFS ignores the case of the name");
+        assert!(
+            search(&temp.path().join("missing")),
+            "a folder it cannot read is a maybe"
+        );
+    }
+
+    // S-SE-13: out of entries or out of time the search does not know, and not knowing keeps the worktree.
+    #[test]
+    fn cleanup_repository_search_out_of_allowance_answers_maybe() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        // Five entries: a, b, sub, sub/c, sub/d.
+        for file in ["a", "b", "sub/c", "sub/d"] {
+            put(folder, file);
+        }
+        let search =
+            |entries, time| Walk::new(WalkLimits { entries, time }).may_hold_repository(folder);
+        let plenty = Duration::from_secs(60);
+        assert!(
+            !search(5, plenty),
+            "as many entries as allowed is an answer"
+        );
+        assert!(search(4, plenty), "one more than allowed is a maybe");
+        assert!(search(5, Duration::ZERO), "no time is a maybe");
+        // One worktree check shares one allowance between all its folders.
+        let mut walk = Walk::new(WalkLimits {
+            entries: 7,
+            time: plenty,
+        });
+        assert!(!walk.may_hold_repository(folder), "5 of 7 entries");
+        assert!(
+            walk.may_hold_repository(folder),
+            "the second folder runs out"
+        );
+    }
+
+    // S-SE-13: the allowance is checked before every folder is read, so an empty folder, or a queue of empty folders,
+    // is not answered "no repository" once time or entries are gone.
+    #[test]
+    fn cleanup_repository_search_checks_the_allowance_before_reading_a_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let search = |folder: &Path, entries, time| {
+            Walk::new(WalkLimits { entries, time }).may_hold_repository(folder)
+        };
+        let plenty = Duration::from_secs(60);
+        let empty = temp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        // Three empty folders: seeing them uses up an allowance of three, and reading them still has to be paid for.
+        let queue = temp.path().join("queue");
+        for name in ["a", "b", "c"] {
+            std::fs::create_dir_all(queue.join(name)).unwrap();
+        }
+        let cases = [
+            ("empty, allowance left", search(&empty, 10, plenty), false),
+            ("empty, no time", search(&empty, 10, Duration::ZERO), true),
+            ("empty, no entries", search(&empty, 0, plenty), true),
+            ("queue, allowance gone", search(&queue, 3, plenty), true),
+            (
+                "queue, one entry to spare",
+                search(&queue, 4, plenty),
+                false,
+            ),
+        ];
+        let wrong: Vec<_> = cases
+            .iter()
+            .filter(|(_, got, want)| got != want)
+            .map(|(name, ..)| *name)
+            .collect();
+        assert!(wrong.is_empty(), "wrong answers: {wrong:?}");
+    }
+
+    // S-SE-13: classify uses the allowance: a regenerable folder it cannot finish reading keeps the worktree.
+    #[test]
+    fn cleanup_regenerable_folder_bigger_than_the_search_allowance_keeps_the_worktree() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\ntarget/\n");
+        let s = f.session();
+        // Three entries: a.o, debug, debug/b.o.
+        for file in ["target/a.o", "target/debug/b.o"] {
+            put(Path::new(&s.cwd), file);
+        }
+        let rules = CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        };
+        f.rules(rules.clone());
+        let service = |entries| Service {
+            settings: Arc::clone(&f.core.settings),
+            // Not `.clone()`: ProjectService has a method of that name.
+            projects: Arc::clone(&f.core.projects),
+            sessions: Arc::clone(&f.core.sessions),
+            pty: Arc::clone(&f.core.pty),
+            preview: Mutex::new(None),
+            nested_repo_walk: WalkLimits {
+                entries,
+                time: Duration::from_secs(60),
+            },
+        };
+        let roomy = service(3).scan(&rules).unwrap();
+        assert_eq!(roomy.remove.len(), 1, "{roomy:?}");
+        let tight = service(2).scan(&rules).unwrap();
+        assert!(tight.remove.is_empty(), "{tight:?}");
+        assert_eq!(tight.kept[0].cause, Cause::IgnoredFiles);
+    }
+
+    /// The source repo's dependencies, one package with a repository of its own: what a `linked_paths` junction of a
+    /// worktree points at.
+    #[cfg(windows)]
+    fn source_dependencies() -> tempfile::TempDir {
+        let source = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(source.path().join("pkg/.git")).unwrap();
+        put(source.path(), "pkg/index.js");
+        source
+    }
+
+    // S-SE-13: a link inside a regenerable folder is never followed: its target is not part of the worktree, and
+    // removal only unlinks it.
+    #[cfg(windows)]
+    #[test]
+    fn cleanup_does_not_follow_a_link_inside_a_regenerable_folder() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        let source = source_dependencies();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        put(root, "node_modules/own.js");
+        junction(&root.join("node_modules").join("linked"), source.path());
+        assert_eq!(ignored_entries(root), ["!! node_modules/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(preview.remove.len(), 1, "followed the link: {preview:?}");
+    }
+
+    // S-SE-13: the same when the regenerable folder itself is the link (`linked_paths: ["node_modules"]`).
+    #[cfg(windows)]
+    #[test]
+    fn cleanup_does_not_follow_a_regenerable_folder_that_is_a_link() {
+        let f = Fixture::new();
+        f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
+        let s = f.session();
+        let root = Path::new(&s.cwd);
+        let source = source_dependencies();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            keep_when: KeepWhen::AnyLocalFiles,
+            ..Default::default()
+        });
+        junction(&root.join("node_modules"), source.path());
+        assert_eq!(ignored_entries(root), ["!! node_modules/"]);
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(preview.remove.len(), 1, "followed the link: {preview:?}");
+    }
+
+    // S-SE-13: the spec's hidden `unchanged.afterDays` is 1 (workspace-cleanup.6).
+    #[test]
+    fn cleanup_unchanged_needs_a_day_without_activity() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        let idle_for = |hours: i64| {
+            let at = chrono::Utc::now() - chrono::Duration::hours(hours);
+            f.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET updated_at=?2 WHERE id=?1",
+                    rusqlite::params![s.id, at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
+                )
+                .unwrap();
+        };
+        idle_for(23);
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "23 h is too young: {preview:?}");
+        assert_eq!(preview.kept[0].cause, Cause::NoRuleMatched);
+        idle_for(24);
+        assert_eq!(candidates(&f.core).unwrap().remove.len(), 1, "24 h counts");
+        idle_for(25);
+        assert_eq!(
+            candidates(&f.core).unwrap().remove[0].reasons,
+            vec![Reason::Unchanged]
+        );
+    }
+
+    /// A worktree the user reviewed and confirmed under merged + inactive (`session()` ages it to 2000).
+    fn confirmed_session(f: &Fixture) -> Session {
+        let s = f.session();
+        f.rules(CleanupSettings {
+            merged: true,
+            inactive: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            candidates(&f.core).unwrap().remove[0].reasons,
+            vec![Reason::Merged, Reason::Inactive]
+        );
+        confirm_rules(&f.core).unwrap();
+        s
+    }
+
+    // S-SE-13: turning a rule off never asks again (workspace-cleanup.14).
+    #[test]
+    fn cleanup_turning_a_rule_off_keeps_the_review() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.merged = false;
+        f.rules(rules);
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert_eq!(
+            receipt.removed.len(),
+            1,
+            "the reviewed inactive worktree must go without a second review: {receipt:?}"
+        );
+        assert!(f.core.sessions.get(&s.id).is_err());
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
+    }
+
+    // S-SE-13: a rule that can match more worktrees needs a new review.
+    #[test]
+    fn cleanup_turning_a_rule_on_clears_the_review() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.unchanged = true;
+        f.rules(rules);
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert_eq!(stored.confirmed_rules_hash, None);
+        assert!(stored.confirmed_session_ids.is_empty());
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert!(receipt.removed.is_empty(), "{receipt:?}");
+        assert!(f.core.sessions.get(&s.id).is_ok());
+    }
+
+    // S-SE-13: pins of deleted sessions must not fill the 500 cap (workspace-cleanup.14 nit W9).
+    #[test]
+    fn cleanup_receipt_save_drops_pins_of_deleted_sessions_so_the_cap_never_blocks_a_write() {
+        let f = Fixture::new();
+        let pinned = f.session();
+        let other = f.session();
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.pinned = (0..499).map(|n| format!("deleted-{n}")).collect();
+        rules.pinned.push(pinned.id.clone());
+        f.rules(rules);
+        let mut more = f.core.settings.get().unwrap().cleanup;
+        more.pinned.push(other.id.clone());
+        assert!(
+            f.core
+                .settings
+                .set(SettingsPatch {
+                    cleanup: Some(more),
+                    ..Default::default()
+                })
+                .is_err(),
+            "501 pins are over the cap"
+        );
+        // A receipt is a write by the service: it drops the pins of sessions that no longer exist.
+        run(&f.core, Trigger::Manual, Some(vec![])).unwrap();
+        let left = f.core.settings.get().unwrap().cleanup.pinned;
+        assert!(
+            left == [pinned.id.clone()],
+            "{} pins left after the receipt save",
+            left.len()
+        );
+        let mut next = f.core.settings.get().unwrap().cleanup;
+        next.merged = true;
+        next.pinned.push(other.id.clone());
+        f.rules(next);
+        assert_eq!(
+            f.core.settings.get().unwrap().cleanup.pinned,
+            [pinned.id.clone(), other.id.clone()]
+        );
+    }
+
+    // S-SE-13: confirming prunes too, and dropping ids that match no session is not a rule change.
+    #[test]
+    fn cleanup_confirm_drops_dead_pins_and_keeps_the_review_valid() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            pinned: vec!["deleted".into()],
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert!(stored.pinned.is_empty(), "{:?}", stored.pinned);
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
+        assert_eq!(stored.confirmed_session_ids, vec![s.id.clone()]);
+        assert_eq!(
+            run(&f.core, Trigger::Hourly, None).unwrap().removed.len(),
+            1
+        );
+    }
+
+    // S-SE-13: an hourly run that prunes keeps the review it runs under.
+    #[test]
+    fn cleanup_run_drops_dead_pins_without_expiring_the_review() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            unchanged: true,
+            ..Default::default()
+        });
+        candidates(&f.core).unwrap();
+        confirm_rules(&f.core).unwrap();
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.pinned.push("deleted".into());
+        f.rules(rules);
+        let receipt = run(&f.core, Trigger::Hourly, None).unwrap();
+        assert_eq!(receipt.removed.len(), 1, "{receipt:?}");
+        assert!(f.core.sessions.get(&s.id).is_err());
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert!(stored.pinned.is_empty(), "{:?}", stored.pinned);
+        assert_eq!(stored.confirmed_rules_hash, Some(stored.rules_hash()));
     }
 }

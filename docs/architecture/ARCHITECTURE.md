@@ -354,6 +354,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_create` | `name, parent_dir` | `Project` | M1 |
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
 | `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
+| `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
@@ -407,6 +408,12 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
 
 PTY output does **not** go through events; it uses the `Channel<PtyChunk>` given to `pty_open` (`PtyChunk { data: String }`, UTF-8 lossy).
+
+S-SE-5 (`git.3`): if refreshing the base fails, creation continues from the local ref and appends the existing
+`AgentEvent::Notice { text: "notice.base_refresh_failed" }` to the session transcript, delivered through
+`transcript-appended`. The UI owns the Vietnamese/English translation of this key. No new event or IPC type is added.
+Successful refresh pins the fetched upstream commit before taking the worktree reservation lock, including when the
+local branch is checked out; the checked-out branch is left untouched. Fetch has a 30-second timeout.
 
 `EventSink` (core) mirrors this table: `fn emit(&self, ev: CoreEvent)` with `enum CoreEvent { SessionChanged(Session), SessionRemoved{id}, TranscriptAppended{session_id, item}, AssistantDelta{session_id,id,delta}, QueueChanged{session_id, items}, UsageChanged(UsageSnapshot), ProjectsChanged(Vec<Project>) }`. Tests use `RecordingSink` (a `Mutex<Vec<CoreEvent>>`).
 
