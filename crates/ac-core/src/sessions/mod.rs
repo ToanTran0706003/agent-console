@@ -93,7 +93,8 @@ impl RuntimeReporter for SessionService {
     }
 
     fn exited(&self, session_id: &str, code: Option<i32>) {
-        if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code }) {
+        if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code, run_id: None })
+        {
             tracing::warn!(%session_id, %error, "cannot append terminal exit");
         }
         self.report(

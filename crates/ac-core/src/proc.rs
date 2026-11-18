@@ -136,6 +136,21 @@ fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> 
 /// `notice.cli_missing` (its kind is `NotFound`).
 pub(crate) fn find_cli(program: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     let name = program.as_ref().to_string_lossy();
+    // A test that forgot claude_path/codex_path would start the user's real CLI with the user's login.
+    // Opt in: AC_LIVE=1 (live agent tests) or AC_ALLOW_PATH_CLI=1 (the PATH lookup test's child process).
+    #[cfg(any(test, feature = "testing"))]
+    if !name.contains(['\\', '/'])
+        && !["AC_LIVE", "AC_ALLOW_PATH_CLI"]
+            .iter()
+            .any(|var| std::env::var_os(var).is_some_and(|value| value == "1"))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "testing build: the {name} CLI is never taken from PATH; set its path in the test"
+            ),
+        ));
+    }
     resolve_program(&name).ok_or_else(|| cli_not_found(&name))
 }
 
@@ -381,6 +396,20 @@ pub(crate) mod tests {
             error.to_string(),
             "claude CLI not found on PATH. Install it or set its path in Settings."
         );
+    }
+
+    // S-AC-6: a testing build never starts the user's real CLI from PATH (500 test sessions did, 18/11).
+    #[test]
+    fn a_testing_build_never_takes_a_bare_cli_name_from_path() {
+        for name in ["claude", "codex", "codex.cmd"] {
+            let error = find_cli(name).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+            assert!(
+                error.to_string().starts_with("testing build:"),
+                "{name}: {error}"
+            );
+        }
+        assert!(find_cli(std::env::current_exe().unwrap()).is_ok());
     }
 
     // S-AC-6: the npm-installed Codex is `codex.cmd`; a bare `codex` must still start.

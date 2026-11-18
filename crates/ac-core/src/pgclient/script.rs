@@ -319,6 +319,7 @@ const CREATE_MODIFIERS: [&str; 11] = [
 fn executes_sql_string(name: &str) -> bool {
     name.starts_with("dblink")
         || name.starts_with("crosstab")
+        || name.starts_with("connectby")
         || matches!(
             name,
             "query_to_xml"
@@ -328,6 +329,7 @@ fn executes_sql_string(name: &str) -> bool {
                 | "cursor_to_xmlschema"
                 | "ts_stat"
                 | "ts_rewrite"
+                | "xpath_table"
         )
 }
 
@@ -342,6 +344,9 @@ fn outside_transaction(name: &str) -> bool {
     }
     name.starts_with("lo_")
         || name.starts_with("binary_upgrade_")
+        || name.starts_with("autoprewarm_")
+        || name.starts_with("heap_force_")
+        || name.starts_with("pldbg_")
         || matches!(
             name,
             "brin_summarize_new_values"
@@ -1027,6 +1032,11 @@ mod tests {
             "brin_desummarize_range",
             "gin_clean_pending_list",
             "binary_upgrade_set_next_pg_type_oid",
+            "autoprewarm_dump_now",
+            "autoprewarm_start_worker",
+            "heap_force_kill",
+            "heap_force_freeze",
+            "pldbg_set_global_breakpoint",
             "pg_advisory_lock",
             "PG_TRY_ADVISORY_LOCK_SHARED",
             "pg_advisory_xact_lock",
