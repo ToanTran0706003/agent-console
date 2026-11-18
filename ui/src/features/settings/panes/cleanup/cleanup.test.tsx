@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
 import type { CleanupRun } from "../../../../bindings/CleanupRun";
 import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
-import { setLanguage } from "../../../../i18n";
+import { en, setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
@@ -40,6 +40,17 @@ function setup() {
 }
 const lastBlock = (api: FakeApi) => (api.calls.filter(c => c.name === "settingsSet" && "cleanup" in (c.args[0] as object)).at(-1)?.args[0] as { cleanup: CleanupSettings }).cleanup;
 
+it("S-SE-13 match counts provide the English singular key and format counts in both languages", () => {
+  expect(en["settings.wc.matches.one"]).toBe("Matches {count} now");
+  expect(t("settings.wc.matches", { count: 0 })).toBe("Matches 0 now");
+  expect(t("settings.wc.matches", { count: 1 })).toBe("Matches 1 now");
+  expect(t("settings.wc.matches", { count: 2 })).toBe("Matches 2 now");
+  expect(t("settings.wc.matches", { count: 1000 })).toBe("Matches 1,000 now");
+  setLanguage("vi");
+  expect(t("settings.wc.matches", { count: 1 })).toBe("Khớp 1 lúc này");
+  expect(t("settings.wc.matches", { count: 1000 })).toBe("Khớp 1.000 lúc này");
+});
+
 // S-SE-13
 it("S-SE-13 enabled rules show their own match counts and hide them when switched off", async () => {
   const { api, cleanupPreview } = setup();
@@ -55,20 +66,32 @@ it("S-SE-13 enabled rules show their own match counts and hide them when switche
   expect(await row("merged").findByText(/Matches 2 now/)).toBeInTheDocument();
   expect(row("unchanged").getByText(/Matches 0 now/)).toBeInTheDocument();
   expect(row("inactive").getByText(/Matches 1 now/)).toBeInTheDocument();
+  for (const rule of ["merged", "unchanged", "inactive"]) {
+    const hint = row(rule).getByText(/Matches \d+ now/);
+    expect(hint.closest("p")).not.toHaveTextContent(/default branch|session activity/);
+    expect(row(rule).getByRole("switch")).toHaveAccessibleDescription(/Matches \d+ now/);
+    expect(row(rule).getByRole("switch").getAttribute("aria-describedby")?.split(/\s+/)).toContain(hint.id);
+    expect(hint).toHaveClass("cleanup-match");
+  }
   await user.click(row("merged").getByRole("switch"));
   await waitFor(() => expect(row("merged").queryByText(/Matches \d+ now/)).not.toBeInTheDocument());
+  expect(row("merged").getByRole("switch")).not.toHaveAttribute("aria-describedby");
   expect(row("inactive").getByText(/Matches 1 now/)).toBeInTheDocument();
 });
 
 // S-SE-13
-it("S-SE-13 enabled rule descriptions show checking while the preview loads", async () => {
+it("S-SE-13 enabled rule hints show checking while the preview loads", async () => {
   const { api, cleanupPreview } = setup();
   let resolve!: (value: CleanupPreview) => void;
   cleanupPreview.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const { container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
   const toggle = await screen.findByRole("switch", { name: "Delete merged worktrees" });
   const row = within(container.querySelector('[data-row="cleanup.merged"]')! as HTMLElement);
-  expect(row.getByText(/Checking/)).toBeInTheDocument();
+  const hint = row.getByText(/Checking/);
+  expect(hint.closest("p")).not.toHaveTextContent("The branch is merged");
+  expect(toggle).toHaveAccessibleDescription(/Checking/);
+  const offRow = within(container.querySelector('[data-row="cleanup.unchanged"]')! as HTMLElement);
+  expect(offRow.queryByText(/Checking|Matches/)).not.toBeInTheDocument();
   await act(async () => resolve(preview));
   await waitFor(() => expect(toggle).toBeEnabled());
   expect(row.queryByText(/Checking/)).not.toBeInTheDocument();

@@ -106,11 +106,13 @@ export function CleanupSection({ visible }: PreferenceProps) {
     </SettingsGroup>}
     {error && !review && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
     <SettingsGroup title={t("settings.wc.rules")} description={t("settings.wc.branchNote")}>
-      <div style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "pre-line" }}>
-      {(["merged", "unchanged", "inactive"] as const).map(rule => visible(`cleanup.${rule}`) && <SettingsRow key={rule} id={`cleanup.${rule}`} label={t(`settings.wc.${rule}`)} description={[t(`settings.wc.${rule}Description`, { count: cleanup.inactive_days }), cleanup[rule] ? busy ? t("settings.wc.checking") : preview ? t("settings.wc.matches", { count: preview.remove.filter(c => c.reasons.includes(rule)).length }) : "" : ""].filter(Boolean).join("\n")}>
-        <Switch id={`cleanup.${rule}`} checked={cleanup[rule]} disabled={disabled} onCheckedChange={value => write({ [rule]: value })} />
-      </SettingsRow>)}
-      </div>
+      {(["merged", "unchanged", "inactive"] as const).map(rule => {
+        const match = cleanup[rule] ? busy ? t("settings.wc.checking") : preview ? t("settings.wc.matches", { count: preview.remove.filter(c => c.reasons.includes(rule)).length }) : undefined : undefined;
+        const hintId = `cleanup.${rule}.matches`;
+        return visible(`cleanup.${rule}`) && <SettingsRow key={rule} id={`cleanup.${rule}`} label={t(`settings.wc.${rule}`)} description={t(`settings.wc.${rule}Description`, { count: cleanup.inactive_days })} hint={match == null ? undefined : <span id={hintId} className="cleanup-match">{match}</span>}>
+          <Switch id={`cleanup.${rule}`} aria-describedby={match == null ? undefined : hintId} checked={cleanup[rule]} disabled={disabled} onCheckedChange={value => write({ [rule]: value })} />
+        </SettingsRow>;
+      })}
       {cleanup.inactive && visible("cleanup.inactive_days") && <NumberField id="cleanup.inactive_days" label={t("settings.wc.days")} description={t("settings.wc.daysDescription")} value={cleanup.inactive_days} min={1} max={3650} integer suffix={t("settings.wc.daysUnit")} disabled={disabled} onChange={inactive_days => write({ inactive_days })} />}
     </SettingsGroup>
     {visible("cleanup.keep_when") && <SettingsGroup title={t("settings.wc.protection")} description={t("settings.wc.alwaysKept")}>
