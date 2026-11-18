@@ -43,10 +43,10 @@ test("toolbar values keep fixed boxes, use primitives and show only translated v
       expect(chip).not.toHaveAttribute("title");
     }
     expect(effort).toHaveTextContent(values.effort === "low" ? "Thấp" : "Trung bình");
-    // C1: the box is sized by the longest option (the `data-longest` sizer), so it is the same whatever value is shown
+    // C1: the box is sized by every option (the `.cchip-sizer` cells), so it is the same whatever value is shown
     const shapes = [mode, model, effort].map(chip => {
       const style = getComputedStyle(chip);
-      return [chip.querySelector(".cchip-label")!.getAttribute("data-longest") ?? "", style.height, style.borderRadius, style.padding, style.fontSize, style.lineHeight, style.fontWeight, style.gap];
+      return [[...chip.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option")).join("|"), style.height, style.borderRadius, style.padding, style.fontSize, style.lineHeight, style.fontWeight, style.gap];
     });
     expect(shapes.map(shape => shape.slice(1))).toEqual([shapes[0]!.slice(1), shapes[0]!.slice(1), shapes[0]!.slice(1)]);
     if (firstShapes) expect(shapes.map(s => s.slice(1))).toEqual(firstShapes.map(s => s.slice(1)));
@@ -54,11 +54,12 @@ test("toolbar values keep fixed boxes, use primitives and show only translated v
     firstShapes = shapes;
   }
   } finally { stylesheet.remove(); }
-  for (const [name, width] of [["mode", 200], ["model", 200], ["effort", 140]] as const) {
-    expect(toolbarCss).toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width:\\s*${width}px`));
-  }
+  // app-owned labels are never cut (CEO 09:22 #3, "Suy luận mặc đ…"); only the CLI-named model chip is capped
+  for (const name of ["mode", "effort"]) expect(toolbarCss).not.toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width`));
+  expect(toolbarCss).toMatch(/\.cchip-model\s*\{[^}]*max-width:\s*200px/);
   expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*64px/);
-  expect(primitivesCss).toMatch(/\.cchip-label::after\s*\{[^}]*content:\s*attr\(data-longest\)/);
+  expect(primitivesCss).toMatch(/\.cchip-label > \*\s*\{[^}]*grid-area:\s*1 \/ 1/);
+  expect(primitivesCss).toMatch(/\.cchip-sizer::after\s*\{[^}]*content:\s*attr\(data-option\)/);
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
