@@ -140,7 +140,7 @@ export default {
   "settings.t.color_overridesDescription": "Override individual colours in the terminal palette.",
   "settings.t.padding_xDescription": "Set left and right padding; leave empty for the default.",
   "settings.t.padding_yDescription": "Set top and bottom padding; leave empty for the default.",
-  "settings.t.gpuDescription": "Draw terminal text on the GPU (WebGL) for smoother output. Auto uses the GPU when available. Applies to open terminals at once.",
+  "settings.t.gpuDescription": "Draw terminal text on the GPU (WebGL) for smoother output. Auto uses the GPU when available, and the standard renderer in high contrast. Applies to open terminals at once.",
   "settings.t.bell_notifyDescription": "Show a notification when the terminal rings its bell.",
   "settings.t.attention_highlightDescription": "Mark a ringing terminal until you focus it.",
   "settings.t.shellDescription": "Choose the shell to open. Applies from the next terminal start.",

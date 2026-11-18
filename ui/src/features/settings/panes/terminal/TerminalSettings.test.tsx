@@ -312,7 +312,7 @@ test("GPU rendering is an Auto / On / Off row that saves the whole terminal bloc
   expect(row).toHaveAttribute("data-row", "terminal.gpu");
   expect(within(group).getAllByRole("radio").map(radio => radio.textContent)).toEqual(["Auto", "On", "Off"]);
   expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
-  expect(row.querySelector(".settings-description")).toHaveTextContent("Auto uses the GPU when available");
+  expect(row.querySelector(".settings-description")).toHaveTextContent("Auto uses the GPU when available, and the standard renderer in high contrast.");
   const before = structuredClone(api.seed.settings.terminal);
   await user.click(within(group).getByRole("radio", { name: "Off" }));
   await waitFor(() => expect(api.seed.settings.terminal.gpu).toBe("off"));
@@ -337,4 +337,8 @@ test.each(["en", "vi"] as const)("the GPU row is a search entry that reveals the
   expect(container.querySelector('[data-settings-section="terminal.gpu"]')).toHaveClass("settings-target-highlight");
   expect(within(container.querySelector('[data-row="terminal.gpu"]') as HTMLElement).getAllByRole("radio").map(radio => radio.textContent))
     .toEqual([copy["settings.t.gpu.auto"], copy["settings.t.gpu.on"], copy["settings.t.gpu.off"]]);
+  // Auto does not use the GPU in Windows high contrast, and the row says so in both languages
+  expect(container.querySelector('[data-row="terminal.gpu"] .settings-description')).toHaveTextContent(
+    language === "en" ? "and the standard renderer in high contrast" : "và dùng bộ kết xuất chuẩn khi bật tương phản cao",
+  );
 });

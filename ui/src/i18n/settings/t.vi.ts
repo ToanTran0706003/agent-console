@@ -139,7 +139,7 @@ export default {
   "settings.t.color_overridesDescription": "Thay đổi từng màu riêng trong bảng màu terminal.",
   "settings.t.padding_xDescription": "Đặt khoảng đệm trái và phải; để trống để dùng mặc định.",
   "settings.t.padding_yDescription": "Đặt khoảng đệm trên và dưới; để trống để dùng mặc định.",
-  "settings.t.gpuDescription": "Vẽ chữ terminal bằng GPU (WebGL) để hiển thị mượt hơn. Tự động dùng GPU khi có. Áp dụng ngay cho các terminal đang mở.",
+  "settings.t.gpuDescription": "Vẽ chữ terminal bằng GPU (WebGL) để hiển thị mượt hơn. Tự động dùng GPU khi có, và dùng bộ kết xuất chuẩn khi bật tương phản cao. Áp dụng ngay cho các terminal đang mở.",
   "settings.t.bell_notifyDescription": "Hiện thông báo khi terminal phát tín hiệu chuông.",
   "settings.t.attention_highlightDescription": "Đánh dấu terminal phát chuông cho đến khi bạn chọn nó.",
   "settings.t.shellDescription": "Chọn shell để mở. Áp dụng từ lần mở terminal tiếp theo.",

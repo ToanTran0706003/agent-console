@@ -40,8 +40,15 @@ resetters.push(() => {
   webgl2 = undefined;
   told = false;
 });
-/** On always tries (a refusal is then told); Auto tries when the page has WebGL2; Off never. */
-const wantsGpu = (gpu: Gpu) => gpu === "on" || (gpu === "auto" && (webgl2 ??= !!document.createElement("canvas").getContext("webgl2")));
+/** Whether the page has WebGL2. The context that answers is let go at once: a page holds only a handful of them. */
+function hasWebgl2() {
+  if (webgl2 === undefined) {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    webgl2 = !!gl;
+  }
+  return webgl2;
+}
 /** An addon that xterm already took down with its terminal may refuse a second dispose: nothing is left to undo then. */
 function drop(addon: { dispose(): void } | undefined) {
   try {
@@ -159,16 +166,25 @@ export function TerminalView(props: { session: Session }) {
     let resizeTimer: number | undefined;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
     const write = (data: string) => void api.ptyWrite(id, data).catch(() => {});
-    const open = () =>
-      api
-        .ptyOpen(id, term.cols, term.rows, data => {
+    const open = () => {
+      const { cols, rows } = term;
+      return api
+        .ptyOpen(id, cols, rows, data => {
           if (live) term.write(data);
         })
-        .catch(e => {
-          // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
-          const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
-          flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
-        });
+        .then(
+          () => {
+            // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
+            // a fit that changed the grid meanwhile (a renderer swap, a resized window) is told again now, once.
+            if (live && (term.cols !== cols || term.rows !== rows)) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+          },
+          e => {
+            // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
+            const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
+            flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
+          },
+        );
+    };
     const refit = () => {
       fitAddon.fit();
       void api.ptyResize(id, term.cols, term.rows).catch(() => {});
@@ -177,21 +193,26 @@ export function TerminalView(props: { session: Session }) {
     // load, or loses its context later, it comes off again: xterm falls back to its DOM renderer, which it never stopped
     // having. A WebGL cell is a whole number of device pixels (width floored, height ceiled), so the grid that fits depends
     // on the renderer: every swap fits it again, and the program in the PTY hears the size that results.
-    let latest: { mode: Gpu; addon?: { dispose(): void } } | null = null;
+    // Windows high contrast (forced colours) replaces the colours a page draws with by the user's own, which only the DOM
+    // renderer follows: Auto stays on it then, and moves when the user turns high contrast on or off. On is the user's word.
+    const contrast = window.matchMedia("(forced-colors: active)");
+    /** `mode` is the setting; `on` is whether this terminal is to be on the GPU renderer now, which Auto decides by the page. */
+    let latest: { mode: Gpu; on: boolean; addon?: { dispose(): void } } | null = null;
     const unavailable = (mode: Gpu) => {
       if (mode !== "on" || told) return;
       told = true;
       flash(translate.current("terminal.gpuUnavailable"));
     };
     const setGpu = async (mode: Gpu) => {
-      if (latest?.mode === mode) return;
+      const on = mode === "on" || (mode === "auto" && !contrast.matches && hasWebgl2());
+      if (latest?.mode === mode && latest.on === on) return;
       const old = latest?.addon;
       // an import still on its way for an older request finds itself replaced and builds nothing
-      const request: NonNullable<typeof latest> = { mode };
+      const request: NonNullable<typeof latest> = { mode, on };
       latest = request;
       drop(old);
       if (old) refit();
-      if (!wantsGpu(mode)) return;
+      if (!on) return;
       try {
         const { WebglAddon } = await import("@xterm/addon-webgl");
         if (!live || latest !== request) return;
@@ -217,6 +238,8 @@ export function TerminalView(props: { session: Session }) {
     };
     attached.current = { term, open, find, clearFind, refreshFindTheme, setGpu, fit: refit };
     void setGpu(current.current.gpu);
+    const contrastChanged = () => void setGpu(current.current.gpu);
+    contrast.addEventListener("change", contrastChanged);
 
     term.onData(write);
     let mouseDown = false;
@@ -325,6 +348,7 @@ export function TerminalView(props: { session: Session }) {
       window.clearTimeout(resizeTimer);
       observer.disconnect();
       themeObserver.disconnect();
+      contrast.removeEventListener("change", contrastChanged);
       el.removeEventListener("mousedown", startSelection, true);
       window.removeEventListener("mouseup", finishSelection, true);
       el.removeEventListener("contextmenu", paste, true);

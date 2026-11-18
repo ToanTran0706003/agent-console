@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi, type Mock } from "vitest";
 import type { Gpu } from "../../bindings/Gpu";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
 import { useSettings } from "../../state/settings";
 import { mkSession } from "../../test/factories";
@@ -18,14 +19,15 @@ type FakeAddon = {
   /** the renderer loses its context: runs the listener the component gave `onContextLoss` */
   lose(): void;
 };
-type FakeTerm = { loadAddon: Mock<(addon: unknown) => void>; dispose: Mock<() => void> };
+type FakeTerm = { cols: number; rows: number; loadAddon: Mock<(addon: unknown) => void>; dispose: Mock<() => void> };
 
 const x = vi.hoisted(() => ({
   terms: [] as FakeTerm[],
   addons: [] as FakeAddon[],
   /** runs each time the mocked "@xterm/addon-webgl" is evaluated, which is each time the page imports it */
   imported: vi.fn(),
-  fit: vi.fn(),
+  /** what a `FitAddon.fit()` does, given the terminal that addon belongs to */
+  fit: vi.fn<(term: FakeTerm) => void>(),
   /** `loadAddon` refuses the WebGL addon, as xterm does when `activate` cannot get a WebGL2 context */
   failLoad: false,
 }));
@@ -46,7 +48,8 @@ vi.mock("@xterm/xterm", () => ({
     { strings: {} },
   ),
 }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: vi.fn(function () { return { fit: x.fit }; }) }));
+// the component makes its terminal first, then the fit addon for it
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: vi.fn(function () { const term = x.terms.at(-1)!; return { fit: () => x.fit(term) }; }) }));
 // Registered afresh before every test (`vi.mock` would run its factory once per file): the factory runs when the page imports
 // the addon, so `x.imported` counts imports, and a test that expects none can say so.
 function mockWebglAddon() {
@@ -70,8 +73,43 @@ function mockWebglAddon() {
 
 const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 const probe = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+// the probe's own context, which the page is asked to let go of
+const loseContext = vi.fn();
+const getExtension = vi.fn((name: string) => (name === "WEBGL_lose_context" ? { loseContext } : null));
 /** What the page answers to `canvas.getContext("webgl2")`: a context, or null as on a machine without WebGL2. */
-const webgl2 = (available: boolean) => probe.mockReturnValue(available ? ({} as WebGL2RenderingContext) : null);
+const webgl2 = (available: boolean) => probe.mockReturnValue(available ? ({ getExtension } as unknown as WebGL2RenderingContext) : null);
+
+// What the page answers to `matchMedia`: what setup.ts gives, unless a test says high contrast is on (`forcedColors`).
+const pageMatchMedia = window.matchMedia;
+const matchMedia = vi.spyOn(window, "matchMedia");
+const HIGH_CONTRAST = "(forced-colors: active)";
+/** Windows high contrast as the page reports it: `set` is the user turning it on or off while terminals are open. */
+function forcedColors(active: boolean) {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: active,
+    media: HIGH_CONTRAST,
+    addEventListener: vi.fn((_type: string, listener: () => void) => void listeners.add(listener)),
+    removeEventListener: vi.fn((_type: string, listener: () => void) => void listeners.delete(listener)),
+  };
+  matchMedia.mockImplementation(media => (media === HIGH_CONTRAST ? query : pageMatchMedia(media)) as MediaQueryList);
+  return {
+    listeners,
+    set(next: boolean) {
+      query.matches = next;
+      act(() => listeners.forEach(listener => listener()));
+    },
+  };
+}
+
+// What a fit gives, as the renderer that is in use measures its cells (a WebGL cell is a whole number of device pixels, so
+// the grid that fits is not the standard renderer's).
+const DOM_GRID = { cols: 100, rows: 28 };
+const GL_GRID = { cols: 120, rows: 30 };
+function fitByRenderer(term: FakeTerm) {
+  const gpu = x.addons.some(addon => addon.dispose.mock.calls.length === 0 && term.loadAddon.mock.calls.some(([loaded]) => loaded === addon));
+  Object.assign(term, gpu ? GL_GRID : DOM_GRID);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,8 +117,8 @@ beforeEach(() => {
   x.terms.length = 0;
   x.addons.length = 0;
   x.failLoad = false;
-  // the size `fit()` gives the terminal that was made last (the stand-in has no layout to measure)
-  x.fit.mockImplementation(() => Object.assign(x.terms.at(-1)!, { cols: 120, rows: 30 }));
+  x.fit.mockImplementation(fitByRenderer);
+  matchMedia.mockImplementation(pageMatchMedia);
   webgl2(false);
   setLanguage("en");
 });
@@ -105,6 +143,31 @@ function choose(gpu: Gpu, other: Partial<TerminalSettings> = {}) {
 const idle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
 const notices = () => useFlash.getState().messages.map(message => message.text);
 const NOTICE = "GPU rendering is unavailable; using the standard renderer";
+const resizesOf = (api: FakeApi) => api.calls.filter(c => c.name === "ptyResize").map(c => c.args);
+
+/**
+ * The core's side of `pty_open` while the open is held: `TerminalRuntime::attach` starts the shell and then applies the size it
+ * was called with, so the pty has that size when `ptyOpen` answers (after `release`); a `ptyResize` that comes before there is a
+ * pty finds none and fails. `core.size` is the pty's size, null until it exists.
+ */
+function holdOpen(api: FakeApi) {
+  const core = { size: null as [number, number] | null };
+  let open = () => {};
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  const ptyOpen = api.ptyOpen.bind(api);
+  const ptyResize = api.ptyResize.bind(api);
+  vi.spyOn(api, "ptyOpen").mockImplementation(async (id, cols, rows, onData) => {
+    await ptyOpen(id, cols, rows, onData);
+    await gate;
+    core.size = [cols, rows];
+  });
+  vi.spyOn(api, "ptyResize").mockImplementation(async (id, cols, rows) => {
+    await ptyResize(id, cols, rows);
+    if (!core.size) throw new Error("no such pty");
+    core.size = [cols, rows];
+  });
+  return { core, release: async () => { open(); await idle(); } };
+}
 
 // S-SE-3 (terminal.4)
 test("Off never imports the addon and never probes WebGL2; switching to On loads it into the open terminal", async () => {
@@ -267,4 +330,125 @@ test("a setting changed while the addon is still arriving wins", async () => {
   expect(x.addons).toHaveLength(0);
   choose("on");
   await waitFor(() => expect(x.addons).toHaveLength(1));
+});
+
+// S-SE-3 (terminal.4): the size a pty is opened with is the size at the moment of the call; the open can take long enough for
+// the renderer to change and the grid with it
+test("a swap that finishes before ptyOpen has answered leaves the pty at the size the terminal has now", async () => {
+  const api = new FakeApi();
+  const { core, release } = holdOpen(api);
+  renderWithApi(<><Preset gpu="on" />{terminals(1)}</>, api);
+  await waitFor(() => expect(api.calls.some(c => c.name === "ptyOpen")).toBe(true));
+  expect(api.calls.find(c => c.name === "ptyOpen")?.args.slice(0, 3)).toEqual(["s1", DOM_GRID.cols, DOM_GRID.rows]);
+  // the GPU renderer arrives while the open is under way and fits another grid; its resize finds no pty yet
+  await waitFor(() => expect(resizesOf(api)).toEqual([["s1", GL_GRID.cols, GL_GRID.rows]]));
+  expect([x.terms[0]!.cols, x.terms[0]!.rows]).toEqual([GL_GRID.cols, GL_GRID.rows]);
+  expect(core.size).toBeNull();
+  await release();
+  // the open applied the size it was given; the terminal says what it has now, once
+  expect(core.size).toEqual([GL_GRID.cols, GL_GRID.rows]);
+  expect(resizesOf(api)).toHaveLength(2);
+  expect(resizesOf(api).at(-1)).toEqual(["s1", x.terms[0]!.cols, x.terms[0]!.rows]);
+});
+
+// S-SE-3 (terminal.4)
+test("an open that ends with the size it started with sends no resize", async () => {
+  const api = new FakeApi();
+  const { core, release } = holdOpen(api);
+  renderWithApi(<><Preset gpu="off" />{terminals(1)}</>, api);
+  await waitFor(() => expect(api.calls.some(c => c.name === "ptyOpen")).toBe(true));
+  await release();
+  expect(core.size).toEqual([DOM_GRID.cols, DOM_GRID.rows]);
+  expect(resizesOf(api)).toEqual([]);
+});
+
+// S-SE-3 (terminal.4)
+test("a terminal closed while its pty was opening does not resize that pty afterwards", async () => {
+  const api = new FakeApi();
+  const { release } = holdOpen(api);
+  const { unmount } = renderWithApi(<><Preset gpu="on" />{terminals(1)}</>, api);
+  await waitFor(() => expect(resizesOf(api)).toHaveLength(1));
+  unmount();
+  await release();
+  // another view of the session may be attached by now: a dead one has no say over the pty's size
+  expect(resizesOf(api)).toHaveLength(1);
+});
+
+// S-SE-3 (terminal.4): high contrast replaces the colours the page draws with, which only the standard renderer follows
+test("Auto keeps the standard renderer in high contrast without asking for WebGL2; On does not follow it", async () => {
+  webgl2(true);
+  forcedColors(true);
+  mount("auto");
+  await idle();
+  expect(x.imported).not.toHaveBeenCalled();
+  expect(probe).not.toHaveBeenCalled();
+  expect(x.addons).toHaveLength(0);
+  expect(notices()).toEqual([]);
+  choose("on");
+  await waitFor(() => expect(x.addons).toHaveLength(1));
+  expect(x.terms[0]!.loadAddon).toHaveBeenCalledWith(x.addons[0]);
+});
+
+// S-SE-3 (terminal.4)
+test("turning high contrast on or off swaps an Auto terminal's renderer live, as a change of the setting does", async () => {
+  webgl2(true);
+  const contrast = forcedColors(false);
+  const { api, unmount } = mount("auto");
+  await waitFor(() => expect(x.addons).toHaveLength(1));
+  const [first] = x.addons;
+  expect(contrast.listeners.size).toBe(1);
+  contrast.set(true);
+  // the standard renderer is back at once, and the grid is fitted to its cells after that
+  expect(first!.dispose).toHaveBeenCalledTimes(1);
+  expect(x.fit.mock.invocationCallOrder.at(-1)).toBeGreaterThan(first!.dispose.mock.invocationCallOrder[0]!);
+  expect(resizesOf(api).at(-1)).toEqual(["s1", DOM_GRID.cols, DOM_GRID.rows]);
+  await idle();
+  expect(x.addons).toHaveLength(1);
+  contrast.set(false);
+  await waitFor(() => expect(x.addons).toHaveLength(2));
+  expect(x.terms[0]!.loadAddon).toHaveBeenLastCalledWith(x.addons[1]);
+  expect(resizesOf(api).at(-1)).toEqual(["s1", GL_GRID.cols, GL_GRID.rows]);
+  // the terminal and its pty were never recreated, and nobody was told anything
+  expect(x.terms).toHaveLength(1);
+  expect(x.terms[0]!.dispose).not.toHaveBeenCalled();
+  expect(api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(1);
+  expect(notices()).toEqual([]);
+  // the listener goes with the terminal
+  unmount();
+  expect(contrast.listeners.size).toBe(0);
+});
+
+// S-SE-3 (terminal.4)
+test("high contrast turned on while the addon is still arriving builds nothing; On keeps its addon when it changes", async () => {
+  webgl2(true);
+  const contrast = forcedColors(false);
+  mount("auto");
+  contrast.set(true);
+  await idle();
+  expect(x.addons).toHaveLength(0);
+  choose("on");
+  await waitFor(() => expect(x.addons).toHaveLength(1));
+  contrast.set(false);
+  contrast.set(true);
+  await idle();
+  expect(x.addons).toHaveLength(1);
+  expect(x.addons[0]!.dispose).not.toHaveBeenCalled();
+});
+
+// S-SE-3 (terminal.4): a page may hold only a handful of WebGL contexts, so the one that answered the question is let go at once
+test("the WebGL2 probe lets go of its context, once per app run", async () => {
+  webgl2(true);
+  mount("auto", 2);
+  await waitFor(() => expect(x.addons).toHaveLength(2));
+  expect(getExtension).toHaveBeenCalledWith("WEBGL_lose_context");
+  expect(loseContext).toHaveBeenCalledTimes(1);
+});
+
+// S-SE-3 (terminal.4)
+test("a page whose WebGL2 context has no lose-context extension still counts as having WebGL2", async () => {
+  webgl2(true);
+  getExtension.mockReturnValueOnce(null);
+  mount("auto");
+  await waitFor(() => expect(x.addons).toHaveLength(1));
+  expect(loseContext).not.toHaveBeenCalled();
 });
