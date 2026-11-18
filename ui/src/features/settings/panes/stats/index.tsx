@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { UsageDay } from "../../../../bindings/UsageDay";
+import type { UsageStats } from "../../../../bindings/UsageStats";
 import type { UsageSettings } from "../../../../bindings/UsageSettings";
-import { useT } from "../../../../i18n";
+import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
@@ -31,26 +31,36 @@ export function StatsPane() {
   const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState("");
   const [provider, setProvider] = useState("overview");
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; days: UsageDay[]; error: string }>();
+  const [result, setResult] = useState<{ key: string; stats?: UsageStats; error: string }>();
   const enabled = usage.claude_enabled || usage.codex_enabled;
   const key = JSON.stringify([usage.claude_enabled, usage.codex_enabled, usage.range, usage.scope, refresh]);
   const loading = enabled && result?.key !== key;
   useEffect(() => {
-    if (!enabled) return;
     let active = true;
-    api.usageStats(usage.range).then(stats => { if (active) setResult({ key, days: stats.days, error: "" }); }, e => { if (active) setResult({ key, days: [], error: errorText(e) }); });
+    api.usageStats(usage.range).then(stats => { if (active) setResult({ key, stats, error: "" }); }, e => { if (active) setResult(previous => ({ key, stats: previous?.stats, error: errorText(e) })); });
     return () => { active = false; };
   }, [api, enabled, key, usage.range]);
   const write = async (patch: Partial<UsageSettings>) => {
     setSaving(true); setSaveError("");
     try { await setUsage({ ...usage, ...patch }); } catch (e) { setSaveError(errorText(e)); } finally { setSaving(false); }
   };
-  const days = enabled && result?.key === key ? result.days.filter(d => (provider === "overview" || d.provider === provider) && usage[`${d.provider}_enabled`]) : [];
-  const totals = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  const stats = result?.key === key ? result.stats : undefined;
+  const summary = result?.stats;
+  const providers = enabled && stats ? stats.providers.filter(p => (provider === "overview" || p.provider === provider) && usage[`${p.provider}_enabled`]) : [];
+  const projectCount = new Set(providers.flatMap(p => p.projects.flatMap(project => project.cwd === null ? [] : [project.cwd]))).size;
+  const projects = providers.flatMap(p => [...p.projects].sort((a, b) =>
+    Number(a.cwd === null) - Number(b.cwd === null) || columns.reduce((sum, c) => sum + b[c] - a[c], 0) || (a.cwd ?? "").localeCompare(b.cwd ?? "")
+  ).map(project => ({ ...project, provider: p.provider })));
+  const groupedProjects = projects.some(project => project.cwd === null);
+  const showReasoning = usage.codex_enabled && provider !== "claude";
+  const modelColumns = showReasoning ? [...columns, "reasoning" as const] : columns;
+  const days = enabled && stats ? stats.days.filter(d => (provider === "overview" || d.provider === provider) && usage[`${d.provider}_enabled`]) : [];
+  const totals = { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
   const activeDates = new Set<string>();
   for (const day of days) {
     for (const column of columns) totals[column] += day[column];
-    if (columns.some(column => day[column] > 0)) activeDates.add(day.date);
+    if (day.provider === "codex") totals.reasoning += day.reasoning;
+    if (columns.some(column => day[column] > 0) || day.reasoning > 0) activeDates.add(day.date);
   }
   const cacheInput = totals.input + totals.cache_read;
   const unavailable = loading || !!result?.error;
@@ -58,22 +68,29 @@ export function StatsPane() {
     ...columns.map((column, i) => ({ label: t(`settings.s.${["input", "output", "cacheRead", "cacheWrite"][i]}`), value: number.format(totals[column]) })),
     { label: t("settings.s.cacheReuse"), value: cacheInput > 0 ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(totals.cache_read / cacheInput) : t("settings.s.noCacheData") },
     { label: t("settings.s.activeDays"), value: number.format(activeDates.size) },
+    { label: t("settings.s.sessions"), value: number.format(providers.reduce((sum, p) => sum + p.sessions, 0)) },
+    { label: t("settings.s.turns"), value: number.format(providers.reduce((sum, p) => sum + p.turns, 0)) },
+    { label: t("settings.s.zeroCacheTurns"), value: number.format(providers.reduce((sum, p) => sum + p.zero_cache_turns, 0)) },
+    { label: t("settings.s.projects"), value: groupedProjects ? t("settings.s.projectsGrouped", { count: projectCount }) : number.format(projectCount) },
+    ...(showReasoning ? [{ label: t("settings.s.reasoning"), value: number.format(totals.reasoning) }] : []),
   ];
-  const models = new Map<string, { provider: string; model: string; input: number; output: number; cache_read: number; cache_write: number }>();
+  const models = new Map<string, { provider: string; model: string; input: number; output: number; cache_read: number; cache_write: number; reasoning: number }>();
   for (const d of days) {
     const id = `${d.provider}:${d.model}`;
-    const row = models.get(id) ?? { provider: d.provider, model: d.model, input: 0, output: 0, cache_read: 0, cache_write: 0 };
+    const row = models.get(id) ?? { provider: d.provider, model: d.model, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
     for (const column of columns) row[column] += d[column];
+    if (d.provider === "codex") row.reasoning += d.reasoning;
     models.set(id, row);
   }
   return <div className="usage-pane">
-    {!sessions.length ? <SettingsGroup><div className="settings-empty usage-session-empty">
+    {!summary ? !result?.error && <p className="settings-description">{t("settings.loading")}</p> : !summary.sessions_created && !sessions.length ? <SettingsGroup><div className="settings-empty usage-session-empty">
       <p className="settings-description">{t("settings.s.noSessions")}</p>
       <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate()}>{t("settings.s.startFirst")}</button>
     </div></SettingsGroup> : <div className="usage-cards">
-      <div className="usage-card" role="group" aria-label={t("settings.s.agents")}><span><Icon name="users" />{t("settings.s.agents")}</span><strong>{number.format(sessions.length)}</strong></div>
+      <div className="usage-card" role="group" aria-label={t("settings.s.agents")}><span><Icon name="users" />{t("settings.s.agents")}</span><strong>{number.format(summary.sessions_created)}</strong>{summary.tracking_since && <p className="settings-description">{t("settings.s.trackingSince", { date: formatDateTime(summary.tracking_since) })}</p>}</div>
       <div className="usage-card" role="group" aria-label={t("settings.s.time")}><span><Icon name="clock" />{t("settings.s.time")}</span><strong>{t("settings.s.duration", { hours: number.format(Math.floor(minutes / 60)), minutes: number.format(minutes % 60) })}</strong><p className="settings-description">{t("settings.s.timeDescription")}</p></div>
     </div>}
+    {!enabled && result?.error && <p role="alert" className="settings-error"><Icon name="alert" size={14} />{result.error}</p>}
     <SettingsGroup title={t("settings.s.analytics")} description={t("settings.s.privacy")}>
       {(["claude", "codex"] as const).map(p => <SettingsRow key={p} id={`usage.${p}_enabled`} label={t(`settings.s.${p}`)} description={t(`settings.s.${p}Source`)}>
         <Switch id={`usage.${p}_enabled`} checked={usage[`${p}_enabled`]} disabled={saving} onCheckedChange={v => void write({ [`${p}_enabled`]: v })} />
@@ -87,13 +104,25 @@ export function StatsPane() {
       {enabled && <div className="usage-cards usage-token-cards" aria-busy={loading}>
         {cards.map(card => <div key={card.label} className="usage-card" role="group" aria-label={card.label}><span>{card.label}</span><strong>{unavailable ? "-" : card.value}</strong></div>)}
       </div>}
-      {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error">{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
+      {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error"><Icon name="alert" size={14} />{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>
         <UsageChart days={days} number={number} locale={locale} />
-        <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite"].map(c => <th key={c} scope="col" className={c === "provider" || c === "model" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>
-          <tbody>{[...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, row]) => <tr key={id}><td>{t(`settings.s.${row.provider}Name`)}</td><th scope="row" className="usage-text">{row.model}</th>{columns.map(c => <td key={c}>{number.format(row[c])}</td>)}</tr>)}</tbody>
+        <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite", ...(showReasoning ? ["reasoning"] : [])].map(c => <th key={c} scope="col" className={c === "provider" || c === "model" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>
+          <tbody>{[...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, row]) => <tr key={id}><td>{t(`settings.s.${row.provider}Name`)}</td><th scope="row" className="usage-text">{row.model}</th>{modelColumns.map(c => <td key={c}>{number.format(row[c])}</td>)}</tr>)}</tbody>
         </table></div>
       </div>}
+      {!unavailable && providers.filter(p => p.errors.length > 0).map(p => <div key={p.provider} role="status" aria-label={t("settings.s.scanWarnings", { provider: t(`settings.s.${p.provider}Name`) })} className="usage-scan-warning">
+        <p><Icon name="alert" size={14} />{t("settings.s.scanWarning", { provider: t(`settings.s.${p.provider}Name`) })}</p>
+        <ul>{p.errors.map((error, index) => <li key={index}>{t("settings.s.scanError", { file: error.file, reason: error.reason })}</li>)}</ul>
+      </div>)}
+      {enabled && !unavailable && projects.length > 0 && <div className="usage-table-scroll"><table>
+        <caption>{t("settings.s.projectBreakdown")}</caption>
+        <thead><tr>{["provider", "project", "input", "output", "cacheRead", "cacheWrite", ...(showReasoning ? ["reasoning"] : [])].map(c => <th key={c} scope="col" className={c === "provider" || c === "project" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>
+        <tbody>{projects.map(project => <tr key={JSON.stringify([project.provider, project.cwd])}>
+          <td>{t(`settings.s.${project.provider}Name`)}</td><th scope="row" className="usage-text">{project.cwd === null ? t("settings.s.otherProjects") : project.cwd}</th>
+          {modelColumns.map(c => <td key={c}>{number.format(project[c])}</td>)}
+        </tr>)}</tbody>
+      </table>{groupedProjects && <p className="settings-description">{t("settings.s.projectLimit")}</p>}</div>}
     </SettingsGroup>
   </div>;
 }

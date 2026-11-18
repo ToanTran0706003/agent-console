@@ -1,5 +1,8 @@
 /* @scale-checked */
 .cleanup-match { font-variant-numeric: tabular-nums; }
+.cleanup-status { display: grid; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.cleanup-status .tooltip-trigger { display: block; width: 100%; min-width: 0; }
+.cleanup-status-line { display: block; width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .cleanup-list { list-style: none; padding: 0; margin: 0; }
 .cleanup-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
 .cleanup-item:last-child { border-bottom: 0; }

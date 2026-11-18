@@ -1,4 +1,8 @@
 /* @scale-checked */
 .usage-token-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); padding: var(--space-5) 0; }
 .usage-session-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-.usage-token-cards .usage-card strong { margin-top: auto; overflow-wrap: anywhere; }
+.usage-token-cards .usage-card strong { margin-top: auto; min-height: 28px; overflow-wrap: anywhere; }
+.usage-scan-warning { color: var(--status-warning-text); font-size: 12px; line-height: 16px; margin-top: var(--space-3); overflow-wrap: anywhere; }
+.usage-scan-warning p { display: flex; align-items: center; gap: var(--space-1); }
+.usage-scan-warning .i { flex: none; }
+.usage-scan-warning ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }

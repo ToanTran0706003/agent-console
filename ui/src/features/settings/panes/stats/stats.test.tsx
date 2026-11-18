@@ -15,6 +15,152 @@ beforeEach(() => setLanguage("en"));
 const metadata = { providers: [], scanned_at: "", sessions_created: 0, tracking_since: "2026-11-18T00:00:00Z" };
 
 // S-SE-14
+it("range loading and failure keep lifetime cards stable without presenting unknown usage as zero", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
+  let reject!: (error: Error) => void;
+  const scan = vi.spyOn(api, "usageStats")
+    .mockResolvedValueOnce({ ...metadata, sessions_created: 1234, days: [] })
+    .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const lifetime = await screen.findByRole("group", { name: "Agents spawned" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
+  expect(screen.getByRole("group", { name: "Agents spawned" })).toBe(lifetime);
+  expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
+  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
+  expect(screen.getByRole("button", { name: "Refresh usage" })).toBeDisabled();
+  await act(async () => reject(new Error("Cannot scan local usage")));
+  expect(screen.getByRole("alert")).toHaveTextContent("Cannot scan local usage");
+  expect(screen.getByRole("alert").querySelector("svg")).not.toBeNull();
+  expect(screen.getAllByText("Cannot scan local usage")).toHaveLength(1);
+  expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
+  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
+  scan.mockResolvedValue({ ...metadata, sessions_created: 1235, days: [] });
+  await user.click(screen.getByRole("button", { name: "Refresh usage" }));
+  await waitFor(() => expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,235$/));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^0$/);
+});
+
+// S-SE-14
+it("scan errors show compact provider warnings with icon and text even with no tokens, then clear on refresh", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  const stats: UsageStats = { ...metadata, days: [], providers: [
+    { provider: "claude", sessions: 0, turns: 0, zero_cache_turns: 0, projects: [], errors: [{ file: "C:\\logs\\bad.jsonl", reason: "Invalid JSON" }] },
+    { provider: "codex", sessions: 0, turns: 0, zero_cache_turns: 0, projects: [], errors: [{ file: "C:\\logs\\denied.jsonl", reason: "Permission denied" }] },
+  ] };
+  const scan = vi.spyOn(api, "usageStats").mockResolvedValue(stats);
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const warning = await screen.findByRole("status", { name: "Claude scan warnings" });
+  expect(warning).toHaveClass("usage-scan-warning");
+  expect(warning.querySelector("svg")).not.toBeNull();
+  expect(warning).toHaveTextContent("Some Claude usage could not be read");
+  expect(within(warning).getByRole("listitem")).toHaveTextContent("C:\\logs\\bad.jsonl: Invalid JSON");
+  expect(screen.getByRole("status", { name: "Codex scan warnings" })).toHaveTextContent("Permission denied");
+  await user.click(screen.getByRole("radio", { name: "Codex" }));
+  expect(screen.queryByRole("status", { name: "Claude scan warnings" })).not.toBeInTheDocument();
+  scan.mockResolvedValue({ ...stats, providers: stats.providers.map(p => ({ ...p, errors: [] })) });
+  await user.click(screen.getByRole("button", { name: "Refresh usage" }));
+  await waitFor(() => expect(screen.queryByRole("status", { name: "Codex scan warnings" })).not.toBeInTheDocument());
+  expect(statsCss).toMatch(/\.usage-scan-warning\s*\{[^}]*color:\s*var\(--status-warning-text\)/);
+});
+
+// S-SE-14
+it("project breakdown retains provider totals and Other without treating the bucket as one project", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  const project = { cwd: "C:\\work\\shared", input: 100, output: 20, cache_read: 30, cache_write: 5, reasoning: 0 };
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [], providers: [
+    { provider: "claude", sessions: 2, turns: 3, zero_cache_turns: 1, errors: [], projects: [
+      { ...project, cwd: null, input: 900 }, project, { ...project, cwd: "C:\\work\\small", input: 10 },
+    ] },
+    { provider: "codex", sessions: 1, turns: 2, zero_cache_turns: 0, errors: [], projects: [{ ...project, reasoning: 7 }] },
+  ] });
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const table = await screen.findByRole("table", { name: "Tokens by project" });
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows).toHaveLength(4);
+  expect(rows[0]).toHaveTextContent("C:\\work\\shared");
+  expect(rows[1]).toHaveTextContent("C:\\work\\small");
+  expect(rows[2]).toHaveTextContent("Other");
+  expect(within(rows[2]!).getByRole("cell", { name: "900" })).toBeInTheDocument();
+  expect(within(rows[3]!).getByRole("cell", { name: "7" })).toBeInTheDocument();
+  const pane = within(screen.getByRole("region", { name: "Stats & usage" }));
+  expect(pane.getByRole("group", { name: "Projects" }).querySelector("strong")).toHaveTextContent(/^2\+$/);
+  expect(screen.getByText("Up to 50 projects per provider; additional projects are grouped as Other.")).toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Codex" }));
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(within(table).queryByText("Other")).not.toBeInTheDocument();
+  expect(pane.getByRole("group", { name: "Projects" }).querySelector("strong")).toHaveTextContent(/^1$/);
+});
+
+// S-SE-14
+it("Codex reasoning is separate from output and total tokens and follows the provider", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [
+    { date: "2026-11-18", provider: "codex", model: "codex-model", input: 100, output: 80, cache_read: 20, cache_write: 0, reasoning: 30 },
+    { date: "2026-11-18", provider: "codex", model: "codex-model", input: 0, output: 10, cache_read: 0, cache_write: 0, reasoning: 5 },
+    { date: "2026-11-18", provider: "claude", model: "claude-model", input: 50, output: 10, cache_read: 0, cache_write: 0, reasoning: 0 },
+  ] });
+  const { user, container } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const card = await screen.findByRole("group", { name: "Codex reasoning tokens" });
+  expect(card.querySelector("strong")).toHaveTextContent(/^35$/);
+  expect(screen.getByRole("group", { name: "Output" }).querySelector("strong")).toHaveTextContent(/^100$/);
+  expect(container.querySelector(".usage-total")).toHaveTextContent(/^270$/);
+  const table = screen.getByRole("table", { name: "Tokens by model" });
+  expect(within(table).getByRole("columnheader", { name: "Codex reasoning tokens" })).toBeInTheDocument();
+  const row = within(table).getByRole("row", { name: /codex-model/ });
+  expect(within(row).getByRole("cell", { name: "35" })).toBeInTheDocument();
+  expect(within(row).getByRole("cell", { name: "90" })).toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Claude" }));
+  expect(screen.queryByRole("group", { name: "Codex reasoning tokens" })).not.toBeInTheDocument();
+  expect(container.querySelector(".usage-total")).toHaveTextContent(/^60$/);
+});
+
+// S-SE-14
+it("session, turn, zero-cache and unique project cards follow provider, range and opt-ins", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  const project = { cwd: "C:\\work\\shared", input: 10, output: 2, cache_read: 0, cache_write: 0, reasoning: 0 };
+  const stats: UsageStats = { ...metadata, days: [], providers: [
+    { provider: "claude", sessions: 2, turns: 7, zero_cache_turns: 1, projects: [project], errors: [] },
+    { provider: "codex", sessions: 3, turns: 8, zero_cache_turns: 2, projects: [project, { ...project, cwd: "C:\\work\\second" }], errors: [] },
+  ] };
+  const scan = vi.spyOn(api, "usageStats").mockResolvedValue(stats);
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const value = (label: string) => within(screen.getByRole("region", { name: "Stats & usage" })).getByRole("group", { name: label }).querySelector("strong");
+  await waitFor(() => expect(value("Sessions")).toHaveTextContent(/^5$/));
+  expect(value("Turns")).toHaveTextContent(/^15$/);
+  expect(value("Zero-cache-read turns")).toHaveTextContent(/^3$/);
+  expect(value("Projects")).toHaveTextContent(/^2$/);
+  await user.click(screen.getByRole("radio", { name: "Codex" }));
+  expect(value("Sessions")).toHaveTextContent(/^3$/);
+  expect(value("Turns")).toHaveTextContent(/^8$/);
+  expect(value("Zero-cache-read turns")).toHaveTextContent(/^2$/);
+  scan.mockResolvedValue({ ...stats, providers: [{ ...stats.providers[1]!, turns: 99 }] });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
+  await waitFor(() => expect(value("Turns")).toHaveTextContent(/^99$/));
+  await user.click(screen.getByRole("switch", { name: "Enable Codex usage analytics" }));
+  await waitFor(() => expect(value("Turns")).toHaveTextContent(/^0$/));
+  expect(value("Sessions")).toHaveTextContent(/^0$/);
+});
+
+// S-SE-14
+it("lifetime agents count and tracking date survive an empty session store with analytics off", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, sessions_created: 1234, days: [] });
+  renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const card = await screen.findByRole("group", { name: "Agents spawned" });
+  expect(card.querySelector("strong")).toHaveTextContent("1,234");
+  expect(card).toHaveTextContent(/Tracking since/);
+  expect(card).toHaveTextContent(/18\/11\/2026/);
+  expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Input" })).not.toBeInTheDocument();
+});
+
+// S-SE-14
 it("token cards sum the selected range and provider and show cache reuse", async () => {
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
@@ -64,7 +210,7 @@ it.each(["en", "vi"] as const)("cache reuse names missing data and keeps the loa
   await screen.findByRole("status");
   const card = screen.getByRole("group", { name: t("settings.s.cacheReuse") });
   expect(card.querySelector("strong")).toHaveTextContent("-");
-  expect(document.querySelectorAll(".usage-token-cards strong")).toHaveLength(6);
+  expect(document.querySelectorAll(".usage-token-cards strong")).toHaveLength(10);
   for (const value of document.querySelectorAll(".usage-token-cards strong")) expect(value).toHaveTextContent("-");
   await act(async () => resolve({ ...metadata, days: [] }));
   expect(card.querySelector("strong")).toHaveTextContent(language === "en" ? "No cache data" : "Chưa có dữ liệu đệm");
@@ -125,10 +271,11 @@ it("S-SE-14 zero sessions shows one outline action that opens agent creation", a
 // S-SE-14: use the card's shared content inset, with scale spacing between message and action.
 it("session empty card spaces its content on the scale without oversized token cards", () => {
   expect(statsCss).toMatch(/\.usage-session-empty\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*align-items:\s*flex-start;[^}]*gap:\s*var\(--space-3\);/);
-  expect(statsCss).not.toMatch(/min-height\s*:/);
+  expect(statsCss).not.toMatch(/\.usage-card\s*\{[^}]*min-height\s*:/);
+  expect(statsCss).toMatch(/\.usage-token-cards \.usage-card strong\s*\{[^}]*margin-top:\s*auto;[^}]*min-height:\s*28px;/);
 });
 
-it("S-SE-14 off never requests analytics and shows the opt-in empty state", async () => {
+it("S-SE-14 off loads lifetime metadata and shows the opt-in empty state without token cards", async () => {
   const api = new FakeApi();
   const spy = vi.spyOn(api, "usageStats");
   renderWithApi(<SettingsPage initialSection="stats" />, api);
@@ -136,7 +283,8 @@ it("S-SE-14 off never requests analytics and shows the opt-in empty state", asyn
   expect(await screen.findByText("Turn on Claude or Codex above to see tokens from local transcripts.")).toHaveClass("settings-empty");
   expect(screen.getByRole("switch", { name: "Enable Claude usage analytics" })).not.toBeChecked();
   expect(screen.queryByRole("combobox", { name: "Range" })).toBeNull(); // no consumer while both are off (UI review 02:27)
-  expect(spy).not.toHaveBeenCalled();
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("group", { name: "Input" })).not.toBeInTheDocument();
 });
 
 it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown; range and scope refetch", async () => {
@@ -164,16 +312,16 @@ it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown;
   expect(screen.getByText("No tokens found for this provider, range and scope.")).toBeInTheDocument();
 });
 
-it("S-SE-14 session cards use the sessions store without an analytics request", async () => {
+it("S-SE-14 session time remains an estimate from the session store alongside the lifetime counter", async () => {
   const api = new FakeApi();
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, sessions_created: 8, days: [] });
   renderWithApi(<SettingsPage initialSection="stats" />, api);
-  await screen.findByText("Turn on Claude or Codex above to see tokens from local transcripts.");
+  await screen.findByRole("group", { name: "Agents spawned" });
   const base = api.seed.sessions.find(s => s.agent !== "blank")!;
   act(() => useSessions.getState().upsert({ ...base, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T01:30:00Z" }));
-  expect(screen.getByLabelText("Agents spawned")).toHaveTextContent("1");
+  expect(screen.getByLabelText("Agents spawned").querySelector("strong")).toHaveTextContent("8");
   expect(screen.getByLabelText("Time agents worked")).toHaveTextContent("1h 30m");
   expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
-  expect(api.calls.some(c => c.name === "usageStats")).toBe(false);
 });
 
 it("S-SE-14 fake analytics respects opt-ins and UTC date ranges", async () => {
@@ -212,5 +360,5 @@ it("S-SE-14 a failed opt-in keeps analytics off and reports the save error", asy
   await user.click(toggle);
   expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
   expect(toggle).not.toBeChecked();
-  expect(spy).not.toHaveBeenCalled();
+  expect(spy).toHaveBeenCalledTimes(1); // lifetime metadata only; failed opt-in does not start a scan
 });

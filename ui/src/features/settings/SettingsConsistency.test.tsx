@@ -47,7 +47,7 @@ it.each([
   ["stats", /^Bật Claude hoặc Codex/],
 ])("%s: an empty list is one muted line inside its card (finding 6)", async (pane, text) => {
   renderWithApi(<SettingsPage initialSection={pane} />);
-  const empty = (await screen.findByText(text)).closest("p")!;
+  const empty = (await screen.findByText(text, { selector: "p.settings-empty" })).closest("p")!;
   expect(empty).toHaveClass("settings-description", "settings-empty");
   expect(empty.closest(".settings-group-card")).not.toBeNull();
   // the list's own empty line: no extra heading, no buttons that repeat the switches above it
