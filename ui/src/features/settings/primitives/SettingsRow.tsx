@@ -1,10 +1,10 @@
 import { Children, cloneElement, isValidElement, useId, type ReactNode, type ReactElement } from "react";
 import { Icon } from "../../../ui/Icon";
 
-export function SettingsRow({ id, label, description, error, children }: { id?: string; label: string; description?: string; error?: string; children: ReactNode }) {
+export function SettingsRow({ id, label, description, hint, error, children }: { id?: string; label: string; description?: string; hint?: ReactNode; error?: string; children: ReactNode }) {
   const generated = useId();
-  const detailId = `${generated}-description`, errorId = `${generated}-error`;
-  const describedBy = [description && detailId, error && errorId].filter(Boolean).join(" ") || undefined;
+  const detailId = `${generated}-description`, hintId = `${generated}-hint`, errorId = `${generated}-error`;
+  const describedBy = [description && detailId, hint != null && hintId, error && errorId].filter(Boolean).join(" ") || undefined;
   const controls = Children.map(children, child => {
     if (!isValidElement(child)) return child;
     const element = child as ReactElement<{ id?: string; className?: string; type?: string; "aria-describedby"?: string; "aria-invalid"?: boolean }>;
@@ -18,7 +18,7 @@ export function SettingsRow({ id, label, description, error, children }: { id?: 
     return kind === "select" ? <span className="select-wrap">{control}</span> : control;
   });
   return <div className="settings-field" data-settings-row data-row={id} data-settings-section={id} data-settings-search-title={label}>
-    <div className="settings-label"><label htmlFor={id}>{label}</label>{description && <p id={detailId} className="settings-description">{description}</p>}</div>
+    <div className="settings-label"><label htmlFor={id}>{label}</label>{description && <p id={detailId} className="settings-description">{description}</p>}{hint != null && <p id={hintId} className="settings-description">{hint}</p>}</div>
     <div className="settings-control">{controls}{error && <p id={errorId} className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}</div>
   </div>;
 }

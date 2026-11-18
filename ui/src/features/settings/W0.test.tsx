@@ -1,5 +1,8 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import App from "../../app/App";
+import { TitleBar } from "../../app/TitleBar";
+import titlebarCss from "../../app/titlebar.css?raw";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
@@ -143,6 +146,125 @@ it("S-SE-2 Back and X leave Settings", async () => {
   act(() => useUi.setState({ view: "settings" }));
   await user.click(screen.getByRole("button", { name: "Close settings" }));
   expect(useUi.getState().view).toBe("chat");
+});
+
+const windowCalls = (api: FakeApi) => api.calls.map(c => c.name).filter(name => name.startsWith("window"));
+const settingsHeader = (container: HTMLElement) => container.querySelector<HTMLElement>(".settings-header")!;
+
+// S-SH-1, S-SE-2 (c.1): the window has no native frame and the title bar is not mounted in Settings, so this header is the frame
+it("S-SH-1 the settings header is a deep drag region and its buttons stay real buttons that Tauri's drag script skips", () => {
+  const { container } = renderWithApi(<SettingsPage />);
+  const header = settingsHeader(container);
+  // tauri 2.12.6 window/scripts/drag.js `isDragRegion`: "deep" = any descendant starts a drag, but a clickable element
+  // (button, a, input ...) that has no drag attribute of its own ends the walk, so it keeps its click
+  expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+  const buttons = [...header.querySelectorAll("button")];
+  expect(buttons.map(b => b.getAttribute("aria-label"))).toEqual(["Close settings", "Minimize", "Maximize", "Close"]);
+  for (const button of buttons) expect(button).not.toHaveAttribute("data-tauri-drag-region");
+});
+
+// S-SH-1 (c.1)
+it("S-SH-1 minimize, maximize and close in Settings call the three window methods and leave Settings open", async () => {
+  const { api, user, container } = renderWithApi(<SettingsPage />);
+  act(() => useUi.setState({ view: "settings" }));
+  const bar = within(settingsHeader(container));
+  await user.click(bar.getByRole("button", { name: "Minimize" }));
+  await user.click(bar.getByRole("button", { name: "Maximize" }));
+  await user.click(bar.getByRole("button", { name: "Close" }));
+  expect(windowCalls(api)).toEqual(["windowMinimize", "windowToggleMaximize", "windowClose"]);
+  expect(useUi.getState().view).toBe("settings");
+});
+
+// S-SE-2 (c.1): two X buttons side by side must not mean the same thing
+it("S-SE-2 the settings close button closes Settings only and never touches the window", async () => {
+  const { api, user } = renderWithApi(<SettingsPage />);
+  act(() => useUi.setState({ view: "settings" }));
+  await user.click(screen.getByRole("button", { name: "Close settings" }));
+  expect(useUi.getState().view).toBe("chat");
+  expect(windowCalls(api)).toEqual([]);
+});
+
+// S-SH-1 (c.1)
+it("S-SH-1 the window group is the last thing in the header, after the settings close and a 1 px divider, with tooltips and no native title", async () => {
+  const { container } = renderWithApi(<><style>{titlebarCss}{css}</style><SettingsPage /></>);
+  const header = settingsHeader(container);
+  const group = header.querySelector(".winctl")!;
+  const divider = header.querySelector(".settings-header-sep")!;
+  const settingsClose = screen.getByRole("button", { name: "Close settings" });
+  expect(header.lastElementChild!.contains(group)).toBe(true);
+  expect(group.parentElement!.lastElementChild).toBe(group);
+  expect(settingsClose.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // a line, not spacing alone: a 1 px left border in --border (a border survives Windows high contrast, a fill does not; windows.test.ts), and it says nothing to a screen reader
+  expect(divider).toHaveAttribute("aria-hidden", "true");
+  const rule = /\.settings-header-sep\s*\{([^}]*)\}/.exec(css)![1]!;
+  expect(rule).toMatch(/border-left:\s*1px solid var\(--border\)/);
+  expect(rule).not.toMatch(/background/);
+  // the header keeps its 48 px, and no right padding: the window buttons sit against the window's edge
+  expect(getComputedStyle(header).getPropertyValue("flex")).toBe("0 0 48px");
+  expect(getComputedStyle(header).paddingRight).toBe("0px");
+  for (const name of ["Minimize", "Maximize", "Close"]) {
+    const button = within(group as HTMLElement).getByRole("button", { name });
+    expect(button.parentElement).toHaveClass("tooltip-trigger");
+    expect(button).not.toHaveAttribute("title");
+  }
+  screen.getByRole("button", { name: "Minimize" }).focus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Minimize");
+});
+
+// S-SH-1 (c.1): the title bar look, the 32 px floor of the hit area, red on window close only, and Settings restyles nothing
+it("S-SH-1 window buttons keep the title bar look: 46 px wide, 32 px tall at least, red hover on close only", () => {
+  renderWithApi(<><style>{titlebarCss}{css}</style><SettingsPage /></>);
+  const style = getComputedStyle(screen.getByRole("button", { name: "Minimize" }));
+  expect(style.width).toBe("46px");
+  expect(style.getPropertyValue("min-height")).toBe("32px");
+  expect(titlebarCss.match(/--window-close-hover/g)).toHaveLength(1);
+  expect(titlebarCss).toMatch(/\.winbtn\.close:hover\s*\{[^}]*background:\s*var\(--window-close-hover\)/);
+  expect(css).not.toMatch(/\.winbtn|\.winctl/);
+});
+
+// S-SH-1, C7 (c.1): one component per pattern
+it("S-SH-1 the title bar and the settings header render the same WindowControls", () => {
+  renderWithApi(<><TitleBar /><SettingsPage /></>);
+  const groups = document.querySelectorAll(".winctl");
+  expect(groups).toHaveLength(2);
+  expect(groups[0]!.outerHTML).toBe(groups[1]!.outerHTML);
+});
+
+// S-SH-1 (c.1): App.tsx still leaves the title bar out while Settings is open, so the header carries the only window buttons
+it("S-SH-1 in the app, Settings has one set of window buttons, in its header, and no title bar", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByText("Split view");
+  act(() => useUi.getState().openSettings("general"));
+  await screen.findByRole("combobox", { name: "Search settings" });
+  expect(document.querySelector(".titlebar")).toBeNull();
+  const minimize = screen.getAllByRole("button", { name: "Minimize" });
+  expect(minimize).toHaveLength(1);
+  expect(minimize[0]!.closest(".settings-header")).not.toBeNull();
+  await user.click(minimize[0]!);
+  expect(windowCalls(api)).toEqual(["windowMinimize"]);
+});
+
+// S-SE-2 (c.3)
+it.each(["en", "vi"] as const)("S-SE-2 %s breadcrumb reads Settings / pane title and marks only the pane as the current page", async language => {
+  setLanguage(language);
+  const { user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const crumb = screen.getByRole("navigation", { name: t("settings.breadcrumb") });
+  const [root, divider, pane] = [...crumb.children];
+  expect(root).toHaveTextContent(t("sidebar.settings"));
+  expect(divider).toHaveTextContent("/");
+  expect(divider).toHaveAttribute("aria-hidden", "true");
+  expect(pane).toHaveTextContent(t("settings.section.appearance"));
+  expect(pane).toHaveAttribute("aria-current", "page");
+  expect(crumb.textContent).toBe(`${t("sidebar.settings")}/${t("settings.section.appearance")}`);
+  expect(crumb.querySelectorAll("[aria-current]")).toHaveLength(1);
+  // it follows the nav
+  await user.click(screen.getByRole("button", { name: t("settings.section.notifications") }));
+  expect(crumb.textContent).toBe(`${t("sidebar.settings")}/${t("settings.section.notifications")}`);
+  expect(within(crumb).getByText(t("settings.section.notifications"))).toHaveAttribute("aria-current", "page");
+  expect(crumb.querySelectorAll("[aria-current]")).toHaveLength(1);
 });
 
 // S-SE-2

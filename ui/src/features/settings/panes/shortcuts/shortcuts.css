@@ -1,7 +1,13 @@
 /* @scale-checked */
 .shortcuts-pane { min-width: 0; }
 .shortcuts-filters { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-6); }
-.shortcuts-filters > .input { width: 100%; }
+.shortcuts-search { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
+.shortcuts-search > .input { flex: 1; min-width: 0; }
+.shortcuts-count { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.shortcuts-binding { display: flex; align-items: center; width: 160px; }
+.shortcuts-binding .shortcuts-combo-trigger { width: 136px; }
+.shortcuts-binding .shortcuts-combo { width: 116px; }
+.shortcuts-badge-slot { display: inline-flex; min-width: 72px; min-height: 20px; vertical-align: middle; }
 .shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
 .shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
 .shortcuts-combo-trigger { width: 160px; }
@@ -13,7 +19,7 @@
 .shortcuts-label { display: block; min-width: 0; overflow-wrap: anywhere; }
 .shortcuts-error { display: flex; align-items: flex-start; gap: var(--space-1); text-align: left; }
 .shortcuts-error > .i { flex: none; }
-.shortcuts-agent-row > div { flex: none; width: 320px; }
+.shortcuts-agent-row > div:last-child { flex: none; width: 320px; }
 .shortcuts-agent-row[hidden] { display: none; }
 .shortcuts-pane .settings-shortcuts { table-layout: fixed; }
 .shortcuts-pane .settings-shortcuts td { width: 320px; }

@@ -12,11 +12,159 @@ import viCopy from "../../../../i18n/settings/k.vi";
 import App from "../../../../app/App";
 import { FakeApi } from "../../../../ipc/fake";
 import { shortcutActions } from "./actions";
+import { useHotkey } from "../../../../ui/hotkeys";
 
 beforeEach(() => setLanguage("en"));
 
 const PALETTE = "Jump to sessions, projects and settings";
 const change = (name = PALETTE) => screen.getByRole("button", { name: `Change shortcut for ${name}` });
+
+// S-SE-6: paired handlers consume fixed binding slots, not a list of alternatives.
+it("paired permission slots offer no Add binding control", async () => {
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Allow / deny permission");
+  expect(screen.queryByRole("button", { name: "Add binding for Allow / deny permission" })).toBeNull();
+});
+
+// S-SE-6
+it("paired permission slots offer no per-binding Remove controls and retain row controls", async () => {
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Allow / deny permission");
+  expect(screen.queryByRole("button", { name: "Remove A binding for Allow / deny permission" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove D binding for Allow / deny permission" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Change A shortcut for Allow / deny permission" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Change D shortcut for Allow / deny permission" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Disable Allow / deny permission" }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.permission).toEqual([]));
+  expect(screen.queryByRole("button", { name: "Add binding for Allow / deny permission" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Reset Allow / deny permission to default" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Enable with default keys for Allow / deny permission" }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.permission).toBeUndefined());
+  expect(screen.getByRole("button", { name: "Change D shortcut for Allow / deny permission" })).toBeVisible();
+});
+
+// S-SE-6: exercise UI persistence and the actual keydown listener together.
+it("a single-default action adds and executes an alternate binding, then removes only that binding", async () => {
+  const run = vi.fn();
+  function PaletteKey() { useHotkey("mod+k", run); return null; }
+  const { user } = renderWithApi(<><PaletteKey /><SettingsPage initialSection="shortcuts" /></>);
+  await user.click(await screen.findByRole("button", { name: `Add binding for ${PALETTE}` }));
+  fireEvent.keyDown(window, { key: "Y", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.palette).toEqual(["Ctrl+K", "Ctrl+Shift+Y"]));
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: "Y", ctrlKey: true, shiftKey: true });
+  expect(run).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: `Remove Ctrl+Shift+Y binding for ${PALETTE}` }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.palette).toEqual(["Ctrl+K"]));
+  fireEvent.keyDown(window, { key: "Y", ctrlKey: true, shiftKey: true });
+  expect(run).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+// S-SE-6: shortcuts.5
+it("counts filtered shortcuts politely and clears the query with an accessible tooltip", async () => {
+  const { user, container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
+  const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
+  expect(screen.getByText("18/18")).toHaveAttribute("aria-live", "polite");
+  expect(getComputedStyle(screen.getByText("18/18")).fontVariantNumeric).toBe("tabular-nums");
+  expect(screen.queryByRole("button", { name: "Clear shortcut search" })).toBeNull();
+  fireEvent.change(search, { target: { value: "palette" } });
+  expect(screen.getByText("1/18")).toBeVisible();
+  const clear = screen.getByRole("button", { name: "Clear shortcut search" });
+  expect(clear).not.toHaveAttribute("title");
+  act(() => clear.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Clear shortcut search");
+  await user.click(clear);
+  expect(search).toHaveValue("");
+  expect(screen.getByText("18/18")).toBeVisible();
+  expect(container.querySelector("[title]")).toBeNull();
+});
+
+// S-SE-6: shortcuts.5
+it.each(["bang lenh", "BẢNG LỆNH", "dung dong", "DỪNG ĐÓNG"])("folds diacritics on both sides of shortcut search: %s", async query => {
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
+  fireEvent.change(search, { target: { value: query } });
+  expect(screen.getByText(query.toLowerCase().includes("lenh") || query.includes("LỆNH") ? PALETTE : "Close overlay / stop the running turn")).toBeVisible();
+});
+
+// S-SE-6: shortcuts.5
+it("caps shortcut search at 2 KiB without splitting Unicode characters", async () => {
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
+  fireEvent.change(search, { target: { value: "ắ".repeat(1000) } });
+  expect(search).toHaveValue("ắ".repeat(682));
+});
+
+// S-SE-6: shortcuts.9
+it("adds a binding after existing keys, refusing conflicts, duplicates and reserved chords", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const add = await screen.findByRole("button", { name: `Add binding for ${PALETTE}` });
+  await user.click(add);
+  expect(add).toHaveAttribute("data-settings-key-recorder", "armed");
+  for (const chord of [{ key: "n", ctrlKey: true }, { key: "k", ctrlKey: true }, { key: "F4", altKey: true }]) {
+    fireEvent.keyDown(window, chord);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
+  }
+  fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.palette).toEqual(["Ctrl+K", "Ctrl+Shift+K"]));
+});
+
+// S-SE-6: shortcuts.9
+it("removes only the selected binding chip", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Ctrl+K");
+  act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { bindings: { palette: ["Ctrl+K", "Ctrl+Shift+K"] }, terminal_policy: "terminal_first" } }));
+  await user.click(screen.getByRole("button", { name: `Remove Ctrl+K binding for ${PALETTE}` }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts).toEqual({ bindings: { palette: ["Ctrl+Shift+K"] }, terminal_policy: "terminal_first" }));
+  expect(screen.getByText("Ctrl+Shift+K")).toBeVisible();
+});
+
+// S-SE-6: shortcuts.11 / shortcuts.12
+it("Disable button shows Disabled and Enable restores default keys with a Modified badge for custom bindings", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Ctrl+K");
+  const row = screen.getByText(PALETTE).closest("[data-row]") as HTMLElement;
+  act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { bindings: { palette: ["Ctrl+Shift+K"], sidebar: ["Alt+B"] }, terminal_policy: "app_first" } }));
+  expect(within(row).getByText("Modified")).toHaveClass("badge", "badge-outline");
+  await user.click(within(row).getByRole("button", { name: `Disable ${PALETTE}` }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings.palette).toEqual([]));
+  expect(within(row).getByText("Disabled")).toHaveClass("badge", "badge-outline");
+  expect(within(row).queryByText("Modified")).toBeNull();
+  const enable = within(row).getByRole("button", { name: `Enable with default keys for ${PALETTE}` });
+  expect(enable).toHaveTextContent("Enable");
+  await user.click(enable);
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts.bindings).toEqual({ sidebar: ["Alt+B"] }));
+  expect(within(row).getByText("Ctrl+K")).toBeVisible();
+  expect(within(row).queryByText("Modified")).toBeNull();
+  expect(within(row).queryByText("Disabled")).toBeNull();
+});
+
+// S-SE-6: shortcuts.12
+it("does not mark an explicit default-equivalent override Modified", async () => {
+  const { api } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Ctrl+K");
+  act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { bindings: { palette: ["ctrl+k"] }, terminal_policy: "app_first" } }));
+  expect(within(screen.getByText(PALETTE).closest("[data-row]") as HTMLElement).queryByText("Modified")).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Modified" }));
+  expect(screen.getByText(PALETTE)).not.toBeVisible();
+});
+
+// S-SE-6: shortcuts.9
+it("explains why send and steer are display-only in both languages", async () => {
+  renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  await screen.findByText("Ctrl+K");
+  for (const language of ["en", "vi"] as const) {
+    act(() => setLanguage(language));
+    for (const id of ["send", "steer"]) {
+      const row = document.querySelector(`[data-row="${shortcutActions.find(action => action.id === id)!.rowId}"]`)!;
+      expect(row).toHaveTextContent(language === "en" ? "Handled by the message composer; these keys cannot be edited." : "Ô soạn tin nhắn xử lý các phím này nên không thể chỉnh sửa.");
+      expect(row.querySelector("button")).toBeNull();
+    }
+  }
+});
 
 // S-SE-6
 it("records Ctrl+Shift+K and writes the complete shortcuts block", async () => {
@@ -205,13 +353,14 @@ it("the mounted app opens its actual palette with the rebound chord and stops us
 });
 
 // S-SE-6: rows whose consumer does not read bindings yet are shown, not offered for rebinding
-it("send and steer show their keys without a Change button", async () => {
+it("send and steer show their keys without Add, Remove or Change buttons", async () => {
   setLanguage("en");
   renderWithApi(<SettingsPage initialSection="shortcuts" />);
   await screen.findByRole("button", { name: `Change shortcut for ${PALETTE}` });
   for (const id of ["send", "steer"]) {
     const row = document.querySelector(`[data-settings-section="${shortcutActions.find(a => a.id === id)!.rowId}"]`)!;
     expect(row.querySelector(".shortcuts-change")).toBeNull();
+    expect(row.querySelector("button")).toBeNull();
     expect(row.querySelector("kbd")).not.toBeNull();
   }
 });

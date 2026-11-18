@@ -95,7 +95,7 @@
 .db-query-editor { flex: 0 0 auto; min-height: 0; overflow: hidden; }
 .db-query-subtabs { flex: none; overflow-x: auto; }
 .db-query-subtabs [role="tab"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.db-query-count { display: inline-block; min-inline-size: 5ch; text-align: start; }
+.db-query-count { display: inline-block; min-inline-size: 4ch; text-align: start; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .db-query-divider { flex: 0 0 8px; cursor: row-resize; touch-action: none; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .db-query-divider:hover { background: var(--hover-fill); }
 .db-query-divider:active { background: var(--active-fill); }
