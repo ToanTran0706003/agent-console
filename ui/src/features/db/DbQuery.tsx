@@ -169,7 +169,13 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       if (!live.current) return;
       const execution = queryFor(request, statements);
       if (splitCancelled.current || !execution || unavailable.current) return;
-      if (writeEnabled.current && affectedKinds(execution.statements).length) {
+      const writes = affectedKinds(execution.statements).length > 0;
+      // This view's copy of the connection can lag a save that just enabled writing, and the backend runs by the
+      // saved setting: before a write would run unconfirmed, ask the saved list.
+      const writable = writes && (writeEnabled.current
+        || (await api.dbConnectionsList()).some(saved => saved.id === connection.id && saved.write_enabled));
+      if (!live.current || splitCancelled.current || unavailable.current) return;
+      if (writable) {
         operation.current = "confirm";
         setConfirm({ execution, step: 1 });
       } else {
@@ -299,8 +305,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       {cancelError !== null && <DbFailure error={cancelError} retry={() => void cancel()} />}
       <div className="db-subtabs db-query-subtabs">
         <Tabs<Section> label={t("db.tabSections", { name: label })} value={section} onChange={setSection} controls={id} items={[
-          { value: "results", label: t("db.query.results", { count: run?.results.length ?? 0 }) },
-          { value: "notices", label: t("db.query.notices", { count: run?.notices.length ?? 0 }) },
+          { value: "results", label: <>{t("db.query.results")} <TabCount n={run?.results.length ?? 0} /></> },
+          { value: "notices", label: <>{t("db.query.notices")} <TabCount n={run?.notices.length ?? 0} /></> },
           { value: "plan", label: t("db.query.explain") },
           { value: "history", label: t("db.query.history") },
         ]} />
@@ -360,4 +366,9 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       <p className="db-query-message">{connection.name} · {database}</p>
     </Modal>}
   </div>;
+}
+
+/** A tab count in a fixed-width slot, so 9 -> 10 does not move the tabs after it (C1). */
+function TabCount({ n }: { n: number }) {
+  return <span className="db-query-count">({n > 99 ? "99+" : n})</span>;
 }

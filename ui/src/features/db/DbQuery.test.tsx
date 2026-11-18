@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
+import dbStyles from "./db.css?raw";
 
 beforeEach(() => {
   // jsdom has no Range layout. CodeMirror measures its rendered text on the next frame.
@@ -89,6 +90,16 @@ test("requires both write confirmations as soon as the connection is saved", asy
   expect(await screen.findByText("UPDATE: 1 dòng")).toBeInTheDocument();
 });
 
+// S-DB-6: whatever the UI's copy of the connection says, a write never runs unconfirmed on a connection saved as writable
+test("asks the saved connection before running a write the UI believes is read-only", async () => {
+  const { api, editor } = await openQuery();
+  api.seed.dbConnections[0] = { ...api.seed.dbConnections[0]!, write_enabled: true }; // saved elsewhere; this view was not told
+  enterSql(editor, "UPDATE don_hang SET x = 1");
+  shortcut(editor, "Enter");
+  expect(await screen.findByRole("alertdialog", { name: "Xem lại truy vấn ghi" })).toBeInTheDocument();
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(0);
+});
+
 // S-DB-6
 test("lets IME run and explain shortcuts through without starting a query", async () => {
   const { api, editor } = await openQuery();
@@ -173,6 +184,15 @@ test.each([
   await openQuery();
   fireEvent.click(screen.getByRole("tab", { name: tab }));
   expect(screen.queryByText(hint)).toBeInTheDocument();
+});
+
+// S-DB-6: a count growing from 9 to 10 must not move the tabs after it (C1), so it sits in a fixed-width slot
+test("keeps the result and notice counts in fixed-width slots", async () => {
+  await openQuery();
+  for (const name of ["Kết quả (0)", "Thông báo (0)"]) {
+    expect(screen.getByRole("tab", { name }).querySelector(".db-query-count")).toHaveTextContent("(0)");
+  }
+  expect(/\.db-query-count\s*\{[^}]*min-inline-size:\s*5ch/.test(dbStyles)).toBe(true);
 });
 
 // S-DB-6
