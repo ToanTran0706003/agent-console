@@ -17,6 +17,7 @@ import { ResultsGrid } from "./grid/ResultsGrid";
 import { DbHistory } from "./DbHistory";
 import { DbPlan } from "./DbPlan";
 import { DbFailure } from "./requests";
+import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
 
 type Mode = "statement" | "all" | "explain" | "analyze";
 type Section = "results" | "notices" | "plan" | "history";
@@ -63,18 +64,16 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const [errorRange, setErrorRange] = useState<{ from: number; to: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [cancelError, setCancelError] = useState<unknown>(null);
-  const [fetchError, setFetchError] = useState<unknown>(null);
+  const paging = useDbPaging(tabId);
   const [phase, setPhase] = useState<"split" | "run" | "cancel">();
   const [confirm, setConfirm] = useState<{ execution: Execution; step: 1 | 2 }>();
   const [outcome, setOutcome] = useState<Outcome>();
   const [section, setSection] = useState<Section>("results");
   const [resultIndex, setResultIndex] = useState(0);
-  const [fetching, setFetching] = useState(false);
   const [menu, setMenu] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const operation = useRef<"split" | "confirm" | "run" | "cancel" | null>(null);
   const splitCancelled = useRef(false);
-  const fetchingPage = useRef(false);
   const runNumber = useRef(0);
   const cancelRequest = useRef<Promise<null> | null>(null);
   const previous = useRef<Request | null>(null);
@@ -119,7 +118,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     setPhase("run");
     setConfirm(undefined);
     setOutcome(undefined);
-    setFetchError(null);
+    paging.reset();
     setSection("results");
     const number = ++runNumber.current;
     try {
@@ -146,7 +145,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   }
 
   async function start(request: Request) {
-    if (operation.current || fetchingPage.current || unavailable.current || !request.text.trim()) return;
+    if (operation.current || paging.pending.current || unavailable.current || !request.text.trim()) return;
     operation.current = "split";
     splitCancelled.current = false;
     previous.current = request;
@@ -207,27 +206,9 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   }
 
   async function loadMore() {
-    if (!outcome || fetchingPage.current || operation.current || blocked) return;
-    fetchingPage.current = true;
-    setFetching(true);
-    setFetchError(null);
-    try {
-      const page = await api.dbFetch(tabId);
-      if (!live.current) return;
-      setOutcome(current => {
-        if (current?.id !== outcome.id) return current;
-        const results = current.run.results.slice();
-        const last = results.at(-1);
-        if (!last) return current;
-        results[results.length - 1] = { ...last, rows: [...last.rows, ...page.rows], has_more: page.has_more };
-        return { ...current, run: { ...current.run, results, notices: [...current.run.notices, ...page.notices] } };
-      });
-    } catch (problem) {
-      if (live.current) setFetchError(problem);
-    } finally {
-      fetchingPage.current = false;
-      if (live.current) setFetching(false);
-    }
+    if (!outcome || operation.current || blocked) return;
+    await paging.fetchPage(page => setOutcome(current => current?.id === outcome.id
+      ? { ...current, run: appendDbPage(current.run, page) } : current));
   }
 
   function dismissConfirmation() {
@@ -241,7 +222,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const lastResult = !!run && resultIndex === run.results.length - 1;
   const rejection = isDbError(error) && error.kind === "rejected" ? error.rejection as Partial<DbRejection> | null : null;
   const cancelled = error === CANCELLED_BEFORE_RUN || (isDbError(error) && error.kind === "cancelled");
-  const expired = isDbError(fetchError) && fetchError.kind === "expired";
+  const { error: fetchError, expired, fetching } = paging;
   const rows = run?.results.reduce((count, item) => count + (item.rows_affected ?? item.rows.length), 0) ?? 0;
   const rowLabel = t("db.query.rowCount", { rows });
   const durationLabel = t("db.query.duration", { ms: run?.duration_ms ?? 0 });
@@ -322,12 +303,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
                 {outcome.run.results.map((item, index) => <option key={index} value={index}>{summary(item)}</option>)}
               </select>
             </div>}
-            {lastResult && fetchError !== null && (expired
-              ? <div className="db-query-toolbar" role="status">{t("db.error.expired")}
-                <button type="button" className="btn btn-outline btn-sm" disabled={Boolean(phase || blocked)}
-                  onClick={() => void start(outcome.execution.request)}>{t("db.query.rerun")}</button>
-              </div>
-              : <DbFailure error={fetchError} retry={() => void loadMore()} />)}
+            {lastResult && fetchError !== null && <DbPageFailure error={fetchError} expired={expired} disabled={Boolean(phase || blocked)}
+              retry={() => void loadMore()} rerun={() => void start(outcome.execution.request)} />}
             {result.columns.length ? <ResultsGrid key={`${tabId}-${outcome.id}-${resultIndex}`}
               columns={result.columns} rows={result.rows} hasMore={lastResult && result.has_more && !expired}
               loadingMore={lastResult && fetching}

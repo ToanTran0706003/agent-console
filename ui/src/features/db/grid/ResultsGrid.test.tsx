@@ -66,6 +66,19 @@ describe("results grid", () => {
   });
 
   // S-DB-6
+  test("exposes a sortable header with its active direction", () => {
+    const onSort = vi.fn();
+    render(<ResultsGrid {...gridProps()} sort={{ column: "id", direction: "ASC" }} onSort={onSort} />);
+    const heading = screen.getByRole("columnheader", { name: /id/ });
+    expect(heading).toHaveAttribute("aria-sort", "ascending");
+    expect(within(heading).getByRole("img", { name: "Tăng dần" })).toBeInTheDocument();
+    fireEvent.click(within(heading).getByRole("button", { name: /id/ }));
+    expect(onSort).toHaveBeenCalledWith("id");
+    fireEvent.click(within(heading).getByRole("separator"));
+    expect(onSort).toHaveBeenCalledTimes(1);
+  });
+
+  // S-DB-6
   test.each([{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }])(
     "ignores a resize arrow with %o",
     ({ defaultPrevented, ...ime }) => {

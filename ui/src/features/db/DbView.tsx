@@ -12,7 +12,7 @@ import { ConnectionDialog } from "./ConnectionDialog";
 import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
-import { hasStructure, objectKey, objectLabel, type ObjectLocation, type QueryCatalog } from "./catalog";
+import { dataTabId, hasStructure, objectKey, objectLabel, type ObjectLocation, type QueryCatalog } from "./catalog";
 import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
 import "./db.css";
 
@@ -20,6 +20,11 @@ type QueryTab = { id: string; connectionId: string; database: string; number: nu
 type Tab = { id: string; connectionId: string; location: ObjectLocation } | QueryTab;
 type TabsState = { all: Tab[]; active: string | null };
 type DialogTarget = { connection: DbConnection | null; startWithUri?: boolean };
+
+function cursorTabId(tab: Tab) {
+  if (!("location" in tab)) return tab.id;
+  if (hasStructure(tab.location.object.kind)) return dataTabId(tab.id);
+}
 
 const WIDTH_KEY = "ac.db.panelWidth";
 const MIN_WIDTH = 240;
@@ -64,20 +69,22 @@ export default function DbView() {
   const [catalog, setCatalog] = useState<Record<string, QueryCatalog>>({});
   const [closeError, setCloseError] = useState<{ id: string; error: unknown }>();
   const nextQuery = useRef(1);
-  const openQueries = useRef(new Set<string>());
+  const openCursors = useRef(new Set<string>());
+  const closingCursors = useRef(new Map<string, Promise<void>>());
   const mounted = useRef(false);
   const load = useCallback(() => api.dbConnectionsList(), [api]);
   const list = useDbRequest(load);
 
   useEffect(() => {
     mounted.current = true;
-    const queries = openQueries.current;
+    const cursors = openCursors.current;
+    const closing = closingCursors.current;
     return () => {
       mounted.current = false;
       queueMicrotask(() => {
         if (mounted.current) return;
-        for (const id of queries) void api.dbCloseTab(id).catch(() => {});
-        queries.clear();
+        for (const id of cursors) if (!closing.has(id)) void api.dbCloseTab(id).catch(() => {});
+        cursors.clear();
       });
     };
   }, [api]);
@@ -160,6 +167,11 @@ export default function DbView() {
 
   function openObject(location: ObjectLocation, connectionId: string) {
     const id = objectKey(location, connectionId);
+    if (hasStructure(location.object.kind)) {
+      const cursor = dataTabId(id);
+      openCursors.current.add(cursor);
+      if (closeError?.id === cursor) setCloseError(undefined);
+    }
     setTabs(state => ({
       active: id,
       all: state.all.some(tab => tab.id === id) ? state.all : [...state.all, { id, connectionId, location }],
@@ -170,23 +182,31 @@ export default function DbView() {
     const id = crypto.randomUUID();
     const database = selectedDatabase?.connectionId === connection.id ? selectedDatabase.name : connection.database;
     const number = nextQuery.current++;
-    openQueries.current.add(id);
+    openCursors.current.add(id);
     setTabs(state => ({ active: id, all: [...state.all, { id, connectionId: connection.id, database, number }] }));
   }
 
-  async function closeQuery(id: string) {
+  function closeCursor(id: string) {
+    openCursors.current.delete(id);
+    if (closingCursors.current.has(id)) return;
     setCloseError(undefined);
-    try {
-      await api.dbCloseTab(id);
-      openQueries.current.delete(id);
-    } catch (error) {
-      if (mounted.current) setCloseError({ id, error });
-    }
+    const closing = api.dbCloseTab(id).then(() => {}, error => {
+      if (mounted.current && !openCursors.current.has(id)) {
+        openCursors.current.add(id);
+        setCloseError({ id, error });
+      }
+    }).finally(() => closingCursors.current.delete(id));
+    closingCursors.current.set(id, closing);
+  }
+
+  function closeTab(tab: Tab) {
+    const id = cursorTabId(tab);
+    if (id !== undefined) closeCursor(id);
   }
 
   function closeConnectionTabs(connectionId: string) {
     for (const tab of tabs.all) {
-      if (tab.connectionId === connectionId && !("location" in tab)) void closeQuery(tab.id);
+      if (tab.connectionId === connectionId) closeTab(tab);
     }
     setTabs(state => withoutTabs(state, tab => tab.connectionId === connectionId));
     setCatalog(state => Object.fromEntries(Object.entries(state)
@@ -230,7 +250,8 @@ export default function DbView() {
         </aside>
         <PanelSeparator width={width} onChange={setWidth} />
         <DbTabs state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog}
-          closeFailure={closeError && <DbFailure error={closeError.error} retry={() => void closeQuery(closeError.id)} />}
+          closingCursors={closingCursors.current}
+          closeFailure={closeError && <DbFailure error={closeError.error} retry={() => closeCursor(closeError.id)} />}
           onNew={() => openQuery(current)} newDisabled={disconnected || Boolean(disconnect?.pending)}
           onFocusTree={() => (tree.current?.querySelector<HTMLElement>('[role="treeitem"]') ?? filterInput.current)?.focus()}
           onSelect={id => setTabs(state => ({ ...state, active: id }))}
@@ -240,7 +261,7 @@ export default function DbView() {
           onColumns={cacheColumns}
           onClose={(tab, next) => {
             setTabs(next);
-            if (!("location" in tab)) void closeQuery(tab.id);
+            closeTab(tab);
           }} />
       </section>
     ) : (
@@ -312,12 +333,13 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
 }
 
 function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
-  onRename, catalog, onColumns, closeFailure }: {
+  onRename, catalog, onColumns, closeFailure, closingCursors }: {
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
   onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
   onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
   catalog: Record<string, QueryCatalog>; onColumns(connectionId: string, location: ObjectLocation, columns: string[]): void;
   closeFailure?: JSX.Element;
+  closingCursors: ReadonlyMap<string, Promise<void>>;
 }) {
   const t = useT();
   const prefix = useId();
@@ -419,7 +441,8 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
         <div className={`db-tab-panel${"location" in tab ? "" : " db-query-panel"}`} key={tab.id} role="tabpanel" id={`${prefix}-panel-${index}`}
           aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== tab.id}>
           {"location" in tab
-            ? <DbTable connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)} onColumns={onColumns}
+            ? <DbTable tabId={tab.id} active={state.active === tab.id} closing={closingCursors.get(dataTabId(tab.id))}
+                connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)} onColumns={onColumns}
                 blocked={reconnectNotice(tab.connectionId)} />
             : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={state.active === tab.id}
                 blocked={reconnectNotice(tab.connectionId)} completions={catalog[JSON.stringify([tab.connectionId, tab.database])]} />}

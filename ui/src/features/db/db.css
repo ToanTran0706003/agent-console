@@ -47,6 +47,12 @@
 .db-mode-write { color: var(--destructive-text); background: color-mix(in srgb, var(--danger, var(--destructive)) 10%, transparent); }
 .db-mode-write .i { color: var(--danger, var(--destructive)); }
 .db-tab-panel { min-height: 0; overflow: auto; }
+.db-tab-panel:not([hidden]):has(.db-table-data),
+.db-table-data, .db-table-grid:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.db-tab-panel:has(.db-table-data) > .db-subtabs,
+.db-table-data > :not(.db-table-grid) { flex-shrink: 0; }
+.db-table-grid > .db-query-content { overflow: hidden; }
+.db-data-filter { max-width: 100%; width: 100%; }
 .db-subtabs { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .db-table-meta, .db-comment, .db-hint { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .db-table-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 12px; font-variant-numeric: tabular-nums; }

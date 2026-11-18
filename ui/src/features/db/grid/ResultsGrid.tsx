@@ -14,12 +14,17 @@ import { formatResult, prettyJson, sqlBlock } from "./resultFormats";
 import "./results-grid.css";
 
 // Mount ResultsGrid with a key per run to reset paging for each new result.
+export type GridSort = { column: string; direction: "ASC" | "DESC" };
+
 type Props = {
   columns: DbColumnMeta[];
   rows: (string | null)[][];
   hasMore: boolean;
   loadingMore?: boolean;
   onLoadMore?(): void;
+  sort?: GridSort;
+  onSort?(column: string): void;
+  sortDisabled?: boolean;
   sql?: string;
   label: string;
 };
@@ -88,7 +93,7 @@ export function ResultsGrid(props: Props): JSX.Element {
   return <Grid {...props} />;
 }
 
-function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: Props) {
+function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, sortDisabled, sql, label }: Props) {
   const t = useT();
   const viewport = useRef<HTMLDivElement>(null);
   const previewClose = useRef<HTMLButtonElement>(null);
@@ -216,6 +221,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
 
   function onGridKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.defaultPrevented || composing(e) || !rows.length || (e.target as HTMLElement).getAttribute("role") === "separator") return;
+    if ((e.target as HTMLElement).closest(".db-grid-sort")) return;
     const coord = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell;
     const [row, col] = coord?.split(":").map(Number) ?? [tabCell.row, tabCell.col];
     const cell = { row: row!, col: col! };
@@ -337,12 +343,26 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
             {columnIndices.map(col => {
               const column = columns[col]!;
               const width = layout.sizes[col]!;
-              return <div key={col} className="db-grid-column" role="columnheader" aria-colindex={col + 2} style={{ width }}>
+              const direction = sort?.column === column.name ? sort.direction : undefined;
+              const ariaSort = direction === "ASC" ? "ascending" : direction === "DESC" ? "descending" : undefined;
+              const nameAndType = <>
+                <span className="db-grid-clip">{column.name}</span>
+                <span className="db-grid-clip db-grid-type">{column.type_name}</span>
+              </>;
+              return <div key={col} className="db-grid-column" role="columnheader" aria-colindex={col + 2} aria-sort={ariaSort} style={{ width }}>
                 <Tooltip content={`${column.name} (${column.type_name})`} dismissOnEscape={!expanded}>
                   {/* The resize handle sits inside the trigger: keyboard focus on it shows the full name and type. */}
                   <span>
-                    <span className="db-grid-clip">{column.name}</span>
-                    <span className="db-grid-clip db-grid-type">{column.type_name}</span>
+                    {onSort ? <button type="button" className="db-grid-sort" data-sort-column={column.name}
+                      aria-label={t("db.grid.sort", { name: column.name })} aria-disabled={sortDisabled || undefined}
+                      onClick={() => { if (!sortDisabled) onSort(column.name); }}>
+                      <span className="db-grid-sort-label">{nameAndType}</span>
+                      <span className="db-grid-sort-indicator">
+                        {direction && <span role="img" aria-label={t(direction === "ASC" ? "db.grid.ascending" : "db.grid.descending")}>
+                          <Icon name={direction === "ASC" ? "chevron-up" : "chevd"} size={12} />
+                        </span>}
+                      </span>
+                    </button> : nameAndType}
                     <div className="db-grid-resize" role="separator" aria-orientation="vertical" tabIndex={0}
                       aria-label={t("db.grid.resize", { name: column.name })} aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
                       onKeyDown={e => {

@@ -39,3 +39,7 @@ export function objectLabel(object: DbObject) {
 export function objectKey({ database, schema, object }: ObjectLocation, connectionId: string) {
   return JSON.stringify([connectionId, database, schema, object.kind, object.name, object.signature]);
 }
+
+export function dataTabId(id: string) {
+  return `data:${id}`;
+}
