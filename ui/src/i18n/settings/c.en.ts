@@ -31,5 +31,5 @@ export default {
   "settings.c.turn_diffsDescription": "Show the files each completed turn changed, with line counts when available, below the reply.",
   "hint.working.steer": "Enter steers · Ctrl+Enter queues · Esc stops",
   "chat.turnChanges": "Turn changes",
-  "chat.lineCounts": "{added} lines added, {removed} lines removed",
+  "chat.lineCounts": "Lines: {added} added, {removed} removed",
 };

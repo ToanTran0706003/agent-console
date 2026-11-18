@@ -18,7 +18,7 @@
 .setup-guide-list .setup-guide-step { width: 100%; justify-content: flex-start; min-width: 0; padding-inline: var(--space-3); text-align: left; }
 .setup-guide-step[aria-current="step"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
 .setup-guide-ordinal { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border: 1px solid var(--border); border-radius: var(--radius-full); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.setup-guide-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-guide-step-label { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .setup-guide-detail { min-width: 0; }
 .setup-guide-detail > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .setup-guide-detail h3 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }

@@ -118,7 +118,7 @@
 }
 .gp-title > span {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -163,6 +163,9 @@
 }
 .gp-text {
   display: -webkit-box;
+  /* room above the first line for a capital's two marks (Ẫ, Ỗ): the clamp has to clip, the box grows up instead (UI_AUDIT_4) */
+  margin-top: -3px;
+  padding-top: 3px;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -182,7 +185,8 @@
   width: 100%;
   max-width: 100%;
   padding: 4px 8px;
-  overflow: hidden;
+  overflow-x: clip;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--muted);

@@ -202,7 +202,7 @@ test("context at 80 percent warns, shows estimated cost, and offers compact", as
   const chip = screen.getByRole("button", { name: "Context: 80%" });
   expect(chip).toHaveClass("context-warning");
   act(() => chip.focus());
-  expect(screen.getByRole("tooltip")).toHaveTextContent("160000 / 200000");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("160,000 / 200,000");
   expect(screen.getByRole("tooltip")).toHaveTextContent("$0.25 (estimated)");
   await user.click(chip);
   await user.click(within(screen.getByRole("menu", { name: "Context" })).getByRole("menuitem", { name: "Compact now" }));

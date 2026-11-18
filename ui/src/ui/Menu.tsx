@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./Icon";
 import { isTopOverlay, useOverlayStore } from "./overlay";
+import { composing } from "./hotkeys";
 import "./primitives.css";
 import "./menu.css";
 
@@ -114,7 +115,7 @@ export function Menu(props: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || !isTopOverlay(id)) return;
+      if (e.key !== "Escape" || composing(e) || !isTopOverlay(id)) return;
       e.preventDefault();
       e.stopPropagation();
       close();

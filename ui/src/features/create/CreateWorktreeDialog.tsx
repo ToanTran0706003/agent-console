@@ -19,6 +19,7 @@ import { Tabs } from "../../ui/Tabs";
 import { Tooltip } from "../../ui/Tooltip";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
 import { defaultBase, resolveSmart } from "./smart";
+import { composing } from "../../ui/hotkeys";
 import "./create.css";
 
 type Source = "smart" | "branch" | "name";
@@ -231,7 +232,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   // Ctrl+Enter anywhere in the dialog. React hands it the keys of the portal's content (not of a dialog stacked on top).
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !composing(e)) {
       e.preventDefault();
       void submit();
     }
@@ -333,7 +334,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               onChange={e => setText(e.target.value)}
               onKeyDown={e => {
                 // Enter goes on to the Agent picker (Orca), it does not submit
-                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !composing(e)) {
                   e.preventDefault();
                   agentSelect.current?.focus();
                 }
@@ -465,7 +466,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 }}
                 onKeyDown={e => {
                   // Enter on the Agent picker creates (Orca)
-                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !composing(e)) {
                     e.preventDefault();
                     void submit();
                   }

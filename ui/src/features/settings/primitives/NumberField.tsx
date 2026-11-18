@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "../../../i18n";
 import { SettingsRow } from "./SettingsRow";
+import { composing } from "../../../ui/hotkeys";
 
 export function NumberField({ id, label, description, value, onChange, min = -Infinity, max = Infinity, integer, defaultValue, onClear, clearOnZero, suffix, disabled, error }: {
   id: string; label: string; description?: string; value: number | null; onChange: (value: number) => void;
@@ -18,7 +19,7 @@ export function NumberField({ id, label, description, value, onChange, min = -In
     if (next !== value) onChange(next);
   };
   const detail = [description, defaultValue === undefined ? null : t("settings.field.default", { value: defaultValue })].filter(Boolean).join(" · ");
-  const input = <input id={id} type="number" className={`input settings-number${suffix ? " has-unit" : ""}`} value={draft} min={Number.isFinite(min) ? min : undefined} max={Number.isFinite(max) ? max : undefined} step={integer ? 1 : "any"} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />;
+  const input = <input id={id} type="number" className={`input settings-number${suffix ? " has-unit" : ""}`} value={draft} min={Number.isFinite(min) ? min : undefined} max={Number.isFinite(max) ? max : undefined} step={integer ? 1 : "any"} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); commit(); } }} />;
   return <SettingsRow id={id} label={label} description={detail || undefined} error={error}>
     {input}
     {suffix && <span className="settings-number-unit" aria-hidden="true">{suffix}</span>}

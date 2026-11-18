@@ -9,9 +9,9 @@
 .terminal-launch textarea { width: 100%; font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
 .terminal-processes { overflow-x: auto; padding-block: var(--space-3); }
 .terminal-processes table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.terminal-processes th, .terminal-processes td { padding: var(--space-2) var(--space-1); text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.terminal-processes th, .terminal-processes td { padding: var(--space-2) var(--space-1); text-align: left; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
 .terminal-processes th { font-weight: 500; color: var(--muted-foreground); }
-.terminal-process-title { display: block; max-width: 144px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-process-title { display: block; max-width: 144px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1000px) {
   .terminal-colour-grid { grid-template-columns: minmax(0, 1fr); }
   .terminal-colour-grid .settings-field:nth-child(2) { border-top: 1px solid var(--border); }

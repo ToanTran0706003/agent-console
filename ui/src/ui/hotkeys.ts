@@ -51,12 +51,22 @@ function matches(c: Combo, e: KeyboardEvent): boolean {
   return (/^[a-z]$/.test(c.key) && !c.mod && !c.ctrl && !c.meta && !c.alt) || !e.shiftKey;
 }
 
+/**
+ * The key belongs to an IME (Microsoft Vietnamese Telex, Japanese, Chinese): Enter confirms the composition and Esc cancels
+ * it, so neither may send, submit, close or run a shortcut (S-GL-10). Chromium marks such a key `isComposing` while the
+ * composition is open. Safari, and some Windows IMEs, end the composition first and leave only keyCode 229 on the key.
+ */
+export function composing(e: KeyboardEvent | { nativeEvent: KeyboardEvent }): boolean {
+  const key = "nativeEvent" in e ? e.nativeEvent : e;
+  return key.isComposing || key.keyCode === 229;
+}
+
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const entries: Entry[] = [];
 
 // One listener for the whole app, on the capture phase so no component can swallow a shortcut first.
 function onKeyDown(e: KeyboardEvent) {
-  if (e.isComposing || e.defaultPrevented || document.querySelector('[data-settings-key-recorder="armed"]')) return;
+  if (composing(e) || e.defaultPrevented || document.querySelector('[data-settings-key-recorder="armed"]')) return;
   const overlay = anyOpen();
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
   const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;

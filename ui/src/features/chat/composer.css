@@ -32,7 +32,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--foreground);
-  font: 400 var(--chat-size, 14px)/20px var(--chat-font, var(--font-sans));
+  font: 400 var(--chat-size, 14px)/calc(var(--chat-size, 14px) + 6px) var(--chat-font, var(--font-sans));
   resize: none;
   field-sizing: content;
 }
@@ -89,7 +89,7 @@
   display: block;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   font-size: 13px;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -150,7 +150,8 @@
 .slash-name {
   flex: none;
   max-width: 60%;
-  overflow: hidden;
+  overflow-x: clip;
+  min-width: 0;
   font-family: var(--font-mono);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -160,7 +161,7 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
-  overflow: hidden;
+  overflow-x: clip;
   color: var(--muted-foreground);
   font: 400 12px/16px var(--font-mono);
   text-overflow: ellipsis;
@@ -169,7 +170,7 @@
 .slash-desc {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   color: var(--muted-foreground);
   text-overflow: ellipsis;
   white-space: nowrap;

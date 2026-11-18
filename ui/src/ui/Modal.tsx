@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
 import { isTopOverlay, useOverlayStore } from "./overlay";
+import { composing } from "./hotkeys";
 import "./modal.css";
 
 export const FOCUSABLE =
@@ -78,7 +79,7 @@ export function Modal(props: {
   // for the top one when overlays are stacked (a menu opened from the dialog gets them first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || !isTopOverlay(id)) return;
+      if (composing(e) || !isTopOverlay(id)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();

@@ -93,8 +93,9 @@ test("P3 CSS fixes row density, count width, centred search and responsive Detai
   expect(cards).toMatch(/\.ns\s*\{[^}]*height:\s*28px/);
   expect(cards).toMatch(/\.ns.has-meta\s*\{[^}]*height:\s*44px/);
   expect(sidebar).toMatch(/\.nsec\s*\{[^}]*height:\s*24px/);
-  // A2-B: project tint distinguishes the fixed-size tile while retaining its visible neutral edge.
-  expect(sidebar).toMatch(/\.mono\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--project-color, var\(--muted-foreground\)\) 16%, var\(--sidebar\)\);\s*box-shadow:\s*inset 0 0 0 1px var\(--border\)/);
+  // A2-B: project tint distinguishes the fixed-size tile while retaining its visible neutral edge; UI_AUDIT_4: the edge is a
+  // border, because high contrast drops a shadow ring and paints the tint as the canvas, which left the tile with no edge at all.
+  expect(sidebar).toMatch(/\.mono\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--project-color, var\(--muted-foreground\)\) 16%, var\(--sidebar\)\);\s*border:\s*1px solid var\(--border\)/);
 });
 
 // S-GL-6, S-SB-9: every rail control keeps a labelled Tooltip trigger.

@@ -12,6 +12,7 @@ import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { Segmented } from "../../primitives/Segmented";
 import { DraftRow } from "./fields";
+import { composing } from "../../../../ui/hotkeys";
 
 const ICONS = ["code", "branch", "terminal", "grid"] as const satisfies readonly IconName[];
 function validSharedPath(path: string) {
@@ -91,7 +92,7 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
             <Tooltip content={t("settings.g2.removePath", { path: linked })}><button className="btn btn-ghost btn-icon-xs" type="button" aria-label={t("settings.g2.removePath", { path: linked })} onClick={() => void save("projects.paths", latest => ({ linked_paths: latest.linked_paths.filter(p => p !== linked) }))}><Icon name="x" size={12} /></button></Tooltip>
           </span>)}
           <div className="g2-path-add">
-            <input className="input" id="projects.paths" aria-label={t("settings.g2.addPathInput")} value={path} onChange={e => { setPath(e.target.value); setPathError(""); }} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void addPath(); } }} />
+            <input className="input" id="projects.paths" aria-label={t("settings.g2.addPathInput")} value={path} onChange={e => { setPath(e.target.value); setPathError(""); }} onKeyDown={e => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); void addPath(); } }} />
             <button className="btn btn-outline btn-sm" type="button" disabled={workflow.linked_paths.length >= 32} onClick={() => void addPath()}>{t("settings.g2.addPath")}</button>
           </div>
         </div>

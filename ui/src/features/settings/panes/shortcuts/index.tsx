@@ -12,6 +12,7 @@ import { Segmented } from "../../primitives/Segmented";
 import type { SectionProps } from "../../controls";
 import { useSettingsBlock } from "../../useSettingsBlock";
 import { comboIdentity, conflictingActions, effectiveBindings, recordedCombo, shortcutActions, type ShortcutAction } from "./actions";
+import { composing } from "../../../../ui/hotkeys";
 import "./shortcuts.css";
 
 type Filter = "all" | "modified" | "unassigned" | "conflicts";
@@ -55,7 +56,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
     if (!recording) return;
     const action = shortcutActions.find(action => action.id === recording.id)!;
     const keydown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (composing(event)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.key === "Escape") {

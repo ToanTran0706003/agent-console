@@ -3,10 +3,22 @@ import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi } from "./inde
 
 // S-GL-1
 test("S-SE-2 vi and en including settings fragments have identical key sets", () => {
-  expect(Object.keys(viDict).sort()).toEqual(Object.keys(en).sort());
+  const baseKeys = (dictionary: Record<string, string>) => Object.keys(dictionary).filter(key => !key.endsWith(".one")).sort();
+  const placeholders = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort();
+  const checkSingular = (dictionary: Record<string, string>) => {
+    for (const key of Object.keys(dictionary).filter(key => key.endsWith(".one"))) {
+      const base = key.slice(0, -4);
+      expect(dictionary, key).toHaveProperty(base);
+      expect(placeholders(dictionary[key]!)).toEqual(placeholders(dictionary[base]!));
+    }
+  };
+  expect(baseKeys(viDict)).toEqual(baseKeys(en));
+  checkSingular(en);
+  checkSingular(viDict);
   expect(Object.keys(settingsEn).map(p => p.replace(".en.ts", "")).sort()).toEqual(Object.keys(settingsVi).map(p => p.replace(".vi.ts", "")).sort());
   for (const [path, fragment] of Object.entries(settingsEn)) {
-    expect(Object.keys(fragment.default).sort()).toEqual(Object.keys(settingsVi[path.replace(".en.ts", ".vi.ts")]!.default).sort());
+    expect(baseKeys(fragment.default)).toEqual(baseKeys(settingsVi[path.replace(".en.ts", ".vi.ts")]!.default));
+    checkSingular(fragment.default);
   }
 });
 test("t interpolates and switches language", () => {

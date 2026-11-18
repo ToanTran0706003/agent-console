@@ -19,7 +19,7 @@
 .acc-status > .i { flex: none; }
 .acc-status-text {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -63,7 +63,7 @@
 .ob-compact .acc-status { width: 100%; }
 .ob-compact .ob-name { width: 88px; }
 .ob-missing { color: var(--destructive-text); border-color: var(--destructive); }
-.ob-login-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.ob-login-label { display: block; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .ob-compact .ob-row > .btn { justify-self: end; }
 .ob-manage { margin-top: var(--space-2); }
 /* P9b: provider rows are settings rows; the label side is the select button */
@@ -71,7 +71,7 @@
 .account-select { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--foreground); text-align: left; cursor: pointer; }
 .account-select:disabled { cursor: default; }
 .account-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
-.account-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
+.account-title { max-width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
 .account-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
 .account-empty { margin: 0; padding: 14px 0; border-top: 1px solid var(--border); }
 .provider-accounts-group .account-error, .provider-accounts-group .account-link { margin: var(--space-3) 0 0; }

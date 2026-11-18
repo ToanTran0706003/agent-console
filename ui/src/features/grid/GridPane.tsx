@@ -9,6 +9,7 @@ import { flash } from "../../ui/flash";
 import { Tooltip } from "../../ui/Tooltip";
 import { agentError } from "../chat/group";
 import { stateKey, statusVisual } from "../sidebar/status";
+import { composing } from "../../ui/hotkeys";
 import "../sidebar/cards.css";
 import "./grid.css";
 
@@ -58,12 +59,13 @@ export function GridPane(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // a key of an IME composition (Telex, VNI) is the IME's: its Enter confirms the word, its Esc cancels it (S-GL-10)
+    if (composing(e)) return;
     if (e.key === "Escape") {
       e.currentTarget.blur(); // S-SV-4: out of the box, and the keys of the grid work again
       return;
     }
-    // an Enter that confirms an IME composition (Telex, VNI) is not a send
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter") return;
     e.preventDefault();
     void submit(e.ctrlKey || e.metaKey);
   };

@@ -44,7 +44,7 @@
 [data-theme="dark"] .gsearch { background: var(--accent); }
 .gsearch:hover { background: var(--sidebar-accent); }
 .gsearch:active { background: var(--active-fill); }
-.gsearch .gtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch .gtext { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .gsearch kbd { flex: none; margin-left: auto; }
 .tb-right { justify-self: end; align-self: stretch; display: flex; align-items: center; gap: 8px; }
 .winctl { align-self: stretch; display: flex; }
