@@ -153,7 +153,7 @@ fn recycle(path: &Path) -> std::io::Result<()> {
             SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
             FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
         };
-        let from = shell_path(path);
+        let from = shell_path(path)?;
         let mut operation = SHFILEOPSTRUCTW {
             wFunc: FO_DELETE,
             pFrom: from.as_ptr(),
@@ -188,12 +188,32 @@ fn recycle(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// A plain absolute path for the shell API (it does not accept the verbatim prefix), double-NUL terminated.
+/// A plain absolute path for the shell API (it does not accept the verbatim prefix and resolves a relative path
+/// against the process's current folder), double-NUL terminated. Anything else is refused: nothing is deleted.
 #[cfg_attr(any(not(windows), feature = "testing"), allow(dead_code))]
-fn shell_path(path: &Path) -> Vec<u16> {
+fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
     let text = path.to_string_lossy();
-    let plain = text.strip_prefix(r"\\?\").unwrap_or(&text);
-    plain.encode_utf16().chain([0, 0]).collect()
+    let plain = match (text.strip_prefix(r"\\?\UNC\"), text.strip_prefix(r"\\?\")) {
+        (Some(unc), _) => format!(r"\\{unc}"),
+        (None, Some(local)) => local.to_owned(),
+        (None, None) => text.into_owned(),
+    };
+    let bytes = plain.as_bytes();
+    let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == br":\";
+    let unc =
+        plain.starts_with(r"\\") && !plain.starts_with(r"\\?\") && !plain.starts_with(r"\\.\");
+    if !(drive || unc) {
+        return Err(std::io::Error::other(
+            "this path cannot be moved to the Recycle Bin; nothing was deleted",
+        ));
+    }
+    // The shell API is limited to MAX_PATH: a longer path is refused here, plainly.
+    if plain.encode_utf16().count() >= 260 {
+        return Err(std::io::Error::other(
+            "the path is too long for the Recycle Bin (260 characters); nothing was deleted",
+        ));
+    }
+    Ok(plain.encode_utf16().chain([0, 0]).collect())
 }
 
 pub fn commit(worktree: &Path, message: &str) -> Result<(), GitError> {
@@ -269,15 +289,30 @@ mod tests {
     // S-CG-1: the shell API needs a plain absolute path: no verbatim prefix, double-NUL terminated.
     #[test]
     fn the_shell_path_is_plain_and_double_nul_terminated() {
-        let wide = shell_path(Path::new(r"\\?\C:\work\junk.txt"));
+        let shell =
+            |path: &str| shell_path(Path::new(path)).map(|wide| String::from_utf16_lossy(&wide));
         assert_eq!(
-            String::from_utf16_lossy(&wide),
+            shell(r"\\?\C:\work\junk.txt").unwrap(),
             concat!(r"C:\work\junk.txt", "\0\0")
         );
-        let wide = shell_path(Path::new(r"C:\work\dir"));
         assert_eq!(
-            String::from_utf16_lossy(&wide),
+            shell(r"C:\work\dir").unwrap(),
             concat!(r"C:\work\dir", "\0\0")
         );
+        // A verbatim UNC path stays a UNC path, never a relative "UNC\server\…".
+        assert_eq!(
+            shell(r"\\?\UNC\server\share\w\x").unwrap(),
+            concat!(r"\\server\share\w\x", "\0\0")
+        );
+        assert_eq!(
+            shell(r"\\server\share\x").unwrap(),
+            concat!(r"\\server\share\x", "\0\0")
+        );
+        // Relative, device and too-long paths are refused: the shell would resolve or fail them its own way.
+        for refused in [r"UNC\server\share\x", r"work\x", r"\\.\C:\x", r"\x"] {
+            assert!(shell(refused).is_err(), "{refused}");
+        }
+        let long = format!(r"C:\{}", "a".repeat(257));
+        assert!(shell(&long).unwrap_err().to_string().contains("too long"));
     }
 }
