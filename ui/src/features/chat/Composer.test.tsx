@@ -138,6 +138,20 @@ test("esc_stops_running_agent", async () => {
   expect(api.calls.some(c => c.name === "sessionStop" && c.args[0] === "s-run")).toBe(true);
 });
 
+// S-SB-11
+test("a remapped stop shortcut works while sidebar sessions are selected", async () => {
+  const api = new FakeApi();
+  const { user } = await renderChat("s-run", { api });
+  const settings = await api.settingsGet();
+  settings.shortcuts.bindings.escape = ["Ctrl+J"];
+  act(() => {
+    useSettings.getState().set(settings);
+    useUi.getState().toggleSelected("s-wait");
+  });
+  await user.keyboard("{Control>}j{/Control}");
+  expect(api.calls.filter(c => c.name === "sessionStop")).toEqual([{ name: "sessionStop", args: ["s-run"] }]);
+});
+
 test("esc stops it from inside the empty box too, and not a session that runs no turn", async () => {
   const run = await renderChat("s-run");
   await run.user.click(box());

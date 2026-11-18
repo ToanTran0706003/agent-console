@@ -128,7 +128,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
     "escape",
     e => {
       if (e.target instanceof Element && e.target !== input.current && e.target.closest("input, textarea, select")) return;
-      if (useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
+      if (e.key === "Escape" && useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
       stopAgent();
     },
     { allowInInput: true, enabled: stop },

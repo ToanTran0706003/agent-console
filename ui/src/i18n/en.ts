@@ -86,6 +86,7 @@ export const en = {
   "sidebar.selection.clear": "Clear selection",
   "sidebar.selection.sleep": "Sleep",
   "sidebar.selection.markRead": "Mark as read",
+  "sidebar.selection.markReadShort": "Mark read",
   "sidebar.selection.delete": "Delete…",
   "sidebar.selection.slept": "Put {n} sessions to sleep",
   "sidebar.selection.slept.one": "Put {n} session to sleep",

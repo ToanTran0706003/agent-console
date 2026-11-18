@@ -85,6 +85,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sidebar.selection.clear": "Bỏ chọn",
   "sidebar.selection.sleep": "Cho ngủ",
   "sidebar.selection.markRead": "Đánh dấu đã đọc",
+  "sidebar.selection.markReadShort": "Đã đọc",
   "sidebar.selection.delete": "Xoá…",
   "sidebar.selection.slept": "Đã cho ngủ {n} phiên",
   "sidebar.selection.slept.other": "Đã cho ngủ {n} phiên",

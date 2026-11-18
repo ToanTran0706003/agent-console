@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage } from "../../i18n";
@@ -28,7 +28,7 @@ async function setup(api = new FakeApi()) {
 }
 
 const card = (id: string) => document.querySelector<HTMLButtonElement>(`button[data-session-id="${id}"]`)!;
-const selected = () => [...document.querySelectorAll<HTMLElement>('button[data-session-id][aria-selected="true"]')].map(el => el.dataset.sessionId);
+const selected = () => screen.queryAllByRole("button", { pressed: true }).flatMap(el => el.dataset.sessionId ? [el.dataset.sessionId] : []);
 const button = (name: string) => screen.getByRole("button", { name });
 
 // S-SB-11
@@ -55,6 +55,43 @@ test("Ctrl toggles, Shift uses sidebar order, plain click opens, and Space and E
   expect(selected()).toEqual(["s-a2"]);
   await user.keyboard("{Escape}");
   expect(selected()).toEqual([]);
+});
+
+// S-SB-11
+test.each(["term-host", "xterm"])("Escape inside .%s belongs to the terminal", async className => {
+  const { container } = await setup();
+  fireEvent.click(card("s-a1"), { ctrlKey: true });
+  const terminal = document.createElement("div");
+  const input = document.createElement("textarea");
+  terminal.className = className;
+  terminal.append(input);
+  container.append(terminal);
+  input.focus();
+  const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  const received = { escape: false };
+  input.addEventListener("keydown", () => { received.escape = true; });
+  fireEvent(input, event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(received.escape).toBe(true);
+  expect(selected()).toEqual(["s-a1"]);
+});
+
+// S-SB-11
+test("keyboard activation of Clear selection returns focus to the filter", async () => {
+  const { user } = await setup();
+  fireEvent.click(card("s-a1"), { ctrlKey: true });
+  button("Bỏ chọn").focus();
+  await user.keyboard("{Enter}");
+  expect(selected()).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Lọc phiên…" }));
+});
+
+// S-SB-11
+test("a selected session exposes pressed state on its named button", async () => {
+  await setup();
+  const name = card("s-a1").getAttribute("aria-label")!;
+  fireEvent.click(screen.getByRole("button", { name, pressed: false }), { ctrlKey: true });
+  expect(screen.getByRole("button", { name, pressed: true })).not.toHaveAttribute("aria-selected");
 });
 
 // S-SB-11
@@ -93,7 +130,23 @@ test.each([false, true])("bulk sleep skips sleeping sessions and flashes once (f
   expect(await screen.findByText(message)).toBeVisible();
   expect(document.querySelectorAll(".flash")).toHaveLength(1);
   expect(api.calls.filter(c => c.name === "sessionSleep").map(c => c.args)).toEqual([["s-run"], ["s-wait"]]);
-  expect(selected()).toEqual([]);
+  expect(selected()).toEqual(["s-sleep"]);
+});
+
+// S-SB-11
+test("bulk sleep keeps a session selected while its request is pending", async () => {
+  const api = new FakeApi();
+  const sleep = api.sessionSleep.bind(api);
+  let complete!: () => void;
+  const pending = new Promise<void>(resolve => { complete = resolve; });
+  api.sessionSleep = async id => { await pending; return sleep(id); };
+  const { user } = await setup(api);
+  fireEvent.click(card("s-run"), { ctrlKey: true });
+  await user.click(button("Cho ngủ"));
+  fireEvent.click(card("s-wait"), { ctrlKey: true });
+  expect(selected()).toEqual(["s-run", "s-wait"]);
+  await act(async () => complete());
+  expect(selected()).toEqual(["s-wait"]);
 });
 
 // S-SB-11
@@ -121,6 +174,32 @@ test("bulk delete gives Escape to the dialog, cancels without deleting, and pass
 });
 
 // S-SB-11
+test("successful bulk delete returns focus to the filter", async () => {
+  const { user } = await setup();
+  fireEvent.click(card("s-a1"), { ctrlKey: true });
+  await user.click(button("Xoá…"));
+  await user.click(button("Xoá 1 phiên"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Lọc phiên…" }));
+});
+
+// S-SB-11
+test("bulk delete keeps a session selected while its request is pending", async () => {
+  const api = new FakeApi();
+  const remove = api.sessionDelete.bind(api);
+  let complete!: () => void;
+  const pending = new Promise<void>(resolve => { complete = resolve; });
+  api.sessionDelete = async (id, branch) => { await pending; return remove(id, branch); };
+  const { user } = await setup(api);
+  fireEvent.click(card("s-a1"), { ctrlKey: true });
+  await user.click(button("Xoá…"));
+  await user.click(button("Xoá 1 phiên"));
+  act(() => useUi.getState().toggleSelected("s-run"));
+  await act(async () => complete());
+  expect(selected()).toEqual(["s-run"]);
+});
+
+// S-SB-11
 test("bulk mark read skips read sessions and drops sessions deleted elsewhere", async () => {
   const { api, user } = await setup();
   await user.keyboard("{Control>}");
@@ -131,7 +210,7 @@ test("bulk mark read skips read sessions and drops sessions deleted elsewhere", 
   await user.click(button("Đánh dấu đã đọc"));
   expect(await screen.findByText("Đã đánh dấu 1 phiên là đã đọc")).toBeVisible();
   expect(api.calls.filter(c => c.name === "sessionMarkRead").map(c => c.args)).toEqual([["s-wait"]]);
-  expect(selected()).toEqual([]);
+  expect(selected()).toEqual(["s-run"]);
 });
 
 // S-SB-11

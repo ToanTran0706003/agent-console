@@ -86,7 +86,6 @@ export function SessionCard(props: {
       data-session-id={s.id}
       aria-label={label}
       aria-current={open ? "true" : undefined}
-      aria-selected={props.selected || undefined}
       aria-pressed={props.onToggleSelection ? Boolean(props.selected) : undefined}
       style={{ "--thread-depth": depth } as CSSProperties}
       onClick={e => {

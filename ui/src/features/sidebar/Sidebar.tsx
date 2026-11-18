@@ -112,6 +112,7 @@ export function Sidebar() {
     const dismissSelection = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || composing(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
           !useUi.getState().selectedSessions.size) return;
+      if (e.target instanceof Element && e.target.closest(".term-host, .xterm")) return;
       e.preventDefault();
       e.stopPropagation();
       useUi.getState().clearSelection();
@@ -145,16 +146,25 @@ export function Sidebar() {
     if (from === -1) rangeAnchor.current = target;
   }
 
+  function deselectSessions(ids: string[]) {
+    useUi.setState(state => {
+      const remaining = new Set(state.selectedSessions);
+      for (const id of ids) remaining.delete(id);
+      return remaining.size === state.selectedSessions.size ? state : { selectedSessions: remaining };
+    });
+  }
+
   async function runBulk(action: "sleep" | "read", sessions: Session[]) {
+    const ids = sessions.map(s => s.id);
     setBulkBusy(true);
     try {
-      const results = await Promise.allSettled(sessions.map(s => action === "sleep" ? api.sessionSleep(s.id) : api.sessionMarkRead(s.id)));
+      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? api.sessionSleep(id) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
       if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
     } finally {
       setBulkBusy(false);
-      useUi.getState().clearSelection();
+      deselectSessions(ids);
     }
   }
 
@@ -301,7 +311,10 @@ export function Sidebar() {
       </div>
       {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
       {deleteSessions.length > 0 && <BulkDeleteSessionDialog sessions={deleteSessions} onClose={() => setDeleteIds(null)}
-        onDone={() => useUi.getState().clearSelection()} />}
+        onDone={() => {
+          deselectSessions(deleteSessions.map(s => s.id));
+          if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
+        }} />}
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">
           <div className="session-bulk-heading">
@@ -310,16 +323,31 @@ export function Sidebar() {
             </Tooltip>
             <Tooltip content={t("sidebar.selection.clear")}>
               <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("sidebar.selection.clear")}
-                disabled={bulkBusy} onClick={useUi.getState().clearSelection}><Icon name="x" size={12} /></button>
+                disabled={bulkBusy} onClick={() => {
+                  useUi.getState().clearSelection();
+                  filterInput.current?.focus();
+                }}><Icon name="x" size={12} /></button>
             </Tooltip>
           </div>
           <div className="session-bulk-actions">
-            <button type="button" className="btn btn-ghost btn-xs" disabled={bulkBusy || !sleepable.length}
-              onClick={() => void runBulk("sleep", sleepable)}><Icon name="moon" size={12} />{t("sidebar.selection.sleep")}</button>
-            <button type="button" className="btn btn-ghost btn-xs" disabled={bulkBusy || !unread.length}
-              onClick={() => void runBulk("read", unread)}><Icon name="eye" size={12} />{t("sidebar.selection.markRead")}</button>
-            <button type="button" className="btn btn-ghost btn-xs session-bulk-danger" disabled={bulkBusy}
-              onClick={() => setDeleteIds([...selected])}><Icon name="trash" size={12} />{t("sidebar.selection.delete")}</button>
+            <Tooltip content={t("sidebar.selection.sleep")}>
+              <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.sleep")}
+                disabled={bulkBusy || !sleepable.length} onClick={() => void runBulk("sleep", sleepable)}>
+                <Icon name="moon" size={12} /><span>{t("sidebar.selection.sleep")}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("sidebar.selection.markRead")}>
+              <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.markRead")}
+                disabled={bulkBusy || !unread.length} onClick={() => void runBulk("read", unread)}>
+                <Icon name="eye" size={12} /><span>{t("sidebar.selection.markReadShort")}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("sidebar.selection.delete")}>
+              <button type="button" className="btn btn-ghost btn-xs session-bulk-danger" aria-label={t("sidebar.selection.delete")}
+                disabled={bulkBusy} onClick={() => setDeleteIds([...selected])}>
+                <Icon name="trash" size={12} /><span>{t("sidebar.selection.delete")}</span>
+              </button>
+            </Tooltip>
           </div>
         </div>}
         <SetupGuideSidebarEntry />
