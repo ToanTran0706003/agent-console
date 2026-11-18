@@ -387,6 +387,31 @@ impl DbError {
     pub fn internal(message: impl Into<String>) -> DbError {
         DbError::new(DbErrorKind::Internal, message)
     }
+
+    pub(super) fn from_server_error(
+        db: &tokio_postgres::error::DbError,
+        message: String,
+        diagnostics: bool,
+    ) -> Self {
+        let kind = match db.code().code() {
+            "28P01" | "28000" => DbErrorKind::Auth,
+            "3D000" => DbErrorKind::Database,
+            "57014" | "55P03" => DbErrorKind::Timeout,
+            _ => DbErrorKind::Server,
+        };
+        DbError {
+            kind,
+            message,
+            sqlstate: Some(db.code().code().to_owned()),
+            detail: db.detail().filter(|_| diagnostics).map(str::to_owned),
+            hint: db.hint().filter(|_| diagnostics).map(str::to_owned),
+            position: match db.position() {
+                Some(tokio_postgres::error::ErrorPosition::Original(at)) => Some(*at),
+                _ => None,
+            },
+            rejection: None,
+        }
+    }
 }
 
 impl From<rusqlite::Error> for DbError {
@@ -398,24 +423,7 @@ impl From<rusqlite::Error> for DbError {
 impl From<tokio_postgres::Error> for DbError {
     fn from(error: tokio_postgres::Error) -> Self {
         if let Some(db) = error.as_db_error() {
-            let kind = match db.code().code() {
-                "28P01" | "28000" => DbErrorKind::Auth,
-                "3D000" => DbErrorKind::Database,
-                "57014" | "55P03" => DbErrorKind::Timeout,
-                _ => DbErrorKind::Server,
-            };
-            return DbError {
-                kind,
-                message: db.message().to_owned(),
-                sqlstate: Some(db.code().code().to_owned()),
-                detail: db.detail().map(str::to_owned),
-                hint: db.hint().map(str::to_owned),
-                position: match db.position() {
-                    Some(tokio_postgres::error::ErrorPosition::Original(at)) => Some(*at),
-                    _ => None,
-                },
-                rejection: None,
-            };
+            return Self::from_server_error(db, db.message().to_owned(), true);
         }
         // tokio-postgres keeps its error kind private; its Display is only the kind's fixed text ("error connecting to
         // server"), so the causes are appended: they say what actually went wrong.

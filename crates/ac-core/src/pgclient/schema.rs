@@ -1,7 +1,8 @@
 //! The schema browser's catalog queries and the DDL tab (S-DB-2). Every function takes an open client on the
 //! database to inspect; `PgClient` picks and caches that client.
-use tokio_postgres::{Client, Row};
+use tokio_postgres::{types::ToSql, Client, Row};
 
+use super::agent::AgentError;
 use super::model::{
     DbColumn, DbConstraint, DbConstraintKind, DbError, DbIndex, DbObject, DbObjectKind, DbSchema,
     DbServerInfo, DbTableInfo, DbTrigger,
@@ -105,6 +106,126 @@ pub async fn objects(client: &Client, schema: &str) -> Result<Vec<DbObject>, DbE
             })
         })
         .collect())
+}
+
+pub(super) type MetadataItems = Vec<(i32, Option<String>)>;
+
+pub(super) async fn agent_tables(
+    client: &Client,
+    schema: &str,
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<MetadataItems, AgentError> {
+    let rows = agent_metadata(
+        client,
+        "SELECT 0 AS section, c.relname AS ord, pg_catalog.json_build_object(
+             'name', c.relname,
+             'kind', CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table'
+                         WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' ELSE 'foreign_table' END,
+             'row_estimate', CASE WHEN c.relkind IN ('r','p','m','f') AND c.reltuples >= 0
+                                  THEN c.reltuples::bigint END
+         )::text AS item
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind IN ('r','p','v','m','f')",
+        &schema,
+        max_items,
+        max_bytes,
+    )
+    .await?;
+    if rows.is_empty()
+        && client
+            .query_opt(
+                "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1",
+                &[&schema],
+            )
+            .await?
+            .is_none()
+    {
+        return Err(DbError::not_found(format!("schema {schema} does not exist")).into());
+    }
+    Ok(rows)
+}
+
+pub(super) async fn agent_table_info(
+    client: &Client,
+    schema: &str,
+    name: &str,
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<(DbObjectKind, MetadataItems), AgentError> {
+    let relation = find_relation(client, schema, name).await?;
+    let Some(relation) = relation.filter(|relation| relation.kind.is_relation()) else {
+        let structureless: bool = client
+            .query_one(
+                "SELECT EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_namespace n
+                 JOIN pg_catalog.pg_proc p ON p.pronamespace = n.oid
+                 WHERE n.nspname = $1 AND p.proname = $2
+             ) OR EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_namespace n
+                 JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid
+                 WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'S'
+             )",
+                &[&schema, &name],
+            )
+            .await?
+            .try_get(0)?;
+        return Err(if structureless {
+            DbError::invalid(format!("{schema}.{name} has no table structure"))
+        } else {
+            missing_object(schema, name)
+        }
+        .into());
+    };
+    let sql = format!(
+        "(SELECT 0 AS section, 0::bigint AS ord, pg_catalog.json_build_object(
+             'name', conname, 'kind', 'primary_key', 'definition', pg_catalog.pg_get_constraintdef(oid, true)
+          )::text AS item
+          FROM pg_catalog.pg_constraint WHERE conrelid = $1 AND contype = 'p' LIMIT 1)
+         UNION ALL
+         (SELECT 1, a.attnum::bigint, pg_catalog.json_build_object(
+             'name', a.attname, 'type', pg_catalog.format_type(a.atttypid, a.atttypmod),
+             'nullable', NOT a.attnotnull, 'default', {COLUMN_VALUE}
+          )::text {COLUMN_FROM} LIMIT $3)
+         UNION ALL
+         (SELECT 2, row_number() OVER (ORDER BY i.indisprimary DESC, c.relname), pg_catalog.json_build_object(
+             'name', c.relname, 'definition', pg_catalog.pg_get_indexdef(i.indexrelid),
+             'primary', i.indisprimary, 'unique', i.indisunique
+          )::text
+          FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+          WHERE i.indrelid = $1 ORDER BY i.indisprimary DESC, c.relname LIMIT $3)
+         UNION ALL
+         (SELECT 3, row_number() OVER (ORDER BY conname), pg_catalog.json_build_object(
+             'name', conname, 'kind', 'foreign_key', 'definition', pg_catalog.pg_get_constraintdef(oid, true)
+          )::text
+          FROM pg_catalog.pg_constraint WHERE conrelid = $1 AND contype = 'f'
+          ORDER BY conname LIMIT $3)"
+    );
+    let items = agent_metadata(client, &sql, &relation.oid, max_items, max_bytes).await?;
+    Ok((relation.kind, items))
+}
+
+async fn agent_metadata(
+    client: &Client,
+    items: &str,
+    key: &(dyn ToSql + Sync),
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<MetadataItems, tokio_postgres::Error> {
+    // NULL marks the first item outside the byte budget. Its text never crosses the wire.
+    let sql = format!(
+        "SELECT section, CASE WHEN pg_catalog.sum(pg_catalog.octet_length(item)) OVER (
+             ORDER BY section, ord ROWS UNBOUNDED PRECEDING
+         ) <= $2 THEN item END
+         FROM (SELECT * FROM ({items}) AS candidates ORDER BY section, ord LIMIT $3) AS picked
+         ORDER BY section, ord"
+    );
+    client
+        .query(&sql, &[key, &(max_bytes as i64), &(max_items as i64 + 1)])
+        .await?
+        .into_iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .collect()
 }
 
 /// Columns, indexes, constraints, triggers, row estimate and size of a table, view, materialized view or foreign table.
@@ -337,7 +458,7 @@ async fn find_relation(
     client: &Client,
     schema: &str,
     name: &str,
-) -> Result<Option<Relation>, DbError> {
+) -> Result<Option<Relation>, tokio_postgres::Error> {
     Ok(client
         .query_opt(
             "SELECT c.oid, c.relkind, format('%I.%I', n.nspname, c.relname)

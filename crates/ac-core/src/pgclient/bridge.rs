@@ -355,11 +355,19 @@ async fn write_json(
     output: &mut (impl AsyncWrite + Unpin),
     value: &impl Serialize,
 ) -> io::Result<()> {
-    let mut line = serde_json::to_vec(value)?;
+    write_frame(output, serde_json::to_vec(value)?).await
+}
+
+#[cfg(windows)]
+async fn write_frame(output: &mut (impl AsyncWrite + Unpin), mut line: Vec<u8>) -> io::Result<()> {
     line.push(b'\n');
     output.write_all(&line).await?;
     output.flush().await
 }
+
+// Cell text is capped before JSON escapes it and adds the row and column structure.
+#[cfg(windows)]
+const MAX_REPLY_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 #[cfg(windows)]
 #[derive(PartialEq, Eq)]
@@ -376,8 +384,7 @@ async fn read_frame(
     source: FrameSource,
 ) -> io::Result<bool> {
     let max_frame_bytes = match source {
-        // The result's cell text is capped before JSON escapes it and adds the row/column structure.
-        FrameSource::ToolReply => 8 * 1024 * 1024,
+        FrameSource::ToolReply => MAX_REPLY_FRAME_BYTES,
         FrameSource::Pipe | FrameSource::Stdin => 1024 * 1024,
     };
     line.clear();
@@ -714,7 +721,11 @@ async fn serve_authenticated(
             Ok(value) => PipeReply::Ok(value),
             Err(message) => PipeReply::Error(message),
         };
-        write_json(pipe.get_mut(), &reply).await?;
+        let mut frame = serde_json::to_vec(&reply)?;
+        if frame.len() > MAX_REPLY_FRAME_BYTES {
+            frame = br#"{"error":"the result is too large"}"#.to_vec();
+        }
+        write_frame(pipe.get_mut(), frame).await?;
     }
     Ok(())
 }
@@ -869,6 +880,65 @@ mod tests {
             assert_eq!(serde_json::from_str::<Value>(content).unwrap(), result);
             write.shutdown().await.unwrap();
             task.await.unwrap().unwrap();
+        }
+
+        // S-DB-4
+        #[tokio::test]
+        async fn stdio_reports_an_oversized_reply_and_serves_the_next_tool_call() {
+            let (pipe, app) = duplex_pipe(
+                "s",
+                "token",
+                Duration::from_secs(5),
+                Arc::new(|call| {
+                    Box::pin(async move {
+                        Ok(if call.arguments["large"] == true {
+                            json!("x".repeat(8 * 1024 * 1024))
+                        } else {
+                            json!({"rows": [["next"]]})
+                        })
+                    })
+                }),
+            );
+            let (client, bridge) = duplex(8192);
+            let (read, mut write) = tokio::io::split(client);
+            let (input, output) = tokio::io::split(bridge);
+            let task = tokio::spawn(serve_mcp(
+                BufReader::new(input),
+                output,
+                std::future::ready(Ok(pipe)),
+                "token",
+            ));
+            let mut read = BufReader::new(read);
+            for (id, large) in [(1, true), (2, false)] {
+                send(
+                    &mut write,
+                    json!({
+                        "jsonrpc":"2.0", "id":id, "method":"tools/call",
+                        "params":{"name":"db_query", "arguments":{"large":large}}
+                    }),
+                )
+                .await;
+                let mut line = String::new();
+                let bytes = timeout(Duration::from_secs(5), read.read_line(&mut line))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(bytes > 0, "the bridge closed before answering call {id}");
+                let reply: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(reply["id"], id);
+                assert_eq!(reply["result"]["isError"], large);
+                assert_eq!(
+                    reply["result"]["content"][0]["text"],
+                    if large {
+                        "the result is too large"
+                    } else {
+                        r#"{"rows":[["next"]]}"#
+                    }
+                );
+            }
+            write.shutdown().await.unwrap();
+            task.await.unwrap().unwrap();
+            app.await.unwrap().unwrap();
         }
 
         // S-DB-4

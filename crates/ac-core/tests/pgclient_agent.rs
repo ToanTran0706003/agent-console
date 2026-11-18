@@ -203,13 +203,74 @@ fn pgclient_agent_streams_read_only_text_up_to_both_limits() {
             256 * 1024
         );
         assert!(result.truncated);
-        let result = run("SELECT repeat('x', 262145)").await.unwrap();
-        assert!(result.rows.is_empty() && result.truncated);
         assert!(!run("EXPLAIN SELECT 1").await.unwrap().rows.is_empty());
         assert_eq!(
             run("SHOW transaction_read_only").await.unwrap().rows,
             [vec![Some("on".into())]]
         );
+    });
+}
+
+// S-DB-4
+#[test]
+fn pgclient_agent_keeps_a_bounded_prefix_of_an_oversized_row() {
+    let Some(cluster) = cluster() else { return };
+    with_fixture(async |fixture| {
+        let (id, _) = fixture.setup(&cluster, "agent_large_row").await;
+        let pg = &fixture.core.pg;
+        let result = pg
+            .agent_query(SESSION, &id, "SELECT repeat('x', 50000000) AS payload")
+            .await
+            .unwrap();
+        assert!(result.truncated);
+        assert_eq!(result.rows.len(), 1);
+        assert_eq!(result.rows[0][0].as_ref().unwrap().len(), 262_144);
+        assert_eq!(result.columns[0].name, "payload");
+        assert_eq!(result.columns[0].type_name, "text");
+        assert_eq!(pg.agent_max_row_bytes(), 262_145 + 7 + 4);
+
+        let result = pg
+            .agent_query(
+                SESSION,
+                &id,
+                "SELECT NULL::text AS payload, repeat('é', 100000) AS payload, repeat('😀', 5000000)",
+            )
+            .await
+            .unwrap();
+        assert!(result.truncated);
+        assert_eq!(result.rows[0][0], None);
+        assert_eq!(result.rows[0][1].as_ref().unwrap().len(), 200_000);
+        assert_eq!(result.rows[0][2].as_ref().unwrap().len(), 62_144);
+        assert!(pg.agent_max_row_bytes() < 500_000);
+    });
+}
+
+// S-DB-4
+// S-DB-9
+#[test]
+fn pgclient_agent_caps_the_error_shared_by_reply_history_and_event() {
+    let Some(cluster) = cluster() else { return };
+    with_fixture(async |fixture| {
+        let (id, _) = fixture.setup(&cluster, "agent_error_limit").await;
+        let error = fixture
+            .call(
+                "db_query",
+                json!({"sql":"SELECT repeat('é', 100000)::int"}),
+                "error",
+            )
+            .await
+            .unwrap_err();
+        assert!(error.len() <= 2048);
+        assert!(error.ends_with("… (SQLSTATE 22P02)"));
+        let history = fixture.core.pg.history(&id, 1, None).unwrap();
+        assert_eq!(history[0].error.as_deref(), Some(error.as_str()));
+        let event = fixture
+            .sink
+            .events()
+            .into_iter()
+            .find(|event| event.name() == "db://agent-query")
+            .unwrap();
+        assert_eq!(event.payload()["entry"]["error"], error);
     });
 }
 
@@ -380,7 +441,7 @@ fn pgclient_agent_dispatch_metadata_and_audit_follow_the_current_binding() {
             .unwrap();
         assert_eq!(
             listed,
-            json!([{"name":"t","kind":"table","row_estimate":2}, {"name":"v","kind":"view","row_estimate":null}])
+            json!({"tables":[{"name":"t","kind":"table","row_estimate":2}, {"name":"v","kind":"view","row_estimate":null}], "truncated":false})
         );
         let described = fixture
             .call("db_describe_table", json!({"table":"t"}), "describe")
@@ -393,6 +454,7 @@ fn pgclient_agent_dispatch_metadata_and_audit_follow_the_current_binding() {
         assert_eq!(described["primary_key"]["name"], "t_pkey");
         assert_eq!(described["indexes"][0]["name"], "t_pkey");
         assert_eq!(described["foreign_keys"][0]["name"], "t_parent_fkey");
+        assert_eq!(described["truncated"], false);
         let query = fixture
             .call("db_query", json!({"sql":"SELECT 17 AS n"}), "query")
             .await
@@ -451,6 +513,50 @@ fn pgclient_agent_dispatch_metadata_and_audit_follow_the_current_binding() {
         ]) {
             assert_eq!(event["tool_use_id"], id);
             assert_eq!(event["entry"]["session_id"], SESSION);
+        }
+    });
+}
+
+// S-DB-4
+#[test]
+fn pgclient_agent_caps_metadata_entries_and_serialized_bytes() {
+    let Some(cluster) = cluster() else { return };
+    with_fixture(async |fixture| {
+        let (_, admin) = fixture.setup(&cluster, "agent_metadata_limits").await;
+        let tables: String = (0..505)
+            .map(|i| format!("CREATE TABLE many.t{i:03} (a int);"))
+            .collect();
+        let columns = (0..505)
+            .map(|i| format!("c{i:03} int"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        admin
+            .batch_execute(&format!(
+                "CREATE SCHEMA many; {tables} CREATE TABLE wide ({columns});
+                 CREATE TABLE long_default (a int, b text DEFAULT '{}');",
+                "x".repeat(300_000),
+            ))
+            .await
+            .unwrap();
+
+        let list = fixture
+            .call("db_list_tables", json!({"schema":"many"}), "list")
+            .await
+            .unwrap();
+        assert_eq!(list["truncated"], true);
+        let tables = list["tables"].as_array().unwrap();
+        assert_eq!(tables.len(), 500);
+        assert_eq!(tables[0]["name"], "t000");
+        assert_eq!(tables[499]["name"], "t499");
+
+        for (table, count) in [("wide", 500), ("long_default", 1)] {
+            let described = fixture
+                .call("db_describe_table", json!({"table":table}), "describe")
+                .await
+                .unwrap();
+            assert_eq!(described["truncated"], true, "{table}");
+            assert_eq!(described["columns"].as_array().unwrap().len(), count);
+            assert!(serde_json::to_vec(&described).unwrap().len() <= 256 * 1024);
         }
     });
 }

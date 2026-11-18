@@ -16,6 +16,7 @@ pub mod secrets;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_cluster;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -37,6 +38,16 @@ use secrets::SecretStore;
 
 const CONNECTION_COLUMNS: &str = r#"id, name, host, port, "database", username, sslmode, color,
                                     write_enabled, agent_access, created_at, last_used_at"#;
+
+const ELLIPSIS: &str = "…";
+
+fn bounded_text(text: &str, max_bytes: usize) -> Cow<'_, str> {
+    if text.len() <= max_bytes {
+        return Cow::Borrowed(text);
+    }
+    let end = text.floor_char_boundary(max_bytes - ELLIPSIS.len());
+    Cow::Owned(format!("{}{ELLIPSIS}", &text[..end]))
+}
 
 #[derive(Default)]
 struct ConnectionCache {
@@ -207,6 +218,7 @@ impl PgClient {
         self.disconnect(id);
         self.secrets.delete(id)?;
         db.execute("DELETE FROM db_connections WHERE id = ?1", [id])?;
+        self.agents.remove_deleted(&self.rt, id);
         Ok(())
     }
 

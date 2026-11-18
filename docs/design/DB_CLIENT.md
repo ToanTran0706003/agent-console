@@ -112,8 +112,9 @@ pgAdmin 4 is a Python web server plus its own browser window. Ours adds neither:
   - **Never edit the user's global MCP config files.**
   - The stdio server is a bridge, e.g. the app binary in a `--db-bridge` mode or a tiny helper. It forwards calls over a local named pipe to the running app, authenticated by a **random per-session token**, and exits when the pipe closes.
 - **Tools:**
-  - `db_list_tables(schema?)`
-  - `db_describe_table(schema, table)`
+  - `db_list_tables(schema?)`: returns `tables` and `truncated: bool`.
+  - `db_describe_table(schema?, table)`: `schema` defaults to `public`. Returns `truncated: bool` with the table structure.
+  - Metadata tools return up to 500 entries and 256 KB of serialized JSON.
   - `db_query(sql)`: read-only path of section 5 with the agent limits; returns columns, rows, `truncated: bool`, `duration_ms`.
 - **Availability:** the tools exist only when the session's project has a bound connection with "Cho agent truy vấn" on. Without a binding the server is not added at all.
 - **Audit:** every call raises an event plus a history row. The transcript renders the tool call as a compact card (SQL, row count, duration, "Mở trong Cơ sở dữ liệu"). The DB view has a "Hoạt động của agent" list.

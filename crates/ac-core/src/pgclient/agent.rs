@@ -1,5 +1,6 @@
 //! Read-only database tools for the authenticated per-session bridge.
 use std::{
+    borrow::Cow,
     collections::HashMap,
     future::Future,
     pin::pin,
@@ -19,17 +20,18 @@ use tokio::{
 use tokio_postgres::{Client, SimpleQueryMessage};
 
 use super::{
+    bounded_text,
     bridge::{ToolCall, ToolHandler},
     connect::{connect_raw_with_name, verify_startup, Endpoint},
     get_connection, history,
     model::{
-        DbAgentResult, DbColumnMeta, DbConnection, DbConstraintKind, DbError, DbErrorKind,
-        DbHistoryEntry, DbQuerySource,
+        DbAgentResult, DbColumnMeta, DbConnection, DbError, DbErrorKind, DbHistoryEntry,
+        DbQuerySource,
     },
     run::{elapsed_ms, rejected, statement_texts},
     schema,
     script::{self, DbGuard},
-    PgClient,
+    PgClient, ELLIPSIS,
 };
 use crate::{
     db::Db,
@@ -42,6 +44,7 @@ use crate::{
 const UNBOUND: &str = "no database is bound to this project for agents";
 const MAX_ROWS: usize = 500;
 const MAX_BYTES: usize = 256 * 1024;
+const MAX_ERROR_BYTES: usize = 2 * 1024;
 const LOCK_TIMEOUT: &str = "SET lock_timeout = '2s'";
 const ROLLBACK: &str = "ROLLBACK";
 
@@ -67,6 +70,8 @@ pub(super) struct AgentPools {
     pools: Mutex<HashMap<String, Arc<AgentPool>>>,
     #[cfg(any(test, feature = "testing"))]
     timeouts: Mutex<AgentTimeouts>,
+    #[cfg(any(test, feature = "testing"))]
+    max_row_bytes: std::sync::atomic::AtomicUsize,
 }
 
 impl AgentPools {
@@ -98,6 +103,25 @@ impl AgentPools {
                 });
             }
         }
+    }
+
+    pub(super) fn remove_deleted(self: &Arc<Self>, rt: &Handle, id: &str) {
+        let Some(pool) = lock(&self.pools).get(id).cloned() else {
+            return;
+        };
+        let (pools, id) = (self.clone(), id.to_owned());
+        rt.spawn(async move {
+            // Deletion already invalidated the generation. Wait for both leases and any
+            // cancellation cleanup holding their slots to finish before removing the pool.
+            let (_first, _second) = tokio::join!(pool.slots[0].lock(), pool.slots[1].lock());
+            let mut pools = lock(&pools.pools);
+            if pools
+                .get(&id)
+                .is_some_and(|current| Arc::ptr_eq(current, &pool))
+            {
+                pools.remove(&id);
+            }
+        });
     }
 }
 
@@ -232,7 +256,8 @@ impl AgentBackend {
             &connection.database,
             "Agent Console (agent)",
         )
-        .await?;
+        .await
+        .map_err(agent_connect_error)?;
         let driver = rt.spawn(async move {
             let _ = driver.await;
         });
@@ -246,7 +271,7 @@ impl AgentBackend {
         })
     }
 
-    async fn begin(&self, statement: Duration, fresh: bool) -> Result<(), DbError> {
+    async fn begin(&self, statement: Duration, fresh: bool) -> Result<(), AgentError> {
         let statement_timeout = match statement.as_millis() {
             15_000 => "SET statement_timeout = '15s'".into(),
             millis => format!("SET statement_timeout = '{}ms'", millis.max(1)),
@@ -254,7 +279,9 @@ impl AgentBackend {
         self.client.batch_execute(&statement_timeout).await?;
         self.client.batch_execute(LOCK_TIMEOUT).await?;
         if fresh {
-            verify_startup(&self.client).await?;
+            verify_startup(&self.client)
+                .await
+                .map_err(AgentError::Connect)?;
             self.client
                 .batch_execute("SET default_transaction_read_only = on")
                 .await?;
@@ -286,7 +313,8 @@ impl Drop for AgentBackend {
 }
 
 impl PgClient {
-    /// Run and record an agent query for an app-resolved saved connection.
+    /// Exercise the agent query and audit path with a test-selected connection.
+    #[cfg(any(test, feature = "testing"))]
     pub async fn agent_query(
         self: &Arc<Self>,
         session_id: &str,
@@ -300,7 +328,7 @@ impl PgClient {
             sql.to_owned(),
         );
         on_runtime(&self.rt, async move {
-            let mut audit = AgentAudit::new(&pg, session_id, sql.clone(), None);
+            let mut audit = AgentAudit::new(&pg, session_id, &sql, None);
             audit.connection_id = Some(connection_id.clone());
             let result = match pg.agent_target(&connection_id).await {
                 Ok(target) => pg.query_for_agent(target, &sql).await,
@@ -323,6 +351,13 @@ impl PgClient {
         };
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub fn agent_max_row_bytes(&self) -> usize {
+        self.agents
+            .max_row_bytes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     async fn query_for_agent(
         &self,
         target: AgentTarget,
@@ -332,19 +367,26 @@ impl PgClient {
         let checked = script::check(sql, DbGuard::Agent);
         let count = match &checked {
             Ok(statements) => statements.len(),
-            Err(error) if error.token.is_empty() => return Err(rejected(error.clone())),
+            Err(error) if error.token.is_empty() => return Err(agent_rejected(error.clone())),
             Err(_) => script::split(sql).len(),
         };
         if count != 1 {
             return Err(DbError::invalid("one statement per call"));
         }
-        let checked = checked.map_err(rejected)?;
+        let checked = checked.map_err(agent_rejected)?;
         let text = statement_texts(sql, &checked)
             .next()
             .expect("checked one statement");
         let mut result = self
             .with_agent_backend(target, async |backend| {
-                stream_query(backend, text, script::cursor_ok(&checked[0])).await
+                stream_query(
+                    backend,
+                    text,
+                    &checked[0],
+                    #[cfg(any(test, feature = "testing"))]
+                    &self.agents.max_row_bytes,
+                )
+                .await
             })
             .await?;
         result.duration_ms = elapsed_ms(started);
@@ -385,7 +427,7 @@ impl PgClient {
     async fn with_agent_backend<T>(
         &self,
         target: AgentTarget,
-        operation: impl AsyncFnOnce(&mut AgentBackend) -> Result<T, DbError>,
+        operation: impl AsyncFnOnce(&mut AgentBackend) -> Result<T, AgentError>,
     ) -> Result<T, DbError> {
         let AgentTarget {
             connection,
@@ -398,11 +440,16 @@ impl PgClient {
         let key = connection.id.clone();
         let work = async {
             let mut lease = pool.checkout(limits.slot, &self.rt).await?;
-            let password = self
-                .rt
-                .spawn_blocking(move || secrets.get(&key))
-                .await
-                .map_err(|_| DbError::internal("could not read the database credential"))??;
+            let password = match self.rt.spawn_blocking(move || secrets.get(&key)).await {
+                Ok(Ok(password)) => password,
+                failure => {
+                    tracing::warn!(error = ?failure, "Could not read saved PostgreSQL password for agent");
+                    return Err(DbError::new(
+                        DbErrorKind::Secret,
+                        "the saved password could not be read",
+                    ));
+                }
+            };
             let slot = lease.slot.as_mut().expect("lease owns its slot");
             if slot
                 .as_ref()
@@ -412,23 +459,19 @@ impl PgClient {
             }
             let fresh = slot.is_none();
             if fresh {
-                let backend = AgentBackend::open(&connection, password.as_deref(), epoch, &self.rt)
-                    .await
-                    .map_err(|error| {
-                        redact_error(error, password.as_deref(), &connection.username)
-                    })?;
+                let backend =
+                    AgentBackend::open(&connection, password.as_deref(), epoch, &self.rt).await?;
                 **slot = Some(backend);
             }
             let backend = slot.as_mut().expect("opened backend");
             let result = timeout(limits.statement + Duration::from_secs(1), async {
                 backend.begin(limits.statement, fresh).await?;
-                Ok::<_, DbError>(operation(backend).await)
+                Ok::<_, AgentError>(operation(backend).await)
             })
             .await;
             let result = match result {
-                Ok(result) => result.map_err(|error| {
-                    redact_error(error, password.as_deref(), &connection.username)
-                })?,
+                Ok(result) => result
+                    .map_err(|error| error.public(password.as_deref(), &connection.username))?,
                 Err(_) => {
                     return Err(DbError::new(
                         DbErrorKind::Timeout,
@@ -441,8 +484,10 @@ impl PgClient {
                 backend.client.batch_execute(ROLLBACK),
             )
             .await
-            .map_err(|_| DbError::new(DbErrorKind::Timeout, "agent database rollback timed out"))
-            .and_then(|result| result.map_err(DbError::from));
+            .map_err(|_| {
+                DbError::new(DbErrorKind::Timeout, "agent database rollback timed out").into()
+            })
+            .and_then(|result| result.map_err(AgentError::from));
             let result = match (backend.discard_after_rollback, rollback) {
                 (true, _) => {
                     discard(slot, false).await;
@@ -457,7 +502,7 @@ impl PgClient {
                     result.and(Err(error))
                 }
             };
-            result.map_err(|error| redact_error(error, password.as_deref(), &connection.username))
+            result.map_err(|error| error.public(password.as_deref(), &connection.username))
         };
         tokio::select! {
             biased;
@@ -478,7 +523,7 @@ pub(crate) fn tool_handler(
         let audit = AgentAudit::new(
             &pg,
             call.session_id.clone(),
-            call_text(&call),
+            &call_text(&call),
             Some(AuditEvent {
                 sink: sink.clone(),
                 tool: call.tool.clone(),
@@ -556,7 +601,9 @@ impl<'a> Tool<'a> {
             .keys()
             .find(|key| !allowed.contains(&key.as_str()))
         {
-            return Err(DbError::invalid(format!("unexpected argument: {key}")));
+            let prefix = "unexpected argument: ";
+            let key = bounded_text(key, MAX_ERROR_BYTES - prefix.len());
+            return Err(DbError::invalid(format!("{prefix}{key}")));
         }
         let argument = |name| {
             arguments
@@ -589,49 +636,71 @@ async fn execute_tool(pg: &PgClient, id: &str, tool: Tool<'_>) -> Result<(Value,
             Ok((json!(result), rows))
         }
         Tool::List(namespace) => {
-            let objects = pg
+            let items = pg
                 .with_agent_backend(target, async |backend| {
-                    schema::objects(&backend.client, namespace).await
+                    schema::agent_tables(&backend.client, namespace, MAX_ROWS, MAX_BYTES).await
                 })
                 .await?;
-            let tables: Vec<_> = objects.into_iter().filter(|object| object.kind.is_relation())
-                .map(|object| json!({
-                    "name": object.name, "kind": object.kind, "row_estimate": object.row_estimate
-                })).collect();
-            let rows = tables.len() as u64;
-            Ok((json!(tables), rows))
+            let result = bounded_metadata(
+                json!({"tables": [], "truncated": false}),
+                &["tables"],
+                items,
+            )?;
+            let rows = result["tables"].as_array().expect("tables array").len() as u64;
+            Ok((result, rows))
         }
         Tool::Describe(namespace, table) => {
-            let info = pg
+            let (kind, items) = pg
                 .with_agent_backend(target, async |backend| {
-                    schema::table_info(&backend.client, namespace, table).await
+                    schema::agent_table_info(&backend.client, namespace, table, MAX_ROWS, MAX_BYTES)
+                        .await
                 })
                 .await?;
-            let columns: Vec<_> = info.columns.into_iter().map(|column| json!({
-                "name": column.name, "type": column.data_type, "nullable": column.nullable, "default": column.default
-            })).collect();
-            let primary_key = info
-                .constraints
-                .iter()
-                .find(|constraint| constraint.kind == DbConstraintKind::PrimaryKey);
-            let foreign_keys: Vec<_> = info
-                .constraints
-                .iter()
-                .filter(|constraint| constraint.kind == DbConstraintKind::ForeignKey)
-                .collect();
-            let rows = columns.len() as u64;
-            Ok((
-                json!({
-                    "kind": info.kind, "columns": columns, "primary_key": primary_key,
-                    "indexes": info.indexes, "foreign_keys": foreign_keys
-                }),
-                rows,
-            ))
+            let result = bounded_metadata(
+                json!({"kind": kind, "columns": [], "primary_key": null,
+                       "indexes": [], "foreign_keys": [], "truncated": false}),
+                &["primary_key", "columns", "indexes", "foreign_keys"],
+                items,
+            )?;
+            let rows = result["columns"].as_array().expect("columns array").len() as u64;
+            Ok((result, rows))
         }
     }
 }
 
-fn call_text(call: &ToolCall) -> String {
+fn bounded_metadata(
+    mut result: Value,
+    sections: &[&str],
+    items: schema::MetadataItems,
+) -> Result<Value, DbError> {
+    let mut bytes = result.to_string().len();
+    for (position, (section, item)) in items.into_iter().enumerate() {
+        let Some(item) = item.filter(|_| position < MAX_ROWS) else {
+            result["truncated"] = json!(true);
+            break;
+        };
+        let value: Value = serde_json::from_str(&item)
+            .map_err(|_| DbError::internal("invalid database metadata"))?;
+        let field = &mut result[sections[section as usize]];
+        let entry_bytes = value.to_string().len();
+        let growth = match field.as_array() {
+            Some(array) => entry_bytes + usize::from(!array.is_empty()),
+            None => entry_bytes - "null".len(),
+        };
+        bytes += growth;
+        if bytes > MAX_BYTES {
+            result["truncated"] = json!(true);
+            break;
+        }
+        match field.as_array_mut() {
+            Some(array) => array.push(value),
+            None => *field = value,
+        }
+    }
+    Ok(result)
+}
+
+fn call_text(call: &ToolCall) -> Cow<'_, str> {
     let arg = |name, default| {
         call.arguments
             .get(name)
@@ -640,14 +709,15 @@ fn call_text(call: &ToolCall) -> String {
     };
     let quoted = |value: &str| format!("'{}'", value.replace('\'', "''"));
     match call.tool.as_str() {
-        "db_query" => arg("sql", "db_query()").to_owned(),
-        "db_list_tables" => format!("db_list_tables({})", quoted(arg("schema", "public"))),
+        "db_query" => arg("sql", "db_query()").into(),
+        "db_list_tables" => format!("db_list_tables({})", quoted(arg("schema", "public"))).into(),
         "db_describe_table" => format!(
             "db_describe_table({}, {})",
             quoted(arg("schema", "public")),
             quoted(arg("table", ""))
-        ),
-        _ => call.tool.clone(),
+        )
+        .into(),
+        _ => call.tool.as_str().into(),
     }
 }
 
@@ -667,7 +737,7 @@ struct AgentAudit {
 }
 
 impl AgentAudit {
-    fn new(pg: &PgClient, session_id: String, sql: String, event: Option<AuditEvent>) -> Self {
+    fn new(pg: &PgClient, session_id: String, sql: &str, event: Option<AuditEvent>) -> Self {
         Self {
             db: pg.db.clone(),
             rt: pg.rt.clone(),
@@ -675,7 +745,7 @@ impl AgentAudit {
             started: Instant::now(),
             entry: Some(DbHistoryEntry {
                 id: new_id(),
-                sql,
+                sql: bounded_text(sql, history::MAX_AGENT_HISTORY_BYTES).into_owned(),
                 source: DbQuerySource::Agent,
                 session_id: Some(session_id),
                 started_at: now_rfc3339(),
@@ -740,18 +810,32 @@ impl Drop for AgentAudit {
 }
 
 fn error_text(error: &DbError) -> String {
-    error.sqlstate.as_ref().map_or_else(
-        || error.message.clone(),
-        |code| format!("{} (SQLSTATE {code})", error.message),
-    )
+    let Some(code) = &error.sqlstate else {
+        return bounded_text(&error.message, MAX_ERROR_BYTES).into_owned();
+    };
+    let suffix = format!(" (SQLSTATE {code})");
+    let message = bounded_text(&error.message, MAX_ERROR_BYTES - suffix.len());
+    format!("{message}{suffix}")
+}
+
+fn agent_rejected(mut rejection: script::DbRejection) -> DbError {
+    if let Cow::Owned(token) = bounded_text(&rejection.token, MAX_ERROR_BYTES) {
+        rejection.token = token;
+    }
+    let mut error = rejected(rejection);
+    if let Cow::Owned(message) = bounded_text(&error.message, MAX_ERROR_BYTES) {
+        error.message = message;
+    }
+    error
 }
 
 async fn stream_query(
     backend: &mut AgentBackend,
     sql: &str,
-    cursor: bool,
-) -> Result<DbAgentResult, DbError> {
-    let columns = backend
+    statement: &script::DbStatement,
+    #[cfg(any(test, feature = "testing"))] max_row_bytes: &std::sync::atomic::AtomicUsize,
+) -> Result<DbAgentResult, AgentError> {
+    let columns: Vec<_> = backend
         .client
         .prepare(sql)
         .await?
@@ -762,18 +846,40 @@ async fn stream_query(
             type_name: column.type_().name().to_owned(),
         })
         .collect();
+    let cursor = script::cursor_ok(statement);
     let query = if cursor {
+        let bounded = bounded_select(sql, columns.len());
         backend
             .client
             .batch_execute(&format!(
-                "DECLARE ac_agent_cursor NO SCROLL CURSOR FOR {sql}"
+                "DECLARE ac_agent_cursor NO SCROLL CURSOR FOR {bounded}"
             ))
-            .await?;
+            .await
+            .map_err(|error| {
+                if matches!(
+                    error.code().map(|code| code.code()),
+                    Some("42601" | "0A000")
+                ) {
+                    DbError::invalid("this statement cannot be run as a bounded agent query").into()
+                } else {
+                    AgentError::from(error)
+                }
+            })?;
         "FETCH FORWARD 501 FROM ac_agent_cursor"
-    } else {
+    } else if matches!(statement.keyword.as_str(), "EXPLAIN" | "SHOW") {
         sql
+    } else {
+        return Err(
+            DbError::invalid("this statement cannot be run as a bounded agent query").into(),
+        );
     };
-    let (rows, truncated, cancel) = read_rows(&backend.client, query).await?;
+    let (rows, truncated, cancel) = read_rows(
+        &backend.client,
+        query,
+        #[cfg(any(test, feature = "testing"))]
+        max_row_bytes,
+    )
+    .await?;
     if cancel || (truncated && !cursor) {
         // The fetch can still be producing rows. Cancel before rollback and never reuse this backend.
         backend.discard_after_rollback = true;
@@ -787,17 +893,59 @@ async fn stream_query(
     })
 }
 
+fn bounded_select(sql: &str, columns: usize) -> String {
+    let probe = MAX_BYTES + 1;
+    let source = format!("FROM (\n{sql}\n) AS q");
+    if columns == 0 {
+        return format!("SELECT {source}");
+    }
+    let names: Vec<_> = (1..=columns).map(|n| format!("c{n}")).collect();
+    let aliases = names.join(", ");
+    let text_cell = |name: &str| format!("pg_catalog.left(q.{name}::pg_catalog.text, {probe})");
+    if columns == 1 {
+        let cell = text_cell(&names[0]);
+        return format!("SELECT {cell} {source}({aliases})");
+    }
+    // A DataRow holds all its columns. Give each cell only the remaining row budget, plus a
+    // probe byte. left() counts characters, so the wire bound allows up to four UTF-8 bytes
+    // per character in the last nonempty cell. Rust applies the exact byte limit below.
+    let projection = (1..=columns)
+        .map(|n| format!("bounded.cells[{n}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cells = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| format!("({}, {})", index + 1, text_cell(name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "SELECT {projection} {source}({aliases})
+         CROSS JOIN LATERAL (
+             SELECT pg_catalog.array_agg(pg_catalog.left(cell,
+                        greatest(0, {probe} - COALESCE(prior_bytes, 0))::pg_catalog.int4) ORDER BY ord) AS cells
+             FROM (
+                 SELECT cell, ord, pg_catalog.sum(pg_catalog.octet_length(cell)) OVER (
+                     ORDER BY ord ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                 ) AS prior_bytes
+                 FROM (VALUES {cells}) AS parts(ord, cell)
+             ) AS measured
+         ) AS bounded"
+    )
+}
+
 type Rows = Vec<Vec<Option<String>>>;
 
-async fn read_rows(client: &Client, sql: &str) -> Result<(Rows, bool, bool), DbError> {
+async fn read_rows(
+    client: &Client,
+    sql: &str,
+    #[cfg(any(test, feature = "testing"))] max_row_bytes: &std::sync::atomic::AtomicUsize,
+) -> Result<(Rows, bool, bool), tokio_postgres::Error> {
     let mut stream = pin!(client.simple_query_raw(sql).await?);
     let mut rows = Vec::new();
     let mut remaining = MAX_BYTES;
     while let Some(message) = stream.next().await {
         if let SimpleQueryMessage::Row(row) = message? {
-            if rows.len() == MAX_ROWS {
-                return Ok((rows, true, false));
-            }
             let values = (0..row.len())
                 .map(|index| row.try_get(index))
                 .collect::<Result<Vec<_>, _>>()?;
@@ -806,7 +954,29 @@ async fn read_rows(client: &Client, sql: &str) -> Result<(Rows, bool, bool), DbE
                 .flatten()
                 .map(|cell| cell.len())
                 .sum::<usize>();
+            #[cfg(any(test, feature = "testing"))]
+            max_row_bytes.fetch_max(
+                bytes + 7 + 4 * row.len(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            if rows.len() == MAX_ROWS {
+                return Ok((rows, true, false));
+            }
             if bytes > remaining {
+                if bytes > MAX_BYTES && remaining > 0 {
+                    rows.push(
+                        values
+                            .into_iter()
+                            .map(|cell| {
+                                cell.map(|cell| {
+                                    let end = cell.floor_char_boundary(remaining.min(cell.len()));
+                                    remaining = if end < cell.len() { 0 } else { remaining - end };
+                                    cell[..end].to_owned()
+                                })
+                            })
+                            .collect(),
+                    );
+                }
                 return Ok((rows, true, true));
             }
             remaining -= bytes;
@@ -825,18 +995,77 @@ fn unbound() -> DbError {
     DbError::invalid(UNBOUND)
 }
 
-fn redact_error(mut error: DbError, password: Option<&str>, username: &str) -> DbError {
-    for secret in [password, Some(username)]
-        .into_iter()
-        .flatten()
-        .filter(|secret| !secret.is_empty())
-    {
-        error.message = error.message.replace(secret, "[redacted]");
+fn agent_connect_error(error: DbError) -> DbError {
+    tracing::warn!(?error, "Could not open PostgreSQL connection for agent");
+    DbError::new(error.kind, "could not connect to the database server")
+}
+
+pub(super) enum AgentError {
+    Tool(DbError),
+    Postgres(tokio_postgres::Error),
+    Connect(DbError),
+}
+
+impl From<DbError> for AgentError {
+    fn from(error: DbError) -> Self {
+        Self::Tool(error)
     }
-    // The tool uses the public message and code. The server can echo arbitrary input in diagnostics.
+}
+
+impl From<tokio_postgres::Error> for AgentError {
+    fn from(error: tokio_postgres::Error) -> Self {
+        Self::Postgres(error)
+    }
+}
+
+impl AgentError {
+    fn public(self, password: Option<&str>, username: &str) -> DbError {
+        let error = match self {
+            Self::Tool(error) => error,
+            Self::Connect(error) => return agent_connect_error(error),
+            Self::Postgres(error) => {
+                // The statement is time-limited, and PostgreSQL still sends the full ErrorResponse.
+                // Bound our copy and omit detail and hint, which can also echo arbitrary input.
+                if let Some(db) = error.as_db_error() {
+                    let message = redacted_text(db.message(), password, username);
+                    return DbError::from_server_error(db, message, false);
+                }
+                error.into()
+            }
+        };
+        redact_error(error, password, username)
+    }
+}
+
+fn redact_error(mut error: DbError, password: Option<&str>, username: &str) -> DbError {
+    error.message = redacted_text(&error.message, password, username);
     error.detail = None;
     error.hint = None;
     error
+}
+
+fn redacted_text(mut text: &str, password: Option<&str>, username: &str) -> String {
+    let mut output = String::with_capacity(text.len().min(MAX_ERROR_BYTES));
+    while let Some(first) = text.chars().next() {
+        // Match against the original text so a secret crossing the output boundary is redacted.
+        let first = &text[..first.len_utf8()];
+        let secret = [password, Some(username)]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty() && text.starts_with(s))
+            .max_by_key(|s| s.len());
+        let (consumed, next) = secret.map_or((first, first), |s| (s, "[redacted]"));
+        if output.len() + next.len() > MAX_ERROR_BYTES {
+            let end =
+                output.floor_char_boundary(output.len().min(MAX_ERROR_BYTES - ELLIPSIS.len()));
+            output.truncate(end);
+            output.push_str(ELLIPSIS);
+            break;
+        }
+        output.push_str(next);
+        text = &text[consumed.len()..];
+    }
+    output
 }
 
 async fn on_runtime<T: Send + 'static>(
@@ -858,4 +1087,113 @@ async fn on_runtime<T: Send + 'static>(
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pgclient::{
+        parse_uri,
+        secrets::{MemoryStore, SecretStore},
+    };
+
+    struct UnreadableStore;
+
+    impl SecretStore for UnreadableStore {
+        fn get(&self, _id: &str) -> Result<Option<String>, DbError> {
+            Err(DbError::new(
+                DbErrorKind::Secret,
+                "credentials at C:/private/agent-store",
+            ))
+        }
+
+        fn set(&self, _id: &str, _secret: &str) -> Result<(), DbError> {
+            Ok(())
+        }
+
+        fn delete(&self, _id: &str) -> Result<(), DbError> {
+            Ok(())
+        }
+    }
+
+    fn agent_test_connection(secrets: Arc<dyn SecretStore>) -> (Arc<PgClient>, String) {
+        let pg = PgClient::new(
+            Arc::new(Db::open_in_memory().unwrap()),
+            secrets,
+            Handle::current(),
+        );
+        let mut input =
+            parse_uri("postgres://private-role@localhost:5444/database?sslmode=disable").unwrap();
+        // An embedded NUL makes address resolution fail locally.
+        input.host = "private\0host".into();
+        input.agent_access = true;
+        let id = pg.save(input).unwrap().id;
+        (pg, id)
+    }
+
+    // S-DB-4
+    #[tokio::test]
+    async fn agent_hides_connection_open_diagnostics() {
+        let (pg, id) = agent_test_connection(Arc::new(MemoryStore::default()));
+        let error = pg.agent_query("s", &id, "SELECT 1").await.unwrap_err();
+        assert_eq!(error.message, "could not connect to the database server");
+        assert_eq!(
+            pg.history(&id, 1, None).unwrap()[0].error.as_deref(),
+            Some(error.message.as_str())
+        );
+    }
+
+    // S-DB-4
+    #[tokio::test]
+    async fn agent_hides_secret_store_diagnostics() {
+        let (pg, id) = agent_test_connection(Arc::new(UnreadableStore));
+        let error = pg.agent_query("s", &id, "SELECT 1").await.unwrap_err();
+        assert_eq!(error.message, "the saved password could not be read");
+        assert_eq!(
+            pg.history(&id, 1, None).unwrap()[0].error.as_deref(),
+            Some(error.message.as_str())
+        );
+    }
+
+    // S-DB-4
+    #[tokio::test]
+    async fn agent_pools_remove_a_deleted_connection_after_the_last_lease() {
+        let (pg, id) = agent_test_connection(Arc::new(MemoryStore::default()));
+        let mut target = pg.agent_target(&id).await.unwrap();
+        let lease = target
+            .pool
+            .checkout(Duration::from_secs(1), &pg.rt)
+            .await
+            .unwrap();
+        pg.delete(&id).unwrap();
+        target.generation.changed().await.unwrap();
+        assert!(lock(&pg.agents.pools).contains_key(&id));
+        assert!(pg.agent_target(&id).await.is_err());
+        drop(lease);
+        timeout(Duration::from_secs(1), async {
+            while lock(&pg.agents.pools).contains_key(&id) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the deleted pool should be removed once the last lease ends");
+    }
+
+    // S-DB-4
+    #[test]
+    fn agent_errors_are_bounded_after_redaction_and_keep_sqlstate() {
+        let mut error = DbError::invalid(format!("password {}", "é".repeat(4000)));
+        error.sqlstate = Some("22P02".into());
+        error.detail = Some("private detail".into());
+        error.hint = Some("private hint".into());
+        let error = redact_error(error, Some("password"), "user");
+        assert!(error.message.len() <= 2048);
+        assert!(error.message.starts_with("[redacted] "));
+        assert!(error.message.ends_with('…'));
+        assert!(error.detail.is_none() && error.hint.is_none());
+        let text = error_text(&error);
+        assert!(text.len() <= 2048);
+        assert!(text.ends_with("… (SQLSTATE 22P02)"));
+        assert!(error_text(&DbError::invalid("x".repeat(8000))).len() <= 2048);
+    }
 }
