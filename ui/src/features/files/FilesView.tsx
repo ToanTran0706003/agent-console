@@ -9,6 +9,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
+import { ErrorState } from "../../ui/ErrorState";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
@@ -23,7 +24,7 @@ const FIND_AFTER_MS = 200;
 type Found = { query: string; paths: string[]; truncated: boolean; error: string | null };
 
 /** The files whose path holds `query`, asked for once the typing pauses; the last answer stays on screen until the next one comes. `null` without a query. */
-function useFound(api: Api, sessionId: string, query: string): Found | null {
+function useFound(api: Api, sessionId: string, query: string, attempt: number): Found | null {
   const [found, setFound] = useState<Found | null>(null);
   const wanted = query.trim();
   useEffect(() => {
@@ -39,7 +40,7 @@ function useFound(api: Api, sessionId: string, query: string): Found | null {
       live = false;
       clearTimeout(timer);
     };
-  }, [api, sessionId, wanted]);
+  }, [api, sessionId, wanted, attempt]);
   return wanted === "" ? null : found;
 }
 
@@ -55,12 +56,13 @@ export function FilesView(props: { sessionId: string }) {
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[sessionId]);
-  const { dirs, open, error } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
+  const { dirs, open, error, failedDir } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
   const { status } = useSessionChanges(sessionId);
   const viewer = useUi(s => s.viewer);
   const showGitIgnored = useSettings(s => s.settings?.appearance.show_git_ignored ?? true);
   const [query, setQuery] = useState("");
-  const found = useFound(api, sessionId, query);
+  const [attempt, setAttempt] = useState(0);
+  const found = useFound(api, sessionId, query, attempt);
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map());
   const [menu, setMenu] = useState<{ row: EntryRow; x: number; y: number; anchor?: HTMLElement } | null>(null);
 
@@ -80,7 +82,7 @@ export function FilesView(props: { sessionId: string }) {
   const marks = useMemo(() => marksOf(status), [status]);
   const rows = useMemo(() => (found ? rowsOfPaths(found.paths) : rowsOf(dirs, open, showGitIgnored, limits)), [found, dirs, open, showGitIgnored, limits]);
   const openPath = viewer?.kind === "file" && viewer.sessionId === sessionId ? viewer.path : null;
-  const shownError = error ?? found?.error ?? null;
+  const searchError = found?.query === query.trim() ? found.error : null;
 
   function activate(row: EntryRow) {
     if (row.kind === "file") useUi.getState().openViewer({ kind: "file", sessionId, path: row.path });
@@ -130,12 +132,15 @@ export function FilesView(props: { sessionId: string }) {
         </button>
         </Tooltip>
       </header>
-      {shownError !== null ? (
-        <p className="fl-error" role="alert">
-          {shownError}
-        </p>
-      ) : null}
       <div className="fl-body">
+        {error !== null ? <ErrorState title={t(failedDir ? "error.folderLoad" : "error.filesLoad")} detail={error}
+          onRetry={() => {
+            const files = useFiles.getState();
+            const current = files.bySession[sessionId];
+            if (!failedDir) void files.refresh(api, sessionId);
+            else if (!current?.open.has(failedDir)) void files.toggle(api, sessionId, failedDir);
+          }} /> : searchError !== null ? <ErrorState title={t("error.filesSearch")} detail={searchError}
+          onRetry={() => setAttempt(n => n + 1)} /> : null}
         <FileTree
           rows={rows}
           label={t("files.tree")}

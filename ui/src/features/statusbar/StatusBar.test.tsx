@@ -107,6 +107,23 @@ test("popover_lists_accounts_and_manage_link", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("S-GL-12 the usage popover shows account load diagnostics and retries from the keyboard", async () => {
+  const api = new FakeApi();
+  api.failNext("accountsList", "accounts database is locked");
+  const { user } = renderWithApi(<StatusBar />, api);
+  await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
+  const menu = within(await screen.findByRole("menu"));
+  const alert = within(await menu.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được tài khoản nhà cung cấp." })).toBeInTheDocument();
+  expect(alert.getByText("accounts database is locked")).toHaveClass("raw-detail");
+  await user.tab();
+  await user.tab();
+  expect(alert.getByRole("button", { name: "Thử lại" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.calls.filter(c => c.name === "accountsList")).toHaveLength(2));
+  expect(menu.queryByRole("alert")).toBeNull();
+});
+
 test("the popover has a bar per row, as wide as the percent but never wider than the row, and a reset time or the pending word", async () => {
   const api = new FakeApi();
   api.seed.usage.push({ account_id: "system:claude", provider: "claude", window: "five_hour", used_percent: 130, resets_at: "2020-01-01T00:00:00Z" });

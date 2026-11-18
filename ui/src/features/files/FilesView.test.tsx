@@ -145,17 +145,44 @@ test("a folder loads when it is opened: its entries appear under it, one level d
 });
 
 // S-DT-4
-test("what is wrong is told in the tab, and the tree keeps what it has", async () => {
+test("S-GL-12 a failed files load shows diagnostics and retry restores the tree", async () => {
   const api = new FakeApi();
   api.failNext("filesList", "Access is denied");
-  await renderFiles(api);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Access is denied");
+  const { user } = await renderFiles(api);
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được danh sách tệp" })).toBeInTheDocument();
+  expect(alert.getByText("Access is denied")).toHaveClass("raw-detail");
   expect(screen.queryAllByRole("treeitem")).toHaveLength(0);
-  await act(async () => {
-    screen.getByRole("button", { name: "Làm mới" }).click();
-  });
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
   await screen.findByRole("treeitem", { name: /README\.md/ });
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(listed(api)).toEqual(["", ""]);
+});
+
+test("S-GL-12 a failed folder load retries that folder without clearing the tree", async () => {
+  const { api, user } = await renderFiles();
+  const folder = await screen.findByRole("treeitem", { name: "src" });
+  api.failNext("filesList", "folder is locked");
+  await user.click(folder);
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được thư mục" })).toBeInTheDocument();
+  expect(item(/README\.md/)).toBeInTheDocument();
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByRole("treeitem", { name: "queries" })).toBeInTheDocument();
+  expect(listed(api)).toEqual(["", "src", "src"]);
+});
+
+test("S-GL-12 a failed file search retries the current query", async () => {
+  const { api, user } = await renderFiles();
+  await screen.findByRole("treeitem", { name: /README\.md/ });
+  api.failNext("filesFind", "search index is locked");
+  await user.type(screen.getByRole("searchbox", { name: "Lọc theo tên" }), "orders");
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tìm kiếm được tệp" })).toBeInTheDocument();
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByRole("treeitem", { name: /orders\.sql/ })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(calls(api, "filesFind").map(c => c.args)).toEqual([[SID, "orders"], [SID, "orders"]]);
 });
 
 // S-DT-4

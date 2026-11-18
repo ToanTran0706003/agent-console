@@ -5,7 +5,7 @@ import { errorText } from "../ipc/errorText";
 import { resetters } from "./registry";
 
 /** What the Files tab knows of one session's folder: the folders it has read (by path, "" is the root), which are open, and what went wrong. */
-export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: string | null };
+export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: string | null; failedDir?: string };
 
 /** What a session that was never asked about has. One object, so a selector that returns it does not re-render. */
 export const EMPTY_FILES: FilesEntry = { dirs: {}, open: new Set(), error: null };
@@ -40,9 +40,9 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (entry.dirs[dir] !== undefined) return;
       try {
         const entries = await api.filesList(id, dir);
-        patch(id, e => ({ dirs: { ...e.dirs, [dir]: entries }, error: null }));
+        patch(id, e => ({ dirs: { ...e.dirs, [dir]: entries }, error: null, failedDir: undefined }));
       } catch (e) {
-        patch(id, entry => ({ open: without(entry.open, dir), error: errorText(e) }));
+        patch(id, entry => ({ open: without(entry.open, dir), error: errorText(e), failedDir: dir }));
       }
     },
     refresh: async (api, id) => {
@@ -68,7 +68,7 @@ export const useFiles = create<FilesState>()((set, get) => {
             open = without(open, answer.dir);
           }
         }
-        return { dirs, open, error };
+        return { dirs, open, error, failedDir: undefined };
       });
     },
     reset: () => set({ bySession: {} }),

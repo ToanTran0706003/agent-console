@@ -7,6 +7,7 @@ import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { useSettings } from "../../state/settings";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { ErrorState } from "../../ui/ErrorState";
 import { Icon } from "../../ui/Icon";
 import { chipLevel, resetLine } from "./chips";
 
@@ -21,10 +22,17 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
   const statuses = useAccounts(s => s.status);
   const pending = useAccounts(s => s.pending[provider]);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void useAccounts.getState().load().then(() => useAccounts.getState().checkAccounts(provider)).catch(() => setError(t("accounts.loadFailed")));
-  }, [provider, t]);
+    let live = true;
+    setLoadError(null);
+    void useAccounts.getState().load()
+      .then(() => live ? useAccounts.getState().checkAccounts(provider) : undefined)
+      .catch(e => { if (live) setLoadError(errorText(e)); });
+    return () => { live = false; };
+  }, [provider, loadAttempt]);
   const active = accounts.find(a => a.is_default);
   const signedOut = (a: typeof accounts[number]) => provider === "claude" && typeof statuses[statusKey(provider, a.config_dir)] === "object" && (statuses[statusKey(provider, a.config_dir)] as { state: string }).state !== "logged_in";
   const rows = Object.values(byKey).filter(s => s.provider === provider && Number.isFinite(s.used_percent));
@@ -79,6 +87,7 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
       {accounts.filter(a => !signedOut(a)).map(a => <button className="menu-item" key={a.id} type="button" role="menuitemradio" aria-checked={a.is_default} aria-disabled={a.is_default || busy || !!pending} onClick={() => { if (!a.is_default) select(a.id); }}><span className="ck">{a.is_default && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{accountDisplayLabel(a, accounts)}</span></button>)}
       {accounts.some(signedOut) && <><h4>{t("accounts.signedOut")}</h4>{accounts.filter(signedOut).map(a => <div key={a.id} className="signed-out-account"><span className="usage-account-name">{a.label}<small>{t("accounts.signInNeeded")}</small></span><button className="btn btn-ghost btn-xs" type="button" role="menuitem" disabled={busy || !!pending} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>{t("accounts.signIn")}</button></div>)}</>}
       {pending && <button className="menu-item" type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
+      {loadError !== null && <ErrorState title={t("accounts.loadFailed")} detail={loadError} onRetry={() => setLoadAttempt(n => n + 1)} />}
       {error && <p role="alert" className="usage-error">{error}</p>}
     </div> },
     { kind: "sep" },
