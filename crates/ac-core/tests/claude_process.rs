@@ -85,7 +85,7 @@ fn replays_permission_fixture_end_to_end() {
         matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))
     });
     recv_until(&rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0), .. }))
     });
     let sent = read_lines(log.path());
     assert_eq!(sent[0]["request"]["subtype"], "initialize");
@@ -150,7 +150,7 @@ fn crash_reports_exit_code() {
     .unwrap();
     h.send("hi", &[]).unwrap();
     recv_until(&rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(3) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(3), .. }))
     });
 }
 
@@ -409,7 +409,7 @@ fn steer_fixture_finishes_without_a_mid_turn_user_line() {
             Inbound::PermissionAsk { request_id, .. } => h
                 .answer_permission(&request_id, &PermissionDecision::Allow)
                 .unwrap(),
-            Inbound::Event(AgentEvent::Exited { code }) => {
+            Inbound::Event(AgentEvent::Exited { code, .. }) => {
                 assert_eq!(code, Some(0));
                 break;
             }
@@ -448,7 +448,7 @@ fn spawn_options_and_interrupt_reach_the_process() {
         .unwrap();
     h.interrupt().unwrap();
     recv_until(&rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0), .. }))
     });
     let args: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(args_log.path()).unwrap()).unwrap();

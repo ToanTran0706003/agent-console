@@ -18,10 +18,11 @@ function monogram(name: string): string {
  * worktree" for it. `needsYou` is how many of its sessions wait for the user; it shows nothing at 0.
  * `children` are its session cards, shown while the row is expanded ("No sessions" when there are none).
  */
-export function ProjectRow(props: { project: Project; needsYou?: number; sessionCount?: number; children?: ReactNode }) {
+export function ProjectRow(props: { project: Project; needsYou?: number; sessionCount?: number; children?: ReactNode; expansion?: { open: boolean; toggle(): void } }) {
   const { project, needsYou = 0, children } = props;
   const t = useT();
-  const open = useUi(s => s.openProjects.has(project.id));
+  const savedOpen = useUi(s => s.openProjects.has(project.id));
+  const open = props.expansion?.open ?? savedOpen;
   const collapsed = useUi(sidebarIsCollapsed);
   const selectedProject = useUi(s => s.view === "chat" ? s.currentSessionId : null);
   const selected = useSessions(s => selectedProject ? s.byId[selectedProject]?.project_id === project.id : false);
@@ -40,7 +41,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
           className={`nv np${open ? " open" : ""}${selected ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
           aria-expanded={open}
           aria-label={label}
-          onClick={() => useUi.getState().toggleProject(project.id)}
+          onClick={props.expansion?.toggle ?? (() => useUi.getState().toggleProject(project.id))}
         >
           <span className="mono" style={{ "--project-color": project.color } as CSSProperties} aria-hidden="true">
             {monogram(project.name)}

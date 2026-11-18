@@ -107,6 +107,87 @@ fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
         .collect()
 }
 
+// S-CH-12
+#[tokio::test]
+async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = dir.path().join("replay.jsonl");
+    let raw = include_str!("../../../fixtures/protocol/claude-subagent.jsonl");
+    let replay = [
+        json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"initialize"}}}),
+        json!({"_dir":"host->cli","msg":{"type":"user"}}),
+    ]
+    .into_iter()
+    .chain(raw.lines().map(|line| {
+        json!({"_dir":"cli->host","msg":serde_json::from_str::<Value>(line).unwrap()})
+    }))
+    .map(|row| row.to_string())
+    .collect::<Vec<_>>()
+    .join("\n");
+    std::fs::write(&fixture, replay).unwrap();
+    let t = rt(
+        "claude-subagent.jsonl",
+        vec![
+            ("AC_FAKE_FIXTURE".into(), fixture.to_string_lossy().into()),
+            ("AC_FAKE_LOOP".into(), "1".into()),
+        ],
+    );
+    let id = &t.session.id;
+    t.core
+        .chat
+        .send(id, "Delegate this check", vec![], false)
+        .unwrap();
+    wait_state(&t.core, id, SessionState::WaitingInput).await;
+    wait_until(|| {
+        t.sink.events().iter().any(|e| {
+            matches!(e,
+                CoreEvent::SessionChanged(session)
+                    if &session.id == id && session.state == SessionState::WaitingInput
+            )
+        })
+    })
+    .await;
+
+    let kinds = transcript_kinds(&t.core, id);
+    let task_kinds: Vec<_> = kinds
+        .iter()
+        .filter(|kind| kind.starts_with("task_"))
+        .collect();
+    assert_eq!(
+        task_kinds,
+        ["task_started", "task_progress", "task_finished"]
+    );
+    let mut state = t.session.state;
+    let mut broadcast = Vec::new();
+    let mut turn_completed = false;
+    for event in t.sink.events() {
+        match event {
+            CoreEvent::SessionChanged(session) if &session.id == id => state = session.state,
+            CoreEvent::TranscriptAppended { session_id, item } if &session_id == id => {
+                let event = serde_json::to_value(item.event).unwrap();
+                let kind = event["type"].as_str().unwrap();
+                if kind.starts_with("task_") {
+                    assert!(!turn_completed);
+                    assert_eq!(state, SessionState::Working);
+                    broadcast.push(kind.to_owned());
+                }
+                if kind == "turn_completed" {
+                    assert_eq!(state, SessionState::Working);
+                    turn_completed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        broadcast,
+        task_kinds.into_iter().cloned().collect::<Vec<_>>()
+    );
+    assert!(turn_completed);
+    assert_eq!(state, SessionState::WaitingInput);
+}
+
 #[tokio::test]
 async fn core_drops_inside_tokio_test() {
     let data = tempfile::tempdir().unwrap();
@@ -155,7 +236,7 @@ async fn delete_session_forgets_commands_and_ends_the_process() {
     }
 }
 
-// S-SB-8, S-CH-10
+// S-SB-8, S-CH-10, S-NT-2
 #[tokio::test]
 async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
     let dir = tempfile::tempdir().unwrap();
@@ -228,6 +309,11 @@ async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
             "project removal left the agent's log open"
         );
     }
+    assert!(!t.sink.events().iter().any(|event| {
+        matches!(event, CoreEvent::SessionChanged(session)
+            if session.project_id == t.session.project_id
+                && matches!(session.state, SessionState::Error | SessionState::Exited))
+    }));
 }
 
 #[tokio::test]
@@ -349,6 +435,65 @@ async fn sleep_then_wake_resumes_with_agent_ref() {
         t.core.sessions.get(&t.session.id).unwrap().state,
         SessionState::Sleeping
     );
+}
+
+/// (kind, run_id) of every session_started and exited in the stored transcript, in order.
+fn runs(core: &Core, id: &str) -> Vec<(String, Value)> {
+    core.sessions
+        .open(id)
+        .unwrap()
+        .into_iter()
+        .map(|item| serde_json::to_value(item.event).unwrap())
+        .filter(|v| v["type"] == "session_started" || v["type"] == "exited")
+        .map(|v| (v["type"].as_str().unwrap().to_owned(), v["run_id"].clone()))
+        .collect()
+}
+
+// S-CH-12
+#[tokio::test]
+async fn a_late_exit_of_the_old_process_names_its_own_run() {
+    let t = rt("claude-stream-json-permission.jsonl", vec![]);
+    t.core
+        .chat
+        .send(&t.session.id, "hi", vec![], false)
+        .unwrap();
+    wait_until(|| runs(&t.core, &t.session.id).len() == 1).await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    // Wake at once: the old process's exited may be stored after the new one started.
+    t.core.chat.wake(&t.session.id).unwrap();
+    t.core
+        .chat
+        .send(&t.session.id, "again", vec![], false)
+        .unwrap();
+    wait_until(|| {
+        runs(&t.core, &t.session.id)
+            .iter()
+            .filter(|(kind, _)| kind == "session_started")
+            .count()
+            == 2
+    })
+    .await;
+    t.core.chat.sleep(&t.session.id).unwrap();
+    wait_until(|| runs(&t.core, &t.session.id).len() == 4).await;
+    let events = runs(&t.core, &t.session.id);
+    let started: Vec<&Value> = events
+        .iter()
+        .filter(|(kind, _)| kind == "session_started")
+        .map(|(_, run)| run)
+        .collect();
+    let exited: Vec<&Value> = events
+        .iter()
+        .filter(|(kind, _)| kind == "exited")
+        .map(|(_, run)| run)
+        .collect();
+    assert!(started.iter().all(|run| run.is_string()), "{events:?}");
+    assert_ne!(started[0], started[1], "{events:?}");
+    // Whatever the order, each exit names the run it ends: the first run's exit never ends the second run.
+    let mut ended = exited.clone();
+    ended.sort_by_key(|run| run.to_string());
+    let mut runs_started = started.clone();
+    runs_started.sort_by_key(|run| run.to_string());
+    assert_eq!(ended, runs_started, "{events:?}");
 }
 
 /// `claude-commands.jsonl` cut down to what a fresh process does: it is sent `initialize`, answers with the commands,
@@ -475,7 +620,7 @@ async fn process_crash_sets_error_and_keeps_queue() {
             .last()
             .unwrap()
             .event,
-        AgentEvent::Exited { code: Some(3) }
+        AgentEvent::Exited { code: Some(3), .. }
     ));
     assert_eq!(t.core.queue.list(&t.session.id).unwrap(), [queued]);
     assert!(!std::fs::read_to_string(&t.log).unwrap().contains("later"));

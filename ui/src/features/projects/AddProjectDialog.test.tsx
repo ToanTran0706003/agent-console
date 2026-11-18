@@ -6,6 +6,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { AddProjectDialog } from "./AddProjectDialog";
+import css from "./addProject.css?raw";
 
 // S-AP-1, S-AP-2
 test("browse a multi-repo folder and import as group", async () => {
@@ -250,4 +251,9 @@ test("P7 form uses a stable 480px dialog and primitive controls", async () => {
   await user.click(screen.getByRole("button", { name: /Clone từ URL/ }));
   expect(screen.getByLabelText("Git URL")).toHaveClass("input");
   expect(screen.getByRole("button", { name: "Clone" })).toHaveClass("btn", "btn-default");
+});
+
+// S-AP-1 (C4): the three start options share one left edge; `.btn` (inline-flex, centred) must not win over the grid
+test("Add project options lay out as a grid that beats the button's centring", () => {
+  expect(css).toMatch(/\.btn\.ap-opt\s*\{[^}]*display:\s*grid/);
 });

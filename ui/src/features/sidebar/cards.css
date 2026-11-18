@@ -14,7 +14,7 @@
   width: 100%;
   min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -29,6 +29,9 @@
 .ns:hover { background: var(--sidebar-accent); }
 .ns:active { background: var(--active-fill); }
 .ns.on { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
+.ns[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.ns[aria-pressed="true"]:active { background: var(--active-fill); }
+.session-selection-check { display: grid; place-items: center; flex: none; width: var(--space-3); }
 .ns:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .ns.has-meta { height: 44px; }
 .wtx { display: flex; flex: 1; flex-direction: column; min-width: 0; }

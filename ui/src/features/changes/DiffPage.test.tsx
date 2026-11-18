@@ -153,12 +153,17 @@ test("opening a session from the sidebar shows its chat even when this one has a
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
 });
 
-test("a diff that fails to load says so in the page", async () => {
+test("S-GL-12 a failed diff load shows diagnostics and retries the same diff", async () => {
   const { api, user } = await renderPair();
   await screen.findByRole("group", { name: /staged|đã stage/i });
   api.failNext("gitDiff", "fatal: bad revision");
   await pick(user, /^thay đổi/i, "b.txt");
-  expect(await screen.findByRole("alert")).toHaveTextContent("fatal: bad revision");
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByRole("heading", { name: "Không tải được bản so sánh" })).toBeInTheDocument();
+  expect(alert.getByText("fatal: bad revision")).toHaveClass("raw-detail");
+  await user.click(alert.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByText("second line (edited)")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a file with nothing to show (a mode change, a binary) says so", async () => {

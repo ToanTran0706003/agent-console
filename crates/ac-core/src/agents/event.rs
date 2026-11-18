@@ -40,6 +40,15 @@ pub struct AskQuestion {
     pub secret: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TaskStatus {
+    Completed,
+    Failed,
+    Stopped,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
@@ -47,6 +56,11 @@ pub enum AgentEvent {
     SessionStarted {
         agent_ref: String,
         model: Option<String>,
+        /// The app's launch of the agent process this event belongs to (also on its `exited`); null in logs written
+        /// before it existed. The core stamps it, the CLIs do not send it.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        run_id: Option<String>,
     },
     UserMessage {
         text: String,
@@ -75,6 +89,22 @@ pub enum AgentEvent {
         id: String,
         ok: bool,
         output_preview: String,
+    },
+    /// The id is the parent Agent tool-use id (S-CH-12).
+    TaskStarted {
+        id: String,
+        description: String,
+        agent_type: Option<String>,
+        background: bool,
+    },
+    TaskProgress {
+        id: String,
+        description: String,
+    },
+    TaskFinished {
+        id: String,
+        status: TaskStatus,
+        summary: Option<String>,
     },
     FileChanged {
         id: String,
@@ -140,6 +170,11 @@ pub enum AgentEvent {
     },
     Exited {
         code: Option<i32>,
+        /// The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its
+        /// replacement started, so it ends only the tasks of its own run.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        run_id: Option<String>,
     },
 }
 

@@ -165,7 +165,10 @@ fn check(name: &str, turn: &Turn) {
         Some("ok"),
         "{name}: live.txt"
     );
-    let Some(AgentEvent::SessionStarted { agent_ref, model }) = started else {
+    let Some(AgentEvent::SessionStarted {
+        agent_ref, model, ..
+    }) = started
+    else {
         unreachable!()
     };
     println!(

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+#[cfg(any(windows, test))]
+mod clipboard;
 mod commands;
 mod logging;
 mod notify;
@@ -176,6 +178,7 @@ fn main() {
             commands::notify::notify_test,
             commands::system::open_folder,
             commands::system::open_url,
+            commands::system::attachments_from_clipboard,
             commands::ledger::ledger_draft,
             commands::ledger::ledger_prior_for_text,
             commands::ledger::ledger_write,
@@ -214,6 +217,9 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, Stri
 }
 
 fn shutdown(app: &AppHandle) {
+    if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
+        notifier.begin_shutdown();
+    }
     // Core::shutdown is idempotent; close and exit events may both reach this hook.
     if let Some(state) = app.try_state::<state::AppState>() {
         state.core.shutdown();

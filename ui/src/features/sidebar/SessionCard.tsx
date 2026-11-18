@@ -6,6 +6,7 @@ import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { useSettings } from "../../state/settings";
 import { Icon } from "../../ui/Icon";
+import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
 import { stateKey, statusVisual } from "./status";
 import "./cards.css";
@@ -48,6 +49,10 @@ export function SessionCard(props: {
   /** How many sessions are nested under this one in the list it is drawn in. */
   childCount?: number;
   layout: "detailed" | "compact";
+  selected?: boolean;
+  onSelectionAnchor?(card: HTMLButtonElement): void;
+  onToggleSelection?(id: string): void;
+  onSelectRange?(id: string, card: HTMLButtonElement): void;
   onOpen(id: string): void;
   onContextMenu(id: string, x: number, y: number): void;
 }) {
@@ -81,14 +86,35 @@ export function SessionCard(props: {
       data-session-id={s.id}
       aria-label={label}
       aria-current={open ? "true" : undefined}
+      aria-pressed={props.onToggleSelection ? Boolean(props.selected) : undefined}
       style={{ "--thread-depth": depth } as CSSProperties}
-      onClick={() => onOpen(s.id)}
+      onClick={e => {
+        if (e.shiftKey && props.onSelectRange) {
+          props.onSelectRange(s.id, e.currentTarget);
+          return;
+        }
+        props.onSelectionAnchor?.(e.currentTarget);
+        if (e.ctrlKey && props.onToggleSelection) props.onToggleSelection(s.id);
+        else onOpen(s.id);
+      }}
       onContextMenu={(e: MouseEvent) => {
         e.preventDefault();
         onContextMenu(s.id, e.clientX, e.clientY);
       }}
-      onKeyDown={menuFromKeyboard}
+      onKeyDown={e => {
+        if (e.key === " " && props.onToggleSelection && !composing(e)) {
+          e.preventDefault();
+          if (!e.repeat) {
+            props.onSelectionAnchor?.(e.currentTarget);
+            props.onToggleSelection(s.id);
+          }
+        } else menuFromKeyboard(e);
+      }}
+      onKeyUp={e => {
+        if (e.key === " " && props.onToggleSelection && !composing(e)) e.preventDefault();
+      }}
     >
+      {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
       <span className={`wst ${statusVisual(s)}`} aria-hidden="true" />
       <span className="wtx">
         <span className="w1">

@@ -40,6 +40,34 @@ pub async fn open_url(url: String) -> Result<(), String> {
     .await
 }
 
+/// Reads copied files or saves a copied image, returning the attachment paths.
+#[tauri::command]
+pub async fn attachments_from_clipboard(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        blocking(move || {
+            Ok(crate::clipboard::read_attachments(|| {
+                app.path().app_data_dir().map_err(|err| {
+                    tracing::warn!(error = %err, "could not find the app data folder");
+                    "could not find the app data folder".to_owned()
+                })
+            }))
+        })
+        .await
+        .map_err(|err| {
+            // Only a panicked reader gets here: its message stays in the log.
+            tracing::warn!(error = %err, "the clipboard reader failed");
+            "could not read the clipboard".to_owned()
+        })?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
 fn web_url(text: &str) -> Result<String, String> {
     let url = tauri::Url::parse(text).map_err(|e| format!("not a web address: {e}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {

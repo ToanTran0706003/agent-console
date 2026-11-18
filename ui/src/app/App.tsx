@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { DbSkeleton } from "../features/db/DbSkeleton";
 import { DetailsPane } from "../features/details/DetailsPane";
 import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
 import { useLedger } from "../state/ledger";
@@ -26,16 +27,19 @@ import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { TitleBar } from "./TitleBar";
+import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
 
+const DbView = lazy(() => import("../features/db/DbView"));
+
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
 export default function App() {
-  return <ErrorBoundary><AppBody /></ErrorBoundary>;
+  return <><ErrorBoundary><AppBody /></ErrorBoundary><Flash /></>;
 }
 
 function AppBody() {
@@ -80,6 +84,7 @@ function AppBody() {
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
+  useSessionKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
   // a screen reader speaks the text in the language the page says it is in (index.html starts as `vi`)
@@ -87,6 +92,9 @@ function AppBody() {
     document.documentElement.lang = language;
   }, [language]);
   useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
+  useHotkey("mod+shift+d", () => useUi.getState().setView("db"), {
+    actionId: "open-database", enabled: phase.name === "ready", allowInInput: true,
+  });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
   useHotkey(
@@ -161,11 +169,11 @@ function AppBody() {
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
         {view === "chat" && <ErrorBoundary key="chat">{openSession ? <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
+        {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}
       {(view !== "settings" || settingsFailed) && <StatusBar />}
-      <Flash />
       <Announcer />
       <Palette />
       <CreateWorktreeDialog />
@@ -185,7 +193,8 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
   const first = projects[0];
   if (!first) return;
   useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(first.id) }));
-  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id });
+  // the dialog was open underneath: keep the agent it was opened for (the new-Claude / new-Codex shortcut), only the project changes
+  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id, agent: ui.createDialog.agent });
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */

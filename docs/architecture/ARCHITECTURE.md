@@ -25,12 +25,12 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Time | `chrono` (UTC, RFC 3339 strings over IPC) | | |
 | Frontend | React 19 + TypeScript 5 (strict) + Vite | | user decision |
 | UI state | `zustand` | 5.x | small, no boilerplate |
-| Terminal view | `@xterm/xterm` + `@xterm/addon-fit` | 5.x | |
+| Terminal view | `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-search` 0.16 + `@xterm/addon-web-links` 0.12 | 5.x | the two addons: user-approved exception 18/11 (S-TM-4 find bar, Ctrl+click links) |
 | Diff view | own component over unified diff text (no library) | | |
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
-| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
+| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
 | Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects) | 0.59+ | keep-awake, no console flash, process-tree cleanup |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 

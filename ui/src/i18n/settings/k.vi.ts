@@ -25,6 +25,7 @@ export default {
   "settings.k.disableFor": "Tắt phím tắt cho {action}",
   "settings.k.unassigned": "Chưa gán",
   "settings.k.usedBy": "Đang dùng cho {actions}",
+  "settings.k.zoom": "Thu phóng giao diện",
   "settings.k.reserved": "Chọn tổ hợp có Ctrl, Alt hoặc Meta; không dùng phím hệ thống.",
   "settings.k.noMatches": "Không có phím tắt nào khớp bộ lọc.",
 };

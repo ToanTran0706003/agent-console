@@ -25,6 +25,7 @@ export function Modal(props: {
   footer?: ReactNode;
   headerStart?: ReactNode;
   closeLabel?: string;
+  closeDisabled?: boolean;
   /** Palette keeps its specialized list geometry while sharing overlay and focus behavior. */
   variant?: "palette";
   id?: string;
@@ -38,7 +39,7 @@ export function Modal(props: {
   const opener = useRef(document.activeElement as HTMLElement | null);
   const exiting = useRef<Animation | null>(null);
   function close() {
-    if (exiting.current) return;
+    if (props.closeDisabled || exiting.current) return;
     const el = dialog.current;
     if (!el?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       onClose.current();
@@ -123,7 +124,7 @@ export function Modal(props: {
             {heading}
             {closeLabel ? (
               <Tooltip content={closeLabel}>
-                <button type="button" className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} onClick={() => requestClose.current()}>
+                <button type="button" className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} disabled={props.closeDisabled} onClick={() => requestClose.current()}>
                   <Icon name="x" size={16} />
                 </button>
               </Tooltip>

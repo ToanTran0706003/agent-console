@@ -12,4 +12,11 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "J / K", labelKey: "settings.shortcut.panes" },
   { combo: "R / Enter", labelKey: "settings.shortcut.reply" },
   { combo: "O", labelKey: "settings.shortcut.open" },
+  { combo: "Ctrl Shift ArrowUp / Ctrl Shift ArrowDown", labelKey: "settings.shortcut.session-cycle" },
+  { combo: "Alt 1 / Alt 2 / Alt 3 / Alt 4 / Alt 5 / Alt 6 / Alt 7 / Alt 8 / Alt 9", labelKey: "settings.shortcut.session-number" },
+  { combo: "Ctrl Shift 0", labelKey: "settings.shortcut.focus-sessions" },
+  { combo: "Ctrl P", labelKey: "settings.shortcut.go-to-file" },
+  { combo: "", labelKey: "settings.shortcut.new-claude-session" },
+  { combo: "", labelKey: "settings.shortcut.new-codex-session" },
+  { combo: "Ctrl Shift D", labelKey: "settings.shortcut.open-database" },
 ];

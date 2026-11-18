@@ -37,6 +37,13 @@ import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { CleanupPreview } from "../bindings/CleanupPreview";
 import type { CleanupRun } from "../bindings/CleanupRun";
+import type { DbConnection } from "../bindings/DbConnection";
+import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbObject } from "../bindings/DbObject";
+import type { DbObjectKind } from "../bindings/DbObjectKind";
+import type { DbSchema } from "../bindings/DbSchema";
+import type { DbServerInfo } from "../bindings/DbServerInfo";
+import type { DbTableInfo } from "../bindings/DbTableInfo";
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -127,6 +134,8 @@ export interface Api {
   openInEditor(path: string): Promise<void>;
   /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
   openIn(id: string, path: string): Promise<void>;
+  /** Opens an HTTP or HTTPS URL in the default browser. The core rejects other schemes. */
+  openUrl(url: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
@@ -237,6 +246,11 @@ export interface Api {
   // ---- M4 composer: files ----
   /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
   pickFiles(): Promise<string[]>;
+  /**
+   * Reads clipboard file and folder paths in clipboard order, or saves a clipboard image as a PNG and returns its path.
+   * Returns `[]` if neither is present. Leaves the clipboard untouched.
+   */
+  attachmentsFromClipboard(): Promise<string[]>;
   /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
   onFileDrop(handler: (paths: string[]) => void): () => void;
 
@@ -272,4 +286,28 @@ export interface Api {
   filesRead(sessionId: string, path: string): Promise<FileRead>;
   /** The files whose path contains `query` (ignoring case, at most 300, in path order); nothing for a blank query. */
   filesFind(sessionId: string, query: string): Promise<FileMatches>;
+
+  // ---- database client (S-DB-1, S-DB-2) ----
+  /** The saved PostgreSQL connections, sorted by name. Every `db*` command rejects with a `DbError` object (see `dbError.ts`), never a string. */
+  dbConnectionsList(): Promise<DbConnection[]>;
+  /** Creates (`input.id` null) or edits a connection. `input.password`: `null` keeps the saved one, `""` removes it, other text replaces it. Rejects `invalid` (empty name, host, database or user, port 0, a colour that is not one of the six) and `not_found` (an unknown id). */
+  dbConnectionSave(input: DbConnectionInput): Promise<DbConnection>;
+  /** Removes the connection and its saved password. Rejects `not_found` for an unknown id. */
+  dbConnectionDelete(id: string): Promise<null>;
+  /** "Kiểm tra kết nối": connects with `input` (the saved password when `input.password` is `null` and `input.id` is set) and says who the server sees. Saves nothing. */
+  dbConnectionTest(input: DbConnectionInput): Promise<DbServerInfo>;
+  /** Fills a connection from a pasted `postgres://` or `postgresql://` URI, its password included. Rejects `invalid` for anything else. Saves nothing. */
+  dbParseUri(uri: string): Promise<DbConnectionInput>;
+  /** Closes the server connections the app holds open for this connection; not an error when there are none. */
+  dbDisconnect(id: string): Promise<null>;
+  /** The databases the role may connect to, by name. Connecting sets the connection's `last_used_at`. */
+  dbDatabases(connectionId: string): Promise<string[]>;
+  /** The schemas of a database: the user's first, then the system ones. */
+  dbSchemas(connectionId: string, database: string): Promise<DbSchema[]>;
+  /** What a schema holds, sorted by name: relations, sequences and routines (overloads share a name; `signature` tells them apart). Rejects `not_found` for a schema that is not there. */
+  dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]>;
+  /** The structure of a table, partitioned table, view, materialized view or foreign table: columns, indexes, constraints, triggers, estimate and size. Any other kind rejects `invalid`. */
+  dbTableInfo(connectionId: string, database: string, schema: string, name: string): Promise<DbTableInfo>;
+  /** The SQL that recreates an object. `signature` picks one overload of a routine; `null` is fine when there is only one. */
+  dbObjectDdl(connectionId: string, database: string, schema: string, name: string, kind: DbObjectKind, signature: string | null): Promise<string>;
 }

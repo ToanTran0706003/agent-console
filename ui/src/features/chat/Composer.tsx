@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -8,21 +8,36 @@ import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useUi } from "../../state/ui";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { HintLine } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { QueueCards } from "./QueueCards";
 import { filterCommands, isExact, slashQuery } from "./slash";
-import { SlashMenu } from "./SlashMenu";
+import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
 import "./composer.css";
 
 const NOTHING: Unsent = { text: "", attachments: [] };
 const NO_COMMANDS: AgentCommand[] = [];
+const NO_PATHS: string[] = [];
+const FIND_AFTER_MS = 100;
+// ponytail: one clipboard read at a time for the whole app; it outlives a composer remounted while it is pending
+let pastePending = false;
+
+function mentionAt(text: string, caret: number | null) {
+  if (caret === null) return null;
+  const match = /(?:^|\s)@([^\s"]*)$/.exec(text.slice(0, caret));
+  const query = match?.[1];
+  return query === undefined ? null : { query, start: caret - query.length - 1, end: caret };
+}
+
+const caretOf = (box: HTMLTextAreaElement) => box.selectionStart === box.selectionEnd ? box.selectionStart : null;
 
 /** `files` added to `have`, each path once. */
 const withFiles = (have: string[], files: string[]) => [...have, ...files.filter((path, i) => !have.includes(path) && files.indexOf(path) === i)];
@@ -42,29 +57,69 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const input = useRef<HTMLTextAreaElement>(null);
+  const insertedCaret = useRef<number | null>(null);
   const sending = useRef(false);
+  const imeActive = useRef(false);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
   const change = (patch: Partial<Unsent>) => useUnsent.getState().set(id, patch);
 
-  // S-CH-10: the list is open while the box has the cursor and its whole text is one slash word
+  // The focused box offers either a file mention (S-CH-4) or a whole-message slash word (S-CH-10).
   const commands = useCommands(s => s.bySession[id]) ?? NO_COMMANDS;
   const listId = useId();
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false); // Esc closed the list; the next key typed opens it again
   const [active, setActive] = useState(0);
+  const [caret, setCaret] = useState<number | null>(null);
+  const [found, setFound] = useState<{ sessionId: string; query: string; paths: string[]; error?: string } | null>(null);
   useEffect(() => {
     void useCommands.getState().load(api, id).catch(() => {}); // no list is no list: the hint says so
   }, [api, id]);
-  const word = focused && !closed ? slashQuery(text) : null;
+  const mention = focused && !closed ? mentionAt(text, caret) : null;
+  const query = mention?.query;
+  useEffect(() => {
+    setFound(null);
+    if (!query) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void api.filesFind(id, query).then(
+        ({ paths }) => { if (live) setFound({ sessionId: id, query, paths }); },
+        error => { if (live) setFound({ sessionId: id, query, paths: NO_PATHS, error: errorText(error) }); },
+      );
+    }, FIND_AFTER_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [api, id, query]);
+
+  const result = found?.sessionId === id && found.query === query ? found : null;
+  const paths = result?.paths ?? NO_PATHS;
+  const mentionStatus = query === "" ? t("composer.mention.prompt")
+    : result?.error ?? (result && paths.length === 0 ? t("composer.mention.none") : undefined);
+  const word = focused && !closed && !mention ? slashQuery(text) : null;
   const matches = word === null ? [] : filterCommands(commands, word);
-  const index = Math.min(active, Math.max(0, matches.length - 1));
+  const count = mention ? paths.length : matches.length;
+  const index = Math.min(active, Math.max(0, count - 1));
   const hint = word !== null && commands.length === 0;
   const complete = (command: AgentCommand) => {
     change({ text: `/${command.name} ` });
     input.current?.focus();
   };
+  const insertPath = (path: string) => {
+    if (!mention) return;
+    const token = /\s/.test(path) ? `@"${path}" ` : `@${path} `;
+    const nextCaret = mention.start + token.length;
+    insertedCaret.current = nextCaret;
+    change({ text: text.slice(0, mention.start) + token + text.slice(mention.end) });
+    setCaret(nextCaret);
+  };
+  useLayoutEffect(() => {
+    if (insertedCaret.current === null) return;
+    input.current?.setSelectionRange(insertedCaret.current, insertedCaret.current);
+    insertedCaret.current = null;
+  }, [text]);
   const current = () => useUnsent.getState().bySession[id] ?? NOTHING;
   const stopAgent = () => void api.sessionStop(id).catch(e => flash(errorText(e)));
 
@@ -72,11 +127,36 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   // files dropped on the window join the message of the session on screen
   useEffect(() => api.onFileDrop(attach), [api, attach]);
 
+  const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (imeActive.current) return;
+    const { files, items } = e.clipboardData;
+    // Excel and Word put a picture of the selection next to its text: text wins unless real (non-image) files
+    // were copied. Decided before preventDefault, so an empty answer never swallows a text paste.
+    const realFiles = Array.from(files ?? []).some(file => !file.type.startsWith("image/"));
+    const image = Boolean(files?.length) || Array.from(items ?? []).some(item => item.type.startsWith("image/"));
+    if (!realFiles && (!image || e.clipboardData.getData?.("text/plain"))) return;
+    e.preventDefault();
+    if (pastePending) return;
+
+    pastePending = true;
+    try {
+      const paths = await api.attachmentsFromClipboard();
+      if (paths.length > 0) attach(paths);
+    } catch (error) {
+      flash(errorText(error));
+    } finally {
+      pastePending = false;
+    }
+  };
+
   // Esc stops the agent while the box is empty. In another field (the reason of a permission card) it is that field's.
   useHotkey(
     "escape",
     e => {
+      // The hotkey listener can run before the Details pane's own listener.
+      if (dismissDetailsOnEscape(e)) return;
       if (e.target instanceof Element && e.target !== input.current && e.target.closest("input, textarea, select")) return;
+      if (e.key === "Escape" && useUi.getState().selectedSessions.size) return; // the sidebar owns Esc while a selection exists
       stopAgent();
     },
     { allowInInput: true, enabled: stop },
@@ -108,19 +188,27 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
     if (composing(e)) return;
-    const picked = matches[index];
-    if (picked && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    if (count > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      setActive((index + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+      setActive((index + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
       return;
     }
+    const tab = e.key === "Tab" && !e.shiftKey;
+    const enter = e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey;
+    if (mention && ((tab && count > 0) || (e.key === "Enter" && !e.shiftKey))) {
+      e.preventDefault();
+      const path = paths[index];
+      if (path !== undefined && (tab || enter)) insertPath(path);
+      return;
+    }
+    const picked = matches[index];
     // Tab always completes; Enter does unless the word is a whole command, which it sends (Ctrl+Enter steers what is typed)
-    if (picked && ((e.key === "Tab" && !e.shiftKey) || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !isExact(picked, word ?? "")))) {
+    if (picked && (tab || (enter && !isExact(picked, word ?? "")))) {
       e.preventDefault();
       complete(picked);
       return;
     }
-    if (e.key === "Escape" && (picked || hint)) {
+    if (e.key === "Escape" && (mention || picked || hint)) {
       e.preventDefault();
       e.stopPropagation();
       setClosed(true);
@@ -160,8 +248,12 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
           ))}
         </div>
       ) : null}
-        {matches.length > 0 ? (
-          <SlashMenu id={listId} commands={matches} active={index} onActive={setActive} onPick={complete} />
+        {mention ? (
+          <ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
+            onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />
+        ) : matches.length > 0 ? (
+          <ComposerMenu id={listId} label={t("composer.commands.label")} items={matches} active={index}
+            onActive={setActive} onPick={complete} itemKey={command => command.name} renderItem={commandRow} />
         ) : hint ? (
           <div className="slash slash-none" role="status">
             {t("composer.commands.none")}
@@ -173,16 +265,30 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
           value={text}
           aria-label={label}
           placeholder={label}
-          aria-autocomplete={commands.length > 0 ? "list" : undefined}
-          aria-controls={matches.length > 0 ? listId : undefined}
-          aria-activedescendant={matches.length > 0 ? `${listId}-${index}` : undefined}
+          aria-autocomplete="list"
+          aria-controls={mention || count > 0 ? listId : undefined}
+          aria-activedescendant={count > 0 ? `${listId}-${index}` : undefined}
           onChange={e => {
+            setCaret(caretOf(e.currentTarget));
             change({ text: e.target.value });
             setActive(0);
             setClosed(false);
           }}
           onKeyDown={onKeyDown}
-          onFocus={() => setFocused(true)}
+          onPaste={onPaste}
+          onCompositionStart={() => { imeActive.current = true; }}
+          onCompositionEnd={() => { imeActive.current = false; }}
+          onFocus={e => {
+            setCaret(caretOf(e.currentTarget));
+            setFocused(true);
+          }}
+          onSelect={e => {
+            const next = caretOf(e.currentTarget);
+            if (next !== caret) {
+              setCaret(next);
+              if (mentionAt(text, next)?.query !== query) setActive(0);
+            }
+          }}
           onBlur={() => setFocused(false)}
         />
         <ComposerToolbar sessionId={id} attach={

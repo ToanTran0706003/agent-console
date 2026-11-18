@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
+import { setLanguage } from "../i18n";
 import { FakeApi } from "./fake";
 import { defaultSeed } from "./seed";
 
@@ -16,6 +17,52 @@ function watch(api: FakeApi, id: string): AgentEvent[] {
 }
 
 const stateOf = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!.state;
+
+// S-CH-12
+test("a Claude subagent demo streams task events and keeps the session working", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const id = "s-wait";
+  const seen = watch(api, id);
+  await api.sessionSend(id, "Demo subagent", [], false);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(seen.map(e => e.type)).toEqual(["user_message", "tool_started", "task_started"]);
+  expect(stateOf(api, id)).toBe("working");
+  await vi.advanceTimersByTimeAsync(600);
+  expect(seen.slice(-2).map(e => e.type)).toEqual(["task_progress", "task_progress"]);
+  expect(stateOf(api, id)).toBe("working");
+  await vi.runAllTimersAsync();
+  expect(seen.slice(5).map(e => e.type)).toEqual(["task_finished", "tool_finished", "assistant_text", "turn_completed"]);
+  const tool = seen[1];
+  expect(tool).toMatchObject({ type: "tool_started", name: "Agent" });
+  if (tool?.type !== "tool_started") throw new Error("Expected an Agent tool");
+  expect(seen.slice(2, 7)).toEqual(Array.from({ length: 5 }, () => expect.objectContaining({ id: tool.id })));
+  expect(seen[5]).toMatchObject({ status: "completed", summary: expect.any(String) });
+  expect(stateOf(api, id)).toBe("waiting_input");
+});
+
+// S-CH-12
+test.each([
+  ["en", "vi", "Find where the orders query is called", "Looking for query files", "Reading the order tests", "Found the order list query and its related test.", "Received: Demo subagent"],
+  ["vi", "en", "Tìm nơi gọi truy vấn đơn hàng", "Đang tìm các tệp truy vấn", "Đang đọc bài kiểm thử đơn hàng", "Đã tìm thấy truy vấn danh sách đơn hàng và bài kiểm thử liên quan.", "Đã nhận: Demo subagent"],
+] as const)("a subagent demo captures the %s locale when creating events", async (lang, nextLang, description, searching, reading, summary, reply) => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const seen = watch(api, "s-wait");
+  setLanguage(lang);
+  await api.sessionSend("s-wait", "Demo subagent", [], false);
+  setLanguage(nextLang);
+  await vi.runAllTimersAsync();
+  expect(seen.slice(1, 8)).toMatchObject([
+    { type: "tool_started", input: { description, prompt: description } },
+    { type: "task_started", description },
+    { type: "task_progress", description: searching },
+    { type: "task_progress", description: reading },
+    { type: "task_finished", summary },
+    { type: "tool_finished", output_preview: summary },
+    { type: "assistant_text", text: reply },
+  ]);
+});
 
 test("fake send queues while working and drains after the echo", async () => {
   vi.useFakeTimers();

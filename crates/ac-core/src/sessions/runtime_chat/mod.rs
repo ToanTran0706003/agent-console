@@ -787,7 +787,14 @@ impl ChatRuntime {
                 &settings,
                 session.agent,
                 opts,
-                Arc::new(move |inbound| {
+                Arc::new(move |mut inbound| {
+                    if let Inbound::Event(
+                        AgentEvent::SessionStarted { run_id, .. }
+                        | AgentEvent::Exited { run_id, .. },
+                    ) = &mut inbound
+                    {
+                        *run_id = Some(callback_generation.clone());
+                    }
                     let Some(runtime) = weak.upgrade() else {
                         return;
                     };
@@ -959,7 +966,7 @@ impl ChatRuntime {
                         }
                     }
                 }
-                Inbound::Event(event @ AgentEvent::Exited { code }) => {
+                Inbound::Event(event @ AgentEvent::Exited { code, .. }) => {
                     self.cancel_pending(session_id)?;
                     sessions.append_event(session_id, event)?;
                     if !self.shutting_down.load(Ordering::Acquire)
@@ -1058,7 +1065,11 @@ impl SessionRuntime for ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.stop_locked(session_id)?;
+        if self.is_running(session_id) {
+            self.sleep_locked(session_id)?;
+        } else {
+            self.stop_locked(session_id)?;
+        }
         change()
     }
 

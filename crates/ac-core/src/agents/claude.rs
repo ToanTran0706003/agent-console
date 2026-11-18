@@ -1,6 +1,6 @@
 use super::{
     b64::b64_encode,
-    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
+    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision, TaskStatus},
     preview, ts_to_rfc3339, Attachment, Inbound, ModeChange, SpawnOptions,
 };
 use crate::model::{AgentCommand, AgentModel, PermissionMode};
@@ -14,6 +14,9 @@ pub struct ClaudeParseState {
     stream_msg: Option<String>,
     /// The session id of the last `init`: the CLI repeats it every turn, and `/clear` is what changes it.
     session_id: Option<String>,
+    /// Tool ids of the subagents started (`task_started`): the CLI also sends `task_notification` for a plain tool
+    /// that is stopped, which is not a subagent.
+    tasks: HashSet<String>,
 }
 
 /// The `commands` of the reply to `initialize` (PROTOCOLS "Slash commands"): in the agent's order, each name once,
@@ -84,6 +87,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 out.push(AgentEvent::SessionStarted {
                     agent_ref: id.into(),
                     model: v["model"].as_str().map(str::to_owned),
+                    run_id: None,
                 });
             }
         }
@@ -91,6 +95,45 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         "system" if v["subtype"] == "compact_boundary" => out.push(AgentEvent::Notice {
             text: "notice.compacted".into(),
         }),
+        "system" => {
+            if let Some(id) = v["tool_use_id"].as_str().filter(|id| !id.is_empty()) {
+                let known = st.tasks.contains(id);
+                let event = match v["subtype"].as_str() {
+                    // A subagent, or a shell the agent left running in the background; a foreground tool is
+                    // already its own tool row.
+                    Some("task_started")
+                        if v["task_type"] == "local_agent"
+                            || v["subagent_type"].is_string()
+                            || v["is_backgrounded"] == true =>
+                    {
+                        st.tasks.insert(id.into());
+                        Some(AgentEvent::TaskStarted {
+                            id: id.into(),
+                            description: v["description"].as_str().unwrap_or_default().into(),
+                            agent_type: v["subagent_type"].as_str().map(str::to_owned),
+                            background: v["is_backgrounded"].as_bool().unwrap_or_default(),
+                        })
+                    }
+                    Some("task_progress") if known => Some(AgentEvent::TaskProgress {
+                        id: id.into(),
+                        description: v["description"].as_str().unwrap_or_default().into(),
+                    }),
+                    Some("task_notification") if st.tasks.remove(id) => {
+                        Some(AgentEvent::TaskFinished {
+                            id: id.into(),
+                            status: match v["status"].as_str() {
+                                Some("completed") => TaskStatus::Completed,
+                                Some("stopped") => TaskStatus::Stopped,
+                                _ => TaskStatus::Failed,
+                            },
+                            summary: v["summary"].as_str().map(str::to_owned),
+                        })
+                    }
+                    _ => None,
+                };
+                out.extend(event);
+            }
+        }
         // /clear: the next `init` brings the new session id
         "conversation_reset" if v["trigger"] == "clear" => out.push(AgentEvent::Notice {
             text: "notice.cleared".into(),
@@ -150,6 +193,11 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 });
             }
         }
+        // ponytail: show subagent progress and omit the inner transcript. Add nesting when users ask to drill in.
+        "assistant" | "user"
+            if v["parent_tool_use_id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty()) => {}
         "assistant" => {
             if let (Some(id), Some(blocks)) = (
                 v["message"]["id"].as_str(),
@@ -543,7 +591,9 @@ impl ClaudeHandle {
                     reader_inbound(inbound);
                 }
             }),
-            Box::new(move |code| on_inbound(Inbound::Event(AgentEvent::Exited { code }))),
+            Box::new(move |code| {
+                on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
+            }),
         )?;
         process.write_line(&encode_initialize("init-1"))?;
         Ok(Self {
@@ -707,6 +757,129 @@ mod tests {
             Inbound::Event(AgentEvent::ToolFinished { ok: false, .. })
         )));
     }
+
+    // S-CH-12
+    #[test]
+    fn claude_subagent_replay_keeps_the_parent_tool_and_reports_task_activity() {
+        const ID: &str = "toolu_019uNLTzhE7DrZhsZgQxouHY";
+        let raw = include_str!("../../../../fixtures/protocol/claude-subagent.jsonl");
+        let mut st = Default::default();
+        let mut events = Vec::new();
+        for line in raw.lines() {
+            let frame: Value = serde_json::from_str(line).unwrap();
+            let parsed = parse_line(line, &mut st);
+            if frame["parent_tool_use_id"] == ID {
+                assert!(
+                    parsed.is_empty(),
+                    "inner {} leaked: {parsed:?}",
+                    frame["type"]
+                );
+            }
+            events.extend(parsed.into_iter().filter_map(|item| match item {
+                Inbound::Event(event) => Some(serde_json::to_value(event).unwrap()),
+                _ => None,
+            }));
+        }
+        let of_type = |kind: &str| {
+            events
+                .iter()
+                .filter(|e| e["type"] == kind)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of_type("task_started"),
+            [serde_json::json!({
+                "type":"task_started", "id":ID, "description":"Compute product and list folder files",
+                "agent_type":"general-purpose", "background":false
+            })]
+        );
+        let progress = of_type("task_progress");
+        assert!(progress.contains(&serde_json::json!({
+            "type":"task_progress", "id":ID, "description":"Running List files in current working directory"
+        })));
+        assert!(progress.iter().all(|e| e["id"] == ID));
+        let finished = of_type("task_finished");
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0]["id"], ID);
+        assert_eq!(finished[0]["status"], "completed");
+        assert!(finished[0]["summary"].as_str().unwrap().contains("**391**"));
+        let tools = of_type("tool_started");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], "Agent");
+        assert_eq!(tools[0]["id"], ID);
+        let results = of_type("tool_finished");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["id"], ID);
+        assert_eq!(results[0]["ok"], true);
+        let text = of_type("assistant_text");
+        assert_eq!(text.len(), 1);
+        assert_eq!(
+            text[0]["text"],
+            "17 × 23 = 391, and the folder holds `.git/`, `claude-task.jsonl`, and `err.txt`."
+        );
+    }
+
+    // S-CH-12
+    #[test]
+    fn claude_task_notifications_map_status_and_require_a_tool_use_id() {
+        use serde_json::json;
+        let mut st = Default::default();
+        for (status, expected) in [
+            ("failed", "failed"),
+            ("stopped", "stopped"),
+            ("weird", "failed"),
+        ] {
+            let started = json!({"type":"system", "subtype":"task_started", "tool_use_id":"tool", "task_type":"local_agent"});
+            parse_line(&started.to_string(), &mut st);
+            let frame = json!({
+                "type":"system", "subtype":"task_notification", "tool_use_id":"tool", "status":status
+            });
+            let parsed = parse_line(&frame.to_string(), &mut st);
+            let [Inbound::Event(event)] = parsed.as_slice() else {
+                panic!("expected one task notification event, got {parsed:?}");
+            };
+            assert_eq!(
+                serde_json::to_value(event).unwrap(),
+                json!({
+                    "type":"task_finished", "id":"tool", "status":expected, "summary":null
+                })
+            );
+        }
+        for subtype in ["task_started", "task_progress", "task_notification"] {
+            let frame = json!({"type":"system", "subtype":subtype, "task_id":"task"});
+            assert!(parse_line(&frame.to_string(), &mut st).is_empty());
+        }
+        let update = r#"{"type":"system","subtype":"task_updated","tool_use_id":"tool","patch":{"status":"completed"}}"#;
+        assert!(parse_line(update, &mut st).is_empty());
+    }
+
+    // S-CH-12
+    #[test]
+    fn claude_hides_inner_content_but_keeps_parent_text_and_permission_requests() {
+        use serde_json::json;
+        let mut st = Default::default();
+        let mut assistant = json!({"type":"assistant","parent_tool_use_id":"agent-tool",
+            "message":{"id":"m","content":[{"type":"text","text":"hello"},{"type":"thinking"},
+                {"type":"tool_use","id":"t","name":"Write","input":{"file_path":"test.txt"}}]}});
+        assert!(parse_line(&assistant.to_string(), &mut st).is_empty());
+        let permission = r#"{"type":"control_request","parent_tool_use_id":"agent-tool","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Write","input":{}}}"#;
+        assert!(matches!(
+            parse_line(permission, &mut st).as_slice(),
+            [Inbound::PermissionAsk { request_id, tool, .. }] if request_id == "r" && tool == "Write"
+        ));
+        assistant["parent_tool_use_id"] = Value::Null;
+        assert!(matches!(
+            parse_line(&assistant.to_string(), &mut st).as_slice(),
+            [
+                Inbound::Event(AgentEvent::AssistantText { id, text }),
+                Inbound::Event(AgentEvent::Thinking { .. }),
+                Inbound::Event(AgentEvent::ToolStarted { .. })
+            ] if id == "m:0" && text == "hello"
+        ));
+        assistant["parent_tool_use_id"] = json!("");
+        assert_eq!(parse_line(&assistant.to_string(), &mut st).len(), 3);
+    }
     #[test]
     fn replay_partial() {
         let all = replay("claude-partial.jsonl");
@@ -725,6 +898,28 @@ mod tests {
             replay("claude-interrupt.jsonl").last(),
             Some(Inbound::Event(AgentEvent::TurnCompleted { .. }))
         ));
+    }
+    // S-CH-12: a shell the agent left running in the background is a task too (no agent type).
+    #[test]
+    fn a_background_shell_is_a_task_without_agent_type() {
+        let mut st = Default::default();
+        let line = r#"{"type":"system","subtype":"task_started","tool_use_id":"sh","description":"npm run dev","task_type":"local_bash","is_backgrounded":true}"#;
+        assert!(matches!(
+            parse_line(line, &mut st).as_slice(),
+            [Inbound::Event(AgentEvent::TaskStarted { id, agent_type: None, background: true, .. })] if id == "sh"
+        ));
+    }
+    // S-CH-12: a stopped shell tool also gets a task_notification; only a started subagent is a task.
+    #[test]
+    fn replay_interrupt_has_no_task_events_for_a_plain_tool() {
+        assert!(!replay("claude-interrupt.jsonl").iter().any(|i| matches!(
+            i,
+            Inbound::Event(
+                AgentEvent::TaskStarted { .. }
+                    | AgentEvent::TaskProgress { .. }
+                    | AgentEvent::TaskFinished { .. }
+            )
+        )));
     }
     #[test]
     fn replay_steer() {
@@ -869,7 +1064,8 @@ mod tests {
             vec![
                 Inbound::Event(AgentEvent::SessionStarted {
                     agent_ref: "71d3acf6-6e2e-4c8a-96a6-a90e239fcd4b".into(),
-                    model: Some("claude-haiku-5-5".into())
+                    model: Some("claude-haiku-5-5".into()),
+                    run_id: None,
                 }),
                 // S-PM-1: the init line tells the mode the CLI is in
                 Inbound::Mode(PermissionMode::Ask)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { needsYou, stateKey } from "../features/sidebar/status";
-import { t } from "../i18n";
+import { t, useT } from "../i18n";
 import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
 
@@ -10,6 +10,13 @@ import { useUi } from "../state/ui";
  * on the page before anything is said in it; loading the sessions says nothing.
  */
 export function Announcer() {
+  const translate = useT();
+  const [selectedCount, setSelectedCount] = useState<number | null>(null);
+  useEffect(() => {
+    return useUi.subscribe((now, before) => {
+      if (now.selectedSessions.size !== before.selectedSessions.size) setSelectedCount(now.selectedSessions.size);
+    });
+  }, []);
   const [text, setText] = useState("");
   useEffect(
     () =>
@@ -28,8 +35,11 @@ export function Announcer() {
     [],
   );
   return (
-    <div className="sr-only" aria-live="polite" data-announcer>
-      {text}
-    </div>
+    <>
+      <div className="sr-only" aria-live="polite" data-announcer>{text}</div>
+      <div className="sr-only" aria-live="polite" aria-atomic="true" data-selection-announcer>
+        {selectedCount === null ? "" : translate("sidebar.selection.count", { n: selectedCount })}
+      </div>
+    </>
   );
 }

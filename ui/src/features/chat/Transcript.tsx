@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
@@ -11,6 +11,7 @@ import { agentError, groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
+import { TaskCard } from "./TaskCard";
 import { ToolRunGroup } from "./ToolRunGroup";
 import "./chat.css";
 
@@ -53,9 +54,21 @@ function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
 }
 
 // memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
-const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean }) {
+const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; listRef: RefObject<HTMLDivElement | null> }) {
   const t = useT();
-  const { sessionId, block, first, last } = props;
+  const { sessionId, block, first, last, listRef } = props;
+  const hadToolFocus = useRef(false);
+  // Record focus before React removes the expand button. A background task takes the same block key.
+  const trackToolButton = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => { hadToolFocus.current = button.ownerDocument.activeElement === button; };
+  }, []);
+  useLayoutEffect(() => {
+    if (block.kind === "task" && hadToolFocus.current) {
+      hadToolFocus.current = false;
+      listRef.current?.focus({ preventScroll: true });
+    }
+  }, [block.kind, listRef]);
   switch (block.kind) {
     case "user":
       return block.item.event.type === "user_message" ? (
@@ -76,7 +89,9 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <Line text={title} bad detail={detail} />;
     }
     case "tools":
-      return <ToolRunGroup block={block} />;
+      return <ToolRunGroup block={block} expandRef={trackToolButton} />;
+    case "task":
+      return <TaskCard block={block} />;
     case "turn-diff":
       return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
         <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>
@@ -130,10 +145,11 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
   const boundary = chat.mark_new ? lastSeen : null;
   const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs, boundary), [items, chat.turn_diffs, boundary]);
-  const firstUnseen = boundary !== null ? blocks.findIndex(block => keyOf(block) > boundary) : -1;
+  const firstUnseen = boundary !== null ? blocks.findIndex(block => (block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1;
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const [behind, setBehind] = useState(false);
+  const [behind, setBehind] = useState<number | null>(null);
+  const previousItems = useRef(items);
   const sent = useRef(props.sendCount);
   // ponytail: the newest blocks only; a "Mới" line older than them shows once the reader asks for earlier blocks
   const [limit, setLimit] = useState(PAGE);
@@ -143,25 +159,38 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
+    const previous = previousItems.current;
+    previousItems.current = items;
     const sending = sent.current !== props.sendCount;
     sent.current = props.sendCount;
     if (sending && chat.scroll_on_send) following.current = true;
-    if (following.current) { list.scrollTop = list.scrollHeight - list.clientHeight; setBehind(false); }
-    else setBehind(true);
-  }, [blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
+    if (following.current) {
+      list.scrollTop = list.scrollHeight - list.clientHeight;
+      setBehind(null);
+    } else {
+      let added = 0;
+      // A block's key is the item that opened it. Later events can update that block in place.
+      // compare by seq, not identity: a re-fetch of the same session brings the same items as new objects
+      if (items.length > previous.length && items[previous.length - 1]?.seq === previous.at(-1)?.seq) {
+        const appended = new Set(items.slice(previous.length).map(item => item.seq));
+        for (let i = blocks.length - 1; i >= 0 && appended.has(keyOf(blocks[i]!)); i--) added++;
+      }
+      setBehind(n => (n ?? 0) + added);
+    }
+  }, [items, blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
 
   const onScroll = () => {
     const list = listRef.current;
     if (!list) return;
     following.current = list.scrollHeight - list.scrollTop - list.clientHeight <= NEAR_BOTTOM;
-    if (following.current) setBehind(false);
+    if (following.current) setBehind(null);
   };
   const jump = () => {
     const list = listRef.current;
     if (!list) return;
     list.scrollTop = list.scrollHeight - list.clientHeight;
     following.current = true;
-    setBehind(false);
+    setBehind(null);
     list.focus({ preventScroll: true }); // the pill goes away with the focus on it: the transcript takes it, not the page
   };
   const earlier = () => {
@@ -183,14 +212,15 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         {blocks.map((block, i) => i < start ? null : (
           <Fragment key={keyOf(block)}>
             {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
-            <BlockView sessionId={props.sessionId} block={block} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+            <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
           </Fragment>
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>
-      {behind ? (
+      {behind !== null ? (
         <button type="button" className="btn btn-default btn-sm tr-jump" onClick={jump}>
-          {t("transcript.jump")}
+          <Icon name="chevd" size={12} />
+          <span>{behind === 0 ? t("transcript.jump") : t("transcript.jumpCount", { n: behind > 99 ? "99+" : behind })}</span>
         </button>
       ) : null}
     </div>

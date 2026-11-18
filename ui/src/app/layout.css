@@ -33,6 +33,7 @@
   color: var(--muted-foreground);
   text-align: center;
 }
+#root:has(> .error-state-page) { display: grid; }
 .main-empty h1 { margin: 0; color: var(--foreground); font-size: 15px; line-height: 20px; font-weight: 600; }
 .main-empty p { margin: 0; font-size: 13px; line-height: 18px; }
 .main-git-warning { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); width: max-content; max-width: calc(100vw - var(--railw) - 48px); color: var(--status-warning-text); }
@@ -45,6 +46,7 @@
   background: var(--card);
   border-left: 1px solid var(--border);
 }
+/* Keep in sync with DETAILS_OVERLAY in features/details/DetailsPane.tsx. */
 @media (max-width: 1099px) {
   .app.details-open { grid-template-columns: var(--railw) minmax(0, 1fr); }
   .details {

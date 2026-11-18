@@ -49,6 +49,20 @@ it("shows who owns a conflicting chord and blocks saving it", async () => {
 });
 
 // S-SE-6
+it.each([
+  { key: "0", code: "Digit0", ctrlKey: true },
+  { key: "=", code: "Equal", ctrlKey: true },
+  { key: "-", code: "Minus", ctrlKey: true },
+])("rejects Ctrl+$key for New Claude session because it is used by Interface zoom", async chord => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const button = await screen.findByRole("button", { name: "Change shortcut for New Claude session" });
+  await user.click(button);
+  fireEvent.keyDown(button, chord);
+  expect(screen.getByRole("alert")).toHaveTextContent("Used by Interface zoom");
+  expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
+});
+
+// S-SE-6
 it("Backspace disables and Reset restores the default while retaining unrelated settings", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   await screen.findByText("Ctrl+K");
@@ -110,7 +124,8 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   expect(screen.getByText("Create worktree")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
-  expect(entries).toHaveLength(12);
+  expect(entries).toHaveLength(19);
+  expect(entries).toContainEqual(expect.objectContaining({ titleKey: "settings.shortcut.open-database" }));
   expect(entries.every(entry => (entry.keywords?.length ?? 0) >= 3)).toBe(true);
   const filters = screen.getByRole("radiogroup", { name: "Shortcut status filters" });
   expect(within(filters).getByRole("radio", { name: "Conflicts" })).toHaveAttribute("aria-checked", "true");
@@ -141,8 +156,8 @@ it("changing an alternate paired binding keeps the other slot", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   const button = await screen.findByRole("button", { name: "Change D shortcut for Allow / deny permission" });
   await user.click(button);
-  fireEvent.keyDown(button, { key: "D", ctrlKey: true, shiftKey: true });
-  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: { permission: ["A", "Ctrl+Shift+D"] }, terminal_policy: "app_first" } }] }));
+  fireEvent.keyDown(button, { key: "Y", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: { permission: ["A", "Ctrl+Shift+Y"] }, terminal_policy: "app_first" } }] }));
 });
 
 // S-SE-6
@@ -199,5 +214,35 @@ it("send and steer show their keys without a Change button", async () => {
     expect(row.querySelector(".shortcuts-change")).toBeNull();
     expect(row.querySelector("kbd")).not.toBeNull();
   }
-  expect(screen.queryByText("New Claude session")).toBeNull();
+});
+
+// S-GL-4
+it("shows session controls, displays arrow glyphs, and records and resets unassigned agent shortcuts", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  expect(await screen.findByText("Previous / next session")).toBeVisible();
+  expect(screen.getByText("Ctrl+Shift+↑")).toHaveClass("kbd");
+  expect(screen.getByText("Ctrl+Shift+↓")).toHaveClass("kbd");
+  expect(screen.getByText("Open session 1–9")).toBeVisible();
+  expect(screen.getByText("Focus the session list")).toBeVisible();
+  expect(screen.getByText("Go to file")).toBeVisible();
+  for (const name of ["New Claude session", "New Codex session"]) {
+    expect(within(screen.getByText(name).closest("[data-row]") as HTMLElement).getByText("Unassigned")).toBeVisible();
+  }
+
+  const claude = "New Claude session";
+  await user.click(change(claude));
+  fireEvent.keyDown(change(claude), { key: "p", ctrlKey: true });
+  expect(screen.getByRole("alert")).toHaveTextContent("Used by Go to file");
+  fireEvent.keyDown(change(claude), { key: ")", code: "Digit0", ctrlKey: true, shiftKey: true });
+  expect(screen.getByRole("alert")).toHaveTextContent("Used by Focus the session list");
+  expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
+  fireEvent.keyDown(change(claude), { key: "ArrowLeft", ctrlKey: true });
+  expect(await screen.findByText("Ctrl+←")).toHaveClass("kbd");
+  expect(useSettings.getState().settings?.shortcuts.bindings["new-claude-session"]).toEqual(["Ctrl+ArrowLeft"]);
+  await user.click(screen.getByRole("button", { name: `Reset ${claude} to default` }));
+  await waitFor(() => expect(within(screen.getByText(claude).closest("[data-row]") as HTMLElement).getByText("Unassigned")).toBeVisible());
+  act(() => setLanguage("vi"));
+  for (const label of ["Phiên trước / phiên sau", "Mở phiên số 1–9", "Chuyển tới danh sách phiên", "Đi tới tệp", "Phiên Claude mới", "Phiên Codex mới"]) {
+    expect(screen.getByText(label)).toBeVisible();
+  }
 });
