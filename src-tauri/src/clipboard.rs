@@ -20,8 +20,8 @@ mod win {
         WICBitmapEncoderNoCache, WICDecodeMetadataCacheOnLoad,
     };
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED, STREAM_SEEK_END, STREAM_SEEK_SET,
+        CoCreateInstance, CoIncrementMTAUsage, CLSCTX_INPROC_SERVER, STREAM_SEEK_END,
+        STREAM_SEEK_SET,
     };
     use windows::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -145,21 +145,17 @@ mod win {
         }
     }
 
-    struct Com;
-
-    impl Com {
-        fn initialize() -> windows::core::Result<Self> {
-            // SAFETY: the guard balances a successful COM initialization on this thread.
-            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
-            Ok(Self)
-        }
-    }
-
-    impl Drop for Com {
-        fn drop(&mut self) {
-            // SAFETY: COM was initialized successfully on this thread.
-            unsafe { CoUninitialize() };
-        }
+    /// Keeps the process-wide multithreaded COM apartment alive for WIC, from the first paste until the app exits.
+    /// ponytail: never released. A per-call CoInitializeEx/CoUninitialize let a thread tear the MTA down while another
+    /// thread still used it (STATUS_ACCESS_VIOLATION in the parallel test run).
+    pub(super) fn ensure_mta() -> windows::core::Result<()> {
+        static MTA: std::sync::OnceLock<windows::core::HRESULT> = std::sync::OnceLock::new();
+        // SAFETY: CoIncrementMTAUsage has no preconditions; the cookie is deliberately never released.
+        MTA.get_or_init(|| {
+            unsafe { CoIncrementMTAUsage() }
+                .map_or_else(|e| e.code(), |_| windows::core::HRESULT(0))
+        })
+        .ok()
     }
 
     pub(super) fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
@@ -270,7 +266,7 @@ mod win {
     }
 
     fn encode_png(bitmap: &[u8]) -> windows::core::Result<Vec<u8>> {
-        let _com = Com::initialize()?;
+        ensure_mta()?;
         let error = || windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL);
         // SAFETY: COM is initialized on this thread. Bitmap bytes fit the stream's u32 length
         // and all buffers and interfaces live for the calls that use them.
@@ -580,15 +576,8 @@ mod tests {
         use windows::Win32::UI::Shell::SHCreateMemStream;
 
         assert!(is_png(png));
-        struct Com;
-        impl Drop for Com {
-            fn drop(&mut self) {
-                unsafe { CoUninitialize() };
-            }
-        }
+        super::win::ensure_mta().unwrap();
         unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
-            let _com = Com;
             let factory: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
             let stream = SHCreateMemStream(Some(png)).unwrap();
