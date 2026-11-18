@@ -1,0 +1,84 @@
+//! Orca appearance.12 (S-SE-8): with "Thu nhỏ xuống khay khi đóng" on, closing the main window hides it and puts an
+//! icon in the tray, so running sessions go on. A click on the icon, its "Open" item, or launching the app again
+//! brings the window back; "Quit" quits. The icon lives only while the window is hidden.
+use ac_core::model::Language;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, Window};
+
+const ID: &str = "main";
+
+/// The settings, when the core is open: whether a close should hide, and the language of the tray menu.
+fn settings(app: &AppHandle) -> Option<ac_core::model::Settings> {
+    app.try_state::<crate::state::AppState>()?
+        .core
+        .settings
+        .get()
+        .ok()
+}
+
+/// Whether closing `window` should hide it to the tray instead of quitting.
+pub fn hides_on_close(window: &Window) -> bool {
+    settings(window.app_handle()).is_some_and(|s| s.appearance.minimize_to_tray_on_close)
+}
+
+pub fn hide(window: &Window) -> tauri::Result<()> {
+    let app = window.app_handle();
+    if app.tray_by_id(ID).is_none() {
+        let vi = settings(app).is_none_or(|s| s.language == Language::Vi);
+        let open = MenuItem::with_id(
+            app,
+            "open",
+            if vi {
+                "Mở Agent Console"
+            } else {
+                "Open Agent Console"
+            },
+            true,
+            None::<&str>,
+        )?;
+        let quit = MenuItem::with_id(
+            app,
+            "quit",
+            if vi { "Thoát" } else { "Quit" },
+            true,
+            None::<&str>,
+        )?;
+        let mut tray = TrayIconBuilder::with_id(ID)
+            .tooltip("Agent Console")
+            .menu(&Menu::with_items(app, &[&open, &quit])?)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| match event.id.as_ref() {
+                "open" => show(app),
+                "quit" => app.exit(0), // RunEvent::Exit stops the sessions
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    show(tray.app_handle());
+                }
+            });
+        if let Some(icon) = app.default_window_icon() {
+            tray = tray.icon(icon.clone());
+        }
+        tray.build(app)?;
+    }
+    window.hide()
+}
+
+/// Brings the main window back (from the tray, or when the app is launched again) and drops the tray icon.
+pub fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        for result in [window.show(), window.unminimize(), window.set_focus()] {
+            if let Err(e) = result {
+                tracing::warn!("could not bring the window back: {e}");
+            }
+        }
+    }
+    let _ = app.remove_tray_by_id(ID);
+}
