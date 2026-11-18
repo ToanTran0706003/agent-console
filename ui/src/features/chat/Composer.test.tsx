@@ -75,6 +75,36 @@ test("pasting plain text leaves the browser's default paste alone", async () => 
   expect(api.calls.some(c => c.name === "attachmentsFromClipboard")).toBe(false);
 });
 
+// S-CH-4: Excel and Word put a picture of the selection next to its text; the text is what the user meant
+test("text with a picture next to it (Excel cells) pastes as text and never reads the native clipboard", async () => {
+  const { api } = await renderChat("s-wait");
+  const picture = new File(["png"], "image.png", { type: "image/png" });
+
+  expect(fireEvent.paste(box(), {
+    clipboardData: {
+      files: [picture],
+      items: [{ kind: "string", type: "text/plain" }, { kind: "file", type: "image/png" }],
+      getData: (type: string) => type === "text/plain" ? "Mã\tSố lượng\nA1\t3" : "",
+    },
+  })).toBe(true);
+  expect(api.calls.some(c => c.name === "attachmentsFromClipboard")).toBe(false);
+});
+
+// S-CH-4
+test("an image without text (a screenshot) reads the native clipboard", async () => {
+  const { api } = await renderChat("s-wait");
+  api.clipboardPaths = ["C:\\data\\pasted\\screen.png"];
+
+  expect(fireEvent.paste(box(), {
+    clipboardData: {
+      files: [new File(["png"], "image.png", { type: "image/png" })],
+      items: [{ kind: "file", type: "image/png" }],
+      getData: () => "",
+    },
+  })).toBe(false);
+  expect(await screen.findByText("screen.png")).toBeInTheDocument();
+});
+
 // S-CH-4
 test("a clipboard command rejection flashes its message and permits retry", async () => {
   const { api } = await renderChat("s-wait");
