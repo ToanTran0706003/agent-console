@@ -189,6 +189,12 @@
   scrollbar-width: none;
   font-family: var(--chat-font, var(--font-sans));
 }
+/* a long transcript starts with its newest blocks; this asks for the earlier ones */
+.tr-earlier {
+  flex: none;
+  align-self: center;
+  margin: 16px 0 8px;
+}
 .tr-new {
   display: flex;
   flex: none;

@@ -255,6 +255,15 @@ test("a pty that cannot start is flashed", async () => {
   await waitFor(() => expect(useFlash.getState().text).toBe("The system cannot find the file specified."));
 });
 
+// S-SE-3: the PTY cap's refusal speaks the interface language (the core's text is English; E2E_SETTINGS.md).
+test("the terminal cap refusal is flashed in the interface language", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  api.failNext("ptyOpen", "Too many terminals open (limit 3). Close one or raise the limit in Settings.");
+  renderWithApi(<TerminalView session={terminalSession()} />, api);
+  await waitFor(() => expect(useFlash.getState().text).toBe("Đã mở quá nhiều terminal (giới hạn 3). Hãy đóng bớt hoặc tăng giới hạn trong Cài đặt."));
+});
+
 test("a write or a resize to a pty that has exited is not an error to show", async () => {
   const api = new FakeApi();
   renderWithApi(<TerminalView session={terminalSession()} />, api);
