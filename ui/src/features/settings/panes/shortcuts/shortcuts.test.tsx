@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
@@ -14,8 +14,145 @@ import App from "../../../../app/App";
 import { FakeApi } from "../../../../ipc/fake";
 import { shortcutActions } from "./actions";
 import { useHotkey } from "../../../../ui/hotkeys";
+import { keybindingMessage, parentFolder } from "./index";
+import type { KeybindingsReload } from "../../../../bindings/KeybindingsReload";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-6
+it.each([
+  ["unknown shortcut action: custom.action", "Unknown shortcut action: custom.action", "Thao tác phím tắt không xác định: custom.action"],
+  ["invalid shortcut combo: Ctrl+Bad", "Invalid shortcut combination: Ctrl+Bad", "Tổ hợp phím tắt không hợp lệ: Ctrl+Bad"],
+  ["bindings must be an array of shortcut strings", "Bindings must be an array of shortcut strings.", "Danh sách phím tắt phải là một mảng các chuỗi tổ hợp phím."],
+  ["bindings must be an object", "Bindings must be an object.", "Các phím tắt phải được khai báo dưới dạng đối tượng."],
+  ["terminal_policy must be app_first or terminal_first", "Terminal priority must be app_first or terminal_first.", "Thứ tự ưu tiên terminal phải là app_first hoặc terminal_first."],
+  ["could not read keybindings file: Access denied: C:\\keys.json", "Could not read keybindings file: Access denied: C:\\keys.json", "Không thể đọc tệp phím tắt: Access denied: C:\\keys.json"],
+  ["could not parse keybindings file: expected object: line 2", "Could not parse keybindings file: expected object: line 2", "Không thể phân tích tệp phím tắt: expected object: line 2"],
+  ["keybindings file must contain a JSON object", "The keybindings file must contain a JSON object.", "Tệp phím tắt phải chứa một đối tượng JSON."],
+  ["keybindings file is larger than 256 KiB", "The keybindings file is larger than 256 KiB.", "Tệp phím tắt vượt quá 256 KiB."],
+  ["unrecognized backend message", "unrecognized backend message", "unrecognized backend message"],
+])("localizes the keybindings message %s in both languages", (message, english, vietnamese) => {
+  expect(keybindingMessage(message, t)).toBe(english);
+  setLanguage("vi");
+  expect(keybindingMessage(message, t)).toBe(vietnamese);
+});
+
+// S-SE-6
+it.each([
+  ["C:\\Users\\you\\keybindings.json", "C:\\Users\\you"],
+  ["C:/Users/you/keybindings.json", "C:/Users/you"],
+  ["C:\\keybindings.json", "C:\\"],
+  ["/keybindings.json", "/"],
+  ["keybindings.json", "."],
+])("parent folder of %s is %s", (path, parent) => {
+  expect(parentFolder(path)).toBe(parent);
+});
+
+// S-SE-6
+it.each(["C:\\Users\\you\\keybindings.json", "C:/Users/you/keybindings.json"])("shows the file path and opens and reveals %s", async path => {
+  const api = new FakeApi();
+  vi.spyOn(api, "keybindingsPath").mockResolvedValue(path);
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  expect(await screen.findByText(path)).not.toHaveAttribute("title");
+  expect(screen.getByRole("heading", { name: "Keyboard shortcuts", level: 3 })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Shortcuts", level: 2 })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Global", level: 3 })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.click(screen.getByRole("button", { name: "Reveal" }));
+  expect(api.calls).toContainEqual({ name: "openInEditor", args: [path] });
+  expect(api.calls).toContainEqual({ name: "openFolder", args: [parentFolder(path)] });
+  expect(api.keybindingsPath).toHaveBeenCalledTimes(1);
+});
+
+// S-SE-6
+it("reload clears the result, stays busy, reports success, and keeps focus", async () => {
+  const api = new FakeApi();
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  const reload = await screen.findByRole("button", { name: "Reload" });
+  const status = screen.getByRole("status");
+  expect(status).toBeEmptyDOMElement();
+  await user.click(reload);
+  expect(await screen.findByText("Reloaded: 0 applied.")).toHaveAttribute("role", "status");
+  expect(screen.getByRole("status")).toBe(status);
+  let finish!: (value: KeybindingsReload) => void;
+  vi.spyOn(api, "keybindingsReload").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  await user.click(reload);
+  expect(reload).toBeDisabled();
+  expect(reload).toHaveAttribute("aria-busy", "true");
+  expect(screen.queryByText("Reloaded: 0 applied.")).toBeNull();
+  expect(status).toBeEmptyDOMElement();
+  await act(async () => finish({ applied: 2, invalid: [] }));
+  expect(await screen.findByText("Reloaded: 2 applied.")).toHaveAttribute("aria-live", "polite");
+  expect(reload).toBeEnabled();
+  expect(reload).toHaveFocus();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// S-SE-6
+it("reload lists every issue and rejected errors preserve bindings", async () => {
+  const api = new FakeApi();
+  api.keybindingsReloadResult = { applied: 1, invalid: [
+    { action: "palette", binding: "Bad", reason: "invalid shortcut combo: Bad" },
+    { action: null, binding: null, reason: "bindings must be an object" },
+  ] };
+  const before = structuredClone(api.seed.settings.shortcuts);
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  const reload = await screen.findByRole("button", { name: "Reload" });
+  await user.click(reload);
+  const status = await screen.findByText("1 applied, 2 not applied:");
+  const region = status.closest('[role="status"]') as HTMLElement;
+  expect(region).toHaveAttribute("aria-live", "polite");
+  const issues = within(region).getAllByRole("listitem");
+  expect(issues).toHaveLength(2);
+  expect(issues[0]).toHaveTextContent("palette — Bad: Invalid shortcut combination: Bad");
+  expect(issues[1]).toHaveTextContent("(file): Bindings must be an object.");
+  act(() => setLanguage("vi"));
+  expect(issues[0]).toHaveTextContent("palette — Bad: Tổ hợp phím tắt không hợp lệ: Bad");
+  expect(issues[1]).toHaveTextContent("(tệp): Các phím tắt phải được khai báo dưới dạng đối tượng.");
+  api.failNext("keybindingsReload", "could not parse keybindings file: bad JSON");
+  await user.click(reload);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Không thể phân tích tệp phím tắt: bad JSON");
+  expect(screen.queryByText("1 applied, 2 not applied:")).toBeNull();
+  expect(api.seed.settings.shortcuts).toEqual(before);
+  expect(reload).toHaveFocus();
+});
+
+// S-SE-6
+it.each(["Open", "Reveal"])("%s failures are inline alerts", async name => {
+  const api = new FakeApi();
+  api.failNext(name === "Open" ? "openInEditor" : "openFolder", "file action failed");
+  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  await screen.findByText(await api.keybindingsPath());
+  await user.click(screen.getByRole("button", { name }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("file action failed");
+});
+
+// S-SE-6
+it("reserves path height while loading and allows reload after path failure", async () => {
+  const api = new FakeApi();
+  let fail!: (error: Error) => void;
+  vi.spyOn(api, "keybindingsPath").mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+  renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  await screen.findByRole("button", { name: "Reload" });
+  expect(document.querySelector(".shortcuts-file-path")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+  await act(async () => fail(new Error("path unavailable")));
+  expect(await screen.findByRole("alert")).toHaveTextContent("path unavailable");
+  expect(document.querySelector(".shortcuts-file-path")).toBeNull();
+  expect(screen.getByRole("button", { name: "Reveal" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
+});
+
+// S-SE-6
+it("file copy has matching localized keys without forbidden terms", () => {
+  const entries = Object.entries(en).filter(([key]) => key.startsWith("settings.k.file."));
+  expect(entries.length).toBeGreaterThan(0);
+  for (const [key, text] of entries) {
+    const translated = viCopy[key as keyof typeof viCopy];
+    expect(translated).toBeTruthy();
+    expect(`${text} ${translated}`).not.toMatch(/tác tử|Orca/i);
+  }
+});
 
 const PALETTE = "Jump to sessions, projects and settings";
 const change = (name = PALETTE) => screen.getByRole("button", { name: `Change shortcut for ${name}` });
