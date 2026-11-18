@@ -49,7 +49,7 @@ test("'Jump to latest' gives the focus to the transcript as it goes away", async
   list.scrollTop = 0;
   fireEvent.scroll(list);
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: { seq: 99, at: "2026-11-18T09:00:00Z", event: { type: "assistant_text", id: "m:9", text: "news" } } }));
-  await user.click(screen.getByRole("button", { name: "Jump to latest" }));
-  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "1 new message" }));
+  expect(screen.queryByRole("button", { name: /new messages?|Jump to latest/ })).toBeNull();
   expect(list).toHaveFocus();
 });
