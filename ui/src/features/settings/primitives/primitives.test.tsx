@@ -158,3 +158,18 @@ it("S-SE-2 Segmented exposes radios with one tab stop and arrow navigation skips
   expect(change).toHaveBeenLastCalledWith("c");
   expect(screen.getByRole("radio", { name: "C" })).toHaveFocus();
 });
+
+// S-SE-2
+it.each(["ArrowRight", "ArrowLeft"])("Segmented keeps a disabled saved choice and allows Tab then %s from the first enabled choice", async key => {
+  const change = vi.fn();
+  const { user } = renderWithApi(<Segmented label="Choice" value="b" options={[
+    { value: "a", label: "A" }, { value: "b", label: "B", disabled: true }, { value: "c", label: "C" }, { value: "d", label: "D" },
+  ]} onChange={change} />);
+  expect(screen.getByRole("radio", { name: "B" })).toHaveAttribute("aria-checked", "true");
+  expect(change).not.toHaveBeenCalled();
+  await user.tab();
+  expect(screen.getByRole("radio", { name: "A" })).toHaveFocus();
+  await user.keyboard(`{${key}}`);
+  expect(change).toHaveBeenLastCalledWith(key === "ArrowRight" ? "c" : "d");
+  expect(screen.getByRole("radio", { name: key === "ArrowRight" ? "C" : "D" })).toHaveFocus();
+});

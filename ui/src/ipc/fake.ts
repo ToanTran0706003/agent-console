@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { BackgroundError } from "../bindings/BackgroundError";
 import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
 import type { PtyInfo } from "../bindings/PtyInfo";
@@ -797,6 +798,13 @@ export class FakeApi implements Api {
 
   async openUrl(url: string): Promise<void> {
     this.log("openUrl", url);
+  }
+
+  availableShells: AvailableShells = { windows_powershell: true, powershell7: true, git_bash: true, cmd: true };
+
+  async terminalAvailableShells(): Promise<AvailableShells> {
+    this.log("terminalAvailableShells");
+    return structuredClone(this.availableShells);
   }
 
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */

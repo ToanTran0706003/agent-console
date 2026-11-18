@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { t } from "../i18n";
 import type { Account } from "../bindings/Account";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -228,6 +229,10 @@ export class TauriApi implements Api {
 
   openUrl(url: string): Promise<void> {
     return invoke<void>("open_url", { url });
+  }
+
+  terminalAvailableShells(): Promise<AvailableShells> {
+    return invoke<AvailableShells>("terminal_available_shells");
   }
 
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
