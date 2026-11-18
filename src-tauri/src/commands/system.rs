@@ -48,7 +48,10 @@ pub async fn attachments_from_clipboard(app: tauri::AppHandle) -> Result<Vec<Str
         use tauri::Manager;
         blocking(move || {
             Ok(crate::clipboard::read_attachments(|| {
-                app.path().app_data_dir().map_err(|err| err.to_string())
+                app.path().app_data_dir().map_err(|err| {
+                    tracing::warn!(error = %err, "could not find the app data folder");
+                    "could not find the app data folder".to_owned()
+                })
             }))
         })
         .await?
