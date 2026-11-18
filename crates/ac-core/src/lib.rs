@@ -191,9 +191,14 @@ impl Core {
         #[cfg(not(any(test, feature = "testing")))]
         let secrets = Arc::new(pgclient::secrets::KeyringStore);
         let pg = pgclient::PgClient::new(db.clone(), secrets, rt.handle().clone());
-        let db_bridge = Arc::new(pgclient::bridge::BridgeServer::new(Arc::new(|_| {
-            Box::pin(async { Err("the database tools are not available yet".into()) })
-        })));
+        let db_bridge = Arc::new(pgclient::bridge::BridgeServer::new(
+            pgclient::agent::tool_handler(
+                Arc::clone(&projects),
+                Arc::downgrade(&sessions),
+                pg.clone(),
+                sink.clone(),
+            ),
+        ));
         let bridge_launch = Arc::new(sessions::hooks::spawn::SessionBridge::new(
             db_bridge.clone(),
             Arc::clone(&projects),
@@ -424,5 +429,32 @@ impl Drop for Core {
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
         }
+    }
+}
+
+#[cfg(test)]
+mod pgclient_agent_tests {
+    use super::*;
+    use crate::pgclient::bridge::ToolCall;
+
+    // S-DB-4
+    #[test]
+    fn handler_refuses_queries_without_a_bound_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), Arc::new(crate::events::NullSink)).unwrap();
+        let result = core
+            .rt
+            .as_ref()
+            .unwrap()
+            .block_on(core.db_bridge.call_for_test(ToolCall {
+                session_id: "missing-session".into(),
+                tool: "db_query".into(),
+                arguments: serde_json::json!({"sql": "SELECT 1"}),
+                tool_use_id: None,
+            }));
+        assert_eq!(
+            result.unwrap_err(),
+            "no database is bound to this project for agents"
+        );
     }
 }

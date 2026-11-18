@@ -235,6 +235,16 @@ pub struct DbColumnMeta {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct DbAgentResult {
+    pub columns: Vec<DbColumnMeta>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct DbResult {
     pub statement: u32,
     pub keyword: String,

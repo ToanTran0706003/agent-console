@@ -28,21 +28,28 @@ pub(super) async fn connect(endpoint: Endpoint<'_>, database: &str) -> Result<Cl
 pub(super) async fn connect_raw(
     endpoint: Endpoint<'_>,
     database: &str,
-) -> Result<
-    (
-        Client,
-        Connection<Socket, postgres_native_tls::TlsStream<Socket>>,
-        MakeTlsConnector,
-    ),
-    DbError,
-> {
+) -> Result<RawConnection, DbError> {
+    connect_raw_with_name(endpoint, database, "Agent Console").await
+}
+
+type RawConnection = (
+    Client,
+    Connection<Socket, postgres_native_tls::TlsStream<Socket>>,
+    MakeTlsConnector,
+);
+
+pub(super) async fn connect_raw_with_name(
+    endpoint: Endpoint<'_>,
+    database: &str,
+    application_name: &str,
+) -> Result<RawConnection, DbError> {
     let mut config = Config::new();
     config
         .host(endpoint.host)
         .port(endpoint.port)
         .user(endpoint.user)
         .dbname(database)
-        .application_name("Agent Console")
+        .application_name(application_name)
         .options("-c standard_conforming_strings=on -c client_encoding=UTF8")
         .keepalives_idle(Duration::from_secs(60))
         .ssl_mode(match endpoint.sslmode {
@@ -67,6 +74,22 @@ pub(super) async fn connect_raw(
                 )
             })??;
     Ok((client, connection, tls))
+}
+
+/// Keep the PostgreSQL lexer aligned with the app's script guard.
+pub(super) async fn verify_startup(client: &Client) -> Result<(), DbError> {
+    let settings = client.query_one(
+        "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')",
+        &[],
+    ).await?;
+    if settings.try_get::<_, Option<&str>>(0)? != Some("on")
+        || settings.try_get::<_, Option<&str>>(1)? != Some("UTF8")
+    {
+        return Err(DbError::internal(
+            "the server did not accept standard_conforming_strings = on and client_encoding = UTF8; the run was refused",
+        ));
+    }
+    Ok(())
 }
 
 fn tls_connector(mode: DbSslMode) -> Result<TlsConnector, DbError> {

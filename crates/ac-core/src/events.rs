@@ -4,6 +4,17 @@ use crate::model::{
     AgentCommand, AgentModel, LedgerBadge, Project, QueuedMessage, Session, Settings,
     TranscriptItem, UsageSnapshot,
 };
+use crate::pgclient::model::DbHistoryEntry;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DbAgentQueryEvent {
+    /// Empty when the call has no saved connection.
+    pub connection_id: String,
+    pub entry: DbHistoryEntry,
+    pub tool: String,
+    pub tool_use_id: Option<String>,
+}
 
 /// Something the core tells the UI about. Each milestone adds its own variants
 /// (ARCHITECTURE §6.2): settings, projects, sessions and persisted transcript items.
@@ -45,6 +56,12 @@ pub enum CoreEvent {
         session_id: String,
         models: Vec<AgentModel>,
     },
+    DbAgentQuery {
+        connection_id: String,
+        entry: DbHistoryEntry,
+        tool: String,
+        tool_use_id: Option<String>,
+    },
 }
 
 impl CoreEvent {
@@ -63,6 +80,7 @@ impl CoreEvent {
             CoreEvent::CommandsChanged { .. } => "commands-changed",
             CoreEvent::LoginEnded { .. } => "login-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
+            CoreEvent::DbAgentQuery { .. } => "db://agent-query",
         }
     }
 
@@ -98,6 +116,15 @@ impl CoreEvent {
             CoreEvent::ModelsChanged { session_id, models } => {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
+            CoreEvent::DbAgentQuery {
+                connection_id,
+                entry,
+                tool,
+                tool_use_id,
+            } => serde_json::json!({
+                "connection_id": connection_id, "entry": entry, "tool": tool,
+                "tool_use_id": tool_use_id
+            }),
         }
     }
 }

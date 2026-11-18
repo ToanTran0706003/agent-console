@@ -17,6 +17,21 @@ pub(super) fn record(db: &Db, connection_id: &str, entry: &DbHistoryEntry) -> Re
     Ok(())
 }
 
+pub(super) fn record_agent(
+    db: &Db,
+    connection_id: Option<&str>,
+    entry: &DbHistoryEntry,
+) -> Result<Option<String>, DbError> {
+    Ok(db.conn().query_row(
+        "INSERT INTO db_query_history (id, connection_id, sql, source, session_id, started_at, duration_ms, rows, error)
+         VALUES (?1, (SELECT id FROM db_connections WHERE id = ?2), ?3, 'agent', ?4, ?5, ?6, ?7, ?8)
+         RETURNING connection_id",
+        params![entry.id, connection_id, entry.sql, entry.session_id, entry.started_at,
+                entry.duration_ms, entry.rows, entry.error],
+        |row| row.get(0),
+    )?)
+}
+
 pub(super) fn list(
     db: &Db,
     connection_id: &str,
@@ -27,8 +42,8 @@ pub(super) fn list(
     let mut query = db.prepare(
         "SELECT id, sql, source, session_id, started_at, duration_ms, rows, error
          FROM db_query_history
-         WHERE connection_id = ?1 AND (?2 IS NULL OR (started_at, id) < (
-             SELECT started_at, id FROM db_query_history WHERE id = ?2 AND connection_id = ?1
+         WHERE connection_id IS NULLIF(?1, '') AND (?2 IS NULL OR (started_at, id) < (
+             SELECT started_at, id FROM db_query_history WHERE id = ?2 AND connection_id IS NULLIF(?1, '')
          ))
          ORDER BY started_at DESC, id DESC LIMIT ?3",
     )?;

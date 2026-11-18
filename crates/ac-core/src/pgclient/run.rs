@@ -13,7 +13,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::{sleep_until, Instant as Deadline};
 use tokio_postgres::{AsyncMessage, CancelToken, Client, SimpleQueryMessage};
 
-use super::connect::{connect_raw, Endpoint};
+use super::connect::{connect_raw, verify_startup, Endpoint};
 use super::model::{
     DbColumnMeta, DbConnection, DbError, DbErrorKind, DbExplain, DbHistoryEntry, DbNotice, DbPage,
     DbQuerySource, DbResult, DbRun,
@@ -386,9 +386,9 @@ impl Tab {
         Ok(())
     }
 
-    async fn command<T>(
+    async fn command<T, E: Into<DbError>>(
         &self,
-        command: impl Future<Output = Result<T, tokio_postgres::Error>>,
+        command: impl Future<Output = Result<T, E>>,
     ) -> Result<T, DbError> {
         let mut command = pin!(command);
         let mut first_poll = true;
@@ -399,9 +399,9 @@ impl Tab {
                 if run.is_cancelled() || self.is_closing() {
                     return std::task::Poll::Ready(Err(cancelled()));
                 }
-                return command.as_mut().poll(cx).map_err(DbError::from);
+                return command.as_mut().poll(cx).map_err(Into::into);
             }
-            command.as_mut().poll(cx).map_err(DbError::from)
+            command.as_mut().poll(cx).map_err(Into::into)
         })
         .await
     }
@@ -501,18 +501,7 @@ impl Session {
     }
 
     async fn initialize(&self, tab: &Tab, write_enabled: bool) -> Result<(), DbError> {
-        let settings = tab.command(self.client.query_one(
-                "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')",
-                &[],
-            ))
-            .await?;
-        if settings.try_get::<_, Option<&str>>(0)? != Some("on")
-            || settings.try_get::<_, Option<&str>>(1)? != Some("UTF8")
-        {
-            return Err(DbError::internal(
-                "the server did not accept standard_conforming_strings = on and client_encoding = UTF8; the run was refused",
-            ));
-        }
+        tab.command(verify_startup(&self.client)).await?;
         tab.command(self.client.batch_execute(STATEMENT_TIMEOUT))
             .await?;
         if !write_enabled {
@@ -1246,7 +1235,10 @@ async fn read_text(
     Ok(result)
 }
 
-fn statement_texts<'a>(sql: &'a str, checked: &'a [DbStatement]) -> impl Iterator<Item = &'a str> {
+pub(super) fn statement_texts<'a>(
+    sql: &'a str,
+    checked: &'a [DbStatement],
+) -> impl Iterator<Item = &'a str> {
     let mut chars = sql.char_indices().peekable();
     let mut utf16 = 0;
     let mut byte_at = move |target| {
@@ -1286,7 +1278,7 @@ fn script_position(sql: &str, start: u32, prefix: usize, position: u32) -> Optio
     Some(start.saturating_add(units_before as u32).saturating_add(1))
 }
 
-fn rejected(rejection: DbRejection) -> DbError {
+pub(super) fn rejected(rejection: DbRejection) -> DbError {
     // the serde name, the same string the UI receives in `rejection.reason`
     let reason = serde_json::to_value(rejection.reason)
         .ok()
@@ -1318,7 +1310,7 @@ fn cancelled() -> DbError {
     )
 }
 
-fn elapsed_ms(start: Instant) -> u64 {
+pub(super) fn elapsed_ms(start: Instant) -> u64 {
     start.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
 }
 

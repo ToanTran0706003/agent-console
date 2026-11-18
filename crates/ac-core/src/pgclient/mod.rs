@@ -3,6 +3,7 @@
 //! a connection (§1b).
 #![allow(clippy::result_large_err)] // The IPC contract carries the optional structured rejection inline.
 
+pub(crate) mod agent;
 pub mod bridge;
 mod connect;
 pub mod export;
@@ -65,6 +66,7 @@ pub struct PgClient {
     rt: Handle,
     cache: Mutex<HashMap<String, ConnectionCache>>,
     tabs: Arc<run::TabStore>,
+    agents: Arc<agent::AgentPools>,
 }
 
 impl PgClient {
@@ -75,6 +77,7 @@ impl PgClient {
             rt,
             cache: Mutex::default(),
             tabs: Arc::default(),
+            agents: Arc::default(),
         })
     }
 
@@ -208,6 +211,7 @@ impl PgClient {
     }
 
     pub fn disconnect(&self, id: &str) {
+        self.agents.close(&self.rt, Some(id));
         self.tabs.close_connection(&self.rt, Some(id));
         if let Some(connection) = self.cache().get_mut(id) {
             connection.invalidate();
@@ -215,6 +219,7 @@ impl PgClient {
     }
 
     pub fn close_all(&self) {
+        self.agents.close(&self.rt, None);
         self.tabs.close_connection(&self.rt, None);
         for connection in self.cache().values_mut() {
             connection.invalidate();

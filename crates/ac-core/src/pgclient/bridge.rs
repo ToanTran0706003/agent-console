@@ -293,11 +293,10 @@ async fn mcp_reply(
             let Some(tool) = params["name"].as_str() else {
                 return Ok(Some(rpc_error(id, -32602, "Invalid params")));
             };
-            let arguments = match params.get("arguments") {
-                None => json!({}),
-                Some(args) if args.is_object() => args.clone(),
-                _ => return Ok(Some(rpc_error(id, -32602, "Invalid params"))),
-            };
+            let arguments = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let call = PipeCall {
                 tool: tool.into(),
                 arguments,
@@ -307,7 +306,7 @@ async fn mcp_reply(
             };
             write_json(pipe.get_mut(), &call).await?;
             let mut line = Vec::new();
-            if !read_frame(pipe, &mut line, FrameSource::Pipe).await? {
+            if !read_frame(pipe, &mut line, FrameSource::ToolReply).await? {
                 return Err(pipe_closed());
             }
             let reply = serde_json::from_slice(&line).map_err(|_| invalid_message())?;
@@ -342,7 +341,7 @@ fn tool_list() -> Value {
         tool("db_list_tables", "List tables in the bound database (read-only).",
             json!({"schema": string}), json!([])),
         tool("db_describe_table", "Describe a table in the bound database (read-only).",
-            json!({"schema": string, "table": string}), json!(["schema","table"])),
+            json!({"schema": string, "table": string}), json!(["table"])),
         tool("db_query", "Run read-only SQL on the bound database.",
             json!({"sql": string}), json!(["sql"])),
     ]})
@@ -364,6 +363,7 @@ async fn write_json(
 enum FrameSource {
     Pipe,
     Stdin,
+    ToolReply,
 }
 
 #[cfg(windows)]
@@ -372,13 +372,17 @@ async fn read_frame(
     line: &mut Vec<u8>,
     source: FrameSource,
 ) -> io::Result<bool> {
-    const MAX_FRAME_BYTES: usize = 1024 * 1024;
+    let max_frame_bytes = match source {
+        // The result's cell text is capped before JSON escapes it and adds the row/column structure.
+        FrameSource::ToolReply => 8 * 1024 * 1024,
+        FrameSource::Pipe | FrameSource::Stdin => 1024 * 1024,
+    };
     line.clear();
     let mut discarding = false;
     loop {
         let available = input.fill_buf().await?;
         if available.is_empty() {
-            return if source == FrameSource::Pipe && !line.is_empty() {
+            return if source != FrameSource::Stdin && !line.is_empty() {
                 Err(invalid_message())
             } else {
                 Ok(false)
@@ -387,12 +391,12 @@ async fn read_frame(
         let newline = available.iter().position(|&byte| byte == b'\n');
         let len = newline.unwrap_or(available.len());
         if !discarding {
-            if len > MAX_FRAME_BYTES - line.len() {
-                if source == FrameSource::Pipe {
+            if len > max_frame_bytes - line.len() {
+                if source != FrameSource::Stdin {
                     return Err(invalid_message());
                 }
                 eprintln!(
-                    "Database bridge: dropping stdin line larger than {MAX_FRAME_BYTES} bytes"
+                    "Database bridge: dropping stdin line larger than {max_frame_bytes} bytes"
                 );
                 line.clear();
                 discarding = true;
@@ -436,7 +440,7 @@ async fn connect(pipe: &str) -> io::Result<NamedPipeClient> {
 }
 
 pub struct BridgeServer {
-    #[cfg(windows)]
+    #[cfg(any(windows, test, feature = "testing"))]
     handler: ToolHandler,
     #[cfg(windows)]
     registry: Mutex<BridgeRegistry>,
@@ -461,14 +465,19 @@ impl Drop for SessionPipe {
 
 impl BridgeServer {
     pub fn new(handler: ToolHandler) -> Self {
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, test, feature = "testing")))]
         let _ = handler;
         Self {
-            #[cfg(windows)]
+            #[cfg(any(windows, test, feature = "testing"))]
             handler,
             #[cfg(windows)]
             registry: Mutex::default(),
         }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub async fn call_for_test(&self, call: ToolCall) -> Result<Value, String> {
+        (self.handler)(call).await
     }
 
     /// Register in the app's Tokio runtime context.
@@ -796,6 +805,60 @@ mod tests {
 
         // S-DB-4
         #[tokio::test]
+        async fn stdio_delivers_a_query_result_with_escaped_cell_text_at_the_byte_limit() {
+            let text = "\u{1}".repeat(256 * 1024);
+            let result = json!({
+                "columns": [{"name": "value", "type_name": "text"}],
+                "rows": [[text]], "truncated": false, "duration_ms": 1,
+            });
+            let (pipe, _app) = duplex_pipe(
+                "s",
+                "token",
+                Duration::from_secs(5),
+                Arc::new({
+                    let result = result.clone();
+                    move |_| {
+                        let result = result.clone();
+                        Box::pin(async move { Ok(result) })
+                    }
+                }),
+            );
+            let (client, bridge) = duplex(8192);
+            let (read, mut write) = tokio::io::split(client);
+            let (input, output) = tokio::io::split(bridge);
+            let task = tokio::spawn(serve_mcp(
+                BufReader::new(input),
+                output,
+                std::future::ready(Ok(pipe)),
+                "token",
+            ));
+            send(
+                &mut write,
+                json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "db_query", "arguments": {"sql": "SELECT 'value'"}}
+                }),
+            )
+            .await;
+            let mut read = BufReader::new(read);
+            let mut line = String::new();
+            let length = timeout(Duration::from_secs(5), read.read_line(&mut line))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                length > 0,
+                "bridge closed before replying to a bounded query"
+            );
+            let reply = serde_json::from_str::<Value>(&line).unwrap();
+            let content = reply["result"]["content"][0]["text"].as_str().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(content).unwrap(), result);
+            write.shutdown().await.unwrap();
+            task.await.unwrap().unwrap();
+        }
+
+        // S-DB-4
+        #[tokio::test]
         async fn stdio_skips_an_oversized_line_and_answers_the_next_ping() {
             let (pipe, _app) = duplex_pipe(
                 "s",
@@ -963,7 +1026,7 @@ mod tests {
                 assert_eq!(tools.len(), 3);
                 for (tool, (name, required)) in tools.iter().zip([
                     ("db_list_tables", json!([])),
-                    ("db_describe_table", json!(["schema", "table"])),
+                    ("db_describe_table", json!(["table"])),
                     ("db_query", json!(["sql"])),
                 ]) {
                     assert_eq!(tool["name"], name);

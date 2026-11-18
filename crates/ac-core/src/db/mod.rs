@@ -59,5 +59,6 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0010_worktree_base_commit.sql")),
         M::up(include_str!("migrations/0011_session_last_seen.sql")),
         M::up(include_str!("migrations/0012_db_client.sql")),
+        M::up(include_str!("migrations/0013_db_agent_history.sql")),
     ])
 }
