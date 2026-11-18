@@ -79,7 +79,16 @@ pub fn unstage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     run_git(worktree, &args).map(|_| ())
 }
 
+/// Tracked paths go back to HEAD; untracked files and folders go to the Recycle Bin, never a permanent delete.
 pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
+    discard_with(worktree, paths, &recycle)
+}
+
+pub(crate) fn discard_with(
+    worktree: &Path,
+    paths: &[String],
+    trash: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> Result<(), GitError> {
     let resolved = paths
         .iter()
         .map(|path| ensure_inside(worktree, path))
@@ -107,6 +116,7 @@ pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
                 ));
             }
             let meta = std::fs::symlink_metadata(&resolved).map_err(&failed)?;
+            // A link is removed itself (its target is untouched, nothing is lost); real files and folders are recycled.
             let result = if meta.file_type().is_symlink() {
                 #[cfg(windows)]
                 {
@@ -119,15 +129,71 @@ pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
                 }
                 #[cfg(not(windows))]
                 std::fs::remove_file(&resolved)
-            } else if meta.is_dir() {
-                std::fs::remove_dir_all(&resolved)
             } else {
-                std::fs::remove_file(&resolved)
+                trash(&resolved)
             };
             result.map_err(failed)?;
         }
     }
     Ok(())
+}
+
+/// The real Recycle Bin. Testing builds delete instead: tests never fill the user's Recycle Bin (the discard logic is
+/// tested with an injected trash).
+fn recycle(path: &Path) -> std::io::Result<()> {
+    #[cfg(any(test, feature = "testing"))]
+    return if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    #[cfg(all(windows, not(any(test, feature = "testing"))))]
+    {
+        use windows_sys::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+            FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+        };
+        let from = shell_path(path);
+        let mut operation = SHFILEOPSTRUCTW {
+            wFunc: FO_DELETE,
+            pFrom: from.as_ptr(),
+            // No extra "move to Recycle Bin?" prompt (the app already confirmed), but Windows asks before anything
+            // would be deleted for good instead of recycled.
+            fFlags: (FOF_ALLOWUNDO
+                | FOF_NOCONFIRMATION
+                | FOF_WANTNUKEWARNING
+                | FOF_NOERRORUI
+                | FOF_SILENT) as u16,
+            ..Default::default()
+        };
+        // SAFETY: `from` is a double-NUL-terminated wide string that outlives the call; the struct is fully initialized.
+        let code = unsafe { SHFileOperationW(&mut operation) };
+        if code != 0 {
+            return Err(std::io::Error::other(format!(
+                "could not move it to the Recycle Bin (shell error {code:#x})"
+            )));
+        }
+        if operation.fAnyOperationsAborted != 0 {
+            return Err(std::io::Error::other(
+                "moving it to the Recycle Bin was cancelled",
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(all(not(windows), not(any(test, feature = "testing"))))]
+    if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// A plain absolute path for the shell API (it does not accept the verbatim prefix), double-NUL terminated.
+#[cfg_attr(any(not(windows), feature = "testing"), allow(dead_code))]
+fn shell_path(path: &Path) -> Vec<u16> {
+    let text = path.to_string_lossy();
+    let plain = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    plain.encode_utf16().chain([0, 0]).collect()
 }
 
 pub fn commit(worktree: &Path, message: &str) -> Result<(), GitError> {
@@ -139,4 +205,79 @@ pub fn commit(worktree: &Path, message: &str) -> Result<(), GitError> {
 
 pub fn commit_command_text(message: &str) -> String {
     format!("git commit -m '{}'", message.replace('\'', "''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    // S-CG-1: an untracked file or folder goes to the Recycle Bin (undoable), never a permanent delete.
+    #[test]
+    fn discard_sends_untracked_paths_to_the_trash_and_restores_tracked_ones() {
+        let r = crate::testing::TestRepo::new();
+        r.commit_file("a.txt", "1\n");
+        std::fs::write(r.path.join("a.txt"), "changed\n").unwrap();
+        std::fs::write(r.path.join("junk.txt"), "x").unwrap();
+        std::fs::create_dir_all(r.path.join("dir/sub")).unwrap();
+        std::fs::write(r.path.join("dir/sub/n.txt"), "x").unwrap();
+        let trashed = Mutex::new(Vec::new());
+        let trash = |path: &Path| {
+            trashed.lock().unwrap().push(path.to_path_buf());
+            Ok(())
+        };
+        discard_with(
+            &r.path,
+            &["a.txt".into(), "junk.txt".into(), "dir".into()],
+            &trash,
+        )
+        .unwrap();
+        assert_eq!(
+            *trashed.lock().unwrap(),
+            [r.path.join("junk.txt"), r.path.join("dir")]
+        );
+        assert!(trashed
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|path| path.is_absolute()));
+        // The trash moved nothing here, and discard itself deleted nothing.
+        assert!(r.path.join("junk.txt").exists() && r.path.join("dir/sub/n.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(r.path.join("a.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "1\n"
+        );
+    }
+
+    // S-CG-1: a trash failure is reported, and the path is not deleted instead.
+    #[test]
+    fn a_trash_failure_keeps_the_file() {
+        let r = crate::testing::TestRepo::new();
+        r.commit_file("a.txt", "1\n");
+        std::fs::write(r.path.join("junk.txt"), "x").unwrap();
+        let trash = |_: &Path| Err(std::io::Error::other("the Recycle Bin refused"));
+        let error = discard_with(&r.path, &["junk.txt".into()], &trash).unwrap_err();
+        assert!(
+            error.to_string().contains("the Recycle Bin refused"),
+            "{error}"
+        );
+        assert!(r.path.join("junk.txt").exists());
+    }
+
+    // S-CG-1: the shell API needs a plain absolute path: no verbatim prefix, double-NUL terminated.
+    #[test]
+    fn the_shell_path_is_plain_and_double_nul_terminated() {
+        let wide = shell_path(Path::new(r"\\?\C:\work\junk.txt"));
+        assert_eq!(
+            String::from_utf16_lossy(&wide),
+            concat!(r"C:\work\junk.txt", "\0\0")
+        );
+        let wide = shell_path(Path::new(r"C:\work\dir"));
+        assert_eq!(
+            String::from_utf16_lossy(&wide),
+            concat!(r"C:\work\dir", "\0\0")
+        );
+    }
 }
