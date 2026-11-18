@@ -53,6 +53,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const startedIn = new Map<string, ToolsBlock>();
   const tasks = new Map<string, TaskBlock>();
   const taskIds = new Set<string>();
+  const taskRun = new Map<TaskBlock, string | null>(); // the launch (session_started.run_id) a task began in
+  let launch: string | null = null;
   // A shell can become a background task after its tool row has already appeared.
   for (const { event } of items) {
     if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") taskIds.add(event.id);
@@ -82,6 +84,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       status: "running", progress: null, summary: null,
     };
     tasks.set(id, block);
+    taskRun.set(block, launch);
     push(block);
     return block;
   };
@@ -104,15 +107,19 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "thinking":
         push({ kind: "thinking", item });
         break;
-      case "exited":
-        for (const task of tasks.values()) {
+      case "exited": {
+        // A late exit of a replaced process names its own run and ends only that run's tasks; no run id ends all.
+        const ended = e.run_id ?? null;
+        for (const [id, task] of tasks) {
+          if (ended !== null && taskRun.get(task) !== ended) continue;
           if (task.status === "running") {
             task.status = "stopped";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
+          tasks.delete(id);
         }
-        tasks.clear();
         // fall through to show the process exit as a notice
+      }
       case "notice":
         push({ kind: "notice", item });
         break;
@@ -214,6 +221,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         break;
       case "session_started":
         changes.clear();
+        launch = e.run_id ?? null;
         break;
       // session_started, rate_limit and assistant_delta are not shown
     }
