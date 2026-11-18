@@ -41,13 +41,13 @@ test("ignored files and folders hide live when off and reappear dimmed when on w
   await renderFiles(api);
   await screen.findByRole("treeitem", { name: "keep.txt" });
   act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, show_git_ignored: false } }));
-  expect(screen.queryByRole("treeitem", { name: "dist" })).toBeNull();
-  expect(screen.queryByRole("treeitem", { name: "build.log" })).toBeNull();
+  expect(screen.queryByRole("treeitem", { name: /^dist/ })).toBeNull();
+  expect(screen.queryByRole("treeitem", { name: /^build\.log/ })).toBeNull();
   expect(item("keep.txt")).not.toHaveClass("ignored");
   const before = vi.mocked(api.filesList).mock.calls.length;
   act(() => useSettings.getState().set(api.seed.settings));
-  expect(item("dist")).toHaveClass("ignored");
-  expect(item("build.log")).toHaveClass("ignored");
+  expect(item(/^dist/)).toHaveClass("ignored");
+  expect(item(/^build\.log/)).toHaveClass("ignored");
   expect(vi.mocked(api.filesList).mock.calls).toHaveLength(before);
 });
 
@@ -58,7 +58,8 @@ test("ignored entries are dimmed by default and remain available to open", async
     { name: "build.log", path: "build.log", kind: "file", ignored: true },
   ]);
   const { user } = await renderFiles(api);
-  const log = await screen.findByRole("treeitem", { name: "build.log" });
+  // colour is not the only cue: the accessible name says it too
+  const log = await screen.findByRole("treeitem", { name: "build.log · bị Git bỏ qua" });
   expect(log).toHaveClass("ignored");
   await user.click(log);
   expect(useUi.getState().viewer).toEqual({ kind: "file", sessionId: SID, path: "build.log" });

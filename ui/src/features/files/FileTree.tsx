@@ -90,7 +90,7 @@ export function FileTree(props: {
             aria-level={row.depth + 1}
             aria-expanded={dir ? row.open : undefined}
             aria-selected={dir ? undefined : on}
-            aria-label={look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name}
+            aria-label={(look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name) + (row.ignored ? t("files.ignored") : "")}
             tabIndex={row.path === stop ? 0 : -1}
             style={{ paddingLeft: `min(${8 + row.depth * 12}px, 50%)` }}
             onClick={() => {

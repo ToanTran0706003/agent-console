@@ -11,7 +11,7 @@ export default {
   "settings.u.pinnedDescription": "Keep pinned sessions in both Pinned and their original lists.",
   "settings.u.fileExplorer": "File explorer",
   "settings.u.gitIgnored": "Show Git-ignored files",
-  "settings.u.gitIgnoredDescription": "Files matched by .gitignore.",
+  "settings.u.gitIgnoredDescription": "On: files matched by .gitignore show dimmed. Off: they are hidden.",
   "settings.u.statusbar": "Status bar",
   "settings.u.usage": "Usage percentages",
   "settings.u.usageDescription": "Show the percentage used or remaining for each account.",

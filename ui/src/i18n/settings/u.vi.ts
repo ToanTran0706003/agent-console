@@ -11,7 +11,7 @@ export default {
   "settings.u.pinnedDescription": "Giữ phiên trong mục Đã ghim và cả danh sách ban đầu.",
   "settings.u.fileExplorer": "Trình duyệt tệp",
   "settings.u.gitIgnored": "Hiện tệp bị Git bỏ qua",
-  "settings.u.gitIgnoredDescription": "Các tệp khớp với quy tắc trong .gitignore.",
+  "settings.u.gitIgnoredDescription": "Bật thì hiện mờ các tệp khớp .gitignore, tắt thì ẩn hẳn.",
   "settings.u.statusbar": "Thanh trạng thái",
   "settings.u.usage": "Phần trăm hạn mức",
   "settings.u.usageDescription": "Hiện phần trăm đã dùng hoặc còn lại của từng tài khoản.",
