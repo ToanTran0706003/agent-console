@@ -2,6 +2,25 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
 
+// S-SE-5, S-MD-1
+test("agentModels offers offline defaults and merges each agent's reported models once", async () => {
+  const api = new FakeApi();
+  api.seed.modelsBySession = {};
+  expect((await api.agentModels("claude")).map(m => m.value)).toEqual(["default", "sonnet", "opus", "haiku"]);
+  expect((await api.agentModels("codex")).map(m => m.value)).toEqual(["gpt-6-luna", "gpt-6.1-sol"]);
+  expect(await api.agentModels("blank")).toEqual([]);
+  const reported = { value: "new-model", display_name: "New model", supported_efforts: ["high"], default_effort: "high", is_default: false };
+  const claude = api.sessions.filter(s => s.agent === "claude");
+  expect(claude.length).toBeGreaterThan(1);
+  for (const session of claude) api.seed.modelsBySession[session.id] = [reported, reported];
+  const models = await api.agentModels("claude");
+  expect(models.map(m => m.value)).toEqual(["default", "sonnet", "opus", "haiku", "new-model"]);
+  expect(models.at(-1)).toEqual(reported);
+  expect((await api.agentModels("codex")).some(m => m.value === "new-model")).toBe(false);
+  models[0]!.value = "mutated";
+  expect((await api.agentModels("claude"))[0]!.value).toBe("default");
+});
+
 afterEach(() => vi.useRealTimers());
 
 test("slow preview settles fake calls after 800 ms while emitting events immediately", async () => {

@@ -191,6 +191,7 @@ fn main() {
             commands::sessions::session_answer_question,
             commands::sessions::session_set_permission_mode,
             commands::sessions::session_models,
+            commands::sessions::agent_models,
             commands::sessions::session_set_model_settings,
             commands::sessions::session_compact,
             commands::files::files_list,

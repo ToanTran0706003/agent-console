@@ -65,6 +65,7 @@ pub(crate) fn start(service: &std::sync::Arc<super::super::SessionService>) {
 }
 
 fn is_idle(session: &Session, now: chrono::DateTime<chrono::Utc>, minutes: u32) -> bool {
+    // Terminal sessions are intentionally excluded: no reliable idle signal and no resume on wake.
     session.mode == SessionMode::Chat
         && matches!(
             session.state,

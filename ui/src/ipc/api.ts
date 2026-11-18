@@ -31,6 +31,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -282,6 +283,8 @@ export interface Api {
   sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session>;
   /** S-MD-1: catalog reported by the agent, empty before startup. */
   sessionModels(id: string): Promise<AgentModel[]>;
+  /** S-SE-5: offline fallbacks plus models reported by this agent during this run. */
+  agentModels(agent: AgentKind): Promise<AgentModel[]>;
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
   /** S-CX-2: compact an idle running chat using its native protocol. */
   sessionCompact(id: string): Promise<void>;
