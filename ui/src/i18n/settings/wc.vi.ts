@@ -6,6 +6,7 @@ export default {
   "settings.wc.off": "Đang tắt dọn dẹp tự động",
   "settings.wc.paused": "Dọn dẹp tự động đang chờ xem lại",
   "settings.wc.count": "Có thể xoá {count} worktree.",
+  "settings.wc.matches": "Khớp {count} lúc này",
   "settings.wc.none": "Không có worktree nào để xoá.",
   "settings.wc.lastRun": "Lần chạy gần nhất: {when}",
   "settings.wc.never": "Chưa có lần dọn dẹp nào.",

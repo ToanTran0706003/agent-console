@@ -3,8 +3,9 @@ import type { AppearanceSettings } from "../../../../bindings/AppearanceSettings
 import type { StatusbarSettings } from "../../../../bindings/StatusbarSettings";
 import type { Language } from "../../../../bindings/Language";
 import { useT } from "../../../../i18n";
+import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
-import { UI_SCALES, useSettings } from "../../../../state/settings";
+import { saveSidebarPrefs, UI_SCALES, useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
 import { TextControl, type PreferenceProps } from "../../controls";
 import type { SettingsPane } from "../../registry";
@@ -15,6 +16,7 @@ import { useSettingsBlock } from "../../useSettingsBlock";
 
 function AppearanceSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
+  const api = useApi();
   const [appearance, setAppearance] = useSettingsBlock("appearance");
   const [statusbar, setStatusbar] = useSettingsBlock("statusbar");
   const [blockErrors, setBlockErrors] = useState<Record<string, string>>({});
@@ -42,12 +44,18 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
       {row("general.language", "settings.language", <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
         <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
       </select>)}
-      {row("general.scale", "settings.uiScale", <select id="general.scale" className="select" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
-        {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
-      </select>)}
+      {visible("general.scale") && <SettingsRow id="general.scale" label={t("settings.uiScale")} description={t("settings.uiScaleDescription")} error={errors["general.scale"]} hint={<>
+        <kbd className="kbd">Ctrl =</kbd> {t("settings.uiScaleLarger")} / <kbd className="kbd">Ctrl -</kbd> {t("settings.uiScaleSmaller")} / <kbd className="kbd">Ctrl 0</kbd> {t("settings.uiScaleResetHint")}
+      </>}>
+        <select id="general.scale" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
+          {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
+        </select>
+        <button type="button" className="btn btn-ghost btn-sm settings-scale-reset" disabled={s.ui_scale === 100} onClick={() => void save("general.scale", { ui_scale: 100 })}>{t("settings.uiScaleReset")}</button>
+      </SettingsRow>}
       {row("appearance.font", "settings.u.font", <TextControl id="appearance.font" value={appearance.app_font_family} placeholder={t("settings.u.defaultFont")} save={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>
+      {row("appearance.cardLayout", "settings.u.cardLayout", <Segmented label={t("settings.u.cardLayout")} value={s.sidebar.layout} options={(["detailed", "compact"] as const).map(value => ({ value, label: t(value === "detailed" ? "sidebar.layoutDetailed" : "sidebar.layoutCompact") }))} onChange={layout => void saveBlock("appearance.cardLayout", () => saveSidebarPrefs(api, { layout }))} />)}
       {row("appearance.pinned", "settings.u.pinned", <Switch id="appearance.pinned" aria-label={t("settings.u.pinned")} checked={appearance.show_pinned_in_groups} onCheckedChange={show_pinned_in_groups => void saveAppearance("appearance.pinned", { show_pinned_in_groups })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.fileExplorer")}>
@@ -76,6 +84,7 @@ export const pane = {
     { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt"] },
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
     { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
+    { id: "appearance.cardLayout", titleKey: "settings.u.cardLayout", descKey: "settings.u.cardLayoutDescription", keywords: ["sidebar", "compact", "detailed", "card"] },
     { id: "appearance.pinned", titleKey: "settings.u.pinned", descKey: "settings.u.pinnedDescription", keywords: ["pinned", "ghim", "groups", "nhóm"] },
     { id: "appearance.gitIgnored", titleKey: "settings.u.gitIgnored", descKey: "settings.u.gitIgnoredDescription", keywords: ["gitignore", "ignored", "bỏ qua", "tệp"] },
     { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },
