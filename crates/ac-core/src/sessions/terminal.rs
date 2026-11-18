@@ -247,6 +247,39 @@ impl TerminalRuntime {
         }
     }
 
+    /// Stop every live PTY using the same session state transitions as a single kill.
+    pub fn kill_all(&self) -> Result<u32> {
+        self.kill_all_entries(self.pty.list())
+    }
+
+    fn kill_all_entries(
+        &self,
+        entries: impl IntoIterator<Item = crate::pty::PtyInfo>,
+    ) -> Result<u32> {
+        let mut ended = 0;
+        let mut error = None;
+        for entry in entries {
+            let operation = self.operation(&entry.id);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.pty.is_alive(&entry.id) {
+                continue;
+            }
+            if self.trackers.lock().unwrap().contains_key(&entry.id) {
+                if let Some(reporter) = self.reporter() {
+                    reporter.report(&entry.id, StateInput::Slept);
+                }
+            }
+            match self.pty.kill_if_alive(&entry.id) {
+                Ok(true) => ended += 1,
+                Ok(false) | Err(CoreError::NotFound(_)) => {}
+                Err(failure) => {
+                    error.get_or_insert(failure);
+                }
+            }
+        }
+        error.map_or(Ok(ended), Err)
+    }
+
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);
@@ -418,6 +451,59 @@ fn on_path(program: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-SE-3: a snapshot can outlive a sign-in PTY or an exited shell.
+    #[cfg(windows)]
+    #[test]
+    fn kill_all_skips_ptys_forgotten_before_their_turn() {
+        kill_all_with_stale_snapshot(true);
+    }
+
+    // S-SE-3
+    #[cfg(windows)]
+    #[test]
+    fn kill_all_does_not_count_ptys_dead_before_their_turn() {
+        kill_all_with_stale_snapshot(false);
+    }
+
+    #[cfg(windows)]
+    fn kill_all_with_stale_snapshot(forget: bool) {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        for key in ["a-live", "b-stale", "c-live"] {
+            core.pty
+                .open(
+                    key,
+                    PtySpec {
+                        program: "cmd.exe".into(),
+                        args: vec!["/D".into(), "/Q".into()],
+                        cwd: data.path().to_path_buf(),
+                        env: vec![],
+                        cols: 80,
+                        rows: 24,
+                    },
+                    PtyHooks::none(),
+                )
+                .unwrap();
+        }
+        let entries = core.pty.list().into_iter().inspect(|entry| {
+            if entry.id == "b-stale" {
+                if forget {
+                    core.pty.forget(&entry.id).unwrap();
+                } else {
+                    core.pty.kill(&entry.id).unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while core.pty.is_alive(&entry.id) {
+                        assert!(Instant::now() < deadline, "PTY did not exit");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+        });
+        let result = core.terminal.kill_all_entries(entries);
+        core.pty.kill_all();
+        assert_eq!(result.unwrap(), 2);
+    }
 
     // S-TM-2, S-TM-3
     #[cfg(windows)]

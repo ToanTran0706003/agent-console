@@ -8,7 +8,8 @@ use ts_rs::TS;
 /// (ORCA_GAPS #1). A binding is a list of combos; for the slot actions the position is the slot:
 /// `session-cycle` [previous, next] (Ctrl+Shift+ArrowUp / ArrowDown), `session-number` [1..9] (Alt+1..Alt+9).
 /// UI contract: palette, create, sidebar, changes, escape, send, steer, permission, panes, reply, open,
-/// new-claude-session, new-codex-session, session-cycle, session-number, focus-sessions, go-to-file, open-database
+/// new-claude-session, new-codex-session, session-cycle, session-number, focus-sessions, go-to-file, open-database,
+/// settings.search
 /// (Ctrl+Shift+D opens the database view, S-DB-5).
 /// Kept here as documentation rather than adding an IPC command.
 pub const SHORTCUT_ACTIONS: &[&str] = &[
@@ -30,6 +31,7 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "focus-sessions",
     "go-to-file",
     "open-database",
+    "settings.search",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -120,6 +122,26 @@ fn valid_combo(combo: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // S-SE-6, S-SE-2
+    #[test]
+    fn se_settings_search_default_and_rebinding() {
+        assert!(ShortcutsSettings::default().bindings.is_empty());
+        assert!(SHORTCUT_ACTIONS.contains(&"settings.search"));
+        for bindings in [
+            json!({"settings.search":["Ctrl+Shift+F"]}),
+            json!({"settings.search":[]}),
+        ] {
+            let stored = json!({"bindings": bindings, "terminal_policy":"app_first"});
+            let settings: ShortcutsSettings = serde_json::from_value(stored.clone()).unwrap();
+            assert!(settings.validate().is_ok());
+            assert_eq!(serde_json::to_value(&settings).unwrap(), stored);
+            assert_eq!(
+                serde_json::from_value::<ShortcutsSettings>(stored).unwrap(),
+                settings
+            );
+        }
+    }
 
     // S-SE-6
     #[test]

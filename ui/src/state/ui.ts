@@ -4,6 +4,7 @@ import type { Language } from "../bindings/Language";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Session } from "../bindings/Session";
 import type { Theme } from "../bindings/Theme";
+import { setLanguage as applyLanguage, type UiLanguage } from "../i18n";
 import type { Selection } from "../features/changes/diff";
 import { currentApi } from "../ipc/context";
 import { errorText } from "../ipc/errorText";
@@ -41,7 +42,9 @@ type UiData = {
   sidebarPinnedOpen: boolean;
   hostFilter: string | null;
   theme: Theme;
-  language: Language;
+  /** Resolved display language; the saved choice can also follow Windows. */
+  language: UiLanguage;
+  languageSetting: Language;
   paletteOpen: boolean;
   paletteMode: PaletteMode;
   detailsOpen: boolean;
@@ -121,6 +124,7 @@ const initial = (): UiData => ({
   hostFilter: null,
   theme: "system",
   language: "vi",
+  languageSetting: "vi",
   paletteOpen: false,
   paletteMode: "all",
   detailsOpen: false,
@@ -203,7 +207,7 @@ export const useUi = create<UiState>()((set, get) => ({
     save({ theme });
   },
   setLanguage: language => {
-    set({ language });
+    applyLanguage(language);
     save({ language });
   },
   setPaletteOpen: (paletteOpen, mode = "all") => {
@@ -245,7 +249,7 @@ export const useUi = create<UiState>()((set, get) => ({
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
   // language in `beforeEach` (`setLanguage("en")`) and `renderWithApi` resets the stores after that.
-  reset: () => set(s => ({ ...initial(), theme: s.theme, language: s.language })),
+  reset: () => set(s => ({ ...initial(), theme: s.theme, language: s.language, languageSetting: s.languageSetting })),
 }));
 
 resetters.push(() => useUi.getState().reset());
