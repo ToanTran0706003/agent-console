@@ -31,6 +31,7 @@
 .fl-row:active { background: var(--active-fill); }
 .fl-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .fl-row.on { background: var(--accent); font-weight: 600; }
+.fl-row.ignored { color: var(--muted-foreground); }
 .fl-row .i { flex: none; color: var(--muted-foreground); }
 .fl-gap { flex: none; width: 12px; }
 .fl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -189,6 +189,21 @@
   scrollbar-width: none;
   font-family: var(--chat-font, var(--font-sans));
 }
+.tr-new {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tr-new::before, .tr-new::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
 .tr-row {
   display: flex;
   margin-top: 4px;

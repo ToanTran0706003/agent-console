@@ -8,6 +8,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
+import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { wireStores } from "../../state/wire";
 import { SettingsEffects } from "../settings/SettingsEffects";
@@ -31,6 +32,74 @@ async function show(patch: Partial<ChatSettings> = {}) {
 
 // S-SE-7
 describe("S-SE-7 Chat consumers", () => {
+  async function showDivider(lastSeen: number | null = 2, enabled = true) {
+    setLanguage("en");
+    const api = new FakeApi();
+    api.sessions.find(s => s.id === "s-run")!.last_seen_seq = lastSeen;
+    api.seed.settings.chat.mark_new = enabled;
+    api.seed.transcripts["s-run"] = [
+      { seq: 2, at: "t", event: { type: "assistant_text", id: "seen", text: "seen reply" } },
+      { seq: 4, at: "t", event: { type: "assistant_text", id: "unseen", text: "new reply" } },
+      { seq: 7, at: "t", event: { type: "assistant_text", id: "later", text: "later reply" } },
+    ];
+    const view = renderWithApi(<ChatView />, api);
+    const off = wireStores(api);
+    await act(async () => {
+      await useSessions.getState().load(api);
+      useSettings.getState().set(await api.settingsGet());
+      useUi.getState().openSession("s-run");
+    });
+    return { ...view, off };
+  }
+
+  it("draws one localized divider before the first unseen message and keeps the opening snapshot", async () => {
+    const { api, off, unmount } = await showDivider();
+    try {
+      const divider = screen.getByRole("separator", { name: "New" });
+      expect(screen.getAllByRole("separator", { name: "New" })).toHaveLength(1);
+      expect(divider.previousElementSibling).toHaveTextContent("seen reply");
+      expect(divider.nextElementSibling).toHaveTextContent("new reply");
+      expect(useSessions.getState().byId["s-run"]).toMatchObject({ last_seen_seq: 7 });
+      await act(async () => { await api.sessionMarkRead("s-run"); });
+      expect(screen.getByRole("separator", { name: "New" })).toBe(divider);
+      act(() => setLanguage("vi"));
+      expect(screen.getByRole("separator", { name: "Mới" })).toHaveTextContent("Mới");
+      await act(async () => { useUi.getState().openSession("s-wait"); });
+      await act(async () => { useUi.getState().openSession("s-run"); });
+      expect(screen.queryByRole("separator", { name: "Mới" })).toBeNull();
+    } finally { unmount(); off(); }
+  });
+
+  it.each([[2, false], [7, true], [null, true]] as const)("shows no divider for last_seen_seq=%s and mark_new=%s", async (seen, enabled) => {
+    const { off, unmount } = await showDivider(seen, enabled);
+    try {
+      expect(screen.getByText("new reply")).toBeInTheDocument();
+      expect(screen.queryByRole("separator", { name: "New" })).toBeNull();
+    } finally { unmount(); off(); }
+  });
+
+  it("draws no divider above what arrives while the chat is open", async () => {
+    const { off, unmount } = await showDivider(7);
+    try {
+      act(() => useTranscript.getState().append("s-run", { seq: 8, at: "t", event: { type: "assistant_text", id: "live", text: "live reply" } }));
+      expect(screen.getByText("live reply")).toBeInTheDocument();
+      expect(screen.queryByRole("separator", { name: "New" })).toBeNull();
+    } finally { unmount(); off(); }
+  });
+
+  it("places the divider inside a tool run that crosses the read boundary", async () => {
+    const { off, unmount } = await showDivider();
+    try {
+      act(() => useTranscript.getState().load("s-run", [
+        { seq: 2, at: "t", event: { type: "tool_started", id: "tool", name: "Bash", input: {} } },
+        { seq: 4, at: "t", event: { type: "tool_finished", id: "tool", ok: true, output_preview: "done" } },
+      ]));
+      const divider = screen.getByRole("separator", { name: "New" });
+      expect(divider.previousElementSibling).toHaveClass("tr-tools");
+      expect(divider.nextElementSibling).toHaveClass("tr-tools");
+    } finally { unmount(); off(); }
+  });
+
   it("applies live CSS variables on the chat root and CSS consumes them with existing defaults", async () => {
     const { container } = await show();
     const root = container.querySelector<HTMLElement>(".chat")!;

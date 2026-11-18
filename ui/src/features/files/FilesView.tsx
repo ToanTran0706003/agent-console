@@ -6,6 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { EMPTY_FILES, useFiles } from "../../state/files";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -44,8 +45,8 @@ function useFound(api: Api, sessionId: string, query: string): Found | null {
 
 /**
  * The Details pane's Files tab (S-DT-4..6, S-DT-8): the session's folder (its worktree, or the project's folder) as a tree.
- * A folder is read when it is opened; what git ignores is not there. Files that changed show the letter and colour of the
- * Changes tab. The box above filters by name over the whole folder (the core looks, once the typing pauses) and shows the
+ * A folder is read when it is opened; ignored entries are hidden or dimmed by the appearance setting. Files that changed
+ * show the letter and colour of the Changes tab. The box above filters by name over the whole folder (the core looks, once the typing pauses) and shows the
  * matches as a tree. A file opens in the main area (S-DT-7). The tree follows the agent: when the worktree's changed files are
  * not the same any more, the folders already read are read again.
  */
@@ -57,6 +58,7 @@ export function FilesView(props: { sessionId: string }) {
   const { dirs, open, error } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
   const { status } = useSessionChanges(sessionId);
   const viewer = useUi(s => s.viewer);
+  const showGitIgnored = useSettings(s => s.settings?.appearance.show_git_ignored ?? true);
   const [query, setQuery] = useState("");
   const found = useFound(api, sessionId, query);
   const [menu, setMenu] = useState<{ row: Row; x: number; y: number; anchor?: HTMLElement } | null>(null);
@@ -75,7 +77,7 @@ export function FilesView(props: { sessionId: string }) {
   }, [api, sessionId, changed]);
 
   const marks = useMemo(() => marksOf(status), [status]);
-  const rows = useMemo(() => (found ? rowsOfPaths(found.paths) : rowsOf(dirs, open)), [found, dirs, open]);
+  const rows = useMemo(() => (found ? rowsOfPaths(found.paths) : rowsOf(dirs, open, showGitIgnored)), [found, dirs, open, showGitIgnored]);
   const openPath = viewer?.kind === "file" && viewer.sessionId === sessionId ? viewer.path : null;
   const shownError = error ?? found?.error ?? null;
 
@@ -143,7 +145,7 @@ export function FilesView(props: { sessionId: string }) {
         />
         {found && found.paths.length === 0 && found.error === null ? <p className="fl-note">{t("files.noMatch")}</p> : null}
         {found?.truncated ? <p className="fl-note">{t("files.truncated", { n: found.paths.length })}</p> : null}
-        {!found && dirs[""]?.length === 0 ? <p className="fl-note">{t("files.empty")}</p> : null}
+        {!found && dirs[""] !== undefined && rows.length === 0 ? <p className="fl-note">{t("files.empty")}</p> : null}
       </div>
       {menu ? <Menu items={items(menu.row)} label={t("files.menu")} point={menu} anchor={menu.anchor} onClose={() => setMenu(null)} /> : null}
     </section>

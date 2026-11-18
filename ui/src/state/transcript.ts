@@ -3,12 +3,15 @@ import type { AgentEvent } from "../bindings/AgentEvent";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
+import { useSessions } from "./sessions";
 
 /** The agent's text while it is still being written: what `assistant-delta` brought, under the id of the message. Never persisted. */
 export type Draft = { id: string; text: string };
 
 type TranscriptState = {
   bySession: Record<string, TranscriptItem[]>;
+  /** Read boundary captured before sessionOpen marks read, retained until the next open; null when nothing was unseen then. */
+  lastSeenOnOpen: Record<string, number | null>;
   /** One draft per session. It goes when the message's final text arrives (see `endsDraft`). */
   drafts: Record<string, Draft | undefined>;
   /** Replace a session's items: what `sessionOpen` returned. */
@@ -42,9 +45,19 @@ function endsDraft(draft: Draft, event: AgentEvent): boolean {
 
 export const useTranscript = create<TranscriptState>()((set, get) => ({
   bySession: {},
+  lastSeenOnOpen: {},
   drafts: {},
   load: (id, items) => set(s => ({ bySession: { ...s.bySession, [id]: items } })),
-  fetch: async (api, id) => get().load(id, await api.sessionOpen(id)),
+  fetch: async (api, id) => {
+    // On startup the session list may not have arrived yet; read its boundary before opening.
+    const session = useSessions.getState().byId[id] ?? (await api.sessionsList()).find(s => s.id === id);
+    const seen = session?.last_seen_seq ?? null;
+    const items = await api.sessionOpen(id);
+    // Only what arrived while away is new: nothing unseen at open means no line, even when more arrives while reading.
+    const boundary = seen !== null && items.some(item => item.seq > seen) ? seen : null;
+    set(s => ({ lastSeenOnOpen: { ...s.lastSeenOnOpen, [id]: boundary } }));
+    get().load(id, items);
+  },
   append: (id, item) =>
     set(s => {
       const items = s.bySession[id] ?? [];
@@ -62,7 +75,7 @@ export const useTranscript = create<TranscriptState>()((set, get) => ({
       const draft = s.drafts[id];
       return { drafts: { ...s.drafts, [id]: { id: draftId, text: (draft?.id === draftId ? draft.text : "") + delta } } };
     }),
-  reset: () => set({ bySession: {}, drafts: {} }),
+  reset: () => set({ bySession: {}, drafts: {}, lastSeenOnOpen: {} }),
 }));
 
 resetters.push(() => useTranscript.getState().reset());

@@ -35,7 +35,7 @@ async function openDialog(api = new FakeApi()) {
     useSettings.getState().set(await api.settingsGet());
     useUi.getState().openCreate({ projectId: "a" });
   });
-  await screen.findByRole("button", { name: /(?:Từ nhánh|Branch from): develop/ });
+  await screen.findByText(/(?:Nhánh mới tách từ|The new branch starts from) develop/);
   return r;
 }
 
@@ -121,7 +121,7 @@ test("a branch name typed for New branch is sent as it is; one that exists block
 test("a branch typed in the Branch tab that exists offers the same choice with Existing on; New branches from the base chosen", async () => {
   const { api, user } = await openDialog();
   await tab(user, "Nhánh");
-  expect(screen.queryByLabelText("Từ nhánh")).toBeNull(); // the chip is for a new branch
+  expect(screen.queryByText(/Nhánh mới tách từ/)).toBeNull(); // the base is for a new branch
   await user.type(nameInput(), "feat/login");
   const box = await group();
   expect(within(box).getByRole("radio", { name: "Nhánh có sẵn" })).toBeChecked();
@@ -134,8 +134,8 @@ test("a branch typed in the Branch tab that exists offers the same choice with E
   await again.user.type(nameInput(), "feat/login");
   const box2 = await group();
   await again.user.click(within(box2).getByRole("radio", { name: "Nhánh mới" }));
-  await again.user.click(screen.getByRole("button", { name: /Từ nhánh/ }));
-  await again.user.selectOptions(screen.getByRole("combobox", { name: "Từ nhánh" }), "main");
+  await again.user.click(screen.getByRole("button", { name: /^Nâng cao/ }));
+  await again.user.selectOptions(screen.getByRole("combobox", { name: "Nhánh gốc" }), "main");
   await submit(again.user);
   expect(lastCreate(api)).toMatchObject({ branch: "feat/login-2", base_ref: "main" });
 });
