@@ -1,0 +1,47 @@
+/* @scale-checked */
+.app-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  contain: strict;
+  background-image: var(--bg-image, none);
+  background-size: var(--bg-size, cover);
+  background-position: var(--bg-position, center);
+  background-repeat: var(--bg-repeat, no-repeat);
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease-standard);
+}
+.app-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--background) var(--bg-dim, 40%), transparent);
+}
+html[data-bg="on"] .app-bg { opacity: 1; }
+html[data-bg="on"][data-bg-animated="on"] .app-bg { will-change: transform; }
+html[data-bg="on"][data-bg-blur="on"] .app-bg {
+  inset: calc(-1 * var(--bg-blur-radius));
+  filter: blur(var(--bg-blur-radius));
+}
+
+html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar, .settings-sidebar) { background: var(--bg-panel-shell); }
+html[data-bg="on"] :is(.main, .settings-main) { background: var(--bg-panel-canvas); }
+html[data-bg="on"] :is(.details) { background: var(--bg-panel-card); }
+html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell) { background: transparent; }
+html[data-bg="on"] .main:has(> .chat-column) { background: transparent; }
+html[data-bg="on"] .settings-main { background: transparent; }
+html[data-bg="on"] .chat-column :is(.ch, .tr-list, .composer) { background: var(--bg-panel-canvas); }
+html[data-bg="on"] :is(.settings-header, .settings-column) { background: var(--bg-panel-canvas); }
+html[data-bg="on"] .chat-column .tr-list,
+html[data-bg="on"] .chat-column .composer { padding-inline: 12px; }
+
+@media (forced-colors: active) {
+  .app-bg { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app-bg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-bg { transition: none; }
+}

@@ -1,0 +1,29 @@
+/* @scale-checked */
+/* The Background group of Settings > Appearance (S-BG-3). The two slider rules, bg-slider and bg-slider-value, are the second
+   use of the chat.contrast pattern (panes/chat/chat.css); Panel transparency (BG-U7) reuses them, and a follow-up lifts the
+   three uses into one shared primitive. */
+
+/* the Image row: a thumbnail, the buttons beside it, then the info line */
+.bg-image { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.bg-image-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
+/* the slot keeps its size whether it holds the icon or the picture, so choosing an image moves nothing (C1) */
+.bg-thumb { display: grid; flex: none; place-items: center; width: 96px; height: 54px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); overflow: clip; }
+.bg-thumb > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.bg-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+/* Remove: quiet (ghost) but dangerous, so colour and icon and text (C8); the icon is a mark, the text is --destructive-text */
+.bg-remove { color: var(--destructive-text); }
+.bg-remove .i { color: var(--destructive); }
+/* name, size and file size: the name may be long, so the line wraps instead of cutting the numbers off */
+.bg-info { margin: 0; max-width: 100%; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* more than one hint under a row label (limits, flashing, high contrast) */
+.bg-hint-line { display: block; }
+.bg-hint-line + .bg-hint-line { margin-top: var(--space-1); }
+
+/* a slider row: the range grows, its value keeps a fixed right-aligned box (C1) */
+.bg-slider { min-width: 0; flex: 1; accent-color: var(--primary); }
+.bg-slider-value { flex: none; width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+/* .settings-field centres its two columns; a hint that appears under a slider row would then move the slider and the thumb
+   would jump under the pointer. Top-aligned, the slider stays put and only what is below it moves (spec 1.3). */
+.settings-field[data-row="background.dim"], .settings-field[data-row="background.panel"] { align-items: flex-start; }
+.bg-warning { display: inline-flex; align-items: flex-start; gap: var(--space-1); color: var(--status-warning-text); font-size: 12px; line-height: 16px; }
+.bg-warning .i { flex: none; color: var(--status-warning-text); }
