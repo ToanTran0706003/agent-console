@@ -267,7 +267,8 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                     message: turn["error"]["message"]
                         .as_str()
                         .filter(|s| !s.is_empty())
-                        .unwrap_or("Codex turn failed")
+                        // C5: a key the UI translates; the CLI's own text above stays raw
+                        .unwrap_or("notice.agent_error")
                         .into(),
                 });
             }
@@ -1061,8 +1062,9 @@ mod tests {
             r#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":null}}}"#,
             &mut st,
         );
+        // C5: without text from the CLI the error carries a key the UI translates, never an English sentence of ours.
         assert!(ev.contains(&Inbound::Event(AgentEvent::Error {
-            message: "Codex turn failed".into()
+            message: "notice.agent_error".into()
         })));
         let ev = parse_line(
             r#"{"method":"error","params":{"willRetry":true,"error":{"message":"overloaded"}}}"#,
