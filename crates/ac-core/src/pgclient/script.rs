@@ -68,8 +68,7 @@ pub enum DbRejectReason {
     AgentForbidden,
     /// Syntax the guard cannot read safely.
     Unsupported,
-    /// In a read-only run, a call whose effect a ROLLBACK does not undo: a session advisory lock, another connection
-    /// (`dblink…`), a server file (`lo_import`, `lo_export`).
+    /// In a read-only run, a call that may have effects a ROLLBACK does not undo.
     OutsideTransaction,
 }
 
@@ -87,7 +86,7 @@ pub struct DbRejection {
     pub token: String,
 }
 
-/// The statements of a script, in order. Empty ones (only whitespace and comments) are dropped.
+/// The statements of a script, in order. Empty ones (only whitespace and closed comments) are dropped.
 pub fn split(sql: &str) -> Vec<DbStatement> {
     let toks = lex(sql, false);
     let mut utf16 = Utf16::new(sql);
@@ -229,14 +228,76 @@ const SESSION_NAMES: [&str; 17] = [
     "names",
 ];
 
-/// Functions only the agent may not call, besides transaction-scoped advisory locks.
-const AGENT_FUNCTIONS: [&str; 6] = [
-    "pg_terminate_backend",
-    "pg_cancel_backend",
-    "pg_read_file",
-    "pg_read_binary_file",
-    "pg_ls_dir",
-    "pg_notify",
+/// Server file functions with a specific rejection reason for the agent.
+const AGENT_FUNCTIONS: [&str; 3] = ["pg_read_file", "pg_read_binary_file", "pg_ls_dir"];
+
+// read-only built-ins; anything else named pg_* is refused
+const PG_READ_PREFIXES: &[&str] = &[
+    "pg_get_",
+    "pg_stat_get_",
+    "pg_size_",
+    "pg_is_",
+    "pg_has_",
+    "pg_column_",
+    "pg_input_",
+    "pg_index_",
+    "pg_indexam_",
+    "pg_encoding_",
+    "pg_tablespace_",
+    "pg_relation_file",
+    "pg_identify_object",
+    "pg_xact_",
+    "pg_snapshot_",
+    "pg_last_",
+    "pg_control_",
+    "pg_walfile_name",
+    "pg_split_walfile_name",
+    "pg_options_to_table",
+    "pg_describe_object",
+];
+const PG_READ_NAMES: &[&str] = &[
+    "pg_typeof",
+    "pg_backend_pid",
+    "pg_postmaster_start_time",
+    "pg_conf_load_time",
+    "pg_relation_size",
+    "pg_total_relation_size",
+    "pg_table_size",
+    "pg_indexes_size",
+    "pg_database_size",
+    "pg_tablespace_size",
+    "pg_char_to_encoding",
+    "pg_filenode_relation",
+    "pg_blocking_pids",
+    "pg_safe_snapshot_blocking_pids",
+    "pg_listening_channels",
+    "pg_notification_queue_usage",
+    "pg_my_temp_schema",
+    "pg_trigger_depth",
+    "pg_jit_available",
+    "pg_sleep",
+    "pg_sleep_for",
+    "pg_sleep_until",
+    "pg_current_snapshot",
+    "pg_visible_in_snapshot",
+    "pg_current_wal_lsn",
+    "pg_current_wal_insert_lsn",
+    "pg_current_wal_flush_lsn",
+    "pg_wal_lsn_diff",
+    "pg_settings_get_flags",
+    "pg_get_keywords",
+    "pg_table_is_visible",
+    "pg_type_is_visible",
+    "pg_function_is_visible",
+    "pg_opclass_is_visible",
+    "pg_operator_is_visible",
+    "pg_collation_is_visible",
+    "pg_conversion_is_visible",
+    "pg_statistics_obj_is_visible",
+    "pg_ts_config_is_visible",
+    "pg_ts_dict_is_visible",
+    "pg_ts_parser_is_visible",
+    "pg_ts_template_is_visible",
 ];
 
 /// Words that may sit between CREATE and what it creates.
@@ -254,50 +315,40 @@ const CREATE_MODIFIERS: [&str; 11] = [
     "procedural",
 ];
 
-fn advisory_lock(name: &str) -> bool {
-    (name.starts_with("pg_advisory") || name.starts_with("pg_try_advisory"))
-        && name.contains("lock")
+/// Calls where the SQL to execute is hidden in a string.
+fn executes_sql_string(name: &str) -> bool {
+    name.starts_with("dblink")
+        || name.starts_with("crosstab")
+        || matches!(
+            name,
+            "query_to_xml"
+                | "query_to_xmlschema"
+                | "query_to_xml_and_xmlschema"
+                | "cursor_to_xml"
+                | "cursor_to_xmlschema"
+                | "ts_stat"
+                | "ts_rewrite"
+        )
 }
 
 /// Calls with effects beyond a ROLLBACK. Functions a user's own code calls inside a view or function
 /// are out of reach of any lexer: the role's privileges are the real guarantee (DB_CLIENT.md §3).
 fn outside_transaction(name: &str) -> bool {
-    matches!(
-        name,
-        "lo_import"
-            | "lo_export"
-            | "pg_logical_emit_message"
-            | "pg_switch_wal"
-            | "pg_switch_xlog"
-            | "pg_replication_slot_advance"
-            | "pg_sync_replication_slots"
-            | "pg_backup_start"
-            | "pg_backup_stop"
-            | "pg_start_backup"
-            | "pg_stop_backup"
-            | "pg_promote"
-            | "pg_rotate_logfile"
-            | "pg_reload_conf"
-            | "pg_log_backend_memory_contexts"
-            | "pg_import_system_collations"
-            | "pg_file_write"
-            | "pg_file_rename"
-            | "pg_file_unlink"
-            | "pg_file_sync"
-    ) || [
-        "dblink",
-        "pg_stat_reset",
-        "pg_create_",
-        "pg_drop_replication_slot",
-        "pg_replication_origin_",
-        "pg_wal_replay_",
-    ]
-    .iter()
-    .any(|prefix| name.starts_with(prefix))
-        || (name.starts_with("pg_copy_") && name.ends_with("_replication_slot"))
-        || ((name.starts_with("pg_restore_") || name.starts_with("pg_clear_"))
-            && name.ends_with("_stats"))
-        || (advisory_lock(name) && !name.contains("xact"))
+    if name.starts_with("pg_") {
+        return !PG_READ_NAMES.contains(&name)
+            && !PG_READ_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix));
+    }
+    name.starts_with("lo_")
+        || name.starts_with("binary_upgrade_")
+        || matches!(
+            name,
+            "brin_summarize_new_values"
+                | "brin_summarize_range"
+                | "brin_desummarize_range"
+                | "gin_clean_pending_list"
+        )
 }
 
 /// What is wrong with the statement under `guard`: the index of the offending token and why.
@@ -364,14 +415,12 @@ fn violation(
                 None
             } else if s.named(i, |name| name == "set_config") {
                 Some((i, SessionChange))
+            } else if !non_read && s.named(i, executes_sql_string) {
+                Some((i, Unsupported))
+            } else if agent && s.named(i, |name| AGENT_FUNCTIONS.contains(&name)) {
+                Some((i, AgentForbidden))
             } else if !non_read && s.named(i, outside_transaction) {
                 Some((i, OutsideTransaction))
-            } else if agent
-                && s.named(i, |name| {
-                    AGENT_FUNCTIONS.contains(&name) || advisory_lock(name)
-                })
-            {
-                Some((i, AgentForbidden))
             } else {
                 None
             }
@@ -504,7 +553,7 @@ enum Kind {
     Str,
     /// A single-quoted E, U&, B or X literal, whose continuation would keep its prefix rules.
     PrefixedStr,
-    /// An unexpected ASCII control byte or a prefixed literal with a possible continuation.
+    /// A malformed token or a prefixed literal with a possible continuation.
     Unsupported,
     /// A run of digits.
     Num,
@@ -512,7 +561,7 @@ enum Kind {
     Sym(u8),
 }
 
-/// A token: its byte range in the script. Whitespace and comments make no token.
+/// A token: its byte range in the script. Whitespace and closed comments make no token.
 #[derive(Clone, Copy)]
 struct Tok {
     kind: Kind,
@@ -591,96 +640,84 @@ fn is_ident(c: u8) -> bool {
 }
 
 /// The tokens of a script, as PostgreSQL's lexer reads them (plain strings as with `standard_conforming_strings`
-/// on). Bytes from 0x80 on belong to names, so every token starts and ends on a character boundary. An unterminated
-/// string, quote or comment runs to the end of the script; no input panics or loops.
-fn lex(sql: &str, reject_continuations: bool) -> Vec<Tok> {
+/// on). Bytes from 0x80 on belong to names, so every token starts and ends on a character boundary. When guarded,
+/// an unclosed token is reported at its opening delimiter and ends the scan.
+fn lex(sql: &str, guarded: bool) -> Vec<Tok> {
     let b = sql.as_bytes();
     let mut toks = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        i = trivia_end(b, i);
+        i = match trivia_end(b, i) {
+            Ok(next) => next,
+            Err(open) => {
+                toks.push(Tok {
+                    kind: Kind::Unsupported,
+                    start: open,
+                    end: if guarded { open + 2 } else { b.len() },
+                });
+                break;
+            }
+        };
         if i == b.len() {
             break;
         }
         let start = i;
-        let mut kind = match b[i] {
-            b'\'' => {
-                i = quoted_end(b, i, false);
-                Kind::Str
-            }
-            b'"' => {
-                i = quoted_end(b, i, false);
-                Kind::Quoted
-            }
-            b'$' => match dollar_quote_end(sql, i) {
-                Some(end) => {
-                    i = end;
-                    Kind::Str
+        let finish_quote = |end, open, opening_len, kind| match end {
+            Some(end) => (start, end, kind),
+            None if guarded => (open, open + opening_len, Kind::Unsupported),
+            None => (start, b.len(), kind),
+        };
+        let quoted =
+            |open, escapes, kind| finish_quote(quoted_end(b, open, escapes), open, 1, kind);
+        let (start, end, mut kind) = match (b[i], b.get(i + 1), b.get(i + 2)) {
+            (b'\'', ..) => quoted(i, false, Kind::Str),
+            (b'"', ..) => quoted(i, false, Kind::Quoted),
+            (b'e' | b'E', Some(b'\''), _) => quoted(i + 1, true, Kind::PrefixedStr),
+            (b'b' | b'B' | b'x' | b'X', Some(b'\''), _) => quoted(i + 1, false, Kind::PrefixedStr),
+            (b'u' | b'U', Some(b'&'), Some(b'\'')) => quoted(i + 2, false, Kind::PrefixedStr),
+            (b'u' | b'U', Some(b'&'), Some(b'"')) => quoted(i + 2, false, Kind::UQuoted),
+            (b'$', ..) => match dollar_delimiter(sql, i) {
+                Some(delimiter) => {
+                    let body = i + delimiter.len();
+                    let end = sql[body..]
+                        .find(delimiter)
+                        .map(|found| body + found + delimiter.len());
+                    finish_quote(end, i, delimiter.len(), Kind::Str)
                 }
-                None => {
-                    i += 1;
-                    Kind::Sym(b'$')
-                }
+                None => (start, i + 1, Kind::Sym(b'$')),
             },
-            b'0'..=b'9' => {
+            (b'0'..=b'9', ..) => {
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
                 }
-                Kind::Num
+                (start, i, Kind::Num)
             }
-            c if is_ident_start(c) => match (c, b.get(i + 1), b.get(i + 2)) {
-                (b'e' | b'E', Some(b'\''), _) => {
-                    i = quoted_end(b, i + 1, true);
-                    Kind::PrefixedStr
+            (c, ..) if is_ident_start(c) => {
+                while i < b.len() && is_ident(b[i]) {
+                    i += 1;
                 }
-                (b'b' | b'B' | b'x' | b'X', Some(b'\''), _) => {
-                    i = quoted_end(b, i + 1, false);
-                    Kind::PrefixedStr
-                }
-                (b'u' | b'U', Some(b'&'), Some(b'\'')) => {
-                    i = quoted_end(b, i + 2, false);
-                    Kind::PrefixedStr
-                }
-                (b'u' | b'U', Some(b'&'), Some(b'"')) => {
-                    i = quoted_end(b, i + 2, false);
-                    Kind::UQuoted
-                }
-                _ => {
-                    while i < b.len() && is_ident(b[i]) {
-                        i += 1;
-                    }
-                    Kind::Word
-                }
-            },
-            c if c.is_ascii_control() => {
-                i += 1;
-                Kind::Unsupported
+                (start, i, Kind::Word)
             }
-            c => {
-                i += 1;
-                Kind::Sym(c)
-            }
+            (c, ..) if c.is_ascii_control() => (start, i + 1, Kind::Unsupported),
+            (c, ..) => (start, i + 1, Kind::Sym(c)),
         };
-        if reject_continuations
+        if guarded
             && kind == Kind::PrefixedStr
-            && b.get(trivia_end(b, i)) == Some(&b'\'')
+            && trivia_end(b, end).ok().and_then(|next| b.get(next)) == Some(&b'\'')
         {
             kind = Kind::Unsupported;
         }
-        toks.push(Tok {
-            kind,
-            start,
-            end: i,
-        });
-        if reject_continuations && kind == Kind::Unsupported {
+        toks.push(Tok { kind, start, end });
+        if guarded && kind == Kind::Unsupported {
             break;
         }
+        i = end;
     }
     toks
 }
 
-/// Skip whitespace and comments, including nested block comments.
-fn trivia_end(b: &[u8], mut i: usize) -> usize {
+/// Skip whitespace and comments, including nested block comments. An error points to an unclosed comment.
+fn trivia_end(b: &[u8], mut i: usize) -> Result<usize, usize> {
     while let Some(&c) = b.get(i) {
         match c {
             b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'\x0b' => i += 1,
@@ -689,16 +726,16 @@ fn trivia_end(b: &[u8], mut i: usize) -> usize {
                     i += 1;
                 }
             }
-            b'/' if b.get(i + 1) == Some(&b'*') => i = block_comment_end(b, i),
+            b'/' if b.get(i + 1) == Some(&b'*') => i = block_comment_end(b, i).ok_or(i)?,
             _ => break,
         }
     }
-    i
+    Ok(i)
 }
 
 /// The end of the literal or quoted name whose opening quote is at `open`: a doubled quote stays inside it, and with
 /// `escapes` (an E string) a backslash takes the byte after it too.
-fn quoted_end(b: &[u8], open: usize, escapes: bool) -> usize {
+fn quoted_end(b: &[u8], open: usize, escapes: bool) -> Option<usize> {
     let quote = b[open];
     let mut i = open + 1;
     while i < b.len() {
@@ -709,14 +746,14 @@ fn quoted_end(b: &[u8], open: usize, escapes: bool) -> usize {
         } else if b.get(i + 1) == Some(&quote) {
             i += 2;
         } else {
-            return i + 1;
+            return Some(i + 1);
         }
     }
-    b.len()
+    None
 }
 
 /// The end of the block comment that opens at `open`; comments nest, and `/*/` does not close itself.
-fn block_comment_end(b: &[u8], open: usize) -> usize {
+fn block_comment_end(b: &[u8], open: usize) -> Option<usize> {
     let mut depth = 1;
     let mut i = open + 2;
     while i + 1 < b.len() {
@@ -729,18 +766,17 @@ fn block_comment_end(b: &[u8], open: usize) -> usize {
                 depth -= 1;
                 i += 2;
                 if depth == 0 {
-                    return i;
+                    return Some(i);
                 }
             }
             _ => i += 1,
         }
     }
-    b.len()
+    None
 }
 
-/// The end of the dollar-quoted string that opens at `at` (`$tag$…$tag$`, the tag may be empty and is case
-/// sensitive); `None` when `$` opens nothing, as in the parameter `$1`.
-fn dollar_quote_end(sql: &str, at: usize) -> Option<usize> {
+/// The opening delimiter of a dollar-quoted string. The tag may be empty and is case sensitive.
+fn dollar_delimiter(sql: &str, at: usize) -> Option<&str> {
     let b = sql.as_bytes();
     let mut open = at + 1;
     if b.get(open).is_some_and(|&c| is_ident_start(c)) {
@@ -751,12 +787,7 @@ fn dollar_quote_end(sql: &str, at: usize) -> Option<usize> {
     if b.get(open) != Some(&b'$') {
         return None;
     }
-    let delimiter = &sql[at..=open];
-    Some(
-        sql[open + 1..]
-            .find(delimiter)
-            .map_or(b.len(), |found| open + 1 + found + delimiter.len()),
-    )
+    Some(&sql[at..=open])
 }
 
 /// Byte offsets of a script as UTF-16 code-unit offsets (how the editor counts), counted on from where the last
@@ -916,7 +947,6 @@ mod tests {
         for sql in [
             "CREATE RULE r AS ON SELECT TO t DO INSTEAD NOTIFY x",
             "PREPARE p AS SELECT 1; EXECUTE p",
-            "SELECT pg_terminate_backend(1)",
             "(",
         ] {
             assert_eq!(reason(sql, G::Agent), Some(R::AgentForbidden), "{sql}");
@@ -989,11 +1019,21 @@ mod tests {
             "pg_file_rename",
             "pg_file_unlink",
             "pg_file_sync",
-            "dblink_exec",
             "lo_import",
             "lo_export",
+            "lo_get",
+            "brin_summarize_new_values",
+            "brin_summarize_range",
+            "brin_desummarize_range",
+            "gin_clean_pending_list",
+            "binary_upgrade_set_next_pg_type_oid",
             "pg_advisory_lock",
             "PG_TRY_ADVISORY_LOCK_SHARED",
+            "pg_advisory_xact_lock",
+            "pg_notify",
+            "pg_stat_statements_reset",
+            "pg_logical_slot_get_binary_changes",
+            "pg_sleep_extra",
         ] {
             let sql = format!("SELECT pg_catalog.{name}/* c */()");
             for guard in [G::ReadOnly, G::Agent] {
@@ -1005,13 +1045,184 @@ mod tests {
             }
             assert!(check(&sql, G::Write).is_ok(), "{sql}");
         }
-        for sql in [
-            "SELECT pg_cancel_backend(1)",
-            "SELECT pg_terminate_backend(1)",
-            "SELECT pg_advisory_xact_lock(1)",
+        for (sql, name) in [
+            ("SELECT pg_cancel_backend(1)", "pg_cancel_backend"),
+            ("SELECT pg_terminate_backend(1)", "pg_terminate_backend"),
+            (
+                r#"SELECT PG_CATALOG."PG_TERMINATE_BACKEND"(1)"#,
+                r#""PG_TERMINATE_BACKEND""#,
+            ),
+            (
+                "SELECT pg_logical_slot_get_changes('s', NULL, NULL)",
+                "pg_logical_slot_get_changes",
+            ),
+            (
+                "SELECT pg_log_standby_snapshot()",
+                "pg_log_standby_snapshot",
+            ),
         ] {
-            assert!(check(sql, G::ReadOnly).is_ok(), "{sql}");
+            for guard in [G::ReadOnly, G::Agent] {
+                assert_eq!(
+                    check(sql, guard).map_err(|rejection| (rejection.reason, rejection.token)),
+                    Err((R::OutsideTransaction, name.to_owned())),
+                    "{guard:?}: {sql}"
+                );
+            }
+            assert!(check(sql, G::Write).is_ok(), "{sql}");
+        }
+        for sql in [
+            "SELECT pg_read_file('x')",
+            "SELECT pg_read_binary_file('x')",
+            "SELECT pg_ls_dir('.')",
+        ] {
+            assert_eq!(
+                reason(sql, G::ReadOnly),
+                Some(R::OutsideTransaction),
+                "{sql}"
+            );
             assert_eq!(reason(sql, G::Agent), Some(R::AgentForbidden), "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn restricted_guards_accept_allowlisted_pg_functions() {
+        // One name per prefix, followed by every exact name. Use a fixture suffix where needed to
+        // distinguish prefix matching from an exact match. The server corpus checks valid SQL calls.
+        for name in [
+            "pg_get_viewdef",
+            "pg_stat_get_activity",
+            "pg_size_pretty",
+            "pg_is_in_recovery",
+            "pg_has_role",
+            "pg_column_size",
+            "pg_input_is_valid",
+            "pg_index_column_has_property",
+            "pg_indexam_has_property",
+            "pg_encoding_to_char",
+            "pg_tablespace_location",
+            "pg_relation_filepath",
+            "pg_identify_object_as_address",
+            "pg_xact_status",
+            "pg_snapshot_xmin",
+            "pg_last_wal_replay_lsn",
+            "pg_control_system",
+            "pg_walfile_name_offset",
+            "pg_split_walfile_name_fixture",
+            "pg_options_to_table_fixture",
+            "pg_describe_object_fixture",
+            "pg_typeof",
+            "pg_backend_pid",
+            "pg_postmaster_start_time",
+            "pg_conf_load_time",
+            "pg_relation_size",
+            "pg_total_relation_size",
+            "pg_table_size",
+            "pg_indexes_size",
+            "pg_database_size",
+            "pg_tablespace_size",
+            "pg_char_to_encoding",
+            "pg_filenode_relation",
+            "pg_blocking_pids",
+            "pg_safe_snapshot_blocking_pids",
+            "pg_listening_channels",
+            "pg_notification_queue_usage",
+            "pg_my_temp_schema",
+            "pg_trigger_depth",
+            "pg_jit_available",
+            "pg_sleep",
+            "pg_sleep_for",
+            "pg_sleep_until",
+            "pg_current_snapshot",
+            "pg_visible_in_snapshot",
+            "pg_current_wal_lsn",
+            "pg_current_wal_insert_lsn",
+            "pg_current_wal_flush_lsn",
+            "pg_wal_lsn_diff",
+            "pg_settings_get_flags",
+            "pg_get_keywords",
+            "pg_table_is_visible",
+            "pg_type_is_visible",
+            "pg_function_is_visible",
+            "pg_opclass_is_visible",
+            "pg_operator_is_visible",
+            "pg_collation_is_visible",
+            "pg_conversion_is_visible",
+            "pg_statistics_obj_is_visible",
+            "pg_ts_config_is_visible",
+            "pg_ts_dict_is_visible",
+            "pg_ts_parser_is_visible",
+            "pg_ts_template_is_visible",
+        ] {
+            let sql = format!(
+                r#"SELECT PG_CATALOG."{}"/* c */()"#,
+                name.to_ascii_uppercase()
+            );
+            for guard in [G::ReadOnly, G::Agent] {
+                assert_eq!(check(&sql, guard), Ok(split(&sql)), "{guard:?}: {sql}");
+            }
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn restricted_guards_reject_functions_that_execute_sql_strings() {
+        for (name, args) in [
+            ("query_to_xml", "'select 1', true, false, ''"),
+            ("query_to_xmlschema", "'select 1', true, false, ''"),
+            ("query_to_xml_and_xmlschema", "'select 1', true, false, ''"),
+            ("cursor_to_xml", "'c', 1, true, false, ''"),
+            ("cursor_to_xmlschema", "'c', true, false, ''"),
+            ("ts_stat", "'select v from t'"),
+            ("ts_rewrite", "''::tsquery, 'select q, r from t'"),
+            ("crosstab2", "'select 1'"),
+            ("dblink_exec", "'fixture', 'select 1'"),
+        ] {
+            let sql = format!("SELECT {name}({args})");
+            for guard in [G::ReadOnly, G::Agent] {
+                assert_eq!(
+                    check(&sql, guard).map_err(|rejection| (rejection.reason, rejection.token)),
+                    Err((R::Unsupported, name.to_owned())),
+                    "{guard:?}: {sql}"
+                );
+            }
+            assert!(check(&sql, G::Write).is_ok(), "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn every_guard_reports_the_opening_delimiter_of_an_unclosed_token() {
+        for (tail, opening) in [
+            ("/* abc; SELECT 2", "/*"),
+            ("/* outer /* inner */", "/*"),
+            ("'ends with ''", "'"),
+            (r"E'ends with \", "'"),
+            ("U&'a", "'"),
+            ("B'1", "'"),
+            ("X'A", "'"),
+            (r#""ends with """#, r#"""#),
+            (r#"U&"name"#, r#"""#),
+            ("$$", "$$"),
+            ("$việt$ abc; SELECT 2 $VIỆT$", "$việt$"),
+        ] {
+            let sql = format!("SELECT 1; SELECT /* 😀 */ {tail}");
+            let from = at_utf16(&sql, tail) + at_utf16(tail, opening);
+            let to = from + opening.encode_utf16().count() as u32;
+            for guard in [G::ReadOnly, G::Agent, G::Write] {
+                assert_eq!(
+                    check(&sql, guard),
+                    Err(DbRejection {
+                        statement: 1,
+                        from,
+                        to,
+                        reason: R::Unsupported,
+                        token: opening.to_owned(),
+                    }),
+                    "{guard:?}: {sql}"
+                );
+                assert_eq!(reason(tail, guard), Some(R::Unsupported), "{tail:?}");
+            }
         }
     }
 
@@ -1339,8 +1550,11 @@ mod tests {
             (r#"SELECT U&"abc; SELECT 2"#, r#"SELECT U&"abc; SELECT 2"#),
             ("SELECT $a$ abc; SELECT 2", "SELECT $a$ abc; SELECT 2"),
             ("SELECT $$", "SELECT $$"),
-            ("SELECT 1 /* abc; SELECT 2", "SELECT 1"),
-            ("SELECT 1 /* a /* b */ ; SELECT 2", "SELECT 1"),
+            ("SELECT 1 /* abc; SELECT 2", "SELECT 1 /* abc; SELECT 2"),
+            (
+                "SELECT 1 /* a /* b */ ; SELECT 2",
+                "SELECT 1 /* a /* b */ ; SELECT 2",
+            ),
             ("SELECT 1 -- abc; SELECT 2", "SELECT 1"),
             ("SELECT 'a\\", "SELECT 'a\\"),
             ("SELECT E'a\\", "SELECT E'a\\"),
@@ -1684,6 +1898,7 @@ mod tests {
         let af = Some(R::AgentForbidden);
         let ot = Some(R::OutsideTransaction);
         let ro = Some(R::ReadOnly);
+        let unsupported = Some(R::Unsupported);
         let mut cases = vec![
             // the DB_CLIENT.md section 5 bypass list
             ("COMMIT; DELETE FROM t", ReadOnly, tc),
@@ -1698,8 +1913,8 @@ mod tests {
             ("SELECT $x$ ; COMMIT ; $x$", ReadOnly, None),
             ("CREATE TABLE x(a int)", ReadOnly, ro),
             ("SELECT nextval('s')", ReadOnly, None),
-            ("SELECT pg_terminate_backend(1)", ReadOnly, None),
-            ("SELECT pg_terminate_backend(1)", Agent, af),
+            ("SELECT pg_terminate_backend(1)", ReadOnly, ot),
+            ("SELECT pg_terminate_backend(1)", Agent, ot),
             ("sEt/**/SESSION /*x*/ characteristics as transaction read write", ReadOnly, sc),
             ("select PG_CATALOG . \"set_config\" ( 'a','b',false)", ReadOnly, sc),
             ("SELECT CASE WHEN true THEN 1 END", ReadOnly, None),
@@ -1713,15 +1928,15 @@ mod tests {
             ("RESET transaction_read_only", ReadOnly, sc),
             ("SET search_path = public", ReadOnly, None),
             ("SET search_path = public", Agent, sc),
-            ("select dblink_exec('x')", Agent, ot),
-            ("select dblink_exec('x')", ReadOnly, ot),
-            ("SELECT pg_advisory_xact_lock(1)", Agent, af),
-            ("SELECT pg_advisory_xact_lock(1)", ReadOnly, None),
+            ("select dblink_exec('x')", Agent, unsupported),
+            ("select dblink_exec('x')", ReadOnly, unsupported),
+            ("SELECT pg_advisory_xact_lock(1)", Agent, ot),
+            ("SELECT pg_advisory_xact_lock(1)", ReadOnly, ot),
             // a ROLLBACK does not undo these, so a read-only run refuses them too
             ("SELECT pg_advisory_lock(1)", ReadOnly, ot),
             ("SELECT pg_try_advisory_lock_shared(1)", ReadOnly, ot),
             ("SELECT lo_export(1, 'x')", ReadOnly, ot),
-            ("SELECT * FROM dblink('a', 'b') AS t(x int)", ReadOnly, ot),
+            ("SELECT * FROM dblink('a', 'b') AS t(x int)", ReadOnly, unsupported),
             ("LISTEN x", Agent, af),
             ("LISTEN x", ReadOnly, ro),
             // transaction control, whatever follows, in every guard
@@ -1823,27 +2038,27 @@ mod tests {
             ("SELECT $$lo_import('x')$$", Agent, None),
             ("SELECT 'SET role x; LISTEN y'", Agent, None),
             // what an agent may not call
-            ("SELECT pg_cancel_backend(1)", Agent, af),
+            ("SELECT pg_cancel_backend(1)", Agent, ot),
             ("SELECT pg_reload_conf()", Agent, ot),
             ("SELECT pg_read_file('x')", Agent, af),
             ("SELECT pg_read_binary_file('x')", Agent, af),
             ("SELECT pg_ls_dir('.')", Agent, af),
             ("SELECT lo_import('x')", Agent, ot),
             ("SELECT lo_export(1, 'x')", Agent, ot),
-            ("SELECT dblink('a', 'b')", Agent, ot),
-            ("SELECT dblink_connect('a')", Agent, ot),
-            ("SELECT * FROM dblink('a', 'b') AS t(x int)", Agent, ot),
+            ("SELECT dblink('a', 'b')", Agent, unsupported),
+            ("SELECT dblink_connect('a')", Agent, unsupported),
+            ("SELECT * FROM dblink('a', 'b') AS t(x int)", Agent, unsupported),
             ("SELECT pg_advisory_lock(1)", Agent, ot),
             ("SELECT pg_advisory_lock_shared(1)", Agent, ot),
             ("SELECT pg_advisory_unlock(1)", Agent, ot),
             ("SELECT pg_advisory_unlock_all()", Agent, ot),
             ("SELECT pg_try_advisory_lock(1)", Agent, ot),
-            ("SELECT pg_try_advisory_xact_lock_shared(1)", Agent, af),
-            ("SELECT pg_notify('a', 'b')", Agent, af),
+            ("SELECT pg_try_advisory_xact_lock_shared(1)", Agent, ot),
+            ("SELECT pg_notify('a', 'b')", Agent, ot),
             ("SELECT pg_catalog.pg_read_file('x')", Agent, af),
             ("SELECT \"pg_read_file\"('x')", Agent, af),
             ("SELECT PG_READ_FILE ( 'x' )", Agent, af),
-            ("SELECT /* c */ Pg_Terminate_Backend /* c */ (1)", Agent, af),
+            ("SELECT /* c */ Pg_Terminate_Backend /* c */ (1)", Agent, ot),
             ("SELECT U&\"pg_read_file\"('x')", Agent, sc),
             ("NOTIFY x", Agent, af),
             ("NOTIFY x, 'y'", Agent, af),
