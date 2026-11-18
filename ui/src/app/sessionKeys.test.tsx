@@ -160,7 +160,9 @@ test("arrows and Home/End move card focus in unique sidebar order and ignore IME
   expect(current()).toBe(ids[0]);
   card(ids[1]!).focus();
   await user.keyboard(" ");
-  expect(current()).toBe(ids[1]);
+  // S-SB-11: Space on a card selects it (several sessions), Enter opens it
+  expect(current()).toBe(ids[0]);
+  expect(useUi.getState().selectedSessions.has(ids[1]!)).toBe(true);
 });
 
 // S-GL-4
