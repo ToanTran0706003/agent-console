@@ -65,3 +65,26 @@ test("pickFolder returns the configured folder", async () => {
   api.nextFolder = "C:\\code\\demo";
   expect(await api.pickFolder()).toBe("C:\\code\\demo");
 });
+
+test("S-SE-13 cleanup confirmation runs only the reviewed snapshot once and schedules enabled rules", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, merged: false, unchanged: false, inactive: false } });
+  expect((await api.cleanupPreview()).next_run_at).toBeNull();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
+  // A worktree becoming eligible after review must survive automatic confirmation.
+  const protectedSession = api.sessions.find(s => s.id === "s-a1")!;
+  protectedSession.pinned = true;
+  const reviewed = await api.cleanupPreview();
+  expect(reviewed.next_run_at).toBe("2026-11-19T01:00:00.000Z");
+  expect(reviewed.remove.length).toBeGreaterThan(0);
+  protectedSession.pinned = false;
+  await api.cleanupConfirmRules();
+  for (let i = 0; i < 10; i++) await api.cleanupConfirmRules();
+  const runs = api.seed.settings.cleanup.runs;
+  expect(runs).toHaveLength(1);
+  expect(runs[0]!.trigger).toBe("rule_change");
+  expect(runs[0]!.removed.map(r => r.session_id)).toEqual(reviewed.remove.map(c => c.session_id));
+  expect(api.sessions.some(s => s.id === protectedSession.id)).toBe(true);
+});

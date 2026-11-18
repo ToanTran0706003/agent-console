@@ -10,13 +10,14 @@ import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
 const preview: CleanupPreview = {
+  next_run_at: null,
   remove: [
     { session_id: "s-a1", branch: "feature/orders", worktree_path: "C:\\trees\\orders", reasons: ["merged", "unchanged"] },
     { session_id: "s-a2", branch: "feature/reports", worktree_path: "C:\\trees\\reports", reasons: ["inactive"] },
   ],
-  kept: [{ session_id: "s-run", cause: "running" }, { session_id: "s-wait", cause: "unpushed_commits" }],
+  kept: [{ session_id: "s-run", cause: "running", title: "Query performance" }, { session_id: "s-wait", cause: "unpushed_commits", title: "Waiting" }],
 };
-const run: CleanupRun = { at: "2026-11-18T01:00:00Z", trigger: "manual", removed: [{ session_id: "s-a1", branch: "feature/orders" }], kept_count: 3, errors: [{ session_id: "s-a2", error: "Git refused removal" }] };
+const run: CleanupRun = { at: "2026-11-18T01:00:00Z", trigger: "manual", removed: [{ session_id: "s-a1", branch: "feature/orders", title: "Order totals", project: "Project", reasons: ["merged"], freed_bytes: null }], kept_count: 3, errors: [{ session_id: "s-a2", error: "Git refused removal" }], freed_bytes: null, kept: [], error: null };
 function setup() {
   const api = new FakeApi();
   api.seed.settings.cleanup = structuredClone(api.seed.settings.cleanup);
@@ -70,7 +71,7 @@ it("S-SE-13 Keep pins a candidate and Clean up now sends exactly the remaining s
   const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
   await user.click(await screen.findByRole("button", { name: "Review worktrees" }));
   const dialog = await screen.findByRole("dialog");
-  cleanupPreview.mockResolvedValue({ remove: [preview.remove[1]!], kept: [...preview.kept, { session_id: "s-a1", cause: "pinned" }] });
+  cleanupPreview.mockResolvedValue({ ...preview, remove: [preview.remove[1]!], kept: [...preview.kept, { session_id: "s-a1", cause: "pinned", title: "Order totals" }] });
   await user.click(within(dialog).getByRole("button", { name: "Keep Order totals" }));
   await waitFor(() => expect(lastBlock(api).pinned).toEqual(["s-a1"]));
   await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Keep Order totals" })).not.toBeInTheDocument());
@@ -98,7 +99,7 @@ it("S-SE-13 rule-change notice reviews then confirms through the dedicated comma
 
 it("S-SE-13 activity opens only the newest run and shows branches and errors", async () => {
   const { api } = setup();
-  api.seed.settings.cleanup.runs = [run, { ...run, at: "2026-11-17T01:00:00Z", trigger: "hourly", removed: [{ session_id: "gone", branch: "older/branch" }], errors: [] }];
+  api.seed.settings.cleanup.runs = [run, { ...run, at: "2026-11-17T01:00:00Z", trigger: "hourly", removed: [{ session_id: "gone", branch: "older/branch", title: "Older worktree", reasons: ["merged"], project: "Project", freed_bytes: null }], errors: [] }];
   renderWithApi(<SettingsPage initialSection="cleanup" />, api);
   expect(await screen.findByRole("button", { name: /Clean up now.*1 removed.*3 kept.*1 failed/ })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("button", { name: /Hourly/ })).toHaveAttribute("aria-expanded", "false");
@@ -125,7 +126,7 @@ it("S-SE-13 preview errors are visible and retry succeeds; an empty preview cann
   cleanupPreview.mockRejectedValueOnce(new Error("Cannot read Git status"));
   const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
   expect(await screen.findByRole("alert")).toHaveTextContent("Cannot read Git status");
-  cleanupPreview.mockResolvedValue({ remove: [], kept: [] });
+  cleanupPreview.mockResolvedValue({ remove: [], kept: [], next_run_at: null });
   await user.click(screen.getByRole("button", { name: "Review worktrees" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("No worktrees match the current rules.")).toBeInTheDocument();
@@ -174,12 +175,12 @@ it("S-SE-13 FakeApi previews protected worktrees and only removes requested curr
   const api = new FakeApi();
   await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
   const candidates = await api.cleanupPreview();
-  expect(candidates.kept).toContainEqual({ session_id: "s-a1", cause: "pinned" });
-  expect(candidates.kept).toContainEqual({ session_id: "s-run", cause: "running" });
+  expect(candidates.kept).toContainEqual(expect.objectContaining({ session_id: "s-a1", cause: "pinned" }));
+  expect(candidates.kept).toContainEqual(expect.objectContaining({ session_id: "s-run", cause: "running" }));
   const first = candidates.remove[0]!;
   expect(first).toBeDefined();
   const receipt = await api.cleanupRun([first.session_id, "s-a1", "s-run", "unknown"]);
-  expect(receipt.removed).toEqual([{ session_id: first.session_id, branch: first.branch }]);
+  expect(receipt.removed).toEqual([expect.objectContaining({ session_id: first.session_id, branch: first.branch, reasons: first.reasons, freed_bytes: null })]);
   expect(api.seed.settings.cleanup.runs[0]).toEqual(receipt);
   expect(api.sessions.some(s => s.id === "s-a1")).toBe(true);
 });

@@ -59,4 +59,5 @@ export default {
   "settings.wc.trigger.manual": "Clean up now",
   "settings.wc.trigger.startup": "On startup",
   "settings.wc.trigger.hourly": "Hourly",
+  "settings.wc.trigger.rule_change": "After a rule change",
 };
