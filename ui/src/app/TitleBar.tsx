@@ -1,9 +1,9 @@
 import type { Theme } from "../bindings/Theme";
 import { useT, type Key } from "../i18n";
-import { useApi } from "../ipc/context";
 import { useUi } from "../state/ui";
 import { Icon, type IconName } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
+import { WindowControls } from "./WindowControls";
 import "./titlebar.css";
 
 const NEXT_THEME: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
@@ -15,7 +15,6 @@ const THEME_NAME: Record<Theme, Key> = { system: "theme.system", light: "theme.l
  * the window: `deep` makes everything in it a handle except buttons (Tauri's drag script skips those).
  */
 export function TitleBar() {
-  const api = useApi();
   const t = useT();
   const theme = useUi(s => s.theme);
   const setTheme = useUi(s => s.setTheme);
@@ -42,17 +41,7 @@ export function TitleBar() {
           <Icon name={THEME_ICON[theme]} />
         </button></Tooltip>
 
-        <div className="winctl">
-          <Tooltip content={t("titlebar.minimize")} side="bottom"><button type="button" className="winbtn" aria-label={t("titlebar.minimize")} onClick={() => void api.windowMinimize()}>
-            <Icon name="min" size={14} />
-          </button></Tooltip>
-          <Tooltip content={t("titlebar.maximize")} side="bottom"><button type="button" className="winbtn" aria-label={t("titlebar.maximize")} onClick={() => void api.windowToggleMaximize()}>
-            <Icon name="max" size={14} />
-          </button></Tooltip>
-          <Tooltip content={t("titlebar.close")} side="bottom"><button type="button" className="winbtn close" aria-label={t("titlebar.close")} onClick={() => void api.windowClose()}>
-            <Icon name="x" size={14} />
-          </button></Tooltip>
-        </div>
+        <WindowControls />
       </div>
     </header>
   );
