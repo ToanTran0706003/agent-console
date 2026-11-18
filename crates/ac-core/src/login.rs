@@ -46,6 +46,7 @@ pub fn parse_login_url(output: &str) -> Option<String> {
         })
 }
 
+/// `on_url` must not block on the caller or take a lock the caller holds, because `run_hidden` waits for an in-flight callback before returning.
 fn run_hidden(
     mut command: std::process::Command,
     provider: Provider,
@@ -54,6 +55,27 @@ fn run_hidden(
     on_url: impl Fn(String) + Send + Sync + 'static,
 ) -> Result<()> {
     use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::Instant};
+    struct CloseUrlGate(Arc<std::sync::Mutex<bool>>);
+
+    impl Drop for CloseUrlGate {
+        fn drop(&mut self) {
+            *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        }
+    }
+
+    fn terminate(child: &mut std::process::Child, job: &mut crate::proc::JobGuard) {
+        // Closing an assigned job already kills the whole tree. Only reap the root;
+        // taskkill would enumerate the tree again after it has been terminated.
+        if job.close() {
+            let _ = child.wait();
+        } else {
+            crate::proc::kill_tree(child);
+        }
+    }
+
     let deadline = Instant::now() + timeout;
     let timeout_error = || {
         CoreError::Invalid(
@@ -69,7 +91,16 @@ fn run_hidden(
         .stderr(Stdio::piped())
         .spawn()?;
     let mut job = crate::proc::JobGuard::new(&child);
-    let callback = Arc::new(on_url);
+    let open = Arc::new(std::sync::Mutex::new(true));
+    let _close_urls = CloseUrlGate(open.clone());
+    let callback = Arc::new(move |url| {
+        let open = open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *open {
+            on_url(url);
+        }
+    });
     let gateway = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     for mut pipe in [
@@ -114,14 +145,12 @@ fn run_hidden(
     drop(done_tx);
     let result = loop {
         if cancelled.load(Ordering::SeqCst) {
-            job.close();
-            crate::proc::kill_tree(&mut child);
-            break Err(CoreError::Invalid("cancelled".into()));
+            terminate(&mut child, &mut job);
+            return Err(CoreError::Invalid("cancelled".into()));
         }
         if Instant::now() >= deadline {
-            job.close();
-            crate::proc::kill_tree(&mut child);
-            break Err(timeout_error());
+            terminate(&mut child, &mut job);
+            return Err(timeout_error());
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -139,17 +168,15 @@ fn run_hidden(
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
             Err(error) => {
-                job.close();
-                crate::proc::kill_tree(&mut child);
-                break Err(error.into());
+                terminate(&mut child, &mut job);
+                return Err(error.into());
             }
         }
     };
     for _ in 0..2 {
         loop {
             if cancelled.load(Ordering::SeqCst) {
-                job.close();
-                crate::proc::kill_tree(&mut child);
+                terminate(&mut child, &mut job);
                 return Err(CoreError::Invalid("cancelled".into()));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -159,8 +186,7 @@ fn run_hidden(
                     continue
                 }
                 Err(_) => {
-                    job.close();
-                    crate::proc::kill_tree(&mut child);
+                    terminate(&mut child, &mut job);
                     return Err(timeout_error());
                 }
             }
@@ -181,6 +207,60 @@ fn run_hidden(
 mod tests {
     use super::*;
     use std::{sync::atomic::AtomicBool, time::Duration};
+
+    // S-AC-7
+    #[test]
+    fn hidden_login_cancel_closes_unterminated_url_callbacks() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("waiting.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\n<nul set /p =https://auth.openai.com/oauth/authorize?state=test\r\necho ready>ready\r\n:wait\r\ngoto wait\r\n",
+        )
+        .unwrap();
+        let mut command = crate::proc::cmd(&script);
+        command.current_dir(dir.path());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel = cancelled.clone();
+        let marker = dir.path().join("ready");
+        let cancel_thread = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            while !marker.exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            cancel.store(true, Ordering::SeqCst);
+        });
+        let calls = Arc::new(AtomicUsize::new(0));
+        let captured = calls.clone();
+        let result = run_hidden(
+            command,
+            Provider::Codex,
+            Duration::from_secs(20),
+            &cancelled,
+            move |url| {
+                assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
+                // Keep an EOF callback in flight long enough to expose an early return.
+                std::thread::sleep(Duration::from_millis(200));
+                captured.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        cancel_thread.join().unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("cancelled"), "{error}");
+        assert!(
+            dir.path().join("ready").exists(),
+            "fake CLI never emitted its URL"
+        );
+        let at_return = calls.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            at_return,
+            "URL callback completed after run_hidden returned"
+        );
+    }
 
     // S-AC-7
     #[test]
