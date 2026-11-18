@@ -158,7 +158,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
     if (composing(e)) return;
-    if (count > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    if (count > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       setActive((index + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
       return;

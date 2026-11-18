@@ -177,3 +177,28 @@ test("localizes the popup name and empty messages in English", async () => {
   await waitForSearch();
   expect(screen.getByRole("status")).toHaveTextContent("No file matches");
 });
+
+// S-CH-4: plain arrows move the file popup's selection; Shift/Ctrl/Alt + arrows stay the textarea's (text selection)
+test("modified arrows are left to the textarea while file suggestions are open", async () => {
+  const { box } = await renderComposer();
+  type(box, "see @s");
+  await waitForSearch();
+  const selected = () => options().findIndex(o => o.getAttribute("aria-selected") === "true");
+  const before = selected();
+  for (const mod of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }]) {
+    expect(fireEvent.keyDown(box, { key: "ArrowDown", ...mod })).toBe(true); // not preventDefault-ed
+    expect(selected()).toBe(before);
+  }
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(false);
+  expect(selected()).not.toBe(before);
+});
+
+// S-CH-4: at most eight 28 px rows show before scrolling; padding and border sit inside the scroll box (border-box)
+test("the file popup's height fits eight rows and no part of a ninth", async () => {
+  const css = (await import("./composer.css?raw")).default as string;
+  const px = (re: RegExp) => Number(re.exec(css)?.[1]);
+  const pad = px(/\.slash \{[^}]*?\n  padding: (\d+)px;/);
+  const row = px(/\.slash-files \.slash-item \{[^}]*min-height: (\d+)px/);
+  const max = px(/\.slash-files \{[^}]*max-height: min\((\d+)px/);
+  expect(max).toBe(2 * 1 + pad + 8 * row); // border top + bottom, top padding, eight rows: the bottom padding scrolls
+});
