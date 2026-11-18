@@ -80,6 +80,53 @@ it("S-SE-10 removing a draft during its pending blur save removes the saved app 
   expect(screen.queryByDisplayValue("Fleet")).toBeNull();
 });
 
+it("S-SE-10 another row keeps unblurred command text when a pending save answers", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+  await user.click(await screen.findByRole("button", { name: "Add VS Code" }));
+  await user.click(screen.getByRole("button", { name: "Add Cursor" }));
+  const save = api.settingsSet.bind(api);
+  let release!: () => void;
+  let started = false;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  api.settingsSet = async patch => { started = true; await pending; return save(patch); };
+  const first = screen.getByRole("textbox", { name: "App 1 command" });
+  await user.clear(first);
+  await user.type(first, "code -n");
+  await user.tab();
+  expect(started).toBe(true);
+  const second = screen.getByRole("textbox", { name: "App 2 command" });
+  await user.clear(second);
+  await user.type(second, "cursor --new-window");
+  await act(async () => release());
+  await waitFor(() => expect(lastGeneral(api).general.open_in[0]).toMatchObject({ args: ["-n", "{path}"] }));
+  expect(second).toHaveFocus();
+  expect(second).toHaveValue("cursor --new-window");
+  expect((await api.settingsGet()).general.open_in[1]).toMatchObject({ program: "cursor", args: ["{path}"] });
+});
+
+it("S-SE-10 a new draft survives an old removed draft's pending save", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
+  await user.click(await screen.findByRole("button", { name: "Add custom app" }));
+  const save = api.settingsSet.bind(api);
+  let release!: () => void;
+  let started = false;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  api.settingsSet = async patch => { started = true; await pending; return save(patch); };
+  await user.type(screen.getByRole("textbox", { name: "App 1 name" }), "Fleet");
+  await user.type(screen.getByRole("textbox", { name: "App 1 command" }), "fleet");
+  await user.tab();
+  expect(started).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Remove New app" }));
+  await user.click(screen.getByRole("button", { name: "Add custom app" }));
+  await user.type(screen.getByRole("textbox", { name: "App 1 name" }), "New editor");
+  await act(async () => release());
+  await waitFor(() => expect(lastGeneral(api).general.open_in).toEqual([]));
+  expect((await api.settingsGet()).general.open_in).toEqual([]);
+  expect(screen.getByRole("textbox", { name: "App 1 name" })).toHaveValue("New editor");
+  expect(screen.getByRole("textbox", { name: "App 1 command" })).toHaveValue("");
+  expect(screen.queryByDisplayValue("Fleet")).toBeNull();
+});
+
 it("S-SE-10 remove and re-add follows saved order; drafts stay last with moves disabled", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
   await user.click(await screen.findByRole("button", { name: "Add VS Code" }));

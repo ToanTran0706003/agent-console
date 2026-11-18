@@ -44,14 +44,15 @@ function commandTokens(command: string): string[] {
 /** One app: name and command commit together on blur. */
 function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: OpenIn; index: number; last: boolean; draft: boolean; onChange(next: OpenIn): void; onRemove(): void; onMove(delta: number): void }) {
   const t = useT();
-  const [label, setLabel] = useState(app.label), [program, setProgram] = useState(commandText(app));
+  const savedCommand = commandText(app);
+  const [label, setLabel] = useState(app.label), [program, setProgram] = useState(savedCommand);
   const [invalid, setInvalid] = useState(false);
-  useEffect(() => { setLabel(app.label); setProgram(commandText(app)); }, [app]);
+  useEffect(() => { setLabel(app.label); setProgram(savedCommand); }, [app.label, savedCommand]);
   const commit = () => {
     const [executable, ...extra] = commandTokens(program);
     if (!label.trim() || !executable) { setInvalid(true); return; }
     setInvalid(false);
-    if (draft || label.trim() !== app.label || program !== commandText(app)) onChange({ ...app, label: label.trim(), program: executable, args: [...extra, "{path}"] });
+    if (draft || label.trim() !== app.label || program !== savedCommand) onChange({ ...app, label: label.trim(), program: executable, args: [...extra, "{path}"] });
   };
   const name = app.label || t("settings.e.newApp");
   return <li className="open-in-app">
@@ -72,6 +73,10 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
   const [general, setGeneral] = useSettingsBlock("general");
   const [blockError, setBlockError] = useState("");
   const [drafts, setDrafts] = useState<OpenIn[]>([]);
+  const nextCustomId = useRef(general.open_in.reduce((next, app) => {
+    const match = /^custom-(\d+)$/.exec(app.id);
+    return match ? Math.max(next, Number(match[1]) + 1) : next;
+  }, 1));
   const pending = useRef(Promise.resolve());
   const [minutes, setMinutes] = useState(String(s.permission_timeout_secs / 60));
   const [invalid, setInvalid] = useState(false);
@@ -93,7 +98,14 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
       return { ...current, open_in, open_in_default: open_in.some(a => a.id === current.open_in_default) ? current.open_in_default : null };
     }, onSaved);
   };
-  const customId = () => { let n = 1; while (apps.some(a => a.id === `custom-${n}`)) n++; return `custom-${n}`; };
+  const customId = () => {
+    for (const app of apps) {
+      const match = /^custom-(\d+)$/.exec(app.id);
+      if (match) nextCustomId.current = Math.max(nextCustomId.current, Number(match[1]) + 1);
+    }
+    while (apps.some(a => a.id === `custom-${nextCustomId.current}`)) nextCustomId.current++;
+    return `custom-${nextCustomId.current++}`;
+  };
   return <>
     <SettingsGroup>
       {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
