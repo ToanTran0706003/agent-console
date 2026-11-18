@@ -78,7 +78,7 @@ export function AgentsSection(props: PreferenceProps) {
       {visible("agents.default") && <SettingsRow id="agents.default" label={t("settings.agent")} description={t("settings.a.defaultDescription")} error={errors["agents.default"]}>
         <select id="agents.default" className="select" value={s.default_agent} onChange={e => void save("agents.default", { default_agent: e.target.value as AgentKind })}>
           {AGENTS.map(agent => <option key={agent} value={agent}>{t(`agent.${agent}`)}</option>)}
-          {s.default_agent === "blank" && <option value="blank">{t("agent.blank")}</option>}
+          <option value="blank">{t("agent.blank")}</option>
         </select>
       </SettingsRow>}
     </SettingsGroup>
