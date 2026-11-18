@@ -372,6 +372,8 @@ describe("colour contrast, computed from tokens.css", () => {
     ["--status-warning-text", ["--background", "--card", "--popover", "--accent", "--hover-fill"], 4.5],
     ["--agent-working", ["--background", "--card"], 4.5],
     ["--status-success", ["--background", "--card", "--hover-fill"], 4.5],
+    // links (.md a, .btn-link), and the R of a renamed file on hovered and selected rows of Changes and Files
+    ["--link", ["--background", "--card", "--popover", "--hover-fill", "--accent"], 4.5],
     ["--primary-foreground", ["--primary"], 4.5],
     ["--accent-foreground", ["--accent"], 4.5],
     ["--destructive-foreground", ["--destructive"], 4.5],

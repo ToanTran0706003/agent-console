@@ -108,7 +108,7 @@
   --agent-question: #f97316;
   --agent-question-text: #fdba74; /* 10.63:1 on card */
   --unread: #60a5fa;
-  --link: #4493f8;                /* 5.78:1 on card */
+  --link: #6cb6ff;                /* [dev] #4493f8 was 3.34:1 on a selected row (--accent); this is 4.83:1 there, 8.34:1 on card */
   --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
   --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);

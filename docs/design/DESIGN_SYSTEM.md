@@ -168,7 +168,7 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --agent-question: #f97316;
   --agent-question-text: #fdba74; /* 10.63:1 on card */
   --unread: #60a5fa;
-  --link: #4493f8;                /* 5.78:1 on card */
+  --link: #6cb6ff;                /* [dev] #4493f8 was 3.34:1 on a selected row (--accent); this is 4.83:1 there, 8.34:1 on card */
   --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
   --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
@@ -273,7 +273,7 @@ Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
 | `--agent-working` on `--card` / `--sidebar` | 4.92 / 4.52 | 9.35 / 7.48 |
 | `--agent-question` (dot) on `--card` / `--sidebar-accent` | 4.09 / 3.40 | 6.40 / 4.38 |
 | `--agent-question-text` on `--card` | 5.18 | 10.63 |
-| `--link` on `--card` | 5.19 | 5.78 |
+| `--link` on `--card` / `--accent` (the R of a renamed file on a selected row) | 5.19 / 4.76 | 8.34 / 4.83 |
 | `--unread` (dot) on `--card` | 3.68 | n/a |
 | `--ring` on `--background` / `--card` | 3.95 / 3.95 | 6.53 / 5.91 |
 | `--ring` on `--sidebar-accent` / `--accent` (selected or hovered row) | 3.28 / 3.62 | 4.04 / 3.42 |
