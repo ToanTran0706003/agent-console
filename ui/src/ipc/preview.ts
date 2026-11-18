@@ -19,6 +19,10 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   if (scenario === "empty") {
     seed.projects = []; seed.sessions = []; seed.dbConnections = [];
     seed.dbCatalog.clear();
+    seed.settings.onboarding_done = false;
+    const path = "C:\\code\\demo";
+    fake.nextFolder = path;
+    seed.scans[path] = { kind: "repo", path, name: "demo", repos: [{ path, name: "demo", default_branch: "main" }] };
   }
   const firstDb = seed.dbConnections[0];
   if (scenario === "db-huge" && firstDb) {

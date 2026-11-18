@@ -4,11 +4,13 @@ import { useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
+import { useProjects } from "../../state/projects";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { Modal } from "../../ui/Modal";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { flash } from "../../ui/flash";
 import "../accounts/accounts.css";
 
 const PROVIDERS: Provider[] = ["claude", "codex"];
@@ -119,6 +121,20 @@ export function OnboardingDialog(props: { onClose: () => void }) {
     }
   };
 
+  // ponytail: the existing Add project dialog does the picking (repo, several repos, plain folder, clone, new),
+  // and its returnTo opens Create worktree with the new project: one click more than a bare picker, no second copy.
+  const getStarted = async () => {
+    const firstRun = useSettings.getState().settings?.onboarding_done === false;
+    if (!(await finish()) || !firstRun) return;
+    try {
+      const { loaded, projects } = useProjects.getState();
+      if ((loaded ? projects : await api.projectsList()).length > 0) return;
+      useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" });
+    } catch (e) {
+      flash(errorText(e), { kind: "error" });
+    }
+  };
+
   return (
     <Modal
       title={t("onboarding.title")}
@@ -131,7 +147,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void finish()}>
             {t("onboarding.skip")}
           </button>
-          <button type="button" className="btn btn-default" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
+          <button type="button" className="btn btn-default" disabled={busy} aria-busy={busy} onClick={() => void getStarted()}>
             {t("a2a.getStarted")}
           </button>
         </>
