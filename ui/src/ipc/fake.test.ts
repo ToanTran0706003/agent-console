@@ -23,6 +23,23 @@ test("agentModels offers offline defaults and merges each agent's reported model
 
 afterEach(() => vi.useRealTimers());
 
+// S-SE-6
+test("keybindings fake offers a generic path, configurable diagnostics and failures", async () => {
+  const api = new FakeApi();
+  expect(await api.keybindingsPath()).toBe("C:\\Users\\you\\AppData\\Roaming\\com.agentconsole.app\\keybindings.json");
+  expect(await api.keybindingsReload()).toEqual({ applied: 0, invalid: [] });
+  api.keybindingsReloadResult = { applied: 2, invalid: [{ action: null, binding: null, reason: "bindings must be an object" }] };
+  const result = await api.keybindingsReload();
+  expect(result).toEqual(api.keybindingsReloadResult);
+  result.invalid.length = 0;
+  expect(api.keybindingsReloadResult.invalid).toHaveLength(1);
+  api.failNext("keybindingsReload", "could not read keybindings file: missing");
+  await expect(api.keybindingsReload()).rejects.toThrow("could not read keybindings file: missing");
+  api.failNext("keybindingsPath", "path unavailable");
+  await expect(api.keybindingsPath()).rejects.toThrow("path unavailable");
+  expect(api.calls.filter(call => call.name === "keybindingsReload")).toHaveLength(3);
+});
+
 test("slow preview settles fake calls after 800 ms while emitting events immediately", async () => {
   vi.useFakeTimers();
   const api = previewFake("slow");

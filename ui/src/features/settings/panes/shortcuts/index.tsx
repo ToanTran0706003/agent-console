@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { KeybindingsReload } from "../../../../bindings/KeybindingsReload";
+import { useApi } from "../../../../ipc/context";
 import type { ShortcutsSettings } from "../../../../bindings/ShortcutsSettings";
 import { useT } from "../../../../i18n";
 import { errorText } from "../../../../ipc/errorText";
@@ -22,8 +24,78 @@ type Recording = { id: string; index: number };
 const arrowGlyphs: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
 const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join("+");
 
+export function keybindingMessage(text: string, t: ReturnType<typeof useT>): string {
+  const prefixes = [
+    ["unknown shortcut action: ", "unknownAction"],
+    ["invalid shortcut combo: ", "invalidCombo"],
+    ["could not read keybindings file: ", "readError"],
+    ["could not parse keybindings file: ", "parseError"],
+  ] as const;
+  for (const [prefix, key] of prefixes) {
+    if (text.startsWith(prefix)) return t(`settings.k.file.message.${key}`, { detail: text.slice(prefix.length) });
+  }
+  const messages: Record<string, string> = {
+    "bindings must be an array of shortcut strings": "bindingsArray",
+    "bindings must be an object": "bindingsObject",
+    "terminal_policy must be app_first or terminal_first": "terminalPolicy",
+    "keybindings file must contain a JSON object": "jsonObject",
+    "keybindings file is larger than 256 KiB": "tooLarge",
+  };
+  const key = Object.hasOwn(messages, text) ? messages[text] : undefined;
+  return key ? t(`settings.k.file.message.${key}`) : text;
+}
+
+export function parentFolder(path: string): string {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (index < 0) return ".";
+  // Keep the separator for filesystem roots, including Windows drive roots.
+  return path.slice(0, index === 0 || index === 2 && path[1] === ":" ? index + 1 : index);
+}
+
 export function ShortcutsSection({ visible }: SectionProps) {
   const t = useT();
+  const api = useApi();
+  const [filePath, setFilePath] = useState<string | null>(null);
+  const [pathFailed, setPathFailed] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const [reloadResult, setReloadResult] = useState<KeybindingsReload | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const reloadButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    void api.keybindingsPath().then(path => { if (mounted) setFilePath(path); }, error => {
+      if (mounted) { setPathFailed(true); setFileError(errorText(error)); }
+    });
+    return () => { mounted = false; };
+  }, [api]);
+
+  async function openFile(reveal: boolean) {
+    if (!filePath) return;
+    setFileError("");
+    try {
+      if (reveal) await api.openFolder(parentFolder(filePath));
+      else await api.openInEditor(filePath);
+    } catch (error) { setFileError(errorText(error)); }
+  }
+
+  async function reloadFile() {
+    setReloadResult(null);
+    setFileError("");
+    setReloading(true);
+    try { setReloadResult(await api.keybindingsReload()); }
+    catch (error) { setFileError(errorText(error)); }
+    finally { setReloading(false); }
+  }
+
+  // A disabled native button may lose focus in the desktop webview.
+  const restoreReloadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!reloading && restoreReloadFocus.current) {
+      reloadButton.current?.focus();
+      restoreReloadFocus.current = false;
+    }
+  }, [reloading]);
   const [block, patch] = useSettingsBlock("shortcuts");
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -148,6 +220,20 @@ export function ShortcutsSection({ visible }: SectionProps) {
     <SettingsGroup><SettingsRow id="terminal-shortcut-policy" label={t("settings.k.terminalPolicy")} description={t("settings.k.terminalDescription")} error={errors.policy}>
       <Segmented label={t("settings.k.terminalPolicy")} value={block.terminal_policy} disabled={pending} options={[{ value: "app_first", label: t("settings.k.appFirst") }, { value: "terminal_first", label: t("settings.k.terminalFirst") }]} onChange={value => void commit("policy", current => ({ ...current, terminal_policy: value }))} />
     </SettingsRow></SettingsGroup>
+    <div className="shortcuts-file">
+      <h3>{t("settings.k.file.heading")}</h3>
+      <p className="settings-description">{t("settings.k.file.description")}</p>
+      {!pathFailed && <p className="shortcuts-file-path">{filePath ?? "\u00a0"}</p>}
+      <div className="shortcuts-file-actions">
+        <button type="button" className="btn btn-outline btn-xs" disabled={!filePath} onClick={() => void openFile(false)}><Icon name="file" size={14} />{t("settings.k.file.open")}</button>
+        <button type="button" className="btn btn-outline btn-xs" disabled={!filePath} onClick={() => void openFile(true)}><Icon name="folder" size={14} />{t("settings.k.file.reveal")}</button>
+        <button ref={reloadButton} type="button" className="btn btn-outline btn-xs" disabled={reloading} aria-busy={reloading} onClick={() => { restoreReloadFocus.current = true; void reloadFile(); }}><Icon name="refresh" size={14} />{t("settings.k.file.reload")}</button>
+      </div>
+      <div role="status" aria-live="polite" className="settings-description">
+        {reloadResult && (reloadResult.invalid.length ? <><p>{t("settings.k.file.issues", { applied: reloadResult.applied, count: reloadResult.invalid.length })}</p><ul>{reloadResult.invalid.map((issue, index) => <li key={index}>{t("settings.k.file.issue", { action: issue.action ?? t("settings.k.file.file"), binding: issue.binding === null ? "" : t("settings.k.file.binding", { binding: issue.binding }), reason: keybindingMessage(issue.reason, t) })}</li>)}</ul></> : t("settings.k.file.success", { applied: reloadResult.applied }))}
+      </div>
+      {fileError && <p role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} />{keybindingMessage(fileError, t)}</p>}
+    </div>
     <div className="shortcuts-filters">
       <label htmlFor="shortcut-filter-search" className="settings-description">{t("settings.k.find")}</label>
       <div className="shortcuts-search"><input id="shortcut-filter-search" className="input" type="search" aria-label={t("settings.k.find")} placeholder={t("settings.k.searchPlaceholder")} value={query} onChange={event => { setQuery(capSettingsQuery(event.target.value)); setRecording(null); }} /><span className="shortcuts-count" aria-live="polite">{rows.filter(row => row.matches).length}/{rows.length}</span>{query && <Tooltip content={t("settings.k.clearSearch")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.clearSearch")} onClick={() => { setQuery(""); setRecording(null); root.current?.querySelector<HTMLInputElement>("#shortcut-filter-search")?.focus(); }}><Icon name="x" size={12} /></button></Tooltip>}</div>

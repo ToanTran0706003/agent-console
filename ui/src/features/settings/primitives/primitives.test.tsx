@@ -11,6 +11,13 @@ import { SettingsRow } from "./SettingsRow";
 import settingsCss from "../settings.css?raw";
 import primitiveCss from "../../../ui/primitives.css?raw";
 
+// S-SE-2: icon errors use the shared pattern, including outside settings-control.
+it("icon error lines share flex alignment and gap in every container", () => {
+  expect(settingsCss).toMatch(/\.settings-error:has\(> \.i\)\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*gap:\s*(?:4px|var\(--space-1\))/);
+  expect(settingsCss).toMatch(/\.settings-error > \.i\s*\{[^}]*flex:\s*none/);
+  expect(settingsCss).toMatch(/\.settings-control > \.settings-error\s*\{[^}]*flex-basis:\s*100%/);
+});
+
 // S-SE-2
 it.each([undefined, "Scale description"])("SettingsRow associates its hint and error with the control (description: %s)", description => {
   renderWithApi(<SettingsRow id="scale" label="Scale" description={description} hint={<kbd>Ctrl 0</kbd>} error="Save failed"><select id="scale"><option>100%</option></select></SettingsRow>);

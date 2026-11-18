@@ -6,10 +6,10 @@
 .usage-card strong, .usage-total { font-size: 20px; line-height: 28px; font-weight: 600; }
 .usage-data { padding: 20px 0; }
 .usage-chart { margin-top: 16px; }
-.usage-chart svg { display: block; width: 100%; max-height: 240px; }
-.usage-chart svg text { fill: var(--muted-foreground); font-size: 12px; }
-.usage-chart svg line { stroke: var(--border); }
-.usage-chart svg rect { fill: color-mix(in srgb, var(--foreground) 55%, transparent); }
+.usage-chart > svg { display: block; width: 100%; max-height: 240px; }
+.usage-chart > svg text { fill: var(--muted-foreground); font-size: 12px; }
+.usage-chart > svg line { stroke: var(--border); }
+.usage-chart > svg rect { fill: color-mix(in srgb, var(--foreground) 55%, transparent); }
 .usage-table-scroll { max-width: 100%; max-height: 320px; overflow: auto; margin-top: 16px; }
 .usage-pane table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
 .usage-pane caption { text-align: left; font-size: 14px; line-height: 20px; font-weight: 500; margin-bottom: 8px; }
