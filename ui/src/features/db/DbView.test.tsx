@@ -104,7 +104,7 @@ test("quotes identifiers, cycles sort, and applies or clears one WHERE condition
   await expand(/Bảng.*4/);
   await expand('don"hang');
   const sql = 'SELECT * FROM "public"."don""hang"';
-  const order = ' ORDER BY "ma""don"';
+  const order = '\nORDER BY "ma""don"';
   const grid = await screen.findByRole("grid");
   expect(runs(api)[0]!.args[3]).toBe(sql);
   for (const [index, suffix] of [`${order} ASC`, `${order} DESC`, ""].entries()) {
@@ -128,6 +128,23 @@ test("quotes identifiers, cycles sort, and applies or clears one WHERE condition
   expect(filter).toHaveValue("");
   await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(sql));
   expect(await screen.findByRole("grid")).not.toBe(grid);
+
+  // A line comment ending the filter must not swallow the ORDER BY a header click adds.
+  fireEvent.change(filter, { target: { value: "true -- new orders" } });
+  fireEvent.keyDown(filter, { key: "Enter" });
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(sql + " WHERE true -- new orders"));
+  const filtered = await screen.findByRole("grid");
+  fireEvent.click(within(filtered).getByRole("button", { name: /ma"don/ }));
+  await waitFor(() => expect(runs(api).at(-1)?.args[3]).toBe(`${sql} WHERE true -- new orders${order} ASC`));
+
+  // Enter with a modifier, or a key the app already handled, does not apply the filter.
+  const count = runs(api).length;
+  fireEvent.keyDown(filter, { key: "Enter", ctrlKey: true });
+  const handled = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  handled.preventDefault();
+  filter.dispatchEvent(handled);
+  await act(async () => {});
+  expect(runs(api)).toHaveLength(count);
 });
 
 function connectionAction(name: string) {

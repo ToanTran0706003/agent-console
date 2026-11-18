@@ -49,7 +49,10 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
     restoreSort.current = undefined;
     if (!active || column === undefined || document.activeElement !== document.body) return;
     const headers = region.current?.querySelectorAll<HTMLButtonElement>("[data-sort-column]");
-    Array.from(headers ?? []).find(button => button.dataset.sortColumn === column)?.focus({ preventScroll: true });
+    // ponytail: a sorted column scrolled out of the new grid's window is not rendered; focus the grid instead of the page.
+    const target = Array.from(headers ?? []).find(button => button.dataset.sortColumn === column)
+      ?? region.current?.querySelector<HTMLElement>('[role="grid"]');
+    target?.focus({ preventScroll: true });
   }, [outcome?.id, active]);
 
   const run = useCallback(async (request: Request, sortButton?: HTMLElement) => {
@@ -63,7 +66,8 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
     const { filter, sort } = request;
     let sql = `SELECT * FROM ${quoteIdentifier(schema)}.${quoteIdentifier(name)}`;
     if (filter) sql += ` WHERE ${filter}`;
-    if (sort) sql += ` ORDER BY ${quoteIdentifier(sort.column)} ${sort.direction}`;
+    // On its own line: a line comment ending the filter must not swallow the ORDER BY.
+    if (sort) sql += `\nORDER BY ${quoteIdentifier(sort.column)} ${sort.direction}`;
     try {
       if (closing) await closing;
       if (!live.current || unavailable.current) {
@@ -127,7 +131,8 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
         aria-describedby={invalid ? filterErrorId : undefined}
         onChange={event => { setDraft(event.target.value); setInvalid(false); }}
         onKeyDown={event => {
-          if (composing(event) || (event.key !== "Enter" && event.key !== "Escape")) return;
+          if (event.defaultPrevented || composing(event) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+            || (event.key !== "Enter" && event.key !== "Escape")) return;
           event.preventDefault();
           event.stopPropagation();
           if (disabled) return;
