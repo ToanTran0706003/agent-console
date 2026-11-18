@@ -245,6 +245,8 @@ export const en = {
   "tools.failed": "{n} failed",
   "thinking.label": "Thought",
   "transcript.jump": "Jump to latest",
+  "transcript.jumpCount": "{n} new messages",
+  "transcript.jumpCount.one": "{n} new message",
   "transcript.earlier": "Show {n} earlier messages",
   "transcript.earlier.one": "Show {n} earlier message",
   "notice.steered": "Steered into the running turn",

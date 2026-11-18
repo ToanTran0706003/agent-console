@@ -240,6 +240,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "tools.failed": "{n} lỗi",
   "thinking.label": "Đã suy nghĩ",
   "transcript.jump": "Tới mới nhất",
+  "transcript.jumpCount": "{n} tin mới",
   "transcript.earlier": "Hiện {n} tin cũ hơn",
   "notice.steered": "Chen vào lượt đang chạy, không ngắt agent",
   "notice.stopped": "Đã dừng lượt đang chạy",

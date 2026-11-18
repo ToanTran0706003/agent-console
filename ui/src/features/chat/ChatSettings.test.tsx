@@ -156,7 +156,7 @@ describe("S-SE-7 Chat consumers", () => {
       await waitFor(() => expect(list.scrollTop).toBe(enabled ? 1500 : 100));
       act(() => useTranscript.getState().delta("s-run", "reply", "reply text"));
       expect(list.scrollTop).toBe(enabled ? 1500 : 100);
-      expect(screen.queryByRole("button", { name: "Jump to latest" }) !== null).toBe(!enabled);
+      expect(screen.queryByRole("button", { name: /new messages?|Jump to latest/ }) !== null).toBe(!enabled);
     } finally { unmount(); off(); }
   });
 
