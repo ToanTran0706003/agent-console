@@ -903,6 +903,13 @@ export const en = {
   "sg.openProjectSettings": "Open project settings",
   "sg.projectFirst": "Add a project first",
 
+  // --- S-SE-15 export diagnostics (Settings › About) ---
+  "settings.about.diagnostics": "Export diagnostics",
+  "settings.about.diagnosticsDescription": "A zip with the logs, versions and settings, to send with a bug report. Your home folder, user name, e-mail addresses and database connection strings are removed.",
+  "settings.about.diagnosticsExport": "Export diagnostics…",
+  "settings.about.diagnosticsExporting": "Exporting…",
+  "settings.about.diagnosticsSaved": "Saved {size} to {name}",
+
   // --- C5 errors ---
   "error.agent": "The agent hit an error",
   "notice.agent_error": "The agent hit an error",

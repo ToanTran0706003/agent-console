@@ -883,6 +883,13 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sg.openProjectSettings": "Mở cài đặt dự án",
   "sg.projectFirst": "Thêm dự án trước",
 
+  // --- S-SE-15 export diagnostics (Settings › About) ---
+  "settings.about.diagnostics": "Xuất chẩn đoán",
+  "settings.about.diagnosticsDescription": "Tệp zip gồm nhật ký, phiên bản và cài đặt, để gửi kèm khi báo lỗi. Đã xoá thư mục cá nhân, tên người dùng, địa chỉ e-mail và chuỗi kết nối cơ sở dữ liệu.",
+  "settings.about.diagnosticsExport": "Xuất chẩn đoán…",
+  "settings.about.diagnosticsExporting": "Đang xuất…",
+  "settings.about.diagnosticsSaved": "Đã lưu {size} vào {name}",
+
   // --- C5 errors ---
   "error.agent": "Agent gặp lỗi",
   "notice.agent_error": "Agent gặp lỗi",

@@ -232,6 +232,8 @@ export interface Api {
   ledgerBadges(): Promise<LedgerBadge[]>;
   healthCheck(): Promise<HealthReport>;
   logsDir(): Promise<string>;
+  /** S-SE-15: writes ONE redacted zip (the logs, the tool versions, the settings) at `path` and resolves with its size in bytes. `path` must end in `.zip`; rejects with the reason when it does not or the file cannot be written. */
+  exportDiagnostics(path: string): Promise<number>;
 
   // ---- M4 chat: send, queue, stop, permission ----
   /**

@@ -393,6 +393,10 @@ export class TauriApi implements Api {
     return invoke<string>("logs_dir");
   }
 
+  exportDiagnostics(path: string): Promise<number> {
+    return invoke<number>("export_diagnostics", { path });
+  }
+
   openFolder(path: string): Promise<void> {
     return invoke<void>("open_folder", { path });
   }

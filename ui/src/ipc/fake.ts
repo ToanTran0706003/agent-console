@@ -1199,6 +1199,12 @@ export class FakeApi implements Api {
     return this.logsPath;
   }
 
+  /** Writes nothing and resolves with a fixed size (47.1 KB); a test makes it fail with `failNext("exportDiagnostics", …)`. */
+  async exportDiagnostics(path: string): Promise<number> {
+    this.log("exportDiagnostics", path);
+    return 48213;
+  }
+
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
 
   /** The seeded status of the session, or a clean one on its branch. A session without a worktree is refused, as the core does. */
