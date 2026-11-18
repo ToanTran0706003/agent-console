@@ -202,19 +202,32 @@ mod tests {
 
     #[test]
     fn slow_version_probes_run_in_parallel_and_keep_their_results() {
-        let start = Instant::now();
+        // Overlap is proved by the probes, not by a stopwatch: a loaded machine needs 100-300 ms to start each thread and
+        // 100+ ms more to wake a sleeping one, so no bound on the elapsed time tells three overlapping probes from three in
+        // a row. Each probe waits until all three are running; one after the other, the first would wait out the limit.
+        let running = (Mutex::new(0), std::sync::Condvar::new());
+        let overlapped = std::sync::atomic::AtomicUsize::new(0);
         let report = detect(
             |exe| {
-                std::thread::sleep(Duration::from_millis(300));
+                let (count, changed) = &running;
+                let mut count = count.lock().unwrap();
+                *count += 1;
+                changed.notify_all();
+                let (_count, wait) = changed
+                    .wait_timeout_while(count, Duration::from_secs(10), |count| *count < 3)
+                    .unwrap();
+                if !wait.timed_out() {
+                    overlapped.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 (exe != "codex").then(|| format!("{exe} version 1"))
             },
             Some("custom-claude"),
             None,
         );
-        assert!(
-            start.elapsed() < Duration::from_millis(750),
-            "three probes took {:?}; their delays should overlap",
-            start.elapsed()
+        assert_eq!(
+            overlapped.load(std::sync::atomic::Ordering::SeqCst),
+            3,
+            "the three probes did not run at the same time"
         );
         assert_eq!(report.git.as_deref(), Some("git version 1"));
         assert_eq!(report.claude.as_deref(), Some("custom-claude version 1"));
