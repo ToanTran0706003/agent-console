@@ -12,7 +12,8 @@ it("S-SE-14 off never requests analytics and shows the opt-in empty state", asyn
   const api = new FakeApi();
   const spy = vi.spyOn(api, "usageStats");
   renderWithApi(<SettingsPage initialSection="stats" />, api);
-  expect(await screen.findByText("Start tracking tokens")).toBeInTheDocument();
+  // the opt-in empty state is the totals card's own empty line; the switches above are the only way in
+  expect(await screen.findByText("Turn on Claude or Codex above to see tokens from local transcripts.")).toHaveClass("settings-empty");
   expect(screen.getByRole("switch", { name: "Enable Claude usage analytics" })).not.toBeChecked();
   expect(screen.queryByRole("combobox", { name: "Range" })).toBeNull(); // no consumer while both are off (UI review 02:27)
   expect(spy).not.toHaveBeenCalled();
@@ -46,7 +47,7 @@ it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown;
 it("S-SE-14 session cards use the sessions store without an analytics request", async () => {
   const api = new FakeApi();
   renderWithApi(<SettingsPage initialSection="stats" />, api);
-  await screen.findByText("Start tracking tokens");
+  await screen.findByText("Turn on Claude or Codex above to see tokens from local transcripts.");
   const base = api.seed.sessions.find(s => s.agent !== "blank")!;
   act(() => useSessions.getState().upsert({ ...base, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T01:30:00Z" }));
   expect(screen.getByLabelText("Agents spawned")).toHaveTextContent("1");

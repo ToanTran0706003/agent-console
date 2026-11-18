@@ -50,13 +50,14 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
   return <>
     <SettingsGroup>
       {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
-        <input id="general.timeout" type="number" min={1} max={120} step={1} value={minutes} onChange={e => {
+        <input id="general.timeout" type="number" className="settings-number has-unit" min={1} max={120} step={1} value={minutes} onChange={e => {
           setMinutes(e.target.value);
           const n = Number(e.target.value);
           const valid = Number.isInteger(n) && n >= 1 && n <= 120;
           setInvalid(!valid);
           if (valid) void save("general.timeout", { permission_timeout_secs: n * 60 });
         }} />
+        <span className="settings-number-unit" aria-hidden="true">{t("settings.e.minutes")}</span>
       </SettingsRow>}
     </SettingsGroup>
     <SettingsGroup title={t("settings.e.confirmations")}>

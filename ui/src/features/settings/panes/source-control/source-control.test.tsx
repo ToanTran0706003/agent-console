@@ -23,7 +23,11 @@ it("segmented controls save the entire source control block and retain recipes",
 // S-SE-12
 it("advanced template stays local until Save; Discard restores it; chips insert at the caret", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
-  await user.click(await screen.findByRole("button", { name: "Advanced", expanded: false }));
+  const toggle = await screen.findByRole("button", { name: "Advanced", expanded: false });
+  expect(toggle).toHaveClass("settings-disclosure-toggle");
+  expect(toggle).not.toHaveClass("btn");
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
   const box = screen.getByRole("textbox", { name: "Branch name command template" });
   fireEvent.change(box, { target: { value: "hello world" } });
   (box as HTMLTextAreaElement).setSelectionRange(6, 6);

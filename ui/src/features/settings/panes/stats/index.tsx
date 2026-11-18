@@ -66,18 +66,15 @@ export function StatsPane() {
       {enabled && <SettingsRow id="usage.scope" label={t("settings.s.scope")} description={t("settings.s.scopeDescription")}><select id="usage.scope" value={usage.scope} disabled={saving} onChange={e => void write({ scope: e.target.value as typeof usage.scope })}><option value="this_app">{t("settings.s.thisApp")}</option><option value="all">{t("settings.s.allLocal")}</option></select></SettingsRow>}
     </SettingsGroup>
     {saveError && <p role="alert" className="settings-error">{saveError}</p>}
-    {!enabled ? <div className="usage-empty"><h3>{t("settings.s.emptyTitle")}</h3><p className="settings-description">{t("settings.s.empty")}</p><div className="usage-actions">
-      <button className="btn btn-outline btn-sm" disabled={saving} onClick={() => void write({ claude_enabled: true })}>{t("settings.s.enableClaude")}</button>
-      <button className="btn btn-outline btn-sm" disabled={saving} onClick={() => void write({ codex_enabled: true })}>{t("settings.s.enableCodex")}</button>
-    </div></div> : <SettingsGroup title={t("settings.s.total")} action={<button className="btn btn-outline btn-sm" disabled={loading} onClick={() => setRefresh(n => n + 1)}><Icon name="refresh" size={14} />{t("settings.s.refresh")}</button>}>
-      {loading ? <p role="status" className="usage-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error">{result.error}</p> : !days.length ? <p className="usage-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
+    <SettingsGroup title={t("settings.s.total")} action={enabled && <button className="btn btn-outline btn-sm" disabled={loading} onClick={() => setRefresh(n => n + 1)}><Icon name="refresh" size={14} />{t("settings.s.refresh")}</button>}>
+      {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error">{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>
         <UsageChart days={days} number={number} locale={locale} />
         <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite"].map(c => <th key={c} scope="col" className={c === "provider" || c === "model" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>
           <tbody>{[...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, row]) => <tr key={id}><td>{t(`settings.s.${row.provider}Name`)}</td><th scope="row" className="usage-text">{row.model}</th>{columns.map(c => <td key={c}>{number.format(row[c])}</td>)}</tr>)}</tbody>
         </table></div>
       </div>}
-    </SettingsGroup>}
+    </SettingsGroup>
   </div>;
 }
 

@@ -9,7 +9,7 @@ export function ActivityList({ runs }: { runs: CleanupRun[] }) {
   const t = useT();
   const language = useUi(s => s.language);
   const sessions = useSessions(s => s.byId);
-  if (!runs.length) return <p className="settings-description cleanup-empty">{t("settings.wc.never")}</p>;
+  if (!runs.length) return <p className="settings-description settings-empty">{t("settings.wc.never")}</p>;
   const formatter = new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return <div className="cleanup-activity">{runs.map((run, index) => <Disclosure key={`${run.at}-${index}`} defaultOpen={index === 0}
     title={`${formatter.format(new Date(run.at))} · ${t(`settings.wc.trigger.${run.trigger}`)} · ${t("settings.wc.summary", { removed: run.removed.length, kept: run.kept_count, failed: run.errors.length })}`}>

@@ -1,15 +1,8 @@
 /* @scale-checked */
-.g2-settings .settings-control {
-  width: 280px;
-  flex: 0 0 280px;
-  max-width: 52%;
-  font-variant-numeric: tabular-nums;
-}
 .g2-settings [role="radiogroup"] {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, .8fr);
-  width: 280px;
-  max-width: 100%;
+  width: 100%;
 }
 .g2-settings [role="radio"] {
   min-width: 0;
@@ -19,7 +12,7 @@
 .g2-settings .settings-control > .tooltip-trigger { max-width: 100%; }
 .g2-preview {
   display: block;
-  width: 280px;
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
