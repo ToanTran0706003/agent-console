@@ -51,9 +51,12 @@ export const shortcutActions = SHORTCUTS.map((row, index) => {
 export type ShortcutAction = typeof shortcutActions[number];
 export const effectiveBindings = (action: ShortcutAction, bindings: Record<string, string[] | undefined>): string[] => bindings[action.id] ?? action.defaults;
 
+/** Interface zoom: `App.tsx` registers these chords itself, so it has no row. It still owns them, so no row can take them (zoom reset would die). */
+const zoom: ShortcutAction = { id: "zoom", labelKey: "settings.k.zoom", rowId: "", defaults: ["mod+=", "mod+-", "mod+0"], group: "global", keywords: [], fixed: true };
+
 export function conflictingActions(action: ShortcutAction, combos: string[], bindings: Record<string, string[] | undefined>): ShortcutAction[] {
   const identities = new Set(combos.map(comboIdentity));
-  return shortcutActions.filter(other => other.id !== action.id && effectiveBindings(other, bindings).some(combo => {
+  return [...shortcutActions, zoom].filter(other => other.id !== action.id && effectiveBindings(other, bindings).some(combo => {
     const identity = comboIdentity(combo);
     if (!identities.has(identity)) return false;
     // Enter already has contextual defaults (chat send / grid reply). Do not flag that shipped mapping.

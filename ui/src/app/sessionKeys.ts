@@ -1,10 +1,12 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useSessions } from "../state/sessions";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { composing, useHotkey } from "../ui/hotkeys";
 
 const SIDEBAR = "nav.sidebar";
 const SESSION_CARD = "button[data-session-id]";
+const COMPOSER = ".composer textarea";
 
 function sessionCards(container: ParentNode | null) {
   const cards = new Map<string, HTMLButtonElement>();
@@ -15,18 +17,25 @@ function sessionCards(container: ParentNode | null) {
   return cards;
 }
 
+/** Show a session. Its message box is keyed by session, so the one holding the cursor is gone after the switch: the new one gets the cursor. */
+function showSession(id: string) {
+  const typing = document.activeElement?.matches(COMPOSER);
+  flushSync(() => useUi.getState().openSession(id)); // mount the new box now, so it can take the cursor in this same key press
+  if (typing) document.querySelector<HTMLTextAreaElement>(COMPOSER)?.focus();
+}
+
 function cycleSession(direction: -1 | 1) {
   const ui = useUi.getState();
   const ids = [...sessionCards(document.querySelector(SIDEBAR)).keys()];
   if (!ids.length) return;
   const index = ids.findIndex(id => id === ui.currentSessionId);
   const next = index < 0 ? (direction === 1 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length;
-  ui.openSession(ids[next]!);
+  showSession(ids[next]!);
 }
 
 function openNumberedSession(index: number) {
   const id = [...sessionCards(document.querySelector(SIDEBAR)).keys()][index];
-  if (id !== undefined) useUi.getState().openSession(id);
+  if (id !== undefined) showSession(id);
 }
 
 function focusButton(card: HTMLButtonElement | undefined | null) {

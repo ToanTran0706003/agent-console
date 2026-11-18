@@ -49,6 +49,20 @@ it("shows who owns a conflicting chord and blocks saving it", async () => {
 });
 
 // S-SE-6
+it.each([
+  { key: "0", code: "Digit0", ctrlKey: true },
+  { key: "=", code: "Equal", ctrlKey: true },
+  { key: "-", code: "Minus", ctrlKey: true },
+])("rejects Ctrl+$key for New Claude session because it is used by Interface zoom", async chord => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  const button = await screen.findByRole("button", { name: "Change shortcut for New Claude session" });
+  await user.click(button);
+  fireEvent.keyDown(button, chord);
+  expect(screen.getByRole("alert")).toHaveTextContent("Used by Interface zoom");
+  expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
+});
+
+// S-SE-6
 it("Backspace disables and Reset restores the default while retaining unrelated settings", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   await screen.findByText("Ctrl+K");

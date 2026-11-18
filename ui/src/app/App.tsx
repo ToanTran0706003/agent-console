@@ -187,7 +187,8 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
   const first = projects[0];
   if (!first) return;
   useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(first.id) }));
-  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id });
+  // the dialog was open underneath: keep the agent it was opened for (the new-Claude / new-Codex shortcut), only the project changes
+  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id, agent: ui.createDialog.agent });
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */

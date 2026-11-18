@@ -42,8 +42,8 @@ test("cycles in sidebar order from the composer, wraps both ways, and falls back
   const composer = await screen.findByRole("textbox", { name: /nhắn/i });
   composer.focus();
   press(next);
-  expect(current()).toBe(ids[(ids.indexOf("s-wait") + 1) % ids.length]);
-  (await screen.findByRole("textbox", { name: /nhắn/i })).focus();
+  expect(current()).toBe("s-start");
+  expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
   press(previous);
   expect(current()).toBe("s-wait");
 
@@ -81,6 +81,31 @@ test("opens the numbered distinct session using the top row and ignores Alt code
   expect(current()).toBe(ids[1]);
   press({ key: "9", code: "Digit9", altKey: true });
   expect(current()).toBe(ids[1]);
+});
+
+// S-GL-4
+test("keeps focus in the composer when opening a numbered session", async () => {
+  const { ids } = await ready();
+  act(() => useUi.getState().openSession("s-start"));
+  const composer = await screen.findByRole("textbox", { name: /nhắn/i });
+  composer.focus();
+
+  const slot = ids.indexOf("s-wait") + 1;
+  press({ key: String(slot), code: `Digit${slot}`, altKey: true });
+  expect(current()).toBe("s-wait");
+  expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
+});
+
+// S-GL-4
+test("keeps focus on the sidebar card when cycling sessions from it", async () => {
+  const { card } = await ready();
+  act(() => useUi.getState().openSession("s-wait"));
+  const sidebarCard = card("s-wait");
+  sidebarCard.focus();
+
+  press(next);
+  expect(current()).toBe("s-start");
+  expect(sidebarCard).toHaveFocus();
 });
 
 // S-GL-4
@@ -167,4 +192,27 @@ test("a bound new Claude session opens Create for the current project with an ed
   expect(agent).toHaveValue("claude");
   await user.selectOptions(agent, "codex");
   expect(agent).toHaveValue("codex");
+});
+
+// S-GL-4
+test("a bound new Claude session keeps Claude after adding a project from Create", async () => {
+  const { user } = await ready(api => {
+    api.seed.settings.default_agent = "codex";
+    api.seed.settings.shortcuts.bindings = { "new-claude-session": ["Ctrl+Shift+F8"] };
+    const path = "C:\\code\\fresh";
+    api.nextFolder = path;
+    api.seed.scans[path] = { kind: "repo", path, name: "fresh", repos: [{ name: "fresh", path, default_branch: "main" }] };
+  });
+  press({ key: "F8", ctrlKey: true, shiftKey: true });
+  const create = within(await screen.findByRole("dialog", { name: "Tạo worktree" }));
+  expect(create.getByRole("combobox", { name: "Agent" })).toHaveValue("claude");
+
+  await user.click(create.getByRole("button", { name: "Thêm dự án" }));
+  const add = within(await screen.findByRole("dialog", { name: "Thêm dự án" }));
+  await user.click(add.getByRole("button", { name: /Duyệt thư mục/ }));
+
+  const reopened = within(await screen.findByRole("dialog", { name: "Tạo worktree" }));
+  const project = within(reopened.getByRole("combobox", { name: "Dự án" }));
+  expect(await project.findByRole("option", { name: "fresh", selected: true })).toBeInTheDocument();
+  expect(reopened.getByRole("combobox", { name: "Agent" })).toHaveValue("claude");
 });
