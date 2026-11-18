@@ -1,12 +1,13 @@
 use std::collections::HashMap;
-use std::future::poll_fn;
+use std::future::{poll_fn, Future};
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use postgres_native_tls::MakeTlsConnector;
+use tokio::runtime::Handle;
 use tokio::sync::{watch, Mutex as AsyncMutex, OwnedMutexGuard};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::{sleep_until, Instant as Deadline};
@@ -35,6 +36,9 @@ type Permit = OwnedMutexGuard<Option<Session>>;
 struct TabTimeouts {
     cursor: Duration,
     tab: Duration,
+    rollback: Duration,
+    #[cfg(any(test, feature = "testing"))]
+    rollback_delay: Duration,
 }
 
 impl Default for TabTimeouts {
@@ -42,6 +46,9 @@ impl Default for TabTimeouts {
         Self {
             cursor: Duration::from_secs(5 * 60),
             tab: Duration::from_secs(10 * 60),
+            rollback: Duration::from_secs(5),
+            #[cfg(any(test, feature = "testing"))]
+            rollback_delay: Duration::ZERO,
         }
     }
 }
@@ -66,14 +73,39 @@ impl TabStore {
         TabTimeouts::default()
     }
 
-    pub(super) fn close_connection(&self, id: Option<&str>) {
-        self.open().retain(|_, tab| {
-            let keep = id.is_some_and(|id| tab.connection_id != id);
-            if !keep {
-                tab.stop();
+    pub(super) fn close_connection(self: &Arc<Self>, runtime: &Handle, id: Option<&str>) {
+        for (tab_id, tab) in self.open().iter() {
+            if id.is_none_or(|id| tab.connection_id == id) && tab.begin_close() {
+                let (store, tab_id, tab) = (self.clone(), tab_id.clone(), tab.clone());
+                runtime.spawn(async move { store.close_tab(&tab_id, &tab).await });
             }
-            keep
-        });
+        }
+    }
+
+    async fn close_tab(&self, tab_id: &str, tab: &Arc<Tab>) {
+        let mut permit = match tab.session.try_lock() {
+            Ok(permit) => permit,
+            Err(_) => {
+                // Interrupt an in-flight operation so it releases the session permit.
+                tab.stop();
+                tab.session.lock().await
+            }
+        };
+        self.close_session(tab_id, tab, &mut permit).await;
+    }
+
+    async fn close_session(&self, tab_id: &str, tab: &Arc<Tab>, permit: &mut Option<Session>) {
+        if let Some(session) = permit.take() {
+            session.close().await;
+        }
+        // Hold both the permit and the slot until the driver's socket is gone.
+        let mut tabs = self.open();
+        if tabs
+            .get(tab_id)
+            .is_some_and(|current| Arc::ptr_eq(current, tab))
+        {
+            tabs.remove(tab_id);
+        }
     }
 }
 
@@ -81,9 +113,11 @@ struct Tab {
     connection_id: String,
     database: String,
     session: Arc<AsyncMutex<Option<Session>>>,
-    closed: watch::Sender<bool>,
+    closing: AtomicBool,
+    stop_driver: watch::Sender<bool>,
     timeouts: TabTimeouts,
     active: AsyncMutex<Option<CancelTarget>>,
+    run_sequence: AtomicU64,
     cancelled: AtomicBool,
 }
 
@@ -93,36 +127,57 @@ impl Tab {
             connection_id: connection_id.to_owned(),
             database: database.to_owned(),
             session: Arc::default(),
-            closed: watch::channel(false).0,
+            closing: AtomicBool::new(false),
+            stop_driver: watch::channel(false).0,
             timeouts,
             active: AsyncMutex::default(),
+            run_sequence: AtomicU64::new(0),
             cancelled: AtomicBool::new(false),
         })
     }
 
     fn acquire(&self) -> Result<Permit, DbError> {
+        if self.is_closing() {
+            return Err(DbError::invalid(BUSY));
+        }
         self.session
             .clone()
             .try_lock_owned()
             .map_err(|_| DbError::invalid(BUSY))
     }
 
+    fn begin_close(&self) -> bool {
+        !self.closing.swap(true, Ordering::Relaxed)
+    }
+
+    fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
     fn stop(&self) {
-        self.closed.send_replace(true);
+        self.stop_driver.send_replace(true);
     }
 
     async fn activate(&self, session: &Session) {
+        let mut active = self.active.lock().await;
         self.cancelled.store(false, Ordering::Relaxed);
-        *self.active.lock().await = Some(CancelTarget {
+        let sequence = self
+            .run_sequence
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        *active = Some(CancelTarget {
+            sequence,
             token: session.client.cancel_token(),
             tls: session.tls.clone(),
         });
     }
 
-    async fn deactivate(&self) -> Result<(), DbError> {
-        // Wait for an in-flight protocol cancel before issuing ROLLBACK or admitting another run.
+    async fn deactivate(&self, session: &mut Session) -> Result<(), DbError> {
+        // Wait for the send to finish. PostgreSQL can still deliver the cancel after that.
         self.active.lock().await.take();
-        self.check_cancelled()
+        let cancelled = self.check_cancelled();
+        session.usable &= cancelled.is_ok();
+        cancelled
     }
 
     fn check_cancelled(&self) -> Result<(), DbError> {
@@ -137,6 +192,7 @@ impl Tab {
 }
 
 struct CancelTarget {
+    sequence: u64,
     token: CancelToken,
     tls: MakeTlsConnector,
 }
@@ -149,6 +205,7 @@ struct Session {
     cursor: bool,
     idle: Option<AbortHandle>,
     usable: bool,
+    timeouts: TabTimeouts,
 }
 
 impl Drop for Session {
@@ -164,7 +221,7 @@ impl Session {
         connection: &DbConnection,
         password: Option<&str>,
     ) -> Result<Self, DbError> {
-        let mut closed = tab.closed.subscribe();
+        let mut closed = tab.stop_driver.subscribe();
         let endpoint = Endpoint {
             host: &connection.host,
             port: connection.port,
@@ -173,6 +230,7 @@ impl Session {
             password,
         };
         let (client, mut driver, tls) = tokio::select! {
+            biased;
             _ = closed.wait_for(|closed| *closed) => return Err(closed_tab()),
             result = connect_raw(endpoint, &tab.database) => result?,
         };
@@ -182,6 +240,7 @@ impl Session {
             async move {
                 loop {
                     let message = tokio::select! {
+                        biased;
                         _ = closed.wait_for(|closed| *closed) => break,
                         message = poll_fn(|cx| driver.poll_message(cx)) => message,
                     };
@@ -206,15 +265,37 @@ impl Session {
             cursor: false,
             idle: None,
             usable: true,
+            timeouts: tab.timeouts,
         };
-        session.client.batch_execute(STATEMENT_TIMEOUT).await?;
-        if !connection.write_enabled {
-            session
-                .client
+        if let Err(error) = session.initialize(connection.write_enabled).await {
+            session.close().await;
+            return Err(error);
+        }
+        Ok(session)
+    }
+
+    async fn initialize(&self, write_enabled: bool) -> Result<(), DbError> {
+        let settings = self
+            .client
+            .query_one(
+                "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')",
+                &[],
+            )
+            .await?;
+        if settings.try_get::<_, Option<&str>>(0)? != Some("on")
+            || settings.try_get::<_, Option<&str>>(1)? != Some("UTF8")
+        {
+            return Err(DbError::internal(
+                "the server did not accept standard_conforming_strings = on and client_encoding = UTF8; the run was refused",
+            ));
+        }
+        self.client.batch_execute(STATEMENT_TIMEOUT).await?;
+        if !write_enabled {
+            self.client
                 .batch_execute("SET default_transaction_read_only = on")
                 .await?;
         }
-        Ok(session)
+        Ok(())
     }
 
     fn stop_idle_timer(&mut self) {
@@ -223,20 +304,43 @@ impl Session {
         }
     }
 
+    fn is_current_idle_timer(&self) -> bool {
+        self.idle
+            .as_ref()
+            .is_some_and(|timer| timer.id() == tokio::task::id())
+    }
+
     fn take_notices(&self) -> Vec<DbNotice> {
         std::mem::take(&mut *lock(&self.notices))
     }
 
     async fn rollback(&mut self) -> Result<(), DbError> {
         self.cursor = false;
-        let result = self.client.batch_execute("ROLLBACK").await;
+        let rollback = async {
+            #[cfg(any(test, feature = "testing"))]
+            if !self.timeouts.rollback_delay.is_zero() {
+                tokio::time::sleep(self.timeouts.rollback_delay).await;
+            }
+            self.client
+                .batch_execute("ROLLBACK")
+                .await
+                .map_err(DbError::from)
+        };
+        let result = tokio::time::timeout(self.timeouts.rollback, rollback)
+            .await
+            .unwrap_or_else(|_| {
+                Err(DbError::new(
+                    DbErrorKind::Timeout,
+                    "Timed out rolling back PostgreSQL transaction",
+                ))
+            });
         self.usable &= result.is_ok();
-        Ok(result?)
+        result
     }
 
     async fn close(mut self) {
         self.stop_idle_timer();
-        if self.cursor {
+        if self.cursor && self.usable && !self.client.is_closed() {
             let _ = self.rollback().await;
         }
         self.driver.abort();
@@ -366,7 +470,7 @@ impl PgClient {
             let result = read_text(&session.client, FETCH, PAGE_ROWS)
                 .await
                 .map_err(|e| query_error(e, &tab, "", 0, 0));
-            let cancellation = tab.deactivate().await;
+            let cancellation = tab.deactivate(session).await;
             let result = match result.and_then(|page| cancellation.map(|()| page)) {
                 Ok(page) => {
                     let has_more = page.rows.len() == PAGE_ROWS;
@@ -386,52 +490,61 @@ impl PgClient {
                     Err(error)
                 }
             };
-            pg.finish_tab(&tab_id, &tab, &mut permit);
+            pg.finish_tab(&tab_id, &tab, &mut permit).await;
             result
         })
         .await
     }
 
-    pub async fn cancel(self: &Arc<Self>, tab_id: &str) -> Result<(), DbError> {
-        let tab = self.tabs.open().get(tab_id).cloned();
-        let Some(tab) = tab else {
-            return Ok(());
-        };
-        self.on_runtime(move |_| async move {
-            let active = tab.active.lock().await;
-            if let Some(target) = active.as_ref() {
-                tab.cancelled.store(true, Ordering::Relaxed);
-                tokio::time::timeout(
-                    Duration::from_secs(1),
-                    target.token.cancel_query(target.tls.clone()),
-                )
-                .await
-                .map_err(|_| {
-                    DbError::new(
-                        DbErrorKind::Timeout,
-                        "Timed out sending PostgreSQL cancel request",
+    pub fn cancel(
+        self: &Arc<Self>,
+        tab_id: &str,
+    ) -> impl Future<Output = Result<(), DbError>> + Send + 'static {
+        let target = self
+            .tabs
+            .open()
+            .get(tab_id)
+            .map(|tab| (tab.clone(), tab.run_sequence.load(Ordering::Relaxed)));
+        let pg = self.clone();
+        async move {
+            let Some((tab, sequence)) = target else {
+                return Ok(());
+            };
+            pg.on_runtime(move |_| async move {
+                let active = tab.active.lock().await;
+                if let Some(target) = active.as_ref().filter(|target| target.sequence == sequence) {
+                    tab.cancelled.store(true, Ordering::Relaxed);
+                    tokio::time::timeout(
+                        Duration::from_secs(1),
+                        target.token.cancel_query(target.tls.clone()),
                     )
-                })??;
-            }
-            Ok(())
-        })
-        .await
+                    .await
+                    .map_err(|_| {
+                        DbError::new(
+                            DbErrorKind::Timeout,
+                            "Timed out sending PostgreSQL cancel request",
+                        )
+                    })??;
+                }
+                Ok(())
+            })
+            .await
+        }
     }
 
     pub async fn close_tab(self: &Arc<Self>, tab_id: &str) -> Result<(), DbError> {
-        let tab = self.tabs.open().remove(tab_id);
+        let tab = self
+            .tabs
+            .open()
+            .get(tab_id)
+            .filter(|tab| tab.begin_close())
+            .cloned();
         let Some(tab) = tab else {
             return Ok(());
         };
-        self.on_runtime(move |_| async move {
-            match tab.acquire() {
-                Ok(mut permit) => {
-                    if let Some(session) = permit.take() {
-                        session.close().await;
-                    }
-                }
-                Err(_) => tab.stop(),
-            }
+        let tab_id = tab_id.to_owned();
+        self.on_runtime(move |pg| async move {
+            pg.tabs.close_tab(&tab_id, &tab).await;
             Ok(())
         })
         .await
@@ -448,7 +561,18 @@ impl PgClient {
 
     #[cfg(any(test, feature = "testing"))]
     pub fn set_tab_timeouts(&self, tab_id: &str, cursor: Duration, tab: Duration) {
-        lock(&self.tabs.timeouts).insert(tab_id.to_owned(), TabTimeouts { cursor, tab });
+        let mut all = lock(&self.tabs.timeouts);
+        let timeouts = all.entry(tab_id.to_owned()).or_default();
+        timeouts.cursor = cursor;
+        timeouts.tab = tab;
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_tab_cleanup_timing(&self, tab_id: &str, deadline: Duration, delay: Duration) {
+        let mut all = lock(&self.tabs.timeouts);
+        let timeouts = all.entry(tab_id.to_owned()).or_default();
+        timeouts.rollback = deadline;
+        timeouts.rollback_delay = delay;
     }
 
     async fn run_tab(
@@ -460,62 +584,57 @@ impl PgClient {
         explain: Option<DbExplain>,
     ) -> Result<DbRun, DbError> {
         let start = Instant::now();
-        let (connection, checked, tab, mut permit, previous) = {
-            // Saving/deleting takes these locks in the same order. A run cannot reserve an obsolete connection.
-            let db = self.db.conn();
-            let connection = get_connection(&db, connection_id)?;
-            let mut tabs = self.tabs.open();
-            let previous = tabs
-                .get(tab_id)
-                .map(|tab| tab.acquire().map(|permit| (tab.clone(), permit)))
-                .transpose()?;
-            let guard = if connection.write_enabled {
-                DbGuard::Write
-            } else {
-                DbGuard::ReadOnly
-            };
-            let checked = script::check(sql, guard).map_err(rejected)?;
-            if explain.is_some() && checked.len() != 1 {
-                return Err(DbError::invalid("EXPLAIN requires exactly one statement"));
-            }
-            let (tab, permit, previous) = match previous {
-                Some((tab, permit))
-                    if tab.connection_id == connection_id && tab.database == database =>
-                {
-                    (tab, permit, None)
+        let (connection, checked, tab, mut permit) = loop {
+            let (old_tab, mut old_permit) = {
+                // Saving/deleting takes these locks in the same order. A run cannot reserve an obsolete connection.
+                let db = self.db.conn();
+                let connection = get_connection(&db, connection_id)?;
+                let mut tabs = self.tabs.open();
+                let previous = tabs
+                    .get(tab_id)
+                    .map(|tab| tab.acquire().map(|permit| (tab.clone(), permit)))
+                    .transpose()?;
+                let guard = if connection.write_enabled {
+                    DbGuard::Write
+                } else {
+                    DbGuard::ReadOnly
+                };
+                let checked = script::check(sql, guard).map_err(rejected)?;
+                if explain.is_some() && checked.len() != 1 {
+                    return Err(DbError::invalid("EXPLAIN requires exactly one statement"));
                 }
-                previous => {
-                    let count = tabs
-                        .values()
-                        .filter(|tab| tab.connection_id == connection_id)
-                        .count();
-                    let reuse_slot = previous
-                        .as_ref()
-                        .is_some_and(|(tab, _)| tab.connection_id == connection_id);
-                    if count >= 8 && !reuse_slot {
-                        return Err(DbError::invalid(
-                            "too many open query tabs for this connection",
-                        ));
+                if let Some((tab, permit)) = previous {
+                    if tab.connection_id == connection_id && tab.database == database {
+                        break (connection, checked, tab, permit);
                     }
+                    if tab.connection_id != connection_id {
+                        check_tab_limit(&tabs, connection_id)?;
+                    }
+                    (tab, permit)
+                } else {
+                    check_tab_limit(&tabs, connection_id)?;
                     let tab = Tab::new(connection_id, database, self.tabs.timeouts(tab_id));
                     let permit = tab.acquire()?;
                     tabs.insert(tab_id.to_owned(), tab.clone());
-                    (tab, permit, previous)
+                    break (connection, checked, tab, permit);
                 }
             };
-            (connection, checked, tab, permit, previous)
-        };
-        if let Some((_old_tab, mut previous)) = previous {
-            if let Some(session) = previous.take() {
-                session.close().await;
+            // A database or saved connection switch must release the old client's slot first.
+            self.tabs
+                .close_session(tab_id, &old_tab, &mut old_permit)
+                .await;
+            if old_tab.is_closing() {
+                return Err(closed_tab());
             }
-        }
+        };
         let outcome = async {
             if permit
                 .as_ref()
-                .is_some_and(|session| session.client.is_closed())
+                .is_some_and(|session| !session.usable || session.client.is_closed())
             {
-                permit.take();
+                if let Some(session) = permit.take() {
+                    session.close().await;
+                }
             }
             if permit.is_none() {
                 let password = self.secrets.get(connection_id)?;
@@ -530,7 +649,7 @@ impl PgClient {
             execute(session, &tab, &connection, sql, &checked, explain, start).await
         }
         .await;
-        self.finish_tab(tab_id, &tab, &mut permit);
+        self.finish_tab(tab_id, &tab, &mut permit).await;
         outcome
     }
 
@@ -538,16 +657,22 @@ impl PgClient {
         self.tabs
             .open()
             .get(tab_id)
+            .filter(|tab| !tab.is_closing())
             .map(|tab| tab.acquire().map(|permit| (tab.clone(), permit)))
             .transpose()
     }
 
-    fn finish_tab(self: &Arc<Self>, tab_id: &str, tab: &Arc<Tab>, permit: &mut Option<Session>) {
-        let Some(session) = permit.as_mut().filter(|session| {
-            session.usable && !session.client.is_closed() && !*tab.closed.borrow()
-        }) else {
-            permit.take();
-            self.remove_tab(tab_id, tab);
+    async fn finish_tab(
+        self: &Arc<Self>,
+        tab_id: &str,
+        tab: &Arc<Tab>,
+        permit: &mut Option<Session>,
+    ) {
+        let Some(session) = permit
+            .as_mut()
+            .filter(|session| session.usable && !session.client.is_closed() && !tab.is_closing())
+        else {
+            self.tabs.close_session(tab_id, tab, permit).await;
             return;
         };
         let now = Deadline::now();
@@ -559,12 +684,18 @@ impl PgClient {
             tokio::spawn(async move {
                 if has_cursor && cursor_expires < expires {
                     sleep_until(cursor_expires).await;
-                    let Some(tab) = tab.upgrade() else {
+                    let (Some(pg), Some(tab)) = (pg.upgrade(), tab.upgrade()) else {
                         return;
                     };
                     let mut permit = tab.session.lock().await;
-                    if let Some(session) = permit.as_mut() {
-                        let _ = session.rollback().await;
+                    let Some(session) = permit.as_mut().filter(|s| s.is_current_idle_timer())
+                    else {
+                        return;
+                    };
+                    if session.rollback().await.is_err() {
+                        session.idle = None; // this task is the timer being removed
+                        pg.tabs.close_session(&tab_id, &tab, &mut permit).await;
+                        return;
                     }
                 }
                 sleep_until(expires).await;
@@ -572,25 +703,28 @@ impl PgClient {
                     return;
                 };
                 let mut permit = tab.session.lock().await;
-                pg.remove_tab(&tab_id, &tab);
-                if let Some(mut session) = permit.take() {
-                    session.idle = None; // this task is the timer being removed
-                    session.close().await;
-                }
+                let Some(session) = permit.as_mut().filter(|s| s.is_current_idle_timer()) else {
+                    return;
+                };
+                session.idle = None; // this task is the timer being removed
+                pg.tabs.close_session(&tab_id, &tab, &mut permit).await;
             })
             .abort_handle(),
         );
     }
+}
 
-    fn remove_tab(&self, tab_id: &str, tab: &Arc<Tab>) {
-        let mut tabs = self.tabs.open();
-        if tabs
-            .get(tab_id)
-            .is_some_and(|current| Arc::ptr_eq(current, tab))
-        {
-            tabs.remove(tab_id);
-        }
+fn check_tab_limit(tabs: &HashMap<String, Arc<Tab>>, connection_id: &str) -> Result<(), DbError> {
+    let count = tabs
+        .values()
+        .filter(|tab| tab.connection_id == connection_id)
+        .count();
+    if count >= 8 {
+        return Err(DbError::invalid(
+            "too many open query tabs for this connection",
+        ));
     }
+    Ok(())
 }
 
 async fn execute(
@@ -686,11 +820,7 @@ async fn execute(
             results.push(DbResult {
                 statement: index as u32,
                 keyword: stmt.keyword.clone(),
-                rows_affected: if raw.columns.is_empty()
-                    || matches!(
-                        stmt.keyword.as_str(),
-                        "INSERT" | "UPDATE" | "DELETE" | "MERGE"
-                    ) {
+                rows_affected: if raw.columns.is_empty() || stmt.kind != DbStatementKind::Read {
                     raw.affected
                 } else {
                     None
@@ -705,7 +835,7 @@ async fn execute(
         Ok((results, plan))
     }
     .await;
-    let cancellation = tab.deactivate().await;
+    let cancellation = tab.deactivate(session).await;
     let (results, plan) = match result.and_then(|value| cancellation.map(|()| value)) {
         Ok(value) => value,
         Err(error) => {
@@ -858,6 +988,30 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-DB-3
+    #[tokio::test]
+    async fn disconnect_keeps_a_tab_registered_while_it_holds_the_session_permit() {
+        let pg = PgClient::new(
+            Arc::new(crate::db::Db::open_in_memory().unwrap()),
+            Arc::new(super::super::secrets::MemoryStore::default()),
+            tokio::runtime::Handle::current(),
+        );
+        let tab = Tab::new("connection", "database", TabTimeouts::default());
+        let permit = tab.acquire().unwrap();
+        pg.tabs.open().insert("tab".to_owned(), tab);
+
+        pg.disconnect("connection");
+        assert!(pg.tabs.open().contains_key("tab"));
+        drop(permit);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while pg.tabs.open().contains_key("tab") {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 
     // S-DB-3
     #[test]

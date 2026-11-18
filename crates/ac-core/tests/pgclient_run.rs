@@ -129,6 +129,46 @@ async fn assert_unchanged(admin: &Client) {
 
 // S-DB-3
 #[tokio::test]
+async fn parser_settings_override_database_defaults_at_startup() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_parser_startup";
+    let (pg, id, admin) = setup(&cluster, database, false).await;
+    admin
+        .batch_execute(&format!(
+            "ALTER DATABASE {database} SET standard_conforming_strings = off"
+        ))
+        .await
+        .unwrap();
+    let baseline = cluster.client(database).await;
+    let row = baseline
+        .query_one("SHOW standard_conforming_strings", &[])
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, String>(0), "off");
+
+    let run = pg
+        .run(
+            "tab",
+            &id,
+            database,
+            r"SELECT current_setting('standard_conforming_strings'),
+                      current_setting('client_encoding'),
+                      (SELECT reset_val FROM pg_settings WHERE name = 'standard_conforming_strings'),
+                      'a\nb'",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        run.results[0].rows[0],
+        [Some("on"), Some("UTF8"), Some("on"), Some(r"a\nb")].map(|s| s.map(str::to_owned))
+    );
+}
+
+// S-DB-3
+#[tokio::test]
 async fn paging_releases_the_cursor_on_last_page_rerun_and_close() {
     let Some(cluster) = cluster() else {
         return;
@@ -215,6 +255,47 @@ async fn writes_commit_atomically_and_vacuum_runs_alone() {
 
 // S-DB-3
 #[tokio::test]
+async fn returning_statements_report_rows_affected_in_write_runs() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_returning";
+    let (pg, id, _) = setup(&cluster, database, true).await;
+    let run = pg
+        .run(
+            "tab",
+            &id,
+            database,
+            "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d;
+             INSERT INTO t VALUES (3) RETURNING a;
+             SELECT a FROM t",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        run.results
+            .iter()
+            .map(|result| (result.rows.len(), result.rows_affected))
+            .collect::<Vec<_>>(),
+        [(2, Some(2)), (1, Some(1)), (1, None)]
+    );
+}
+
+async fn wait_for_sleep(admin: &Client) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let active: bool = admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0);
+        if active {
+            return;
+        }
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+// S-DB-3
+#[tokio::test]
 async fn cancels_within_one_second_and_allows_the_next_run() {
     let Some(cluster) = cluster() else {
         return;
@@ -228,15 +309,7 @@ async fn cancels_within_one_second_and_allows_the_next_run() {
                 .await
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let active: bool = admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0);
-        if active {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    wait_for_sleep(&admin).await;
     assert_eq!(
         pg.run("tab", &id, database, "SELECT 1", None)
             .await
@@ -260,6 +333,50 @@ async fn cancels_within_one_second_and_allows_the_next_run() {
         .run("tab", &id, database, "SELECT 42", None)
         .await
         .is_ok());
+}
+
+// S-DB-3
+#[tokio::test]
+async fn cancel_does_not_reach_later_runs_or_reuse_the_cancelled_backend() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_cancel_generation";
+    let (pg, id, admin) = setup(&cluster, database, false).await;
+    let query = "SELECT 1, pg_backend_pid()";
+    let mut previous = pg.run("tab", &id, database, query, None).await.unwrap();
+    for _ in 0..20 {
+        let running = tokio::spawn({
+            let (pg, id) = (pg.clone(), id.clone());
+            async move {
+                pg.run("tab", &id, database, "SELECT pg_sleep(30)", None)
+                    .await
+            }
+        });
+        wait_for_sleep(&admin).await;
+        pg.cancel("tab").await.unwrap();
+        assert_eq!(
+            running.await.unwrap().unwrap_err().kind,
+            DbErrorKind::Cancelled
+        );
+        let next = pg.run("tab", &id, database, query, None).await.unwrap();
+        assert_eq!(next.results[0].rows[0][0].as_deref(), Some("1"));
+        assert_ne!(next.results[0].rows[0][1], previous.results[0].rows[0][1]);
+        previous = next;
+    }
+
+    let delayed_cancel = pg.cancel("tab");
+    let running = tokio::spawn({
+        let (pg, id) = (pg.clone(), id.clone());
+        async move {
+            pg.run("tab", &id, database, "SELECT pg_sleep(1), 1", None)
+                .await
+        }
+    });
+    wait_for_sleep(&admin).await;
+    delayed_cancel.await.unwrap();
+    let run = running.await.unwrap().unwrap();
+    assert_eq!(run.results[0].rows[0][1].as_deref(), Some("1"));
 }
 
 // S-DB-3
@@ -571,6 +688,105 @@ async fn inactive_cursor_and_tab_close_at_their_own_deadlines() {
         DbErrorKind::Expired
     );
     wait_for_backends(&admin, (0, 0)).await;
+}
+
+// S-DB-3
+#[tokio::test]
+async fn cleanup_deadline_closes_the_backend_after_rerun_expiry_close_and_error() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_cleanup_deadline";
+    let (pg, id, admin) = setup(&cluster, database, false).await;
+    let query = "SELECT generate_series(1,1200), pg_backend_pid()";
+    let deadline = Duration::from_millis(40);
+    let stall = Duration::from_secs(3);
+    pg.set_tab_cleanup_timing("rerun", deadline, stall);
+    let first = pg.run("rerun", &id, database, query, None).await.unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_secs(1),
+        pg.run("rerun", &id, database, query, None),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(error.kind, DbErrorKind::Timeout);
+    wait_for_backends(&admin, (0, 0)).await;
+    let fresh = pg.run("rerun", &id, database, query, None).await.unwrap();
+    assert_ne!(first.results[0].rows[0][1], fresh.results[0].rows[0][1]);
+    pg.close_tab("rerun").await.unwrap();
+
+    pg.set_tab_timeouts(
+        "expire",
+        Duration::from_millis(100),
+        Duration::from_secs(10),
+    );
+    pg.set_tab_cleanup_timing("expire", deadline, stall);
+    pg.run("expire", &id, database, query, None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(1), wait_for_backends(&admin, (0, 0)))
+        .await
+        .unwrap();
+    assert_eq!(
+        pg.fetch("expire").await.unwrap_err().kind,
+        DbErrorKind::Expired
+    );
+
+    pg.set_tab_cleanup_timing("close", deadline, stall);
+    pg.run("close", &id, database, query, None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(1), pg.close_tab("close"))
+        .await
+        .unwrap()
+        .unwrap();
+    wait_for_backends(&admin, (0, 0)).await;
+
+    pg.set_tab_cleanup_timing("error", deadline, stall);
+    let error = tokio::time::timeout(
+        Duration::from_secs(1),
+        pg.run("error", &id, database, "SELECT 1/0", None),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(error.sqlstate.as_deref(), Some("22012"));
+    wait_for_backends(&admin, (0, 0)).await;
+}
+
+// S-DB-3
+#[tokio::test]
+async fn closing_tab_keeps_its_slot_until_the_backend_stops() {
+    let Some(cluster) = cluster() else {
+        return;
+    };
+    let database = "run_closing_slot";
+    let (pg, id, admin) = setup(&cluster, database, false).await;
+    let query = "SELECT generate_series(1,1200)";
+    pg.set_tab_cleanup_timing("0", Duration::from_secs(1), Duration::from_millis(300));
+    for tab in 0..8 {
+        pg.run(&tab.to_string(), &id, database, query, None)
+            .await
+            .unwrap();
+    }
+    wait_for_backends(&admin, (8, 8)).await;
+
+    let (closed, (), ()) = tokio::join!(
+        biased;
+        pg.close_tab("0"),
+        async {
+            let error = pg.run("9", &id, database, query, None).await.unwrap_err();
+            assert_eq!(error.message, "too many open query tabs for this connection");
+            let error = pg.run("0", &id, database, query, None).await.unwrap_err();
+            assert_eq!(error.message, "a query is already running in this tab");
+        },
+        async {
+            for _ in 0..20 {
+                assert!(backend_counts(&admin).await.0 <= 8);
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        },
+    );
+    closed.unwrap();
+    pg.run("9", &id, database, query, None).await.unwrap();
+    wait_for_backends(&admin, (8, 8)).await;
 }
 
 // S-DB-3

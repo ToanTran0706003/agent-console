@@ -43,6 +43,7 @@ pub(super) async fn connect_raw(
         .user(endpoint.user)
         .dbname(database)
         .application_name("Agent Console")
+        .options("-c standard_conforming_strings=on -c client_encoding=UTF8")
         .keepalives_idle(Duration::from_secs(60))
         .ssl_mode(match endpoint.sslmode {
             DbSslMode::Disable => SslMode::Disable,

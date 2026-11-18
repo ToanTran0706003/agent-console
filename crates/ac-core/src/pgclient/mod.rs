@@ -62,7 +62,7 @@ pub struct PgClient {
     secrets: Arc<dyn SecretStore>,
     rt: Handle,
     cache: Mutex<HashMap<String, ConnectionCache>>,
-    tabs: run::TabStore,
+    tabs: Arc<run::TabStore>,
 }
 
 impl PgClient {
@@ -72,7 +72,7 @@ impl PgClient {
             secrets,
             rt,
             cache: Mutex::default(),
-            tabs: run::TabStore::default(),
+            tabs: Arc::default(),
         })
     }
 
@@ -198,14 +198,14 @@ impl PgClient {
     }
 
     pub fn disconnect(&self, id: &str) {
-        self.tabs.close_connection(Some(id));
+        self.tabs.close_connection(&self.rt, Some(id));
         if let Some(connection) = self.cache().get_mut(id) {
             connection.invalidate();
         }
     }
 
     pub fn close_all(&self) {
-        self.tabs.close_connection(None);
+        self.tabs.close_connection(&self.rt, None);
         for connection in self.cache().values_mut() {
             connection.invalidate();
         }

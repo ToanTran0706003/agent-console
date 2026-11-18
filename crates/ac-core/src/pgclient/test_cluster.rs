@@ -15,6 +15,8 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use super::model::{DbConnectionInput, DbSslMode};
 use crate::model::PROJECT_COLORS;
+#[cfg(windows)]
+use crate::proc::JobGuard;
 
 static SLOT: Mutex<Weak<TestCluster>> = Mutex::new(Weak::new());
 static MISSING_BINARIES: Once = Once::new();
@@ -25,6 +27,8 @@ pub struct TestCluster {
     directory: TempDir,
     #[cfg(windows)]
     child: Option<Child>,
+    #[cfg(windows)]
+    job: JobGuard,
 }
 
 impl TestCluster {
@@ -58,6 +62,18 @@ impl TestCluster {
         self.directory.path().join("data")
     }
 
+    #[cfg(windows)]
+    fn set_direct_child(&mut self, child: Child) -> std::io::Result<&mut Child> {
+        self.job = JobGuard::new(&child);
+        let child = self.child.insert(child);
+        if !self.job.is_assigned() {
+            return Err(std::io::Error::other(
+                "could not assign postgres to a process job",
+            ));
+        }
+        Ok(child)
+    }
+
     /// Never panics: it runs in `Drop`, maybe while a failed test unwinds.
     fn stop(&mut self) {
         if self.data().join("postmaster.pid").exists() {
@@ -74,6 +90,7 @@ impl TestCluster {
         }
         #[cfg(windows)]
         if let Some(mut child) = self.child.take() {
+            self.job.close();
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
             }
@@ -164,6 +181,8 @@ fn start(bin: &Path) -> TestCluster {
         directory: tempfile::tempdir().expect("create PostgreSQL test directory"),
         #[cfg(windows)]
         child: None,
+        #[cfg(windows)]
+        job: JobGuard::default(),
     };
     let data = cluster.data();
     let log = cluster.directory.path().join("server.log");
@@ -273,7 +292,7 @@ fn start(bin: &Path) -> TestCluster {
 }
 
 /// Under an already restricted Windows token, pg_ctl may fail to create another one. Run only the
-/// freshly initialized private cluster directly, and keep its child handle for cleanup.
+/// freshly initialized private cluster directly, and keep its job alive for cleanup.
 #[cfg(windows)]
 fn start_direct(
     cluster: &mut TestCluster,
@@ -299,7 +318,7 @@ fn start_direct(
         .stdout(file.try_clone()?)
         .stderr(file)
         .spawn()?;
-    let child = cluster.child.insert(child);
+    let child = cluster.set_direct_child(child)?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline && child.try_wait()?.is_none() {
         if let Ok(pid_file) = fs::read_to_string(data.join("postmaster.pid")) {
@@ -328,4 +347,37 @@ async fn connect(port: u16, database: &str) -> Client {
         });
     tokio::spawn(connection);
     client
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    // S-DB-3
+    #[test]
+    fn closing_the_direct_postgres_job_terminates_its_child() {
+        let mut cluster = TestCluster {
+            port: 0,
+            pg_ctl: PathBuf::new(),
+            directory: tempfile::tempdir().unwrap(),
+            child: None,
+            job: JobGuard::default(),
+        };
+        // A child blocked on its stdin models the directly spawned server without starting PostgreSQL.
+        let child = command(Path::new(r"C:\Windows\System32\cmd.exe"))
+            .args(["/d", "/c", "pause"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        cluster.set_direct_child(child).unwrap();
+        let child = cluster.child.as_mut().unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        assert!(cluster.job.close());
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
