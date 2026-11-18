@@ -1,0 +1,4 @@
+/* @scale-checked */
+.usage-token-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.usage-token-cards .usage-card { min-height: 128px; }
+.usage-token-cards .usage-card strong { overflow-wrap: anywhere; }

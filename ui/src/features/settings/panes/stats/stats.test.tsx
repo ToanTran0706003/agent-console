@@ -10,6 +10,65 @@ import { SettingsPage } from "../../SettingsPage";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-14
+it("token cards sum the selected range and provider and show cache reuse", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  const check = async (range: "d30" | "d7", provider?: "claude") => {
+    const { days } = await api.usageStats(range);
+    const rows = days.filter(d => !provider || d.provider === provider);
+    const sum = (key: "input" | "output" | "cache_read" | "cache_write") => rows.reduce((n, d) => n + d[key], 0);
+    const number = new Intl.NumberFormat("en-US");
+    for (const [label, value] of [["Input", sum("input")], ["Output", sum("output")], ["Cache read", sum("cache_read")], ["Cache write", sum("cache_write")]] as const) {
+      await waitFor(() => expect(screen.getByRole("group", { name: label }).querySelector("strong")).toHaveTextContent(number.format(value)));
+    }
+    expect(screen.getByRole("group", { name: "Cache reuse" }).querySelector("strong")).toHaveTextContent(new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 }).format(sum("cache_read") / (sum("input") + sum("cache_read"))));
+  };
+  await check("d30");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
+  await check("d7");
+  await user.click(screen.getByRole("radio", { name: "Claude" }));
+  await check("d7", "claude");
+});
+
+// S-SE-14
+it("active days count unique dates with any tokens across models and providers", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true, codex_enabled: true };
+  const row = { date: "2026-11-18", provider: "claude" as const, model: "sonnet", input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [
+    { ...row, input: 100 }, { ...row, model: "opus", output: 20 },
+    { ...row, provider: "codex", cache_read: 50 },
+    { ...row, date: "2026-11-17", cache_write: 10 },
+    { ...row, date: "2026-11-16" },
+  ] });
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  await waitFor(() => expect(screen.getByRole("group", { name: "Active days" }).querySelector("strong")).toHaveTextContent("2"));
+  await user.click(screen.getByRole("radio", { name: "Codex" }));
+  expect(screen.getByRole("group", { name: "Active days" }).querySelector("strong")).toHaveTextContent("1");
+});
+
+// S-SE-14
+it("cache reuse is a dash for empty data and a zero input denominator, including loading", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
+  let resolve!: (value: { days: [] }) => void;
+  vi.spyOn(api, "usageStats").mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  await screen.findByRole("status");
+  const card = screen.getByRole("group", { name: "Cache reuse" });
+  expect(card.querySelector("strong")).toHaveTextContent("-");
+  await act(async () => resolve({ days: [] }));
+  expect(card.querySelector("strong")).toHaveTextContent("-");
+  expect(screen.getByRole("group", { name: "Active days" }).querySelector("strong")).toHaveTextContent("0");
+  vi.spyOn(api, "usageStats").mockResolvedValue({ days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 0, output: 1, cache_read: 0, cache_write: 0 }] });
+  await user.click(screen.getByRole("button", { name: "Refresh usage" }));
+  await screen.findByRole("table", { name: "Tokens by model" });
+  expect(card.querySelector("strong")).toHaveTextContent("-");
+  expect(card).not.toHaveTextContent(/NaN|Infinity/);
+});
+
+// S-SE-14
 it("S-SE-14 zero sessions shows one outline action that opens agent creation", async () => {
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />);
   expect(await screen.findByText("No agent sessions yet")).toBeInTheDocument();

@@ -11,6 +11,28 @@ import { SettingsPage } from "../../SettingsPage";
 beforeEach(() => setLanguage("en"));
 
 // S-SE-14
+it("search session contents opens a focused palette and normal reopening restores all groups", async () => {
+  const api = new FakeApi();
+  api.seed.settings.usage = { ...api.seed.settings.usage, session_search: true };
+  const spy = vi.spyOn(api, "sessionSearch").mockResolvedValue([{ session_id: "s-a1", title: "Earlier fix", snippet: "login timeout resolved", at: "2026-11-18" }]);
+  const { user } = renderWithApi(<><SettingsPage initialSection="session-search" /><Palette /></>, api);
+  act(() => useUi.getState().openSettings("session-search"));
+  await user.click(await screen.findByRole("button", { name: "Search session contents" }));
+  expect(useUi.getState()).toMatchObject({ view: "chat", settingsTarget: null, paletteOpen: true });
+  const input = screen.getByRole("combobox", { name: "Session contents" });
+  expect(input).toHaveFocus();
+  expect(screen.queryByRole("group", { name: t("palette.actions") })).not.toBeInTheDocument();
+  await user.type(input, "login timeout");
+  const group = await screen.findByRole("group", { name: "Session contents" });
+  expect(within(screen.getByRole("listbox")).getAllByRole("group")).toHaveLength(1);
+  expect(spy).toHaveBeenCalledWith("login timeout");
+  await user.click(within(group).getByRole("option", { name: /Earlier fix/ }));
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", paletteOpen: false });
+  act(() => useUi.getState().setPaletteOpen(true));
+  expect(screen.getByRole("group", { name: t("palette.actions") })).toBeInTheDocument();
+});
+
+// S-SE-14
 it("S-SE-14 search copy limits indexing to chat sessions run in the app", async () => {
   renderWithApi(<SettingsPage initialSection="session-search" />);
   expect(await screen.findByText(`Search the chat sessions you ran in ${t("app.name")}.`)).toBeInTheDocument();
@@ -22,7 +44,7 @@ it("S-SE-14 open search closes settings and opens the palette only when enabled"
   const api = new FakeApi();
   const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
   act(() => useUi.getState().openSettings("session-search"));
-  const button = await screen.findByRole("button", { name: "Open command palette" });
+  const button = await screen.findByRole("button", { name: "Search session contents" });
   expect(button).toBeDisabled();
   await user.click(button);
   expect(useUi.getState()).toMatchObject({ view: "settings", paletteOpen: false });
