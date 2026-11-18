@@ -8,6 +8,7 @@ pub mod bridge;
 mod connect;
 pub mod export;
 mod history;
+mod message_cap;
 pub mod model;
 mod run;
 pub mod schema;

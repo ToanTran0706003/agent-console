@@ -391,6 +391,95 @@ async fn backends(admin: &Client, active_only: bool) -> Vec<i32> {
         .collect()
 }
 
+// S-DB-4
+#[test]
+fn pgclient_agent_message_cap_discards_rows() {
+    message_cap_case("row");
+}
+
+// S-DB-4
+#[test]
+fn pgclient_agent_message_cap_discards_errors() {
+    message_cap_case("error");
+}
+
+// S-DB-4
+#[test]
+fn pgclient_agent_message_cap_discards_notices() {
+    message_cap_case("notice");
+}
+
+fn message_cap_case(kind: &str) {
+    let Some(cluster) = cluster() else { return };
+    with_fixture(async |fixture| {
+        let database = format!("agent_message_cap_{kind}");
+        let (id, admin) = fixture.setup(&cluster, &database).await;
+        // Below the server-side result truncation limit, so DataRow itself exceeds the cap.
+        let cap = 64 * 1024;
+        fixture.core.pg.set_agent_message_cap(cap);
+        admin
+            .batch_execute(&format!(
+                "CREATE FUNCTION cap_error() RETURNS text LANGUAGE plpgsql AS $$
+               BEGIN RAISE EXCEPTION '%', repeat('x', {}); END $$;
+             CREATE FUNCTION cap_notice() RETURNS text LANGUAGE plpgsql AS $$
+               BEGIN RAISE NOTICE '%', repeat('x', {}); RETURN 'ok'; END $$;",
+                2 * cap,
+                2 * cap,
+            ))
+            .await
+            .unwrap();
+        for mode in [
+            ac_core::pgclient::model::DbSslMode::Disable,
+            ac_core::pgclient::model::DbSslMode::Prefer,
+        ] {
+            let mut input = cluster.input(&database);
+            input.id = Some(id.clone());
+            input.agent_access = true;
+            input.sslmode = mode;
+            fixture.core.pg.save(input).unwrap();
+            let sql = match kind {
+                "row" => format!("SELECT repeat('x', {})", 2 * cap),
+                "error" => "SELECT cap_error()".into(),
+                "notice" => "SELECT cap_notice()".into(),
+                _ => unreachable!(),
+            };
+            let pg = &fixture.core.pg;
+            let pid = pg
+                .agent_query(SESSION, &id, "SELECT pg_backend_pid()")
+                .await
+                .unwrap()
+                .rows[0][0]
+                .clone()
+                .unwrap();
+            let error = pg
+                .agent_query(SESSION, &id, &sql)
+                .await
+                .expect_err("agent must reject oversized backend message");
+            assert!(
+                error.message.contains("message larger than"),
+                "{mode:?}: {sql}: {error:?}"
+            );
+            assert!(error
+                .message
+                .contains("connection was closed (results are capped)"));
+            wait_for(async || {
+                (!backends(&admin, false)
+                    .await
+                    .iter()
+                    .any(|p| p.to_string() == pid))
+                .then_some(())
+            })
+            .await;
+            let next = pg
+                .agent_query(SESSION, &id, "SELECT pg_backend_pid(), 1")
+                .await
+                .unwrap();
+            assert_ne!(next.rows[0][0].as_deref(), Some(pid.as_str()));
+            assert_eq!(next.rows[0][1].as_deref(), Some("1"));
+        }
+    });
+}
+
 async fn wait_for<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> T {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

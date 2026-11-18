@@ -9,7 +9,7 @@ use std::{
 };
 
 use futures_util::StreamExt;
-use postgres_native_tls::MakeTlsConnector;
+use native_tls::TlsConnector;
 use serde_json::{json, Value};
 use tokio::{
     runtime::Handle,
@@ -22,8 +22,9 @@ use tokio_postgres::{Client, SimpleQueryMessage};
 use super::{
     bounded_text,
     bridge::{ToolCall, ToolHandler},
-    connect::{connect_raw_with_name, verify_startup, Endpoint},
+    connect::{connect_agent_raw, verify_startup, Endpoint},
     get_connection, history,
+    message_cap::{cap_error, AGENT_MAX_MESSAGE_BYTES},
     model::{
         DbAgentResult, DbColumnMeta, DbConnection, DbError, DbErrorKind, DbHistoryEntry,
         DbQuerySource,
@@ -72,9 +73,22 @@ pub(super) struct AgentPools {
     timeouts: Mutex<AgentTimeouts>,
     #[cfg(any(test, feature = "testing"))]
     max_row_bytes: std::sync::atomic::AtomicUsize,
+    #[cfg(any(test, feature = "testing"))]
+    message_cap: std::sync::atomic::AtomicUsize,
 }
 
 impl AgentPools {
+    fn message_cap(&self) -> usize {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let cap = self.message_cap.load(std::sync::atomic::Ordering::Relaxed);
+            if cap > 0 {
+                return cap;
+            }
+        }
+        AGENT_MAX_MESSAGE_BYTES
+    }
+
     fn timeouts(&self) -> AgentTimeouts {
         #[cfg(any(test, feature = "testing"))]
         return *lock(&self.timeouts);
@@ -232,7 +246,11 @@ async fn discard(slot: &mut Option<AgentBackend>, cancel: bool) {
 struct AgentBackend {
     client: Client,
     driver: JoinHandle<()>,
-    tls: MakeTlsConnector,
+    tls: TlsConnector,
+    host: String,
+    peer: std::net::SocketAddr,
+    message_cap: usize,
+    message_cap_exceeded: Arc<std::sync::atomic::AtomicBool>,
     generation: u64,
     idle: Option<AbortHandle>,
     discard_after_rollback: bool,
@@ -244,8 +262,10 @@ impl AgentBackend {
         password: Option<&str>,
         generation: u64,
         rt: &Handle,
+        message_cap: usize,
     ) -> Result<Self, DbError> {
-        let (client, driver, tls) = connect_raw_with_name(
+        let message_cap_exceeded = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (client, driver, tls, peer) = connect_agent_raw(
             Endpoint {
                 host: &connection.host,
                 port: connection.port,
@@ -254,10 +274,17 @@ impl AgentBackend {
                 password,
             },
             &connection.database,
-            "Agent Console (agent)",
+            message_cap,
+            message_cap_exceeded.clone(),
         )
         .await
-        .map_err(agent_connect_error)?;
+        .map_err(|error| {
+            if message_cap_exceeded.load(std::sync::atomic::Ordering::Relaxed) {
+                cap_error(message_cap)
+            } else {
+                agent_connect_error(error)
+            }
+        })?;
         let driver = rt.spawn(async move {
             let _ = driver.await;
         });
@@ -265,6 +292,10 @@ impl AgentBackend {
             client,
             driver,
             tls,
+            host: connection.host.clone(),
+            peer,
+            message_cap,
+            message_cap_exceeded,
             generation,
             idle: None,
             discard_after_rollback: false,
@@ -291,10 +322,19 @@ impl AgentBackend {
     }
 
     async fn cancel(&self) {
-        let _ = timeout(
-            Duration::from_secs(1),
-            self.client.cancel_token().cancel_query(self.tls.clone()),
-        )
+        let _ = timeout(Duration::from_secs(1), async {
+            // connect_raw does not populate the token's socket configuration.
+            // Cancel on the same peer, keeping its original hostname for TLS validation.
+            if let Ok(stream) = tokio::net::TcpStream::connect(self.peer).await {
+                let connector =
+                    postgres_native_tls::TlsConnector::new(self.tls.clone(), &self.host);
+                let _ = self
+                    .client
+                    .cancel_token()
+                    .cancel_query_raw(stream, connector)
+                    .await;
+            }
+        })
         .await;
     }
 
@@ -349,6 +389,14 @@ impl PgClient {
             slot,
             idle,
         };
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_agent_message_cap(&self, bytes: usize) {
+        assert!(bytes > 0);
+        self.agents
+            .message_cap
+            .store(bytes, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -464,8 +512,14 @@ impl PgClient {
             }
             let fresh = slot.is_none();
             if fresh {
-                let backend =
-                    AgentBackend::open(&connection, password.as_deref(), epoch, &self.rt).await?;
+                let backend = AgentBackend::open(
+                    &connection,
+                    password.as_deref(),
+                    epoch,
+                    &self.rt,
+                    self.agents.message_cap(),
+                )
+                .await?;
                 **slot = Some(backend);
             }
             let backend = slot.as_mut().expect("opened backend");
@@ -474,6 +528,14 @@ impl PgClient {
                 Ok::<_, AgentError>(operation(backend).await)
             })
             .await;
+            if backend
+                .message_cap_exceeded
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let error = cap_error(backend.message_cap);
+                discard(slot, false).await;
+                return Err(error);
+            }
             let result = match result {
                 Ok(result) => result
                     .map_err(|error| error.public(password.as_deref(), &connection.username))?,
@@ -493,6 +555,14 @@ impl PgClient {
                 DbError::new(DbErrorKind::Timeout, "agent database rollback timed out").into()
             })
             .and_then(|result| result.map_err(AgentError::from));
+            if backend
+                .message_cap_exceeded
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let error = cap_error(backend.message_cap);
+                discard(slot, false).await;
+                return Err(error);
+            }
             let result = match (backend.discard_after_rollback, rollback) {
                 (true, _) => {
                     discard(slot, false).await;
@@ -1135,6 +1205,72 @@ mod tests {
         input.agent_access = true;
         let id = pg.save(input).unwrap().id;
         (pg, id)
+    }
+
+    // S-DB-4
+    #[tokio::test]
+    async fn agent_raw_connection_cancels_on_the_same_peer() {
+        use super::super::model::DbSslMode;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for mode in [DbSslMode::Disable, DbSslMode::Prefer] {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut query, _) = listener.accept().await.unwrap();
+                if mode == DbSslMode::Prefer {
+                    let mut ssl = [0; 8];
+                    query.read_exact(&mut ssl).await.unwrap();
+                    assert_eq!(ssl, [0, 0, 0, 8, 4, 210, 22, 47]);
+                    query.write_all(b"N").await.unwrap();
+                }
+                let length = query.read_u32().await.unwrap() as usize;
+                let mut startup = vec![0; length - 4];
+                query.read_exact(&mut startup).await.unwrap();
+                // AuthenticationOk, BackendKeyData (PID 42, key 77), ReadyForQuery.
+                query
+                    .write_all(&[
+                        b'R', 0, 0, 0, 8, 0, 0, 0, 0, b'K', 0, 0, 0, 12, 0, 0, 0, 42, 0, 0, 0, 77,
+                        b'Z', 0, 0, 0, 5, b'I',
+                    ])
+                    .await
+                    .unwrap();
+                let (mut cancel, _) = listener.accept().await.unwrap();
+                if mode == DbSslMode::Prefer {
+                    let mut ssl = [0; 8];
+                    cancel.read_exact(&mut ssl).await.unwrap();
+                    assert_eq!(ssl, [0, 0, 0, 8, 4, 210, 22, 47]);
+                    cancel.write_all(b"N").await.unwrap();
+                }
+                let mut packet = Vec::new();
+                cancel.read_to_end(&mut packet).await.unwrap();
+                assert_eq!(
+                    packet,
+                    [0, 0, 0, 16, 4, 210, 22, 46, 0, 0, 0, 42, 0, 0, 0, 77]
+                );
+            });
+            let (pg, id) = agent_test_connection(Arc::new(MemoryStore::default()));
+            let mut connection = get_connection(&pg.db.conn(), &id).unwrap();
+            connection.host = "localhost".into();
+            connection.port = port;
+            connection.sslmode = mode;
+            let backend = AgentBackend::open(
+                &connection,
+                None,
+                0,
+                &Handle::current(),
+                AGENT_MAX_MESSAGE_BYTES,
+            )
+            .await
+            .unwrap();
+            backend.cancel().await;
+            timeout(Duration::from_secs(2), server)
+                .await
+                .expect("cancel must connect to the original peer and send its backend key")
+                .unwrap();
+        }
     }
 
     // S-DB-4

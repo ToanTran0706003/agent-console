@@ -43,6 +43,16 @@ pub(super) async fn connect_raw_with_name(
     database: &str,
     application_name: &str,
 ) -> Result<RawConnection, DbError> {
+    let config = connection_config(&endpoint, database, application_name);
+    let tls = MakeTlsConnector::new(tls_connector(endpoint.sslmode)?);
+    let (client, connection) =
+        tokio::time::timeout(Duration::from_secs(10), config.connect(tls.clone()))
+            .await
+            .map_err(|_| connect_timeout(&endpoint))??;
+    Ok((client, connection, tls))
+}
+
+fn connection_config(endpoint: &Endpoint<'_>, database: &str, application_name: &str) -> Config {
     let mut config = Config::new();
     config
         .host(endpoint.host)
@@ -60,20 +70,72 @@ pub(super) async fn connect_raw_with_name(
     if let Some(password) = endpoint.password {
         config.password(password);
     }
-    let tls = MakeTlsConnector::new(tls_connector(endpoint.sslmode)?);
-    let (client, connection) =
-        tokio::time::timeout(Duration::from_secs(10), config.connect(tls.clone()))
+    config
+}
+
+fn connect_timeout(endpoint: &Endpoint<'_>) -> DbError {
+    DbError::new(
+        DbErrorKind::Timeout,
+        format!(
+            "Timed out after 10 s connecting to {}:{}",
+            endpoint.host, endpoint.port
+        ),
+    )
+}
+
+type AgentRawConnection = (
+    Client,
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), tokio_postgres::Error>> + Send>>,
+    TlsConnector,
+    std::net::SocketAddr,
+);
+
+/// Unlike UI connections, agent connections enforce a plaintext message cap before decoding.
+pub(super) async fn connect_agent_raw(
+    endpoint: Endpoint<'_>,
+    database: &str,
+    cap: usize,
+    exceeded: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<AgentRawConnection, DbError> {
+    use super::message_cap::{cap_error, CappedStream, CappedTls};
+    let config = connection_config(&endpoint, database, "Agent Console (agent)");
+    let tls = tls_connector(endpoint.sslmode)?;
+    let connector = CappedTls {
+        inner: postgres_native_tls::TlsConnector::new(tls.clone(), endpoint.host),
+        cap,
+        exceeded: exceeded.clone(),
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let stream = tokio::net::TcpStream::connect((endpoint.host, endpoint.port))
             .await
-            .map_err(|_| {
-                DbError::new(
-                    DbErrorKind::Timeout,
-                    format!(
-                        "Timed out after 10 s connecting to {}:{}",
-                        endpoint.host, endpoint.port
-                    ),
-                )
-            })??;
-    Ok((client, connection, tls))
+            .map_err(|error| DbError::new(DbErrorKind::Closed, error.to_string()))?;
+        stream
+            .set_nodelay(true)
+            .map_err(|error| DbError::internal(error.to_string()))?;
+        let peer = stream
+            .peer_addr()
+            .map_err(|error| DbError::internal(error.to_string()))?;
+        let stream = CappedStream::new(
+            stream,
+            cap,
+            endpoint.sslmode != DbSslMode::Disable,
+            exceeded.clone(),
+        );
+        let (client, connection) =
+            config
+                .connect_raw(stream, connector)
+                .await
+                .map_err(|error| {
+                    if exceeded.load(std::sync::atomic::Ordering::Relaxed) {
+                        cap_error(cap)
+                    } else {
+                        error.into()
+                    }
+                })?;
+        Ok((client, Box::pin(connection) as _, tls, peer))
+    })
+    .await
+    .map_err(|_| connect_timeout(&endpoint))?
 }
 
 /// Keep the PostgreSQL lexer aligned with the app's script guard.
