@@ -192,6 +192,10 @@ export class TauriApi implements Api {
     return invoke<void>("open_in_editor", { path });
   }
 
+  openUrl(url: string): Promise<void> {
+    return invoke<void>("open_url", { url });
+  }
+
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
@@ -411,6 +415,10 @@ export class TauriApi implements Api {
   // ---- M4 composer: files ----
   async pickFiles(): Promise<string[]> {
     return (await open({ multiple: true, directory: false })) ?? [];
+  }
+
+  attachmentsFromClipboard(): Promise<string[]> {
+    return invoke("attachments_from_clipboard");
   }
 
   onFileDrop(handler: (paths: string[]) => void): () => void {

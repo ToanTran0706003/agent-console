@@ -127,6 +127,8 @@ export interface Api {
   openInEditor(path: string): Promise<void>;
   /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
   openIn(id: string, path: string): Promise<void>;
+  /** Opens an HTTP or HTTPS URL in the default browser. The core rejects other schemes. */
+  openUrl(url: string): Promise<void>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
@@ -237,6 +239,11 @@ export interface Api {
   // ---- M4 composer: files ----
   /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
   pickFiles(): Promise<string[]>;
+  /**
+   * Reads clipboard file and folder paths in clipboard order, or saves a clipboard image as a PNG and returns its path.
+   * Returns `[]` if neither is present. Leaves the clipboard untouched.
+   */
+  attachmentsFromClipboard(): Promise<string[]>;
   /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
   onFileDrop(handler: (paths: string[]) => void): () => void;
 

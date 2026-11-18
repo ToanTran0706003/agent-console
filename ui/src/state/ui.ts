@@ -33,6 +33,8 @@ export type CreateDialog = { open: boolean } & CreatePrefill;
 type UiData = {
   view: View;
   currentSessionId: string | null;
+  selectedSessions: Set<string>;
+  selectionAnchor: string | null;
   viewer: Viewer | null;
   sidebarCollapsed: boolean;
   sidebarNarrow: boolean;
@@ -62,6 +64,9 @@ type UiState = UiData & {
   setView(view: View): void;
   /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
+  toggleSelected(id: string): void;
+  selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
+  clearSelection(): void;
   /** Put a viewer in the main area, in place of the chat or terminal. */
   openViewer(viewer: Viewer): void;
   closeViewer(): void;
@@ -107,6 +112,8 @@ function restoreExpandedProjects(): Set<string> {
 const initial = (): UiData => ({
   view: "chat",
   currentSessionId: null,
+  selectedSessions: new Set(),
+  selectionAnchor: null,
   viewer: null,
   sidebarCollapsed: false,
   sidebarNarrow: false,
@@ -154,7 +161,7 @@ export const useUi = create<UiState>()((set, get) => ({
   openSession: id => {
     const reveal = (s: Session) => ({ openProjects: new Set(get().openProjects).add(s.project_id) });
     const known = useSessions.getState().byId[id];
-    set({ currentSessionId: id, view: "chat", viewer: null, ...(known ? reveal(known) : {}) });
+    set({ currentSessionId: id, selectionAnchor: id, view: "chat", viewer: null, ...(known ? reveal(known) : {}) });
     if (!known) {
       // the sessions have not arrived yet (the app has only just started): expand the sidebar's project when this one does
       const off = useSessions.subscribe(state => {
@@ -170,6 +177,15 @@ export const useUi = create<UiState>()((set, get) => ({
       .fetch(currentApi(), id)
       .catch(e => flash(errorText(e)));
   },
+  toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
+  selectRange: (toId, orderedIds, positions) => set(s => {
+    const to = positions?.to ?? orderedIds.indexOf(toId);
+    if (to === -1) return s;
+    const from = positions?.from ?? (s.selectionAnchor === null ? -1 : orderedIds.indexOf(s.selectionAnchor));
+    if (from === -1) return { selectedSessions: new Set([toId]), selectionAnchor: toId };
+    return { selectedSessions: new Set(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1)) };
+  }),
+  clearSelection: () => set(s => s.selectedSessions.size ? { selectedSessions: new Set() } : s),
   openViewer: viewer => set({ viewer }),
   closeViewer: () => set({ viewer: null }),
   setSidebarCollapsed: collapsed => {
@@ -233,6 +249,16 @@ export const useUi = create<UiState>()((set, get) => ({
 }));
 
 resetters.push(() => useUi.getState().reset());
+
+useSessions.subscribe(({ byId, loaded }) => {
+  if (!loaded) return;
+  const { selectedSessions, selectionAnchor } = useUi.getState();
+  const remaining = [...selectedSessions].filter(id => Object.hasOwn(byId, id));
+  const anchor = selectionAnchor !== null && Object.hasOwn(byId, selectionAnchor) ? selectionAnchor : null;
+  if (remaining.length !== selectedSessions.size || anchor !== selectionAnchor) {
+    useUi.setState({ selectedSessions: new Set(remaining), selectionAnchor: anchor });
+  }
+});
 
 /** Auto-collapse is presentation only: it must never overwrite the saved preference. */
 export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen">) =>
