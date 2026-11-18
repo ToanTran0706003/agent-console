@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Action ids match the suffixes of the 11 label keys in
-/// ui/src/features/settings/shortcuts.ts, plus the two unassigned session actions.
-/// UI contract: palette, create, sidebar, changes, escape, send, steer,
-/// permission, panes, reply, open, new-claude-session, new-codex-session.
+/// ui/src/features/settings/shortcuts.ts, plus the two unassigned session actions and the session navigation
+/// (ORCA_GAPS #1). A binding is a list of combos; for the slot actions the position is the slot:
+/// `session-cycle` [previous, next] (Ctrl+Shift+ArrowUp / ArrowDown), `session-number` [1..9] (Alt+1..Alt+9).
+/// UI contract: palette, create, sidebar, changes, escape, send, steer, permission, panes, reply, open,
+/// new-claude-session, new-codex-session, session-cycle, session-number, focus-sessions, go-to-file.
 /// Kept here as documentation rather than adding an IPC command.
 pub const SHORTCUT_ACTIONS: &[&str] = &[
     "palette",
@@ -22,6 +24,10 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "open",
     "new-claude-session",
     "new-codex-session",
+    "session-cycle",
+    "session-number",
+    "focus-sessions",
+    "go-to-file",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -128,7 +134,7 @@ mod tests {
         }
         let empty: ShortcutsSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, defaults);
-        for value in json!([{"terminal_policy":"terminal_first"},{"bindings":{"palette":[],"new-claude-session":["Ctrl+Shift+K"],"new-codex-session":["Meta+Enter"]}},{"bindings":{"open":["O","F12","Alt+ArrowUp"]}}]).as_array().unwrap() {
+        for value in json!([{"terminal_policy":"terminal_first"},{"bindings":{"palette":[],"new-claude-session":["Ctrl+Shift+K"],"new-codex-session":["Meta+Enter"]}},{"bindings":{"open":["O","F12","Alt+ArrowUp"]}},{"bindings":{"session-cycle":["Ctrl+Shift+ArrowUp","Ctrl+Shift+ArrowDown"],"session-number":["Alt+1","Alt+2","Alt+3","Alt+4","Alt+5","Alt+6","Alt+7","Alt+8","Alt+9"],"focus-sessions":["Ctrl+Shift+0"],"go-to-file":["Ctrl+P"]}}]).as_array().unwrap() {
             let settings: ShortcutsSettings = serde_json::from_value(value.clone()).unwrap();
             assert!(settings.validate().is_ok(), "{value}");
             let encoded = serde_json::to_value(&settings).unwrap();

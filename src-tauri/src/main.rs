@@ -157,6 +157,7 @@ fn main() {
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
             commands::system::open_folder,
+            commands::system::open_url,
             commands::ledger::ledger_draft,
             commands::ledger::ledger_prior_for_text,
             commands::ledger::ledger_write,
