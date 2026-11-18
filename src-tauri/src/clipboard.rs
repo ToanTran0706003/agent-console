@@ -31,6 +31,8 @@ mod win {
     use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP};
     use windows::Win32::UI::Shell::SHCreateMemStream;
 
+    const MAX_CLIPBOARD_BYTES: usize = 256 * 1024 * 1024;
+
     pub(crate) fn read_attachments(
         data_dir: impl FnOnce() -> Result<PathBuf, String>,
     ) -> Result<Vec<String>, String> {
@@ -110,8 +112,11 @@ mod win {
             let handle = HGLOBAL(handle);
             // SAFETY: this is the clipboard-owned global memory block returned above.
             let size = unsafe { GlobalSize(handle) };
-            if size == 0 || size > isize::MAX as usize {
+            if size == 0 {
                 return Err("invalid clipboard data size".into());
+            }
+            if size > MAX_CLIPBOARD_BYTES {
+                return Err("the clipboard data is too large".into());
             }
             // SAFETY: the clipboard is still open and the handle is valid until it closes.
             let ptr = unsafe { GlobalLock(handle) }.cast::<u8>();
@@ -164,12 +169,11 @@ mod win {
 
     fn bitmap_stream_bytes(dib: &[u8]) -> Result<Vec<u8>, String> {
         const FILE_HEADER: u32 = 14;
+        const MAX_CLIPBOARD_PIXELS: u64 = 100_000_000;
         const BI_RGB: u32 = 0;
         const BI_RLE8: u32 = 1;
         const BI_RLE4: u32 = 2;
         const BI_BITFIELDS: u32 = 3;
-        const BI_JPEG: u32 = 4;
-        const BI_PNG: u32 = 5;
         const BI_ALPHABITFIELDS: u32 = 6;
         const PROFILE_LINKED: u32 = 0x4c49_4e4b;
         const PROFILE_EMBEDDED: u32 = 0x4d42_4544;
@@ -191,17 +195,21 @@ mod win {
         if width <= 0 || height == 0 || height == i32::MIN || word(12) != 1 {
             return Err(invalid());
         }
+        let width = width as u64;
+        let rows = u64::from(height.unsigned_abs());
         let declared = u64::from(dword(20));
         let pixel_size = match (compression, bits) {
             (BI_RGB, 1 | 4 | 8 | 16 | 24 | 32) | (BI_BITFIELDS | BI_ALPHABITFIELDS, 16 | 32) => {
-                let row = (width as u64 * u64::from(bits)).div_ceil(32) * 4;
-                declared.max(row * u64::from(height.unsigned_abs()))
+                let row_bits = width.checked_mul(u64::from(bits)).ok_or_else(invalid)?;
+                let row = row_bits.div_ceil(32).checked_mul(4).ok_or_else(invalid)?;
+                declared.max(row.checked_mul(rows).ok_or_else(invalid)?)
             }
-            (BI_RLE8, 8) | (BI_RLE4, 4) | (BI_JPEG | BI_PNG, _) if height > 0 && declared != 0 => {
-                declared
-            }
+            (BI_RLE8, 8) | (BI_RLE4, 4) if height > 0 && declared != 0 => declared,
             _ => return Err(invalid()),
         };
+        if width.checked_mul(rows).ok_or_else(invalid)? > MAX_CLIPBOARD_PIXELS {
+            return Err("the clipboard image is too large".into());
+        }
         let colors = match dword(32) {
             0 if matches!(bits, 1 | 4 | 8) => 1 << bits,
             count => count,
@@ -211,22 +219,22 @@ mod win {
             (40, BI_ALPHABITFIELDS) => 16,
             _ => 0,
         };
-        let offset = u64::from(header + masks) + u64::from(colors) * 4;
+        let palette_size = u64::from(colors).checked_mul(4).ok_or_else(invalid)?;
+        let offset = u64::from(header)
+            .checked_add(masks)
+            .and_then(|offset| offset.checked_add(palette_size))
+            .ok_or_else(invalid)?;
         let pixels_end = offset.checked_add(pixel_size).ok_or_else(invalid)?;
         if pixels_end > dib.len() as u64 {
             return Err(invalid());
         }
-        if matches!(compression, BI_JPEG | BI_PNG) {
-            let bytes = &dib[offset as usize..pixels_end as usize];
-            u32::try_from(bytes.len()).map_err(|_| invalid())?;
-            return Ok(bytes.to_vec());
-        }
-
         let color_space = if header == 124 { dword(56) } else { 0 };
         let mut end = pixels_end;
         if matches!(color_space, PROFILE_LINKED | PROFILE_EMBEDDED) {
             let profile = u64::from(dword(112));
-            let profile_end = profile + u64::from(dword(116));
+            let profile_end = profile
+                .checked_add(u64::from(dword(116)))
+                .ok_or_else(invalid)?;
             if profile < pixels_end || profile_end > dib.len() as u64 {
                 return Err(invalid());
             }
@@ -235,11 +243,17 @@ mod win {
             }
         }
         // Prefix the packed DIB with a BITMAPFILEHEADER so WIC can decode it as BMP.
-        let file_size = u32::try_from(end + u64::from(FILE_HEADER)).map_err(|_| invalid())?;
+        let file_size = u32::try_from(end)
+            .map_err(|_| invalid())?
+            .checked_add(FILE_HEADER)
+            .ok_or_else(invalid)?;
         if file_size as usize > isize::MAX as usize {
             return Err(invalid());
         }
-        let pixel_offset = offset as u32 + FILE_HEADER;
+        let pixel_offset = u32::try_from(offset)
+            .map_err(|_| invalid())?
+            .checked_add(FILE_HEADER)
+            .ok_or_else(invalid)?;
         let mut bmp = Vec::with_capacity(file_size as usize);
         bmp.extend_from_slice(b"BM");
         bmp.extend_from_slice(&file_size.to_le_bytes());
@@ -631,6 +645,30 @@ mod tests {
     // S-CH-4
     #[cfg(windows)]
     #[test]
+    fn encodes_32_bit_dib_with_masks_after_the_header() {
+        let mut dib = info_dib(1, 32, &[]);
+        dib[16..20].copy_from_slice(&3u32.to_le_bytes()); // BI_BITFIELDS
+        for mask in [0x00ff_0000u32, 0x0000_ff00, 0x0000_00ff] {
+            dib.extend_from_slice(&mask.to_le_bytes());
+        }
+        dib.extend_from_slice(&[0, 255, 0, 0, 0, 0, 255, 0]);
+        check_png(&dib_to_png(&dib).unwrap(), (1, 2), [0, 0, 255, 255]);
+    }
+
+    // S-CH-4
+    #[cfg(windows)]
+    #[test]
+    fn encodes_8_bit_dib_with_a_two_color_palette() {
+        let mut dib = info_dib(2, 8, &[]);
+        dib[32..36].copy_from_slice(&2u32.to_le_bytes()); // biClrUsed
+        dib.extend_from_slice(&[0, 255, 0, 0, 255, 0, 0, 0]);
+        dib.extend_from_slice(&[0, 1, 0, 0, 1, 0, 0, 0]);
+        check_png(&dib_to_png(&dib).unwrap(), (2, 2), [255, 0, 0, 255]);
+    }
+
+    // S-CH-4
+    #[cfg(windows)]
+    #[test]
     fn encodes_top_down_dibv5_with_alpha_to_png() {
         let mut dib = info_dib(1, 32, &[]);
         dib.resize(124, 0);
@@ -667,5 +705,39 @@ mod tests {
         dib[8..12].copy_from_slice(&i32::MAX.to_le_bytes());
         dib[32..36].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(dib_to_png(&dib).is_err());
+    }
+
+    // S-CH-4
+    #[cfg(windows)]
+    #[test]
+    fn rejects_dib_over_the_pixel_limit() {
+        let mut dib = info_dib(20_000, 32, &[]);
+        dib[8..12].copy_from_slice(&20_000i32.to_le_bytes());
+        assert_eq!(
+            dib_to_png(&dib).unwrap_err(),
+            "the clipboard image is too large"
+        );
+    }
+
+    // S-CH-4
+    #[cfg(windows)]
+    #[test]
+    fn rejects_dib_with_near_maximum_dimensions_without_panicking() {
+        let mut dib = info_dib(i32::MAX, 32, &[]);
+        dib[8..12].copy_from_slice(&(i32::MAX - 1).to_le_bytes());
+        assert!(dib_to_png(&dib).is_err());
+    }
+
+    // S-CH-4
+    #[cfg(windows)]
+    #[test]
+    fn rejects_embedded_image_payloads_in_dibs() {
+        let png = dib_to_png(&info_dib(1, 24, &[0; 8])).unwrap();
+        let mut dib = info_dib(1, 0, &png);
+        dib[20..24].copy_from_slice(&(png.len() as u32).to_le_bytes());
+        for compression in [4u32, 5] {
+            dib[16..20].copy_from_slice(&compression.to_le_bytes());
+            assert_eq!(dib_to_png(&dib), Err("invalid clipboard bitmap".into()));
+        }
     }
 }
