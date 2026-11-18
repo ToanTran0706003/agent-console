@@ -25,11 +25,33 @@ import "./terminal.css";
 
 const FIND_LIMIT = 1000;
 
+function minimumContrast(s: TerminalSettings) {
+  return s.min_contrast ?? (document.documentElement.dataset.theme === "light" ? 4.5 : 3);
+}
+
+/** Remove the literal whitespace prefix shared by nonblank lines, preserving relative indent and line endings. */
+export function stripCommonIndent(text: string): string {
+  const lines = text.split(/\r?\n/).filter(line => /[^ \t]/.test(line));
+  if (!lines.length) return text;
+  let prefix = /^[ \t]*/.exec(lines[0]!)![0];
+  for (const line of lines.slice(1)) {
+    let i = 0;
+    while (i < prefix.length && line[i] === prefix[i]) i++;
+    prefix = prefix.slice(0, i);
+  }
+  if (!prefix) return text;
+  return text.replace(/^[ \t]*/gm, indent => indent.slice(Math.min(indent.length, prefix.length)));
+}
+
+// The primary selection belongs to the app, survives terminal switches, and never touches the system clipboard.
+let selectionBuffer = "";
+resetters.push(() => { selectionBuffer = ""; });
+
 function xtermOptions(s: TerminalSettings): ITerminalOptions {
   return { fontSize: s.font_size, fontFamily: s.font_family, fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
     lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
     scrollSensitivity: s.scroll_sensitivity, fastScrollSensitivity: s.fast_scroll_sensitivity, scrollOnUserInput: s.scroll_on_input,
-    wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: s.min_contrast ?? 1, theme: terminalTheme(s) };
+    wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: minimumContrast(s), theme: terminalTheme(s) };
 }
 
 // GPU rendering (terminal.4): the page is asked once per app run whether it has WebGL2, and a refusal is told once per app
@@ -257,10 +279,11 @@ export function TerminalView(props: { session: Session }) {
     term.onSelectionChange(() => {
       // xterm emits the completed selection during mouseup. A search refresh can also run mid-drag.
       const selectingWithMouse = selectionMouseUp !== null && selectionMouseUp.eventPhase !== Event.NONE;
-      if (!current.current.copy_on_select || (findInput.current && !selectingWithMouse)) return;
+      if (findInput.current && !selectingWithMouse) return;
       const selected = term.getSelection();
-      const text = current.current.copy_trims_gutter ? selected.replace(/[ \t]+$/gm, "") : selected;
-      if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+      const text = current.current.copy_trims_gutter ? stripCommonIndent(selected) : selected;
+      if (text) selectionBuffer = text;
+      if (text && current.current.copy_on_select) void navigator.clipboard?.writeText(text).catch(() => {});
     });
     // Consume OSC 52 even when disabled: never fall through to another clipboard handler. Read requests are ignored.
     const osc = term.parser.registerOscHandler(52, data => {
@@ -284,16 +307,22 @@ export function TerminalView(props: { session: Session }) {
       if (session_id === id && item.event.type === "turn_completed" && current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
     });
     const paste = (e: MouseEvent) => {
+      if (e.type === "contextmenu" && e.ctrlKey) return;
       const enabled = e.type === "contextmenu" ? current.current.right_click_paste : e.button === 1 && current.current.middle_click_paste;
       if (!enabled) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      void navigator.clipboard?.readText().then(text => { if (live) { term.paste(text); term.focus(); } }).catch(() => {});
+      if (e.type === "auxclick") {
+        if (selectionBuffer) { term.paste(selectionBuffer); term.focus(); }
+      } else {
+        void navigator.clipboard?.readText().then(text => { if (live) { term.paste(text); term.focus(); } }).catch(() => {});
+      }
     };
     el.addEventListener("contextmenu", paste, true);
     el.addEventListener("auxclick", paste, true);
     const themeObserver = new MutationObserver(() => {
       term.options.theme = terminalTheme(current.current);
+      term.options.minimumContrastRatio = minimumContrast(current.current);
       refreshFindTheme();
     });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });

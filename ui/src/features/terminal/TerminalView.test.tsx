@@ -11,7 +11,7 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
-import { TerminalView } from "./TerminalView";
+import { TerminalView, stripCommonIndent } from "./TerminalView";
 
 // vi.mock is hoisted above every import and const, so the mock object must be created with vi.hoisted.
 // The constructors are `function`s: Vitest 5 refuses `new` on an arrow-function mock.
@@ -112,7 +112,7 @@ test("the terminal has 10 000 lines of scrollback, the app's monospace font and 
       scrollSensitivity: 1,
       fastScrollSensitivity: 5,
       scrollOnUserInput: true,
-      minimumContrastRatio: 1,
+      minimumContrastRatio: 3,
       fontFamily: "Cascadia Mono, Consolas, monospace",
       theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
     }),
@@ -328,14 +328,104 @@ test("pointer paste and OSC 52 follow live flags; Ctrl V remains browser-owned",
   expect(osc("c;aGVsbG8=")).toBe(true);
   expect(write).not.toHaveBeenCalled();
   act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, middle_click_paste: true } }));
+  term.onSelectionChange.mock.calls[0]![0]();
   fireEvent(host, new MouseEvent("auxclick", { button: 1, bubbles: true }));
-  await waitFor(() => expect(term.paste).toHaveBeenCalledWith("paste me"));
+  expect(term.paste).toHaveBeenCalledWith("sel");
+  expect(read).not.toHaveBeenCalled();
   expect(osc("c;aGVsbG8=")).toBe(true);
   expect(write).toHaveBeenCalledWith("hello");
   write.mockClear();
   expect(osc("c;?")).toBe(true);
   expect(osc("c;not base64!")).toBe(true);
   expect(write).not.toHaveBeenCalled();
+});
+
+// S-SE-3 (terminal.5/5a/5b)
+test("automatic contrast follows the live theme; Off and Custom retain their values", async () => {
+  document.documentElement.dataset.theme = "dark";
+  const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
+  expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ minimumContrastRatio: 3 }));
+  document.documentElement.dataset.theme = "light";
+  await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: 4.5 }));
+  for (const value of [1, 7, null]) {
+    act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, min_contrast: value } }));
+    await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 4.5 }));
+    document.documentElement.dataset.theme = "dark";
+    await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 3 }));
+    document.documentElement.dataset.theme = "light";
+    await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 4.5 }));
+  }
+  delete document.documentElement.dataset.theme;
+});
+
+// S-SE-3 (terminal.12): tabs are characters, not guessed display widths; blank lines do not set the indent.
+test.each([
+  ["  a  \n    b\t", "a  \n  b\t"],
+  ["\ta\n\t\tb", "a\n\tb"],
+  ["\ta\n  b", "\ta\n  b"],
+  [" \ta\n \t b", "a\n b"],
+  ["  a\n\n \n    b", "a\n\n\n  b"],
+  ["a\n  b", "a\n  b"],
+  ["  a\r\n    b\r\n", "a\r\n  b\r\n"],
+  ["", ""],
+  [" \n\t", " \n\t"],
+])("copy removes only common left indent: %j", (input, output) => {
+  expect(stripCommonIndent(input)).toBe(output);
+});
+
+// S-SE-3 (terminal.12 / input.1)
+test("selection buffer survives clearing and remounting without copy-on-select or clipboard reads", async () => {
+  const api = new FakeApi();
+  api.seed.settings.terminal = { ...api.seed.settings.terminal, middle_click_paste: true, copy_on_select: false };
+  const first = renderWithApi(<TerminalView session={terminalSession()} />, api);
+  act(() => useSettings.getState().set(api.seed.settings));
+  const read = vi.spyOn(navigator.clipboard, "readText");
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  term.getSelection.mockReturnValueOnce("  own\n    selection  ");
+  term.onSelectionChange.mock.calls.at(-1)![0]();
+  term.getSelection.mockReturnValueOnce("");
+  term.onSelectionChange.mock.calls.at(-1)![0]();
+  // Same app, another terminal: rerender without resetting the app stores.
+  first.rerender(<TerminalView session={terminalSession({ id: "s2" })} />);
+  fireEvent(first.container.querySelector(".term-host")!, new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+  expect(term.paste).toHaveBeenCalledWith("own\n  selection  ");
+  expect(read).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+// S-SE-3 (terminal.12)
+test("copy applies the gutter flag live and retains trailing blanks", () => {
+  const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  const selected = "  first  \n    second\t";
+  term.getSelection.mockReturnValueOnce(selected);
+  term.onSelectionChange.mock.calls[0]![0]();
+  expect(write).toHaveBeenLastCalledWith("first  \n  second\t");
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, copy_trims_gutter: false } }));
+  term.getSelection.mockReturnValueOnce(selected);
+  term.onSelectionChange.mock.calls[0]![0]();
+  expect(write).toHaveBeenLastCalledWith(selected);
+});
+
+// S-SE-3 (input.1)
+test("middle-click with an empty private buffer never reads the clipboard", () => {
+  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, middle_click_paste: true } }));
+  const read = vi.spyOn(navigator.clipboard, "readText");
+  fireEvent(container.querySelector(".term-host")!, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  expect(read).not.toHaveBeenCalled();
+  expect(term.paste).not.toHaveBeenCalled();
+});
+
+// S-SE-3 (terminal.9)
+test("Ctrl+right-click leaves the context menu and clipboard alone", () => {
+  const { container } = renderWithApi(<TerminalView session={terminalSession()} />);
+  const read = vi.spyOn(navigator.clipboard, "readText");
+  const event = new MouseEvent("contextmenu", { button: 2, ctrlKey: true, bubbles: true, cancelable: true });
+  fireEvent(container.querySelector(".term-host")!, event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(term.paste).not.toHaveBeenCalled();
 });
 
 // S-SE-3
