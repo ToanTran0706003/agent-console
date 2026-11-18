@@ -62,6 +62,9 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
       {row("appearance.cache", "settings.u.cache", <Switch id="appearance.cache" aria-label={t("settings.u.cache")} checked={appearance.cache_timer} onCheckedChange={cache_timer => void saveAppearance("appearance.cache", { cache_timer })} />)}
       {appearance.cache_timer && row("appearance.ttl", "settings.u.ttl", <Segmented label={t("settings.u.ttl")} value={String(appearance.cache_timer_ttl_secs)} options={[{ value: "300", label: t("settings.u.fiveMinutes") }, { value: "3600", label: t("settings.u.oneHour") }]} onChange={value => void saveAppearance("appearance.ttl", { cache_timer_ttl_secs: Number(value) })} />)}
     </SettingsGroup>
+    <SettingsGroup title={t("settings.u.window")}>
+      {row("appearance.tray", "settings.u.tray", <Switch id="appearance.tray" aria-label={t("settings.u.tray")} checked={appearance.minimize_to_tray_on_close} onCheckedChange={minimize_to_tray_on_close => void saveAppearance("appearance.tray", { minimize_to_tray_on_close })} />)}
+    </SettingsGroup>
   </>;
 }
 
@@ -80,6 +83,7 @@ export const pane = {
     { id: "statusbar.codex", titleKey: "settings.u.codex", descKey: "settings.u.codexDescription", keywords: ["Codex", "status bar", "thanh trạng thái"] },
     { id: "appearance.cache", titleKey: "settings.u.cache", descKey: "settings.u.cacheDescription", keywords: ["cache", "timer", "bộ nhớ", "đếm ngược"] },
     { id: "appearance.ttl", titleKey: "settings.u.ttl", descKey: "settings.u.ttlDescription", keywords: ["TTL", "duration", "thời hạn", "5 phút", "1 giờ"] },
+    { id: "appearance.tray", titleKey: "settings.u.tray", descKey: "settings.u.trayDescription", keywords: ["tray", "khay", "close", "đóng", "minimize", "thu nhỏ", "background", "chạy nền"] },
   ],
   Component: AppearanceSection,
 } satisfies SettingsPane;
