@@ -70,6 +70,11 @@ impl QuickCommandsSettings {
                     "quick command command must be at most 4000 characters".into(),
                 ));
             }
+            if item.prompt.chars().count() > 6000 {
+                return Err(crate::CoreError::Invalid(
+                    "quick command prompt must be at most 6000 characters".into(),
+                ));
+            }
         }
         Ok(())
     }
@@ -78,6 +83,30 @@ impl QuickCommandsSettings {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // S-SE-11: limits count Unicode characters, not UTF-8 bytes.
+    #[test]
+    fn se_quick_commands_text_limits() {
+        let mut settings: QuickCommandsSettings = serde_json::from_value(json!({"items":[{
+            "id":"x", "label":"X", "action":"agent_prompt", "agent":"claude",
+            "command":"é".repeat(4000), "prompt":"😀".repeat(6000), "scope":{"type":"global"}
+        }]}))
+        .unwrap();
+        assert!(settings.validate().is_ok());
+        settings.items[0].command.push('é');
+        assert!(settings
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("4000 characters"));
+        settings.items[0].command.pop();
+        settings.items[0].prompt.push('😀');
+        assert!(settings
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("6000 characters"));
+    }
 
     // S-SE-11
     #[test]

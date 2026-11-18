@@ -23,6 +23,17 @@ pub fn branch_prefix_check(prefix: &str) -> Option<String> {
         .any(|c| c <= '\u{20}' || c == '\u{7f}' || "~^:?*[\\".contains(c))
     {
         Some("Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\".into())
+    } else if prefix.starts_with('/')
+        || prefix.ends_with(['/', '.'])
+        || prefix.contains("//")
+        || prefix.contains("..")
+        || prefix.contains("@{")
+        || prefix == "@"
+        || prefix
+            .split('/')
+            .any(|part| part.starts_with('.') || part.ends_with(".lock"))
+    {
+        Some("Branch prefix is not a valid Git ref prefix".into())
     } else {
         None
     }
@@ -154,6 +165,16 @@ impl ProjectService {
         scan_folder(path)
     }
 
+    /// Lists the project's root without requiring a session; files enforces the traversal guard.
+    pub fn dir_list(
+        &self,
+        project_id: &str,
+        rel_dir: &str,
+    ) -> Result<Vec<crate::model::FileEntry>> {
+        let project = self.get(project_id)?;
+        crate::files::list_dir(Path::new(&project.root_path), rel_dir)
+    }
+
     /// Scans the folder and creates the projects `mode` asks for (see [`AddMode`]); returns them.
     /// Either all of them are added or none (one transaction).
     pub fn add(&self, input: AddProjectInput) -> Result<Vec<Project>> {
@@ -164,7 +185,7 @@ impl ProjectService {
     }
 
     /// Applies the patch (all of it or none) and returns the project. A rename keeps names unique ignoring
-    /// case; the colour must be one of [`PROJECT_COLORS`].
+    /// case; the colour is a preset or a hex RGB value, stored as lower-case `#rrggbb`.
     pub fn update(&self, id: &str, patch: ProjectPatch) -> Result<Project> {
         {
             let mut conn = self.db.conn();
@@ -192,11 +213,18 @@ impl ProjectService {
                 )?;
             }
             if let Some(color) = &patch.color {
-                if !PROJECT_COLORS.contains(&color.as_str()) {
+                let hex = color.strip_prefix('#').unwrap_or(color);
+                if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
                     return Err(CoreError::Invalid(format!(
                         "Unknown project colour: {color}"
                     )));
                 }
+                let color = if hex.len() == 3 {
+                    let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
+                    format!("#{expanded}").to_ascii_lowercase()
+                } else {
+                    format!("#{hex}").to_ascii_lowercase()
+                };
                 tx.execute(
                     "UPDATE projects SET color = ?1 WHERE id = ?2",
                     params![color, id],
@@ -215,7 +243,8 @@ impl ProjectService {
                 )?;
             }
             if let Some(config) = &patch.config {
-                config.workflow.validate()?;
+                let mut config = config.clone();
+                config.workflow = config.workflow.normalized()?;
                 validate_branch_prefix(&config.branch_prefix)?;
                 if let Some(pattern) = &config.ticket_pattern {
                     crate::ledger::ticket::validate_ticket_pattern(pattern)?;
@@ -227,7 +256,7 @@ impl ProjectService {
                         })?;
                     crate::ledger::ticket::validate_ledger_path(Path::new(&root), &ledger.path)?;
                 }
-                let json = serde_json::to_string(config)
+                let json = serde_json::to_string(&config)
                     .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
                 tx.execute(
                     "UPDATE projects SET config_json = ?1 WHERE id = ?2",

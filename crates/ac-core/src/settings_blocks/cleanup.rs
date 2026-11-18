@@ -60,6 +60,17 @@ impl CleanupSettings {
         ))
         .expect("cleanup rules serialize")
     }
+
+    /// True when every worktree these rules can remove, `old` could remove too: a rule turned off, more inactive
+    /// days, `keep_when` back to any_local_files, more pins. A review of `old` still covers such a change.
+    pub(crate) fn only_narrows(&self, old: &Self) -> bool {
+        (old.merged || !self.merged)
+            && (old.unchanged || !self.unchanged)
+            && (old.inactive || !self.inactive)
+            && self.inactive_days >= old.inactive_days
+            && (self.keep_when == KeepWhen::AnyLocalFiles || old.keep_when == KeepWhen::Uncommitted)
+            && old.pinned.iter().all(|id| self.pinned.contains(id))
+    }
 }
 
 impl CleanupSettings {

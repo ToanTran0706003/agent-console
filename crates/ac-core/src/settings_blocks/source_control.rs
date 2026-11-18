@@ -87,6 +87,11 @@ impl Default for SourceControlSettings {
 
 impl SourceControlSettings {
     pub fn validate(&self) -> crate::Result<()> {
+        if self.custom_command.chars().count() > 2000 {
+            return Err(crate::CoreError::Invalid(
+                "source_control.custom_command must be at most 2000 characters".into(),
+            ));
+        }
         for (name, recipe) in [
             ("commit_message", &self.recipes.commit_message),
             ("branch_name", &self.recipes.branch_name),

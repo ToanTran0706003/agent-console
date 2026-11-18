@@ -43,6 +43,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
     <SettingsGroup>
       {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
       {row("general.language", "settings.language", <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
+        <option value="system">{t("settings.language.system")}</option>
         <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
       </select>)}
       {visible("general.scale") && <SettingsRow id="general.scale" label={t("settings.uiScale")} description={t("settings.uiScaleDescription")} error={errors["general.scale"]} hint={<>
@@ -85,7 +86,7 @@ export const pane = {
   titleKey: "settings.section.appearance", descKey: "settings.pane.appearance.description",
   entries: [
     { id: "general.theme", titleKey: "settings.theme", descKey: "settings.themeDescription", keywords: ["theme", "appearance", "chủ đề", "sáng", "tối"] },
-    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt"] },
+    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt", "system", "hệ thống"] },
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
     { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
     { id: "appearance.cardLayout", titleKey: "settings.u.cardLayout", descKey: "settings.u.cardLayoutDescription", keywords: ["sidebar", "compact", "detailed", "card"] },

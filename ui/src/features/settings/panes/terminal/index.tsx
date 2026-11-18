@@ -49,6 +49,9 @@ export function TerminalPane() {
   const { value: s, save, errors, revision } = useBlockEditor("terminal");
   const [customShell, setCustomShell] = useState(false);
   const [customScrollback, setCustomScrollback] = useState(false);
+  const [contrastDraft, setContrastDraft] = useState(s.min_contrast ?? 4.5);
+  useEffect(() => setContrastDraft(s.min_contrast ?? 4.5), [s.min_contrast, revision]);
+  const contrastMode = s.min_contrast === null ? "auto" : s.min_contrast === 1 ? "off" : "custom";
   const row = (key: string) => `terminal.${key}`;
   const label = (key: string) => t(`settings.t.${key}`);
   const description = (key: string) => label(`${key}Description`);
@@ -58,12 +61,12 @@ export function TerminalPane() {
     <Switch id={row(key)} aria-label={label(key)} checked={s[key]} onCheckedChange={v => void change(key, v)} />
   </SettingsRow>);
   const numeric = (group: string) => numbers.filter(n => n.group === group).map(({ key, min, max, integer }) => {
-    const onClear = ["min_contrast", "padding_x", "padding_y"].includes(key) ? () => void change(key, null) : undefined;
+    const onClear = ["padding_x", "padding_y"].includes(key) ? () => void change(key, null) : undefined;
     return integer ? <NumberField key={`${key}-${revision}`} id={row(key)} label={label(key)} description={description(key)}
       value={s[key]} integer min={min} max={max} error={errors[row(key)]} suffix={["font_size", "padding_x", "padding_y"].includes(key) ? "px" : undefined}
       onChange={v => void change(key, v)} onClear={onClear} /> :
       <SettingsRow key={`${key}-${revision}`} id={row(key)} label={label(key)} description={description(key)} error={errors[row(key)]}>
-        <NumberInput id={row(key)} label={label(key)} value={s[key]} min={min} max={max} step={key === "min_contrast" ? "any" : 0.1} onChange={v => void change(key, v)} onClear={onClear} />
+        <NumberInput id={row(key)} label={label(key)} value={s[key]} min={min} max={max} step={0.1} onChange={v => void change(key, v)} onClear={onClear} />
       </SettingsRow>;
   });
   const text = (key: "font_family" | "word_separator") => <TextRow id={row(key)} label={label(key)} description={description(key)} value={s[key] ?? ""} error={errors[row(key)]}
@@ -99,7 +102,22 @@ export function TerminalPane() {
       </SettingsRow>{numeric("scrolling")}{switches("scrolling")}
     </SettingsGroup>
     <SettingsGroup title={label("clipboard")}>{switches("clipboard")}{text("word_separator")}</SettingsGroup>
-    <SettingsGroup title={label("colours")}>{numeric("colours")}{switches("colours")}{themeRow("theme_dark")}{themeRow("theme_light")}
+    <SettingsGroup title={label("colours")}>
+      <SettingsRow id={row("min_contrast")} label={label("min_contrast")} description={description("min_contrast")} error={errors[row("min_contrast")]}>
+        <div className="terminal-contrast">
+          <Segmented label={label("min_contrast")} value={contrastMode} options={(["auto", "off", "custom"] as const).map(value => ({ value, label: label(`contrast.${value}`) }))}
+            onChange={v => void change("min_contrast", v === "auto" ? null : v === "off" ? 1 : 4.5)} />
+          {contrastMode === "custom" && <>
+            <div className="terminal-scrollback"><NumberInput key={revision} id={row("contrast_target")} label={label("contrast.target")} value={s.min_contrast} min={1} max={21} step={0.1} onChange={v => void change("min_contrast", v)} /><span className="settings-description">:1</span></div>
+            <input type="range" aria-label={label("contrast.target")} aria-valuetext={`${contrastDraft}:1`} min={1.1} max={21} step={0.1} value={contrastDraft}
+              onChange={e => setContrastDraft(Number(e.target.value))}
+              onPointerUp={() => { if (contrastDraft !== s.min_contrast) void change("min_contrast", contrastDraft); }}
+              onKeyUp={e => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key) && contrastDraft !== s.min_contrast) void change("min_contrast", contrastDraft); }} />
+            <div className="terminal-contrast-captions settings-description"><span>{label("contrast.subtle")}</span><span>{label("contrast.strong")}</span></div>
+          </>}
+        </div>
+      </SettingsRow>
+      {switches("colours")}{themeRow("theme_dark")}{themeRow("theme_light")}
       <Disclosure title={label("color_overrides")} sectionId={row("color_overrides")} forceOpen={!!errors[row("color_overrides")]}>
         <div data-row={row("color_overrides")}>
           <div className="terminal-colour-heading">

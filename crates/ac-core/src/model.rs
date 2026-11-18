@@ -311,6 +311,35 @@ pub enum Language {
     #[default]
     Vi,
     En,
+    System,
+}
+
+impl Language {
+    /// Resolves a Windows LANGID by primary language, including Vietnamese sublanguages.
+    pub fn from_langid(langid: u16) -> Self {
+        if langid & 0x03ff == 0x2a {
+            Self::Vi
+        } else {
+            Self::En
+        }
+    }
+
+    pub fn resolved(self) -> Self {
+        if self != Self::System {
+            return self;
+        }
+        #[cfg(windows)]
+        {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetUserDefaultUILanguage() -> u16;
+            }
+            // SAFETY: this Windows API takes no arguments and returns the user's UI LANGID.
+            Self::from_langid(unsafe { GetUserDefaultUILanguage() })
+        }
+        #[cfg(not(windows))]
+        Self::En
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -321,6 +350,7 @@ pub enum NotifyKind {
     TurnDone,
     Error,
     Exited,
+    Bell,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1117,6 +1147,25 @@ pub struct FileMatches {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // S-SE-8
+    #[test]
+    fn se_system_language_resolves_primary_langid_and_preserves_explicit_language() {
+        assert_eq!(Language::from_langid(0x042a), Language::Vi);
+        assert_eq!(Language::from_langid(0x082a), Language::Vi);
+        assert_eq!(Language::from_langid(0x0409), Language::En);
+        assert_eq!(Language::from_langid(0), Language::En);
+        assert!(matches!(
+            Language::System.resolved(),
+            Language::Vi | Language::En
+        ));
+        assert_eq!(Language::Vi.resolved(), Language::Vi);
+        assert_eq!(Language::En.resolved(), Language::En);
+        assert_eq!(Language::default(), Language::Vi);
+        assert_eq!(
+            serde_json::to_string(&Language::System).unwrap(),
+            "\"system\""
+        );
+    }
     // S-GL-1, S-GL-2, S-SE-1
     #[test]
     fn settings_default_values() {

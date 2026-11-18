@@ -92,6 +92,17 @@ impl RuntimeReporter for SessionService {
         }
     }
 
+    fn ring(&self, session_id: &str) {
+        // Not through `bell`: that one turns the session unread and says nothing while its chat is open. The
+        // notifier is told of every ring, the open session's too: it alone knows whether the window has the focus.
+        // The lock is gone before the sink runs (it reads the settings from the same database).
+        let found = queries::get(&self.db.conn(), session_id);
+        match found {
+            Ok(session) => self.sink.emit(CoreEvent::TerminalBell(session)),
+            Err(error) => tracing::warn!(%session_id, %error, "cannot report terminal ring"),
+        }
+    }
+
     fn exited(&self, session_id: &str, code: Option<i32>) {
         if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code, run_id: None })
         {
@@ -144,12 +155,8 @@ impl SessionService {
     }
 
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
-        let reservation = self
-            .worktrees
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let project = self.projects.get(&input.project_id)?;
-        project.config.workflow.validate()?;
+        let mut project = self.projects.get(&input.project_id)?;
+        project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;
         settings.worktree.validate()?;
         let repo = pick_repo(&project, input.repo_id.as_deref())?;
@@ -174,6 +181,30 @@ impl SessionService {
                 }
             }
         }
+        // Fetch and pin the base before reserving paths: a slow remote must not block create/delete.
+        let mut refresh_warning = None;
+        let prepared_base = if let Some(repo) = repo {
+            let repo_path = Path::new(&repo.path);
+            let base_ref = match input.base_ref.as_ref().or(project
+                .config
+                .workflow
+                .base_ref
+                .as_ref())
+            {
+                Some(base) => base.clone(),
+                None => git::default_branch(repo_path)?,
+            };
+            let (commit, warning) =
+                hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
+            refresh_warning = warning;
+            Some((base_ref, commit))
+        } else {
+            None
+        };
+        let reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut taken: HashSet<String> = self
             .list()?
             .into_iter()
@@ -211,14 +242,8 @@ impl SessionService {
         let mut base_commit = None;
         let worktree = if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
-            let base_ref = match input
-                .base_ref
-                .or_else(|| project.config.workflow.base_ref.clone())
-            {
-                Some(base) => base,
-                None => git::default_branch(repo_path)?,
-            };
-            let commit = hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
+            let (base_ref, commit) =
+                prepared_base.expect("repository base was resolved before locking");
             let existing = match &input.branch {
                 Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
                 None => false,
@@ -230,7 +255,7 @@ impl SessionService {
                     &slug,
                 )
             });
-            let root = hooks::worktree::root(&settings, &project, repo_path);
+            let root = hooks::worktree::root(&settings, &project, repo_path)?;
             let path = unique_worktree_path(&root, "", &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -303,6 +328,9 @@ impl SessionService {
         queries::insert(&mut self.db.conn(), &session, base_commit.as_deref())?;
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        if let Some(text) = refresh_warning {
+            self.append_event(&session.id, AgentEvent::Notice { text })?;
+        }
         if let Some(repo) = repo {
             if let Err(error) = hooks::worktree::after_create(
                 self,
@@ -665,6 +693,12 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                let path = Path::new(&w.path);
+                if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
+                    return Err(CoreError::Git(
+                        "Worktree has modified or untracked files".into(),
+                    ));
+                }
                 hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
                 worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
                 if delete_branch {

@@ -55,6 +55,8 @@ async function renderAsked(questions: AskQuestion[], { wired = false, resolved }
 
 // S-CH-11
 test("a question is a card: the agent, the header, the question and every option with what it means", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-16T10:03:00Z"));
   await renderAsked([colour]);
   expect(screen.getByRole("group", { name: "Claude Code có câu hỏi cho bạn" })).toBeInTheDocument();
   expect(screen.getByText("Colour")).toBeInTheDocument();

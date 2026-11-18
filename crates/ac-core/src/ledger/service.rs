@@ -318,7 +318,7 @@ impl LedgerService {
         let (body, source, note) = match run_draft(
             &prompt,
             account.as_ref(),
-            settings.claude_path.as_deref(),
+            &settings,
             Path::new(&session.cwd),
         )
         .await

@@ -3,7 +3,7 @@ use std::sync::{
     Arc, Mutex, PoisonError,
 };
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::db::Db;
@@ -16,11 +16,18 @@ use crate::{CoreError, Result};
 pub struct SettingsService {
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
+    keybindings_path: Option<std::path::PathBuf>,
+    pub(crate) shortcuts_lock: Mutex<()>,
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
     pub(crate) background_lock: Mutex<()>,
+    pub(crate) background_import_lock: Mutex<()>,
     #[cfg(test)]
     pub(crate) block_validation_hook: Option<fn(&str) -> Result<()>>,
+    #[cfg(test)]
+    pub(crate) search_backfill_hook: Option<Box<dyn Fn(usize) + Send + Sync>>,
+    #[cfg(test)]
+    pub(crate) before_write_hook: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl SettingsService {
@@ -28,12 +35,24 @@ impl SettingsService {
         SettingsService {
             db,
             sink,
+            keybindings_path: None,
+            shortcuts_lock: Mutex::new(()),
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
             background_lock: Mutex::new(()),
+            background_import_lock: Mutex::new(()),
             #[cfg(test)]
             block_validation_hook: None,
+            #[cfg(test)]
+            search_backfill_hook: None,
+            #[cfg(test)]
+            before_write_hook: None,
         }
+    }
+
+    pub(crate) fn with_keybindings_file(mut self, path: std::path::PathBuf) -> Self {
+        self.keybindings_path = Some(path);
+        self
     }
 
     /// The defaults with every stored value laid over them. A key this build does not know
@@ -47,7 +66,7 @@ impl SettingsService {
                 continue;
             }
             let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                tracing::warn!("ignoring setting {key:?}: stored value is not JSON: {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: stored value is not JSON");
                 continue;
             };
             let mut candidate = map.clone();
@@ -55,7 +74,7 @@ impl SettingsService {
             if serde_json::from_value::<Settings>(Value::Object(candidate.clone())).is_ok() {
                 map = candidate;
             } else {
-                tracing::warn!("ignoring setting {key:?}: cannot decode {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: cannot decode stored value");
             }
         }
         serde_json::from_value(Value::Object(map)).map_err(invalid)
@@ -63,6 +82,11 @@ impl SettingsService {
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
     pub fn set(&self, patch: SettingsPatch) -> Result<Settings> {
+        let _shortcuts = patch.shortcuts.as_ref().map(|_| {
+            self.shortcuts_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
         let _cleanup = patch.cleanup.as_ref().map(|_| {
             self.cleanup_lock
                 .lock()
@@ -107,12 +131,23 @@ impl SettingsService {
         )
     }
 
-    fn set_inner(
+    pub(crate) fn set_inner(
         &self,
         mut patch: SettingsPatch,
         trusted_cleanup: bool,
         trusted_background: bool,
     ) -> Result<Settings> {
+        if let Some(Some(value)) = &patch.worktree_root {
+            let trimmed = value.trim();
+            if trimmed.contains('\0')
+                || (!trimmed.is_empty() && !std::path::Path::new(trimmed).is_absolute())
+            {
+                return Err(CoreError::Invalid(
+                    "worktree_root must be an absolute path without NUL".into(),
+                ));
+            }
+            patch.worktree_root = Some((!trimmed.is_empty()).then(|| trimmed.to_owned()));
+        }
         if let Some(block) = &patch.background {
             self.validate_block("background", block.validate())?;
         }
@@ -190,9 +225,23 @@ impl SettingsService {
                 block.confirmed_session_ids = old.confirmed_session_ids.clone();
             }
             if block.rules_hash() != old.rules_hash() {
-                block.confirmed_rules_hash = None;
-                block.confirmed_session_ids.clear();
                 self.cleanup_revision.fetch_add(1, Ordering::SeqCst);
+                // The cleanup service owns the confirmation it writes (it re-hashes after dropping dead pins).
+                if !trusted_cleanup {
+                    let reviewed =
+                        old.confirmed_rules_hash.as_deref() == Some(old.rules_hash().as_str());
+                    if reviewed && block.only_narrows(&old) {
+                        // A rule off, more days or more pins can only shrink what the reviewed run removes: the
+                        // review still holds (turning a rule off never asks, workspace-cleanup.14).
+                        block
+                            .confirmed_session_ids
+                            .retain(|id| !block.pinned.contains(id));
+                        block.confirmed_rules_hash = Some(block.rules_hash());
+                    } else {
+                        block.confirmed_rules_hash = None;
+                        block.confirmed_session_ids.clear();
+                    }
+                }
             }
             block.runs.truncate(20);
         }
@@ -211,7 +260,6 @@ impl SettingsService {
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
         let mut next = self.get()?;
-        let previous_search = next.usage.session_search;
         let previous_prefix = next.default_branch_prefix.clone();
         next.apply(patch);
         // The prefix is "for branches created in new worktrees": projects still on the old default follow the new one,
@@ -229,9 +277,34 @@ impl SettingsService {
         let usage = next.usage.clone();
         let next = to_map(&next)?;
         let mut moved_projects = 0;
+        let mut backfill_search = false;
+        #[cfg(test)]
+        if let Some(hook) = &self.before_write_hook {
+            hook();
+        }
         {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
+            if touched.contains_key("usage") {
+                // Decide from the flag protected by this write transaction, not the earlier snapshot.
+                let stored: Option<String> = tx
+                    .query_row(
+                        "SELECT value_json FROM settings WHERE key='usage'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let previous_search = stored
+                    .and_then(|raw| {
+                        serde_json::from_str::<crate::settings_blocks::UsageSettings>(&raw).ok()
+                    })
+                    .unwrap_or_default()
+                    .session_search;
+                backfill_search = !previous_search && search_enabled;
+                if previous_search != search_enabled || !search_enabled {
+                    crate::session_index::reset_index(&tx)?;
+                }
+            }
             for key in touched.keys() {
                 if let Some(value) = next.get(key) {
                     tx.execute(
@@ -240,11 +313,6 @@ impl SettingsService {
                         params![key, value.to_string()],
                     )?;
                 }
-            }
-            if previous_search != search_enabled
-                || (touched.contains_key("usage") && !search_enabled)
-            {
-                crate::session_index::set_enabled(&tx, search_enabled)?;
             }
             if touched.contains_key("usage") {
                 crate::usage_analytics::UsageAnalytics::purge_disabled(&tx, &usage)?;
@@ -258,7 +326,22 @@ impl SettingsService {
             }
             tx.commit()?;
         }
+        if backfill_search {
+            if let Err(error) = crate::session_index::backfill(&self.db, |_rows| {
+                #[cfg(test)]
+                if let Some(hook) = &self.search_backfill_hook {
+                    hook(_rows);
+                }
+            }) {
+                tracing::warn!("could not backfill session search index: {error}");
+            }
+        }
         let saved = self.get()?;
+        if touched.contains_key("shortcuts") {
+            if let Some(path) = &self.keybindings_path {
+                crate::keybindings_file::write_or_warn(path, &saved.shortcuts);
+            }
+        }
         self.sink.emit(CoreEvent::SettingsChanged(saved.clone()));
         if moved_projects > 0 {
             let projects =
@@ -580,6 +663,41 @@ mod tests {
         rows.map(|r| r.unwrap()).collect()
     }
 
+    // S-SE-5: invalid global roots reject the entire patch without writes or events.
+    #[test]
+    fn g2_global_root_validation_and_trimming() {
+        let (svc, db, sink) = service();
+        let before = svc.get().unwrap();
+        for root in ["relative", "../wt", "C:wt", "\\wt", "C:\\wt\0bad"] {
+            assert!(
+                svc.set(SettingsPatch {
+                    worktree_root: Some(Some(root.into())),
+                    language: Some(Language::En),
+                    ..Default::default()
+                })
+                .is_err(),
+                "accepted {root:?}"
+            );
+            assert_eq!(svc.get().unwrap(), before);
+            assert!(keys(&db).is_empty());
+            assert!(sink.events().is_empty());
+        }
+        for (input, expected) in [
+            ("  C:\\wt  ", Some("C:\\wt")),
+            (" \\\\server\\share\\wt ", Some("\\\\server\\share\\wt")),
+            (" \t ", None),
+            ("", None),
+        ] {
+            let saved = svc
+                .set(SettingsPatch {
+                    worktree_root: Some(Some(input.into())),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(saved.worktree_root.as_deref(), expected);
+        }
+    }
+
     const BLOCKS: [&str; 15] = [
         "background",
         "terminal",
@@ -671,6 +789,19 @@ mod tests {
         assert_eq!(keys(&db), vec!["language"]);
     }
 
+    // S-SE-2: a persisted system language loads through the normal settings read path.
+    #[test]
+    fn se_settings_get_loads_system_language() {
+        let (svc, db, _) = service();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('language', '\"system\"')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(svc.get().unwrap().language, Language::System);
+    }
+
     // S-SE-2
     #[test]
     fn settings_blocks_terminal_patch_stores_only_terminal_and_round_trips() {
@@ -696,6 +827,48 @@ mod tests {
         let reopened = SettingsService::new(db, sink);
         assert_eq!(reopened.get().unwrap(), saved);
         assert_default_blocks(&saved);
+    }
+
+    // S-SE-9
+    #[test]
+    fn settings_blocks_notifications_patch_round_trips_a_non_default_block() {
+        let (svc, db, sink) = service();
+        let block = crate::settings_blocks::NotificationsSettings {
+            enabled: false,
+            suppress_when_focused: false,
+            session_error: false,
+            session_exited: false,
+        };
+        // every field differs from its default, so a field that is dropped on the way shows
+        let defaults =
+            serde_json::to_value(crate::settings_blocks::NotificationsSettings::default()).unwrap();
+        let sent = serde_json::to_value(&block).unwrap();
+        for (key, value) in sent.as_object().unwrap() {
+            assert_ne!(value, &defaults[key], "{key}");
+        }
+        let saved = svc
+            .set(SettingsPatch {
+                notifications: Some(block.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.notifications, block);
+        assert_eq!(keys(&db), vec!["notifications"]);
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'notifications'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&stored).unwrap(),
+            sent
+        );
+        let reopened = SettingsService::new(db, sink);
+        assert_eq!(reopened.get().unwrap().notifications, block);
+        assert_eq!(reopened.get().unwrap(), saved);
     }
 
     // S-SE-2
@@ -737,6 +910,37 @@ mod tests {
             assert_eq!(svc.get().unwrap(), before);
             assert_eq!(sink.events().len(), events);
         }
+    }
+
+    // S-SE-3
+    #[test]
+    fn invalid_terminal_patch_preserves_stored_settings_and_events() {
+        let (svc, db, sink) = service();
+        let before = svc
+            .set(SettingsPatch {
+                language: Some(Language::En),
+                terminal: Some(Default::default()),
+                ..Default::default()
+            })
+            .unwrap();
+        let stored = svc.stored().unwrap();
+        let events = sink.events().len();
+        let mut terminal = before.terminal.clone();
+        terminal.font_size = 9;
+        let error = svc
+            .set(SettingsPatch {
+                language: Some(Language::Vi),
+                terminal: Some(terminal),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert!(
+            matches!(error, CoreError::Invalid(message) if message == "terminal.font_size must be 10..=24")
+        );
+        assert_eq!(svc.get().unwrap(), before);
+        assert_eq!(svc.stored().unwrap(), stored);
+        assert_eq!(keys(&db), vec!["language", "terminal"]);
+        assert_eq!(sink.events().len(), events);
     }
 
     #[test]
@@ -790,5 +994,124 @@ mod tests {
         assert_eq!(s.theme, Theme::System);
         assert_eq!(s.language, Language::En);
         assert_eq!(s.keep_awake, Settings::default().keep_awake);
+    }
+
+    // S-SE-13: a cleanup rule write keeps a valid review only when it cannot make more worktrees match.
+    #[test]
+    fn cleanup_write_keeps_the_review_only_when_it_cannot_widen() {
+        use crate::settings_blocks::{cleanup::KeepWhen, CleanupSettings};
+        let strict = CleanupSettings {
+            merged: true,
+            inactive: true,
+            inactive_days: 30,
+            keep_when: KeepWhen::AnyLocalFiles,
+            pinned: vec!["a".into()],
+            ..Default::default()
+        };
+        let loose = CleanupSettings {
+            keep_when: KeepWhen::Uncommitted,
+            ..strict.clone()
+        };
+        // `from` is stored, reviewed (when `reviewed`), then `to` is written the way the pane writes it.
+        let after = |from: &CleanupSettings, to: &CleanupSettings, reviewed: bool| {
+            let (svc, _, _) = service();
+            let patch = |block: &CleanupSettings| SettingsPatch {
+                cleanup: Some(block.clone()),
+                ..Default::default()
+            };
+            svc.set(patch(from)).unwrap();
+            if reviewed {
+                svc.save_cleanup(CleanupSettings {
+                    confirmed_rules_hash: Some(from.rules_hash()),
+                    confirmed_session_ids: vec!["s1".into(), "s2".into()],
+                    ..from.clone()
+                })
+                .unwrap();
+            }
+            svc.set(patch(to)).unwrap();
+            svc.get().unwrap().cleanup
+        };
+        type Edit = fn(&mut CleanupSettings);
+        let no_merged = CleanupSettings {
+            merged: false,
+            ..strict.clone()
+        };
+        // (what is written, the stored rules it starts from, the edit, whether the review survives)
+        let cases: [(&str, &CleanupSettings, Edit, bool); 15] = [
+            ("merged off", &strict, |b| b.merged = false, true),
+            ("inactive off", &strict, |b| b.inactive = false, true),
+            ("more days", &strict, |b| b.inactive_days = 31, true),
+            (
+                "keep_when to any_local_files",
+                &loose,
+                |b| b.keep_when = KeepWhen::AnyLocalFiles,
+                true,
+            ),
+            ("id pinned", &strict, |b| b.pinned.push("b".into()), true),
+            (
+                "off, more days and pinned together",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.inactive_days = 60;
+                    b.pinned.push("b".into());
+                },
+                true,
+            ),
+            ("same rules", &strict, |_| (), true),
+            ("unchanged on", &strict, |b| b.unchanged = true, false),
+            ("merged on", &no_merged, |b| b.merged = true, false),
+            ("fewer days", &strict, |b| b.inactive_days = 29, false),
+            (
+                "keep_when to uncommitted",
+                &strict,
+                |b| b.keep_when = KeepWhen::Uncommitted,
+                false,
+            ),
+            ("id unpinned", &strict, |b| b.pinned.clear(), false),
+            (
+                "id swapped",
+                &strict,
+                |b| b.pinned = vec!["b".into()],
+                false,
+            ),
+            (
+                "off but fewer days",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.inactive_days = 29;
+                },
+                false,
+            ),
+            (
+                "off but unchanged on",
+                &strict,
+                |b| {
+                    b.merged = false;
+                    b.unchanged = true;
+                },
+                false,
+            ),
+        ];
+        for (name, from, edit, keeps) in cases {
+            let mut to = from.clone();
+            edit(&mut to);
+            let stored = after(from, &to, true);
+            assert_eq!(stored.confirmed_rules_hash.is_some(), keeps, "{name}");
+            if keeps {
+                assert_eq!(stored.confirmed_rules_hash, Some(to.rules_hash()), "{name}");
+            } else {
+                assert!(stored.confirmed_session_ids.is_empty(), "{name}");
+            }
+        }
+        // Nothing was reviewed, so narrowing never invents a review.
+        let stored = after(&strict, &no_merged, false);
+        assert_eq!(stored.confirmed_rules_hash, None);
+        // A worktree that is now pinned leaves the reviewed list.
+        let mut pinned = strict.clone();
+        pinned.pinned.push("s1".into());
+        let stored = after(&strict, &pinned, true);
+        assert_eq!(stored.confirmed_session_ids, vec!["s2".to_string()]);
     }
 }

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -75,7 +75,7 @@ it("shortcuts section lists every shortcut", async () => {
 });
 // S-SE-1
 it("no placeholder rows", async () => {
-  const { api, container, user } = renderWithApi(<SettingsPage />);
+  const { api, container } = renderWithApi(<SettingsPage />);
   // The import row is conditional on finding Orca, so exercise the populated source.
   api.orcaImport = { detected: true, claude: 0, codex: 0 };
   // The Background choices (fit, fade, soften) exist only once an image is set; the Pause rows only for an animation.
@@ -83,11 +83,17 @@ it("no placeholder rows", async () => {
   await screen.findByLabelText("Permission timeout");
   const ids = new Set<string>();
   for (const section of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
-    await user.click(screen.getByRole("button", { name: section.title ?? t(section.titleKey) }));
+    const button = screen.getByRole("button", { name: section.title ?? t(section.titleKey) });
+    // This registry walk needs committed rows, not user-event's real timer delays per click.
+    // Async act also flushes each pane's FakeApi promises before collecting its rows.
+    await act(async () => { fireEvent.click(button); });
     if (section.id === "accounts") await screen.findByRole("switch", { name: "Use accounts already signed in on this computer" });
     // S-SE-8: duration is a real row, conditional on enabling the cache timer.
-    if (section.id === "appearance") await user.click(await screen.findByRole("switch", { name: "Cache timer" }));
-    await waitFor(() => expect(container.querySelector("[data-row]")).not.toBeNull());
+    if (section.id === "appearance") {
+      const toggle = screen.getByRole("switch", { name: "Cache timer" });
+      await act(async () => { fireEvent.click(toggle); });
+    }
+    expect(container.querySelector("[data-row]")).not.toBeNull();
     container.querySelectorAll<HTMLElement>("[data-row]").forEach(el => ids.add(el.dataset.row!));
   }
   // Conditional controls (custom shell, agent model catalogs, the Pause rows of an animated background) are covered by their pane's own tests.

@@ -5,6 +5,7 @@ pub mod background;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod files;
@@ -12,6 +13,7 @@ pub mod git;
 pub mod health;
 pub mod hosts;
 pub mod ids;
+pub mod keybindings_file;
 pub mod ledger;
 pub mod login;
 pub mod model;
@@ -37,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use error::{CoreError, Result};
+pub use sessions::hooks::spawn::terminal_available_shells;
 
 use accounts::AccountService;
 use db::Db;
@@ -111,6 +114,10 @@ impl Core {
             .search(query, limit)
     }
 
+    pub fn session_search_status(&self) -> Result<session_index::SessionSearchStatus> {
+        session_index::SessionIndex::new(self.db.clone(), self.settings.clone()).status()
+    }
+
     pub fn create_session(&self, input: model::CreateSessionInput) -> Result<model::Session> {
         let session = self.sessions.create(input)?;
         self.ledger.on_session_created(&session)?;
@@ -160,7 +167,14 @@ impl Core {
         let backend = Box::new(power::NoopPower);
         let power = Arc::new(Mutex::new(KeepAwakeGuard::new(backend)));
         let sink: Arc<dyn EventSink> = Arc::new(PowerSink::new(sink, power.clone(), db.clone())?);
-        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        let keybindings = data_dir.join("keybindings.json");
+        let settings = Arc::new(
+            SettingsService::new(db.clone(), sink.clone())
+                .with_keybindings_file(keybindings.clone()),
+        );
+        if !keybindings.exists() {
+            keybindings_file::write_or_warn(&keybindings, &settings.get()?.shortcuts);
+        }
         let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
@@ -261,6 +275,20 @@ impl Core {
         }
         if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
             tracing::warn!("could not sweep backgrounds: {error}");
+        }
+        // Resume an interrupted or failed backfill without blocking application startup.
+        if core.settings.get()?.usage.session_search && session_index::needs_backfill(&core.db)? {
+            let db = core.db.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("session-search-backfill".into())
+                .spawn(move || {
+                    if let Err(error) = session_index::backfill(&db, |_| {}) {
+                        tracing::warn!("could not backfill session search index: {error}");
+                    }
+                })
+            {
+                tracing::warn!("could not start session search backfill: {error}");
+            }
         }
         Ok(core)
     }

@@ -18,6 +18,12 @@ pub async fn pty_kill(app: AppHandle, id: String) -> Result<(), String> {
     blocking(move || core.terminal.kill(&id)).await
 }
 
+#[tauri::command]
+pub async fn pty_kill_all(app: AppHandle) -> Result<u32, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal.kill_all()).await
+}
+
 /// Attaches the Terminal tab to the session's PTY, starting it when none runs (this is also "Restart"). The
 /// backlog and then the live output arrive through `on_data`; a send that fails means the UI is gone and is ignored.
 #[tauri::command]

@@ -94,7 +94,11 @@ impl BackgroundSettings {
                 return Err(CoreError::Invalid("background: size out of range".into()));
             }
         }
-        if self.source_name.chars().count() > 120 || self.source_name.chars().any(char::is_control)
+        if self.source_name.chars().count() > 120
+            || self
+                .source_name
+                .chars()
+                .any(crate::background::invalid_source_name_char)
         {
             return Err(CoreError::Invalid(
                 "background.source_name is invalid".into(),
