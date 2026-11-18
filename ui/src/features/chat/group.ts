@@ -33,13 +33,14 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
  * limits and deltas show nothing (a turn end only closes the run of tools).
  */
-export function groupTranscript(items: TranscriptItem[], turnDiffs = false): Block[] {
+export function groupTranscript(items: TranscriptItem[], turnDiffs = false, lastSeen: number | null = null): Block[] {
   const blocks: Block[] = [];
   const asked = new Map<string, PermissionBlock>();
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
   const changes = new Map<string, TurnDiffBlock["files"][number]>();
+  let crossedReadBoundary = false;
 
   const push = (block: Block) => {
     blocks.push(block);
@@ -53,6 +54,12 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false): Blo
   };
 
   for (const item of items) {
+    if (lastSeen !== null && !crossedReadBoundary && item.seq > lastSeen) {
+      // Keep unseen tool events from being folded into a run before the divider.
+      run = null;
+      startedIn.clear();
+      crossedReadBoundary = true;
+    }
     const e = item.event;
     switch (e.type) {
       case "user_message":

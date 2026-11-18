@@ -228,6 +228,7 @@ export const en = {
   "main.empty": "Pick a session on the left or press Ctrl N to create one",
   "chat.empty": "No messages yet",
   "chat.transcript": "Chat",
+  "chat.new": "New",
   "chat.details": "Details",
   "chat.from": "from {base}",
   "chat.copy": "Copy",

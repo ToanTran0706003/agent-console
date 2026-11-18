@@ -125,6 +125,22 @@ test("open returns the transcript and marks the session read; mark unread and fo
   await expect(api.sessionOpen("nope")).rejects.toThrow("not found: session nope");
 });
 
+// S-SE-7
+test("last_seen_seq records the max transcript sequence only on read or open", async () => {
+  const api = new FakeApi();
+  const session = api.sessions.find(s => s.id === "s-wait")!;
+  await api.sessionMarkRead(session.id);
+  expect(session).toMatchObject({ last_seen_seq: 19 });
+  api.seed.transcripts[session.id]!.push({ seq: 25, at: "t", event: { type: "notice", text: "later" } });
+  await api.sessionMarkUnread(session.id);
+  expect(session).toMatchObject({ last_seen_seq: 19 });
+  await api.sessionOpen(session.id);
+  expect(session).toMatchObject({ last_seen_seq: 25 });
+  api.seed.transcripts[session.id] = [];
+  await api.sessionMarkRead(session.id);
+  expect(session).toMatchObject({ last_seen_seq: null });
+});
+
 test("delete announces the removal, reports the branch, and orphans the children", async () => {
   const api = new FakeApi();
   const gone = vi.fn();

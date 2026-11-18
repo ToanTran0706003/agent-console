@@ -41,7 +41,8 @@ describe("S-SE-7 Chat settings", () => {
     const diffs = await screen.findByRole("switch", { name: "Per-turn change summary" });
     await user.click(diffs);
     await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ chat: { ...api.seed.settings.chat, turn_diffs: true } }] }));
-    expect(screen.queryByRole("switch", { name: "Mark new messages" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Mark new messages" }));
+    await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ chat: { ...api.seed.settings.chat, turn_diffs: true, mark_new: true } }] }));
     const before = useSettings.getState().settings!.chat;
     const reset = screen.getByRole("button", { name: "Reset" });
     expect(reset).toHaveClass("btn", "btn-ghost");
@@ -83,6 +84,7 @@ describe("S-SE-7 Chat settings", () => {
     const { container } = renderWithApi(<SettingsPage initialSection="chat" />);
     await screen.findByRole("heading", { name: "Trò chuyện", level: 2 });
     expect(screen.getByRole("switch", { name: "Enter xếp tin nhắn vào hàng chờ" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Đánh dấu tin mới" })).toBeInTheDocument();
     expect(container).not.toHaveTextContent("Orca");
     for (const group of container.querySelectorAll("[data-settings-group-card]")) {
       expect(within(group as HTMLElement).queryByText(/^Default$/)).toBeNull();
