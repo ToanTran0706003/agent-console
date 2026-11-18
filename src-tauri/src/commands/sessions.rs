@@ -1,7 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, AgentModel, BranchPlan, CreateSessionInput, PermissionMode, QueuedMessage,
-    SendOutcome, Session, SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
+    AgentCommand, AgentKind, AgentModel, BranchPlan, CreateSessionInput, PermissionMode,
+    QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
 };
 use tauri::AppHandle;
 
@@ -12,6 +12,12 @@ use crate::state;
 #[tauri::command]
 pub async fn session_models(app: AppHandle, id: String) -> Result<Vec<AgentModel>, String> {
     Ok(state::core(&app)?.chat.models(&id))
+}
+
+/// S-SE-5: offline fallbacks plus models reported during this run; no session required.
+#[tauri::command]
+pub async fn agent_models(app: AppHandle, agent: AgentKind) -> Result<Vec<AgentModel>, String> {
+    Ok(state::core(&app)?.chat.agent_models(agent))
 }
 
 #[tauri::command]

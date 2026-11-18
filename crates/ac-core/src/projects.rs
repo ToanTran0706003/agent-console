@@ -165,6 +165,16 @@ impl ProjectService {
         scan_folder(path)
     }
 
+    /// Lists the project's root without requiring a session; files enforces the traversal guard.
+    pub fn dir_list(
+        &self,
+        project_id: &str,
+        rel_dir: &str,
+    ) -> Result<Vec<crate::model::FileEntry>> {
+        let project = self.get(project_id)?;
+        crate::files::list_dir(Path::new(&project.root_path), rel_dir)
+    }
+
     /// Scans the folder and creates the projects `mode` asks for (see [`AddMode`]); returns them.
     /// Either all of them are added or none (one transaction).
     pub fn add(&self, input: AddProjectInput) -> Result<Vec<Project>> {
@@ -233,7 +243,8 @@ impl ProjectService {
                 )?;
             }
             if let Some(config) = &patch.config {
-                config.workflow.validate()?;
+                let mut config = config.clone();
+                config.workflow = config.workflow.normalized()?;
                 validate_branch_prefix(&config.branch_prefix)?;
                 if let Some(pattern) = &config.ticket_pattern {
                     crate::ledger::ticket::validate_ticket_pattern(pattern)?;
@@ -245,7 +256,7 @@ impl ProjectService {
                         })?;
                     crate::ledger::ticket::validate_ledger_path(Path::new(&root), &ledger.path)?;
                 }
-                let json = serde_json::to_string(config)
+                let json = serde_json::to_string(&config)
                     .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
                 tx.execute(
                     "UPDATE projects SET config_json = ?1 WHERE id = ?2",
