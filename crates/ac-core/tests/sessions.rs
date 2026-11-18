@@ -1212,6 +1212,149 @@ fn g2_root_base_defaults_and_overrides() {
     assert!(matches!(error, CoreError::Invalid(message) if message.contains("missing-g2")));
 }
 
+// S-SE-5: relative project roots resolve from the repository, including its parent.
+#[test]
+fn g2_relative_project_root_is_absolute() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    g2_workflow(&core, &p, serde_json::json!({"worktree_root":" ../wt "}));
+    let session = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id,
+            name: Some("relative-root".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(Path::new(&session.cwd).is_absolute());
+    assert_eq!(
+        Path::new(&session.cwd).canonicalize().unwrap(),
+        r.dir
+            .path()
+            .join("wt/repo/relative-root")
+            .canonicalize()
+            .unwrap()
+    );
+}
+
+// S-SE-5: refresh reaches create and advances a base not checked out anywhere.
+#[test]
+fn g2_create_refreshes_unoccupied_base() {
+    g2_create_refresh_fixture(false);
+}
+
+// S-SE-5: same create-level regression with sandbox-safe bundle transport.
+#[test]
+fn g2_create_refresh_bundle_unoccupied_base() {
+    g2_create_refresh_fixture(true);
+}
+
+fn g2_create_refresh_fixture(bundle: bool) {
+    let r = TestRepo::new();
+    let remote = r.dir.path().join(if bundle {
+        "remote.bundle"
+    } else {
+        "remote.git"
+    });
+    if !bundle {
+        run_git(r.dir.path(), &["init", "--bare", remote.to_str().unwrap()]).unwrap();
+    }
+    run_git(
+        &r.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    let publish = || {
+        let args = if bundle {
+            vec!["bundle", "create", remote.to_str().unwrap(), "main"]
+        } else {
+            vec!["push", "origin", "main"]
+        };
+        run_git(&r.path, &args).unwrap();
+    };
+    publish();
+    let local = r.dir.path().join("local");
+    std::fs::create_dir(&local).unwrap();
+    run_git(&local, &["init", "-b", "scratch"]).unwrap();
+    run_git(
+        &local,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    run_git(&local, &["fetch", "origin", "main:main"]).unwrap();
+    run_git(&local, &["checkout", "--detach", "main"]).unwrap();
+    r.commit_file("new.txt", "newer remote commit");
+    publish();
+    let (core, _) = g2_core(&r);
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: local.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({
+                "worktree":{"refresh_local_base":true}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let session = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            base_ref: Some("main".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        run_git(Path::new(&session.cwd), &["rev-parse", "HEAD"]).unwrap(),
+        run_git(&r.path, &["rev-parse", "HEAD"]).unwrap()
+    );
+}
+
+// S-SE-5: a refused deletion must have no archive-script side effects.
+#[cfg(windows)]
+#[test]
+fn g2_dirty_delete_does_not_run_archive() {
+    let r = TestRepo::new();
+    let (core, p) = g2_core(&r);
+    let marker = r.path.join("archived");
+    // First prove this script actually runs in this environment on a clean deletion.
+    g2_workflow(
+        &core,
+        &p,
+        serde_json::json!({"archive_script":
+        "[IO.File]::WriteAllText((Join-Path $env:AC_ROOT_PATH 'archived'), 'ran')"}),
+    );
+    let create = |name: &str| {
+        core.sessions
+            .create(CreateSessionInput {
+                project_id: p.id.clone(),
+                name: Some(name.into()),
+                ..Default::default()
+            })
+            .unwrap()
+    };
+    let clean = create("clean-archive");
+    core.sessions.delete(&clean.id, false).unwrap();
+    assert!(marker.exists(), "archive fixture must run");
+    std::fs::remove_file(&marker).unwrap();
+    for (name, staged) in [("dirty-archive", false), ("staged-archive", true)] {
+        let dirty = create(name);
+        std::fs::write(Path::new(&dirty.cwd).join("README.md"), "dirty").unwrap();
+        if staged {
+            run_git(Path::new(&dirty.cwd), &["add", "README.md"]).unwrap();
+        }
+        assert!(core.sessions.delete(&dirty.id, false).is_err());
+        assert!(!marker.exists(), "refused delete ran archive");
+        assert!(core.sessions.get(&dirty.id).is_ok());
+    }
+}
+
 // S-SE-5
 #[test]
 fn g2_model_and_effort_defaults_are_saved_per_agent() {
@@ -1340,6 +1483,8 @@ fn g2_setup_policy_env_wait_and_background_notice() {
 #[test]
 fn g2_linked_paths_and_archive_before_remove() {
     let r = TestRepo::new();
+    // S-SE-5: archive runs only on a clean worktree; managed local paths are ignored.
+    r.commit_file(".gitignore", "shared/\n.env\n");
     let (core, p) = g2_core(&r);
     std::fs::create_dir(r.path.join("shared")).unwrap();
     std::fs::write(r.path.join("shared/value"), "one").unwrap();

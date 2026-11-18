@@ -117,6 +117,21 @@ fn g2_invalid_prefix_is_rejected_when_set_on_project_or_global_default() {
 #[test]
 fn g2_prefix_validation_table_and_branch_preview() {
     use ac_core::projects::branch_prefix_check;
+    for prefix in [
+        "feature/",
+        "/feature",
+        "team//feature",
+        "a..b",
+        ".x",
+        "team/.hidden",
+        "x.lock",
+        "team/x.lock",
+        "a@{b}",
+        "@",
+        "trailing.",
+    ] {
+        assert!(branch_prefix_check(prefix).is_some(), "accepted {prefix:?}");
+    }
     for c in (0..=0x20)
         .chain([0x7f])
         .filter_map(char::from_u32)
