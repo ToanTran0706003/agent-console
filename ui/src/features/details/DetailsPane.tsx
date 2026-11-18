@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Account } from "../../bindings/Account";
 import { formatDateTime, useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -10,11 +10,16 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi, type DetailsTab } from "../../state/ui";
 import { flash } from "../../ui/flash";
+import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
 import { ChangesView } from "../changes/ChangesView";
 import { FilesView } from "../files/FilesView";
 import "./details.css";
+
+// Keep in sync with the Details overlay breakpoint in app/layout.css.
+const DETAILS_OVERLAY = "(max-width: 1099px)";
 
 const TABS: { key: DetailsTab; label: Key }[] = [
   { key: "details", label: "details.tab.details" },
@@ -39,6 +44,34 @@ export function DetailsPane(props: { sessionId: string }) {
   const changed = useChanges(s => s.bySession[props.sessionId]?.status?.files.length) ?? 0;
   const project = useProjects(s => s.projects.find(p => p.id === session?.project_id));
   const host = useHosts(s => s.hosts.find(h => h.id === session?.host_id));
+  const pane = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const overlay = window.matchMedia(DETAILS_OVERLAY);
+    const toggle = () => document.querySelector<HTMLButtonElement>('button[aria-controls="session-details"]');
+    function dismiss(event: Event, button = toggle()) {
+      event.preventDefault();
+      button?.focus();
+      useUi.getState().setDetailsOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (!overlay.matches || !pane.current || event.key !== "Escape" || composing(event) || anyOpen() || event.defaultPrevented) return;
+      event.stopPropagation();
+      dismiss(event);
+    }
+    function onPointerDown(event: PointerEvent) {
+      if (!overlay.matches || !pane.current || !(event.target instanceof Node)) return;
+      const button = toggle();
+      if (pane.current.contains(event.target) || button?.contains(event.target)) return;
+      dismiss(event, button);
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, []);
+
   // `null` until the list arrives, so a session's account is not shown by its id for a moment
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   useEffect(() => {
@@ -113,7 +146,7 @@ export function DetailsPane(props: { sessionId: string }) {
   ];
 
   return (
-    <aside className="details" aria-label={t("details.title")}>
+    <aside ref={pane} id="session-details" className="details" aria-label={t("details.title")}>
       <div className="dt-tabs tab-line" role="tablist" aria-label={t("details.tabs")}>
         {TABS.map(x => (
           <button

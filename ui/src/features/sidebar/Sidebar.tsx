@@ -17,7 +17,7 @@ import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
 import { SessionMenu } from "./SessionMenu";
-import { workStatusKey } from "./status";
+import { needsYou, workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
@@ -94,8 +94,8 @@ export function Sidebar() {
   }, [api]);
 
   /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
-  function cards(list: Session[], showProject: boolean, limit = list.length): ReactNode {
-    return cardTree(list).slice(0, limit).map(({ session, child, depth }) => (
+  function cards(list: Session[], showProject: boolean, rows = cardTree(list)): ReactNode {
+    return rows.map(({ session, child, depth }) => (
       <SessionCard
         key={session.id}
         session={session}
@@ -119,17 +119,20 @@ export function Sidebar() {
     );
     const list = projectSessions.filter(s => !s.pinned || repeatPinned);
     const expanded = expandedSessionProjects.has(p.id);
+    const rows = cardTree(list);
+    const capped = rows.filter(({ session }, index) => index < PROJECT_SESSION_LIMIT || needsYou(session));
+    const hiddenCount = rows.length - capped.length;
     return (
       <ProjectRow key={p.id} project={p} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
         {list.length > 0 ? <>
-          {cards(list, false, expanded ? list.length : PROJECT_SESSION_LIMIT)}
-          {list.length > PROJECT_SESSION_LIMIT && <button
+          {cards(list, false, expanded ? rows : capped)}
+          {hiddenCount > 0 && <button
             type="button"
             className="btn btn-ghost btn-xs sessions-toggle"
             aria-expanded={expanded}
             onClick={() => useUi.getState().toggleProjectSessions(p.id)}
           >
-            {expanded ? t("sidebar.a2b.showLess") : t("sidebar.a2b.showMore", { n: list.length - PROJECT_SESSION_LIMIT })}
+            {expanded ? t("sidebar.a2b.showLess") : t("sidebar.a2b.showMore", { n: hiddenCount })}
           </button>}
         </> : null}
       </ProjectRow>

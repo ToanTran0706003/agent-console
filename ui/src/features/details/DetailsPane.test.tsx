@@ -1,5 +1,5 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -18,6 +18,73 @@ import viewerCss from "../../ui/viewer.css?raw";
 
 const SID = "s-a1";
 const NOT_FOUND = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function openDetails(overlay: boolean) {
+  const matchMedia = window.matchMedia.bind(window);
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === "(max-width: 1099px)" ? { ...matchMedia(query), matches: overlay } : matchMedia(query),
+  );
+  const { user } = renderWithApi(<App />);
+  await screen.findByText("Xem song song");
+  await act(async () => useUi.getState().openSession(SID));
+  const toggle = await screen.findByRole("button", { name: "Chi tiết" });
+  await user.click(toggle);
+  const pane = screen.getByRole("complementary", { name: "Chi tiết phiên" });
+  return { user, toggle, pane };
+}
+
+// S-DT-1, S-SH-2
+test("Escape dismisses the narrow Details pane and returns focus to its toggle", async () => {
+  const { user, toggle, pane } = await openDetails(true);
+  await user.click(within(pane).getByRole("textbox", { name: "Ghi chú" }));
+  await user.keyboard("{Escape}");
+  expect(pane).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+});
+
+// S-DT-1, S-SH-2
+test("outside pointer-down dismisses narrow Details and focuses its toggle", async () => {
+  const { user, toggle, pane } = await openDetails(true);
+  await user.click(within(pane).getByRole("textbox", { name: "Ghi chú" }));
+  const outside = screen.getByRole("button", { name: "Xem song song" });
+  await user.pointer({ target: outside, keys: "[MouseLeft>]" });
+  expect(pane).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+});
+
+// S-DT-1, S-SH-2
+test("clicks inside narrow Details leave it open and the toggle still closes it", async () => {
+  const { user, toggle, pane } = await openDetails(true);
+  await user.click(within(pane).getByRole("textbox", { name: "Ghi chú" }));
+  expect(pane).toBeInTheDocument();
+  await user.click(toggle);
+  expect(pane).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+});
+
+// S-DT-1, S-SH-2
+test("Escape and outside clicks leave wide Details open", async () => {
+  const { user, pane } = await openDetails(false);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("heading", { name: "Sửa lỗi đơn hàng" }));
+  expect(pane).toBeInTheDocument();
+});
+
+// S-DT-1, S-GL-4, S-GL-10
+test("Escape belongs to the IME or an open palette before narrow Details", async () => {
+  const { user, pane } = await openDetails(true);
+  const note = within(pane).getByRole("textbox", { name: "Ghi chú" });
+  await user.click(note);
+  fireEvent.keyDown(note, { key: "Escape", isComposing: true });
+  expect(pane).toBeInTheDocument();
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  expect(palette).not.toBeInTheDocument();
+  expect(pane).toBeInTheDocument();
+});
 
 /** The pane with the stores `App` would have loaded. */
 async function renderDetails(id: string, api = new FakeApi()) {
