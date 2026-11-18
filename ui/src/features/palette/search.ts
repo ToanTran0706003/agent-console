@@ -70,7 +70,7 @@ export function buildResults(query: string, data: PaletteData, t: TFn): Group[] 
         },
       })),
     },
-    { id: "actions", label: t("palette.actions"), items: data.actions.filter(a => hit(a.title)).slice(0, q ? 8 : 6) },
+    { id: "actions", label: t("palette.actions"), items: data.actions.filter(a => hit(a.title)).slice(0, q ? 8 : 7) },
   ];
   groups.push(...[...sources].flatMap(source => source(query, data, t)));
   if (name) {
