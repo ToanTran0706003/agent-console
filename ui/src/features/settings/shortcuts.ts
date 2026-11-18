@@ -12,4 +12,5 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "J / K", labelKey: "settings.shortcut.panes" },
   { combo: "R / Enter", labelKey: "settings.shortcut.reply" },
   { combo: "O", labelKey: "settings.shortcut.open" },
+  { combo: "Ctrl Shift D", labelKey: "settings.shortcut.open-database" },
 ];

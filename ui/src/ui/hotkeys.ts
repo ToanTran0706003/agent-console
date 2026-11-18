@@ -4,6 +4,8 @@ import { useSettings } from "../state/settings";
 import { comboIdentity, shortcutActions } from "../features/settings/panes/shortcuts/actions";
 
 export type HotkeyOptions = {
+  /** Identify a registry action explicitly when resolving its saved binding. */
+  actionId?: string;
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
   allowInInput?: boolean;
   /** Fire while a dialog, menu or palette is open. Default: no. */
@@ -24,13 +26,13 @@ function parse(combo: string): Combo {
 }
 
 /** Missing override = default; [] = disabled. Read on keydown so mounted consumers follow changes immediately. */
-export function resolveCombo(combo: string): string[] | null {
+export function resolveCombo(combo: string, actionId?: string): string[] | null {
   const identity = comboIdentity(combo);
   const actions = shortcutActions.filter(action => action.defaults.some(value => comboIdentity(value) === identity));
   // Contextual Enter handlers cannot be identified by their default alone (send, reply, palette selection).
   // Preserve them until their owners can supply an action identity; never reroute an unrelated handler.
-  if (actions.length > 1) return [combo];
-  const action = actions[0];
+  if (!actionId && actions.length > 1) return [combo];
+  const action = actionId ? shortcutActions.find(candidate => candidate.id === actionId) : actions[0];
   const override = action && useSettings.getState().settings?.shortcuts.bindings[action.id];
   if (!override) return [combo];
   if (!override.length) return null;
@@ -77,7 +79,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
-    if (!resolveCombo(combo)?.some(value => matches(parse(value), e))) continue;
+    if (!resolveCombo(combo, opts.actionId)?.some(value => matches(parse(value), e))) continue;
     e.preventDefault();
     if (terminal) e.stopImmediatePropagation();
     handler(e);

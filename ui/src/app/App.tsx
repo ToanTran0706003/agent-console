@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
+import { DbSkeleton } from "../features/db/DbSkeleton";
 import { DetailsPane } from "../features/details/DetailsPane";
 import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
 import { useLedger } from "../state/ledger";
@@ -31,6 +32,8 @@ import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
+
+const DbView = lazy(() => import("../features/db/DbView"));
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
@@ -87,6 +90,9 @@ function AppBody() {
     document.documentElement.lang = language;
   }, [language]);
   useHotkey("mod+k", () => useUi.getState().setPaletteOpen(true), { enabled: phase.name === "ready", allowInInput: true });
+  useHotkey("mod+shift+d", () => useUi.getState().setView("db"), {
+    actionId: "open-database", enabled: phase.name === "ready", allowInInput: true,
+  });
 
   // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
   useHotkey(
@@ -161,6 +167,7 @@ function AppBody() {
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
         {view === "chat" && <ErrorBoundary key="chat">{openSession ? <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
+        {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}

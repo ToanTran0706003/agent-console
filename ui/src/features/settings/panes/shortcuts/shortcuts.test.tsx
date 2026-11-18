@@ -110,7 +110,8 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   expect(screen.getByText("Create worktree")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
-  expect(entries).toHaveLength(12);
+  expect(entries).toHaveLength(13);
+  expect(entries).toContainEqual(expect.objectContaining({ titleKey: "settings.shortcut.open-database" }));
   expect(entries.every(entry => (entry.keywords?.length ?? 0) >= 3)).toBe(true);
   const filters = screen.getByRole("radiogroup", { name: "Shortcut status filters" });
   expect(within(filters).getByRole("radio", { name: "Conflicts" })).toHaveAttribute("aria-checked", "true");
@@ -141,8 +142,8 @@ it("changing an alternate paired binding keeps the other slot", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   const button = await screen.findByRole("button", { name: "Change D shortcut for Allow / deny permission" });
   await user.click(button);
-  fireEvent.keyDown(button, { key: "D", ctrlKey: true, shiftKey: true });
-  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: { permission: ["A", "Ctrl+Shift+D"] }, terminal_policy: "app_first" } }] }));
+  fireEvent.keyDown(button, { key: "Y", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: { permission: ["A", "Ctrl+Shift+Y"] }, terminal_policy: "app_first" } }] }));
 });
 
 // S-SE-6

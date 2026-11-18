@@ -22,6 +22,7 @@ const keywords: Record<string, string[]> = {
   panes: ["previous next pane", "ô trước tiếp theo", "song song"],
   reply: ["focus reply", "nhập trả lời", "song song"],
   open: ["open session", "mở phiên", "song song"],
+  "open-database": ["open database", "mở cơ sở dữ liệu", "postgresql"],
 };
 
 export const shortcutActions = [

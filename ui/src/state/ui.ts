@@ -12,7 +12,7 @@ import { resetters } from "./registry";
 import { useSessions } from "./sessions";
 import { useTranscript } from "./transcript";
 
-export type View = "chat" | "grid" | "settings";
+export type View = "chat" | "grid" | "db" | "settings";
 export type SettingsSection = string;
 type PaletteMode = "all" | "files";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
