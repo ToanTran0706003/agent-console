@@ -168,7 +168,14 @@ export function pendingRequestId(items: TranscriptItem[] | undefined): string | 
   return undefined;
 }
 
-/** A `Notice` or `Error` text that starts with `notice.` is an i18n key (the core cannot know the language); any other text is shown as it is. */
+/** A notice that starts with `notice.` is an i18n key; any other notice text is shown as it is. */
 export function noticeText(text: string, t: Translate): string {
   return text.startsWith("notice.") ? t(text as Key) : text;
+}
+
+/** Agent errors keep translated UI prose separate from the CLI/OS diagnostic. */
+export function agentError(message: string, t: Translate): { title: string; detail: string | null } {
+  return message.startsWith("notice.")
+    ? { title: t(message as Key), detail: null }
+    : { title: t("error.agent"), detail: message.trim() || null };
 }

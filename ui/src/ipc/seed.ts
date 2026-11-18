@@ -301,7 +301,7 @@ export function defaultSeed(): Seed {
         item(3, 2, { type: "assistant_text", id: "a2m1:0", text: "Mình bắt đầu bằng truy vấn tổng hợp theo tháng." }),
         item(4, 3, { type: "tool_started", id: "a2t1", name: "Bash", input: { command: "psql -f reports/revenue_by_month.sql" } }),
         item(5, 3, { type: "tool_finished", id: "a2t1", ok: false, output_preview: "psql: error: connection to server failed: Connection refused" }),
-        item(6, 4, { type: "error", message: "The agent stopped: its connection was lost" }),
+        item(6, 4, { type: "error", message: "API Error: Connection error." }),
         item(7, 4, { type: "exited", code: 3 }),
       ],
       "s-a3": [

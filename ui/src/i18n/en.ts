@@ -605,4 +605,8 @@ export const en = {
   "sg.openNotifications": "Open Notifications",
   "sg.openProjectSettings": "Open project settings",
   "sg.projectFirst": "Add a project first",
+
+  // --- C5 errors ---
+  "error.agent": "The agent hit an error",
+  "notice.agent_error": "The agent hit an error",
 } as const;

@@ -13,7 +13,8 @@ test("git failure has an explanatory state and a working retry", async () => {
   const { user } = renderWithApi(<ChangesView sessionId="s-run" />, api);
   const error = await screen.findByRole("alert");
   expect(within(error).getByRole("heading", { name: "Không đọc được trạng thái git" })).toBeInTheDocument();
-  expect(within(error).getByText("fatal: not a git repository")).toHaveClass("settings-description");
+  expect(within(error).getByText("fatal: not a git repository")).toHaveClass("raw-detail");
+  expect(within(error).getByText("fatal: not a git repository")).toHaveAttribute("translate", "no");
   await user.click(within(error).getByRole("button", { name: "Thử lại" }));
   expect(await screen.findByText("Không có thay đổi")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();

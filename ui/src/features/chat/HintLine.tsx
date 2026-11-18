@@ -5,7 +5,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useTranscript } from "../../state/transcript";
-import { noticeText } from "./group";
+import { agentError } from "./group";
 import "./composer.css";
 
 /** The text of the newest error of a transcript, or `null`. */
@@ -37,8 +37,8 @@ export function HintLine(props: { sessionId: string }) {
   if (state === "working") return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
-    const message = lastError(items);
-    return <Hint tone="fail">{t("hint.error", { message: message === null ? t("state.error") : noticeText(message, t) })}</Hint>;
+    const { title } = agentError(lastError(items) ?? "", t);
+    return <Hint tone="fail">{t("hint.error", { message: title })}</Hint>;
   }
   return null;
 }
