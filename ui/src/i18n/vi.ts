@@ -293,6 +293,7 @@ export const vi: Record<keyof typeof en, string> = {
   "grid.empty": "Không có phiên nào ở nhóm này.",
   "terminal.exited": "Tiến trình đã thoát",
   "terminal.exitedCode": "Tiến trình đã thoát (mã {code})",
+  "terminal.tooMany": "Đã mở quá nhiều terminal (giới hạn {n}). Hãy đóng bớt hoặc tăng giới hạn trong Cài đặt.",
   "terminal.restart": "Khởi động lại",
   "changes.refresh": "Làm mới",
   "changes.clean": "Không có thay đổi",

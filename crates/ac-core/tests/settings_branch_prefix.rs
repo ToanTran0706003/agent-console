@@ -166,3 +166,56 @@ fn g2_prefix_validation_table_and_branch_preview() {
         "test-user/triton"
     );
 }
+
+// S-SE-5: Settings › Git's prefix is "for branches created in new worktrees", so a project that never chose its own
+// prefix follows a change of it; a project with its own prefix keeps it (found by the real-app run, E2E_SETTINGS.md).
+#[test]
+fn g2_changing_the_default_prefix_moves_projects_that_follow_it_and_keeps_overrides() {
+    let dir = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(dir.path(), sink.clone()).unwrap();
+    let (repo, folder) = (TestRepo::new(), temp_dir());
+    let add = |path: &std::path::Path, mode| {
+        core.projects
+            .add(AddProjectInput {
+                path: path.to_string_lossy().into(),
+                mode,
+            })
+            .unwrap()
+            .remove(0)
+    };
+    let follows = add(&repo.path, AddMode::Repo);
+    let own = add(folder.path(), AddMode::Folder);
+    let mut config = own.config.clone();
+    config.branch_prefix = BranchPrefix::Custom("mine".into());
+    core.projects
+        .update(
+            &own.id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    core.settings
+        .set(SettingsPatch {
+            default_branch_prefix: Some(BranchPrefix::Custom("e2e".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let prefix = |id: &str| core.projects.get(id).unwrap().config.branch_prefix;
+    assert_eq!(prefix(&follows.id), BranchPrefix::Custom("e2e".into()));
+    assert_eq!(prefix(&own.id), BranchPrefix::Custom("mine".into()));
+    assert!(sink.events().iter().rev().any(|event| matches!(event,
+        ac_core::events::CoreEvent::ProjectsChanged(projects)
+            if projects.iter().any(|p| p.id == follows.id && p.config.branch_prefix == BranchPrefix::Custom("e2e".into())))));
+    let session = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: follows.id.clone(),
+            name: Some("follow".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(session.worktree.unwrap().branch, "e2e/follow");
+}

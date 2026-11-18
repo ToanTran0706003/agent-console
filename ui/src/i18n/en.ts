@@ -292,6 +292,7 @@ export const en = {
   "grid.empty": "No sessions in this group.",
   "terminal.exited": "Process exited",
   "terminal.exitedCode": "Process exited (code {code})",
+  "terminal.tooMany": "Too many terminals open (limit {n}). Close one or raise the limit in Settings.",
   "terminal.restart": "Restart",
   "changes.refresh": "Refresh",
   "changes.clean": "No changes",

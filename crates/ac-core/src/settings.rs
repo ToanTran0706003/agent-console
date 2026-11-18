@@ -169,10 +169,23 @@ impl SettingsService {
         let touched = to_map(&patch)?;
         let mut next = self.get()?;
         let previous_search = next.usage.session_search;
+        let previous_prefix = next.default_branch_prefix.clone();
         next.apply(patch);
+        // The prefix is "for branches created in new worktrees": projects still on the old default follow the new one,
+        // a project that chose its own keeps it. ponytail: a project set by hand to exactly the old default follows too;
+        // store an explicit "inherit" in ProjectConfig if that ever matters.
+        let prefix_moved = if next.default_branch_prefix != previous_prefix {
+            Some((
+                to_json(&next.default_branch_prefix)?,
+                to_json(&previous_prefix)?,
+            ))
+        } else {
+            None
+        };
         let search_enabled = next.usage.session_search;
         let usage = next.usage.clone();
         let next = to_map(&next)?;
+        let mut moved_projects = 0;
         {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
@@ -193,10 +206,21 @@ impl SettingsService {
             if touched.contains_key("usage") {
                 crate::usage_analytics::UsageAnalytics::purge_disabled(&tx, &usage)?;
             }
+            if let Some((new, old)) = &prefix_moved {
+                moved_projects = tx.execute(
+                    "UPDATE projects SET config_json = json_set(config_json, '$.branch_prefix', json(?1))                      WHERE config_json -> '$.branch_prefix' = ?2",
+                    params![new, old],
+                )?;
+            }
             tx.commit()?;
         }
         let saved = self.get()?;
         self.sink.emit(CoreEvent::SettingsChanged(saved.clone()));
+        if moved_projects > 0 {
+            let projects =
+                crate::projects::ProjectService::new(self.db.clone(), self.sink.clone()).list()?;
+            self.sink.emit(CoreEvent::ProjectsChanged(projects));
+        }
         Ok(saved)
     }
 
@@ -215,6 +239,10 @@ impl SettingsService {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> Result<String> {
+    serde_json::to_string(v).map_err(|e| CoreError::Invalid(format!("settings: {e}")))
 }
 
 fn to_map<T: serde::Serialize>(v: &T) -> Result<Map<String, Value>> {
