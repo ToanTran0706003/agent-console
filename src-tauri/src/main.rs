@@ -24,7 +24,6 @@ fn main() {
             tray::show(app)
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
         .on_window_event(|window, event| {
