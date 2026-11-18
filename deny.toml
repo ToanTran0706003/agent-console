@@ -1,0 +1,29 @@
+# cargo deny check (docs/reviews/DEPS.md). The app ships for Windows only (tauri.conf.json bundles nsis), so the graph is
+# the Windows one: the Linux GTK/zbus crates in Cargo.lock are never built.
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+ignore = [
+    # chrono is unmaintained (no known vulnerability). Moving to `time` has to keep the stored timestamp text
+    # byte for byte (rows are ordered by it): DEPS.md.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; replacement planned in DEPS.md" },
+]
+
+[licenses]
+# what the graph uses today; a new license fails the check until someone reads it
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "CC0-1.0", "MPL-2.0", "Unicode-3.0", "Unlicense", "Zlib"]
+
+[licenses.private]
+# our own crates (publish = false)
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# ac-core is a path dependency of the app
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
