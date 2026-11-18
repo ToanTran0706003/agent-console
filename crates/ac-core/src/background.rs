@@ -130,6 +130,12 @@ impl BackgroundService {
         path: &Path,
         read_source: impl FnOnce(&Path) -> Result<Vec<u8>>,
     ) -> Result<Settings> {
+        // Bound source buffers across per-command service instances without blocking serve/clear.
+        let _import = self
+            .settings
+            .background_import_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if !path.is_absolute() {
             return Err(BackgroundError::new(
                 BackgroundErrorKind::Invalid,
