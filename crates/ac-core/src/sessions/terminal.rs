@@ -233,6 +233,10 @@ impl TerminalRuntime {
     pub fn sleep(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.sleep_locked(session_id)
+    }
+
+    fn sleep_locked(&self, session_id: &str) -> Result<()> {
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);
         }
@@ -378,6 +382,16 @@ impl SessionRuntime for TerminalRuntime {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         self.stop_locked(session_id)
+    }
+
+    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        // An exit callback can run while deletion is still removing the worktree.
+        if self.is_running(session_id) {
+            self.sleep_locked(session_id)?;
+        }
+        change()
     }
 
     fn is_running(&self, session_id: &str) -> bool {

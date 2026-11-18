@@ -67,6 +67,7 @@ fn insert(core: &Core, id: &str, mode: &str, state: &str) {
     ).unwrap();
 }
 
+// S-NT-2
 #[test]
 fn recover_marks_running_chat_sessions_sleeping() {
     let (core, _dir, sink) = core_with_runtime(FakeRuntime::running(&[], None));

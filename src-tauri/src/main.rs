@@ -195,6 +195,9 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, Stri
 }
 
 fn shutdown(app: &AppHandle) {
+    if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
+        notifier.begin_shutdown();
+    }
     // Core::shutdown is idempotent; close and exit events may both reach this hook.
     if let Some(state) = app.try_state::<state::AppState>() {
         state.core.shutdown();

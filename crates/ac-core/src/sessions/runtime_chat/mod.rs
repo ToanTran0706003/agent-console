@@ -1058,7 +1058,11 @@ impl SessionRuntime for ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.stop_locked(session_id)?;
+        if self.is_running(session_id) {
+            self.sleep_locked(session_id)?;
+        } else {
+            self.stop_locked(session_id)?;
+        }
         change()
     }
 

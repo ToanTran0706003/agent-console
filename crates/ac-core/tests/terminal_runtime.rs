@@ -93,7 +93,7 @@ fn wait_until(timeout: Duration, condition: impl Fn() -> bool) {
     }
 }
 
-// S-TM-2
+// S-TM-2, S-NT-2
 #[test]
 fn blank_terminal_session_runs_and_exits() {
     let t = test_core(true);
@@ -131,6 +131,60 @@ fn deleting_terminal_session_forgets_its_pty() {
         t.core.pty.write(&s.id, "late"),
         Err(CoreError::NotFound(_))
     ));
+}
+
+// S-NT-2
+#[test]
+fn notify_deleting_running_sessions_sleeps_them_before_removal() {
+    for mode in [SessionMode::Chat, SessionMode::Terminal] {
+        let t = test_core(false);
+        t.core
+            .settings
+            .set(SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let s = create(&t, AgentKind::Claude, mode);
+        t.core.sessions.delete(&s.id, false).unwrap();
+        let events = t.sink.events();
+        let sleeping = events.iter().position(|event| {
+            matches!(event, CoreEvent::SessionChanged(session)
+                if session.id == s.id && session.state == SessionState::Sleeping)
+        });
+        let removed = events
+            .iter()
+            .position(|event| matches!(event, CoreEvent::SessionRemoved { id } if id == &s.id));
+        assert!(
+            matches!((sleeping, removed), (Some(a), Some(b)) if a < b),
+            "{mode:?}"
+        );
+        assert!(!events.iter().any(|event| matches!(event, CoreEvent::SessionChanged(session)
+            if session.id == s.id && matches!(session.state, SessionState::Error | SessionState::Exited))));
+    }
+}
+
+// S-NT-2
+#[test]
+fn notify_shutdown_can_report_a_terminal_exit() {
+    let t = test_core(false);
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some("cmd.exe".into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let s = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    assert!(t.core.pty.is_alive(&s.id));
+    t.core.shutdown();
+    // The desktop notifier must already be disabled when this event arrives.
+    wait_until(Duration::from_secs(10), || {
+        t.sink.events().iter().any(|event| {
+            matches!(event, CoreEvent::SessionChanged(session)
+                if session.id == s.id && matches!(session.state, SessionState::Error | SessionState::Exited))
+        })
+    });
 }
 
 #[test]
@@ -187,6 +241,7 @@ fn reporter_bell_respects_focus_and_exit_is_persisted() {
     ));
 }
 
+// S-NT-2
 #[test]
 fn agent_path_overrides_run_shell_with_cwd_and_term() {
     for agent in [AgentKind::Claude, AgentKind::Codex] {
@@ -231,6 +286,13 @@ fn agent_path_overrides_run_shell_with_cwd_and_term() {
         wait_until(Duration::from_secs(10), || {
             t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
         });
+        assert!(t
+            .core
+            .sessions
+            .open(&s.id)
+            .unwrap()
+            .iter()
+            .any(|item| { matches!(item.event, AgentEvent::Exited { code: Some(7) }) }));
     }
 }
 
@@ -412,6 +474,7 @@ fn write_and_resize_use_the_sessions_own_key() {
     t.core.terminal.resize(&terminal, 90, 25).unwrap();
 }
 
+// S-NT-2
 #[test]
 fn a_terminal_session_sleeps_and_wakes_through_its_pty() {
     let t = test_core(true);
@@ -442,7 +505,7 @@ fn a_terminal_session_sleeps_and_wakes_through_its_pty() {
     });
 }
 
-// S-CH-1
+// S-CH-1, S-NT-2
 #[test]
 fn a_chat_session_sleeps_and_wakes_through_the_chat_runtime_and_never_gets_a_shell() {
     let t = test_core(true);
