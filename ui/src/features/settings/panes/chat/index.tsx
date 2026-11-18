@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatSettings } from "../../../../bindings/ChatSettings";
-import { useT } from "../../../../i18n";
+import { useT, type t } from "../../../../i18n";
 import { errorText } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
@@ -17,6 +17,7 @@ import { useSettingsBlock } from "../../useSettingsBlock";
 import "./chat.css";
 
 const defaults = SETTINGS_BLOCK_DEFAULTS.chat;
+const startModeLabels = (translate: typeof t) => ({ agents: translate("settings.section.agents"), settings: translate("sidebar.settings") });
 const appearance = ({ contrast, font_family, font_size, code_font_size, width }: ChatSettings) => ({ contrast, font_family, font_size, code_font_size, width });
 
 export function ChatSection({ settings, visible }: PreferenceProps) {
@@ -70,7 +71,7 @@ export function ChatSection({ settings, visible }: PreferenceProps) {
       </SettingsRow>)}
     </SettingsGroup>
     <SettingsGroup>
-      {visible("chat.startModes") && <SettingsRow id="chat.startModes" label={t("settings.c.startModes")} description={t("settings.c.startModesDescription")}>
+      {visible("chat.startModes") && <SettingsRow id="chat.startModes" label={t("settings.c.startModes")} description={t("settings.c.startModesDescription", startModeLabels(t))}>
         <div className="chat-start-modes">
           {(["claude", "codex"] as const).map(agent => {
             const mode = settings[`${agent}_defaults`].permission_mode;
@@ -78,7 +79,7 @@ export function ChatSection({ settings, visible }: PreferenceProps) {
               {mode === "bypass" && <Icon name="alert" size={14} />}{t(`agent.${agent}`)}: {t(`mode.${mode}`)}
             </span>;
           })}
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: "agents", sectionId: "agents.claude.mode" })}>{t("settings.c.changeInAgents")}</button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: "agents", sectionId: "agents.claude.mode" })}>{t("settings.c.changeInAgents", startModeLabels(t))}</button>
         </div>
       </SettingsRow>}
     </SettingsGroup>
@@ -98,7 +99,7 @@ export const pane = {
     { id: "chat.scroll_on_send", titleKey: "settings.c.scroll_on_send", descKey: "settings.c.scroll_on_sendDescription", keywords: ["scroll send latest", "cuộn khi gửi"] },
     { id: "chat.mark_new", titleKey: "settings.c.mark_new", descKey: "settings.c.mark_newDescription", keywords: ["new line unread divider", "vạch mới", "chưa đọc"] },
     { id: "chat.turn_diffs", titleKey: "settings.c.turn_diffs", descKey: "settings.c.turn_diffsDescription", keywords: ["turn diff summary", "tóm tắt thay đổi"] },
-    { id: "chat.startModes", titleKey: "settings.c.startModes", descKey: "settings.c.startModesDescription", keywords: ["permission", "mode", "start", "quyền", "chế độ", "khởi động"] },
+    { id: "chat.startModes", titleKey: "settings.c.startModes", descKey: "settings.c.startModesDescription", descParams: startModeLabels, keywords: ["permission", "mode", "start", "quyền", "chế độ", "khởi động"] },
   ],
   Component: ChatSection,
 } satisfies SettingsPane;
