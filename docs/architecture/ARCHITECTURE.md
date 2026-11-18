@@ -26,6 +26,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Frontend | React 19 + TypeScript 5 (strict) + Vite | | user decision |
 | UI state | `zustand` | 5.x | small, no boilerplate |
 | Terminal view | `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-search` 0.16 + `@xterm/addon-web-links` 0.12 | 5.x | the two addons: user-approved exception 18/11 (S-TM-4 find bar, Ctrl+click links) |
+| Terminal GPU renderer (lazy chunk only) | `@xterm/addon-webgl` | 0.19.0 | CEO-approved 18/11 22:18, lazy, only when GPU rendering is on (Settings › Terminal › GPU rendering, terminal.4): the release that pairs with `@xterm/xterm` 6.0.0, browser WebGL2 only, loaded by `import()` so it is not in the main chunk |
 | SQL editor (DB view, lazy chunk only) | `@codemirror/state` 6.7.6, `view` 6.43.15, `commands` 6.11.1, `language` 6.13.1, `autocomplete` 6.20.4, `search` 6.7.2, `lang-sql` 6.10.0 | 6.x | user-approved exception 18/11 (CEO 20:03, S-DB-6) |
 | Diff view | own component over unified diff text (no library) | | |
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |

@@ -115,6 +115,11 @@ export function TerminalPane() {
       </Disclosure>
     </SettingsGroup>
     <SettingsGroup title={label("layout")}>{numeric("layout")}</SettingsGroup>
+    <SettingsGroup title={label("rendering")}>
+      <SettingsRow id={row("gpu")} label={label("gpu")} description={description("gpu")} error={errors[row("gpu")]}>
+        <Segmented label={label("gpu")} value={s.gpu} options={(["auto", "on", "off"] as const).map(value => ({ value, label: label(`gpu.${value}`) }))} onChange={v => void change("gpu", v)} />
+      </SettingsRow>
+    </SettingsGroup>
     <SettingsGroup title={label("attention")}>{switches("attention")}</SettingsGroup>
     <SettingsGroup title={label("shellGroup")}>
       <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]}>

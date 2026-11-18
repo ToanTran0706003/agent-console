@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
+import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import { ChatView } from "../features/chat/ChatView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DbSkeleton } from "../features/db/DbSkeleton";
@@ -163,6 +164,7 @@ function AppBody() {
   const showDetails = detailsOpen && view === "chat" && openSession !== undefined;
   return (
     <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
+      <BackgroundLayer />
       <SettingsEffects />
       {(view !== "settings" || settingsFailed) && <TitleBar />}
       {(view !== "settings" || settingsFailed) && <Sidebar />}

@@ -2,6 +2,9 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
+  --bg-alpha-canvas: 97%;
+  --bg-alpha-shell: 97%;
+  --bg-alpha-card: 97%;
   /* surfaces */
   --background: #ffffff;          /* main pane (chat, files, settings page) */
   --foreground: #0a0a0a;
@@ -69,6 +72,9 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
+  --bg-alpha-canvas: 80%;
+  --bg-alpha-shell: 92%;
+  --bg-alpha-card: 84%;
   --background: #0a0a0a;
   --foreground: #f0f0f0;
   --card: #171717;
@@ -129,6 +135,11 @@
 }
 
 :root {
+  --bg-panel-less: 0%;
+  --bg-panel-canvas: color-mix(in srgb, var(--background) calc(var(--bg-alpha-canvas) - var(--bg-panel-less)), transparent);
+  --bg-panel-shell: color-mix(in srgb, var(--sidebar) calc(var(--bg-alpha-shell) - var(--bg-panel-less)), transparent);
+  --bg-panel-card: color-mix(in srgb, var(--card) calc(var(--bg-alpha-card) - var(--bg-panel-less)), transparent);
+  --bg-blur-radius: 8px;
   /* P3: Windows' conventional close-button hover. */
   --window-close-hover: #e81123;
   --window-close-foreground: #ffffff;
