@@ -239,6 +239,11 @@ export interface Api {
   // ---- M4 composer: files ----
   /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
   pickFiles(): Promise<string[]>;
+  /**
+   * Reads clipboard file and folder paths in clipboard order, or saves a clipboard image as a PNG and returns its path.
+   * Returns `[]` if neither is present. Leaves the clipboard untouched.
+   */
+  attachmentsFromClipboard(): Promise<string[]>;
   /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
   onFileDrop(handler: (paths: string[]) => void): () => void;
 
