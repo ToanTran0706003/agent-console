@@ -150,8 +150,8 @@ fn recycle(path: &Path) -> std::io::Result<()> {
     #[cfg(all(windows, not(any(test, feature = "testing"))))]
     {
         use windows_sys::Win32::UI::Shell::{
-            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-            FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI,
+            FOF_NO_CONNECTED_ELEMENTS, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
         };
         let from = shell_path(path)?;
         let mut operation = SHFILEOPSTRUCTW {
@@ -159,11 +159,13 @@ fn recycle(path: &Path) -> std::io::Result<()> {
             pFrom: from.as_ptr(),
             // No extra "move to Recycle Bin?" prompt (the app already confirmed), but Windows asks before anything
             // would be deleted for good instead of recycled.
+            // No connected elements: the shell would treat `x.html` and its `x_files` folder as one unit and recycle both.
             fFlags: (FOF_ALLOWUNDO
                 | FOF_NOCONFIRMATION
                 | FOF_WANTNUKEWARNING
                 | FOF_NOERRORUI
-                | FOF_SILENT) as u16,
+                | FOF_SILENT
+                | FOF_NO_CONNECTED_ELEMENTS) as u16,
             ..Default::default()
         };
         // SAFETY: `from` is a double-NUL-terminated wide string that outlives the call; the struct is fully initialized.
