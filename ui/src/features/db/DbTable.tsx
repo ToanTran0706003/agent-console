@@ -6,7 +6,8 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tabs } from "../../ui/Tabs";
-import { hasStructure, type ObjectLocation } from "./catalog";
+import { dataTabId, hasStructure, type ObjectLocation } from "./catalog";
+import { DbData } from "./DbData";
 import { DbFailure, DbLoading, useDbRequest } from "./requests";
 
 function formatSize(bytes: number, locale: string) {
@@ -25,12 +26,17 @@ type ObjectPanel = {
   onColumns?(id: string, location: ObjectLocation, columns: string[]): void;
 };
 
-export function DbTable(props: ObjectPanel & { label: string }) {
-  const { location, label } = props;
+type Mode = "data" | "structure" | "ddl";
+
+export function DbTable(props: ObjectPanel & { tabId: string; label: string; active: boolean; closing?: Promise<void> }) {
+  const { location, label, active, tabId } = props;
   const t = useT();
   const id = useId();
-  const [mode, setMode] = useState<"structure" | "ddl">("structure");
+  const [mode, setMode] = useState<Mode>("data");
+  const [dataOpened, setDataOpened] = useState(active);
   const [ddlOpened, setDdlOpened] = useState(false);
+  const showData = mode === "data";
+  if (active && showData && !dataOpened) setDataOpened(true);
   if (!hasStructure(location.object.kind)) return <>
     <div className="db-table-meta">{t(`db.kind.${location.object.kind}`)}</div>
     <Ddl {...props} />
@@ -38,12 +44,15 @@ export function DbTable(props: ObjectPanel & { label: string }) {
 
   return <>
     <div className="db-subtabs">
-      <Tabs label={t("db.tabSections", { name: label })} value={mode}
-        items={[{ value: "structure", label: t("db.structure") }, { value: "ddl", label: t("db.ddl") }]}
+      <Tabs<Mode> label={t("db.tabSections", { name: label })} value={mode}
+        items={[{ value: "data", label: t("db.data") }, { value: "structure", label: t("db.structure") }, { value: "ddl", label: t("db.ddl") }]}
         controls={id} onChange={next => { setMode(next); if (next === "ddl") setDdlOpened(true); }} />
     </div>
-    <div id={id} role="tabpanel" aria-label={t(mode === "structure" ? "db.structure" : "db.ddl")}>
+    <div id={id} role="tabpanel" aria-label={t(`db.${mode}`)} className={showData ? "db-table-data" : undefined}>
       <Relation {...props} showStructure={mode === "structure"} />
+      {dataOpened && <div className="db-table-grid" hidden={!showData}>
+        <DbData {...props} tabId={dataTabId(tabId)} active={active && showData} />
+      </div>}
       {ddlOpened && <div hidden={mode !== "ddl"}><Ddl {...props} /></div>}
     </div>
   </>;
