@@ -123,3 +123,17 @@ pub async fn db_object_ddl(
         )
         .await
 }
+
+#[tauri::command]
+pub async fn db_export(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+    sql: String,
+    format: ac_core::pgclient::export::DbExportFormat,
+    path: std::path::PathBuf,
+) -> Result<ac_core::pgclient::export::DbExportDone, DbError> {
+    pg(&app)?
+        .export(&connection_id, &database, &sql, format, &path)
+        .await
+}

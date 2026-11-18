@@ -2,6 +2,7 @@
 //! opened on demand, and the schema browser. Nothing here opens a socket or spawns a task before the user first opens
 //! a connection (§1b).
 mod connect;
+pub mod export;
 pub mod model;
 pub mod schema;
 pub mod script;

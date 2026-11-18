@@ -116,6 +116,7 @@ fn main() {
             commands::db::db_objects,
             commands::db::db_table_info,
             commands::db::db_object_ddl,
+            commands::db::db_export,
             commands::projects::projects_list,
             commands::projects::project_scan_folder,
             commands::projects::project_add,
