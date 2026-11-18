@@ -1,4 +1,5 @@
 import type { Account } from "../bindings/Account";
+import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -81,6 +82,8 @@ export type EventName = keyof EventPayload;
 export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
+  keybindingsPath(): Promise<string>;
+  keybindingsReload(): Promise<KeybindingsReload>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
   /** S-SE-13: review candidates, remove only the shown ids that still qualify, or confirm automatic rules. */
   cleanupPreview(): Promise<CleanupPreview>;

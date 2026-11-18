@@ -1,3 +1,4 @@
+import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -72,6 +73,14 @@ export class TauriApi implements Api {
 
   settingsGet(): Promise<Settings> {
     return invoke<Settings>("settings_get");
+  }
+
+  keybindingsPath(): Promise<string> {
+    return invoke<string>("keybindings_path");
+  }
+
+  keybindingsReload(): Promise<KeybindingsReload> {
+    return invoke<KeybindingsReload>("keybindings_reload");
   }
 
   settingsSet(patch: SettingsPatch): Promise<Settings> {
