@@ -1873,7 +1873,7 @@ Per pane:
 | terminal.1c | SKIP | See terminal.1 | missing |
 | terminal.2 | SKIP | Orca app relaunch-as-administrator; not a goal for v1 | missing |
 | terminal.3 | ADAPT | Applies to our plain terminal sessions; keep PowerShell / Command Prompt / Git Bash, drop WSL (not supported in v1); read in Rust `terminal_command` | partial: Blank terminal spawns `pwsh.exe` if present else `powershell.exe`, no setting; `ours:crates/ac-core/src/sessions/terminal.rs:83-90` |
-| terminal.4 | ADAPT | xterm.js WebGL addon in WebView2; Auto/On/Off; drop Linux wording | missing; `ours:ui/src/features/terminal/TerminalView.tsx:61` creates `Terminal` with no renderer option |
+| terminal.4 | ADAPT | xterm.js WebGL addon in WebView2; Auto/On/Off; drop Linux wording | built: lazy `@xterm/addon-webgl` (its own chunk, fetched by `import()` only when GPU rendering is On, or Auto and the page has WebGL2), Auto/On/Off row `terminal.gpu`; a failed load or a lost context falls back to the DOM renderer (On says so once per app run, Auto says nothing); Auto also stays on the DOM renderer in Windows high contrast (forced colours) and follows the user turning it on or off; `ours:ui/src/features/terminal/TerminalView.tsx` (`setGpu`), `ours:ui/src/features/settings/panes/terminal/index.tsx` |
 | terminal.5 | REPLICATE | xterm `minimumContrastRatio` is a plain option | missing |
 | terminal.5a | REPLICATE | Same | missing |
 | terminal.5b | REPLICATE | Same | missing |
@@ -2677,6 +2677,6 @@ Method: every quoted string in the Title and Description cells of Spec table A w
 - UNCONFIRMED (our code): whether headless text generation (package G1) can reuse the chat runtime in `sessions/runtime_chat.rs` or needs a one-shot process; `commit_message.rs` is a new file in the plan.
 - UNCONFIRMED (our code): whether our Details pane tree can hide ignored files (row `appearance.64`, package U) and whether `Esc` inside Settings is already handled (row `shortcuts.14`); both were judged from names, not full reads.
 - UNCONFIRMED (our code): `xterm.js` has no cursor-opacity option (row `terminal.38`, REPLICATE in the extractor's table); package T should treat it as ADAPT (cursor colour with alpha) or drop it.
-- UNCONFIRMED (plan): the dependency `@xterm/addon-webgl` (row `terminal.4`) is not installed; adding it needs the user's approval and a bundle-size check.
+- Built (was UNCONFIRMED, plan): the dependency `@xterm/addon-webgl` (row `terminal.4`) was approved on 18/11/2026 22:18 and is installed (`^0.19.0`, the release that pairs with `@xterm/xterm` 6.0.0; `docs/architecture/ARCHITECTURE.md` section 1 lists it). Bundle-size check: it is its own chunk (113.36 kB, gzip 30.98 kB) that the main chunk only reaches through `import()`, so a session with GPU rendering Off, or Auto without WebGL2 or in high contrast, never fetches it.
 - UNCONFIRMED (plan): package sizes S/M/L are file-count estimates, not time estimates; no package was prototyped.
 - Not done on purpose: Orca was not run; no Orca settings or credential files were opened; `ours:` files were only read; nothing outside this file and the scratchpad was written.

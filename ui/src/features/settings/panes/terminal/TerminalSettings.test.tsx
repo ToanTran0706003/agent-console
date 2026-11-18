@@ -303,3 +303,42 @@ test("empty running terminals have only a status line and their description in t
   expect(running).not.toHaveTextContent(en["settings.t.runningDescription"]);
   expect(running.closest(".settings-group")?.querySelector(".settings-group-heading")).toHaveTextContent(en["settings.t.runningDescription"]);
 });
+
+// S-SE-3 (terminal.4)
+test("GPU rendering is an Auto / On / Off row that saves the whole terminal block and answers the arrow keys", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  const group = await screen.findByRole("radiogroup", { name: "GPU rendering" });
+  const row = group.closest("[data-settings-row]") as HTMLElement;
+  expect(row).toHaveAttribute("data-row", "terminal.gpu");
+  expect(within(group).getAllByRole("radio").map(radio => radio.textContent)).toEqual(["Auto", "On", "Off"]);
+  expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
+  expect(row.querySelector(".settings-description")).toHaveTextContent("Auto uses the GPU when available, and the standard renderer in high contrast.");
+  const before = structuredClone(api.seed.settings.terminal);
+  await user.click(within(group).getByRole("radio", { name: "Off" }));
+  await waitFor(() => expect(api.seed.settings.terminal.gpu).toBe("off"));
+  expect(api.calls.filter(c => c.name === "settingsSet").at(-1)?.args).toEqual([{ terminal: { ...before, gpu: "off" } }]);
+  expect(within(group).getByRole("radio", { name: "Off" })).toBeChecked();
+  // the group is one tab stop; the arrow keys move the choice and the focus, and the choice is saved
+  within(group).getByRole("radio", { name: "Off" }).focus();
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(api.seed.settings.terminal.gpu).toBe("on"));
+  expect(within(group).getByRole("radio", { name: "On" })).toHaveFocus();
+});
+
+// S-SE-3 (terminal.4)
+test.each(["en", "vi"] as const)("the GPU row is a search entry that reveals the row (%s)", async language => {
+  setLanguage(language);
+  const copy = language === "en" ? en : vi;
+  expect(terminalEntries.find(entry => entry.id === "terminal.gpu")).toMatchObject({ titleKey: "settings.t.gpu", descKey: "settings.t.gpuDescription" });
+  const { container, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText(copy["settings.t.shell"]);
+  await user.type(screen.getByRole("combobox", { name: language === "en" ? "Search settings" : "Tìm cài đặt" }), "GPU");
+  await user.click(await screen.findByRole("option", { name: new RegExp(copy["settings.t.gpu"]) }));
+  expect(container.querySelector('[data-settings-section="terminal.gpu"]')).toHaveClass("settings-target-highlight");
+  expect(within(container.querySelector('[data-row="terminal.gpu"]') as HTMLElement).getAllByRole("radio").map(radio => radio.textContent))
+    .toEqual([copy["settings.t.gpu.auto"], copy["settings.t.gpu.on"], copy["settings.t.gpu.off"]]);
+  // Auto does not use the GPU in Windows high contrast, and the row says so in both languages
+  expect(container.querySelector('[data-row="terminal.gpu"] .settings-description')).toHaveTextContent(
+    language === "en" ? "and the standard renderer in high contrast" : "và dùng bộ kết xuất chuẩn khi bật tương phản cao",
+  );
+});
