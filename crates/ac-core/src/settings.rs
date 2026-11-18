@@ -436,6 +436,37 @@ mod tests {
         }
     }
 
+    // S-SE-3
+    #[test]
+    fn invalid_terminal_patch_preserves_stored_settings_and_events() {
+        let (svc, db, sink) = service();
+        let before = svc
+            .set(SettingsPatch {
+                language: Some(Language::En),
+                terminal: Some(Default::default()),
+                ..Default::default()
+            })
+            .unwrap();
+        let stored = svc.stored().unwrap();
+        let events = sink.events().len();
+        let mut terminal = before.terminal.clone();
+        terminal.font_size = 9;
+        let error = svc
+            .set(SettingsPatch {
+                language: Some(Language::Vi),
+                terminal: Some(terminal),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert!(
+            matches!(error, CoreError::Invalid(message) if message == "terminal.font_size must be 10..=24")
+        );
+        assert_eq!(svc.get().unwrap(), before);
+        assert_eq!(svc.stored().unwrap(), stored);
+        assert_eq!(keys(&db), vec!["language", "terminal"]);
+        assert_eq!(sink.events().len(), events);
+    }
+
     #[test]
     fn set_stores_only_the_keys_the_patch_names() {
         let (svc, db, _) = service();
