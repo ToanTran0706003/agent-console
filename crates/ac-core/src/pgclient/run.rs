@@ -55,7 +55,7 @@ impl Default for TabTimeouts {
 
 #[derive(Default)]
 pub(super) struct TabStore {
-    open: Mutex<HashMap<String, TabEntry>>,
+    state: Mutex<Tabs>,
     #[cfg(any(test, feature = "testing"))]
     timeouts: Mutex<HashMap<String, TabTimeouts>>,
     #[cfg(any(test, feature = "testing"))]
@@ -67,6 +67,62 @@ type PreparationPause = (
     tokio::sync::oneshot::Sender<()>,
     tokio::sync::oneshot::Receiver<()>,
 );
+
+#[derive(Default)]
+struct Tabs {
+    open: HashMap<String, TabEntry>,
+    pending: HashMap<String, PendingRun>,
+    sequence: u64,
+}
+
+struct PendingRun {
+    ticket: RunTicket,
+    connection_id: Option<String>,
+}
+
+struct RunTicket {
+    sequence: u64,
+    cancelled: bool,
+    closed: bool,
+}
+
+struct Reservation {
+    store: Arc<TabStore>,
+    tab_id: String,
+    sequence: u64,
+}
+
+impl Reservation {
+    fn take(&self, tabs: &mut Tabs) -> Result<RunTicket, DbError> {
+        let ticket = tabs
+            .pending
+            .remove(&self.tab_id)
+            .expect("the reservation owns the pending ticket")
+            .ticket;
+        debug_assert_eq!(ticket.sequence, self.sequence);
+        if ticket.closed {
+            return Err(closed_tab());
+        }
+        if ticket.cancelled {
+            return Err(cancelled());
+        }
+        Ok(ticket)
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        // An unpolled future releases its ticket without affecting a later run of the same tab.
+        let mut tabs = lock(&self.store.state);
+        if tabs
+            .pending
+            .get(&self.tab_id)
+            .is_some_and(|pending| pending.ticket.sequence == self.sequence)
+        {
+            tabs.pending.remove(&self.tab_id);
+        }
+    }
+}
 
 struct TabEntry {
     tab: Arc<Tab>,
@@ -82,8 +138,47 @@ impl TabEntry {
 }
 
 impl TabStore {
-    fn open(&self) -> MutexGuard<'_, HashMap<String, TabEntry>> {
-        lock(&self.open)
+    fn reserve(
+        self: &Arc<Self>,
+        tab_id: &str,
+        connection_id: Option<&str>,
+    ) -> Result<Reservation, DbError> {
+        let mut tabs = lock(&self.state);
+        if tabs.pending.contains_key(tab_id) {
+            return Err(DbError::invalid(BUSY));
+        }
+        if let Some(entry) = tabs
+            .open
+            .get(tab_id)
+            .filter(|entry| !entry.tab.is_closing())
+        {
+            let permit = entry.tab.acquire()?;
+            if connection_id.is_none() && !permit.as_ref().is_some_and(|session| session.cursor) {
+                return Err(expired());
+            }
+        } else if connection_id.is_none() {
+            return Err(expired());
+        } else if tabs.open.contains_key(tab_id) {
+            return Err(DbError::invalid(BUSY));
+        }
+        tabs.sequence = tabs.sequence.wrapping_add(1);
+        let sequence = tabs.sequence;
+        tabs.pending.insert(
+            tab_id.to_owned(),
+            PendingRun {
+                ticket: RunTicket {
+                    sequence,
+                    cancelled: false,
+                    closed: false,
+                },
+                connection_id: connection_id.map(str::to_owned),
+            },
+        );
+        Ok(Reservation {
+            store: self.clone(),
+            tab_id: tab_id.to_owned(),
+            sequence,
+        })
     }
 
     fn timeouts(&self, _tab_id: &str) -> TabTimeouts {
@@ -95,12 +190,33 @@ impl TabStore {
     }
 
     pub(super) fn close_connection(self: &Arc<Self>, runtime: &Handle, id: Option<&str>) {
-        for (tab_id, entry) in self.open().iter() {
-            if id.is_none_or(|id| entry.uses_connection(id)) && entry.tab.begin_close() {
-                let (store, tab_id, tab) = (self.clone(), tab_id.clone(), entry.tab.clone());
-                runtime.spawn(async move { store.close_tab(&tab_id, &tab).await });
+        let mut tabs = lock(&self.state);
+        let Tabs { open, pending, .. } = &mut *tabs;
+        for run in pending.values_mut() {
+            if id.is_none_or(|id| run.connection_id.as_deref() == Some(id)) {
+                run.ticket.closed = true;
             }
         }
+        for (tab_id, entry) in open {
+            if id.is_none_or(|id| entry.uses_connection(id)) {
+                if let Some(run) = pending.get_mut(tab_id) {
+                    run.ticket.closed = true;
+                }
+                if entry.tab.begin_close() {
+                    self.spawn_close(runtime, tab_id, &entry.tab);
+                }
+            }
+        }
+    }
+
+    fn spawn_close(
+        self: &Arc<Self>,
+        runtime: &Handle,
+        tab_id: &str,
+        tab: &Arc<Tab>,
+    ) -> JoinHandle<()> {
+        let (store, tab_id, tab) = (self.clone(), tab_id.to_owned(), tab.clone());
+        runtime.spawn(async move { store.close_tab(&tab_id, &tab).await })
     }
 
     async fn close_tab(&self, tab_id: &str, tab: &Arc<Tab>) {
@@ -132,12 +248,13 @@ impl TabStore {
             permit.take();
         }
         // Hold both the permit and the slot until the driver's socket is gone.
-        let mut tabs = self.open();
+        let mut tabs = lock(&self.state);
         if tabs
+            .open
             .get(tab_id)
             .is_some_and(|current| Arc::ptr_eq(&current.tab, tab))
         {
-            tabs.remove(tab_id);
+            tabs.open.remove(tab_id);
         }
     }
 }
@@ -153,10 +270,14 @@ struct Tab {
 
 #[derive(Default)]
 struct RunState {
-    sequence: u64,
-    active: bool,
-    cancelled: bool,
+    ticket: Option<RunTicket>,
     target: Option<CancelTarget>,
+}
+
+impl RunState {
+    fn is_cancelled(&self) -> bool {
+        self.ticket.as_ref().is_some_and(|ticket| ticket.cancelled)
+    }
 }
 
 impl Tab {
@@ -205,17 +326,15 @@ impl Tab {
         }
     }
 
-    fn admit(&self) -> u64 {
+    fn admit(&self, ticket: RunTicket) {
         let mut run = lock(&self.run);
-        run.sequence = run.sequence.wrapping_add(1);
-        run.active = true;
-        run.cancelled = false;
-        run.sequence
+        debug_assert!(run.ticket.is_none());
+        run.ticket = Some(ticket);
     }
 
     fn activate(&self, session: &Session) -> Result<(), DbError> {
         let mut run = lock(&self.run);
-        if run.cancelled || self.is_closing() {
+        if run.is_cancelled() || self.is_closing() {
             return Err(cancelled());
         }
         run.target = Some(CancelTarget {
@@ -227,10 +346,7 @@ impl Tab {
 
     fn request_cancel(&self) -> Option<CancelTarget> {
         let mut run = lock(&self.run);
-        if !run.active {
-            return None;
-        }
-        run.cancelled = true;
+        run.ticket.as_mut()?.cancelled = true;
         self.cancel_requested.notify_one();
         run.target.clone()
     }
@@ -242,10 +358,10 @@ impl Tab {
         result: Result<T, DbError>,
     ) -> Result<T, DbError> {
         let mut run = lock(&self.run);
-        debug_assert!(run.active && run.sequence == sequence);
-        run.active = false;
+        let ticket = run.ticket.take().expect("the tab has an active ticket");
+        debug_assert_eq!(ticket.sequence, sequence);
         run.target = None;
-        let requested = run.cancelled || self.is_closing();
+        let requested = ticket.cancelled || self.is_closing();
         if let Some(session) = session {
             // A protocol cancel can reach PostgreSQL after the command returns.
             session.usable &= !requested;
@@ -254,7 +370,7 @@ impl Tab {
     }
 
     fn is_cancelled(&self) -> bool {
-        lock(&self.run).cancelled || self.is_closing()
+        lock(&self.run).is_cancelled() || self.is_closing()
     }
 
     async fn wait_for_cancel(&self) {
@@ -280,7 +396,7 @@ impl Tab {
             if std::mem::take(&mut first_poll) {
                 // Publish the command to the driver before a concurrent cancel can use its token.
                 let run = lock(&self.run);
-                if run.cancelled || self.is_closing() {
+                if run.is_cancelled() || self.is_closing() {
                     return std::task::Poll::Ready(Err(cancelled()));
                 }
                 return command.as_mut().poll(cx).map_err(DbError::from);
@@ -551,61 +667,84 @@ impl PgClient {
         }
     }
 
-    pub async fn run(
+    pub fn run(
         self: &Arc<Self>,
         tab_id: &str,
         connection_id: &str,
         database: &str,
         sql: &str,
         explain: Option<DbExplain>,
-    ) -> Result<DbRun, DbError> {
-        let (tab_id, connection_id, database, sql) = (
-            tab_id.to_owned(),
+    ) -> impl Future<Output = Result<DbRun, DbError>> + Send + 'static {
+        let reservation = self.tabs.reserve(tab_id, Some(connection_id));
+        let (connection_id, database, sql) = (
             connection_id.to_owned(),
             database.to_owned(),
             sql.to_owned(),
         );
-        self.on_runtime(move |pg| async move {
-            let start = Instant::now();
-            let id = new_id();
-            let started_at = now_rfc3339();
-            let result = pg
-                .run_tab(&tab_id, &connection_id, &database, &sql, explain)
-                .await;
-            let rows = result
-                .as_ref()
-                .ok()
-                .and_then(|run| run.results.last())
-                .map(|result| {
-                    if result.columns.is_empty() {
-                        result.rows_affected.unwrap_or_default()
-                    } else {
-                        result.rows.len() as u64
+        let pg = self.clone();
+        async move {
+            pg.on_runtime(move |pg| async move {
+                let start = Instant::now();
+                let id = new_id();
+                let started_at = now_rfc3339();
+                let result = match reservation {
+                    Ok(reservation) => {
+                        pg.run_tab(&reservation, &connection_id, &database, &sql, explain)
+                            .await
                     }
-                });
-            let entry = DbHistoryEntry {
-                id,
-                sql,
-                source: DbQuerySource::User,
-                session_id: None,
-                started_at,
-                duration_ms: Some(elapsed_ms(start)),
-                rows,
-                error: result.as_ref().err().map(|error| error.message.clone()),
-            };
-            if let Err(error) = history::record(&pg.db, &connection_id, &entry) {
-                // Preserve the query outcome, especially if the transaction has already committed.
-                tracing::warn!(%error, "Could not record PostgreSQL query history");
-            }
-            result
-        })
-        .await
+                    Err(error) => Err(error),
+                };
+                let rows = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|run| run.results.last())
+                    .map(|result| {
+                        if result.columns.is_empty() {
+                            result.rows_affected.unwrap_or_default()
+                        } else {
+                            result.rows.len() as u64
+                        }
+                    });
+                let entry = DbHistoryEntry {
+                    id,
+                    sql,
+                    source: DbQuerySource::User,
+                    session_id: None,
+                    started_at,
+                    duration_ms: Some(elapsed_ms(start)),
+                    rows,
+                    error: result.as_ref().err().map(|error| error.message.clone()),
+                };
+                if let Err(error) = history::record(&pg.db, &connection_id, &entry) {
+                    // Preserve the query outcome, especially if the transaction has already committed.
+                    tracing::warn!(%error, "Could not record PostgreSQL query history");
+                }
+                result
+            })
+            .await
+        }
     }
 
-    pub async fn fetch(self: &Arc<Self>, tab_id: &str) -> Result<DbPage, DbError> {
-        let (tab, mut permit, sequence) = {
-            let tabs = self.tabs.open();
+    pub fn fetch(
+        self: &Arc<Self>,
+        tab_id: &str,
+    ) -> impl Future<Output = Result<DbPage, DbError>> + Send + 'static {
+        let reservation = self.tabs.reserve(tab_id, None);
+        let pg = self.clone();
+        async move {
+            let reservation = reservation?;
+            pg.on_runtime(move |pg| async move { pg.fetch_tab(&reservation).await })
+                .await
+        }
+    }
+
+    async fn fetch_tab(self: &Arc<Self>, reservation: &Reservation) -> Result<DbPage, DbError> {
+        let tab_id = &reservation.tab_id;
+        let (tab, mut permit) = {
+            let mut tabs = lock(&self.tabs.state);
+            let ticket = reservation.take(&mut tabs)?;
             let tab = &tabs
+                .open
                 .get(tab_id)
                 .filter(|entry| !entry.tab.is_closing())
                 .ok_or_else(expired)?
@@ -614,46 +753,43 @@ impl PgClient {
             if !permit.as_ref().is_some_and(|session| session.cursor) {
                 return Err(expired());
             }
-            (tab.clone(), permit, tab.admit())
+            tab.admit(ticket);
+            (tab.clone(), permit)
         };
-        let tab_id = tab_id.to_owned();
-        self.on_runtime(move |pg| async move {
-            let result = tab
-                .until_stopped(async {
-                    let session = permit.as_mut().expect("the cursor has a session");
-                    session.stop_idle_timer();
-                    session.take_notices();
-                    tab.activate(session)?;
-                    let page = match tab
-                        .command(read_text(&session.client, FETCH, PAGE_ROWS))
-                        .await
-                    {
-                        Ok(page) => page,
-                        Err(error) => {
-                            if !tab.is_cancelled() {
-                                session.recover(&error, true).await;
-                            }
-                            return Err(statement_error(error, "", 0, 0));
+        let result = tab
+            .until_stopped(async {
+                let session = permit.as_mut().expect("the cursor has a session");
+                session.stop_idle_timer();
+                session.take_notices();
+                tab.activate(session)?;
+                let page = match tab
+                    .command(read_text(&session.client, FETCH, PAGE_ROWS))
+                    .await
+                {
+                    Ok(page) => page,
+                    Err(error) => {
+                        if !tab.is_cancelled() {
+                            session.recover(&error, true).await;
                         }
-                    };
-                    tab.check_cancelled()?;
-                    let has_more = page.rows.len() == PAGE_ROWS;
-                    if !has_more {
-                        session.rollback().await?;
+                        return Err(statement_error(error, "", 0, 0));
                     }
-                    tab.check_cancelled()?;
-                    Ok(DbPage {
-                        rows: page.rows,
-                        has_more,
-                        notices: session.take_notices(),
-                    })
+                };
+                tab.check_cancelled()?;
+                let has_more = page.rows.len() == PAGE_ROWS;
+                if !has_more {
+                    session.rollback().await?;
+                }
+                tab.check_cancelled()?;
+                Ok(DbPage {
+                    rows: page.rows,
+                    has_more,
+                    notices: session.take_notices(),
                 })
-                .await;
-            let result = tab.finish_run(sequence, &mut permit, result);
-            pg.finish_tab(&tab_id, &tab, &mut permit).await;
-            result
-        })
-        .await
+            })
+            .await;
+        let result = tab.finish_run(reservation.sequence, &mut permit, result);
+        self.finish_tab(tab_id, &tab, &mut permit).await;
+        result
     }
 
     pub fn cancel(
@@ -661,11 +797,15 @@ impl PgClient {
         tab_id: &str,
     ) -> impl Future<Output = Result<(), DbError>> + Send + 'static {
         // Record the request at invocation, even if the run has no server token yet.
-        let target = self
-            .tabs
-            .open()
-            .get(tab_id)
-            .and_then(|entry| entry.tab.request_cancel());
+        let target = {
+            let mut tabs = lock(&self.tabs.state);
+            if let Some(run) = tabs.pending.get_mut(tab_id) {
+                run.ticket.cancelled = true;
+            }
+            tabs.open
+                .get(tab_id)
+                .and_then(|entry| entry.tab.request_cancel())
+        };
         let send = target.map(|target| self.rt.spawn(target.send()));
         async move {
             if let Some(send) = send {
@@ -677,23 +817,28 @@ impl PgClient {
         }
     }
 
-    pub async fn close_tab(self: &Arc<Self>, tab_id: &str) -> Result<(), DbError> {
-        let tab = self
-            .tabs
-            .open()
-            .get(tab_id)
-            .map(|entry| &entry.tab)
-            .filter(|tab| tab.begin_close())
-            .cloned();
-        let Some(tab) = tab else {
-            return Ok(());
+    pub fn close_tab(
+        self: &Arc<Self>,
+        tab_id: &str,
+    ) -> impl Future<Output = Result<(), DbError>> + Send + 'static {
+        let close = {
+            let mut tabs = lock(&self.tabs.state);
+            if let Some(run) = tabs.pending.get_mut(tab_id) {
+                run.ticket.closed = true;
+            }
+            tabs.open
+                .get(tab_id)
+                .filter(|entry| entry.tab.begin_close())
+                .map(|entry| self.tabs.spawn_close(&self.rt, tab_id, &entry.tab))
         };
-        let tab_id = tab_id.to_owned();
-        self.on_runtime(move |pg| async move {
-            pg.tabs.close_tab(&tab_id, &tab).await;
+        async move {
+            if let Some(close) = close {
+                close.await.map_err(|error| {
+                    DbError::internal(format!("PostgreSQL task failed: {error}"))
+                })?;
+            }
             Ok(())
-        })
-        .await
+        }
     }
 
     pub fn history(
@@ -723,18 +868,22 @@ impl PgClient {
 
     async fn run_tab(
         self: &Arc<Self>,
-        tab_id: &str,
+        reservation: &Reservation,
         connection_id: &str,
         database: &str,
         sql: &str,
         explain: Option<DbExplain>,
     ) -> Result<DbRun, DbError> {
         let start = Instant::now();
-        let (connection, checked, tab, mut permit, switching, sequence) = {
+        let tab_id = reservation.tab_id.as_str();
+        let (connection, checked, tab, mut permit, switching) = {
             // Saving/deleting takes these locks in the same order. A run cannot reserve an obsolete connection.
             let db = self.db.conn();
+            let mut tabs = lock(&self.tabs.state);
+            // Taking the ticket and admitting it to the tab are atomic to cancel and close.
+            let ticket = reservation.take(&mut tabs)?;
             let connection = get_connection(&db, connection_id)?;
-            let mut tabs = self.tabs.open();
+            let tabs = &mut tabs.open;
             let previous = tabs
                 .get(tab_id)
                 .map(|entry| entry.tab.acquire())
@@ -752,7 +901,7 @@ impl PgClient {
                 .get(tab_id)
                 .is_none_or(|entry| entry.connection_id != connection_id)
             {
-                check_tab_limit(&tabs, connection_id)?;
+                check_tab_limit(tabs, connection_id)?;
             }
             let (tab, permit, switching) = if let Some(permit) = previous {
                 let entry = tabs.get_mut(tab_id).expect("the occupied tab has an entry");
@@ -775,8 +924,8 @@ impl PgClient {
                 );
                 (tab, permit, false)
             };
-            let sequence = tab.admit();
-            (connection, checked, tab, permit, switching, sequence)
+            tab.admit(ticket);
+            (connection, checked, tab, permit, switching)
         };
         let check_preparation = || {
             if switching && tab.is_closing() {
@@ -795,11 +944,12 @@ impl PgClient {
                     #[cfg(any(test, feature = "testing"))]
                     self.wait_at_tab_preparation(tab_id, true).await;
                     // Preserve the record and reserve both connection limits until the old driver has stopped.
-                    let mut tabs = self.tabs.open();
+                    let mut tabs = lock(&self.tabs.state);
                     if tab.is_closing() {
                         return Err(closed_tab());
                     }
                     let entry = tabs
+                        .open
                         .get_mut(tab_id)
                         .expect("the switching tab has an entry");
                     entry.connection_id = entry
@@ -843,7 +993,7 @@ impl PgClient {
                 execute(session, &tab, &connection, sql, &checked, explain, start).await
             })
             .await;
-        let outcome = tab.finish_run(sequence, &mut permit, outcome);
+        let outcome = tab.finish_run(reservation.sequence, &mut permit, outcome);
         self.finish_tab(tab_id, &tab, &mut permit).await;
         outcome
     }
@@ -936,6 +1086,11 @@ async fn execute(
             .is_none_or(|stmt| stmt.kind != DbStatementKind::Alone);
     let commit = !read_only && explain.is_none();
     let result = async {
+        // A write run may have reset the session (DISCARD ALL, RESET ALL, SET); its own round trip, because a
+        // SET inside the run's transaction would roll back with it.
+        tab.command(session.client.batch_execute(STATEMENT_TIMEOUT))
+            .await
+            .map_err(|e| statement_error(e, "", 0, 0))?;
         if transaction {
             let begin = if read_only {
                 "BEGIN READ ONLY"
@@ -1180,6 +1335,25 @@ mod tests {
     use super::*;
 
     // S-DB-3
+    #[tokio::test]
+    async fn run_observes_cancel_and_close_invoked_before_its_first_poll() {
+        let pg = PgClient::new(
+            Arc::new(crate::db::Db::open_in_memory().unwrap()),
+            Arc::new(super::super::secrets::MemoryStore::default()),
+            Handle::current(),
+        );
+        let running = pg.run("tab", "missing", "database", "SELECT 1", None);
+        let cancel = pg.cancel("tab");
+        assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Cancelled);
+        cancel.await.unwrap();
+
+        let running = pg.run("tab", "missing", "database", "SELECT 1", None);
+        let close = pg.close_tab("tab");
+        assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Closed);
+        close.await.unwrap();
+    }
+
+    // S-DB-3
     #[test]
     fn only_query_canceled_sqlstate_is_reclassified_after_a_cancel_request() {
         for (sqlstate, original, requested, expected) in [
@@ -1208,7 +1382,7 @@ mod tests {
         );
         let tab = Tab::new(TabTimeouts::default());
         let permit = tab.acquire().unwrap();
-        pg.tabs.open().insert(
+        lock(&pg.tabs.state).open.insert(
             "tab".to_owned(),
             TabEntry {
                 tab,
@@ -1219,10 +1393,10 @@ mod tests {
         );
 
         pg.disconnect("connection");
-        assert!(pg.tabs.open().contains_key("tab"));
+        assert!(lock(&pg.tabs.state).open.contains_key("tab"));
         drop(permit);
         tokio::time::timeout(Duration::from_secs(1), async {
-            while pg.tabs.open().contains_key("tab") {
+            while lock(&pg.tabs.state).open.contains_key("tab") {
                 tokio::task::yield_now().await;
             }
         })
