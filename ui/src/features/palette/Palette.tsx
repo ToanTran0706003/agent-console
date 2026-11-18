@@ -6,7 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
-import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { sidebarIsCollapsed, useUi, type Viewer } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import "../../ui/primitives.css";
@@ -59,6 +59,7 @@ function OpenPalette() {
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
+  const openedFile = useRef<Viewer | null>(null);
   const id = useId();
   const isTop = useOverlayStore(s => [...s.open].at(-1) === id);
   const listId = `${id}-list`;
@@ -126,6 +127,7 @@ function OpenPalette() {
     if (!item) return;
     if (filesMode) {
       item.run();
+      openedFile.current = useUi.getState().viewer;
       close();
       return;
     }
@@ -136,6 +138,17 @@ function OpenPalette() {
   useHotkey("arrowdown", () => setSelected((index + 1) % Math.max(1, items.length)), options);
   useHotkey("arrowup", () => setSelected((index - 1 + items.length) % Math.max(1, items.length)), options);
   useHotkey("enter", () => run(), options);
+  useEffect(() => () => {
+    const viewer = openedFile.current;
+    if (!viewer) return;
+    // After unmount, let Modal finish restoring its opener before checking for lost focus.
+    queueMicrotask(() => {
+      const ui = useUi.getState();
+      if (document.activeElement === document.body && ui.view === "chat" && ui.viewer === viewer) {
+        document.querySelector<HTMLButtonElement>(".chat-panel .vw-back")?.focus();
+      }
+    });
+  }, []);
   // a block body: Chromium answers scrollIntoView() with a Promise, and an effect must return a clean-up function or nothing
   useEffect(() => {
     row.current?.scrollIntoView?.({ block: "nearest" });

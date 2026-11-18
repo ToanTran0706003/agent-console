@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import type { FileMatches } from "../../bindings/FileMatches";
@@ -64,6 +64,27 @@ test("Ctrl+P works in a text input, names the session, debounces and opens the f
   press("Enter");
   expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: sessionId, viewer: { kind: "file", sessionId, path: file } });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+// S-PA-4
+test("opening a file from the composer with Ctrl+P focuses the viewer's Back button", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "vi";
+  api.seed.filesBySession[sessionId] = { [file]: "select *" };
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+  act(() => useUi.getState().openSession(sessionId));
+
+  const composer = await screen.findByRole("textbox", { name: /nhắn/i });
+  await user.type(composer, "draft");
+  expect(composer).toHaveFocus();
+  await user.keyboard("{Control>}p{/Control}orders");
+  await screen.findByRole("option", { name: "orders.sql · src/queries" });
+  await user.keyboard("{Enter}");
+
+  expect(composer).not.toBeInTheDocument();
+  const back = await screen.findByRole("button", { name: "Quay lại chat" });
+  await waitFor(() => expect(back).toHaveFocus());
 });
 
 // S-PA-4
