@@ -14,6 +14,7 @@ export default {
   "settings.language": "Ngôn ngữ",
   "settings.language.vi": "Tiếng Việt",
   "settings.language.en": "English",
+  "settings.language.system": "Hệ thống (theo Windows)",
   "settings.theme": "Chủ đề",
   "settings.uiScale": "Tỉ lệ giao diện",
   "settings.awake": "Giữ máy thức",

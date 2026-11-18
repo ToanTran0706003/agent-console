@@ -19,13 +19,52 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 pub enum Activity {
     Busy,
     Idle,
+    /// Any BEL byte, the one that ends a window title included: the session turns unread.
     Bell,
+    /// A BEL that rings (see `tracker_the_bel_that_ends_a_title_does_not_ring`): what a toast is for.
+    Ring,
+}
+
+/// Where the output is, as far as a bell goes. ConPTY ends the window title it sends (`ESC ] 0 ; title BEL`) with a BEL
+/// that rings nothing, and so do the OSC strings a shell writes (prompt marks, the working folder); a BEL inside a DCS,
+/// SOS, PM or APC string is payload. The terminal on screen reads them the same way. Fixed state: no payload is kept.
+/// (CAN and SUB end a string on screen too; here only ST, an ESC and, for OSC, a BEL do.)
+#[derive(Clone, Copy)]
+enum Escape {
+    Text,
+    /// Right after an ESC.
+    Esc,
+    /// Inside `ESC ]`, up to its BEL, its ST or the ESC that cuts it short.
+    Osc,
+    /// Inside `ESC P`, `ESC X`, `ESC ^` or `ESC _`, up to its ST or the ESC that cuts it short.
+    Str,
+}
+
+impl Escape {
+    /// Moves over one byte; true when that byte is a bell that rings.
+    fn step(&mut self, byte: u8) -> bool {
+        let (next, rings) = match (*self, byte) {
+            (_, 0x1b) => (Self::Esc, false),
+            (Self::Osc, 0x07) => (Self::Text, false),
+            (Self::Osc, _) => (Self::Osc, false),
+            (Self::Str, _) => (Self::Str, false),
+            (Self::Esc, b']') => (Self::Osc, false),
+            (Self::Esc, b'P' | b'X' | b'^' | b'_') => (Self::Str, false),
+            (state, 0x07) => (state, true),
+            _ => (Self::Text, false),
+        };
+        *self = next;
+        rings
+    }
 }
 
 pub struct ActivityTracker {
     idle_after: Duration,
     last_bytes: Option<Instant>,
     busy: bool,
+    escape: Escape,
+    /// The last byte was C2, the first of a C1 control in UTF-8.
+    c2: bool,
 }
 
 impl ActivityTracker {
@@ -34,6 +73,8 @@ impl ActivityTracker {
             idle_after,
             last_bytes: None,
             busy: false,
+            escape: Escape::Text,
+            c2: false,
         }
     }
 
@@ -47,8 +88,24 @@ impl ActivityTracker {
             self.busy = true;
         }
         self.last_bytes = Some(now);
+        let mut rang = false;
+        for &byte in bytes {
+            if self.c2 && (0x80..0xa0).contains(&byte) {
+                // A C1 control is U+0080..U+009F, `C2 80..C2 9F` in UTF-8, and means the ESC sequence of the same
+                // letter: U+009D is ESC ], U+009C is ESC \. A lone 0x9D or 0x9C ends some other character (ờ is
+                // E1 BB 9D).
+                self.escape.step(0x1b);
+                self.escape.step(byte - 0x40);
+            } else {
+                rang |= self.escape.step(byte);
+            }
+            self.c2 = byte == 0xc2;
+        }
         if bytes.contains(&0x07) {
             activities.push(Activity::Bell);
+        }
+        if rang {
+            activities.push(Activity::Ring);
         }
         activities
     }
@@ -181,6 +238,7 @@ impl TerminalRuntime {
                 }),
             ),
             Activity::Bell => reporter.bell(id),
+            Activity::Ring => reporter.ring(id),
         }
     }
 
@@ -245,6 +303,39 @@ impl TerminalRuntime {
         } else {
             self.pty.kill(key)
         }
+    }
+
+    /// Stop every live PTY using the same session state transitions as a single kill.
+    pub fn kill_all(&self) -> Result<u32> {
+        self.kill_all_entries(self.pty.list())
+    }
+
+    fn kill_all_entries(
+        &self,
+        entries: impl IntoIterator<Item = crate::pty::PtyInfo>,
+    ) -> Result<u32> {
+        let mut ended = 0;
+        let mut error = None;
+        for entry in entries {
+            let operation = self.operation(&entry.id);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.pty.is_alive(&entry.id) {
+                continue;
+            }
+            if self.trackers.lock().unwrap().contains_key(&entry.id) {
+                if let Some(reporter) = self.reporter() {
+                    reporter.report(&entry.id, StateInput::Slept);
+                }
+            }
+            match self.pty.kill_if_alive(&entry.id) {
+                Ok(true) => ended += 1,
+                Ok(false) | Err(CoreError::NotFound(_)) => {}
+                Err(failure) => {
+                    error.get_or_insert(failure);
+                }
+            }
+        }
+        error.map_or(Ok(ended), Err)
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
@@ -418,6 +509,59 @@ fn on_path(program: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-SE-3: a snapshot can outlive a sign-in PTY or an exited shell.
+    #[cfg(windows)]
+    #[test]
+    fn kill_all_skips_ptys_forgotten_before_their_turn() {
+        kill_all_with_stale_snapshot(true);
+    }
+
+    // S-SE-3
+    #[cfg(windows)]
+    #[test]
+    fn kill_all_does_not_count_ptys_dead_before_their_turn() {
+        kill_all_with_stale_snapshot(false);
+    }
+
+    #[cfg(windows)]
+    fn kill_all_with_stale_snapshot(forget: bool) {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        for key in ["a-live", "b-stale", "c-live"] {
+            core.pty
+                .open(
+                    key,
+                    PtySpec {
+                        program: "cmd.exe".into(),
+                        args: vec!["/D".into(), "/Q".into()],
+                        cwd: data.path().to_path_buf(),
+                        env: vec![],
+                        cols: 80,
+                        rows: 24,
+                    },
+                    PtyHooks::none(),
+                )
+                .unwrap();
+        }
+        let entries = core.pty.list().into_iter().inspect(|entry| {
+            if entry.id == "b-stale" {
+                if forget {
+                    core.pty.forget(&entry.id).unwrap();
+                } else {
+                    core.pty.kill(&entry.id).unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while core.pty.is_alive(&entry.id) {
+                        assert!(Instant::now() < deadline, "PTY did not exit");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+        });
+        let result = core.terminal.kill_all_entries(entries);
+        core.pty.kill_all();
+        assert_eq!(result.unwrap(), 2);
+    }
 
     // S-TM-2, S-TM-3
     #[cfg(windows)]
@@ -628,12 +772,129 @@ mod tests {
         let mut a = ActivityTracker::new(IDLE_AFTER);
         assert_eq!(
             a.on_bytes(Instant::now(), b"a\x07"),
-            vec![Activity::Busy, Activity::Bell]
+            vec![Activity::Busy, Activity::Bell, Activity::Ring]
         );
         assert_eq!(
             a.on_bytes(Instant::now(), b"\x07\x07"),
+            vec![Activity::Bell, Activity::Ring]
+        );
+    }
+
+    // S-NT-1: ConPTY sends a shell's window title as `ESC ] 0 ; title BEL`, when the shell starts and whenever its
+    // title changes: that BEL still turns the session unread (`Bell`), but it is no bell to toast about (`Ring`)
+    #[test]
+    fn tracker_the_bel_that_ends_a_title_does_not_ring() {
+        let mut a = ActivityTracker::new(IDLE_AFTER);
+        let now = Instant::now();
+        assert_eq!(
+            a.on_bytes(
+                now,
+                b"\x1b[m\x1b]0;C:\\windows\\system32\\cmd.exe\x07\x1b[?25h"
+            ),
+            vec![Activity::Busy, Activity::Bell]
+        );
+        // a title that arrives in two reads, and one that ends with ESC \ instead of BEL
+        assert!(a.on_bytes(now, b"\x1b]0;C:\\win").is_empty());
+        assert_eq!(
+            a.on_bytes(now, b"dows\\cmd.exe - exit\x07"),
             vec![Activity::Bell]
         );
+        assert!(a.on_bytes(now, b"\x1b]2;title\x1b\\").is_empty());
+    }
+
+    // S-NT-1
+    #[test]
+    fn tracker_a_bel_after_a_title_or_inside_another_sequence_rings() {
+        let mut a = ActivityTracker::new(IDLE_AFTER);
+        let now = Instant::now();
+        assert_eq!(
+            a.on_bytes(now, b"\x1b]0;t\x07\x07"),
+            vec![Activity::Busy, Activity::Bell, Activity::Ring]
+        );
+        assert_eq!(
+            a.on_bytes(now, b"\x1b[31m\x07"),
+            vec![Activity::Bell, Activity::Ring]
+        );
+        // a title cut short by the next escape sequence ends there
+        assert_eq!(
+            a.on_bytes(now, b"\x1b]0;t\x1b[0m\x07"),
+            vec![Activity::Bell, Activity::Ring]
+        );
+    }
+
+    /// The characters ờ (E1 BB 9D), Ờ (E1 BB 9C), ĝ (C4 9D) and Ŝ (C5 9C): the output is UTF-8, so the 0x9C and 0x9D in
+    /// them end those characters and are no C1 controls.
+    const BYTES_9C_AND_9D: &str = "th\u{1edd} \u{1edc} \u{11d}\u{15c}";
+
+    /// `stream` rings `expected` times however its reads are cut: in one, in two at every offset, byte by byte. (The
+    /// tracker says `Ring` once per read, so `stream` holds one bell that rings at most.)
+    fn assert_rings(stream: &[u8], expected: usize) {
+        let count = |reads: &[&[u8]]| {
+            let mut tracker = ActivityTracker::new(IDLE_AFTER);
+            let now = Instant::now();
+            reads
+                .iter()
+                .flat_map(|read| tracker.on_bytes(now, read))
+                .filter(|activity| *activity == Activity::Ring)
+                .count()
+        };
+        assert_eq!(count(&[stream]), expected, "{stream:?} in one read");
+        for at in 1..stream.len() {
+            let cut = count(&[&stream[..at], &stream[at..]]);
+            assert_eq!(cut, expected, "{stream:?} cut at {at}");
+        }
+        let bytes: Vec<&[u8]> = stream.chunks(1).collect();
+        assert_eq!(count(&bytes), expected, "{stream:?} a byte at a time");
+    }
+
+    // S-NT-1: whatever the reads are, ESC ] .. BEL rings nothing and a bell after ESC ] .. ESC \ rings once
+    #[test]
+    fn tracker_reads_cut_anywhere_ring_as_the_whole_does() {
+        assert_rings(b"\x1b[m\x1b]0;C:\\windows\\cmd.exe\x07\x1b[?25h", 0);
+        assert_rings(b"\x1b]0;title\x1b\\", 0);
+        assert_rings(b"\x1b]0;title\x1b\\\x07", 1);
+        assert_rings(b"\x1b]0;title\x07\x07", 1);
+    }
+
+    // S-NT-1: a title that holds the bytes 0x9C and 0x9D still ends at its BEL or its ESC \
+    #[test]
+    fn tracker_the_bytes_9c_and_9d_inside_a_title_do_not_end_it() {
+        let title = BYTES_9C_AND_9D;
+        assert!(title.as_bytes().contains(&0x9c) && title.as_bytes().contains(&0x9d));
+        assert_rings(format!("\x1b]0;{title}\x07").as_bytes(), 0);
+        assert_rings(format!("\x1b]0;{title}\x07\x07").as_bytes(), 1);
+        assert_rings(format!("\x1b]0;{title}\x1b\\\x07").as_bytes(), 1);
+    }
+
+    // S-NT-1: a C1 control is U+0080..U+009F, so `C2 9D` is OSC and `C2 9C` is ST, the same as ESC ] and ESC \;
+    // a lone 0x9D or 0x9C is the middle of some other character
+    #[test]
+    fn tracker_c1_osc_and_st_are_the_utf8_code_points_u009d_and_u009c() {
+        assert_rings(b"\xc2\x9d0;t\x07", 0);
+        assert_rings(b"\xc2\x9d0;t\x07\x07", 1);
+        assert_rings(b"\xc2\x9d0;t\xc2\x9c\x07", 1);
+        assert_rings(b"\xc2\x9d0;t\x1b\\\x07", 1);
+        assert_rings(b"\x1b]0;t\xc2\x9c\x07", 1);
+        assert_rings(b"\x9d0;t\x07", 1);
+        assert_rings(b"\x1b]0;t\x9c\x07", 0);
+    }
+
+    // S-NT-1: a BEL inside a DCS, SOS, PM or APC string is its payload, whether it was opened as ESC P, ESC X, ESC ^ or
+    // ESC _ or as its C1 control; the string ends at ST, and a bell right after that rings once
+    #[test]
+    fn tracker_a_bel_inside_a_dcs_sos_pm_or_apc_string_does_not_ring() {
+        let starts = ["\x1bP", "\x1bX", "\x1b^", "\x1b_"];
+        for start in starts
+            .into_iter()
+            .chain(["\u{90}", "\u{98}", "\u{9e}", "\u{9f}"])
+        {
+            let assert_after =
+                |rest: &str, expected| assert_rings(format!("{start}{rest}").as_bytes(), expected);
+            assert_after("q\x07\x07\x1b\\", 0);
+            assert_after("q\x07\x1b\\\x07", 1);
+            assert_after("q\x07\u{9c}\x07", 1);
+            assert_after(&format!("{BYTES_9C_AND_9D}\x07\x1b\\\x07"), 1);
+        }
     }
 
     #[test]

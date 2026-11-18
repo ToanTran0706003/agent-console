@@ -92,6 +92,17 @@ impl RuntimeReporter for SessionService {
         }
     }
 
+    fn ring(&self, session_id: &str) {
+        // Not through `bell`: that one turns the session unread and says nothing while its chat is open. The
+        // notifier is told of every ring, the open session's too: it alone knows whether the window has the focus.
+        // The lock is gone before the sink runs (it reads the settings from the same database).
+        let found = queries::get(&self.db.conn(), session_id);
+        match found {
+            Ok(session) => self.sink.emit(CoreEvent::TerminalBell(session)),
+            Err(error) => tracing::warn!(%session_id, %error, "cannot report terminal ring"),
+        }
+    }
+
     fn exited(&self, session_id: &str, code: Option<i32>) {
         if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code, run_id: None })
         {
@@ -230,7 +241,7 @@ impl SessionService {
                     &slug,
                 )
             });
-            let root = hooks::worktree::root(&settings, &project, repo_path);
+            let root = hooks::worktree::root(&settings, &project, repo_path)?;
             let path = unique_worktree_path(&root, "", &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -665,6 +676,12 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                let path = Path::new(&w.path);
+                if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
+                    return Err(CoreError::Git(
+                        "Worktree has modified or untracked files".into(),
+                    ));
+                }
                 hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
                 worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
                 if delete_branch {

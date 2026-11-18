@@ -48,6 +48,28 @@ impl ProjectWorkflow {
                 )));
             }
         }
+        if self
+            .worktree_root
+            .as_ref()
+            .is_some_and(|root| root.trim().is_empty())
+        {
+            return Err(CoreError::Invalid("worktree_root must not be blank".into()));
+        }
+        if let Some(root) = &self.worktree_root {
+            let path = std::path::Path::new(root.trim());
+            if !path.is_absolute()
+                && (path.has_root()
+                    || matches!(
+                        path.components().next(),
+                        Some(std::path::Component::Prefix(_))
+                    ))
+            {
+                return Err(CoreError::Invalid(
+                    "worktree_root must be absolute or relative without a drive prefix or root"
+                        .into(),
+                ));
+            }
+        }
         if let Some(base) = &self.base_ref {
             crate::git::validate_ref_argument(base)
                 .map_err(|error| CoreError::Invalid(error.to_string()))?;
@@ -93,6 +115,45 @@ impl ProjectWorkflow {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // S-SE-5
+    #[cfg(windows)]
+    #[test]
+    fn g2_project_root_rejects_drive_dependent_paths() {
+        for root in ["C:wt", "\\wt", "/wt", " C:wt "] {
+            let error = ProjectWorkflow {
+                worktree_root: Some(root.into()),
+                ..Default::default()
+            }
+            .validate()
+            .expect_err("drive-dependent worktree root must be refused");
+            assert!(error.to_string().contains("worktree_root"));
+        }
+        for root in ["wt", "../wt", "C:/wt", "\\\\host\\share\\wt"] {
+            ProjectWorkflow {
+                worktree_root: Some(root.into()),
+                ..Default::default()
+            }
+            .validate()
+            .unwrap();
+        }
+    }
+
+    // S-SE-5
+    #[test]
+    fn g2_project_root_rejects_blank_and_nul() {
+        for root in ["", " \t ", "wt\0bad"] {
+            assert!(
+                ProjectWorkflow {
+                    worktree_root: Some(root.into()),
+                    ..Default::default()
+                }
+                .validate()
+                .is_err(),
+                "accepted {root:?}"
+            );
+        }
+    }
 
     // S-SE-5: a project base is stable and cannot be interpreted as a Git option.
     #[test]
