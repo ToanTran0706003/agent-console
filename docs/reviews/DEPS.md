@@ -83,6 +83,6 @@ Windows certificate store, no OpenSSL to ship), keyring 3.6.3 with `windows-nati
 connection passwords). 44 crates enter `Cargo.lock`, all from crates.io.
 
 `cargo deny check advisories bans licenses sources` on `rust/db-r1`: advisories ok, bans ok, licenses ok (no new
-license: MIT / Apache-2.0 / BSD), sources ok. Duplicates 9 → 12, all warnings: base64 (0.21 under postgres-protocol, 0.22
-under Tauri), fallible-iterator (0.2 under postgres-protocol, 0.3 under rusqlite), windows-sys (keyring's 0.60 next to
+license: MIT / Apache-2.0 / BSD), sources ok. Duplicates 9 → 12, all warnings: base64 (0.22 under postgres-protocol, 0.23
+under Tauri's plist), fallible-iterator (0.2 under postgres-protocol, 0.3 under rusqlite), windows-sys (keyring's 0.60 next to
 our 0.61).
