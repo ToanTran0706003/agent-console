@@ -105,7 +105,7 @@ fn export_csv_and_json_match_2500_rows_of_server_text() {
                 .unwrap();
             let text = fs::read_to_string(path).unwrap();
             assert_eq!((done.rows, done.bytes), (2500, text.len() as u64));
-            assert!(!dir.path().join(format!("{name}.part")).exists());
+            assert!(no_part(dir.path()));
             if format == Csv {
                 let csv = csv_records(&text);
                 assert_eq!(csv[0], columns.map(|name| Some(name.to_owned())));
@@ -175,29 +175,28 @@ fn export_rejections_and_server_errors_clean_up_and_record_history() {
         let saved = pg.save(cluster.input("postgres")).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("result");
-        let part = dir.path().join("result.part");
         let rejected = ["DELETE FROM t", "COMMIT; SELECT 1", "SELECT 1; SELECT 2"];
         for sql in rejected {
             let error = pg.export(&saved.id, "postgres", sql, Csv, &path).await.unwrap_err();
             assert_eq!(error.kind, DbErrorKind::Invalid);
             assert_eq!(error.message, "export needs one SELECT, VALUES, TABLE or WITH … SELECT");
-            assert!(!path.exists() && !part.exists());
+            assert!(!path.exists() && no_part(dir.path()));
         }
         let error = pg.export(&saved.id, "postgres", "SELECT set_config('application_name', 'changed', false)", Csv, &path).await.unwrap_err();
         assert_eq!(error.kind, DbErrorKind::Invalid);
-        assert!(!path.exists() && !part.exists());
+        assert!(!path.exists() && no_part(dir.path()));
         let missing = dir.path().join("missing").join("result");
         assert_eq!(pg.export(&saved.id, "postgres", "SELECT 1", Csv, &missing).await.unwrap_err().kind, DbErrorKind::Invalid);
         let failed = "SELECT 1/0";
         let error = pg.export(&saved.id, "postgres", failed, Json, &path).await.unwrap_err();
         assert_eq!(error.sqlstate.as_deref(), Some("22012"));
-        assert!(!path.exists() && !part.exists());
+        assert!(!path.exists() && no_part(dir.path()));
 
         let late_failure = "SELECT 1 / (1001 - n) FROM generate_series(1, 1001) n";
         fs::write(&path, "keep this file").unwrap();
         let error = pg.export(&saved.id, "postgres", late_failure, Csv, &path).await.unwrap_err();
         assert_eq!(error.sqlstate.as_deref(), Some("22012"));
-        assert!(!part.exists());
+        assert!(no_part(dir.path()));
         assert_eq!(fs::read_to_string(&path).unwrap(), "keep this file");
 
         let success = "SELECT 1";
@@ -260,4 +259,15 @@ fn export_on_write_enabled_connection_is_read_only_and_closes_its_session() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     });
+}
+
+/// No export left a temporary `<name>.<id>.part` file behind.
+fn no_part(dir: &std::path::Path) -> bool {
+    fs::read_dir(dir).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".part")
+    })
 }

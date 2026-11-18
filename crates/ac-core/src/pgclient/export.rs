@@ -164,7 +164,8 @@ async fn part_path(path: &Path) -> Result<PathBuf, DbError> {
     if !fs::metadata(parent).await.is_ok_and(|info| info.is_dir()) {
         return Err(DbError::invalid("Export parent folder must exist"));
     }
-    name.push(".part");
+    // unique per export, so no export's target can be another export's temporary file
+    name.push(format!(".{}.part", crate::ids::new_id()));
     Ok(path.with_file_name(name))
 }
 
@@ -182,6 +183,7 @@ async fn export_cursor(
         .batch_execute(
             "SET standard_conforming_strings = on;
              SET default_transaction_read_only = on;
+             SET statement_timeout = '5min';
              BEGIN READ ONLY",
         )
         .await?;
