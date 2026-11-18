@@ -1,10 +1,8 @@
 //! The SQL script lexer, statement classifier and read-only guard (S-DB-3, docs/design/DB_CLIENT.md §5): what a
 //! script is, and whether it may run, decided before anything is sent to a server. Pure text work, no database.
 //!
-//! The guard is the security boundary of read-only mode, so it has no false negatives; a harmless script it refuses
-//! (a false positive) is the accepted price. Where this lexer and the server's could disagree, this one sees more
-//! code, never less: a plain string has no backslash escape (the server's default; with `standard_conforming_strings`
-//! off it reads even more as string), and anything PostgreSQL might take for whitespace is whitespace here.
+//! The guard rejects syntax it cannot safely read. A harmless script may be refused to keep ambiguous syntax from
+//! reaching the server.
 //!
 //! Run each statement [`check`] returns on its own, as exactly the text `sql[from..to]` (UTF-16 units): that text
 //! lexes alone the way it did inside the script.
@@ -66,6 +64,11 @@ pub enum DbRejectReason {
     SessionChange,
     /// Something an agent may never do: notifications, advisory locks, server files, other connections.
     AgentForbidden,
+    /// Syntax the guard cannot read safely.
+    Unsupported,
+    /// In a read-only run, a call whose effect a ROLLBACK does not undo: a session advisory lock, another connection
+    /// (`dblink…`), a server file (`lo_import`, `lo_export`).
+    OutsideTransaction,
 }
 
 /// The first thing `check` found wrong with a script; nothing of it was run.
@@ -84,7 +87,7 @@ pub struct DbRejection {
 
 /// The statements of a script, in order. Empty ones (only whitespace and comments) are dropped.
 pub fn split(sql: &str) -> Vec<DbStatement> {
-    let toks = lex(sql);
+    let toks = lex(sql, false);
     let mut utf16 = Utf16::new(sql);
     statements(sql, &toks)
         .map(|s| describe(s, &mut utf16))
@@ -102,16 +105,28 @@ pub fn cursor_ok(stmt: &DbStatement) -> bool {
 
 /// The statements of the script when it may run under `guard`; otherwise the first thing wrong with it. Nothing of
 /// a refused script is to be sent to the server.
+///
+/// The caller must run the script on a session with `standard_conforming_strings = on` and `client_encoding = UTF8`.
+/// The engine sets and verifies both.
 pub fn check(sql: &str, guard: DbGuard) -> Result<Vec<DbStatement>, DbRejection> {
-    let toks = lex(sql);
+    const MAX_SCRIPT_UNITS: usize = 1_000_000;
+    if sql.encode_utf16().take(MAX_SCRIPT_UNITS + 1).count() > MAX_SCRIPT_UNITS {
+        return Err(DbRejection {
+            statement: 0,
+            from: 0,
+            to: 0,
+            reason: DbRejectReason::Unsupported,
+            token: String::new(),
+        });
+    }
+    let toks = lex(sql, true);
     let mut utf16 = Utf16::new(sql);
     let found: Vec<(Stmt, DbStatement)> = statements(sql, &toks)
         .map(|s| (s, describe(s, &mut utf16)))
         .collect();
     let several = found.len() > 1;
     for (index, (s, described)) in found.iter().enumerate() {
-        let alone_among_many = several && described.kind == DbStatementKind::Alone;
-        if let Some((at, reason)) = violation(*s, guard, alone_among_many) {
+        if let Some((at, reason)) = violation(*s, guard, described.kind, several) {
             let token = s.toks[at];
             return Err(DbRejection {
                 statement: u32::try_from(index).unwrap_or(u32::MAX),
@@ -127,9 +142,9 @@ pub fn check(sql: &str, guard: DbGuard) -> Result<Vec<DbStatement>, DbRejection>
 
 /// What `SET` and `RESET` may not touch in a read-only run: the transaction mode and the role (DB_CLIENT.md §5),
 /// the client encoding (under a multi-byte one such as SJIS a backslash this lexer took for an escape can be half
-/// of a character to the server), and the statement forms that have no setting name: SET TRANSACTION, SET SESSION
-/// CHARACTERISTICS, SET SESSION AUTHORIZATION, RESET ALL, SET NAMES.
-const SESSION_NAMES: [&str; 14] = [
+/// of a character to the server), string lexing settings, and the statement forms that have no setting name:
+/// SET TRANSACTION, SET SESSION CHARACTERISTICS, SET SESSION AUTHORIZATION, RESET ALL, SET NAMES.
+const SESSION_NAMES: [&str; 17] = [
     "default_transaction_read_only",
     "transaction_read_only",
     "default_transaction_isolation",
@@ -139,6 +154,9 @@ const SESSION_NAMES: [&str; 14] = [
     "session_authorization",
     "role",
     "client_encoding",
+    "standard_conforming_strings",
+    "backslash_quote",
+    "escape_string_warning",
     "transaction",
     "characteristics",
     "authorization",
@@ -181,12 +199,34 @@ fn agent_function(name: &str) -> bool {
             && name.contains("lock"))
 }
 
+/// What a ROLLBACK leaves behind: a session advisory lock (the `_xact_` ones end with the transaction), a write
+/// through another connection, a server file. Functions a user's own code calls inside a view or function are out
+/// of reach of any lexer: the role's privileges are the real guarantee (DB_CLIENT.md §3).
+fn outside_transaction(name: &str) -> bool {
+    name.starts_with("dblink")
+        || name == "lo_import"
+        || name == "lo_export"
+        || (agent_function(name) && name.contains("advisory") && !name.contains("xact"))
+}
+
 /// What is wrong with the statement under `guard`: the index of the offending token and why.
-fn violation(s: Stmt, guard: DbGuard, alone_among_many: bool) -> Option<(usize, DbRejectReason)> {
+fn violation(
+    s: Stmt,
+    guard: DbGuard,
+    kind: DbStatementKind,
+    several: bool,
+) -> Option<(usize, DbRejectReason)> {
     use DbRejectReason::{
         AgentForbidden, Call, Copy, DoBlock, MustRunAlone, SessionChange, TransactionControl,
+        Unsupported,
     };
-    let f = s.lead();
+    if let Some(at) = s.toks.iter().enumerate().find_map(|(i, t)| {
+        (t.kind == Kind::Unsupported || (guard != DbGuard::Write && s.is_word(i, "uescape")))
+            .then_some(i)
+    }) {
+        return Some((at, Unsupported));
+    }
+    let f = s.lead().min(s.toks.len() - 1);
     let command = s.word(f).map(str::to_ascii_lowercase).unwrap_or_default();
     let command = command.as_str();
     // only the first word of a statement counts: the END of a CASE is just an END
@@ -198,14 +238,13 @@ fn violation(s: Stmt, guard: DbGuard, alone_among_many: bool) -> Option<(usize, 
         return Some((f, TransactionControl));
     }
     if guard == DbGuard::Write {
-        return alone_among_many.then_some((f, MustRunAlone));
+        return (several && kind == DbStatementKind::Alone).then_some((f, MustRunAlone));
     }
     let agent = guard == DbGuard::Agent;
     match command {
         "copy" => return Some((f, Copy)),
         "call" => return Some((f, Call)),
         "do" => return Some((f, DoBlock)),
-        "listen" | "notify" | "unlisten" if agent => return Some((f, AgentForbidden)),
         "set" | "reset" => {
             let mut at = f + 1;
             while s.is_word(at, "session") || s.is_word(at, "local") {
@@ -222,6 +261,9 @@ fn violation(s: Stmt, guard: DbGuard, alone_among_many: bool) -> Option<(usize, 
         "discard" if s.is_word(f + 1, "all") => return Some((f, SessionChange)),
         _ => {}
     }
+    if agent && kind != DbStatementKind::Read {
+        return Some((f, AgentForbidden));
+    }
     // a call of a function: a name, quoted or not, then `(`, anywhere in the statement
     (0..s.toks.len()).find_map(|i| {
         if !s.is_sym(i + 1, b'(') {
@@ -230,6 +272,8 @@ fn violation(s: Stmt, guard: DbGuard, alone_among_many: bool) -> Option<(usize, 
             Some((i, SessionChange))
         } else if agent && s.named(i, agent_function) {
             Some((i, AgentForbidden))
+        } else if s.named(i, outside_transaction) {
+            Some((i, DbRejectReason::OutsideTransaction))
         } else {
             None
         }
@@ -258,8 +302,21 @@ fn classify(s: Stmt) -> (DbStatementKind, String) {
         if let Some(word) = s.word(at) {
             keyword = format!("{keyword} {}", word.to_ascii_uppercase());
             object = Some(word.to_ascii_lowercase());
+            let suffix = match object.as_deref() {
+                Some("materialized") if s.is_word(at + 1, "view") => " VIEW",
+                Some("foreign") if s.is_word(at + 1, "table") => " TABLE",
+                Some("foreign") if s.is_word(at + 1, "data") && s.is_word(at + 2, "wrapper") => {
+                    " DATA WRAPPER"
+                }
+                Some("event") if s.is_word(at + 1, "trigger") => " TRIGGER",
+                Some("text") if s.is_word(at + 1, "search") => " SEARCH",
+                Some("access") if s.is_word(at + 1, "method") => " METHOD",
+                _ => "",
+            };
+            keyword.push_str(suffix);
         }
     }
+    // Fail closed: EXPLAIN (ANALYZE FALSE) also counts as a write.
     let analyzes = || (f..s.toks.len()).any(|i| s.named(i, |n| n == "analyze" || n == "analyse"));
     let kind = match command.as_str() {
         "select" | "values" | "table" | "with" if reads_only(s) => Read,
@@ -273,8 +330,8 @@ fn classify(s: Stmt) -> (DbStatementKind, String) {
     (kind, keyword)
 }
 
-/// A SELECT-like statement that changes nothing: no data-modifying command anywhere in it (a column called
-/// `update` is a rare false positive), no INTO (it creates a table) and no row lock.
+/// A SELECT-like statement that changes nothing: no data-modifying command anywhere in it (an unquoted column
+/// alias named `update` is an accepted false positive), no INTO (it creates a table) and no row lock.
 fn reads_only(s: Stmt) -> bool {
     !(0..s.toks.len()).any(|i| {
         ["insert", "update", "delete", "merge", "into"]
@@ -344,8 +401,12 @@ enum Kind {
     Quoted,
     /// A `U&"quoted"` identifier: its name is spelled with escapes, which are not decoded.
     UQuoted,
-    /// A string literal of any kind, a dollar quote included.
+    /// A plain single-quoted or dollar-quoted string.
     Str,
+    /// A single-quoted E, U&, B or X literal, whose continuation would keep its prefix rules.
+    PrefixedStr,
+    /// A prefixed literal followed by a possible continuation. The checked lexer stops here.
+    Unsupported,
     /// A run of digits.
     Num,
     /// One punctuation character, `;` and `(` included.
@@ -433,28 +494,17 @@ fn is_ident(c: u8) -> bool {
 /// The tokens of a script, as PostgreSQL's lexer reads them (plain strings as with `standard_conforming_strings`
 /// on). Bytes from 0x80 on belong to names, so every token starts and ends on a character boundary. An unterminated
 /// string, quote or comment runs to the end of the script; no input panics or loops.
-fn lex(sql: &str) -> Vec<Tok> {
+fn lex(sql: &str, reject_continuations: bool) -> Vec<Tok> {
     let b = sql.as_bytes();
     let mut toks = Vec::new();
     let mut i = 0;
     while i < b.len() {
+        i = trivia_end(b, i);
+        if i == b.len() {
+            break;
+        }
         let start = i;
-        let kind = match b[i] {
-            c if c == b' ' || c.is_ascii_control() => {
-                i += 1;
-                continue;
-            }
-            b'-' if b.get(i + 1) == Some(&b'-') => {
-                // a line comment ends at CR as well as at LF
-                while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
-                    i += 1;
-                }
-                continue;
-            }
-            b'/' if b.get(i + 1) == Some(&b'*') => {
-                i = block_comment_end(b, i);
-                continue;
-            }
+        let mut kind = match b[i] {
             b'\'' => {
                 i = quoted_end(b, i, false);
                 Kind::Str
@@ -482,15 +532,15 @@ fn lex(sql: &str) -> Vec<Tok> {
             c if is_ident_start(c) => match (c, b.get(i + 1), b.get(i + 2)) {
                 (b'e' | b'E', Some(b'\''), _) => {
                     i = quoted_end(b, i + 1, true);
-                    Kind::Str
+                    Kind::PrefixedStr
                 }
                 (b'b' | b'B' | b'x' | b'X', Some(b'\''), _) => {
                     i = quoted_end(b, i + 1, false);
-                    Kind::Str
+                    Kind::PrefixedStr
                 }
                 (b'u' | b'U', Some(b'&'), Some(b'\'')) => {
                     i = quoted_end(b, i + 2, false);
-                    Kind::Str
+                    Kind::PrefixedStr
                 }
                 (b'u' | b'U', Some(b'&'), Some(b'"')) => {
                     i = quoted_end(b, i + 2, false);
@@ -508,13 +558,39 @@ fn lex(sql: &str) -> Vec<Tok> {
                 Kind::Sym(c)
             }
         };
+        if reject_continuations
+            && kind == Kind::PrefixedStr
+            && b.get(trivia_end(b, i)) == Some(&b'\'')
+        {
+            kind = Kind::Unsupported;
+        }
         toks.push(Tok {
             kind,
             start,
             end: i,
         });
+        if kind == Kind::Unsupported {
+            break;
+        }
     }
     toks
+}
+
+/// Skip whitespace and comments, including nested block comments.
+fn trivia_end(b: &[u8], mut i: usize) -> usize {
+    while let Some(&c) = b.get(i) {
+        match c {
+            c if c == b' ' || c.is_ascii_control() => i += 1,
+            b'-' if b.get(i + 1) == Some(&b'-') => {
+                while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
+                    i += 1;
+                }
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => i = block_comment_end(b, i),
+            _ => break,
+        }
+    }
+    i
 }
 
 /// The end of the literal or quoted name whose opening quote is at `open`: a doubled quote stays inside it, and with
@@ -630,6 +706,144 @@ mod tests {
 
     // S-DB-3
     #[test]
+    fn hardening_rejects_uescape() {
+        let sql =
+            r#"select U&"set_config" UESCAPE '!' ('default_transaction_read_only','off',false)"#;
+        for guard in [G::ReadOnly, G::Agent] {
+            let rejection = check(sql, guard).unwrap_err();
+            assert_eq!(rejection.reason, R::Unsupported);
+            assert_eq!(rejection.token, "UESCAPE");
+            assert_eq!(rejection.from, at_utf16(sql, "UESCAPE"));
+            assert_eq!(rejection.to, rejection.from + 7);
+            assert!(check(
+                r#"SELECT "UESCAPE", 'UESCAPE', $$UESCAPE$$ /* UESCAPE */ -- UESCAPE"#,
+                guard,
+            )
+            .is_ok());
+        }
+        assert!(check(sql, G::Write).is_ok());
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_rejects_changes_to_string_lexing_settings() {
+        for sql in [
+            "SET standard_conforming_strings TO off",
+            r#"SET LOCAL "standard_conforming_strings" = 'off'"#,
+            "RESET standard_conforming_strings",
+            "select set_config('standard_conforming_strings','off',false)",
+            "SET backslash_quote TO off",
+            "RESET backslash_quote",
+            "SET escape_string_warning TO off",
+            "RESET escape_string_warning",
+        ] {
+            for guard in [G::ReadOnly, G::Agent] {
+                assert_eq!(
+                    reason(sql, guard),
+                    Some(R::SessionChange),
+                    "{guard:?}: {sql}"
+                );
+            }
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_rejects_prefixed_string_continuations() {
+        for sql in [
+            "SELECT E'a'\n'b'",
+            "SELECT e'a' /* outer /* nested */ */ -- line\r'b'",
+            "SELECT E'a' /* same line */ 'b'",
+            "SELECT U&'\\0061'\n'b'",
+            "SELECT B'1'\n'0'",
+            "SELECT X'A'\n'B'",
+        ] {
+            for guard in [G::ReadOnly, G::Agent, G::Write] {
+                let rejection = check(sql, guard).unwrap_err();
+                assert_eq!(rejection.reason, R::Unsupported, "{sql}");
+            }
+        }
+        for guard in [G::ReadOnly, G::Agent, G::Write] {
+            assert!(check("SELECT 'a'\n'b'", guard).is_ok());
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_stops_before_lexing_the_continued_string() {
+        let sql = concat!(r"SELECT E'a\''", "\n", r"'…\' ; COMMIT ; --'");
+        for guard in [G::ReadOnly, G::Agent, G::Write] {
+            let rejection = check(sql, guard).unwrap_err();
+            assert_eq!(rejection.reason, R::Unsupported);
+            assert_eq!(rejection.token, r"E'a\''");
+        }
+        let sql = "SELECT '😀'; SELECT E'a'\n'b'";
+        let rejection = check(sql, G::ReadOnly).unwrap_err();
+        let from = at_utf16(sql, "E'a'");
+        assert_eq!(
+            (rejection.statement, rejection.from, rejection.to),
+            (1, from, from + 4)
+        );
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_requires_agent_statements_to_be_reads() {
+        for sql in [
+            "CREATE RULE r AS ON SELECT TO t DO INSTEAD NOTIFY x",
+            "PREPARE p AS SELECT 1; EXECUTE p",
+            "SELECT pg_terminate_backend(1)",
+            "(",
+        ] {
+            assert_eq!(reason(sql, G::Agent), Some(R::AgentForbidden), "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_caps_the_script_in_utf16_units() {
+        let at_limit = format!("--{}", "😀".repeat(499_999));
+        assert_eq!(check(&at_limit, G::Write), Ok(vec![]));
+        let over_limit = format!("{at_limit}x");
+        for guard in [G::ReadOnly, G::Agent, G::Write] {
+            let rejection = check(&over_limit, guard).unwrap_err();
+            assert_eq!(rejection.reason, R::Unsupported);
+            assert_eq!(
+                (rejection.from, rejection.to, rejection.token.as_str()),
+                (0, 0, "")
+            );
+        }
+    }
+
+    // S-DB-3
+    #[test]
+    fn hardening_labels_multiword_object_types() {
+        for (sql, label) in [
+            ("DROP MATERIALIZED VIEW v", "DROP MATERIALIZED VIEW"),
+            (
+                "CREATE FOREIGN TABLE t (a int) SERVER s",
+                "CREATE FOREIGN TABLE",
+            ),
+            (
+                "CREATE EVENT /* c */ TRIGGER tr ON ddl_command_start",
+                "CREATE EVENT TRIGGER",
+            ),
+            ("CREATE TEXT SEARCH CONFIGURATION cfg", "CREATE TEXT SEARCH"),
+            (
+                "CREATE ACCESS METHOD m TYPE INDEX HANDLER h",
+                "CREATE ACCESS METHOD",
+            ),
+            (
+                "CREATE FOREIGN DATA WRAPPER w",
+                "CREATE FOREIGN DATA WRAPPER",
+            ),
+        ] {
+            assert_eq!(split(sql)[0].keyword, label, "{sql}");
+        }
+    }
+
+    // S-DB-3
+    #[test]
     fn splits_at_top_level_semicolons() {
         assert_eq!(
             texts("SELECT 1; SELECT 2;\n  UPDATE t SET a = 1"),
@@ -655,15 +869,16 @@ mod tests {
     #[test]
     fn a_big_script_is_split_and_checked_in_linear_time() {
         const LINE: &str = "INSERT INTO t VALUES ('Việt 😀');\n";
-        let sql = LINE.repeat(50_000);
+        let line = LINE.encode_utf16().count();
+        let count = 1_000_000 / line;
+        let sql = LINE.repeat(count);
         let started = std::time::Instant::now();
         let found = check(&sql, G::Write).unwrap();
         // a lookup that counted from the start of the script for each statement would take minutes
         assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
-        let line = LINE.encode_utf16().count() as u32;
-        assert_eq!(found.len(), 50_000);
-        assert_eq!(found[49_999].from, 49_999 * line);
-        assert_eq!(found[49_999].to, 50_000 * line - 2);
+        assert_eq!(found.len(), count);
+        assert_eq!(found[count - 1].from as usize, (count - 1) * line);
+        assert_eq!(found[count - 1].to as usize, count * line - 2);
         assert!(found
             .iter()
             .all(|s| s.kind == K::Write && s.keyword == "INSERT"));
@@ -1215,6 +1430,7 @@ mod tests {
         let tc = Some(R::TransactionControl);
         let sc = Some(R::SessionChange);
         let af = Some(R::AgentForbidden);
+        let ot = Some(R::OutsideTransaction);
         let mut cases = vec![
             // the DB_CLIENT.md section 5 bypass list
             ("COMMIT; DELETE FROM t", ReadOnly, tc),
@@ -1245,9 +1461,14 @@ mod tests {
             ("SET search_path = public", ReadOnly, None),
             ("SET search_path = public", Agent, sc),
             ("select dblink_exec('x')", Agent, af),
-            ("select dblink_exec('x')", ReadOnly, None),
+            ("select dblink_exec('x')", ReadOnly, ot),
             ("SELECT pg_advisory_xact_lock(1)", Agent, af),
             ("SELECT pg_advisory_xact_lock(1)", ReadOnly, None),
+            // a ROLLBACK does not undo these, so a read-only run refuses them too
+            ("SELECT pg_advisory_lock(1)", ReadOnly, ot),
+            ("SELECT pg_try_advisory_lock_shared(1)", ReadOnly, ot),
+            ("SELECT lo_export(1, 'x')", ReadOnly, ot),
+            ("SELECT * FROM dblink('a', 'b') AS t(x int)", ReadOnly, ot),
             ("LISTEN x", Agent, af),
             ("LISTEN x", ReadOnly, None),
             // transaction control, whatever follows, in every guard
@@ -1395,7 +1616,7 @@ mod tests {
             ("UPDATE t SET a = 1; DELETE FROM t; CREATE TABLE x (a int)", Write, None),
             ("REINDEX TABLE t; CLUSTER t; DISCARD TEMP; SELECT 1", Write, None),
             ("VACUUM t; SELECT 1", ReadOnly, None),
-            ("VACUUM t; SELECT 1", Agent, None),
+            ("VACUUM t; SELECT 1", Agent, af),
         ];
         // what changes how the server reads the script, or resets the session, is not for read-only runs
         for sql in [
