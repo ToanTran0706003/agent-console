@@ -44,6 +44,15 @@ import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
+import type { DbExplain } from "../bindings/DbExplain";
+import type { DbExportDone } from "../bindings/DbExportDone";
+import type { DbExportFormat } from "../bindings/DbExportFormat";
+import type { DbHistoryEntry } from "../bindings/DbHistoryEntry";
+import type { DbPage } from "../bindings/DbPage";
+import type { DbRun } from "../bindings/DbRun";
+import type { DbStatement } from "../bindings/DbStatement";
+
+export type SavePathFilter = { name: string; extensions: string[] };
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
@@ -246,6 +255,8 @@ export interface Api {
   // ---- M4 composer: files ----
   /** The native file picker, several files at once. Resolves with their paths, `[]` when the user cancels. */
   pickFiles(): Promise<string[]>;
+  /** Opens the native save dialog with a suggested filename. Resolves with null on cancellation. */
+  pickSavePath(defaultName: string, filters: SavePathFilter[]): Promise<string | null>;
   /**
    * Reads clipboard file and folder paths in clipboard order, or saves a clipboard image as a PNG and returns its path.
    * Returns `[]` if neither is present. Leaves the clipboard untouched.
@@ -310,4 +321,19 @@ export interface Api {
   dbTableInfo(connectionId: string, database: string, schema: string, name: string): Promise<DbTableInfo>;
   /** The SQL that recreates an object. `signature` picks one overload of a routine; `null` is fine when there is only one. */
   dbObjectDdl(connectionId: string, database: string, schema: string, name: string, kind: DbObjectKind, signature: string | null): Promise<string>;
+
+  /** Splits SQL into statements with UTF-16 ranges without contacting a database. */
+  dbSplit(sql: string): Promise<DbStatement[]>;
+  /** Runs a guarded script or returns an EXPLAIN JSON plan. One run may be active per tab. */
+  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun>;
+  /** Fetches up to 1,000 more rows from the last result. Rejects with expired after five idle minutes. */
+  dbFetch(tabId: string): Promise<DbPage>;
+  /** Cancels the active run, which rejects with cancelled. */
+  dbCancel(tabId: string): Promise<null>;
+  /** Closes the tab and releases its active run and cursor. */
+  dbCloseTab(tabId: string): Promise<null>;
+  /** Returns up to 500 history entries, newest first, optionally older than the given entry ID. */
+  dbHistory(connectionId: string, limit: number, before: string | null): Promise<DbHistoryEntry[]>;
+  /** Exports a query in CSV or JSON to the path chosen in the save dialog. */
+  dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone>;
 }

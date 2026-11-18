@@ -40,7 +40,7 @@ it.each([
 
 // S-DB-2
 it("passes a DbError rejection through unchanged", async () => {
-  const error: DbError = { kind: "server", message: "server text", sqlstate: "XX000", detail: null, hint: null, position: 2 };
+  const error: DbError = { kind: "server", message: "server text", sqlstate: "XX000", detail: null, hint: null, position: 2, rejection: null };
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke: vi.fn().mockRejectedValue(error) });
   await expect(api.dbDatabases(connectionId)).rejects.toBe(error);
 });

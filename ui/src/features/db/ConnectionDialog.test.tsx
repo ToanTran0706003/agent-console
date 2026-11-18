@@ -178,7 +178,7 @@ it("validates required fields and port before making a save call", () => {
 it("shows a rejected save at the top and focuses the invalid field", async () => {
   const { api, onSaved } = open();
   fill();
-  api.dbFailNext = { kind: "invalid", message: "host must not be empty", sqlstate: null, detail: null, hint: null, position: null };
+  api.dbFailNext = { kind: "invalid", message: "host must not be empty", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
   click("Lưu");
   expect(await screen.findByRole("alert")).toHaveTextContent("Thông tin chưa hợp lệ");
   expect(field("Máy chủ")).toHaveFocus();

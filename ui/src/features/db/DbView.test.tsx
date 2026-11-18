@@ -125,7 +125,7 @@ test("closing the last tab focuses the filter when there are no tree rows", asyn
 test("keyboard schema retry returns focus to the schema and keeps arrow navigation", async () => {
   const { api, user } = await openDb();
   await expand("banhang");
-  api.dbFailNext = { kind: "database", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null };
+  api.dbFailNext = { kind: "database", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
   await expand("public");
   const failure = await screen.findByRole("alert");
   within(failure).getByRole("button", { name: "Thử lại" }).focus();
@@ -253,7 +253,7 @@ test("shows the translated connection failure with raw detail and retries it", a
   const list = api.dbConnectionsList.bind(api);
   vi.spyOn(api, "dbConnectionsList").mockImplementationOnce(async () => {
     const saved = await list();
-    api.dbFailNext = { kind: "connect", message: "connection refused (os error 10061)", sqlstate: null, detail: null, hint: null, position: null };
+    api.dbFailNext = { kind: "connect", message: "connection refused (os error 10061)", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
     return saved;
   });
   await openDb(api);
@@ -293,7 +293,7 @@ test("retries an individual schema and collapses the tree on disconnect, then re
   const { api } = await openDb();
   await expand("banhang");
   const schema = await findRow("public");
-  api.dbFailNext = { kind: "database", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null };
+  api.dbFailNext = { kind: "database", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null, rejection: null };
   fireEvent.click(schema);
   const problem = within(await screen.findByRole("alert"));
   expect(problem.getByText("catalog unavailable")).toBeInTheDocument();
