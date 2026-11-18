@@ -63,6 +63,11 @@ function matches(c: Combo, e: KeyboardEvent): boolean {
   return (/^[a-z]$/.test(c.key) && !c.mod && !c.ctrl && !c.meta && !c.alt) || !e.shiftKey;
 }
 
+/** Share effective-binding resolution and exact modifier matching with contextual capture listeners. */
+export function matchesHotkey(combo: string, event: KeyboardEvent, actionId?: string): boolean {
+  return resolveCombo(combo, actionId)?.some(value => matches(parse(value), event)) ?? false;
+}
+
 /**
  * The key belongs to an IME (Microsoft Vietnamese Telex, Japanese, Chinese): Enter confirms the composition and Esc cancels
  * it, so neither may send, submit, close or run a shortcut (S-GL-10). Chromium marks such a key `isComposing` while the
@@ -89,7 +94,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
-    if (!resolveCombo(combo, opts.actionId)?.some(value => matches(parse(value), e))) continue;
+    if (!matchesHotkey(combo, e, opts.actionId)) continue;
     e.preventDefault();
     if (terminal) e.stopImmediatePropagation();
     handler(e);

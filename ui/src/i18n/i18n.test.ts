@@ -17,7 +17,7 @@ test("Vietnamese tables use Agent terminology and no table names the reference a
   const fragments = import.meta.glob<{ default: Record<string, string> }>("./**/*.vi.ts", { eager: true });
   const tables = { "./vi.ts": baseVi, ...Object.fromEntries(Object.entries(fragments).map(([path, module]) => [path, module.default])) };
   const violations = Object.entries(tables).flatMap(([path, table]) => Object.entries(table)
-    .filter(([, value]) => /tác tử|orca/i.test(value)).map(([key, value]) => `${path}: ${key}: ${value}`));
+    .filter(([, value]) => /tác tử|tác nhân|orca/i.test(value)).map(([key, value]) => `${path}: ${key}: ${value}`));
   expect(violations).toEqual([]);
   for (const [path, table] of Object.entries({ en, ...Object.fromEntries(Object.entries(settingsEn).map(([path, module]) => [path, module.default])) })) {
     expect(Object.entries(table).filter(([, value]) => /orca/i.test(value)), path).toEqual([]);
