@@ -80,33 +80,46 @@ function WorktreeRows({ settings, save: saveSettings, errors: settingsErrors }: 
 function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
-  const sessions = useSessions(s => s.byId);
   const [models, setModels] = useState<AgentModel[]>([]);
   const [catalogError, setCatalogError] = useState("");
-  const ids = Object.values(sessions).filter(s => s.agent === agent && s.mode === "chat").map(s => s.id).sort().join("\0");
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const modelSelect = useRef<HTMLSelectElement>(null);
+  const focusAfterRetry = useRef(false);
   useEffect(() => {
     let live = true;
-    const load = async () => {
-      const catalogs = await Promise.all(ids ? ids.split("\0").map(id => api.sessionModels(id)) : []);
-      if (live) { setModels([...new Map(catalogs.flat().map(m => [m.value, m])).values()]); setCatalogError(""); }
+    let request = 0;
+    setLoading(true); setCatalogError("");
+    const load = () => {
+      const current = ++request;
+      void api.agentModels(agent).then(catalog => {
+        if (live && current === request) { setModels(catalog); setCatalogError(""); }
+      }).catch(error => { if (live && current === request) setCatalogError(errorText(error)); })
+        .finally(() => { if (live && current === request) setLoading(false); });
     };
-    void load().catch(error => { if (live) setCatalogError(errorText(error)); });
-    const off = api.on("models-changed", () => void load().catch(error => { if (live) setCatalogError(errorText(error)); }));
+    const off = api.on("models-changed", () => load());
+    load();
     return () => { live = false; off(); };
-  }, [api, ids]);
+  }, [api, agent, attempt]);
+  useEffect(() => {
+    if (!loading && focusAfterRetry.current) {
+      modelSelect.current?.focus();
+      focusAfterRetry.current = false;
+    }
+  }, [loading]);
   const model = value.default_model[agent];
   const selected = models.find(m => model === null ? m.is_default : m.value === model);
   const efforts = selected?.supported_efforts ?? [];
   const label = t(`settings.g2.${agent}Model`), effortLabel = t(`settings.g2.${agent}Effort`);
   return <>
-    {catalogError && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{catalogError}</p>}
-    {(models.length > 0 || model !== null) && <SettingsRow id={`worktree.${agent}.model`} label={label} description={t("settings.g2.modelDescription")} error={errors.model}>
-      <select id={`worktree.${agent}.model`} className="select" aria-label={label} value={model ?? ""} onChange={e => { const next = e.target.value || null; void save("model", latest => ({ default_model: { ...latest.default_model, [agent]: next }, default_effort: { ...latest.default_effort, [agent]: null } })); }}>
-        <option value="">{t("settings.g2.agentDefault")}</option>
-        {model !== null && !models.some(m => m.value === model) && <option value={model}>{model}</option>}
+    <SettingsRow id={`worktree.${agent}.model`} label={label} description={t("settings.g2.modelDescription")} error={catalogError || errors.model}>
+      <select ref={modelSelect} id={`worktree.${agent}.model`} className="select" aria-label={label} aria-busy={loading} disabled={loading} value={model ?? ""} onChange={e => { const next = e.target.value || null; void save("model", latest => ({ default_model: { ...latest.default_model, [agent]: next }, default_effort: { ...latest.default_effort, [agent]: null } })); }}>
+        <option value="">{t(loading ? "settings.agentModels.loading" : "settings.g2.agentDefault")}</option>
+        {model !== null && !models.some(m => m.value === model) && <option value={model}>{loading || catalogError ? model : t("settings.agentModels.unlisted", { model })}</option>}
         {models.map(m => <option key={m.value} value={m.value}>{m.display_name}</option>)}
       </select>
-    </SettingsRow>}
+      {catalogError && <button type="button" className="btn btn-ghost btn-xs" onClick={() => { focusAfterRetry.current = true; setAttempt(n => n + 1); }}><Icon name="refresh" size={12} />{t("settings.agentModels.retry")}</button>}
+    </SettingsRow>
     {(efforts.length > 0 || value.default_effort[agent] !== null) && <SettingsRow id={`worktree.${agent}.effort`} label={effortLabel} description={t("settings.g2.effortDescription")} error={errors.effort}>
       <select id={`worktree.${agent}.effort`} className="select" aria-label={effortLabel} value={value.default_effort[agent] ?? ""} onChange={e => { const next = e.target.value || null; void save("effort", latest => ({ default_effort: { ...latest.default_effort, [agent]: next } })); }}>
         <option value="">{t("settings.g2.agentDefault")}</option>

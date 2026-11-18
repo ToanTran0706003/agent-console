@@ -7,9 +7,122 @@ import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../SettingsPage";
 import { settingsRegistry } from "../../registry";
 import css from "./projects.css?raw";
+import type { AgentModel } from "../../../../bindings/AgentModel";
 
 beforeEach(() => setLanguage("en"));
 const writes = (api: FakeApi) => api.calls.filter(c => c.name === "settingsSet");
+
+// S-SE-5: discoveries refresh the open pane without interrupting its model control.
+it("refreshes models after events, ignores stale replies and unsubscribes on unmount", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  const catalog = mock.spyOn(api, "agentModels").mockResolvedValue([]);
+  const { unmount } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const model = await screen.findByRole("combobox", { name: "Claude Code default model" });
+  await waitFor(() => expect(model).toBeEnabled());
+  const pending: ((models: AgentModel[]) => void)[] = [];
+  catalog.mockImplementation(agent => agent === "claude" ? new Promise(resolve => pending.push(resolve)) : Promise.resolve([]));
+  act(() => api.emit("models-changed", { session_id: "session", models: [] }));
+  expect(catalog).toHaveBeenCalledTimes(4);
+  expect(model).toBeEnabled();
+  expect(model).toHaveAttribute("aria-busy", "false");
+  expect(within(model).getByRole("option", { name: "Agent default" })).toBeInTheDocument();
+  act(() => api.emit("models-changed", { session_id: "session", models: [] }));
+  const discovered: AgentModel = { value: "discovered", display_name: "Discovered model", is_default: false, supported_efforts: [], default_effort: null };
+  await act(async () => pending[1]!([discovered]));
+  expect(within(model).getByRole("option", { name: "Discovered model" })).toBeInTheDocument();
+  await act(async () => pending[0]!([]));
+  expect(within(model).getByRole("option", { name: "Discovered model" })).toBeInTheDocument();
+  unmount();
+  catalog.mockClear();
+  act(() => api.emit("models-changed", { session_id: "session", models: [] }));
+  expect(catalog).not.toHaveBeenCalled();
+});
+
+// S-SE-5: a keyboard retry returns focus to the usable model control.
+it("focuses the model select after keyboard Retry settles", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  const real = api.agentModels.bind(api);
+  mock.spyOn(api, "agentModels").mockRejectedValueOnce(new Error("catalog unavailable")).mockImplementation(real);
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const retry = await screen.findByRole("button", { name: "Retry model list" });
+  retry.focus();
+  expect(retry).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const model = screen.getByRole("combobox", { name: "Claude Code default model" });
+  await waitFor(() => expect(model).toBeEnabled());
+  expect(model).toHaveFocus();
+});
+
+// S-SE-4 S-SE-5: defaults use agent catalogs without a live session; cache lasts for this pane.
+it("loads each agent catalog offline once and saves catalog model and effort defaults", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  const catalog = mock.spyOn(api, "agentModels").mockImplementation(async agent => [{ value: `${agent}-model`, display_name: `${agent} catalog`, supported_efforts: ["high"], default_effort: "high", is_default: true }]);
+  const live = mock.spyOn(api, "sessionModels");
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const model = await screen.findByRole("combobox", { name: "Claude Code default model" });
+  await within(model).findByRole("option", { name: "claude catalog" });
+  expect(within(screen.getByRole("combobox", { name: "Codex default model" })).getByRole("option", { name: "codex catalog" })).toBeInTheDocument();
+  await user.selectOptions(model, "claude-model");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Claude Code default effort" }), "high");
+  await waitFor(() => expect(api.seed.settings.worktree.default_effort.claude).toBe("high"));
+  expect(api.seed.settings.worktree.default_model.claude).toBe("claude-model");
+  expect(catalog.mock.calls).toEqual([["claude"], ["codex"]]);
+  expect(live).not.toHaveBeenCalled();
+});
+
+// S-SE-4 S-SE-5: loading preserves the same model control and saved selection (C1).
+it("keeps a disabled model control while loading then marks saved models outside the list", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  api.seed.settings.worktree.default_model.claude = "saved-model";
+  let release = () => {};
+  const gate = new Promise<[]>(resolve => { release = () => resolve([]); });
+  mock.spyOn(api, "agentModels").mockReturnValue(gate);
+  renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const model = await screen.findByRole("combobox", { name: "Claude Code default model" });
+  expect(model).toBeDisabled();
+  expect(model).toHaveValue("saved-model");
+  expect(model).toHaveAttribute("aria-busy", "true");
+  await act(async () => release());
+  expect(model).toBeEnabled();
+  expect(model).toHaveValue("saved-model");
+  expect(within(model).getByRole("option", { selected: true })).toHaveTextContent("saved-model (not in the list)");
+});
+
+// S-SE-4 S-SE-5: catalog errors offer an independent retry with icon and text.
+it("retries a failed agent catalog without reloading the other agent", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  const real = api.agentModels.bind(api);
+  const catalog = mock.spyOn(api, "agentModels").mockRejectedValueOnce(new Error("catalog unavailable")).mockImplementation(real);
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("catalog unavailable");
+  expect(alert.querySelector("svg")).not.toBeNull();
+  await user.click(screen.getByRole("button", { name: "Retry model list" }));
+  await waitFor(() => expect(screen.queryByText("catalog unavailable")).toBeNull());
+  expect(await screen.findByRole("option", { name: "Sonnet" })).toBeInTheDocument();
+  expect(catalog.mock.calls).toEqual([["claude"], ["codex"], ["claude"]]);
+});
+
+// S-SE-4 S-SE-5: an empty catalog always permits the agent default and clearing a saved model.
+it("falls back to agent default with an empty catalog without writing settings on load", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [];
+  api.seed.settings.worktree.default_model.claude = "old-model";
+  mock.spyOn(api, "agentModels").mockResolvedValue([]);
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const codex = await screen.findByRole("combobox", { name: "Codex default model" });
+  await waitFor(() => expect(codex).toBeEnabled());
+  expect(codex).toHaveValue("");
+  expect(within(codex).getAllByRole("option")).toHaveLength(1);
+  expect(writes(api)).toHaveLength(0);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Claude Code default model" }), "");
+  await waitFor(() => expect(api.seed.settings.worktree.default_model.claude).toBeNull());
+});
 
 // S-SE-5
 describe("S-SE-5 worktree and project settings", () => {
