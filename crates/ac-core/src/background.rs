@@ -17,6 +17,16 @@ pub const MAX_STATIC_PIXELS: u32 = 8_294_400;
 pub const MAX_ANIMATED_PIXELS: u32 = 2_073_600;
 pub const MAX_SIDE: u32 = 7680;
 
+const SOURCE_NAME_FORMAT_AND_SEPARATORS: &[char] = &[
+    '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}',
+    '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}',
+    '\u{feff}', '\u{2028}', '\u{2029}',
+];
+
+pub(crate) fn invalid_source_name_char(c: char) -> bool {
+    c.is_control() || SOURCE_NAME_FORMAT_AND_SEPARATORS.contains(&c)
+}
+
 pub fn is_background_name(name: &str) -> bool {
     let Some(rest) = name.strip_prefix("bg-") else {
         return false;
@@ -110,20 +120,29 @@ impl BackgroundService {
     }
 
     pub fn import(&self, path: &Path) -> Result<Settings> {
+        self.import_with_reader(path, |path| {
+            read_bounded(open_regular(path, true)?, MAX_ANIMATED_BYTES)
+        })
+    }
+
+    fn import_with_reader(
+        &self,
+        path: &Path,
+        read_source: impl FnOnce(&Path) -> Result<Vec<u8>>,
+    ) -> Result<Settings> {
         if !path.is_absolute() {
             return Err(BackgroundError::new(
                 BackgroundErrorKind::Invalid,
                 "background path must be absolute",
             ));
         }
+        let data = read_source(path)?;
+        let info = inspect(&data)?;
         let _lock = self
             .settings
             .background_lock
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let file = open_regular(path)?;
-        let data = read_bounded(file, MAX_ANIMATED_BYTES)?;
-        let info = inspect(&data)?;
         let mut settings = self.settings.get().map_err(BackgroundError::save)?;
         let old = settings.background.file.clone();
         let folder = self.folder(true)?;
@@ -152,7 +171,7 @@ impl BackgroundService {
             .unwrap_or_default()
             .to_string_lossy()
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !invalid_source_name_char(*c))
             .take(120)
             .collect();
         block.animated = info.animated;
@@ -182,7 +201,6 @@ impl BackgroundService {
             .unwrap_or_else(PoisonError::into_inner);
         let mut settings = self.settings.get().map_err(BackgroundError::save)?;
         let old = settings.background.file.clone();
-        let folder = self.folder(false)?;
         let block = &mut settings.background;
         block.file.clear();
         block.source_name.clear();
@@ -195,6 +213,13 @@ impl BackgroundService {
             .settings
             .save_background(settings.background)
             .map_err(BackgroundError::save)?;
+        let folder = match self.folder(false) {
+            Ok(folder) => folder,
+            Err(error) => {
+                tracing::warn!("could not delete cleared background: {error}");
+                return Ok(saved);
+            }
+        };
         if folder.present && is_background_name(&old) {
             let _ = fs::remove_file(folder.join(old));
         }
@@ -226,7 +251,7 @@ impl BackgroundService {
             ));
         }
         // Only stored, validated state contributes a path component.
-        let file = open_regular(&folder.join(&current.file))?;
+        let file = open_regular(&folder.join(&current.file), false)?;
         let cap = if current.animated {
             MAX_ANIMATED_BYTES
         } else {
@@ -266,15 +291,21 @@ impl BackgroundService {
             .background
             .file;
         for entry in entries {
-            let entry = entry.map_err(BackgroundError::io)?;
-            let metadata = fs::symlink_metadata(entry.path()).map_err(BackgroundError::io)?;
-            // Never recurse, and never open a reparse point (including junctions).
-            if metadata.is_file()
-                && !is_link(&metadata)
-                && !(is_background_name(&current)
-                    && entry.file_name() == std::ffi::OsStr::new(&current))
-            {
-                fs::remove_file(entry.path()).map_err(BackgroundError::io)?;
+            let result: Result<()> = (|| {
+                let entry = entry.map_err(BackgroundError::io)?;
+                let metadata = fs::symlink_metadata(entry.path()).map_err(BackgroundError::io)?;
+                // Never recurse, and never open a reparse point (including junctions).
+                if metadata.is_file()
+                    && !is_link(&metadata)
+                    && !(is_background_name(&current)
+                        && entry.file_name() == std::ffi::OsStr::new(&current))
+                {
+                    fs::remove_file(entry.path()).map_err(BackgroundError::io)?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                tracing::warn!("could not sweep background entry: {error}");
             }
         }
         Ok(())
@@ -365,7 +396,7 @@ fn is_link(metadata: &fs::Metadata) -> bool {
     }
 }
 
-fn open_regular(path: &Path) -> Result<fs::File> {
+fn open_regular(path: &Path, source: bool) -> Result<fs::File> {
     let metadata = fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             BackgroundError::new(BackgroundErrorKind::NotFound, e)
@@ -373,10 +404,17 @@ fn open_regular(path: &Path) -> Result<fs::File> {
             BackgroundError::io(e)
         }
     })?;
-    if !metadata.is_file() || is_link(&metadata) {
+    // Sources may be Cloud Files placeholders; stored files must never be reparse points.
+    if !metadata.is_file() || metadata.file_type().is_symlink() || (!source && is_link(&metadata)) {
         return Err(BackgroundError::new(
             BackgroundErrorKind::NotFound,
             "background is not a regular file",
+        ));
+    }
+    if metadata.len() == 0 {
+        return Err(BackgroundError::new(
+            BackgroundErrorKind::Corrupt,
+            "background is empty",
         ));
     }
     let mut options = fs::OpenOptions::new();
@@ -388,7 +426,13 @@ fn open_regular(path: &Path) -> Result<fs::File> {
     } // FILE_FLAG_OPEN_REPARSE_POINT
     let file = options.open(path).map_err(BackgroundError::io)?;
     let metadata = file.metadata().map_err(BackgroundError::io)?;
-    if !metadata.is_file() || is_link(&metadata) {
+    if !metadata.is_file()
+        || if source {
+            source_is_link(&file, &metadata)?
+        } else {
+            is_link(&metadata)
+        }
+    {
         return Err(BackgroundError::new(
             BackgroundErrorKind::NotFound,
             "background is not a regular file",
@@ -397,8 +441,59 @@ fn open_regular(path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+fn source_is_link(file: &fs::File, metadata: &fs::Metadata) -> Result<bool> {
+    if metadata.file_type().is_symlink() {
+        return Ok(true);
+    }
+    #[cfg(windows)]
+    if is_link(metadata) {
+        use std::{ffi::c_void, os::windows::io::AsRawHandle};
+        #[repr(C)]
+        struct AttributeTagInfo {
+            attributes: u32,
+            reparse_tag: u32,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetFileInformationByHandleEx(
+                file: *mut c_void,
+                class: i32,
+                info: *mut c_void,
+                size: u32,
+            ) -> i32;
+        }
+        let mut info = AttributeTagInfo {
+            attributes: 0,
+            reparse_tag: 0,
+        };
+        // SAFETY: the handle is live and info has the layout and size of
+        // FILE_ATTRIBUTE_TAG_INFO (FileAttributeTagInfo = 9).
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                9,
+                (&mut info as *mut AttributeTagInfo).cast(),
+                std::mem::size_of::<AttributeTagInfo>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(BackgroundError::io(std::io::Error::last_os_error()));
+        }
+        return Ok(info.reparse_tag & 0x20000000 != 0); // name-surrogate bit
+    }
+    #[cfg(not(windows))]
+    let _ = file;
+    Ok(false)
+}
+
 fn read_bounded(file: fs::File, cap: u32) -> Result<Vec<u8>> {
     let size = file.metadata().map_err(BackgroundError::io)?.len();
+    if size == 0 {
+        return Err(BackgroundError::new(
+            BackgroundErrorKind::Corrupt,
+            "background is empty",
+        ));
+    }
     if size > u64::from(cap) {
         return Err(BackgroundError::too_big(cap, size));
     }

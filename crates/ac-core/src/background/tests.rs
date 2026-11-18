@@ -540,6 +540,8 @@ fn bg_sweep_and_serve_never_follow_junctions() {
     assert!(svc.sweep().is_err());
     assert!(svc.import(&source(dir.path(), &jpg())).is_err());
     assert!(outside.join(&s.background.file).exists());
+    assert!(svc.clear().unwrap().background.file.is_empty());
+    assert!(outside.join(&s.background.file).exists());
     fs::remove_dir(&folder).unwrap(); // Remove the junction itself, never its target.
 }
 
@@ -640,4 +642,119 @@ fn bg_avif_largest_ispe_keeps_its_dimension_pair() {
     bytes.extend(bx(b"meta", &meta));
     let info = inspect(&bytes).unwrap();
     assert_eq!((info.width, info.height), (2000, 1000));
+}
+
+#[test]
+fn bg_empty_source_is_corrupt_without_reading() {
+    let (dir, svc, _, _) = service();
+    let path = source(dir.path(), b"");
+    // A write-only handle would fail with Io if read_bounded attempted a read.
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    assert_eq!(
+        read_bounded(file, MAX_ANIMATED_BYTES).unwrap_err().kind,
+        BackgroundErrorKind::Corrupt
+    );
+    assert_eq!(
+        svc.import(&path).unwrap_err().kind,
+        BackgroundErrorKind::Corrupt
+    );
+}
+
+#[test]
+fn bg_source_read_does_not_hold_background_lock() {
+    use std::{sync::mpsc, time::Duration};
+    let (dir, svc, _, _) = service();
+    let bytes = png(60, 40, false);
+    let path = source(dir.path(), &bytes);
+    let current = svc.import(&path).unwrap().background.file;
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (served_tx, served_rx) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let svc_ref = &svc;
+        let source_bytes = &bytes;
+        let importer = scope.spawn(move || {
+            svc_ref.import_with_reader(&path, |_| {
+                started_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                Ok(source_bytes.clone())
+            })
+        });
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        scope.spawn(|| served_tx.send(svc.serve(&current)).unwrap());
+        let served = served_rx.recv_timeout(Duration::from_secs(2));
+        release_tx.send(()).unwrap();
+        importer.join().unwrap().unwrap();
+        assert!(
+            served.is_ok(),
+            "serve blocked while the source reader was waiting"
+        );
+        assert_eq!(served.unwrap().unwrap().bytes, bytes);
+    });
+}
+
+#[test]
+fn bg_source_name_strips_format_and_separator_characters() {
+    let (dir, svc, _, _) = service();
+    for c in [
+        '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{200b}', '\u{200c}',
+        '\u{200d}', '\u{2060}', '\u{feff}', '\u{2028}', '\u{2029}',
+    ] {
+        let path = dir.path().join(format!("sky{c}.png"));
+        fs::write(&path, png(60, 40, false)).unwrap();
+        assert_eq!(svc.import(&path).unwrap().background.source_name, "sky.png");
+    }
+}
+
+#[test]
+fn bg_settings_rejects_rlo_source_name() {
+    let (dir, svc, _, _) = service();
+    let mut settings = svc
+        .import(&source(dir.path(), &png(60, 40, false)))
+        .unwrap()
+        .background;
+    settings.source_name = "sky\u{202e}.png".into();
+    assert!(settings.validate().is_err());
+}
+
+#[test]
+fn bg_clear_resets_settings_when_folder_is_not_a_directory() {
+    let (dir, svc, _, _) = service();
+    let saved = svc
+        .import(&source(dir.path(), &png(60, 40, false)))
+        .unwrap();
+    let folder = svc.data_dir.join("background");
+    fs::rename(&folder, svc.data_dir.join("old-background")).unwrap();
+    fs::write(&folder, b"leave alone").unwrap();
+    assert!(svc.clear().unwrap().background.file.is_empty());
+    assert!(svc.settings.get().unwrap().background.file.is_empty());
+    assert_eq!(fs::read(&folder).unwrap(), b"leave alone");
+    assert!(svc
+        .data_dir
+        .join("old-background")
+        .join(saved.background.file)
+        .exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn bg_sweep_continues_after_an_undeletable_entry() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, svc, _, _) = service();
+    svc.import(&source(dir.path(), &png(60, 40, false)))
+        .unwrap();
+    let folder = svc.data_dir.join("background");
+    fs::write(folder.join("a-locked.tmp"), b"locked").unwrap();
+    fs::write(folder.join("z-orphan.tmp"), b"orphan").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(folder.join("a-locked.tmp"))
+        .unwrap();
+    let result = svc.sweep();
+    let orphan_exists = folder.join("z-orphan.tmp").exists();
+    drop(held);
+    assert!(result.is_ok(), "{result:?}");
+    assert!(!orphan_exists);
 }
