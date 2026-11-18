@@ -1,5 +1,18 @@
 import { expect, test } from "vitest";
 import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi } from "./index";
+import { vi as baseVi } from "./vi";
+
+// S-GL-1
+test("Vietnamese tables use Agent terminology and no table names the reference app", () => {
+  const fragments = import.meta.glob<{ default: Record<string, string> }>("./**/*.vi.ts", { eager: true });
+  const tables = { "./vi.ts": baseVi, ...Object.fromEntries(Object.entries(fragments).map(([path, module]) => [path, module.default])) };
+  const violations = Object.entries(tables).flatMap(([path, table]) => Object.entries(table)
+    .filter(([, value]) => /tác tử|orca/i.test(value)).map(([key, value]) => `${path}: ${key}: ${value}`));
+  expect(violations).toEqual([]);
+  for (const [path, table] of Object.entries({ en, ...Object.fromEntries(Object.entries(settingsEn).map(([path, module]) => [path, module.default])) })) {
+    expect(Object.entries(table).filter(([, value]) => /orca/i.test(value)), path).toEqual([]);
+  }
+});
 
 // S-GL-1
 test("S-SE-2 vi and en including settings fragments have identical key sets", () => {
