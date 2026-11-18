@@ -4,6 +4,15 @@ import { TauriApi } from "./tauri";
 afterEach(() => vi.unstubAllGlobals());
 
 // S-SE-3
+it("probes available terminal shells without arguments", async () => {
+  const shells = { windows_powershell: true, powershell7: false, git_bash: false, cmd: true };
+  const invoke = vi.fn().mockResolvedValue(shells);
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  expect(await new TauriApi().terminalAvailableShells()).toEqual(shells);
+  expect(invoke).toHaveBeenCalledWith("terminal_available_shells", {}, undefined);
+});
+
+// S-SE-3
 it("kill all invokes the backend and returns its stopped count", async () => {
   const invoke = vi.fn().mockResolvedValue(3);
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke });

@@ -1,5 +1,14 @@
 // --- T terminal, spawn environment, proxy ---
 export default {
+  "settings.t.missingShell": "Chưa cài đặt. Hãy cài {name} để sử dụng.",
+  "settings.t.powerShellVersion": "Phiên bản PowerShell",
+  "settings.t.powerShellVersionDescription": "Chọn Windows PowerShell hoặc PowerShell 7+ cho terminal mới.",
+  "settings.t.powerShellFallback": "Chế độ tự động hiện dùng Windows PowerShell và sẽ chuyển sang PowerShell 7+ khi được cài đặt.",
+  "settings.t.downloadPowerShell": "Tải PowerShell 7+",
+  "settings.t.powerShell7": "PowerShell 7+",
+  "settings.t.powerShell": "PowerShell",
+  "settings.t.proxyTooLong": "Giá trị proxy không được vượt quá 4096 ký tự.",
+  "settings.t.proxyInvalid": "Địa chỉ proxy phải dùng http, https, socks, socks4, socks5 hoặc socks5h://host[:port] (có thể có một dấu / ở cuối; không chứa thông tin đăng nhập, đường dẫn, truy vấn hoặc fragment). Tối đa 4096 ký tự.",
   "settings.t.killAll": "Dừng tất cả terminal",
   "settings.t.killAllDescription": "Thao tác này dừng {n} terminal. Các phiên terminal chuyển sang ngủ; các cuộc trò chuyện Agent vẫn tiếp tục chạy.",
   "settings.t.stopped": "Đã dừng {n} terminal",
@@ -91,7 +100,7 @@ export default {
   "settings.t.network": "Mạng",
   "settings.t.proxy_url": "Địa chỉ proxy",
   "settings.t.proxy_bypass": "Danh sách bỏ qua proxy",
-  "settings.t.proxyHint": "Hỗ trợ http, https và socks5. Để trống để kế thừa biến môi trường. Áp dụng từ lần khởi chạy tiếp theo.",
+  "settings.t.proxyHint": "Hỗ trợ http, https, socks, socks4, socks5 và socks5h. Để trống để kế thừa biến môi trường. Áp dụng từ lần khởi chạy tiếp theo.",
   "settings.t.launch": "Môi trường khởi chạy",
   "settings.t.claude.args": "Tham số Claude",
   "settings.t.claude.env": "Biến môi trường Claude",

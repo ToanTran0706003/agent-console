@@ -1,5 +1,6 @@
 import type { Account } from "../bindings/Account";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -158,6 +159,7 @@ export interface Api {
   openIn(id: string, path: string): Promise<void>;
   /** Opens an HTTP or HTTPS URL in the default browser. The core rejects other schemes. */
   openUrl(url: string): Promise<void>;
+  terminalAvailableShells(): Promise<AvailableShells>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
