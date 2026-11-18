@@ -179,6 +179,23 @@ test("F2 edits the focused card and Cancel returns focus to that occurrence", as
 });
 
 // S-GL-4
+test("F2 dialog returns focus to a visible project tile if the sidebar collapses", async () => {
+  const { card, nav, user } = await ready();
+  card("s-a1").focus();
+  press({ key: "F2" });
+  const dialog = screen.getByRole("dialog", { name: "Sửa chi tiết" });
+
+  act(() => useUi.setState({ sidebarNarrow: true }));
+  expect(nav.closest(".sidebar-collapsed")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+
+  expect(dialog).not.toBeInTheDocument();
+  const projectTile = nav.querySelector("button.np");
+  expect(projectTile).toBeVisible();
+  expect(projectTile).toHaveFocus();
+});
+
+// S-GL-4
 test("Delete always confirms even with confirmation disabled, then focuses the next card", async () => {
   const { api, ids, card, user } = await ready(api => { api.seed.settings.general.confirm_delete_worktree = false; });
   const focused = card("s-a1");
@@ -194,6 +211,40 @@ test("Delete always confirms even with confirmation disabled, then focuses the n
   await user.click(within(screen.getByRole("dialog", { name: "Xoá worktree" })).getByRole("button", { name: "Xoá" }));
   await waitFor(() => expect(next).toHaveFocus());
   expect(api.calls.filter(call => call.name === "sessionDelete").map(call => call.args)).toEqual([["s-a1", false]]);
+});
+
+// S-GL-4
+test("keyboard Delete keeps the dialog open while deletion is pending, then focuses the next card", async () => {
+  const { api, ids, card, user } = await ready();
+  const focused = card("s-a1");
+  const nextCard = card(ids[ids.indexOf("s-a1") + 1]!);
+  expect(nextCard).toBeDefined();
+  const remove = api.sessionDelete.bind(api);
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const deleteSession = vi.spyOn(api, "sessionDelete").mockImplementation(async (...args) => {
+    await pending;
+    return remove(...args);
+  });
+
+  focused.focus();
+  press({ key: "Delete" });
+  const dialog = screen.getByRole("dialog", { name: "Xoá worktree" });
+  const confirm = within(dialog).getByRole("button", { name: "Xoá" });
+  const cancel = within(dialog).getByRole("button", { name: "Huỷ" });
+  await user.click(confirm);
+  expect(deleteSession).toHaveBeenCalledWith("s-a1", false);
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeInTheDocument();
+  expect(confirm).toBeDisabled();
+  expect(cancel).toBeDisabled();
+  await user.click(cancel);
+  expect(dialog).toBeInTheDocument();
+
+  await act(async () => finish());
+  expect(dialog).not.toBeInTheDocument();
+  expect(focused).not.toBeInTheDocument();
+  expect(nextCard).toHaveFocus();
 });
 
 // S-GL-4 S-SB-11

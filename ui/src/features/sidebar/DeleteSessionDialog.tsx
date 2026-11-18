@@ -40,12 +40,13 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     <Modal
       title={worktree ? t("session.deleteTitle") : t("session.removeTitle")}
       onClose={onClose}
+      closeDisabled={busy}
       size="confirm"
       closeLabel={t("common.close")}
       description={worktree ? t("session.deleteText", { path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
       footer={
         <>
-          <button type="button" className="btn btn-outline" autoFocus onClick={onClose}>
+          <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </button>
           <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
@@ -57,7 +58,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     >
       {worktree ? (
         <label className="modal-check">
-          <input type="checkbox" className="checkbox" checked={alsoBranch} onChange={e => setAlsoBranch(e.target.checked)} />
+          <input type="checkbox" className="checkbox" checked={alsoBranch} disabled={busy} onChange={e => setAlsoBranch(e.target.checked)} />
           {t("session.deleteBranch", { branch: worktree.branch })}
         </label>
       ) : null}

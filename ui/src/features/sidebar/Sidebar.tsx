@@ -137,6 +137,10 @@ export function Sidebar() {
     const restore = keyboardFocus.current;
     if (keyboardDialog || !restore) return;
     keyboardFocus.current = null;
+    if (collapsed) {
+      (nav.current?.querySelector<HTMLButtonElement>("button.np") ?? nav.current?.querySelector<HTMLButtonElement>("button.nv"))?.focus();
+      return;
+    }
     const visible = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-session-id]") ?? [])];
     for (const card of restore.cards) {
       if (restore.deletedIds.includes(card.dataset.sessionId!)) continue;
@@ -147,7 +151,7 @@ export function Sidebar() {
       }
     }
     filterInput.current?.focus();
-  }, [keyboardDialog]);
+  }, [collapsed, keyboardDialog]);
 
   function openKeyboardDialog(kind: "edit" | "delete", card: HTMLButtonElement) {
     const session = byId[card.dataset.sessionId!];
