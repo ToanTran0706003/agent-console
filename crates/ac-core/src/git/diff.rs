@@ -213,6 +213,20 @@ fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
             "the path is too long for the Recycle Bin (260 characters); nothing was deleted",
         ));
     }
+    // The shell trims a trailing dot or space from a name (`note.txt.` is `note.txt`), so it could pick another file than the
+    // one the checks looked at: refuse such a name. `.` and `..` are relative steps, not names. Both separators count (a
+    // git-style `dir/file` keeps its `/` once it is joined). Not names, so skipped: `C:`, or for `\\server\share` the two
+    // empty parts before the server, then the server and the share.
+    let before_names = if drive { 1 } else { 4 };
+    if plain
+        .split(['\\', '/'])
+        .skip(before_names)
+        .any(|name| !matches!(name, "." | "..") && name.ends_with(['.', ' ']))
+    {
+        return Err(std::io::Error::other(
+            "a name ending in a dot or a space cannot go to the Recycle Bin; nothing was deleted",
+        ));
+    }
     Ok(plain.encode_utf16().chain([0, 0]).collect())
 }
 
@@ -314,5 +328,55 @@ mod tests {
         }
         let long = format!(r"C:\{}", "a".repeat(257));
         assert!(shell(&long).unwrap_err().to_string().contains("too long"));
+    }
+
+    // S-CG-1: the shell trims a trailing dot or space from a name (`note.txt.` is `note.txt`), so it could recycle another
+    // file than the one that was checked. Such a path is refused before the shell call, nothing is deleted.
+    #[test]
+    fn the_shell_path_refuses_a_name_that_ends_in_a_dot_or_a_space() {
+        for refused in [
+            r"C:\work\note.txt.",
+            r"C:\work\dir \x",
+            r"C:\work\a.\b",
+            r"C:\work\note.txt ",
+            r"C:\work\...",
+            // a git-style relative path keeps its `/` once it is joined to the worktree
+            r"C:\work\dir./x",
+            r"C:\work\dir/x.",
+            r"\\?\C:\work\note.txt.",
+            r"\\?\UNC\server\share\dir.\x",
+            r"\\server\share\x ",
+        ] {
+            match shell_path(Path::new(refused)) {
+                Ok(_) => panic!("{refused} was accepted"),
+                Err(error) => assert!(
+                    error.to_string().ends_with("; nothing was deleted"),
+                    "{refused}: {error}"
+                ),
+            }
+        }
+        // Dots and spaces inside a name, the relative steps `.` and `..`, a trailing separator and the drive or server and
+        // share names themselves are not trimmed by the shell.
+        for kept in [
+            r"C:\work\.hidden",
+            r"C:\work\a b\c.d",
+            r"C:\work\.\x",
+            r"C:\work\..\x",
+            r"C:\work\dir\",
+            r"\\server.\share\x",
+        ] {
+            assert!(shell_path(Path::new(kept)).is_ok(), "{kept}");
+        }
+    }
+
+    // S-CG-1: spaces and non-ASCII letters inside a name reach the shell exactly: the buffer is the path in UTF-16 plus two NULs.
+    #[test]
+    fn the_shell_path_keeps_spaces_and_non_ascii_names_exactly() {
+        let name = r"C:\work\ghi chú.txt";
+        let expected: Vec<u16> = concat!(r"C:\work\ghi chú.txt", "\0\0")
+            .encode_utf16()
+            .collect();
+        assert_eq!(shell_path(Path::new(name)).unwrap(), expected);
+        assert_eq!(expected[14], 0x00FA, "ú is one UTF-16 unit");
     }
 }
