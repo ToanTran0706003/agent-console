@@ -15,11 +15,16 @@ const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").re
  * An agent prompt starts a chat session of its agent in `projectId` (Codex, any other agent is Claude), shows it, then sends
  * the prompt. The core takes that send while the session is still starting: a user message moves `starting` to `working`
  * (`sessions/state.rs`), Claude keeps it in its stdin until it is up and Codex waits for its thread (`agents/codex.rs`).
+ * The open asks for the transcript before the send, so its answer can come after `transcript-appended` has brought the prompt:
+ * the transcript store keeps what is newer than the snapshot (`load`), and the prompt stays on screen.
  */
 async function launch(command: QuickCommand, projectId: string): Promise<void> {
+  const agent = command.agent === "codex" ? "codex" : "claude";
+  // the palette has closed and the core makes the worktree and starts the agent before it answers: say so now
+  flash(t("settings.q.starting", { agent: t(`agent.${agent}`) }));
   const api = currentApi();
   // the optional keys are left out, not sent as null (as the Create dialog does)
-  const session = await api.sessionCreate({ project_id: projectId, agent: command.agent === "codex" ? "codex" : "claude", mode: "chat" } as CreateSessionInput);
+  const session = await api.sessionCreate({ project_id: projectId, agent, mode: "chat" } as CreateSessionInput);
   useSessions.getState().upsert(session);
   useUi.getState().openSession(session.id);
   await api.sessionSend(session.id, command.prompt, [], false);

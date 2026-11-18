@@ -61,4 +61,5 @@ export default {
   "settings.q.run": "Run quick command",
   "settings.q.noTerminal": "Open a terminal session before running a quick command.",
   "settings.q.noProject": "Open a project session before running an agent prompt.",
+  "settings.q.starting": "Starting {agent}…",
 };

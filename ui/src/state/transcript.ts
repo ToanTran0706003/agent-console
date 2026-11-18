@@ -14,7 +14,11 @@ type TranscriptState = {
   lastSeenOnOpen: Record<string, number | null>;
   /** One draft per session. It goes when the message's final text arrives (see `endsDraft`). */
   drafts: Record<string, Draft | undefined>;
-  /** Replace a session's items: what `sessionOpen` returned. */
+  /**
+   * Put what `sessionOpen` returned in place of a session's items. The snapshot is older than the events that came while it was
+   * on its way (the core is asked to open, a message is sent, `transcript-appended` beats the answer), so an item newer than
+   * the snapshot's last `seq` stays, once.
+   */
   load(id: string, items: TranscriptItem[]): void;
   /** Ask the core for the session's transcript (this also marks the session read) and `load` it. */
   fetch(api: Api, id: string): Promise<void>;
@@ -47,7 +51,12 @@ export const useTranscript = create<TranscriptState>()((set, get) => ({
   bySession: {},
   lastSeenOnOpen: {},
   drafts: {},
-  load: (id, items) => set(s => ({ bySession: { ...s.bySession, [id]: items } })),
+  load: (id, items) =>
+    set(s => {
+      const last = items.reduce((max, item) => Math.max(max, item.seq), -Infinity);
+      const newer = (s.bySession[id] ?? []).filter(item => item.seq > last);
+      return { bySession: { ...s.bySession, [id]: newer.length ? [...items, ...newer] : items } };
+    }),
   fetch: async (api, id) => {
     // On startup the session list may not have arrived yet; read its boundary before opening.
     const session = useSessions.getState().byId[id] ?? (await api.sessionsList()).find(s => s.id === id);

@@ -4,6 +4,7 @@ import type { QuickCommand } from "../../../../bindings/QuickCommand";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
+import { subscribeTranscript, useTranscript } from "../../../../state/transcript";
 import { useUi } from "../../../../state/ui";
 import { useFlash } from "../../../../ui/flash";
 import { renderWithApi } from "../../../../test/render";
@@ -254,8 +255,9 @@ it("S-SE-11 each row says how the item runs, beside its scope", async () => {
   expect(within(rowOf("explain")).getByText("Agent · Codex")).toBeInTheDocument();
   act(() => setLanguage("vi"));
   expect(within(rowOf("shell")).getByText("Terminal")).toBeInTheDocument();
-  expect(within(rowOf("review")).getByText("Tác tử · Claude")).toBeInTheDocument();
-  expect(within(rowOf("explain")).getByText("Tác tử · Codex")).toBeInTheDocument();
+  // the app says "Agent" in Vietnamese, in its navigation and headings
+  expect(within(rowOf("review")).getByText("Agent · Claude")).toBeInTheDocument();
+  expect(within(rowOf("explain")).getByText("Agent · Codex")).toBeInTheDocument();
 });
 
 // S-SE-11
@@ -288,7 +290,7 @@ it("S-SE-11 the command and prompt fields show an example, in both languages", a
   await user.click(screen.getByRole("button", { name: "Edit review" }));
   expect(screen.getByLabelText("Prompt")).toHaveAttribute("placeholder", "Ask the agent to investigate this workspace");
   act(() => setLanguage("vi"));
-  expect(screen.getByLabelText("Lời nhắc")).toHaveAttribute("placeholder", "Nhờ tác tử tìm hiểu workspace này");
+  expect(screen.getByLabelText("Lời nhắc")).toHaveAttribute("placeholder", "Nhờ agent tìm hiểu workspace này");
 });
 
 // S-SE-11
@@ -371,6 +373,42 @@ it("S-SE-11 an agent prompt starts a chat session of its agent in the current pr
   items[0]!.run();
   await waitFor(() => expect(api.calls.filter(call => call.name === "sessionSend")).toHaveLength(2));
   expect(api.calls.filter(call => call.name === "sessionCreate")[1]!.args[0]).toMatchObject({ agent: "claude", mode: "chat" });
+});
+
+// S-SE-11
+it("S-SE-11 the prompt it sent stays in the transcript of the session it opened: the snapshot taken at open does not wipe it", async () => {
+  const { api } = renderWithApi(<SettingsEffects />);
+  const off = subscribeTranscript(api); // as the app does: `transcript-appended` goes to the store
+  const { items } = paletteItems(api, [prompt("Review", { prompt: "Review the diff" })], api.seed.sessions[0]!.id);
+  items[0]!.run();
+  await waitFor(() => expect(api.calls.some(call => call.name === "sessionSend")).toBe(true));
+  const created = useUi.getState().currentSessionId!;
+  // sessionOpen answered with what the session had before the send; the message reached the store as an event, before that answer
+  expect(api.calls.filter(call => call.name === "sessionOpen" || call.name === "sessionSend").map(call => call.name)).toEqual(["sessionOpen", "sessionSend"]);
+  const sent = (useTranscript.getState().bySession[created] ?? []).filter(entry => entry.event.type === "user_message");
+  expect(sent.map(entry => entry.event)).toMatchObject([{ type: "user_message", text: "Review the diff" }]);
+  off();
+});
+
+// S-SE-11
+it("S-SE-11 running an agent prompt says at once which agent is starting, in both languages", async () => {
+  const { api } = renderWithApi(<SettingsEffects />);
+  const { session, items } = paletteItems(api, [prompt("Claude"), prompt("Codex", { agent: "codex" })], api.seed.sessions[0]!.id);
+  items[1]!.run();
+  // before the core has answered: creating the worktree takes a while
+  expect(api.calls.some(call => call.name === "sessionSend")).toBe(false);
+  expect(useFlash.getState().text).toBe("Starting Codex…");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Starting Codex…" });
+  expect(useFlash.getState().messages.at(-1)?.kind ?? "info").toBe("info"); // the polite kind, which goes away by itself
+  await waitFor(() => expect(api.calls.some(call => call.name === "sessionSend")).toBe(true));
+  act(() => { setLanguage("vi"); useUi.setState({ currentSessionId: session.id }); });
+  items[0]!.run();
+  expect(useFlash.getState().text).toBe("Đang khởi động Claude Code…");
+  await waitFor(() => expect(api.calls.filter(call => call.name === "sessionSend")).toHaveLength(2));
+  // nothing to start without a project session: the refusal, not "starting"
+  act(() => useUi.setState({ currentSessionId: null }));
+  items[0]!.run();
+  expect(useFlash.getState().text).toBe("Mở một phiên trong dự án trước khi chạy lời nhắc cho agent.");
 });
 
 // S-SE-11
