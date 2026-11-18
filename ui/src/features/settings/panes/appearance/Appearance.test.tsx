@@ -35,7 +35,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
     "general.theme", "general.language", "general.scale", "appearance.font",
     "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
-    "appearance.cache", "appearance.ttl",
+    "appearance.cache", "appearance.ttl", "appearance.tray",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
   expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
@@ -55,14 +55,14 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   const font = screen.getByLabelText("Interface font");
   await user.type(font, "Consolas");
   await user.tab();
-  expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: true, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600 });
+  expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: true, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600, minimize_to_tray_on_close: false });
   await user.click(screen.getByRole("radio", { name: "Remaining" }));
   await user.click(screen.getByRole("switch", { name: "Show Claude chip" }));
   await user.click(screen.getByRole("switch", { name: "Show Codex chip" }));
   expect(api.seed.settings.statusbar).toEqual({ usage_display: "remaining", show_claude: false, show_codex: false });
   for (const call of api.calls.filter(call => call.name === "settingsSet")) {
     const patch = call.args[0] as Record<string, object>;
-    for (const key of Object.keys(patch)) expect(Object.keys(patch[key]!)).toHaveLength(key === "appearance" ? 5 : 3);
+    for (const key of Object.keys(patch)) expect(Object.keys(patch[key]!)).toHaveLength(key === "appearance" ? 6 : 3);
   }
   await user.click(cache);
   expect(screen.queryByRole("radiogroup", { name: "Timer duration" })).toBeNull();
@@ -100,7 +100,7 @@ it("preserves two edits to the same block while the first save is still pending"
 // S-SE-8
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(11);
+  expect(pane.entries).toHaveLength(12);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);

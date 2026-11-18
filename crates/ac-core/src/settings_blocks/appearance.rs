@@ -10,6 +10,8 @@ pub struct AppearanceSettings {
     pub show_pinned_in_groups: bool,
     pub cache_timer: bool,
     pub cache_timer_ttl_secs: u32,
+    /// appearance.12: closing the window hides it to the tray instead of quitting, so running sessions go on.
+    pub minimize_to_tray_on_close: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -20,6 +22,7 @@ impl Default for AppearanceSettings {
             show_pinned_in_groups: false,
             cache_timer: false,
             cache_timer_ttl_secs: 300,
+            minimize_to_tray_on_close: false,
         }
     }
 }
@@ -42,7 +45,7 @@ mod tests {
     // S-SE-8
     #[test]
     fn se_appearance_defaults_round_trip_and_missing_keys() {
-        let expected = json!({"app_font_family":"","show_git_ignored":true,"show_pinned_in_groups":false,"cache_timer":false,"cache_timer_ttl_secs":300});
+        let expected = json!({"app_font_family":"","show_git_ignored":true,"show_pinned_in_groups":false,"cache_timer":false,"cache_timer_ttl_secs":300,"minimize_to_tray_on_close":false});
         let defaults = AppearanceSettings::default();
         assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
         assert!(defaults.validate().is_ok());

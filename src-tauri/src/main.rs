@@ -5,6 +5,7 @@ mod commands;
 mod logging;
 mod notify;
 mod state;
+mod tray;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,6 +18,11 @@ fn main() {
     // Made here, not in `setup`: the event sink the core opens with needs it, and so do the window events below.
     let notifier = Arc::new(Notifier::new(true));
     tauri::Builder::default()
+        // First, as the plugin asks: a second launch brings this window back (from the tray too) instead of opening the
+        // same data folder twice.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show(app)
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -38,7 +44,17 @@ fn main() {
                         }
                     }
                 }
-                WindowEvent::CloseRequested { .. } => shutdown(window.app_handle()),
+                // Hidden to the tray when the setting asks for it (S-SE-8); a tray that fails quits as before.
+                WindowEvent::CloseRequested { api, .. } => {
+                    match tray::hides_on_close(window).then(|| tray::hide(window)) {
+                        Some(Ok(())) => api.prevent_close(),
+                        Some(Err(e)) => {
+                            tracing::warn!("could not hide to the tray: {e}");
+                            shutdown(window.app_handle());
+                        }
+                        None => shutdown(window.app_handle()),
+                    }
+                }
                 _ => {}
             }
         })

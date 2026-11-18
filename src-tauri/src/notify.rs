@@ -15,8 +15,8 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::state;
 
-/// The product name, as the toast titles of the settings test show it.
-const APP_NAME: &str = "Agent Console";
+/// The product name (S-GL-3): the toast titles and the tray use it.
+pub(crate) const APP_NAME: &str = "Agent Console";
 
 /// How long after a toast the next focus of the window counts as the click on it.
 const CLICK_WINDOW: Duration = Duration::from_secs(60);
