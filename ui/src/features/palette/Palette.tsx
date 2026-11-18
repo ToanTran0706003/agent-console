@@ -77,6 +77,7 @@ function OpenPalette() {
   }, "Ctrl+P");
   const actions: PaletteItem[] = [
     action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid")),
+    action("open-database", t("db.open"), "database", () => useUi.getState().setView("db")),
     action("new", t("create.title"), "plus", () => useUi.getState().openCreate({ projectId: currentProject() }), "Ctrl+N"),
     action("addProject", t("sidebar.addProject"), "folder", () => useUi.getState().openDialog({ kind: "addProject" })),
     action("theme", t("palette.toggleTheme"), "moon", () => {

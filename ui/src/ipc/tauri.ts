@@ -45,6 +45,13 @@ import type { FileRead } from "../bindings/FileRead";
 import type { AuthStatus } from "../bindings/AuthStatus";
 import type { CleanupPreview } from "../bindings/CleanupPreview";
 import type { CleanupRun } from "../bindings/CleanupRun";
+import type { DbConnection } from "../bindings/DbConnection";
+import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbObject } from "../bindings/DbObject";
+import type { DbObjectKind } from "../bindings/DbObjectKind";
+import type { DbSchema } from "../bindings/DbSchema";
+import type { DbServerInfo } from "../bindings/DbServerInfo";
+import type { DbTableInfo } from "../bindings/DbTableInfo";
 import type { Api, EventName, EventPayload } from "./api";
 
 export class TauriApi implements Api {
@@ -471,5 +478,39 @@ export class TauriApi implements Api {
   }
   filesFind(sessionId: string, query: string): Promise<FileMatches> {
     return invoke<FileMatches>("files_find", { sessionId, query });
+  }
+
+  dbConnectionsList(): Promise<DbConnection[]> {
+    return invoke<DbConnection[]>("db_connections_list");
+  }
+  dbConnectionSave(input: DbConnectionInput): Promise<DbConnection> {
+    return invoke<DbConnection>("db_connection_save", { input });
+  }
+  dbConnectionDelete(id: string): Promise<null> {
+    return invoke<null>("db_connection_delete", { id });
+  }
+  dbConnectionTest(input: DbConnectionInput): Promise<DbServerInfo> {
+    return invoke<DbServerInfo>("db_connection_test", { input });
+  }
+  dbParseUri(uri: string): Promise<DbConnectionInput> {
+    return invoke<DbConnectionInput>("db_parse_uri", { uri });
+  }
+  dbDisconnect(id: string): Promise<null> {
+    return invoke<null>("db_disconnect", { id });
+  }
+  dbDatabases(connectionId: string): Promise<string[]> {
+    return invoke<string[]>("db_databases", { connectionId });
+  }
+  dbSchemas(connectionId: string, database: string): Promise<DbSchema[]> {
+    return invoke<DbSchema[]>("db_schemas", { connectionId, database });
+  }
+  dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]> {
+    return invoke<DbObject[]>("db_objects", { connectionId, database, schema });
+  }
+  dbTableInfo(connectionId: string, database: string, schema: string, name: string): Promise<DbTableInfo> {
+    return invoke<DbTableInfo>("db_table_info", { connectionId, database, schema, name });
+  }
+  dbObjectDdl(connectionId: string, database: string, schema: string, name: string, kind: DbObjectKind, signature: string | null): Promise<string> {
+    return invoke<string>("db_object_ddl", { connectionId, database, schema, name, kind, signature });
   }
 }

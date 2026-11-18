@@ -130,7 +130,11 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (imeActive.current) return;
     const { files, items } = e.clipboardData;
-    if (!files?.length && !Array.from(items ?? []).some(item => item.type.startsWith("image/"))) return;
+    // Excel and Word put a picture of the selection next to its text: text wins unless real (non-image) files
+    // were copied. Decided before preventDefault, so an empty answer never swallows a text paste.
+    const realFiles = Array.from(files ?? []).some(file => !file.type.startsWith("image/"));
+    const image = Boolean(files?.length) || Array.from(items ?? []).some(item => item.type.startsWith("image/"));
+    if (!realFiles && (!image || e.clipboardData.getData?.("text/plain"))) return;
     e.preventDefault();
     if (pastePending) return;
 

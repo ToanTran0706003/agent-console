@@ -1,4 +1,5 @@
 import { FakeApi } from "./fake";
+import { fakeDbTable } from "./seed";
 
 function slowPreview(fake: FakeApi): FakeApi {
   return new Proxy(fake, {
@@ -21,7 +22,7 @@ function slowPreview(fake: FakeApi): FakeApi {
 
 /**
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
- * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4).
+ * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4); db-huge; db-error.
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
@@ -35,7 +36,30 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   seed.accounts.push({ id: "linked-claude", provider: "claude", label: "lin@example.com", config_dir: "C:\\Users\\you\\.claude-work", is_default: false, source: "orca" });
   seed.auth["claude|C:\\Users\\you\\.claude-work"] = { state: "logged_in", method: "account", email: "lin@example.com", plan: "pro" };
 
-  if (scenario === "empty") { seed.projects = []; seed.sessions = []; }
+  if (scenario === "empty") {
+    seed.projects = []; seed.sessions = []; seed.dbConnections = [];
+    seed.dbCatalog.clear();
+  }
+  const firstDb = seed.dbConnections[0];
+  if (scenario === "db-huge" && firstDb) {
+    const schemas = seed.dbCatalog.get(firstDb.id)?.get(firstDb.database);
+    const id = { name: "id", data_type: "bigint", nullable: false, default: null, comment: null };
+    schemas?.set("public", Array.from({ length: 1000 }, (_, i) =>
+      fakeDbTable(`bang_${String(i + 1).padStart(4, "0")}`, [id], i + 1, 8192),
+    ));
+  }
+  if (scenario === "db-error" && firstDb) {
+    const databases = fake.dbDatabases.bind(fake);
+    fake.dbDatabases = connectionId => {
+      if (connectionId === firstDb.id) {
+        fake.dbFailNext ??= {
+          kind: "connect", message: "connection refused (os error 10061)",
+          sqlstate: null, detail: null, hint: null, position: null,
+        };
+      }
+      return databases(connectionId);
+    };
+  }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
   if (scenario === "fresh") {
     seed.projects = []; seed.sessions = []; seed.accounts = []; seed.auth = {};

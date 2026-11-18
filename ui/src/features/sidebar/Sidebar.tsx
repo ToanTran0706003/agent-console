@@ -274,6 +274,7 @@ export function Sidebar() {
           badgeTestId="splitview-badge"
           onClick={() => setView("grid")}
         />
+        <NavButton icon="database" label={t("db.title")} active={view === "db"} onClick={() => setView("db")} />
         <HostsSection />
         <WorkspacesHeader hostName={host?.name} />
         {!collapsed && <div className="session-filter">

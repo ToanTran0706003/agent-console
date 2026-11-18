@@ -1,4 +1,7 @@
-/** The text of a rejected `Api` call: Tauri rejects with the command's `String` error, the fake with an `Error`. */
+/** The text of a rejected `Api` call, including structured errors from the database client. */
 export function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  if (typeof e === "object" && e !== null && "message" in e && typeof e.message === "string") {
+    return e.message;
+  }
+  return String(e);
 }
