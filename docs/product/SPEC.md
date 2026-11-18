@@ -172,6 +172,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 - **S-SE-12** Source control: AI recipes, auto-rename, compare base (ORCA_SETTINGS.md §4.1).
 - **S-SE-13** Worktree cleanup (ORCA_SETTINGS.md §4.1).
 - **S-SE-14** Usage analytics and session search (ORCA_SETTINGS.md §4.1).
+- **S-SE-15** Export diagnostics (Settings › About): one zip with the app logs, the app/OS/Git/Claude/Codex versions and the settings, with the home folder, the user name, e-mail addresses and database connection strings redacted. No dependency: Windows `tar.exe` writes the zip.
 
 ### 14.1 App background (Settings › Appearance › Background)
 

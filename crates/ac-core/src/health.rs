@@ -109,6 +109,9 @@ fn version_of_command(mut command: Command, timeout: Duration) -> Option<String>
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // The job ends a probe that never answers together with what it started (a CLI shim's node), so the timeout does not
+    // have to start `taskkill`: that is a process of its own, 2.5-7 s on a loaded machine, and the timeout waited for it.
+    let mut job = crate::proc::JobGuard::new(&child);
     let mut stdout = child.stdout.take()?;
     let (sender, receiver) = mpsc::channel();
     // Drain concurrently so a tool cannot fill stdout and block its own exit.
@@ -135,7 +138,12 @@ fn version_of_command(mut command: Command, timeout: Duration) -> Option<String>
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
-                crate::proc::kill_tree(&mut child);
+                if job.close() {
+                    let _ = child.wait();
+                } else {
+                    // A host that refuses jobs keeps the old way.
+                    crate::proc::kill_tree(&mut child);
+                }
                 return None;
             }
         }
@@ -202,19 +210,32 @@ mod tests {
 
     #[test]
     fn slow_version_probes_run_in_parallel_and_keep_their_results() {
-        let start = Instant::now();
+        // Overlap is proved by the probes, not by a stopwatch: a loaded machine needs 100-300 ms to start each thread and
+        // 100+ ms more to wake a sleeping one, so no bound on the elapsed time tells three overlapping probes from three in
+        // a row. Each probe waits until all three are running; one after the other, the first would wait out the limit.
+        let running = (Mutex::new(0), std::sync::Condvar::new());
+        let overlapped = std::sync::atomic::AtomicUsize::new(0);
         let report = detect(
             |exe| {
-                std::thread::sleep(Duration::from_millis(300));
+                let (count, changed) = &running;
+                let mut count = count.lock().unwrap();
+                *count += 1;
+                changed.notify_all();
+                let (_count, wait) = changed
+                    .wait_timeout_while(count, Duration::from_secs(10), |count| *count < 3)
+                    .unwrap();
+                if !wait.timed_out() {
+                    overlapped.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 (exe != "codex").then(|| format!("{exe} version 1"))
             },
             Some("custom-claude"),
             None,
         );
-        assert!(
-            start.elapsed() < Duration::from_millis(750),
-            "three probes took {:?}; their delays should overlap",
-            start.elapsed()
+        assert_eq!(
+            overlapped.load(std::sync::atomic::Ordering::SeqCst),
+            3,
+            "the three probes did not run at the same time"
         );
         assert_eq!(report.git.as_deref(), Some("git version 1"));
         assert_eq!(report.claude.as_deref(), Some("custom-claude version 1"));
@@ -269,19 +290,33 @@ fn main() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let probe = || {
+        let probe = |limit| {
             let mut command = crate::proc::cmd(&exe);
             command.current_dir(dir.path());
-            version_of_command(command, std::time::Duration::from_millis(2000))
+            version_of_command(command, limit)
         };
+        // A probe that ends by itself gets all the time a loaded machine needs: starting this program took up to 2 s there,
+        // and the old 2 s limit turned its answer into None. The limit is for the probe that hangs.
+        let patient = std::time::Duration::from_secs(30);
         std::fs::write(dir.path().join("mode"), "ok").unwrap();
-        assert_eq!(probe().as_deref(), Some("tool version 1.2.3"));
-        for mode in ["fail", "empty", "timeout"] {
+        assert_eq!(probe(patient).as_deref(), Some("tool version 1.2.3"));
+        for mode in ["fail", "empty"] {
             std::fs::write(dir.path().join("mode"), mode).unwrap();
             let start = std::time::Instant::now();
-            assert_eq!(probe(), None);
-            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            assert_eq!(probe(patient), None);
+            // None because the tool ended, not because the limit ran out.
+            assert!(start.elapsed() < patient, "{mode} ran into the limit");
         }
+        // The hung tool sleeps 30 s: the probe has to be back at its own 2 s limit, not when the tool ends. It took
+        // 2.0-2.04 s with the tool ended through its job (2.5-7 s more when `taskkill` did it on a loaded machine).
+        std::fs::write(dir.path().join("mode"), "timeout").unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(probe(std::time::Duration::from_secs(2)), None);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "the probe waited for the hung tool: {:?}",
+            start.elapsed()
+        );
         assert_eq!(
             version_of_command(
                 crate::proc::cmd(dir.path().join("missing")),

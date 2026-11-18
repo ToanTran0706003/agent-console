@@ -31,6 +31,49 @@ const card = (id: string) => document.querySelector<HTMLButtonElement>(`button[d
 const selected = () => screen.queryAllByRole("button", { pressed: true }).flatMap(el => el.dataset.sessionId ? [el.dataset.sessionId] : []);
 const button = (name: string) => screen.getByRole("button", { name });
 
+// S-SE-10
+test.each([true, false])("S-SE-10 bulk Sleep confirms only if a selected agent is busy (%s)", async busy => {
+  const { api, user } = await setup();
+  setLanguage("en");
+  const settings = await api.settingsGet();
+  settings.general.confirm_close_running = true;
+  act(() => useSettings.getState().set(settings));
+  // Idle agents can sleep without stopping an in-flight turn.
+  if (!busy) act(() => {
+    for (const id of ["s-run", "s-sleep"]) {
+      useSessions.getState().upsert({ ...api.sessions.find(s => s.id === id)!, state: "waiting_input" });
+    }
+  });
+  fireEvent.click(card("s-run"), { ctrlKey: true });
+  fireEvent.click(card("s-sleep"), { ctrlKey: true });
+  if (!busy) expect(button("Sleep")).toBeEnabled();
+  await user.click(button("Sleep"));
+  if (busy) {
+    expect(screen.getByRole("dialog")).toHaveTextContent("1 running agent");
+    expect(api.calls.filter(c => c.name === "sessionSleep")).toHaveLength(0);
+    await user.click(button("Cancel"));
+    expect(api.calls.filter(c => c.name === "sessionSleep")).toHaveLength(0);
+    await user.click(button("Sleep"));
+    await user.click(button("Stop and sleep"));
+    expect(api.calls.filter(c => c.name === "sessionSleep")).toHaveLength(1);
+  } else {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(api.calls.filter(c => c.name === "sessionSleep").map(c => c.args)).toEqual([["s-run"], ["s-sleep"]]));
+  }
+});
+
+// S-SE-10
+test("S-SE-10 bulk Sleep skips confirmation when the setting is off", async () => {
+  const { api, user } = await setup();
+  const settings = await api.settingsGet();
+  settings.general.confirm_close_running = false;
+  act(() => useSettings.getState().set(settings));
+  fireEvent.click(card("s-run"), { ctrlKey: true });
+  await user.click(button("Cho ngủ"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.calls).toContainEqual({ name: "sessionSleep", args: ["s-run"] });
+});
+
 // S-SB-11
 test("Ctrl toggles, Shift uses sidebar order, plain click opens, and Space and Esc manage selection", async () => {
   const { user } = await setup();
@@ -126,6 +169,7 @@ test.each([false, true])("bulk sleep skips sleeping sessions and flashes once (f
   await user.click(card("s-sleep"));
   await user.keyboard("{/Control}");
   await user.click(button("Cho ngủ"));
+  await user.click(button("Dừng và cho ngủ"));
   const message = fail ? "Không làm được với 1 phiên: đang bận" : "Đã cho ngủ 2 phiên";
   expect(await screen.findByText(message)).toBeVisible();
   expect(document.querySelectorAll(".flash")).toHaveLength(1);
@@ -143,6 +187,7 @@ test("bulk sleep keeps a session selected while its request is pending", async (
   const { user } = await setup(api);
   fireEvent.click(card("s-run"), { ctrlKey: true });
   await user.click(button("Cho ngủ"));
+  await user.click(button("Dừng và cho ngủ"));
   fireEvent.click(card("s-wait"), { ctrlKey: true });
   expect(selected()).toEqual(["s-run", "s-wait"]);
   await act(async () => complete());

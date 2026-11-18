@@ -48,10 +48,10 @@ impl WorktreeSettings {
     pub fn validate(&self) -> crate::Result<()> {
         if self
             .idle_sleep_minutes
-            .is_some_and(|n| !(5..=1440).contains(&n))
+            .is_some_and(|n| !(1..=1440).contains(&n))
         {
             return Err(crate::CoreError::Invalid(
-                "idle_sleep_minutes must be between 5 and 1440".into(),
+                "idle_sleep_minutes must be between 1 and 1440".into(),
             ));
         }
         for value in [
@@ -96,12 +96,12 @@ mod tests {
         let block: WorktreeSettings = serde_json::from_value(value.clone()).unwrap();
         block.validate().unwrap();
         assert_eq!(serde_json::to_value(block).unwrap(), value);
-        for minutes in [0, 4, 1441, u32::MAX] {
+        for minutes in [0, 1441, u32::MAX] {
             let block: WorktreeSettings =
                 serde_json::from_value(json!({"idle_sleep_minutes":minutes})).unwrap();
             assert!(block.validate().is_err(), "{minutes}");
         }
-        for minutes in [5, 1440] {
+        for minutes in [1, 4, 5, 1440] {
             let block: WorktreeSettings =
                 serde_json::from_value(json!({"idle_sleep_minutes":minutes})).unwrap();
             block.validate().unwrap();

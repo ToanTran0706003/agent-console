@@ -28,15 +28,23 @@
 .setup-guide-panel { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-5); }
 .setup-guide-panel > .ob-list { width: 100%; }
 .setup-guide-ready { margin: 0 0 var(--space-6); color: var(--foreground); font-size: 14px; line-height: 20px; }
-.setup-guide-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); width: 100%; }
-.setup-guide-agent-option { min-width: 0; }
-.setup-guide-agent-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
-.setup-guide-agent-tile { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 44px; height: auto; padding: var(--space-3); gap: var(--space-2); white-space: normal; text-align: left; }
-.setup-guide-agent-tile[aria-checked="true"] { border-color: var(--primary); }
-.setup-guide-agent-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.setup-guide-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; column-gap: var(--space-3); row-gap: var(--space-2); width: 100%; }
+.setup-guide-agent-option { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; }
+.setup-guide-agent-status { display: flex; align-items: flex-start; }
+.setup-guide-agent-option .setup-guide-agent-status > button { padding-inline: 0; }
+/* Outrank shared primitives even when base.css is loaded after the pane. */
+.setup-guide-agents .setup-guide-agent-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; width: 100%; min-width: 0; min-height: 44px; height: auto; padding: var(--space-3); gap: var(--space-2); white-space: normal; text-align: left; }
+.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"] { border-color: var(--primary); }
+.setup-guide-agents .setup-guide-agent-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.setup-guide-agent-name { font-weight: 600; }
+.setup-guide-agent-tile > .badge { max-width: 100%; white-space: normal; text-align: left; }
 .setup-guide-agent-version { color: var(--muted-foreground); overflow-wrap: anywhere; }
 .setup-guide-agent-selection { display: flex; align-items: center; gap: var(--space-1); min-height: 16px; }
 .setup-guide-agent-selection[aria-hidden="true"] { visibility: hidden; }
+@media (forced-colors: active) {
+  .setup-guide-agents .setup-guide-agent-tile { border-color: CanvasText; }
+  .setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"] { border-color: Highlight; }
+}
 @container (min-width: 900px) {
   .setup-guide-layout { grid-template-columns: 240px minmax(0, 1fr); }
 }

@@ -69,7 +69,7 @@ impl JobGuard {
         false
     }
 
-    #[cfg(all(windows, any(test, feature = "testing")))]
+    #[cfg(windows)]
     pub(crate) fn is_assigned(&self) -> bool {
         self.handle.is_some()
     }
@@ -101,6 +101,46 @@ pub fn resolve_program(program: &str) -> Option<PathBuf> {
         std::env::var_os("PATH").as_deref(),
         std::env::var_os("PATHEXT").as_deref(),
     )
+}
+
+/// Checks only the first command-line word against files and the supplied search path; never runs it.
+pub fn app_command_check(command: &str, path: Option<&OsStr>, pathext: Option<&OsStr>) -> bool {
+    let command = command.trim_start();
+    let program = if let Some(quote) = command.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+        let rest = &command[quote.len_utf8()..];
+        let Some(end) = rest.find(quote) else {
+            return false;
+        };
+        if rest[end + quote.len_utf8()..]
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace())
+        {
+            return false;
+        }
+        &rest[..end]
+    } else {
+        command.split_whitespace().next().unwrap_or_default()
+    };
+    let program_path = Path::new(program);
+    if program_path.is_absolute() {
+        return program_path.is_file();
+    }
+    if program.contains(['\\', '/'])
+        || program_path.components().count() != 1
+        || program_path.file_name().is_none()
+    {
+        return false;
+    }
+    let path = path.and_then(|path| {
+        std::env::join_paths(std::env::split_paths(path).filter(|dir| dir.is_absolute())).ok()
+    });
+    resolve_in(
+        program,
+        path.as_deref().filter(|path| !path.is_empty()),
+        pathext,
+    )
+    .is_some()
 }
 
 fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> Option<PathBuf> {
@@ -226,8 +266,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
-                job.close();
-                kill_tree(&mut child);
+                if job.close() {
+                    let _ = child.wait();
+                } else {
+                    kill_tree(&mut child);
+                }
                 return None;
             }
         }
@@ -237,8 +280,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             .ok()
             .or_else(|| {
-                job.close();
-                kill_tree(&mut child);
+                if job.close() {
+                    let _ = child.wait();
+                } else {
+                    kill_tree(&mut child);
+                }
                 None
             })
     };
@@ -252,6 +298,103 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    // S-SE-10: neither explicit relative paths nor relative PATH entries use the CWD.
+    #[test]
+    fn se_app_command_check_ignores_cwd() {
+        let cwd = std::env::current_dir().unwrap();
+        let dir = tempfile::tempdir_in(&cwd).unwrap();
+        std::fs::write(dir.path().join("only.cmd"), "").unwrap();
+        let relative = dir.path().strip_prefix(&cwd).unwrap();
+        let program = relative.join("only.cmd");
+        assert!(!app_command_check(program.to_str().unwrap(), None, None));
+        let path = std::env::join_paths([relative]).unwrap();
+        assert!(!app_command_check(
+            "only",
+            Some(&path),
+            Some(OsStr::new(".CMD"))
+        ));
+        let file = tempfile::Builder::new()
+            .suffix(".exe")
+            .tempfile_in(&cwd)
+            .unwrap();
+        let name = file.path().file_name().unwrap().to_str().unwrap();
+        assert!(!app_command_check(name, None, None));
+    }
+
+    // S-SE-10: the bare name must find the extension-only file via PATHEXT.
+    #[cfg(windows)]
+    #[test]
+    fn se_app_command_check_extension_only() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("only.cmd"), "").unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert!(app_command_check(
+            "only",
+            Some(&path),
+            Some(OsStr::new(".CMD"))
+        ));
+    }
+
+    // S-SE-10: checking a command never executes the file or consults ambient PATH.
+    #[test]
+    fn se_app_command_check_paths_and_arguments() {
+        let dir = tempfile::Builder::new()
+            .prefix("tools with spaces")
+            .tempdir()
+            .unwrap();
+        for name in ["tool.exe", "tool2.cmd", "tool", "tool2"] {
+            std::fs::write(dir.path().join(name), "not executable content").unwrap();
+        }
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        let extensions = Some(OsStr::new(".EXE;.CMD"));
+        for command in [
+            "tool".to_owned(),
+            "tool2 --x".to_owned(),
+            format!("\"{}\" a", dir.path().join("tool.exe").display()),
+        ] {
+            assert!(
+                app_command_check(&command, Some(&path), extensions),
+                "{command}"
+            );
+        }
+        for command in ["missing", "", "  ", "\"\" a", "\"unclosed"] {
+            assert!(
+                !app_command_check(command, Some(&path), extensions),
+                "{command}"
+            );
+        }
+        assert!(!app_command_check("tool", None, extensions));
+        assert!(app_command_check(
+            &format!("\"{}\" a", dir.path().join("tool.exe").display()),
+            None,
+            None
+        ));
+        assert!(!app_command_check(
+            &format!("\"{}\"", dir.path().display()),
+            None,
+            None
+        ));
+    }
+
+    // S-SE-15: a stuck probe and its child must end well before the child finishes naturally.
+    #[cfg(windows)]
+    #[test]
+    fn capture_times_out_with_a_running_child() {
+        let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        let mut command = cmd(root.join("System32").join("cmd.exe"));
+        command.args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"]);
+        let timeout = std::time::Duration::from_millis(300);
+        let start = std::time::Instant::now();
+        let result = run_capture(command, timeout);
+        let elapsed = start.elapsed();
+        eprintln!("run_capture timeout elapsed: {elapsed:?}");
+        assert!(result.is_none(), "a running child must time out");
+        assert!(
+            elapsed < timeout + std::time::Duration::from_secs(10),
+            "capture waited for the running child: {elapsed:?}"
+        );
+    }
 
     // S-CH-1, S-AC-7: a CLI whose descendant retains its inherited output pipes.
     #[cfg(windows)]

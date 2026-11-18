@@ -28,6 +28,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -37,6 +38,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -233,6 +235,30 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  private sessionsCreated = 0;
+  private readonly trackingSince = new Date().toISOString();
+  private readonly reportedAgentModels = new Map<AgentKind, Map<string, AgentModel>>();
+
+  async agentModels(agent: AgentKind): Promise<AgentModel[]> {
+    this.log("agentModels", agent);
+    if (agent === "blank") return [];
+    const reported = this.reportedAgentModels.get(agent) ?? new Map<string, AgentModel>();
+    this.reportedAgentModels.set(agent, reported);
+    for (const session of this.sessions) {
+      if (session.agent === agent) {
+        for (const model of this.seed.modelsBySession?.[session.id] ?? []) reported.set(model.value, structuredClone(model));
+      }
+    }
+    // Same offline aliases / recorded Codex ids as ChatRuntime::agent_models.
+    const defaults = agent === "claude"
+      ? [["default", "Default"], ["sonnet", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"]] as const
+      : [["gpt-6-luna", "gpt-6-luna"], ["gpt-6.1-sol", "gpt-6.1-sol"]] as const;
+    const models = new Map<string, AgentModel>(defaults.map(([value, display_name]) => [value, {
+      value, display_name, supported_efforts: [], default_effort: null, is_default: value === "default",
+    }]));
+    for (const [value, model] of [...reported].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) models.set(value, model);
+    return structuredClone([...models.values()]);
+  }
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
 
   async syncOrcaAccounts(): Promise<OrcaImportStatus> {
@@ -292,7 +318,7 @@ export class FakeApi implements Api {
   private nextDbHistoryId = 1;
   private dbPasswords = new Map<string, string>();
   private nextDbConnectionId = 1;
-  private cleanupReview: { hash: string; ids: string[] } | null = null;
+  private cleanupReview: { hash: string; ids: string[]; confirmed: boolean } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
   /** The sign-ins that are open: where their output goes, and which login folder they are for. */
@@ -369,7 +395,7 @@ export class FakeApi implements Api {
   /** Browser demo: clean worktrees are unchanged; done sessions simulate locally merged branches. No Git is run. */
   private scanCleanup(): CleanupPreview {
     const rules = this.seed.settings.cleanup;
-    const result: CleanupPreview = { remove: [], kept: [] };
+    const result: CleanupPreview = { remove: [], kept: [], next_run_at: rules.merged || rules.unchanged || rules.inactive ? new Date(Date.now() + 3600000).toISOString() : null };
     for (const session of this.sessions) {
       const worktree = session.worktree;
       if (!worktree) continue;
@@ -385,7 +411,7 @@ export class FakeApi implements Api {
       if (rules.unchanged && !git?.ahead && !git?.files.length) reasons.push("unchanged");
       if (rules.inactive && Date.now() - Date.parse(session.updated_at) > rules.inactive_days * 86400000) reasons.push("inactive");
       if (!cause && !reasons.length) cause = "no_rule_matched";
-      if (cause) result.kept.push({ session_id: session.id, cause });
+      if (cause) result.kept.push({ session_id: session.id, cause, title: session.title });
       else result.remove.push({ session_id: session.id, worktree_path: worktree.path, branch: worktree.branch, reasons });
     }
     return result;
@@ -394,26 +420,40 @@ export class FakeApi implements Api {
   async cleanupPreview(): Promise<CleanupPreview> {
     this.log("cleanupPreview");
     const preview = this.scanCleanup();
-    this.cleanupReview = { hash: this.cleanupRulesHash(), ids: preview.remove.map(c => c.session_id) };
+    const hash = this.cleanupRulesHash();
+    const ids = preview.remove.map(c => c.session_id);
+    const confirmed = this.cleanupReview?.confirmed === true && this.cleanupReview.hash === hash && JSON.stringify(this.cleanupReview.ids) === JSON.stringify(ids);
+    this.cleanupReview = { hash, ids, confirmed };
     return structuredClone(preview);
   }
 
   async cleanupConfirmRules(): Promise<void> {
     this.log("cleanupConfirmRules");
     if (!this.cleanupReview || this.cleanupReview.hash !== this.cleanupRulesHash()) throw new Error("preview cleanup rules again before confirming");
+    if (this.cleanupReview.confirmed) return;
     const candidates = this.scanCleanup().remove;
     this.seed.settings.cleanup = { ...this.seed.settings.cleanup, confirmed_rules_hash: this.cleanupReview.hash, confirmed_session_ids: this.cleanupReview.ids.filter(id => candidates.some(c => c.session_id === id)) };
+    this.cleanupReview.confirmed = true;
     this.emit("settings-changed", structuredClone(this.seed.settings));
+    const rules = this.seed.settings.cleanup;
+    if (rules.merged || rules.unchanged || rules.inactive) await this.runCleanup(rules.confirmed_session_ids, "rule_change");
   }
 
   async cleanupRun(ids: string[]): Promise<CleanupRun> {
     this.log("cleanupRun", ids);
+    return this.runCleanup(ids, "manual");
+  }
+
+  private async runCleanup(ids: string[], trigger: CleanupRun["trigger"]): Promise<CleanupRun> {
     const preview = this.scanCleanup();
-    const run: CleanupRun = { at: new Date().toISOString(), trigger: "manual", removed: [], kept_count: preview.kept.length + preview.remove.length, errors: [] };
+    const run: CleanupRun = { at: new Date().toISOString(), trigger, removed: [], kept_count: preview.kept.length + preview.remove.length, errors: [], freed_bytes: 0, kept: preview.kept.slice(0, 50), error: null };
     for (const candidate of preview.remove.filter(c => ids.includes(c.session_id))) {
       try {
+        const session = this.sessions.find(s => s.id === candidate.session_id);
+        const project = this.seed.projects.find(p => p.id === session?.project_id);
         await this.sessionDelete(candidate.session_id, candidate.reasons.includes("merged"));
-        run.removed.push({ session_id: candidate.session_id, branch: candidate.branch });
+        run.removed.push({ session_id: candidate.session_id, branch: candidate.branch, title: session?.title ?? "", project: project?.name ?? "", reasons: candidate.reasons, freed_bytes: null });
+        run.freed_bytes = null;
         run.kept_count--;
       } catch (e) {
         run.errors.push({ session_id: candidate.session_id, error: e instanceof Error ? e.message : String(e) });
@@ -595,6 +635,7 @@ export class FakeApi implements Api {
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     this.seed.sessions.push(session);
+    this.sessionsCreated++;
     this.emit("session-changed", structuredClone(session));
     const prior = session.ticket ? this.ledgerPrior(project, session.ticket) : null;
     if (prior) {
@@ -1302,18 +1343,37 @@ export class FakeApi implements Api {
   async usageStats(range?: UsageRange): Promise<UsageStats> {
     this.log("usageStats", range);
     const usage = this.seed.settings.usage;
-    if (!usage.claude_enabled && !usage.codex_enabled) return { days: [] };
+    const metadata = { sessions_created: this.sessionsCreated, tracking_since: this.trackingSince };
+    if (!usage.claude_enabled && !usage.codex_enabled) return { days: [], providers: [], scanned_at: "", ...metadata };
     const count = { d7: 7, d30: 30, d90: 90, all: 120 }[range ?? usage.range];
     const today = Date.parse(new Date().toISOString().slice(0, 10));
-    return { days: Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
+    const days = Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
       .filter(provider => usage[`${provider}_enabled`])
       .map(provider => {
         const scale = usage.scope === "all" ? 2 : 1;
         return { date: new Date(today - i * 86400000).toISOString().slice(0, 10), provider,
           model: provider === "claude" ? "claude-sonnet-4-5" : "gpt-5.3-codex",
           input: (12000 + (i % 7) * 1800) * scale, output: (2400 + (i % 5) * 320) * scale,
-          cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0 };
-      })).flat() };
+          cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0,
+          reasoning: provider === "codex" ? 320 * scale : 0 };
+      })).flat();
+    const providers = (["claude", "codex"] as const).filter(provider => usage[`${provider}_enabled`]).map(provider => {
+      const rows = days.filter(day => day.provider === provider);
+      const project = { cwd: this.seed.projects[0]?.root_path ?? "", input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+      for (const row of rows) for (const key of ["input", "output", "cache_read", "cache_write", "reasoning"] as const) project[key] += row[key];
+      return { provider, sessions: 1, turns: rows.length, zero_cache_turns: 0, projects: [project], errors: [] };
+    });
+    return { days, providers, scanned_at: new Date().toISOString(), ...metadata };
+  }
+
+  async sessionSearchStatus(): Promise<SessionSearchStatus> {
+    this.log("sessionSearchStatus");
+    const enabled = this.seed.settings.usage.session_search;
+    const fields = new Set(["text", "summary", "output_preview", "message", "input", "questions", "answers", "diff"]);
+    const searchable_sessions = enabled ? this.seed.sessions.filter(session =>
+      (this.seed.transcripts[session.id] ?? []).some(item => Object.entries(item.event).some(([key, value]) =>
+        fields.has(key) && value != null && (typeof value === "string" ? value.trim().length > 0 : true)))).length : 0;
+    return { enabled, searchable_sessions, backfill_complete: enabled };
   }
 
   async sessionSearch(query: string): Promise<Hit[]> {

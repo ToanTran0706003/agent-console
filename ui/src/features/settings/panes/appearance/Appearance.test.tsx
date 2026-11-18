@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
@@ -9,6 +9,27 @@ import { SettingsEffects } from "../../SettingsEffects";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
 import settingsCss from "../../settings.css?raw";
+
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-8
+it.each(["en", "vi"] as const)("offers System first, saves it and resolves its display language from Windows (%s)", async language => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
+  setLanguage(language);
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const select = await screen.findByLabelText(t("settings.language"));
+  const options = within(select).getAllByRole("option");
+  expect(options.map(option => option.getAttribute("value"))).toEqual(["system", "en", "vi"]);
+  expect(options[0]).toHaveTextContent(language === "en" ? "System (follows Windows)" : "Hệ thống (theo Windows)");
+  await user.selectOptions(select, "system");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "system" }] });
+  expect(api.seed.settings.language).toBe("system");
+  expect(await screen.findByLabelText("Ngôn ngữ")).toHaveValue("system");
+  for (const query of ["system", "hệ thống"]) {
+    const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
+    expect(searchSettings(query, index).some(hit => hit.sectionId === "general.language")).toBe(true);
+  }
+});
 
 // S-SE-8
 it("shows the Git-ignored files switch and saves it while preserving other appearance preferences", async () => {

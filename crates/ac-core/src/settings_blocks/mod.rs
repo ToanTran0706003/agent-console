@@ -1,5 +1,6 @@
 pub mod agents_launch;
 pub mod appearance;
+pub mod background;
 pub mod chat;
 pub mod cleanup;
 pub mod general;
@@ -16,6 +17,7 @@ pub mod worktree;
 
 pub use agents_launch::AgentsLaunchSettings;
 pub use appearance::AppearanceSettings;
+pub use background::BackgroundSettings;
 pub use chat::ChatSettings;
 pub use cleanup::CleanupSettings;
 pub use general::GeneralSettings;

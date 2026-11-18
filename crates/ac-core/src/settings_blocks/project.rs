@@ -34,6 +34,27 @@ pub struct ProjectWorkflow {
 
 impl ProjectWorkflow {
     pub fn validate(&self) -> crate::Result<()> {
+        self.normalized().map(|_| ())
+    }
+
+    /// Picker input may start with one separator; persisted paths stay relative and unique.
+    pub fn normalized(&self) -> crate::Result<Self> {
+        let mut normalized = self.clone();
+        let mut seen = std::collections::HashSet::new();
+        normalized.linked_paths = self
+            .linked_paths
+            .iter()
+            .map(|path| {
+                let path = path.trim();
+                path.strip_prefix(['/', '\\']).unwrap_or(path).to_owned()
+            })
+            .filter(|path| seen.insert(path.clone()))
+            .collect();
+        normalized.validate_normalized()?;
+        Ok(normalized)
+    }
+
+    fn validate_normalized(&self) -> crate::Result<()> {
         use crate::CoreError;
         for (name, value, max) in [
             ("icon", self.icon.as_deref(), 128),
@@ -46,6 +67,28 @@ impl ProjectWorkflow {
                 return Err(CoreError::Invalid(format!(
                     "{name} must be at most {max} characters without NUL"
                 )));
+            }
+        }
+        if self
+            .worktree_root
+            .as_ref()
+            .is_some_and(|root| root.trim().is_empty())
+        {
+            return Err(CoreError::Invalid("worktree_root must not be blank".into()));
+        }
+        if let Some(root) = &self.worktree_root {
+            let path = std::path::Path::new(root.trim());
+            if !path.is_absolute()
+                && (path.has_root()
+                    || matches!(
+                        path.components().next(),
+                        Some(std::path::Component::Prefix(_))
+                    ))
+            {
+                return Err(CoreError::Invalid(
+                    "worktree_root must be absolute or relative without a drive prefix or root"
+                        .into(),
+                ));
             }
         }
         if let Some(base) = &self.base_ref {
@@ -94,6 +137,45 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // S-SE-5
+    #[cfg(windows)]
+    #[test]
+    fn g2_project_root_rejects_drive_dependent_paths() {
+        for root in ["C:wt", "\\wt", "/wt", " C:wt "] {
+            let error = ProjectWorkflow {
+                worktree_root: Some(root.into()),
+                ..Default::default()
+            }
+            .validate()
+            .expect_err("drive-dependent worktree root must be refused");
+            assert!(error.to_string().contains("worktree_root"));
+        }
+        for root in ["wt", "../wt", "C:/wt", "\\\\host\\share\\wt"] {
+            ProjectWorkflow {
+                worktree_root: Some(root.into()),
+                ..Default::default()
+            }
+            .validate()
+            .unwrap();
+        }
+    }
+
+    // S-SE-5
+    #[test]
+    fn g2_project_root_rejects_blank_and_nul() {
+        for root in ["", " \t ", "wt\0bad"] {
+            assert!(
+                ProjectWorkflow {
+                    worktree_root: Some(root.into()),
+                    ..Default::default()
+                }
+                .validate()
+                .is_err(),
+                "accepted {root:?}"
+            );
+        }
+    }
+
     // S-SE-5: a project base is stable and cannot be interpreted as a Git option.
     #[test]
     fn r8_project_rejects_relative_and_option_bases() {
@@ -134,7 +216,7 @@ mod tests {
             "../secret",
             "a/../b",
             "a\\..\\b",
-            "/absolute",
+            "//absolute",
             "C:\\absolute",
             "\\\\host\\share",
             "",
@@ -150,7 +232,7 @@ mod tests {
         for value in [
             json!({"setup_script":"x".repeat(8001)}),
             json!({"archive_script":"x".repeat(8001)}),
-            json!({"linked_paths":vec!["x";33]}),
+            json!({"linked_paths":(0..33).map(|n| format!("x{n}")).collect::<Vec<_>>()}),
         ] {
             let block: ProjectWorkflow = serde_json::from_value(value).unwrap();
             assert!(block.validate().is_err());

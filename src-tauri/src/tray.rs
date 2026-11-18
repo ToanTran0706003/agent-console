@@ -26,7 +26,7 @@ pub fn hides_on_close(window: &Window) -> bool {
 pub fn hide(window: &Window) -> tauri::Result<()> {
     let app = window.app_handle();
     if app.tray_by_id(ID).is_none() {
-        let vi = settings(app).is_none_or(|s| s.language == Language::Vi);
+        let vi = settings(app).is_none_or(|s| s.language.resolved() == Language::Vi);
         let open = MenuItem::with_id(
             app,
             "open",
@@ -65,7 +65,9 @@ pub fn hide(window: &Window) -> tauri::Result<()> {
         }
         tray.build(app)?;
     }
-    window.hide()
+    window.hide()?;
+    crate::window_visible::set(app, false);
+    Ok(())
 }
 
 /// Brings the main window back (from the tray, or when the app is launched again) and drops the tray icon.
@@ -76,6 +78,7 @@ pub fn show(app: &AppHandle) {
                 tracing::warn!("could not bring the window back: {e}");
             }
         }
+        crate::window_visible::sync(&window.as_ref().window());
     }
     let _ = app.remove_tray_by_id(ID);
 }
