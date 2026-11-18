@@ -1,9 +1,11 @@
 pub mod accounts;
 pub mod agents;
 pub mod auth;
+pub mod background;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod files;
@@ -258,6 +260,9 @@ impl Core {
         };
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
+        }
+        if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
+            tracing::warn!("could not sweep backgrounds: {error}");
         }
         // Resume an interrupted or failed backfill without blocking application startup.
         if core.settings.get()?.usage.session_search && session_index::needs_backfill(&core.db)? {

@@ -92,6 +92,17 @@ impl RuntimeReporter for SessionService {
         }
     }
 
+    fn ring(&self, session_id: &str) {
+        // Not through `bell`: that one turns the session unread and says nothing while its chat is open. The
+        // notifier is told of every ring, the open session's too: it alone knows whether the window has the focus.
+        // The lock is gone before the sink runs (it reads the settings from the same database).
+        let found = queries::get(&self.db.conn(), session_id);
+        match found {
+            Ok(session) => self.sink.emit(CoreEvent::TerminalBell(session)),
+            Err(error) => tracing::warn!(%session_id, %error, "cannot report terminal ring"),
+        }
+    }
+
     fn exited(&self, session_id: &str, code: Option<i32>) {
         if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code, run_id: None })
         {

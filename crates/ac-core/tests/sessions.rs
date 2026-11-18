@@ -9,7 +9,7 @@ use ac_core::hosts::HostService;
 use ac_core::model::*;
 use ac_core::names::CREATURES;
 use ac_core::projects::ProjectService;
-use ac_core::sessions::runtime::{NoopRuntime, SessionRuntime};
+use ac_core::sessions::runtime::{NoopRuntime, RuntimeReporter, SessionRuntime};
 use ac_core::sessions::state::StateInput;
 use ac_core::sessions::SessionService;
 use ac_core::settings::SettingsService;
@@ -885,6 +885,42 @@ fn focused_session_stays_read() {
     assert!(!svc.get(&s.id).unwrap().unread);
     svc.mark_unread(&s.id).unwrap();
     assert!(svc.get(&s.id).unwrap().unread);
+}
+
+// S-NT-1
+#[test]
+fn a_terminal_ring_is_told_to_the_sink_for_every_session_and_a_bell_alone_tells_it_nothing() {
+    let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let rings = || {
+        sink.events()
+            .into_iter()
+            .filter_map(|e| match e {
+                CoreEvent::TerminalBell(session) => Some(session),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Any BEL turns the session unread, as it always did, and says nothing to the notifier.
+    svc.bell(&s.id);
+    assert!(svc.get(&s.id).unwrap().unread);
+    assert!(rings().is_empty());
+    // A ring is told with the session as stored, and for the open session too: only the notifier knows whether the
+    // window has the focus, and an open session in a window that lost it must toast.
+    svc.open(&s.id).unwrap();
+    svc.ring(&s.id);
+    let heard = rings();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].id, s.id);
+    assert!(!heard[0].unread);
+    svc.set_focused(None);
+    svc.ring(&s.id);
+    assert_eq!(rings().len(), 2);
 }
 
 #[test]

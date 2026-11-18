@@ -15,6 +15,9 @@ pub enum CoreEvent {
     UsageChanged(UsageSnapshot),
     ProjectsChanged(Vec<Project>),
     SessionChanged(Session),
+    /// A terminal session rang its bell (S-NT-1, `notifications.5`), with the session as stored. Only the desktop
+    /// notifier hears of it: it decides whether a toast is due, and nothing is sent to the window.
+    TerminalBell(Session),
     SessionRemoved {
         id: String,
     },
@@ -56,6 +59,7 @@ impl CoreEvent {
             CoreEvent::UsageChanged(_) => "usage-changed",
             CoreEvent::ProjectsChanged(_) => "projects-changed",
             CoreEvent::SessionChanged(_) => "session-changed",
+            CoreEvent::TerminalBell(_) => "terminal-bell",
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
@@ -74,6 +78,7 @@ impl CoreEvent {
             CoreEvent::UsageChanged(s) => to_json(s),
             CoreEvent::ProjectsChanged(p) => to_json(p),
             CoreEvent::SessionChanged(s) => to_json(s),
+            CoreEvent::TerminalBell(s) => to_json(s),
             CoreEvent::SessionRemoved { id } => serde_json::json!({ "id": id }),
             CoreEvent::TranscriptAppended { session_id, item } => {
                 serde_json::json!({ "session_id": session_id, "item": item })

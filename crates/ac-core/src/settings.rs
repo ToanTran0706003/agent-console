@@ -18,8 +18,10 @@ pub struct SettingsService {
     sink: Arc<dyn EventSink>,
     pub(crate) cleanup_lock: Mutex<()>,
     pub(crate) cleanup_revision: AtomicU64,
+    pub(crate) background_lock: Mutex<()>,
+    pub(crate) background_import_lock: Mutex<()>,
     #[cfg(test)]
-    block_validation_hook: Option<fn(&str) -> Result<()>>,
+    pub(crate) block_validation_hook: Option<fn(&str) -> Result<()>>,
     #[cfg(test)]
     pub(crate) search_backfill_hook: Option<Box<dyn Fn(usize) + Send + Sync>>,
     #[cfg(test)]
@@ -33,6 +35,8 @@ impl SettingsService {
             sink,
             cleanup_lock: Mutex::new(()),
             cleanup_revision: AtomicU64::new(0),
+            background_lock: Mutex::new(()),
+            background_import_lock: Mutex::new(()),
             #[cfg(test)]
             block_validation_hook: None,
             #[cfg(test)]
@@ -53,7 +57,7 @@ impl SettingsService {
                 continue;
             }
             let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                tracing::warn!("ignoring setting {key:?}: stored value is not JSON: {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: stored value is not JSON");
                 continue;
             };
             let mut candidate = map.clone();
@@ -61,7 +65,7 @@ impl SettingsService {
             if serde_json::from_value::<Settings>(Value::Object(candidate.clone())).is_ok() {
                 map = candidate;
             } else {
-                tracing::warn!("ignoring setting {key:?}: cannot decode {raw}");
+                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: cannot decode stored value");
             }
         }
         serde_json::from_value(Value::Object(map)).map_err(invalid)
@@ -74,7 +78,12 @@ impl SettingsService {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         });
-        self.set_inner(patch, false)
+        let _background = patch.background.as_ref().map(|_| {
+            self.background_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        self.set_inner(patch, false, false)
     }
 
     /// Caller holds cleanup_lock: receipts/confirmation cannot race a rule update.
@@ -88,11 +97,32 @@ impl SettingsService {
                 ..Default::default()
             },
             true,
+            false,
         )?;
         Ok(())
     }
 
-    fn set_inner(&self, mut patch: SettingsPatch, trusted_cleanup: bool) -> Result<Settings> {
+    /// Caller holds background_lock, serializing file lifetime with settings updates.
+    pub(crate) fn save_background(
+        &self,
+        block: crate::settings_blocks::BackgroundSettings,
+    ) -> Result<Settings> {
+        self.set_inner(
+            SettingsPatch {
+                background: Some(block),
+                ..Default::default()
+            },
+            false,
+            true,
+        )
+    }
+
+    fn set_inner(
+        &self,
+        mut patch: SettingsPatch,
+        trusted_cleanup: bool,
+        trusted_background: bool,
+    ) -> Result<Settings> {
         if let Some(Some(value)) = &patch.worktree_root {
             let trimmed = value.trim();
             if trimmed.contains('\0')
@@ -103,6 +133,9 @@ impl SettingsService {
                 ));
             }
             patch.worktree_root = Some((!trimmed.is_empty()).then(|| trimmed.to_owned()));
+        }
+        if let Some(block) = &patch.background {
+            self.validate_block("background", block.validate())?;
         }
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
@@ -197,6 +230,18 @@ impl SettingsService {
                 }
             }
             block.runs.truncate(20);
+        }
+        if let Some(block) = &mut patch.background {
+            if !trusted_background {
+                let old = self.get()?.background;
+                // Only import/clear may change the stored file reference and its metadata.
+                block.file = old.file;
+                block.source_name = old.source_name;
+                block.animated = old.animated;
+                block.width = old.width;
+                block.height = old.height;
+                block.bytes = old.bytes;
+            }
         }
         // A serialized patch holds exactly the keys it names (`None` fields are skipped).
         let touched = to_map(&patch)?;
@@ -327,6 +372,263 @@ mod tests {
     use crate::events::RecordingSink;
     use crate::model::{Language, Theme};
 
+    // S-BG-1, S-BG-3, S-BG-5
+    #[test]
+    fn se_background_defaults_round_trip_and_missing_keys() {
+        use crate::settings_blocks::BackgroundSettings;
+        let expected = serde_json::json!({"file":"","source_name":"","animated":false,"width":0,"height":0,"bytes":0,"fit":"cover","dim":40,"blur":false,"paused":false,"pause_inactive":true,"panel_transparency":0});
+        let defaults = BackgroundSettings::default();
+        assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
+        defaults.validate().unwrap();
+        for key in expected.as_object().unwrap().keys() {
+            let mut missing = expected.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert_eq!(
+                serde_json::from_value::<BackgroundSettings>(missing).unwrap(),
+                defaults,
+                "missing {key}"
+            );
+        }
+        assert_eq!(
+            serde_json::from_str::<BackgroundSettings>("{}").unwrap(),
+            defaults
+        );
+    }
+
+    // S-BG-1, S-BG-2, S-BG-5
+    #[test]
+    fn se_background_validation_bounds() {
+        use crate::background::is_background_name;
+        use crate::settings_blocks::BackgroundSettings;
+        let name = "bg-01234567-89ab-cdef-0123-456789abcdef.png";
+        let valid = serde_json::json!({"file":name,"source_name":"ảnh.png","width":3840,"height":2160,"bytes":41943040});
+        for ext in ["png", "jpg", "gif", "webp", "avif"] {
+            assert!(is_background_name(&name.replace("png", ext)));
+        }
+        for bad in [
+            "../x.png".to_string(),
+            name.to_uppercase(),
+            name.replace("abcdef", "abcde"),
+            name.replace("png", "svg"),
+            format!("{name}."),
+            format!("dir/{name}"),
+            format!("dir\\{name}"),
+            format!("{name}:x"),
+            format!("{name} "),
+            name.replace("01234567", "0123456g"),
+        ] {
+            assert!(!is_background_name(&bad), "accepted {bad}");
+            let mut value = valid.clone();
+            value["file"] = bad.into();
+            let block: BackgroundSettings = serde_json::from_value(value).unwrap();
+            assert!(
+                matches!(block.validate(), Err(CoreError::Invalid(s)) if s == "background.file is not a stored background name")
+            );
+        }
+        for patch in [
+            serde_json::json!({}),
+            serde_json::json!({"dim":0,"panel_transparency":30}),
+            serde_json::json!({"dim":80}),
+            serde_json::json!({"width":7680,"height":1}),
+            serde_json::json!({"animated":true,"width":1920,"height":1080}),
+            serde_json::json!({"source_name":"x".repeat(120)}),
+        ] {
+            let mut value = valid.clone();
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            let block: BackgroundSettings = serde_json::from_value(value.clone()).unwrap();
+            block.validate().unwrap();
+            assert_eq!(
+                serde_json::from_value::<BackgroundSettings>(serde_json::to_value(&block).unwrap())
+                    .unwrap(),
+                block
+            );
+        }
+        for (patch, message) in [
+            (serde_json::json!({"dim":81}), "background.dim must be 0-80"),
+            (
+                serde_json::json!({"panel_transparency":31}),
+                "background.panel_transparency must be 0-30",
+            ),
+            (
+                serde_json::json!({"width":7681}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"width":0}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"height":0}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"height":7681}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"width":3841}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"animated":true,"width":1921,"height":1080}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"bytes":41943041}),
+                "background: size out of range",
+            ),
+            (
+                serde_json::json!({"source_name":"x".repeat(121)}),
+                "background.source_name is invalid",
+            ),
+            (
+                serde_json::json!({"source_name":"x\n.png"}),
+                "background.source_name is invalid",
+            ),
+        ] {
+            let mut value = valid.clone();
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            let block: BackgroundSettings = serde_json::from_value(value).unwrap();
+            assert!(
+                matches!(block.validate(), Err(CoreError::Invalid(s)) if s == message),
+                "{patch}"
+            );
+        }
+        for (key, value) in [
+            ("source_name", serde_json::json!("x")),
+            ("animated", serde_json::json!(true)),
+            ("width", serde_json::json!(1)),
+            ("height", serde_json::json!(1)),
+            ("bytes", serde_json::json!(1)),
+        ] {
+            let mut value_json = serde_json::to_value(BackgroundSettings::default()).unwrap();
+            value_json[key] = value;
+            let block: BackgroundSettings = serde_json::from_value(value_json).unwrap();
+            assert!(
+                matches!(block.validate(), Err(CoreError::Invalid(s)) if s == "background: fields set without a file")
+            );
+        }
+    }
+
+    // S-BG-1, S-BG-3, S-BG-5
+    #[test]
+    fn background_server_owned_fields_survive_settings_set() {
+        use crate::settings_blocks::background::{BackgroundFit, BackgroundSettings};
+        let (svc, db, sink) = service();
+        let original: BackgroundSettings = serde_json::from_value(serde_json::json!({"file":"bg-01234567-89ab-cdef-0123-456789abcdef.png","source_name":"ảnh.png","animated":true,"width":1280,"height":720,"bytes":1024})).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('background', ?1)",
+                [serde_json::to_string(&original).unwrap()],
+            )
+            .unwrap();
+        for file in ["bg-fedcba98-7654-3210-fedc-ba9876543210.jpg", ""] {
+            let mut forged = BackgroundSettings {
+                file: file.into(),
+                fit: BackgroundFit::Contain,
+                dim: 80,
+                blur: true,
+                paused: true,
+                pause_inactive: false,
+                panel_transparency: 30,
+                ..Default::default()
+            };
+            if !file.is_empty() {
+                forged.source_name = "other.jpg".into();
+                forged.width = 1;
+                forged.height = 1;
+                forged.bytes = 1;
+            }
+            let saved = svc
+                .set(SettingsPatch {
+                    background: Some(forged),
+                    ..Default::default()
+                })
+                .unwrap();
+            let expected = BackgroundSettings {
+                fit: BackgroundFit::Contain,
+                dim: 80,
+                blur: true,
+                paused: true,
+                pause_inactive: false,
+                panel_transparency: 30,
+                ..original.clone()
+            };
+            assert_eq!(saved.background, expected);
+            assert_eq!(
+                SettingsService::new(db.clone(), sink.clone())
+                    .get()
+                    .unwrap()
+                    .background,
+                expected
+            );
+            assert!(
+                matches!(sink.events().last(), Some(CoreEvent::SettingsChanged(s)) if s.background == expected)
+            );
+        }
+        let (empty, _, _) = service();
+        assert_eq!(
+            empty
+                .set(SettingsPatch {
+                    background: Some(original),
+                    ..Default::default()
+                })
+                .unwrap()
+                .background,
+            BackgroundSettings::default()
+        );
+    }
+
+    // S-BG-1
+    #[test]
+    fn background_error_serializes_kind_and_numbers() {
+        use crate::background::{BackgroundError, BackgroundErrorKind};
+        for (kind, name) in [
+            (BackgroundErrorKind::Invalid, "invalid"),
+            (BackgroundErrorKind::NotFound, "not_found"),
+            (BackgroundErrorKind::Unsupported, "unsupported"),
+            (BackgroundErrorKind::Corrupt, "corrupt"),
+            (BackgroundErrorKind::TooBig, "too_big"),
+            (BackgroundErrorKind::TooManyPixels, "too_many_pixels"),
+            (BackgroundErrorKind::Io, "io"),
+            (BackgroundErrorKind::Save, "save"),
+        ] {
+            let error = BackgroundError {
+                kind,
+                message: "detail".into(),
+                limit: Some(8294400),
+                actual: Some(u32::MAX),
+                width: Some(6000),
+                height: Some(4000),
+            };
+            let value = serde_json::json!({"kind":name,"message":"detail","limit":8294400,"actual":4294967295u32,"width":6000,"height":4000});
+            assert_eq!(serde_json::to_value(&error).unwrap(), value);
+            assert_eq!(
+                serde_json::from_value::<BackgroundError>(value).unwrap(),
+                error
+            );
+            assert_eq!(error.to_string(), "detail");
+        }
+        let error = BackgroundError {
+            kind: BackgroundErrorKind::Io,
+            message: "detail".into(),
+            limit: None,
+            actual: None,
+            width: None,
+            height: None,
+        };
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({"kind":"io","message":"detail","limit":null,"actual":null,"width":null,"height":null})
+        );
+    }
+
     fn service() -> (SettingsService, Arc<Db>, Arc<RecordingSink>) {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let sink = RecordingSink::new();
@@ -377,7 +679,8 @@ mod tests {
         }
     }
 
-    const BLOCKS: [&str; 14] = [
+    const BLOCKS: [&str; 15] = [
+        "background",
         "terminal",
         "network",
         "agents_launch",
@@ -407,6 +710,8 @@ mod tests {
     #[test]
     fn settings_blocks_default_to_their_package_defaults() {
         let settings = Settings::default();
+        assert_eq!(settings.background, Default::default());
+        settings.background.validate().unwrap();
         assert_eq!(settings.terminal, Default::default());
         settings.terminal.validate().unwrap();
         assert_eq!(settings.network, Default::default());
@@ -503,6 +808,48 @@ mod tests {
         let reopened = SettingsService::new(db, sink);
         assert_eq!(reopened.get().unwrap(), saved);
         assert_default_blocks(&saved);
+    }
+
+    // S-SE-9
+    #[test]
+    fn settings_blocks_notifications_patch_round_trips_a_non_default_block() {
+        let (svc, db, sink) = service();
+        let block = crate::settings_blocks::NotificationsSettings {
+            enabled: false,
+            suppress_when_focused: false,
+            session_error: false,
+            session_exited: false,
+        };
+        // every field differs from its default, so a field that is dropped on the way shows
+        let defaults =
+            serde_json::to_value(crate::settings_blocks::NotificationsSettings::default()).unwrap();
+        let sent = serde_json::to_value(&block).unwrap();
+        for (key, value) in sent.as_object().unwrap() {
+            assert_ne!(value, &defaults[key], "{key}");
+        }
+        let saved = svc
+            .set(SettingsPatch {
+                notifications: Some(block.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.notifications, block);
+        assert_eq!(keys(&db), vec!["notifications"]);
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'notifications'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&stored).unwrap(),
+            sent
+        );
+        let reopened = SettingsService::new(db, sink);
+        assert_eq!(reopened.get().unwrap().notifications, block);
+        assert_eq!(reopened.get().unwrap(), saved);
     }
 
     // S-SE-2
