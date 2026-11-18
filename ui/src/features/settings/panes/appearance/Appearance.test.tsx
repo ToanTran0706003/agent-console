@@ -100,11 +100,11 @@ it("preserves two edits to the same block while the first save is still pending"
 });
 
 // S-SE-8
-// S-BG-3: six search entries for the Background group, with bilingual keywords
+// S-BG-3: seven search entries for the Background group, with bilingual keywords
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(19);
-  expect(pane.entries.slice(13).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.blur", "background.paused", "background.pauseInactive"]);
+  expect(pane.entries).toHaveLength(20);
+  expect(pane.entries.slice(13).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -119,6 +119,7 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
   for (const [query, id] of [
     ["wallpaper", "background.image"], ["ảnh nền", "background.image"], ["gif", "background.image"],
     ["tile", "background.fit"], ["vị trí", "background.fit"], ["fade", "background.dim"], ["độ phủ", "background.dim"],
+    ["transparency", "background.panel"], ["trong suốt", "background.panel"],
     ["blur", "background.blur"], ["làm nhoè", "background.blur"], ["pause", "background.paused"], ["tạm dừng", "background.paused"],
     ["inactive", "background.pauseInactive"], ["không hoạt động", "background.pauseInactive"],
   ] as const) {

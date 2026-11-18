@@ -101,6 +101,7 @@ export const pane = {
     { id: "background.image", titleKey: "settings.bg.image", descKey: "settings.bg.imageDescription", keywords: ["wallpaper", "background", "picture", "gif", "ảnh nền", "hình nền", "ảnh động", "animation"] },
     { id: "background.fit", titleKey: "settings.bg.fit", descKey: "settings.bg.fitDescription", keywords: ["fit", "fill", "tile", "center", "wallpaper", "vị trí", "ảnh nền", "lấp đầy"] },
     { id: "background.dim", titleKey: "settings.bg.dim", descKey: "settings.bg.dimDescription", keywords: ["dim", "fade", "opacity", "wallpaper", "độ phủ", "ảnh nền", "độ mờ"] },
+    { id: "background.panel", titleKey: "settings.bg.panel", descKey: "settings.bg.panelDescription", keywords: ["panel", "transparency", "see-through", "khung", "trong suốt", "ảnh nền"] },
     { id: "background.blur", titleKey: "settings.bg.blur", descKey: "settings.bg.blurDescription", keywords: ["blur", "soften", "wallpaper", "làm nhoè", "ảnh nền"] },
     { id: "background.paused", titleKey: "settings.bg.paused", descKey: "settings.bg.pausedDescription", keywords: ["pause", "stop", "animation", "gif", "tạm dừng", "ảnh động"] },
     { id: "background.pauseInactive", titleKey: "settings.bg.pauseInactive", descKey: "settings.bg.pauseInactiveDescription", keywords: ["pause", "inactive", "cpu", "animation", "tạm dừng", "không hoạt động", "ảnh động"] },

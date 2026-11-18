@@ -24,4 +24,6 @@
 .bg-slider-value { flex: none; width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
 /* .settings-field centres its two columns; a hint that appears under a slider row would then move the slider and the thumb
    would jump under the pointer. Top-aligned, the slider stays put and only what is below it moves (spec 1.3). */
-.settings-field[data-row="background.dim"] { align-items: flex-start; }
+.settings-field[data-row="background.dim"], .settings-field[data-row="background.panel"] { align-items: flex-start; }
+.bg-warning { display: inline-flex; align-items: flex-start; gap: var(--space-1); color: var(--status-warning-text); font-size: 12px; line-height: 16px; }
+.bg-warning .i { flex: none; color: var(--status-warning-text); }

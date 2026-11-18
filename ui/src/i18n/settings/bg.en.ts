@@ -1,7 +1,6 @@
 // --- BG Background image (Settings > Appearance > Background, S-BG-3) ---
 // The ten settings.bg.error.* titles and settings.bg.imageFilter are defined once, in i18n/en.ts and vi.ts beside backgroundErrorTitleKey
 // (BG-U1). Do not repeat them here: the fragments are merged last-wins, so a copy would silently replace the original.
-// The three Panel transparency keys (settings.bg.panel*) belong to BG-U7 and are not here.
 export default {
   "settings.bg.title": "Background",
   "settings.bg.image": "Image",
@@ -22,6 +21,9 @@ export default {
   "settings.bg.fit.tile": "Tile",
   "settings.bg.fit.center": "Center",
   "settings.bg.dim": "Fade",
+  "settings.bg.panel": "Panel transparency",
+  "settings.bg.panelDescription": "Makes the panels behind the text more see-through so more of the picture shows. 0 is the default and the easiest to read.",
+  "settings.bg.panelWarning": "Text may be hard to read over very bright or very dark parts of the picture.",
   "settings.bg.dimDescription": "Covers the picture with the window colour so text stays easy to read. Higher means a fainter picture.",
   "settings.bg.blur": "Soften picture",
   "settings.bg.blurDescription": "Blurs the picture itself, not the panels. Costs a little GPU for still images.",

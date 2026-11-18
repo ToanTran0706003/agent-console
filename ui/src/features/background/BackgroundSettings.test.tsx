@@ -47,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   document.documentElement.style.removeProperty("--bg-dim");
+  document.documentElement.style.removeProperty("--bg-panel-less");
 });
 
 describe("the empty group", () => {
@@ -97,7 +98,7 @@ describe("choosing an image", () => {
     expect(thumb).toHaveAttribute("src", api.backgroundUrl(block.file));
     expect(thumb).toHaveAttribute("decoding", "async");
     expect(within(imageRow()).getByRole("status")).toHaveTextContent(`${block.source_name} · ${block.width} x ${block.height} · ${formatSize(block.bytes, "en")}`);
-    expect(rowIds()).toEqual(["background.image", "background.fit", "background.dim", "background.blur"]);
+    expect(rowIds()).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur"]);
     expect(within(imageRow()).getByRole("button", { name: "Remove" })).toBeEnabled();
     expect(within(imageRow()).queryByText(t("settings.bg.limits"))).toBeNull();
     expect(useFlash.getState().text).toBe("Background set.");
@@ -568,6 +569,112 @@ describe("Fade", () => {
   });
 });
 
+describe("Panel transparency", () => {
+  // S-BG-5
+  it("previews 0 to 30, announces the live warning, and commits a complete block only on release", async () => {
+    const { api } = setup(still);
+    await ready();
+    const panel = within(row("panel"));
+    const slider = panel.getByRole("slider", { name: "Panel transparency" });
+    expect(slider).toHaveAttribute("min", "0");
+    expect(slider).toHaveAttribute("max", "30");
+    expect(slider).toHaveAttribute("step", "1");
+    expect(slider).toHaveClass("bg-slider");
+    expect(panel.queryByRole("status")).toBeNull();
+    for (const value of [1, 15, 30]) {
+      fireEvent.change(slider, { target: { value: String(value) } });
+      expect(panel.getByRole("status")).toHaveClass("bg-warning");
+      expect(panel.getByRole("status")).not.toHaveClass("settings-error");
+      expect(panel.queryByRole("alert")).toBeNull();
+    }
+    fireEvent.change(slider, { target: { value: "15" } });
+    expect(document.documentElement.style.getPropertyValue("--bg-panel-less")).toBe("15%");
+    expect(row("panel").querySelector("output")).toHaveTextContent("15%");
+    const warning = panel.getByRole("status");
+    expect(warning).toHaveClass("bg-warning");
+    expect(warning.querySelector("svg")).not.toBeNull();
+    expect(warning).toHaveTextContent("Text may be hard to read over very bright or very dark parts of the picture.");
+    expect(slider).toHaveAccessibleDescription(`${t("settings.bg.panelDescription")} ${t("settings.bg.panelWarning")}`);
+    expect(patches(api)).toHaveLength(0);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(patches(api)).toEqual([{ ...still, panel_transparency: 15 }]));
+    fireEvent.change(slider, { target: { value: "0" } });
+    expect(panel.queryByRole("status")).toBeNull();
+    expect(row("panel").querySelectorAll(".settings-label p")).toHaveLength(1);
+    fireEvent.blur(slider);
+    await waitFor(() => expect(api.seed.settings.background.panel_transparency).toBe(0));
+  });
+
+  // S-BG-5
+  it.each([false, true])("keeps a newer drag after an older save settles (rejected=%s)", async rejected => {
+    const { api, unmount } = setup(still);
+    await ready();
+    const slider = within(row("panel")).getByRole("slider");
+    const real = api.settingsSet.bind(api);
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async patch => { await held; if (rejected) throw new Error("disk full"); return real(patch); });
+    fireEvent.change(slider, { target: { value: "10" } }); fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "30" } });
+    await act(async () => finish());
+    expect(slider).toHaveValue("30");
+    expect(document.documentElement.style.getPropertyValue("--bg-panel-less")).toBe("30%");
+    fireEvent.keyUp(slider, { key: "ArrowRight" });
+    await waitFor(() => expect(api.seed.settings.background.panel_transparency).toBe(30));
+    fireEvent.change(slider, { target: { value: "5" } });
+    unmount();
+    expect(document.documentElement.style.getPropertyValue("--bg-panel-less")).toBe("30%");
+  });
+
+  // S-BG-5
+  it("restores a refused value and follows external changes", async () => {
+    const { api } = setup(still, "vi");
+    await ready();
+    const slider = within(row("panel")).getByRole("slider");
+    api.failNext("settingsSet", "disk full");
+    fireEvent.change(slider, { target: { value: "15" } }); fireEvent.pointerUp(slider);
+    expect(await within(row("panel")).findByRole("alert")).toHaveTextContent("disk full");
+    expect(slider).toHaveValue("0");
+    act(() => useSettings.getState().set({ ...api.seed.settings, background: { ...still, panel_transparency: 20 } }));
+    expect(slider).toHaveValue("20");
+    expect(within(row("panel")).getByRole("status")).toHaveTextContent("Chữ có thể khó đọc ở những vùng rất sáng hoặc rất tối của ảnh.");
+  });
+
+  // S-BG-5
+  it.each(["-100", "100", "invalid"])("commits only a legal value for input %s", async value => {
+    const { api } = setup(still);
+    await ready();
+    const slider = within(row("panel")).getByRole("slider");
+    fireEvent.change(slider, { target: { value } });
+    fireEvent.pointerUp(slider);
+    await act(async () => {});
+    const saved = api.seed.settings.background.panel_transparency;
+    expect(saved).toBeGreaterThanOrEqual(0);
+    expect(saved).toBeLessThanOrEqual(30);
+    expect(Number.isInteger(saved)).toBe(true);
+    expect(slider).toHaveValue(String(saved));
+  });
+
+  // S-BG-5
+  it.each([false, true])("keeps the newer of two queued saves when the older is refused=%s", async refused => {
+    const { api } = setup(still);
+    await ready();
+    const slider = within(row("panel")).getByRole("slider");
+    const real = api.settingsSet.bind(api);
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    vi.spyOn(api, "settingsSet").mockImplementationOnce(async patch => { await held; if (refused) throw new Error("disk full"); return real(patch); });
+    fireEvent.change(slider, { target: { value: "10" } }); fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "30" } }); fireEvent.pointerUp(slider);
+    await act(async () => finish());
+    await waitFor(() => expect(api.seed.settings.background.panel_transparency).toBe(30));
+    expect(slider).toHaveValue("30");
+    fireEvent.blur(slider);
+    await act(async () => {});
+    expect(patches(api).map(patch => patch.panel_transparency)).toEqual(refused ? [30] : [10, 30]);
+  });
+});
+
 describe("an animated image", () => {
   // S-BG-6
   it("shows its still first frame as the thumbnail, never the moving file, and says it is animated", async () => {
@@ -592,7 +699,7 @@ describe("an animated image", () => {
   it("shows the Pause rows only for an animation, with Pause when inactive on by default; Soften is disabled with a reason", async () => {
     setup(animated);
     await ready();
-    expect(rowIds()).toEqual(["background.image", "background.fit", "background.dim", "background.blur", "background.paused", "background.pauseInactive"]);
+    expect(rowIds()).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
     expect(screen.getByRole("switch", { name: "Pause animation" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Pause when the window is not active" })).toHaveAttribute("aria-checked", "true");
     const blur = screen.getByRole("switch", { name: "Soften picture" });
@@ -681,7 +788,7 @@ describe("every state", () => {
   it("gives every row a description, every control a visible label and no native tooltip", async () => {
     setup(animated);
     await ready();
-    expect(rowIds()).toHaveLength(6);
+    expect(rowIds()).toHaveLength(7);
     for (const id of rowIds()) {
       const element = document.querySelector(`[data-row="${id}"]`)!;
       expect(element.querySelector(":scope > .settings-label .settings-description")?.textContent, id).toBeTruthy();
@@ -721,6 +828,9 @@ describe("background-settings.css", () => {
     expect(body(".bg-slider-value")).toMatch(/text-align:\s*right/);
     expect(body(".bg-slider-value")).toMatch(/font-variant-numeric:\s*tabular-nums/);
     expect(body('.settings-field[data-row="background.dim"]')).toMatch(/align-items:\s*flex-start/);
+    expect(body('.settings-field[data-row="background.panel"]')).toMatch(/align-items:\s*flex-start/);
+    expect(body(".bg-warning")).toMatch(/color:\s*var\(--status-warning-text\)/);
+    expect(body(".bg-warning")).toMatch(/gap:\s*var\(--space-1\)/);
   });
 
   // S-BG-3

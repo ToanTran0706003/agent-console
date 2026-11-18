@@ -17,6 +17,7 @@ import { SettingsRow } from "../settings/primitives/SettingsRow";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import "./background-settings.css";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
+import { needsReadabilityHint, plateAlpha } from "./transparency";
 
 /**
  * The fields the user owns. The other six (file, source_name, animated, width, height, bytes) belong to the import and
@@ -86,6 +87,10 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const [busy, setBusy] = useState<"import" | "remove" | null>(null);
   const [undecodable, setUndecodable] = useState("");
   const [dim, setDim] = useState(block.dim);
+  const [panel, setPanel] = useState(block.panel_transparency);
+  const panelDraft = useRef(block.panel_transparency);
+  const panelCommitted = useRef(block.panel_transparency);
+  const panelSaving = useRef(0);
   const pending = useRef(Promise.resolve(true));
   const picking = useRef(false);
   const refocus = useRef(false);
@@ -115,6 +120,23 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     if (stored !== draft.current) { draft.current = stored; setDim(stored); }
   };
   useEffect(settle, [block.dim]);
+  const previewPanel = (value: number) => {
+    const points = 100 - plateAlpha(100, value);
+    panelDraft.current = points;
+    setPanel(points);
+    document.documentElement.style.setProperty("--bg-panel-less", `${points}%`);
+  };
+  const settlePanel = () => {
+    if (panelSaving.current > 0 || panelDraft.current !== panelCommitted.current) return;
+    const stored = useSettings.getState().settings?.background.panel_transparency ?? panelCommitted.current;
+    panelCommitted.current = stored;
+    if (stored !== panelDraft.current) { panelDraft.current = stored; setPanel(stored); }
+  };
+  useEffect(settlePanel, [block.panel_transparency]);
+  useEffect(() => () => {
+    const stored = useSettings.getState().settings?.background.panel_transparency;
+    if (stored !== undefined && panelDraft.current !== stored) document.documentElement.style.setProperty("--bg-panel-less", `${stored}%`);
+  }, []);
   // Going away in the middle of a drag must not leave the layer on a Fade that was never saved.
   useEffect(() => () => {
     const stored = useSettings.getState().settings?.background.dim;
@@ -200,6 +222,22 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     });
   };
 
+  const commitPanel = () => {
+    const value = panelDraft.current;
+    if (value === panelCommitted.current) return;
+    const previous = panelCommitted.current;
+    panelCommitted.current = value;
+    panelSaving.current++;
+    void write("background.panel", { panel_transparency: value }).then(ok => {
+      panelSaving.current--;
+      if (!ok && panelSaving.current === 0) {
+        panelCommitted.current = useSettings.getState().settings?.background.panel_transparency ?? previous;
+        if (panelDraft.current === value) previewPanel(panelCommitted.current);
+      }
+      settlePanel();
+    });
+  };
+
   const imageError = (failure ? failureText(failure.error) : "") || (decodeFailed ? t("settings.bg.error.decode") : "") || rowError("background.image");
   const retry = !!failure?.retry || decodeFailed;
   const importing = busy === "import";
@@ -233,6 +271,12 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
       <input id="background.dim" className="bg-slider" type="range" min={0} max={80} step={1} value={dim} aria-valuetext={`${dim}%`}
         onChange={e => preview(Number(e.target.value))} onPointerUp={commitDim} onKeyUp={commitDim} onBlur={commitDim} />
       <output className="bg-slider-value" htmlFor="background.dim">{dim}%</output>
+    </SettingsRow>}
+    {has && visible("background.panel") && <SettingsRow id="background.panel" label={t("settings.bg.panel")} description={t("settings.bg.panelDescription")} error={rowError("background.panel")}
+      hint={needsReadabilityHint(panel) ? <span role="status" className="bg-warning"><Icon name="alert" size={12} />{t("settings.bg.panelWarning")}</span> : undefined}>
+      <input id="background.panel" className="bg-slider" type="range" min={0} max={30} step={1} value={panel} aria-valuetext={`${panel}%`}
+        onChange={e => previewPanel(Number(e.target.value))} onPointerUp={commitPanel} onKeyUp={commitPanel} onBlur={commitPanel} />
+      <output className="bg-slider-value" htmlFor="background.panel" aria-hidden="true">{panel}%</output>
     </SettingsRow>}
     {has && visible("background.blur") && <SettingsRow id="background.blur" label={t("settings.bg.blur")} description={t("settings.bg.blurDescription")} hint={block.animated ? t("settings.bg.blurUnavailable") : undefined} error={rowError("background.blur")}>
       <Switch id="background.blur" aria-label={t("settings.bg.blur")} checked={!block.animated && block.blur} disabled={block.animated} onCheckedChange={blur => void write("background.blur", { blur })} />

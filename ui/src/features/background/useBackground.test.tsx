@@ -9,7 +9,7 @@ import { BackgroundLayer } from "./BackgroundLayer";
 import { fit } from "./fit";
 import { useBackground } from "./useBackground";
 
-const variables = ["image", "size", "position", "repeat", "dim"];
+const variables = ["image", "size", "position", "repeat", "dim", "panel-less"];
 const html = document.documentElement;
 let api: FakeApi;
 
@@ -82,7 +82,9 @@ test("applies every variable and attribute only after decode; preference changes
   expect(html.style.getPropertyValue("--bg-dim")).toBe("0%");
   expect(html).not.toHaveAttribute("data-bg-blur");
   expect(loader).toHaveBeenCalledTimes(1);
-  expect(html.style.getPropertyValue("--bg-panel-less")).toBe("");
+  expect(html.style.getPropertyValue("--bg-panel-less")).toBe("0%");
+  update({ panel_transparency: 30 });
+  expect(html.style.getPropertyValue("--bg-panel-less")).toBe("30%");
 });
 
 // S-BG-4

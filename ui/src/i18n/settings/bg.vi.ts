@@ -1,6 +1,5 @@
 // --- BG Background image (Settings > Appearance > Background, S-BG-3) ---
 // Same key set as bg.en.ts (the settings.bg.error.* titles and settings.bg.imageFilter live in i18n/vi.ts, see bg.en.ts).
-// The three Panel transparency keys (settings.bg.panel*) belong to BG-U7 and are not here.
 export default {
   "settings.bg.title": "Ảnh nền",
   "settings.bg.image": "Ảnh",
@@ -21,6 +20,9 @@ export default {
   "settings.bg.fit.tile": "Lát",
   "settings.bg.fit.center": "Giữa",
   "settings.bg.dim": "Độ phủ nền",
+  "settings.bg.panel": "Khung trong suốt hơn",
+  "settings.bg.panelDescription": "Làm các khung phía sau chữ trong suốt hơn để thấy rõ ảnh hơn. 0 là mặc định và dễ đọc nhất.",
+  "settings.bg.panelWarning": "Chữ có thể khó đọc ở những vùng rất sáng hoặc rất tối của ảnh.",
   "settings.bg.dimDescription": "Phủ màu nền của cửa sổ lên ảnh để chữ luôn dễ đọc. Càng cao, ảnh càng mờ.",
   "settings.bg.blur": "Làm nhoè ảnh",
   "settings.bg.blurDescription": "Làm nhoè chính bức ảnh, không làm nhoè các khung giao diện. Tốn một ít GPU với ảnh tĩnh.",
