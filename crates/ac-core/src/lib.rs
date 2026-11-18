@@ -18,6 +18,7 @@ pub mod names;
 pub mod notify_rules;
 pub mod open;
 pub mod orca_import;
+pub mod pgclient;
 pub mod power;
 pub mod proc;
 pub mod projects;
