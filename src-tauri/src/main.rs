@@ -164,6 +164,7 @@ fn main() {
             commands::pty::pty_kill,
             commands::system::open_in_editor,
             commands::system::open_in,
+            commands::system::app_command_check,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_stage,
