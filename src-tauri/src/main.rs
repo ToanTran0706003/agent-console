@@ -105,6 +105,17 @@ fn main() {
             commands::cleanup::cleanup_preview,
             commands::cleanup::cleanup_run,
             commands::cleanup::cleanup_confirm_rules,
+            commands::db::db_connections_list,
+            commands::db::db_connection_save,
+            commands::db::db_connection_delete,
+            commands::db::db_connection_test,
+            commands::db::db_parse_uri,
+            commands::db::db_disconnect,
+            commands::db::db_databases,
+            commands::db::db_schemas,
+            commands::db::db_objects,
+            commands::db::db_table_info,
+            commands::db::db_object_ddl,
             commands::projects::projects_list,
             commands::projects::project_scan_folder,
             commands::projects::project_add,
@@ -157,6 +168,7 @@ fn main() {
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
             commands::system::open_folder,
+            commands::system::open_url,
             commands::ledger::ledger_draft,
             commands::ledger::ledger_prior_for_text,
             commands::ledger::ledger_write,
@@ -195,6 +207,9 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, Stri
 }
 
 fn shutdown(app: &AppHandle) {
+    if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
+        notifier.begin_shutdown();
+    }
     // Core::shutdown is idempotent; close and exit events may both reach this hook.
     if let Some(state) = app.try_state::<state::AppState>() {
         state.core.shutdown();

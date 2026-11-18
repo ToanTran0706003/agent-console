@@ -148,6 +148,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 ## 13. Notifications
 
 - **S-NT-1** Windows toast when a session enters NeedsPermission or finishes a turn (WaitingInput) and the window is not focused or that session is not open. Click focuses the app and opens the session. Toggles per kind in Settings.
+- **S-NT-2** Windows toast when a session stops with an error (state Error) or exits (state Exited), each with its own switch in Settings › Thông báo, both on by default; no toast when the app quits, a session is put to sleep, deleted or moved to another account, or during restart recovery.
 
 ## 14. Settings (only settings that really work)
 
@@ -202,3 +203,17 @@ The local Windows account pane follows Orca v1.4.259 (`docs/design/ORCA_ACCOUNTS
 - **S-OB-4** "Run setup again" in Settings › Accounts, and the palette action "Set up AI accounts…", open the same flow at any time; finishing it then saves nothing.
 
 Out of scope for this local replica: Account location/WSL; Remote server; every provider besides Claude/Codex; Claude usage polling setting; terminal restart policy and Codex stale-session overlay; `orca account` CLI; the Copy sign-in link instead chevron hidden on Windows hosts. The existing app-data layout is retained instead of Orca's Electron paths. No new dependencies, polling or real sign-in in tests. The current usage contract contains percentages/reset times, not Codex stale-auth/config-sync diagnostics. The active Codex missing-login warning therefore uses the existing auth_status check; additional stale-auth/config-sync variants require source data and are not fabricated.
+
+## 17. Database client (PostgreSQL)
+
+A light pgAdmin inside the app: browse and query PostgreSQL, read-only unless a connection opts in to writing. Engine in Rust (`crates/ac-core/src/pgclient/`), lighter than pgAdmin by construction. Full design and budgets: `docs/design/DB_CLIENT.md`.
+
+- **S-DB-1** Connections: create, edit, delete, "Kiểm tra kết nối" (server version or the real error: translated title + raw detail), paste a `postgres://` URI to fill the fields, one of 6 colours per connection, read-only by default with a red "Cho phép ghi" switch (two-step confirm), "Cho agent truy vấn (chỉ đọc)" with a role warning when the role is a superuser or may write tables. Passwords live only in the Windows Credential Manager, never in SQLite, settings, logs or the UI after saving.
+- **S-DB-2** Schema browser: databases → schemas → tables, views, materialized views, functions, sequences, loaded lazily with a filter; a table tab with Dữ liệu, Cấu trúc (columns, indexes, constraints, triggers), DDL, row estimate and size.
+- **S-DB-3** Query engine: a lexer splits scripts; read-only runs reject transaction and session control, COPY, CALL and DO before executing anything and always roll back; write mode runs all statements in one transaction after a confirm listing the statement kinds; limits, paging through a server-side cursor, cancel within 1 s, notices, errors with SQLSTATE and position, EXPLAIN, history, CSV/JSON export.
+- **S-DB-4** Agent tool: an MCP server over stdio (`db_list_tables`, `db_describe_table`, `db_query`), read-only with the agent limits, only for a project bound to a connection with agent access on; every call is logged.
+- **S-DB-5** UI shell: "Cơ sở dữ liệu" in the sidebar, Ctrl K and one shortcut; connection picker, filter and schema tree on the left; tabs with a colour stripe and a "Chỉ đọc" or red "GHI" badge; empty, loading and error states.
+- **S-DB-6** Editor and results grid: CodeMirror with PostgreSQL autocomplete; a virtualized grid (100k rows at 60 fps) with typed headers, muted NULL, selection and copy as TSV, CSV, JSON or Markdown, and "Gửi cho agent…".
+- **S-DB-7** Settings pane "Cơ sở dữ liệu": rows per fetch, user statement timeout, editor font size; the agent limits shown read-only.
+- **S-DB-8** Project settings: "Kết nối cho agent", default none, with the role warning when the role is unsafe.
+- **S-DB-9** The agent activity list in the DB view and the transcript card for an agent query.

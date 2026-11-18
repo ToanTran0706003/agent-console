@@ -25,3 +25,58 @@ pub async fn open_in_editor(path: String) -> Result<(), String> {
 pub async fn open_folder(path: String) -> Result<(), String> {
     blocking(move || ac_core::open::open_folder(&PathBuf::from(path))).await
 }
+
+/// Opens a web address in the default browser (a link the user clicked in a terminal or the chat). Only http and https
+/// with a host; the browser gets the address as `url` normalised it, so no space or quote reaches its command line.
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<(), String> {
+    let url = web_url(&url)?;
+    blocking(move || {
+        ac_core::proc::cmd("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .status()?;
+        Ok(())
+    })
+    .await
+}
+
+fn web_url(text: &str) -> Result<String, String> {
+    let url = tauri::Url::parse(text).map_err(|e| format!("not a web address: {e}"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {
+        return Err(format!("only http and https links open: {}", url.scheme()));
+    }
+    Ok(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_url;
+
+    #[test]
+    fn only_http_and_https_addresses_open_and_they_go_out_normalised() {
+        for good in [
+            "https://example.com",
+            "http://localhost:5173/a?b=1#c",
+            "HTTPS://Example.COM/path",
+        ] {
+            assert!(web_url(good).is_ok(), "{good}");
+        }
+        assert_eq!(
+            web_url("https://example.com/a b\"c").unwrap(),
+            "https://example.com/a%20b%22c"
+        );
+        for bad in [
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "vscode://file/c:/x",
+            "mailto:a@example.com",
+            r"C:\Windows\notepad.exe",
+            "example.com",
+            "https://",
+            "",
+        ] {
+            assert!(web_url(bad).is_err(), "{bad}");
+        }
+    }
+}
