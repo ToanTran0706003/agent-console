@@ -103,7 +103,7 @@ test("a tool group says what ran, opens to its tools and closes again", async ()
     item({ type: "tool_finished", id: "t2", ok: false, output_preview: "denied by policy\nsecond line" }),
     item({ type: "tool_started", id: "t3", name: "Read", input: { file_path: "C:\\work\\b.txt" } }),
   ]);
-  const head = screen.getByRole("button", { name: "Ran 1 commands, edited 1 files, used 1 tools, 1 failed" });
+  const head = screen.getByRole("button", { name: "Ran 1 command, edited 1 file, used 1 tool, 1 failed" });
   expect(head).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("Write")).toBeNull();
   await user.click(head);
@@ -130,7 +130,7 @@ test("a tool group says what ran, opens to its tools and closes again", async ()
 test("an opened tool group shows a file change with its path, kind and diff", async () => {
   const diff = "@@ -1 +1 @@\n-old line\n+new line";
   const { user } = show([item({ type: "file_changed", id: "f1", path: "lib/total.dart", kind: "update", diff })]);
-  await user.click(screen.getByRole("button", { name: "Edited 1 files" }));
+  await user.click(screen.getByRole("button", { name: "Edited 1 file" }));
   const row = screen.getByRole("listitem");
   expect(row).toHaveTextContent("lib/total.dart");
   expect(row).toHaveTextContent("update");

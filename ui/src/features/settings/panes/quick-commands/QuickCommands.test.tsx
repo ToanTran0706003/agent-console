@@ -66,7 +66,7 @@ it("S-SE-11 validates required text and Unicode character limits with inline err
   fireEvent.change(screen.getByLabelText("Command"), { target: { value: "x".repeat(4001) } });
   expect(save).toBeDisabled();
   expect(screen.getByText("81 / 80 characters")).toBeInTheDocument();
-  expect(screen.getByText("4001 / 4000 characters")).toBeInTheDocument();
+  expect(screen.getByText("4,001 / 4,000 characters")).toBeInTheDocument();
   expect(screen.getByLabelText("Label")).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "𐐀".repeat(80) } });

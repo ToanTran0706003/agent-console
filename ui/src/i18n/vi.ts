@@ -2,7 +2,7 @@ import { APP_NAME } from "../app/constants";
 import type { en } from "./en";
 
 /** Vietnamese (default language). Address the user as "bạn"; commit, push, merge, branch, worktree, test, build stay English. */
-export const vi: Record<keyof typeof en, string> = {
+export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "accounts.import.label": "Dùng tài khoản đã đăng nhập sẵn trên máy",
   "accounts.import.description": "Tìm thấy {claude} tài khoản Claude và {codex} tài khoản Codex đã đăng nhập sẵn trên máy này; dùng luôn, không cần đăng nhập lại.",
   "accounts.import.badge": "Liên kết",
