@@ -265,7 +265,7 @@ describe("overlays", () => {
   it("the welcome flow, with the tools and the logins listed", async () => {
     await ready();
     act(() => useAccounts.getState().openSetup());
-    expect(await screen.findByRole("dialog", { name: "Thiết lập tài khoản AI" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Bắt đầu với Agent Console" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(3));
     await settle();
     expect(audit()).toEqual([]);

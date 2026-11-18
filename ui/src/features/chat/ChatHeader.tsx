@@ -31,6 +31,7 @@ export function ChatHeader(props: { session: Session }) {
   // a running agent can be put to sleep; one that is not running (asleep, exited, failed) can be woken. Starting and done offer neither.
   const sleeps = s.state === "working" || s.state === "needs_permission" || s.state === "waiting_input";
   const wakes = s.state === "sleeping" || s.state === "exited" || s.state === "error";
+  const restLabel = sleeps ? "header.sleep" : s.state === "sleeping" ? "header.wake" : "a2a.restart";
   const rest = () =>
     (sleeps ? api.sessionSleep(s.id) : api.sessionWake(s.id)).then(
       session => useSessions.getState().upsert(session),
@@ -65,10 +66,10 @@ export function ChatHeader(props: { session: Session }) {
         </div>
       </div>
       {sleeps || wakes ? (
-        <Tooltip content={t(sleeps ? "header.sleep" : "header.wake")}>
-        <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(sleeps ? "header.sleep" : "header.wake")} onClick={() => void rest()}>
-          <Icon name={sleeps ? "moon" : "play"} size={16} />
-          <span className="ch-action-label">{t(sleeps ? "header.sleep" : "header.wake")}</span>
+        <Tooltip content={t(restLabel)}>
+        <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(restLabel)} onClick={() => void rest()}>
+          <Icon name={sleeps ? "moon" : s.state === "sleeping" ? "play" : "refresh"} size={16} />
+          <span className="ch-action-label">{t(restLabel)}</span>
         </button>
         </Tooltip>
       ) : null}

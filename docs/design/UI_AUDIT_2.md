@@ -46,3 +46,12 @@ Ranked P0 (breaks the app) > P1 (wrong or confusing at first contact) > P2 (look
   fake call) when a loading regression is suspected.
 - Agent crash mid-turn inside a live transcript (the fake has one seeded `error` item in "Báo cáo doanh thu"; it reads well).
 - Real Tauri window chrome (snap, DPI 125/150%): browser preview only.
+
+## Status (18/11/2026, 09:00)
+
+| Ids | Landed in | Notes |
+|---|---|---|
+| A1, A3 | 9a03a08 (ui/audit2) | |
+| A10–A15 | ad59679 (ui/a2b) | "Hiện thêm N phiên" after 10 sessions per project |
+| A2, A5–A9 | 93deda1 (ui/a2a) | onboarding retitled "Bắt đầu với {app}" |
+| A4 | ui/a4 | Sidebar nav buttons show their tooltip only in the collapsed rail. Chat-header action tooltips stay on purpose: their labels hide when the chat column is ≤ 520px (container query), and the tooltip is hover-only after 500 ms. |
