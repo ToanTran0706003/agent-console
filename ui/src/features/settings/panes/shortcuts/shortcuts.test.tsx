@@ -218,6 +218,9 @@ it("matches read-only and editable chip dimensions and does not shrink policy op
     expect(fixed.height).toBe(editable.height);
   }
   const policy = screen.getByRole("radiogroup", { name: "Shortcuts in terminal" });
+  expect(getComputedStyle(policy.closest(".settings-control")!).width).toBe("280px");
+  expect(getComputedStyle(policy).width).toBe("max-content");
+  expect(getComputedStyle(policy).flexShrink).toBe("0");
   for (const option of within(policy).getAllByRole("radio")) expect(getComputedStyle(option).flexShrink).toBe("0");
   expect(getComputedStyle(policy.closest(".settings-field")!).flexWrap).toBe("wrap");
 });

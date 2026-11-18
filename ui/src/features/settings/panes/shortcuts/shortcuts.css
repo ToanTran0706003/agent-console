@@ -2,7 +2,7 @@
 .shortcuts-pane { min-width: 0; }
 .shortcuts-pane .settings-field { flex-wrap: wrap; }
 .shortcuts-pane .settings-label { flex-basis: 240px; }
-.shortcuts-pane .settings-control { flex: none; width: max-content; max-width: 100%; justify-content: flex-start; }
+.shortcuts-pane .settings-control { max-width: 100%; justify-content: flex-start; }
 .shortcuts-pane .settings-control > .settings-segmented { flex: none; width: max-content; }
 .shortcuts-pane .settings-segmented > button { flex: 1 0 auto; }
 .shortcuts-file { margin-bottom: var(--space-6); min-width: 0; }

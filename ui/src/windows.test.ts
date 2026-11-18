@@ -23,7 +23,8 @@ test("shortcut policy wraps below its label before squeezing option padding", ()
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-field\s*\{[^}]*flex-wrap:\s*wrap/);
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-label\s*\{[^}]*flex-basis:\s*240px/);
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-control\s*\{[^}]*max-width:\s*100%/);
-  expect(sheet).toMatch(/\.shortcuts-pane \.settings-control\s*\{[^}]*width:\s*max-content/);
+  const control = rules.find(r => r.selector === ".shortcuts-pane .settings-control")!.body;
+  expect(control).not.toMatch(/(?:^|[;\s])(?:width|flex|flex-basis)\s*:/);
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-control > \.settings-segmented\s*\{[^}]*width:\s*max-content/);
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-segmented > button\s*\{[^}]*flex:\s*1 0 auto/);
 });
