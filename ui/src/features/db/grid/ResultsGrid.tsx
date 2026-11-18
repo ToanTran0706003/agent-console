@@ -339,25 +339,26 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sql, label }: P
               const width = layout.sizes[col]!;
               return <div key={col} className="db-grid-column" role="columnheader" aria-colindex={col + 2} style={{ width }}>
                 <Tooltip content={`${column.name} (${column.type_name})`} dismissOnEscape={!expanded}>
+                  {/* The resize handle sits inside the trigger: keyboard focus on it shows the full name and type. */}
                   <span>
                     <span className="db-grid-clip">{column.name}</span>
                     <span className="db-grid-clip db-grid-type">{column.type_name}</span>
+                    <div className="db-grid-resize" role="separator" aria-orientation="vertical" tabIndex={0}
+                      aria-label={t("db.grid.resize", { name: column.name })} aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
+                      onKeyDown={e => {
+                        if (e.defaultPrevented || composing(e) || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resize(col, width + (e.key === "ArrowRight" ? WIDTH_STEP : -WIDTH_STEP));
+                      }}
+                      onPointerDown={e => startResize(e, col)} onLostPointerCapture={endResize}
+                      onPointerUp={endResize} onPointerCancel={endResize}
+                      onPointerMove={e => {
+                        const start = drag.current;
+                        if (start && start.pointer === e.pointerId) resize(col, start.width + e.clientX - start.x);
+                      }} />
                   </span>
                 </Tooltip>
-                <div className="db-grid-resize" role="separator" aria-orientation="vertical" tabIndex={0}
-                  aria-label={t("db.grid.resize", { name: column.name })} aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
-                  onKeyDown={e => {
-                    if (e.defaultPrevented || composing(e) || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    resize(col, width + (e.key === "ArrowRight" ? WIDTH_STEP : -WIDTH_STEP));
-                  }}
-                  onPointerDown={e => startResize(e, col)} onLostPointerCapture={endResize}
-                  onPointerUp={endResize} onPointerCancel={endResize}
-                  onPointerMove={e => {
-                    const start = drag.current;
-                    if (start && start.pointer === e.pointerId) resize(col, start.width + e.clientX - start.x);
-                  }} />
               </div>;
             })}
           </div>

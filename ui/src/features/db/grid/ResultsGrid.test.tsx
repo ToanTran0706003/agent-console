@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setLanguage } from "../../../i18n";
 import { useSessions } from "../../../state/sessions";
@@ -127,6 +127,14 @@ describe("results grid", () => {
     expect(header).not.toHaveAttribute("title");
     fireEvent.pointerEnter(within(header).getByText("payload"), { pointerType: "mouse" });
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("payload (jsonb)"));
+  });
+
+  // S-DB-6: keyboard users reach the full column name and type through the column's resize handle
+  test("keyboard focus on a resize handle shows its column's full name and type", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const handle = screen.getByRole("separator", { name: /payload/ });
+    act(() => handle.focus());
+    expect(screen.getByRole("tooltip")).toHaveTextContent("payload (jsonb)");
   });
 
   // S-DB-6
