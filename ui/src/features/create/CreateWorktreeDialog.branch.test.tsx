@@ -1,5 +1,5 @@
 // S-CW-10: "Branch for this worktree": when the branch the dialog would use already exists, it offers a new branch or the existing one.
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
 import { setLanguage } from "../../i18n";
@@ -172,8 +172,11 @@ test("a free branch, an empty form and a folder project show no choice, and the 
 test("Create pressed before the plan arrived asks first: a taken branch shows the choice instead of an error", async () => {
   const { api, user } = await openDialog();
   await tab(user, "Tên");
-  await user.type(nameInput(), "Sửa lỗi đơn hàng");
-  await user.keyboard("{Control>}{Enter}{/Control}"); // well inside the delay before the plan is asked for
+  // The name goes in and Create is pressed in one synchronous stretch, so nothing can run between them, not even the 250 ms delay before the plan
+  // is asked for, however slow the machine is. With `user.type` and a second `user.keyboard` call a loaded machine let that delay pass: the plan had
+  // arrived, Create went ahead and the dialog closed.
+  fireEvent.change(nameInput(), { target: { value: "Sửa lỗi đơn hàng" } });
+  fireEvent.keyDown(nameInput(), { key: "Enter", ctrlKey: true });
   await group();
   expect(created(api)).toBe(0);
   expect(screen.queryByRole("alert")).toBeNull();
