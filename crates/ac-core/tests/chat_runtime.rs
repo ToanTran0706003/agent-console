@@ -155,7 +155,7 @@ async fn delete_session_forgets_commands_and_ends_the_process() {
     }
 }
 
-// S-SB-8, S-CH-10
+// S-SB-8, S-CH-10, S-NT-2
 #[tokio::test]
 async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
     let dir = tempfile::tempdir().unwrap();
@@ -228,6 +228,11 @@ async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
             "project removal left the agent's log open"
         );
     }
+    assert!(!t.sink.events().iter().any(|event| {
+        matches!(event, CoreEvent::SessionChanged(session)
+            if session.project_id == t.session.project_id
+                && matches!(session.state, SessionState::Error | SessionState::Exited))
+    }));
 }
 
 #[tokio::test]
