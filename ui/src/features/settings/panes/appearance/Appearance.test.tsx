@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
@@ -9,6 +9,27 @@ import { SettingsEffects } from "../../SettingsEffects";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
 import settingsCss from "../../settings.css?raw";
+
+afterEach(() => vi.restoreAllMocks());
+
+// S-SE-8
+it.each(["en", "vi"] as const)("offers System first, saves it and resolves its display language from Windows (%s)", async language => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
+  setLanguage(language);
+  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const select = await screen.findByLabelText(t("settings.language"));
+  const options = within(select).getAllByRole("option");
+  expect(options.map(option => option.getAttribute("value"))).toEqual(["system", "en", "vi"]);
+  expect(options[0]).toHaveTextContent(language === "en" ? "System (follows Windows)" : "Hệ thống (theo Windows)");
+  await user.selectOptions(select, "system");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "system" }] });
+  expect(api.seed.settings.language).toBe("system");
+  expect(await screen.findByLabelText("Ngôn ngữ")).toHaveValue("system");
+  for (const query of ["system", "hệ thống"]) {
+    const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
+    expect(searchSettings(query, index).some(hit => hit.sectionId === "general.language")).toBe(true);
+  }
+});
 
 // S-SE-8
 it("shows the Git-ignored files switch and saves it while preserving other appearance preferences", async () => {
@@ -26,6 +47,7 @@ it("shows the Git-ignored files switch and saves it while preserving other appea
 });
 
 // S-SE-8
+// S-BG-3: the Background group is the second group, right after theme, language, scale and font; empty, it is one row
 it("orders appearance rows by frequency and describes every row, including the conditional TTL", async () => {
   setLanguage("en");
   const api = new FakeApi();
@@ -34,7 +56,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   await screen.findByLabelText("Interface scale");
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
-    "general.theme", "general.language", "general.scale", "appearance.font",
+    "general.theme", "general.language", "general.scale", "appearance.font", "background.image",
     "appearance.cardLayout", "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
     "appearance.cache", "appearance.ttl", "appearance.tray",
   ]);
@@ -99,9 +121,11 @@ it("preserves two edits to the same block while the first save is still pending"
 });
 
 // S-SE-8
+// S-BG-3: seven search entries for the Background group, with bilingual keywords
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(13);
+  expect(pane.entries).toHaveLength(20);
+  expect(pane.entries.slice(13).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -111,6 +135,16 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
   }
   for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại", "gitignore", "bỏ qua"]) {
     expect(searchSettings(query, index).length, query).toBeGreaterThan(0);
+  }
+  // every Background row is found by its English and its Vietnamese words (S-BG-3)
+  for (const [query, id] of [
+    ["wallpaper", "background.image"], ["ảnh nền", "background.image"], ["gif", "background.image"],
+    ["tile", "background.fit"], ["vị trí", "background.fit"], ["fade", "background.dim"], ["độ phủ", "background.dim"],
+    ["transparency", "background.panel"], ["trong suốt", "background.panel"],
+    ["blur", "background.blur"], ["làm nhoè", "background.blur"], ["pause", "background.paused"], ["tạm dừng", "background.paused"],
+    ["inactive", "background.pauseInactive"], ["không hoạt động", "background.pauseInactive"],
+  ] as const) {
+    expect(searchSettings(query, index).map(result => result.sectionId), query).toContain(id);
   }
 });
 

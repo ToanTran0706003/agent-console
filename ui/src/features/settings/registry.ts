@@ -6,7 +6,7 @@ import type { PreferenceProps } from "./controls";
 
 export const SETTINGS_GROUPS = ["capabilities", "setup", "workflows", "interface", "remote", "security", "advanced", "experimental", "repositories"] as const;
 export type SettingsGroupId = typeof SETTINGS_GROUPS[number];
-export type SettingsEntry = { id: string; titleKey: Key; descKey?: Key; keywords?: string[] };
+export type SettingsEntry = { id: string; titleKey: Key; descKey?: Key; descParams?: (translate: typeof t) => Record<string, string | number>; keywords?: string[] };
 export type SettingsPane = {
   id: string; group: SettingsGroupId; icon: IconName; titleKey: Key; descKey: Key;
   entries: SettingsEntry[]; Component: ComponentType<PreferenceProps>; order?: number; keywords?: string[];

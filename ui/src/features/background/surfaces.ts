@@ -1,0 +1,13 @@
+/** Wallpaper inventory (spec §2.3). Code/data surfaces, including DOM or WebGL terminals, stay opaque. */
+export const surfaces = {
+  shell: [".titlebar", ".sidebar", ".statusbar", ".settings-sidebar"],
+  canvas: [".main", ".settings-main"],
+  card: [".details"],
+  cleared: [".app", ".chat", ".ch", ".composer", ".split", ".vw", ".db-panel", ".changes", ".settings-view-shell"],
+  opaque: [
+    "body", ".startup-failure", ".compose", ".permcard", ".ask-opt", ".task-card", ".tg-diff",
+    ".chg-commit", ".chg-diff", ".db-grid", ".db-grid-row-number", ".db-sql-editor .cm-editor", ".gp",
+    ".settings-group-card", ".settings-segment-selected", ".usage-card", ".term-exit", ".btn-outline",
+    ".switch-thumb", '.tabs [role="tab"][aria-selected="true"]', ".term",
+  ],
+} as const;

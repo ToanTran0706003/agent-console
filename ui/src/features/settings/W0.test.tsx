@@ -301,6 +301,48 @@ it("S-SE-2 search is a combobox, Ctrl F selects it, and content never filters", 
   expect((search as HTMLInputElement).selectionEnd).toBe("notification".length);
 });
 
+// S-SE-6
+it("settings search hints only the first effective binding and hides the hint when disabled", async () => {
+  const { api, container } = renderWithApi(<SettingsPage initialSection="agents" />);
+  await screen.findByLabelText("Default agent");
+  const hints = () => container.querySelectorAll(".settings-search > kbd");
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Ctrl F");
+  const bind = (bindings: string[]) => act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { ...api.seed.settings.shortcuts, bindings: { "settings.search": bindings } } }));
+  bind(["Ctrl+Shift+K", "Alt+F"]);
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Ctrl Shift K");
+  bind(["Alt+F", "Ctrl+Shift+K"]);
+  expect(hints()).toHaveLength(1);
+  expect(hints()[0]).toHaveTextContent("Alt F");
+  bind([]);
+  expect(hints()).toHaveLength(0);
+});
+
+// S-SE-6
+it("settings search follows saved bindings live and can be disabled", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
+  const field = await screen.findByLabelText("Default agent");
+  const search = screen.getByRole("combobox", { name: "Search settings" }) as HTMLInputElement;
+  await user.type(search, "notification");
+  const bind = (bindings: string[]) => act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { ...api.seed.settings.shortcuts, bindings: { "settings.search": bindings } } }));
+  bind(["Ctrl+Shift+K", "Alt+F"]);
+  field.focus();
+  fireEvent.keyDown(field, { key: "f", ctrlKey: true });
+  expect(field).toHaveFocus();
+  for (const chord of [{ key: "K", ctrlKey: true, shiftKey: true }, { key: "f", altKey: true }]) {
+    field.focus();
+    fireEvent.keyDown(field, chord);
+    expect(search).toHaveFocus();
+    expect(search.selectionStart).toBe(0);
+    expect(search.selectionEnd).toBe(search.value.length);
+  }
+  bind([]);
+  field.focus();
+  for (const chord of [{ key: "f", ctrlKey: true }, { key: "K", ctrlKey: true, shiftKey: true }, { key: "f", altKey: true }]) fireEvent.keyDown(field, chord);
+  expect(field).toHaveFocus();
+});
+
 // S-SE-2
 it("S-SE-2 fake seeds and replaces settings blocks without retaining old fields", async () => {
   const api = new FakeApi();

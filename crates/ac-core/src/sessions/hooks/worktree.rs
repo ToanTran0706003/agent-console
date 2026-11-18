@@ -9,16 +9,16 @@ use crate::sessions::SessionService;
 use crate::settings_blocks::ProjectWorkflow;
 use crate::{CoreError, Result};
 
-pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> PathBuf {
+pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> Result<PathBuf> {
     let root = project
         .config
         .workflow
         .worktree_root
         .as_ref()
         .or(settings.worktree_root.as_ref())
-        .map(PathBuf::from)
+        .map(|root| repo_path.join(root.trim()))
         .unwrap_or_else(|| repo_path.parent().unwrap_or(repo_path).join(".worktrees"));
-    if settings.worktree.nest_by_project {
+    let root = if settings.worktree.nest_by_project {
         // Group projects historically nest by their selected repository, not the enclosing group.
         let project_path = if project.kind == crate::model::ProjectKind::Group {
             repo_path
@@ -28,14 +28,29 @@ pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> 
         root.join(project_path.file_name().unwrap_or(project_path.as_os_str()))
     } else {
         root
+    };
+    if !root.is_absolute() {
+        return Err(CoreError::Invalid(
+            "Resolved worktree_root must be an absolute path".into(),
+        ));
     }
+    Ok(root)
 }
 
-pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Result<String> {
+pub(crate) fn before_create(
+    settings: &Settings,
+    repo: &Path,
+    base: &str,
+) -> Result<(String, Option<String>)> {
     crate::git::validate_ref_argument(base)?;
+    let mut warning = None;
     if settings.worktree.refresh_local_base {
-        if let Err(error) = worktree::refresh_local_base(repo, base) {
-            tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
+        match worktree::refreshed_base_commit(repo, base) {
+            Ok(commit) => return Ok((commit, None)),
+            Err(error) => {
+                tracing::warn!(%base, %error, "cannot refresh local base; creating from current ref");
+                warning = Some("notice.base_refresh_failed".into());
+            }
         }
     }
     let commit = run_git(
@@ -48,7 +63,7 @@ pub(crate) fn before_create(settings: &Settings, repo: &Path, base: &str) -> Res
         ],
     )
     .map_err(|_| CoreError::Invalid(format!("Base ref does not exist: {base}")))?;
-    Ok(commit.trim().to_owned())
+    Ok((commit.trim().to_owned(), warning))
 }
 
 fn script_command(script: &str, repo: &Path, session: &Session) -> std::process::Command {
@@ -339,9 +354,23 @@ mod tests {
                 &Settings::default(),
                 &project,
                 Path::new("C:/code/group/api")
-            ),
+            )
+            .unwrap(),
             PathBuf::from("C:/code/group/.worktrees/api")
         );
+        // S-SE-5: the resolver also guards callers with unvalidated stored roots.
+        #[cfg(windows)]
+        {
+            let mut project = project;
+            for value in ["C:wt", "Z:wt"] {
+                project.config.workflow.worktree_root = Some(value.into());
+                for nest in [true, false] {
+                    let mut settings = Settings::default();
+                    settings.worktree.nest_by_project = nest;
+                    assert!(root(&settings, &project, Path::new("C:/code/group/api")).is_err());
+                }
+            }
+        }
     }
 
     // S-SE-5: links also replace the pristine copies Git checked out for tracked paths.

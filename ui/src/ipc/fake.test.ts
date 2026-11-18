@@ -2,6 +2,25 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
 
+// S-SE-5, S-MD-1
+test("agentModels offers offline defaults and merges each agent's reported models once", async () => {
+  const api = new FakeApi();
+  api.seed.modelsBySession = {};
+  expect((await api.agentModels("claude")).map(m => m.value)).toEqual(["default", "sonnet", "opus", "haiku"]);
+  expect((await api.agentModels("codex")).map(m => m.value)).toEqual(["gpt-6-luna", "gpt-6.1-sol"]);
+  expect(await api.agentModels("blank")).toEqual([]);
+  const reported = { value: "new-model", display_name: "New model", supported_efforts: ["high"], default_effort: "high", is_default: false };
+  const claude = api.sessions.filter(s => s.agent === "claude");
+  expect(claude.length).toBeGreaterThan(1);
+  for (const session of claude) api.seed.modelsBySession[session.id] = [reported, reported];
+  const models = await api.agentModels("claude");
+  expect(models.map(m => m.value)).toEqual(["default", "sonnet", "opus", "haiku", "new-model"]);
+  expect(models.at(-1)).toEqual(reported);
+  expect((await api.agentModels("codex")).some(m => m.value === "new-model")).toBe(false);
+  models[0]!.value = "mutated";
+  expect((await api.agentModels("claude"))[0]!.value).toBe("default");
+});
+
 afterEach(() => vi.useRealTimers());
 
 test("slow preview settles fake calls after 800 ms while emitting events immediately", async () => {
@@ -64,4 +83,27 @@ test("pickFolder returns the configured folder", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code\\demo";
   expect(await api.pickFolder()).toBe("C:\\code\\demo");
+});
+
+test("S-SE-13 cleanup confirmation runs only the reviewed snapshot once and schedules enabled rules", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, merged: false, unchanged: false, inactive: false } });
+  expect((await api.cleanupPreview()).next_run_at).toBeNull();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
+  // A worktree becoming eligible after review must survive automatic confirmation.
+  const protectedSession = api.sessions.find(s => s.id === "s-a1")!;
+  protectedSession.pinned = true;
+  const reviewed = await api.cleanupPreview();
+  expect(reviewed.next_run_at).toBe("2026-11-19T01:00:00.000Z");
+  expect(reviewed.remove.length).toBeGreaterThan(0);
+  protectedSession.pinned = false;
+  await api.cleanupConfirmRules();
+  for (let i = 0; i < 10; i++) await api.cleanupConfirmRules();
+  const runs = api.seed.settings.cleanup.runs;
+  expect(runs).toHaveLength(1);
+  expect(runs[0]!.trigger).toBe("rule_change");
+  expect(runs[0]!.removed.map(r => r.session_id)).toEqual(reviewed.remove.map(c => c.session_id));
+  expect(api.sessions.some(s => s.id === protectedSession.id)).toBe(true);
 });

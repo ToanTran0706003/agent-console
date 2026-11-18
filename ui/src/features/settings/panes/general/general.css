@@ -6,5 +6,6 @@
 .open-in-app > .settings-error { grid-column: 1 / -1; }
 .open-in-row-actions { display: flex; gap: 8px; }
 .open-in-program { font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
+.open-in-warning { grid-column: 2 / -1; margin: 0; color: var(--status-warning-text); font-size: 12px; line-height: 16px; }
 .open-in-empty { width: 100%; }
 .open-in-add { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }

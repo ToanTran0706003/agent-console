@@ -90,22 +90,10 @@ pub fn normalize_draft(md: &str, ticket: &str, title: &str) -> String {
 pub async fn run_draft(
     prompt: &str,
     account: Option<&Account>,
-    claude_path: Option<&str>,
+    settings: &crate::model::Settings,
     cwd: &Path,
 ) -> Result<String> {
-    let name = claude_path.unwrap_or("claude");
-    let program = crate::proc::find_cli(name)?;
-    let mut command = tokio::process::Command::from(crate::proc::cmd(program));
-    command
-        .args(["-p", "--output-format", "json"])
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(account) = account {
-        command.envs(account_env(account));
-    }
+    let mut command = draft_command(account, settings, cwd)?;
     let mut child = command.spawn()?;
     #[cfg(windows)]
     let _job = child.raw_handle().map(crate::proc::JobGuard::from_handle);
@@ -143,6 +131,31 @@ pub async fn run_draft(
     Ok(result.into())
 }
 
+fn draft_command(
+    account: Option<&Account>,
+    settings: &crate::model::Settings,
+    cwd: &Path,
+) -> Result<tokio::process::Command> {
+    let name = settings.claude_path.as_deref().unwrap_or("claude");
+    let program = crate::proc::find_cli(name)?;
+    let mut command = tokio::process::Command::from(crate::proc::cmd(program));
+    command
+        .args(["-p", "--output-format", "json"])
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(account) = account {
+        command.envs(account_env(account));
+    }
+    command.envs(crate::sessions::hooks::spawn::launch_env(
+        settings,
+        crate::model::AgentKind::Claude,
+    ));
+    Ok(command)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +163,72 @@ mod tests {
         agents::event::AgentEvent, ledger::DEFAULT_LEDGER_TEMPLATE, model::TranscriptItem,
     };
     use serde_json::json;
+
+    // S-SE-3: inspect the draft command without starting a CLI.
+    #[test]
+    fn draft_spec_receives_launch_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = Account {
+            id: "draft-account".into(),
+            provider: crate::model::Provider::Claude,
+            label: "draft".into(),
+            config_dir: Some(dir.path().to_string_lossy().into_owned()),
+            is_default: true,
+            organization: None,
+            last_authenticated_at: None,
+            source: None,
+            external_id: None,
+        };
+        for configured in [false, true] {
+            let mut settings = crate::model::Settings {
+                claude_path: Some(
+                    std::env::current_exe()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                ..Default::default()
+            };
+            if configured {
+                settings.network.proxy_url = Some("http://localhost:8080".into());
+                settings.agents_launch.claude.env = vec![
+                    ("USER_LAUNCH".into(), "set".into()),
+                    ("CLAUDE_CONFIG_DIR".into(), "user-dir".into()),
+                ];
+            }
+            let command = draft_command(Some(&account), &settings, dir.path()).unwrap();
+            let env: Vec<_> = command
+                .as_std()
+                .get_envs()
+                .filter_map(|(key, value)| {
+                    value.map(|value| {
+                        (
+                            key.to_string_lossy().into_owned(),
+                            value.to_string_lossy().into_owned(),
+                        )
+                    })
+                })
+                .collect();
+            for (key, value) in [
+                ("HTTPS_PROXY", "http://localhost:8080"),
+                ("USER_LAUNCH", "set"),
+            ] {
+                assert_eq!(
+                    env.contains(&(key.into(), value.into())),
+                    configured,
+                    "{key}"
+                );
+            }
+            assert!(env.contains(&(
+                "CLAUDE_CONFIG_DIR".into(),
+                if configured {
+                    "user-dir".into()
+                } else {
+                    dir.path().to_string_lossy().into_owned()
+                }
+            )));
+        }
+    }
 
     fn item(seq: i64, event: AgentEvent) -> TranscriptItem {
         TranscriptItem {

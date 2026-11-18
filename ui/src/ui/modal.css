@@ -27,7 +27,8 @@
 .modal-head { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-6); }
 .modal-head .modal-title { flex: 1; min-width: 0; }
 .modal-x { position: absolute; top: var(--space-4); right: var(--space-4); opacity: .7; }
-.modal-x:hover { opacity: 1; background: transparent; }
+.modal-x:hover { opacity: 1; background: var(--hover-fill); }
+.modal-x:active { background: var(--active-fill); }
 /* The dialog close uses a 16px glyph inside its 24px primitive hit area. */
 .modal .modal-x.btn-icon-xs .i { width: 16px; height: 16px; }
 .modal-body { min-height: 0; overflow-y: auto; }

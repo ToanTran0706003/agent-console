@@ -1,11 +1,13 @@
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { t } from "../i18n";
 import type { Account } from "../bindings/Account";
+import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -30,6 +32,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -39,6 +42,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -72,6 +76,23 @@ export class TauriApi implements Api {
 
   settingsGet(): Promise<Settings> {
     return invoke<Settings>("settings_get");
+  }
+
+  // S-BG-1 S-BG-2 S-BG-3
+  pickImage(): Promise<string | null> {
+    return open({ multiple: false, directory: false, filters: [{ name: t("settings.bg.imageFilter"), extensions: ["png", "jpg", "jpeg", "webp", "avif", "gif", "apng"] }] });
+  }
+
+  backgroundImport(path: string): Promise<Settings> {
+    return invoke<Settings>("background_import", { path });
+  }
+
+  backgroundClear(): Promise<Settings> {
+    return invoke<Settings>("background_clear");
+  }
+
+  backgroundUrl(file: string): string {
+    return convertFileSrc(file, "acbg");
   }
 
   settingsSet(patch: SettingsPatch): Promise<Settings> {
@@ -210,6 +231,10 @@ export class TauriApi implements Api {
     return invoke<void>("open_url", { url });
   }
 
+  terminalAvailableShells(): Promise<AvailableShells> {
+    return invoke<AvailableShells>("terminal_available_shells");
+  }
+
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
@@ -230,6 +255,14 @@ export class TauriApi implements Api {
 
   ptyKill(id: string): Promise<void> {
     return invoke<void>("pty_kill", { id });
+  }
+
+  ptyKillAll(): Promise<number> {
+    return invoke<number>("pty_kill_all");
+  }
+
+  appCommandCheck(command: string): Promise<boolean> {
+    return invoke<boolean>("app_command_check", { command });
   }
 
   accountsList(): Promise<Account[]> {
@@ -357,6 +390,10 @@ export class TauriApi implements Api {
     return invoke<Hit[]>("session_search", { query });
   }
 
+  sessionSearchStatus(): Promise<SessionSearchStatus> {
+    return invoke<SessionSearchStatus>("session_search_status");
+  }
+
   uiSetOpenSession(id: string | null): Promise<void> {
     return invoke<void>("ui_set_open_session", { sessionId: id });
   }
@@ -472,6 +509,9 @@ export class TauriApi implements Api {
 
   sessionModels(id: string): Promise<AgentModel[]> {
     return invoke<AgentModel[]>("session_models", { id });
+  }
+  agentModels(agent: AgentKind): Promise<AgentModel[]> {
+    return invoke<AgentModel[]>("agent_models", { agent });
   }
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
     return invoke<Session>("session_set_model_settings", { id, model, effort });

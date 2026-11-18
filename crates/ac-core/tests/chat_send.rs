@@ -329,6 +329,73 @@ fn send_rejects_empty_and_missing_attachment() {
     assert!(messages(&t).is_empty());
 }
 
+// S-SE-12
+#[tokio::test]
+async fn first_message_bounds_branch_recipe_and_uses_slug_on_timeout() {
+    let t = setup("claude-steer.jsonl", true, false);
+    t.core
+        .settings
+        .set(
+            serde_json::from_value(json!({
+                "claude_path": env!("CARGO_BIN_EXE_fake-agent"),
+                "source_control": {"recipes": {"branch_name": {"agent": "claude"}}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let cwd = Path::new(&t.session.cwd);
+    std::fs::write(
+        cwd.join("source-control-response.json"),
+        r#"{"result":"slow-ai-name"}"#,
+    )
+    .unwrap();
+    std::fs::write(cwd.join("source-control-sleep-ms.txt"), "60000").unwrap();
+    let start = std::time::Instant::now();
+    let outcome = t
+        .core
+        .chat
+        .send(&t.session.id, "Fix slow naming", vec![], false)
+        .unwrap();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(25),
+        "chat.send took {elapsed:?}"
+    );
+    assert!(
+        elapsed >= Duration::from_secs(9),
+        "fake agent did not exercise timeout: {elapsed:?}"
+    );
+    assert_eq!(outcome, SendOutcome::Sent);
+    assert!(cwd.join("source-control-prompt.txt").exists());
+    assert_eq!(
+        t.core
+            .sessions
+            .get(&t.session.id)
+            .unwrap()
+            .worktree
+            .unwrap()
+            .branch,
+        "test-user/fix-slow-naming"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        t.core
+            .sessions
+            .get(&t.session.id)
+            .unwrap()
+            .worktree
+            .unwrap()
+            .branch,
+        "test-user/fix-slow-naming"
+    );
+    assert_eq!(
+        ac_core::git::run_git(cwd, &["branch", "--show-current"])
+            .unwrap()
+            .trim(),
+        "test-user/fix-slow-naming"
+    );
+}
+
 // S-CH-4: reject oversized images before touching the transcript or session.
 #[test]
 fn oversized_image_does_not_change_session_or_transcript() {

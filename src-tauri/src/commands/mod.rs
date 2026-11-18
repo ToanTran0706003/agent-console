@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod app;
 pub mod auth;
+pub mod background;
 pub mod cleanup;
 pub mod db;
 pub mod files;

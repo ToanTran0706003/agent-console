@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
 import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
+import { useSessions } from "../../../../state/sessions";
 import { Icon } from "../../../../ui/Icon";
+import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { terminalColour } from "../../../terminal/theme";
@@ -19,10 +22,21 @@ function RunningTerminals() {
   const [list, setList] = useState<PtyInfo[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [stopped, setStopped] = useState<number | null>(null);
+  const sessions = useSessions(s => s.byId);
   const mounted = useRef(false);
-  const refresh = async (kill?: string) => {
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const refresh = async (kill?: string, all = false) => {
     setBusy(true);
+    setError("");
+    setStopped(null);
     try {
+      // S-SE-3: use the actual stopped count, not the possibly stale displayed list.
+      if (all) {
+        const count = await api.ptyKillAll();
+        if (mounted.current) { setStopped(count); setConfirm(false); }
+      }
       if (kill !== undefined) await api.ptyKill(kill);
       const next = await api.ptyList();
       if (mounted.current) { setList(next); setError(""); }
@@ -30,25 +44,55 @@ function RunningTerminals() {
     finally { if (mounted.current) setBusy(false); }
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
-  return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<button className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>}>
+  useEffect(() => {
+    if (!busy && !confirm && stopped !== null) refreshButton.current?.focus();
+  }, [busy, confirm, stopped]);
+  return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<div className="terminal-process-actions">
+    <button ref={refreshButton} className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
+    <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
+  </div>}>
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
-      {error && <p role="alert" className="settings-error">{error}</p>}
+      {error && !confirm && <p role="alert" className="settings-error">{error}</p>}
+      {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
-        <tbody>{list.map(info => <tr key={info.id}>
-          <td><Tooltip content={info.title ?? info.id}><span className="terminal-process-title" aria-label={info.title ?? info.id}>{info.title ?? info.id}</span></Tooltip></td>
+        <tbody>{list.map(info => {
+          const session = sessions[info.id] ?? sessions[info.id.replace(/:shell$/, "")];
+          const title = [info.title, session?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
+          return <tr key={info.id}>
+          <td><Tooltip content={title}><span className="terminal-process-title" aria-label={title}>{title}</span></Tooltip></td>
           <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{formatDateTime(info.started_at)}</time></td>
           <td><button className="btn btn-destructive btn-xs" type="button" disabled={busy} aria-label={t("settings.t.killNamed", { name: info.title ?? info.id })} onClick={() => void refresh(info.id)}><Icon name="stop" size={12} />{t("settings.t.kill")}</button></td>
-        </tr>)}</tbody></table>}
+        </tr>; })}</tbody></table>}
       {!busy && !list.length && <p role="status" className="settings-description settings-empty">{t("settings.t.empty")}</p>}
     </div>
+    {confirm && <Modal size="confirm" role="alertdialog" title={t("settings.t.killAll")} description={t("settings.t.killAllDescription", { n: list.length })} closeDisabled={busy} onClose={() => setConfirm(false)} footer={<>
+      <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void refresh(undefined, true)}><Icon name="stop" />{t("settings.t.killAll")}</button>
+    </>}>{error && <p role="alert" className="settings-error">{error}</p>}</Modal>}
   </SettingsGroup>;
 }
 
 export function TerminalPane() {
   const t = useT();
+  const api = useApi();
+  const hintPrefix = useId();
+  const [available, setAvailable] = useState<AvailableShells | null>(null);
+  const probe = useRef<{ api: typeof api; promise: Promise<AvailableShells> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setAvailable(null);
+    // Reuse the mount's request when React replays effects in Strict Mode.
+    if (probe.current?.api !== api) probe.current = { api, promise: api.terminalAvailableShells() };
+    void probe.current.promise.then(result => { if (live) setAvailable(result); }, () => {});
+    return () => { live = false; };
+  }, [api]);
   const { value: s, save, errors, revision } = useBlockEditor("terminal");
   const [customShell, setCustomShell] = useState(false);
+  const [linkError, setLinkError] = useState("");
   const [customScrollback, setCustomScrollback] = useState(false);
+  const [contrastDraft, setContrastDraft] = useState(s.min_contrast ?? 4.5);
+  useEffect(() => setContrastDraft(s.min_contrast ?? 4.5), [s.min_contrast, revision]);
+  const contrastMode = s.min_contrast === null ? "auto" : s.min_contrast === 1 ? "off" : "custom";
   const row = (key: string) => `terminal.${key}`;
   const label = (key: string) => t(`settings.t.${key}`);
   const description = (key: string) => label(`${key}Description`);
@@ -58,17 +102,26 @@ export function TerminalPane() {
     <Switch id={row(key)} aria-label={label(key)} checked={s[key]} onCheckedChange={v => void change(key, v)} />
   </SettingsRow>);
   const numeric = (group: string) => numbers.filter(n => n.group === group).map(({ key, min, max, integer }) => {
-    const onClear = ["min_contrast", "padding_x", "padding_y"].includes(key) ? () => void change(key, null) : undefined;
+    const onClear = ["padding_x", "padding_y"].includes(key) ? () => void change(key, null) : undefined;
     return integer ? <NumberField key={`${key}-${revision}`} id={row(key)} label={label(key)} description={description(key)}
       value={s[key]} integer min={min} max={max} error={errors[row(key)]} suffix={["font_size", "padding_x", "padding_y"].includes(key) ? "px" : undefined}
       onChange={v => void change(key, v)} onClear={onClear} /> :
       <SettingsRow key={`${key}-${revision}`} id={row(key)} label={label(key)} description={description(key)} error={errors[row(key)]}>
-        <NumberInput id={row(key)} label={label(key)} value={s[key]} min={min} max={max} step={key === "min_contrast" ? "any" : 0.1} onChange={v => void change(key, v)} onClear={onClear} />
+        <NumberInput id={row(key)} label={label(key)} value={s[key]} min={min} max={max} step={0.1} onChange={v => void change(key, v)} onClear={onClear} />
       </SettingsRow>;
   });
   const text = (key: "font_family" | "word_separator") => <TextRow id={row(key)} label={label(key)} description={description(key)} value={s[key] ?? ""} error={errors[row(key)]}
     onCommit={v => change(key, key === "word_separator" ? v || null : v)} />;
   const shellKinds: ShellChoice["kind"][] = ["auto", "windows_power_shell", "power_shell7", "cmd", "git_bash", "custom"];
+  const shellProbeKeys = { windows_power_shell: "windows_powershell", power_shell7: "powershell7", cmd: "cmd", git_bash: "git_bash" } as const;
+  const missing = (kind: ShellChoice["kind"]) => kind in shellProbeKeys && available?.[shellProbeKeys[kind as keyof typeof shellProbeKeys]] === false;
+  const shellHintId = (kind: string) => `${hintPrefix}-${kind}`;
+  const shellHints = shellKinds.filter(missing).map(kind => <span key={kind} id={shellHintId(kind)}
+    className={`terminal-shell-hint${s.shell.kind === kind ? " terminal-shell-warning" : ""}`} role={s.shell.kind === kind ? "status" : undefined}>
+    {s.shell.kind === kind && <Icon name="alert" size={12} />}{t("settings.t.missingShell", { name: label(`shell.${kind}`) })}
+  </span>);
+  const powerShellKinds = ["auto", "windows_power_shell", "power_shell7"] as const;
+  const isPowerShell = powerShellKinds.some(kind => kind === s.shell.kind);
   const themeRow = (key: "theme_dark" | "theme_light") => <SettingsRow id={row(key)} label={label(key)} error={errors[row(key)]} description={description(key)}>
     <select id={row(key)} className="select" value={s[key]} disabled={key === "theme_light" && !s.use_separate_light} onChange={e => void change(key, e.target.value)}>
       <option value="">{t("settings.t.appTokens")}</option><option value="app">{t("settings.t.appSurface")}</option><option value="terminal">{t("settings.t.terminalPalette")}</option>
@@ -99,7 +152,22 @@ export function TerminalPane() {
       </SettingsRow>{numeric("scrolling")}{switches("scrolling")}
     </SettingsGroup>
     <SettingsGroup title={label("clipboard")}>{switches("clipboard")}{text("word_separator")}</SettingsGroup>
-    <SettingsGroup title={label("colours")}>{numeric("colours")}{switches("colours")}{themeRow("theme_dark")}{themeRow("theme_light")}
+    <SettingsGroup title={label("colours")}>
+      <SettingsRow id={row("min_contrast")} label={label("min_contrast")} description={description("min_contrast")} error={errors[row("min_contrast")]}>
+        <div className="terminal-contrast">
+          <Segmented label={label("min_contrast")} value={contrastMode} options={(["auto", "off", "custom"] as const).map(value => ({ value, label: label(`contrast.${value}`) }))}
+            onChange={v => void change("min_contrast", v === "auto" ? null : v === "off" ? 1 : 4.5)} />
+          {contrastMode === "custom" && <>
+            <div className="terminal-scrollback"><NumberInput key={revision} id={row("contrast_target")} label={label("contrast.target")} value={s.min_contrast} min={1} max={21} step={0.1} onChange={v => void change("min_contrast", v)} /><span className="settings-description">:1</span></div>
+            <input type="range" aria-label={label("contrast.target")} aria-valuetext={`${contrastDraft}:1`} min={1.1} max={21} step={0.1} value={contrastDraft}
+              onChange={e => setContrastDraft(Number(e.target.value))}
+              onPointerUp={() => { if (contrastDraft !== s.min_contrast) void change("min_contrast", contrastDraft); }}
+              onKeyUp={e => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key) && contrastDraft !== s.min_contrast) void change("min_contrast", contrastDraft); }} />
+            <div className="terminal-contrast-captions settings-description"><span>{label("contrast.subtle")}</span><span>{label("contrast.strong")}</span></div>
+          </>}
+        </div>
+      </SettingsRow>
+      {switches("colours")}{themeRow("theme_dark")}{themeRow("theme_light")}
       <Disclosure title={label("color_overrides")} sectionId={row("color_overrides")} forceOpen={!!errors[row("color_overrides")]}>
         <div data-row={row("color_overrides")}>
           <div className="terminal-colour-heading">
@@ -122,13 +190,25 @@ export function TerminalPane() {
     </SettingsGroup>
     <SettingsGroup title={label("attention")}>{switches("attention")}</SettingsGroup>
     <SettingsGroup title={label("shellGroup")}>
-      <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]}>
-        <select id={row("shell")} className="select" value={customShell || s.shell.kind === "custom" ? "custom" : s.shell.kind} onChange={e => {
+      <SettingsRow id={row("shell")} label={label("shell")} description={description("shell")} error={errors[row("shell")]} hint={shellHints.length ? shellHints : undefined}>
+        <select id={row("shell")} className="select" value={customShell || s.shell.kind === "custom" ? "custom" : isPowerShell ? "auto" : s.shell.kind} onChange={e => {
           const kind = e.target.value as ShellChoice["kind"];
           setCustomShell(kind === "custom");
-          if (kind !== "custom") void change("shell", { kind });
-        }}>{shellKinds.map(kind => <option key={kind} value={kind}>{label(`shell.${kind}`)}</option>)}</select>
+          if (kind !== "custom" && !(kind === "auto" && isPowerShell)) void change("shell", { kind });
+        }}>{(["auto", "cmd", "git_bash", "custom"] as const).map(kind => <option key={kind} value={kind} disabled={missing(kind)} aria-disabled={missing(kind) || undefined} aria-describedby={missing(kind) ? shellHintId(kind) : undefined}>{label(kind === "auto" ? "powerShell" : `shell.${kind}`)}</option>)}</select>
       </SettingsRow>
+      {!customShell && isPowerShell && <SettingsRow id={row("powershell_version")} label={label("powerShellVersion")}
+        description={label(available?.powershell7 === false ? "powerShellFallback" : "powerShellVersionDescription")}
+        hint={available?.powershell7 === false ? <a className="btn btn-link btn-sm" href="https://github.com/PowerShell/PowerShell/releases/latest" onClick={e => {
+          e.preventDefault(); void api.openUrl(e.currentTarget.href).catch(e => setLinkError(errorText(e)));
+        }}>{label("downloadPowerShell")}</a> : undefined}>
+        <div className="terminal-powershell" aria-describedby={shellKinds.filter(missing).map(shellHintId).join(" ") || undefined}>
+          <Segmented label={label("powerShellVersion")} value={s.shell.kind} options={powerShellKinds.map(value => ({ value,
+            label: value === "power_shell7" ? label("powerShell7") : label(`shell.${value}`), disabled: missing(value) }))}
+            onChange={kind => void change("shell", { kind })} />
+        </div>
+      </SettingsRow>}
+      {linkError && <p role="alert" className="settings-error">{linkError}</p>}
       {(customShell || s.shell.kind === "custom") && <TextRow id={row("shell_path")} label={label("shell_path")} description={description("shell_path")} value={s.shell.kind === "custom" ? s.shell.path : ""} error={errors[row("shell")]}
         onCommit={path => change("shell", { kind: "custom", path })} />}
     </SettingsGroup>

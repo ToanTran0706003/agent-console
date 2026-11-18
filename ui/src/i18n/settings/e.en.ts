@@ -1,4 +1,5 @@
 export default {
+  "settings.e.commandNotFound": "Not found on PATH. {app} cannot open this app until the command resolves.",
   "sidebar.selection.sleepRunningText": "This selection contains {n} running agents. Stopping and sleeping will interrupt their work.",
   "sidebar.selection.sleepRunningText.one": "This selection contains {n} running agent. Stopping and sleeping will interrupt their work.",
   "settings.e.required": "Name and command are required",
