@@ -56,6 +56,8 @@ export type SavePathFilter = { name: string; extensions: string[] };
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
+  /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
+  "window-visible": boolean;
   "settings-changed": Settings;
   "projects-changed": Project[];
   "session-changed": Session;
@@ -82,6 +84,12 @@ export interface Api {
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   settingsSet(patch: SettingsPatch): Promise<Settings>;
+  /** S-BG-1 S-BG-3: native image picker; null when cancelled. */
+  pickImage(): Promise<string | null>;
+  backgroundImport(path: string): Promise<Settings>;
+  backgroundClear(): Promise<Settings>;
+  /** S-BG-2: synchronous URL for the current stored filename. */
+  backgroundUrl(file: string): string;
   /** S-SE-13: review candidates, remove only the shown ids that still qualify, or confirm automatic rules. */
   cleanupPreview(): Promise<CleanupPreview>;
   cleanupRun(ids: string[]): Promise<CleanupRun>;

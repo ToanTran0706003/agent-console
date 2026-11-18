@@ -1,4 +1,6 @@
 import type { Account } from "../bindings/Account";
+import type { BackgroundError } from "../bindings/BackgroundError";
+import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -344,6 +346,11 @@ export class FakeApi implements Api {
   /** Same contract as the Rust side: an absent key keeps the value, `null` clears a path. */
   async settingsSet(patch: SettingsPatch): Promise<Settings> {
     this.log("settingsSet", patch);
+    // S-BG-1 S-BG-3: only import / clear may change the stored image reference.
+    if (patch.background) {
+      const { file, source_name, animated, width, height, bytes } = this.seed.settings.background;
+      patch = { ...patch, background: { ...patch.background, file, source_name, animated, width, height, bytes } };
+    }
     if (patch.cleanup) {
       const old = this.seed.settings.cleanup;
       const next = { ...patch.cleanup, runs: old.runs, confirmed_rules_hash: old.confirmed_rules_hash, confirmed_session_ids: old.confirmed_session_ids };
@@ -427,6 +434,54 @@ export class FakeApi implements Api {
   async pickFolder(): Promise<string | null> {
     this.log("pickFolder");
     return this.nextFolder;
+  }
+
+  nextPickedImage: string | null | undefined = undefined;
+  private nextBackgroundPick = 0;
+  private nextBackgroundId = 1;
+
+  // S-BG-1 S-BG-3: deterministic demo inputs, without reading the filesystem.
+  async pickImage(): Promise<string | null> {
+    this.log("pickImage");
+    if (this.nextPickedImage !== undefined) return this.nextPickedImage;
+    const paths = ["C:\\fixtures\\gradient.png", "C:\\fixtures\\checker.png", "C:\\fixtures\\anim.gif"];
+    return paths[this.nextBackgroundPick++ % paths.length]!;
+  }
+
+  async backgroundImport(path: string): Promise<Settings> {
+    this.log("backgroundImport", path);
+    const text = path.toLowerCase();
+    const error: BackgroundError = { kind: "unsupported", message: "Unsupported image format", limit: null, actual: null, width: null, height: null };
+    if (text.includes("too-big")) Object.assign(error, { kind: "too_big", message: "File exceeds the size limit", limit: 20 * 1024 ** 2, actual: 24 * 1024 ** 2 });
+    else if (text.includes("huge")) Object.assign(error, { kind: "too_many_pixels", message: "Image exceeds the pixel limit", limit: 3840 * 2160, actual: 6000 * 4000, width: 6000, height: 4000 });
+    else if (text.includes(".txt")) { /* unsupported */ }
+    else if (text.includes("broken")) Object.assign(error, { kind: "corrupt", message: "Image header cannot be read" });
+    else if (text.includes("missing")) Object.assign(error, { kind: "not_found", message: "Image file was not found" });
+    else {
+      const animated = text.includes(".gif") || text.includes("anim");
+      const fixture = animated ? "anim" : text.includes("checker") ? "checker" : "gradient";
+      const file = `bg-${fixture}-${this.nextBackgroundId++}.${animated ? "gif" : "png"}`;
+      const url = this.backgroundUrl(file);
+      this.seed.settings.background = {
+        ...this.seed.settings.background, file, source_name: path.split(/[\\/]/).at(-1)!, animated,
+        width: animated ? 1280 : 1920, height: animated ? 720 : 1080,
+        bytes: atob(url.slice(url.indexOf(",") + 1)).length,
+      };
+      this.emit("settings-changed", structuredClone(this.seed.settings));
+      return structuredClone(this.seed.settings);
+    }
+    throw error;
+  }
+
+  async backgroundClear(): Promise<Settings> {
+    this.log("backgroundClear");
+    this.seed.settings.background = { ...this.seed.settings.background, file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0 };
+    this.emit("settings-changed", structuredClone(this.seed.settings));
+    return structuredClone(this.seed.settings);
+  }
+
+  backgroundUrl(file: string): string {
+    return file.startsWith("bg-anim-") ? BACKGROUND_ANIMATED : file.startsWith("bg-checker-") ? BACKGROUND_CHECKER : BACKGROUND_GRADIENT;
   }
 
   async windowMinimize(): Promise<void> {
