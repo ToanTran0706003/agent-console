@@ -93,15 +93,19 @@ async fn read_only_guard_refuses_whole_scripts_and_server_refuses_writes() {
         assert_eq!(history[0].error.as_deref(), Some(error.message.as_str()));
         assert_unchanged(&admin).await;
     }
-    for sql in [
-        "CREATE TABLE x(a int)",
-        "SELECT nextval('s')",
-        "UPDATE t SET a = a",
-    ] {
+    // The guard names a plain write before anything runs; the server's READ ONLY refuses what the guard lets by.
+    for sql in ["CREATE TABLE x(a int)", "UPDATE t SET a = a"] {
         let error = pg.run("tab", &id, database, sql, None).await.unwrap_err();
-        assert_eq!(error.sqlstate.as_deref(), Some("25006"), "{sql}: {error:?}");
+        let reason = error.rejection.as_ref().map(|rejection| rejection.reason);
+        assert_eq!(reason, Some(DbRejectReason::ReadOnly), "{sql}: {error:?}");
         assert_unchanged(&admin).await;
     }
+    let error = pg
+        .run("tab", &id, database, "SELECT nextval('s')", None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.sqlstate.as_deref(), Some("25006"), "{error:?}");
+    assert_unchanged(&admin).await;
     for (sql, expected) in [
         ("/* COMMIT */ SELECT 1", "1"),
         ("SELECT 'COMMIT'", "COMMIT"),
