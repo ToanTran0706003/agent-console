@@ -19,13 +19,44 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 pub enum Activity {
     Busy,
     Idle,
+    /// Any BEL byte, the one that ends a window title included: the session turns unread.
     Bell,
+    /// A BEL that rings (see `tracker_the_bel_that_ends_a_title_does_not_ring`): what a toast is for.
+    Ring,
+}
+
+/// Where the output is, as far as a bell goes: ConPTY ends the window title it sends (`ESC ] 0 ; title BEL`) with a BEL
+/// that rings nothing, so the BEL that closes an OSC string is told from one that does.
+#[derive(Clone, Copy)]
+enum Escape {
+    Text,
+    /// Right after an ESC.
+    Esc,
+    /// Inside `ESC ]`, up to its BEL or the ESC that cuts it short.
+    Osc,
+}
+
+impl Escape {
+    /// Moves over one byte; true when that byte is a bell that rings.
+    fn step(&mut self, byte: u8) -> bool {
+        let (next, rings) = match (*self, byte) {
+            (_, 0x1b) => (Self::Esc, false),
+            (Self::Osc, 0x07) => (Self::Text, false),
+            (Self::Osc, _) => (Self::Osc, false),
+            (Self::Esc, b']') => (Self::Osc, false),
+            (state, 0x07) => (state, true),
+            _ => (Self::Text, false),
+        };
+        *self = next;
+        rings
+    }
 }
 
 pub struct ActivityTracker {
     idle_after: Duration,
     last_bytes: Option<Instant>,
     busy: bool,
+    escape: Escape,
 }
 
 impl ActivityTracker {
@@ -34,6 +65,7 @@ impl ActivityTracker {
             idle_after,
             last_bytes: None,
             busy: false,
+            escape: Escape::Text,
         }
     }
 
@@ -47,8 +79,15 @@ impl ActivityTracker {
             self.busy = true;
         }
         self.last_bytes = Some(now);
+        let mut rang = false;
+        for &byte in bytes {
+            rang |= self.escape.step(byte);
+        }
         if bytes.contains(&0x07) {
             activities.push(Activity::Bell);
+        }
+        if rang {
+            activities.push(Activity::Ring);
         }
         activities
     }
@@ -181,6 +220,7 @@ impl TerminalRuntime {
                 }),
             ),
             Activity::Bell => reporter.bell(id),
+            Activity::Ring => reporter.ring(id),
         }
     }
 
@@ -628,11 +668,53 @@ mod tests {
         let mut a = ActivityTracker::new(IDLE_AFTER);
         assert_eq!(
             a.on_bytes(Instant::now(), b"a\x07"),
-            vec![Activity::Busy, Activity::Bell]
+            vec![Activity::Busy, Activity::Bell, Activity::Ring]
         );
         assert_eq!(
             a.on_bytes(Instant::now(), b"\x07\x07"),
+            vec![Activity::Bell, Activity::Ring]
+        );
+    }
+
+    // S-NT-1: ConPTY sends a shell's window title as `ESC ] 0 ; title BEL`, when the shell starts and whenever its
+    // title changes: that BEL still turns the session unread (`Bell`), but it is no bell to toast about (`Ring`)
+    #[test]
+    fn tracker_the_bel_that_ends_a_title_does_not_ring() {
+        let mut a = ActivityTracker::new(IDLE_AFTER);
+        let now = Instant::now();
+        assert_eq!(
+            a.on_bytes(
+                now,
+                b"\x1b[m\x1b]0;C:\\windows\\system32\\cmd.exe\x07\x1b[?25h"
+            ),
+            vec![Activity::Busy, Activity::Bell]
+        );
+        // a title that arrives in two reads, and one that ends with ESC \ instead of BEL
+        assert!(a.on_bytes(now, b"\x1b]0;C:\\win").is_empty());
+        assert_eq!(
+            a.on_bytes(now, b"dows\\cmd.exe - exit\x07"),
             vec![Activity::Bell]
+        );
+        assert!(a.on_bytes(now, b"\x1b]2;title\x1b\\").is_empty());
+    }
+
+    // S-NT-1
+    #[test]
+    fn tracker_a_bel_after_a_title_or_inside_another_sequence_rings() {
+        let mut a = ActivityTracker::new(IDLE_AFTER);
+        let now = Instant::now();
+        assert_eq!(
+            a.on_bytes(now, b"\x1b]0;t\x07\x07"),
+            vec![Activity::Busy, Activity::Bell, Activity::Ring]
+        );
+        assert_eq!(
+            a.on_bytes(now, b"\x1b[31m\x07"),
+            vec![Activity::Bell, Activity::Ring]
+        );
+        // a title cut short by the next escape sequence ends there
+        assert_eq!(
+            a.on_bytes(now, b"\x1b]0;t\x1b[0m\x07"),
+            vec![Activity::Bell, Activity::Ring]
         );
     }
 

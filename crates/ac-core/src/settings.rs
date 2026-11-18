@@ -395,6 +395,48 @@ mod tests {
         assert_default_blocks(&saved);
     }
 
+    // S-SE-9
+    #[test]
+    fn settings_blocks_notifications_patch_round_trips_a_non_default_block() {
+        let (svc, db, sink) = service();
+        let block = crate::settings_blocks::NotificationsSettings {
+            enabled: false,
+            suppress_when_focused: false,
+            session_error: false,
+            session_exited: false,
+        };
+        // every field differs from its default, so a field that is dropped on the way shows
+        let defaults =
+            serde_json::to_value(crate::settings_blocks::NotificationsSettings::default()).unwrap();
+        let sent = serde_json::to_value(&block).unwrap();
+        for (key, value) in sent.as_object().unwrap() {
+            assert_ne!(value, &defaults[key], "{key}");
+        }
+        let saved = svc
+            .set(SettingsPatch {
+                notifications: Some(block.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.notifications, block);
+        assert_eq!(keys(&db), vec!["notifications"]);
+        let stored: String = db
+            .conn()
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'notifications'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&stored).unwrap(),
+            sent
+        );
+        let reopened = SettingsService::new(db, sink);
+        assert_eq!(reopened.get().unwrap().notifications, block);
+        assert_eq!(reopened.get().unwrap(), saved);
+    }
+
     // S-SE-2
     #[test]
     fn settings_blocks_project_without_workflow_decodes() {
