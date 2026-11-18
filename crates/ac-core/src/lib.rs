@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agents;
 pub mod auth;
+pub mod background;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;
@@ -257,6 +258,9 @@ impl Core {
         };
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
+        }
+        if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
+            tracing::warn!("could not sweep backgrounds: {error}");
         }
         Ok(core)
     }
