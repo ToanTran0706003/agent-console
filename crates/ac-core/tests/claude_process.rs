@@ -237,6 +237,7 @@ fn a_default_claude_cmd_on_path_starts_chat() {
                 "--nocapture",
             ])
             .env(CHILD, "1")
+            .env("AC_ALLOW_PATH_CLI", "1")
             .env("PATH", dir.path())
             .env("PATHEXT", ".COM;.EXE;.BAT;.CMD")
             .output()
