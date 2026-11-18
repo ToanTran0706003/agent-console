@@ -76,6 +76,17 @@ fn g1_block_defaults_and_validation() {
             assert_eq!(core.settings.get().unwrap(), before);
         }
     }
+    patch(&core, json!({"custom_command":"ế".repeat(2000)}));
+    let before = core.settings.get().unwrap();
+    let invalid: SettingsPatch = serde_json::from_value(json!({
+        "source_control":{"custom_command":"ế".repeat(2001)}
+    }))
+    .unwrap();
+    assert!(
+        core.settings.set(invalid).is_err(),
+        "custom_command over 2000 characters"
+    );
+    assert_eq!(core.settings.get().unwrap(), before);
 }
 
 // S-SE-12
@@ -499,5 +510,185 @@ fn g1_branch_recipe_does_not_expand_git_checkout_expressions() {
     assert_eq!(
         core.sessions.get(&s.id).unwrap().worktree.unwrap().branch,
         "test-user/fix-this"
+    );
+}
+
+// S-SE-12
+#[test]
+fn g1_branch_recipe_prefers_session_account_and_falls_back_to_default() {
+    for session_provider in [Some(Provider::Claude), None, Some(Provider::Codex)] {
+        let (core, data, _repo, s) = setup();
+        let default_dir = data.path().join("default-config");
+        let session_dir = data.path().join("session-config");
+        std::fs::create_dir(&default_dir).unwrap();
+        std::fs::create_dir(&session_dir).unwrap();
+        let default = core
+            .accounts
+            .add(
+                Provider::Claude,
+                "default",
+                Some(default_dir.to_str().unwrap()),
+            )
+            .unwrap();
+        core.accounts.set_default(&default.id).unwrap();
+        let account = core
+            .accounts
+            .add(
+                session_provider.unwrap_or(Provider::Claude),
+                "session",
+                Some(session_dir.to_str().unwrap()),
+            )
+            .unwrap();
+        if session_provider.is_some() {
+            core.sessions.set_account(&s.id, &account.id).unwrap();
+        }
+        fake_agent(&core, &s, json!({"result":"account-name"}));
+        core.sessions
+            .rename_from_first_message(&s.id, "fix account")
+            .unwrap();
+        assert_eq!(
+            core.sessions.get(&s.id).unwrap().worktree.unwrap().branch,
+            "test-user/account-name"
+        );
+        let seen =
+            std::fs::read_to_string(Path::new(&s.cwd).join("source-control-env.txt")).unwrap();
+        assert_eq!(
+            Path::new(&seen),
+            if session_provider == Some(Provider::Claude) {
+                &session_dir
+            } else {
+                &default_dir
+            }
+        );
+    }
+}
+
+// S-SE-12
+#[test]
+fn g1_branch_recipe_caps_first_prompt_on_utf8_boundary() {
+    for template in ["{basePrompt}", "Task: {firstPrompt}"] {
+        let (core, _data, _repo, s) = setup();
+        fake_agent(&core, &s, json!({"result":"bounded-name"}));
+        patch(
+            &core,
+            json!({"recipes":{"branch_name":{"agent":"claude", "template":template}}}),
+        );
+        let text = format!("{}ếend", "x".repeat(4095));
+        let text = format!("{text}{}", "ế".repeat(34_000));
+        core.sessions
+            .rename_from_first_message(&s.id, &text)
+            .unwrap();
+        let prompt =
+            std::fs::read_to_string(Path::new(&s.cwd).join("source-control-prompt.txt")).unwrap();
+        assert!(prompt.len() < 5 * 1024, "prompt length: {}", prompt.len());
+        assert!(prompt.ends_with(&"x".repeat(4095)));
+        assert_eq!(
+            core.sessions.get(&s.id).unwrap().worktree.unwrap().branch,
+            "test-user/bounded-name"
+        );
+    }
+}
+
+// S-SE-12
+#[test]
+fn g1_branch_recipe_custom_template_args_and_disabled_ai() {
+    for enabled in [true, false] {
+        let (core, _data, _repo, s) = setup();
+        fake_agent(&core, &s, json!({"result":"recipe-name"}));
+        patch(
+            &core,
+            json!({"ai_enabled":enabled, "recipes":{"branch_name":{
+                "agent":"claude", "template":"Task: {firstPrompt}", "args":"--model \"two words\""
+            }}}),
+        );
+        core.sessions
+            .rename_from_first_message(&s.id, "fix {basePrompt} bug")
+            .unwrap();
+        let cwd = Path::new(&s.cwd);
+        if enabled {
+            assert_eq!(
+                std::fs::read_to_string(cwd.join("source-control-prompt.txt")).unwrap(),
+                "Task: fix {basePrompt} bug"
+            );
+            let args: Vec<String> = serde_json::from_str(
+                &std::fs::read_to_string(cwd.join("source-control-args.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                args,
+                ["--model", "two words", "-p", "--output-format", "json"]
+            );
+        } else {
+            assert!(!cwd.join("source-control-prompt.txt").exists());
+            assert!(!cwd.join("source-control-args.json").exists());
+        }
+        assert_eq!(
+            core.sessions.get(&s.id).unwrap().worktree.unwrap().branch,
+            if enabled {
+                "test-user/recipe-name"
+            } else {
+                "test-user/fix-baseprompt-bug"
+            }
+        );
+    }
+}
+
+// S-SE-12
+#[test]
+fn g1_source_control_defaults_round_trip_and_missing_keys() {
+    use ac_core::settings_blocks::source_control::{Recipe, SourceControlSettings};
+
+    let defaults = SourceControlSettings::default();
+    let expected = json!({
+        "group_order":"changes_first", "compare_base":"repository_default",
+        "auto_rename_branch":true, "auto_name_session":true, "ai_enabled":true,
+        "recipes":{
+            "commit_message":{"agent":"none", "args":"", "template":"{basePrompt}"},
+            "branch_name":{"agent":"none", "args":"", "template":"{basePrompt}"}
+        },
+        "custom_command":""
+    });
+    assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
+    for key in expected.as_object().unwrap().keys() {
+        let mut missing = expected.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert_eq!(
+            serde_json::from_value::<SourceControlSettings>(missing).unwrap(),
+            defaults,
+            "missing {key}"
+        );
+    }
+    for partial in [
+        json!({}),
+        json!({"recipes":{}}),
+        json!({"recipes":{"branch_name":{}}}),
+        json!({"recipes":{"commit_message":{}}}),
+    ] {
+        assert_eq!(
+            serde_json::from_value::<SourceControlSettings>(partial).unwrap(),
+            defaults
+        );
+    }
+    let mut stored = serde_json::to_value(Settings::default()).unwrap();
+    stored["source_control"] =
+        json!({"ai_enabled":false,"recipes":{"branch_name":{"args":"--model small"}}});
+    let decoded: Settings = serde_json::from_value(stored).unwrap();
+    assert!(!decoded.source_control.ai_enabled);
+    assert!(decoded.source_control.auto_rename_branch);
+    assert_eq!(
+        decoded.source_control.recipes.branch_name.args,
+        "--model small"
+    );
+    assert_eq!(
+        decoded.source_control.recipes.branch_name.template,
+        "{basePrompt}"
+    );
+    assert_eq!(
+        decoded.source_control.recipes.commit_message,
+        Recipe::default()
+    );
+    assert_eq!(
+        serde_json::from_value::<SourceControlSettings>(expected).unwrap(),
+        defaults
     );
 }

@@ -69,7 +69,7 @@ impl JobGuard {
         false
     }
 
-    #[cfg(all(windows, any(test, feature = "testing")))]
+    #[cfg(windows)]
     pub(crate) fn is_assigned(&self) -> bool {
         self.handle.is_some()
     }
@@ -266,8 +266,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
-                job.close();
-                kill_tree(&mut child);
+                if job.close() {
+                    let _ = child.wait();
+                } else {
+                    kill_tree(&mut child);
+                }
                 return None;
             }
         }
@@ -277,8 +280,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             .ok()
             .or_else(|| {
-                job.close();
-                kill_tree(&mut child);
+                if job.close() {
+                    let _ = child.wait();
+                } else {
+                    kill_tree(&mut child);
+                }
                 None
             })
     };
@@ -369,6 +375,25 @@ pub(crate) mod tests {
             None,
             None
         ));
+    }
+
+    // S-SE-15: a stuck probe and its child must end well before the child finishes naturally.
+    #[cfg(windows)]
+    #[test]
+    fn capture_times_out_with_a_running_child() {
+        let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        let mut command = cmd(root.join("System32").join("cmd.exe"));
+        command.args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"]);
+        let timeout = std::time::Duration::from_millis(300);
+        let start = std::time::Instant::now();
+        let result = run_capture(command, timeout);
+        let elapsed = start.elapsed();
+        eprintln!("run_capture timeout elapsed: {elapsed:?}");
+        assert!(result.is_none(), "a running child must time out");
+        assert!(
+            elapsed < timeout + std::time::Duration::from_secs(10),
+            "capture waited for the running child: {elapsed:?}"
+        );
     }
 
     // S-CH-1, S-AC-7: a CLI whose descendant retains its inherited output pipes.

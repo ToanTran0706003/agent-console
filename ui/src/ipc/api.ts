@@ -23,6 +23,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
+import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
 import type { UsageRange } from "../bindings/UsageRange";
 import type { Hit } from "../bindings/Hit";
 import type { DraftResult } from "../bindings/DraftResult";
@@ -32,6 +33,7 @@ import type { LedgerDraft } from "../bindings/LedgerDraft";
 import type { HealthReport } from "../bindings/HealthReport";
 import type { AgentCommand } from "../bindings/AgentCommand";
 import type { AgentModel } from "../bindings/AgentModel";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { FileRead } from "../bindings/FileRead";
@@ -219,6 +221,7 @@ export interface Api {
   usageList(): Promise<UsageSnapshot[]>;
   /** S-SE-14: local token analytics, empty until a provider is opted in. */
   usageStats(range?: UsageRange): Promise<UsageStats>;
+  sessionSearchStatus(): Promise<SessionSearchStatus>;
   /** S-SE-14: at most 50 transcript hits; empty when search is disabled. */
   sessionSearch(query: string): Promise<Hit[]>;
   /** The session whose chat is on screen (`null`: none, or another view). A session open in the focused window gets no toast. */
@@ -284,6 +287,8 @@ export interface Api {
   sessionSetPermissionMode(id: string, mode: Session["permission_mode"]): Promise<Session>;
   /** S-MD-1: catalog reported by the agent, empty before startup. */
   sessionModels(id: string): Promise<AgentModel[]>;
+  /** S-SE-5: offline fallbacks plus models reported by this agent during this run. */
+  agentModels(agent: AgentKind): Promise<AgentModel[]>;
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
   /** S-CX-2: compact an idle running chat using its native protocol. */
   sessionCompact(id: string): Promise<void>;

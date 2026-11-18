@@ -779,6 +779,7 @@ export const en = {
   "db.constraint.check": "Check",
   "db.constraint.exclusion": "Exclusion",
   "settings.shortcut.open-database": "Open Database",
+  "settings.shortcut.settings.search": "Search settings",
   "db.conn.newTitle": "New connection",
   "db.conn.editTitle": "Edit connection",
   "db.conn.uri": "Paste connection string",

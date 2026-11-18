@@ -338,13 +338,15 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 
 ## 6. IPC contract
 
-### 6.1 Commands (`#[tauri::command]`, all `async`, all return `Result<T, String>` where the String is a user-facing message)
+### 6.1 Commands (`#[tauri::command]`, all `async`, errors are user-facing strings unless a structured error is specified)
 
 | Command | Args | Returns | Milestone |
 |---|---|---|---|
 | `app_info` | – | `AppInfo { version, data_dir, git_version: Option<String>, claude_version: Option<String>, codex_version: Option<String> }` | M0 |
 | `settings_get` | – | `Settings` | M0 |
 | `settings_set` | `patch: SettingsPatch` | `Settings` | M0 |
+| `background_import` | `path: String` (absolute OS path) | `Result<Settings, BackgroundError>` (structured core error) | P2 BG-R3 |
+| `background_clear` | – | `Result<Settings, String>` | P2 BG-R3 |
 | `projects_list` | – | `Vec<Project>` | M1 |
 | `project_scan_folder` | `path` | `ScanResult { kind: ScanKind, repos: Vec<ScannedRepo> }` (`ScanKind` = `Repo` \| `MultiRepo` \| `NoGit`) | M1 |
 | `project_add` | `input: AddProjectInput { path, mode: AddMode }` (`AddMode` = `Repo` \| `Group` \| `Separate` \| `Folder`) | `Vec<Project>` | M1 |
@@ -352,6 +354,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_create` | `name, parent_dir` | `Project` | M1 |
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
 | `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
+| `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
@@ -402,10 +405,29 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
 | `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
+| `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
 
 PTY output does **not** go through events; it uses the `Channel<PtyChunk>` given to `pty_open` (`PtyChunk { data: String }`, UTF-8 lossy).
 
+S-SE-5 (`git.3`): if refreshing the base fails, creation continues from the local ref and appends the existing
+`AgentEvent::Notice { text: "notice.base_refresh_failed" }` to the session transcript, delivered through
+`transcript-appended`. The UI owns the Vietnamese/English translation of this key. No new event or IPC type is added.
+Successful refresh pins the fetched upstream commit before taking the worktree reservation lock, including when the
+local branch is checked out; the checked-out branch is left untouched. Fetch has a 30-second timeout.
+
 `EventSink` (core) mirrors this table: `fn emit(&self, ev: CoreEvent)` with `enum CoreEvent { SessionChanged(Session), SessionRemoved{id}, TranscriptAppended{session_id, item}, AssistantDelta{session_id,id,delta}, QueueChanged{session_id, items}, UsageChanged(UsageSnapshot), ProjectsChanged(Vec<Project>) }`. Tests use `RecordingSink` (a `Mutex<Vec<CoreEvent>>`).
+
+### 6.3 Background scheme (`acbg`, S-BG-2)
+
+The scheme is a local origin with full Tauri IPC rights: serve only the five supported image types; never add SVG, HTML, JavaScript, or any other scriptable type.
+
+`background_import` and `background_clear` construct a core `BackgroundService` per call from the managed core's data directory and settings handle, and run disk work in `spawn_blocking`. They return the saved settings; the settings service emits `settings-changed` through the same sink as `settings_set` (no duplicate command emission). Clear is idempotent and preserves presentation preferences. Import errors serialize as `{ kind, message, limit, actual, width, height }`; `kind` is `invalid`, `not_found`, `unsupported`, `corrupt`, `too_big`, `too_many_pixels`, `io` or `save`; the four numeric fields are nullable `u32`.
+
+The builder registers `register_asynchronous_uri_scheme_protocol("acbg", ...)`. On Windows, `convertFileSrc(file, "acbg")` produces `http://acbg.localhost/<name>`; wry 0.57.2 reverts this to `acbg://localhost/<name>` before invoking the handler. Only GET is accepted (otherwise 405), and the handler requires host `localhost` (otherwise 404). Method, host and name are checked before scheduling a blocking worker. The URI path loses exactly one leading `/`, then must pass `is_background_name` and equal the CURRENT `settings.background.file` (otherwise 404). `BackgroundService::serve` performs the current-file check while holding the background lock and builds the filesystem path from stored settings, never from request input. Missing `AppState` (including startup with only `StartupError`) returns 503. File reads and settings access run on a blocking worker; a serving panic returns 500.
+
+A 200 response has exactly five headers: `Content-Type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif` from the stored extension), `Content-Length`, `X-Content-Type-Options: nosniff`, `Access-Control-Allow-Origin: *`, and `Cache-Control: private, max-age=31536000, immutable`. There is no Range support. 404/405/500/503 responses have empty bodies and disclose neither paths nor error details.
+
+Before merge, a security reviewer must sign the method/current-name checks, headers and startup-error path. B4 remains a release-app check owned by the lead: prove both CSS `url()` and `fetch` work with `http://acbg.localhost/<name>` in the isolated test app described by the background spec §5.3.
 
 ## 7. Frontend structure
 

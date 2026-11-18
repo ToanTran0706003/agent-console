@@ -9,7 +9,7 @@ use ac_core::hosts::HostService;
 use ac_core::model::*;
 use ac_core::names::CREATURES;
 use ac_core::projects::ProjectService;
-use ac_core::sessions::runtime::{NoopRuntime, SessionRuntime};
+use ac_core::sessions::runtime::{NoopRuntime, RuntimeReporter, SessionRuntime};
 use ac_core::sessions::state::StateInput;
 use ac_core::sessions::SessionService;
 use ac_core::settings::SettingsService;
@@ -49,6 +49,220 @@ fn core_with(r: &TestRepo) -> (Arc<SessionService>, Arc<RecordingSink>, Project)
         .unwrap()
         .remove(0);
     (svc, sink, p)
+}
+
+// S-SE-5: exercise refresh through create, with all repositories confined to TempDir.
+#[test]
+fn g2b_create_refreshes_checked_out_base_bare() {
+    g2b_create_refreshed_base("main", false);
+}
+
+// S-SE-5
+#[test]
+fn g2b_create_refreshes_remote_ref_base_bare() {
+    g2b_create_refreshed_base("origin/main", false);
+}
+
+// S-SE-5: same regression over bundle transport when the sandbox refuses MSYS sh.
+#[test]
+fn g2b_create_refreshes_checked_out_base_bundle() {
+    g2b_create_refreshed_base("main", true);
+}
+
+// S-SE-5
+#[test]
+fn g2b_create_refreshes_remote_ref_base_bundle() {
+    g2b_create_refreshed_base("origin/main", true);
+}
+
+fn g2b_create_refreshed_base(base: &str, bundle: bool) {
+    let source = TestRepo::new();
+    let remote = source.dir.path().join(if bundle {
+        "remote.bundle"
+    } else {
+        "remote.git"
+    });
+    if !bundle {
+        run_git(
+            source.dir.path(),
+            &["init", "--bare", remote.to_str().unwrap()],
+        )
+        .unwrap();
+    }
+    run_git(
+        &source.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    let publish = || {
+        let args = if bundle {
+            vec!["bundle", "create", remote.to_str().unwrap(), "main"]
+        } else {
+            vec!["push", "origin", "main"]
+        };
+        run_git(&source.path, &args).unwrap();
+    };
+    publish();
+    let local = TestRepo::new();
+    run_git(
+        &local.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    run_git(
+        &local.path,
+        &["fetch", "origin", "main:refs/remotes/origin/main"],
+    )
+    .unwrap();
+    run_git(&local.path, &["reset", "--hard", "origin/main"]).unwrap();
+    let old = run_git(&local.path, &["rev-parse", "main"]).unwrap();
+    source.commit_file("new.txt", "remote tip");
+    publish();
+    let tip = run_git(&source.path, &["rev-parse", "HEAD"]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: local.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            base_ref: Some(base.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        run_git(Path::new(&session.cwd), &["rev-parse", "HEAD"]).unwrap(),
+        tip
+    );
+    assert_eq!(
+        run_git(&local.path, &["rev-parse", "main"]).unwrap(),
+        old,
+        "checked-out local branch must stay unchanged"
+    );
+}
+
+// S-SE-5: fetch failure is non-fatal and visible through the existing notice event.
+#[test]
+fn g2b_create_failed_fetch_warns_and_keeps_local_base() {
+    let repo = TestRepo::new();
+    let missing = repo.dir.path().join("missing.git");
+    run_git(
+        &repo.path,
+        &["remote", "add", "origin", missing.to_str().unwrap()],
+    )
+    .unwrap();
+    let old = run_git(&repo.path, &["rev-parse", "main"]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let start = std::time::Instant::now();
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            base_ref: Some("main".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(35));
+    assert_eq!(
+        run_git(Path::new(&session.cwd), &["rev-parse", "HEAD"]).unwrap(),
+        old
+    );
+    assert!(svc.transcript_tail(&session.id, 100).unwrap().iter().any(|item| matches!(&item.event, AgentEvent::Notice { text } if text == "notice.base_refresh_failed")));
+}
+
+// S-SE-5: a pending fetch must not reserve the global create/delete lock.
+#[test]
+fn g2b_pending_fetch_does_not_block_other_creates() {
+    use std::time::{Duration, Instant};
+    let repo = TestRepo::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/silent.git", listener.local_addr().unwrap());
+    run_git(&repo.path, &["remote", "add", "origin", &url]).unwrap();
+    run_git(&repo.path, &["config", "http.proxy", ""]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let folder = tempfile::tempdir().unwrap();
+    let other = projects
+        .add(AddProjectInput {
+            path: folder.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    std::thread::scope(|scope| {
+        let svc = &svc;
+        let fetching = scope.spawn(move || {
+            svc.create(CreateSessionInput {
+                project_id: project.id,
+                base_ref: Some("main".into()),
+                ..Default::default()
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let connection = loop {
+            match listener.accept() {
+                Ok((connection, _)) => break connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "Git did not reach the test remote"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let (send, receive) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            send.send(svc.create(CreateSessionInput {
+                project_id: other.id,
+                ..Default::default()
+            }))
+            .unwrap()
+        });
+        let result = receive.recv_timeout(Duration::from_secs(3));
+        drop(connection);
+        drop(listener);
+        fetching.join().unwrap().unwrap();
+        result
+            .expect("another create was blocked by the fetch")
+            .unwrap();
+    });
 }
 
 fn folder_with(
@@ -673,6 +887,42 @@ fn focused_session_stays_read() {
     assert!(svc.get(&s.id).unwrap().unread);
 }
 
+// S-NT-1
+#[test]
+fn a_terminal_ring_is_told_to_the_sink_for_every_session_and_a_bell_alone_tells_it_nothing() {
+    let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let rings = || {
+        sink.events()
+            .into_iter()
+            .filter_map(|e| match e {
+                CoreEvent::TerminalBell(session) => Some(session),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Any BEL turns the session unread, as it always did, and says nothing to the notifier.
+    svc.bell(&s.id);
+    assert!(svc.get(&s.id).unwrap().unread);
+    assert!(rings().is_empty());
+    // A ring is told with the session as stored, and for the open session too: only the notifier knows whether the
+    // window has the focus, and an open session in a window that lost it must toast.
+    svc.open(&s.id).unwrap();
+    svc.ring(&s.id);
+    let heard = rings();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].id, s.id);
+    assert!(!heard[0].unread);
+    svc.set_focused(None);
+    svc.ring(&s.id);
+    assert_eq!(rings().len(), 2);
+}
+
 #[test]
 fn update_title_clears_auto_named_and_patches() {
     let r = TestRepo::new();
@@ -1126,10 +1376,11 @@ fn r8_delete_and_cleanup_preserve_linked_source() {
             .unwrap();
         assert!(made.status.success(), "{made:?}");
         if cleanup {
+            // `unchanged` waits a day after the last activity (S-SE-13), so age the row like the cleanup unit tests do.
             core.db
                 .conn()
                 .execute(
-                    "UPDATE sessions SET state='sleeping' WHERE id=?1",
+                    "UPDATE sessions SET state='sleeping', updated_at='2000-01-01T00:00:00Z' WHERE id=?1",
                     [&session.id],
                 )
                 .unwrap();

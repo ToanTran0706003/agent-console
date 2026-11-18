@@ -1,5 +1,52 @@
 use ac_core::{events::RecordingSink, model::*, Core};
 
+// S-SE-14: deletion, failed creates and restart cannot shrink the lifetime counter.
+#[test]
+fn se_lifetime_counter_survives_deletion_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    let value = serde_json::to_value(core.usage_stats(None).unwrap()).unwrap();
+    assert_eq!(value["sessions_created"], 0);
+    let since = value["tracking_since"].as_str().unwrap().to_string();
+    assert!(chrono::DateTime::parse_from_rfc3339(&since).is_ok());
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: folder.path().to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    for _ in 0..2 {
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        core.sessions.delete(&session.id, false).unwrap();
+    }
+    assert!(core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: "missing".into(),
+            ..Default::default()
+        })
+        .is_err());
+    let value = serde_json::to_value(core.usage_stats(None).unwrap()).unwrap();
+    assert_eq!(value["sessions_created"], 2);
+    assert_eq!(value["tracking_since"], since);
+    core.shutdown();
+    drop(core);
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    let value = serde_json::to_value(core.usage_stats(None).unwrap()).unwrap();
+    assert_eq!(value["sessions_created"], 2);
+    assert_eq!(value["tracking_since"], since);
+    core.shutdown();
+}
+
 #[test]
 fn settings_roundtrip_and_event() {
     let dir = tempfile::tempdir().unwrap();
@@ -113,7 +160,7 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 12);
+        assert_eq!(version, 15);
         // S-SE-13: upgrading old sessions leaves the unknown creation base nullable.
         let base_columns: i64 = conn
             .query_row(
