@@ -1,11 +1,19 @@
 import { completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import dbStyles from "./db.css?raw";
+// App loads DbView (with DbQuery, SqlEditor and CodeMirror) on demand. Loaded here it is ready before the first test: otherwise that
+// test's findBy waits for the module loader while its own polling takes the thread from it (a cold first test waited 1.4 s and failed).
+import "./DbView";
+
+// findBy and waitFor give up after 1 s by default, which fits work that is quick. A step here renders the whole <App /> in jsdom or
+// mounts a CodeMirror editor, and with two vitest runs sharing the CPUs (the merge gate) one step took 0.7 s to 1.4 s. These calls poll the
+// state the test needs, so a longer limit costs nothing once it arrives. It stays below the 15 s testTimeout.
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   // jsdom has no Range layout. CodeMirror measures its rendered text on the next frame.
@@ -242,25 +250,33 @@ test("keeps the result and notice counts in fixed-width slots", async () => {
 // S-DB-6
 test("shows query status and history text through shared tooltips", async () => {
   const { editor } = await openQuery();
-  async function tooltip(trigger: HTMLElement) {
+  function tooltip(trigger: HTMLElement) {
     expect(trigger.closest("[title]")).toBeNull();
-    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(trigger.textContent!);
+    // The tooltip opens 500 ms after the pointer enters (100 ms after another one closed). That is a real timer, and a loaded machine
+    // runs it late: findBy then spent most of its wait on the delay. The hover runs on a fake clock that the test moves, nothing else does.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+      act(() => { vi.advanceTimersByTime(500); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole("tooltip")).toHaveTextContent(trigger.textContent!);
     fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
   }
-  await tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
-  await tooltip(screen.getByText("0 dòng"));
-  await tooltip(screen.getByText("0 ms"));
+  tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
+  tooltip(screen.getByText("0 dòng"));
+  tooltip(screen.getByText("0 ms"));
   const sql = "UPDATE don_hang SET x = 1";
   enterSql(editor, sql);
   shortcut(editor, "Enter");
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("tab", { name: "Lịch sử" }));
   const entry = await screen.findByRole("button", { name: /UPDATE don_hang/ });
-  await tooltip(within(entry).getByText(sql));
+  tooltip(within(entry).getByText(sql));
   const error = entry.querySelector<HTMLElement>(".db-query-warning")!;
   expect(error).toBeInTheDocument();
-  await tooltip(error);
+  tooltip(error);
 });
 
 // S-DB-5, S-DB-6
