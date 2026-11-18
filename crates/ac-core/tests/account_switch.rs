@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ac_core::{
     agents::event::AgentEvent,
-    events::RecordingSink,
+    events::{CoreEvent, RecordingSink},
     model::*,
     sessions::runtime::{NoopRuntime, SessionRuntime},
     testing::{temp_dir, TestRepo},
@@ -182,12 +182,14 @@ fn switching_a_system_launch_uses_its_bound_account_after_the_global_default_cha
 }
 
 // S-AC-8: a session that runs is ended by the switch, and the next message starts a new conversation on the new account.
+// S-NT-2
 #[tokio::test]
 async fn a_running_session_ends_and_the_next_message_starts_on_the_new_account() {
     use ac_core::model::SessionState;
 
     let data = tempfile::tempdir().unwrap();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();
     let project = core
         .projects
@@ -269,4 +271,8 @@ async fn a_running_session_ends_and_the_next_message_starts_on_the_new_account()
         !args.iter().any(|a| a == "--resume"),
         "a new conversation, not a resume: {args:?}"
     );
+    assert!(!sink.events().iter().any(|event| {
+        matches!(event, CoreEvent::SessionChanged(s)
+            if s.id == session.id && matches!(s.state, SessionState::Error | SessionState::Exited))
+    }));
 }

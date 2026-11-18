@@ -18,6 +18,7 @@ pub mod names;
 pub mod notify_rules;
 pub mod open;
 pub mod orca_import;
+pub mod pgclient;
 pub mod power;
 pub mod proc;
 pub mod projects;
@@ -73,6 +74,7 @@ pub struct Core {
     pub usage: Arc<UsageTracker>,
     pub ledger: Arc<LedgerService>,
     pub login: Arc<LoginService>,
+    pub pg: Arc<pgclient::PgClient>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
@@ -183,6 +185,11 @@ impl Core {
                 .enable_all()
                 .build()?,
         );
+        #[cfg(any(test, feature = "testing"))]
+        let secrets = Arc::new(pgclient::secrets::MemoryStore::default());
+        #[cfg(not(any(test, feature = "testing")))]
+        let secrets = Arc::new(pgclient::secrets::KeyringStore);
+        let pg = pgclient::PgClient::new(db.clone(), secrets, rt.handle().clone());
         let queue = Arc::new(QueueStore::new(db.clone()));
         let usage = Arc::new(UsageTracker::new(db.clone(), sink.clone()));
         let chat = ChatRuntime::new(
@@ -240,6 +247,7 @@ impl Core {
             usage,
             ledger,
             login,
+            pg,
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),
@@ -380,6 +388,7 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        self.pg.close_all();
         self.cleanup.stop();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
