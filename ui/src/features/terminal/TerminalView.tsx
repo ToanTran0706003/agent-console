@@ -200,7 +200,7 @@ export function TerminalView(props: { session: Session }) {
       <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 0}px ${settings.padding_y ?? 0}px ${settings.padding_x ?? 16}px` } : undefined} />
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
-          <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: exit.code })}</span>
+          <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>
           <button type="button" className="btn btn-default btn-sm" onClick={restart}>
             {t("terminal.restart")}
           </button>

@@ -22,6 +22,7 @@ export default {
   "settings.t.scroll_on_input": "Scroll on input",
   "settings.t.custom": "Custom",
   "settings.t.lines": "{count} lines",
+  "settings.t.lines.one": "{count} line",
   "settings.t.clipboard": "Clipboard and mouse",
   "settings.t.copy_on_select": "Copy on select",
   "settings.t.copy_trims_gutter": "Trim trailing spaces when copying",

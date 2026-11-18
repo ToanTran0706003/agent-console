@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentModel } from "../../bindings/AgentModel";
 import type { Session } from "../../bindings/Session";
-import { useT } from "../../i18n";
+import { locales, useT } from "../../i18n";
+import { useUi } from "../../state/ui";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
@@ -83,10 +84,11 @@ export function ModelChips({ session }: { session: Session }) {
 export function ContextChip({ session }: { session: Session }) {
   const api = useApi();
   const t = useT();
+  const language = useUi(s => s.language);
   const usage = session.context_usage;
   if (!usage) return null;
   const percent = `${Math.round(usage.percent)}%`;
-  const cost = session.cost_usd === null ? t("p4.cost.pending") : `$${session.cost_usd.toFixed(2)}`;
+  const cost = session.cost_usd === null ? t("p4.cost.pending") : new Intl.NumberFormat(locales[language], { style: "currency", currency: "USD" }).format(session.cost_usd);
   const title = t("controls.context.hint", { used: usage.used_tokens, max: usage.max_tokens, cost });
   return <ControlChip kind="context" icon="activity" label={t("controls.context")} value={percent} title={title} warning={usage.percent >= 80} disabled={session.state !== "waiting_input"} items={[
     { kind: "head", label: t("controls.context") },

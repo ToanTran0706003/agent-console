@@ -221,7 +221,7 @@ test.each(["en", "vi"] as const)("launch descriptions refer to the next agent st
 
 // S-SE-3
 test("T search rows have matching English and Vietnamese copy and stable control widths (C1)", () => {
-  expect(Object.keys(en).sort()).toEqual(Object.keys(vi).sort());
+  expect(Object.keys(en).filter(key => !key.endsWith(".one")).sort()).toEqual(Object.keys(vi).sort());
   for (const entry of terminalEntries) {
     expect(en).toHaveProperty(entry.titleKey);
     expect(vi).toHaveProperty(entry.titleKey);
