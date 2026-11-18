@@ -96,7 +96,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     (enabledHosts.some(h => h.id === filtered) ? filtered : (enabledHosts.find(h => h.kind === "local") ?? enabledHosts[0])?.id) ??
     "";
   const defaultAgent = settings?.default_agent ?? "claude";
-  const agent = agentPick ?? defaultAgent;
+  const agent = agentPick ?? prefill.agent ?? defaultAgent;
   const blank = agent === "blank";
   const mode = modePick ?? settings?.default_mode ?? "chat";
   const missingCli = !blank && appInfo !== null && appInfo[agent === "claude" ? "claude_version" : "codex_version"] === null;
