@@ -152,7 +152,7 @@ test("agent completion follows the saved agent and live detection only", async (
     expect(agentStep).toHaveAttribute("data-complete", String(done));
   }
   act(() => setLanguage("vi"));
-  await user.click(screen.getByRole("button", { name: "Chọn tác tử mặc định" }));
+  await user.click(screen.getByRole("button", { name: t("sg.agent.title") }));
   expect(screen.getByText("Chưa tìm thấy trên PATH")).toBeInTheDocument();
 });
 
