@@ -22,31 +22,42 @@ const keywords: Record<string, string[]> = {
   panes: ["previous next pane", "ô trước tiếp theo", "song song"],
   reply: ["focus reply", "nhập trả lời", "song song"],
   open: ["open session", "mở phiên", "song song"],
+  "session-cycle": ["switch sessions", "previous next", "chuyển phiên trước sau"],
+  "session-number": ["open numbered session", "jump by number", "mở phiên theo số"],
+  "focus-sessions": ["focus sidebar cards", "session list", "chuyển tới danh sách phiên"],
+  "go-to-file": ["quick open file", "find file", "tìm và mở tệp"],
+  "new-claude-session": ["create Claude worktree", "new agent session", "tạo phiên Claude"],
+  "new-codex-session": ["create Codex worktree", "new agent session", "tạo phiên Codex"],
   "open-database": ["open database", "mở cơ sở dữ liệu", "postgresql"],
 };
 
-export const shortcutActions = [
-  ...SHORTCUTS.map((row, index) => {
-    const id = row.labelKey.slice("settings.shortcut.".length);
-    return {
-      id, labelKey: row.labelKey, rowId: `shortcut.${index}`,
-      defaults: row.combo.split(" / ").map(combo => combo.replaceAll(" ", "+")),
-      group: ["send", "steer", "permission"].includes(id) ? "chat" : ["panes", "reply", "open"].includes(id) ? "panes" : "global",
-      keywords: [row.combo, ...(keywords[id] ?? [])],
-      // the composer handles Enter / Ctrl+Enter itself; until it reads bindings these rows are shown, not rebound
-      fixed: id === "send" || id === "steer",
-    };
-  }),
-  // ponytail: "new Claude/Codex session" ids exist in the Rust validator but have no consumer yet (the create
-  // dialog cannot preselect an agent), so they are not offered here; add rows when a consumer exists.
-];
+const groups: Partial<Record<string, "chat" | "panes" | "agents">> = {
+  send: "chat", steer: "chat", permission: "chat",
+  panes: "panes", reply: "panes", open: "panes",
+  "new-claude-session": "agents", "new-codex-session": "agents",
+};
+
+export const shortcutActions = SHORTCUTS.map((row, index) => {
+  const id = row.labelKey.slice("settings.shortcut.".length);
+  return {
+    id, labelKey: row.labelKey, rowId: `shortcut.${index}`,
+    defaults: row.combo ? row.combo.split(" / ").map(combo => combo.replaceAll(" ", "+")) : [],
+    group: groups[id] ?? ("global" as const),
+    keywords: [row.combo, ...(keywords[id] ?? [])].filter(Boolean),
+    // the composer handles Enter / Ctrl+Enter itself; until it reads bindings these rows are shown, not rebound
+    fixed: id === "send" || id === "steer",
+  };
+});
 
 export type ShortcutAction = typeof shortcutActions[number];
 export const effectiveBindings = (action: ShortcutAction, bindings: Record<string, string[] | undefined>): string[] => bindings[action.id] ?? action.defaults;
 
+/** Interface zoom: `App.tsx` registers these chords itself, so it has no row. It still owns them, so no row can take them (zoom reset would die). */
+const zoom: ShortcutAction = { id: "zoom", labelKey: "settings.k.zoom", rowId: "", defaults: ["mod+=", "mod+-", "mod+0"], group: "global", keywords: [], fixed: true };
+
 export function conflictingActions(action: ShortcutAction, combos: string[], bindings: Record<string, string[] | undefined>): ShortcutAction[] {
   const identities = new Set(combos.map(comboIdentity));
-  return shortcutActions.filter(other => other.id !== action.id && effectiveBindings(other, bindings).some(combo => {
+  return [...shortcutActions, zoom].filter(other => other.id !== action.id && effectiveBindings(other, bindings).some(combo => {
     const identity = comboIdentity(combo);
     if (!identities.has(identity)) return false;
     // Enter already has contextual defaults (chat send / grid reply). Do not flag that shipped mapping.
@@ -57,9 +68,10 @@ export function conflictingActions(action: ShortcutAction, combos: string[], bin
 /** The recorder accepts portable modified chords, navigation keys and function keys, never OS-reserved chords. */
 export function recordedCombo(event: KeyboardEvent): string | null {
   if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(event.key)) return null;
-  const key = event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
+  const key = digit ?? (event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key);
   const ctrl = event.ctrlKey, alt = event.altKey, meta = event.metaKey, shift = event.shiftKey;
-  if (event.getModifierState("AltGraph") || (ctrl && alt && key === "Delete") || (alt && ["Tab", "F4"].includes(key)) || (ctrl && shift && key === "Escape") || (meta && ["L", "D", "Tab"].includes(key))) return "";
+  if (event.getModifierState("AltGraph") || (ctrl && alt && key === "Delete") || (alt && (["Tab", "F4"].includes(key) || /^Numpad[0-9]$/.test(event.code))) || (ctrl && shift && key === "Escape") || (meta && ["L", "D", "Tab"].includes(key))) return "";
   const named = /^(Enter|Tab|Space|Delete|Insert|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|F([1-9]|1[0-9]|2[0-4]))$/.test(key);
   if ((!ctrl && !alt && !meta && !named) || (!named && !/^\S$/u.test(key)) || key === "+") return "";
   return [ctrl && "Ctrl", alt && "Alt", shift && "Shift", meta && "Meta", key].filter(Boolean).join("+");

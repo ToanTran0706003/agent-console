@@ -27,6 +27,7 @@ import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { TitleBar } from "./TitleBar";
+import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
@@ -83,6 +84,7 @@ function AppBody() {
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
+  useSessionKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
   // a screen reader speaks the text in the language the page says it is in (index.html starts as `vi`)
@@ -191,7 +193,8 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
   const first = projects[0];
   if (!first) return;
   useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(first.id) }));
-  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id });
+  // the dialog was open underneath: keep the agent it was opened for (the new-Claude / new-Codex shortcut), only the project changes
+  if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id, agent: ui.createDialog.agent });
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */

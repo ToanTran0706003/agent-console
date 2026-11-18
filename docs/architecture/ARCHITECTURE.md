@@ -24,7 +24,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Time | `chrono` (UTC, RFC 3339 strings over IPC) | | |
 | Frontend | React 19 + TypeScript 5 (strict) + Vite | | user decision |
 | UI state | `zustand` | 5.x | small, no boilerplate |
-| Terminal view | `@xterm/xterm` + `@xterm/addon-fit` | 5.x | |
+| Terminal view | `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-search` 0.16 + `@xterm/addon-web-links` 0.12 | 5.x | the two addons: user-approved exception 18/11 (S-TM-4 find bar, Ctrl+click links) |
 | Diff view | own component over unified diff text (no library) | | |
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |

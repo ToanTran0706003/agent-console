@@ -4,7 +4,7 @@ import { useSettings } from "../state/settings";
 import { comboIdentity, shortcutActions } from "../features/settings/panes/shortcuts/actions";
 
 export type HotkeyOptions = {
-  /** Identify a registry action explicitly when resolving its saved binding. */
+  /** Identify a registry action explicitly when resolving its saved binding (also a shortcut without a default chord). */
   actionId?: string;
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
   allowInInput?: boolean;
@@ -27,13 +27,19 @@ function parse(combo: string): Combo {
 
 /** Missing override = default; [] = disabled. Read on keydown so mounted consumers follow changes immediately. */
 export function resolveCombo(combo: string, actionId?: string): string[] | null {
+  const bindings = useSettings.getState().settings?.shortcuts.bindings;
+  // An action id names its own binding: missing = the default combo ("" = none), [] = disabled.
+  if (actionId !== undefined) {
+    const own = bindings?.[actionId];
+    return own ? (own.length ? own : null) : combo ? [combo] : null;
+  }
   const identity = comboIdentity(combo);
   const actions = shortcutActions.filter(action => action.defaults.some(value => comboIdentity(value) === identity));
   // Contextual Enter handlers cannot be identified by their default alone (send, reply, palette selection).
   // Preserve them until their owners can supply an action identity; never reroute an unrelated handler.
-  if (!actionId && actions.length > 1) return [combo];
-  const action = actionId ? shortcutActions.find(candidate => candidate.id === actionId) : actions[0];
-  const override = action && useSettings.getState().settings?.shortcuts.bindings[action.id];
+  if (actions.length > 1) return [combo];
+  const action = actions[0];
+  const override = action && bindings?.[action.id];
   if (!override) return [combo];
   if (!override.length) return null;
   // A/D and J/K run different handlers: keep the binding slots rather than invoking the last handler for both.
@@ -45,7 +51,11 @@ export function resolveCombo(combo: string, actionId?: string): string[] | null 
 }
 
 function matches(c: Combo, e: KeyboardEvent): boolean {
-  if (e.key.toLowerCase() !== c.key) return false;
+  if (/^[0-9]$/.test(c.key)) {
+    // The top row is physical. Use the key value for keypad digits without Alt and events without a physical code.
+    const byKey = !e.code || (!e.altKey && /^Numpad[0-9]$/.test(e.code));
+    if (byKey ? e.key !== c.key : e.code !== `Digit${c.key}`) return false;
+  } else if (e.key.toLowerCase() !== c.key) return false;
   if (c.mod ? !(e.ctrlKey || e.metaKey) : e.ctrlKey !== c.ctrl || e.metaKey !== c.meta) return false;
   if (e.altKey !== c.alt) return false;
   if (c.shift) return e.shiftKey;

@@ -194,3 +194,38 @@ test("ambiguous Enter defaults do not reroute unrelated contextual handlers", ()
   fireEvent.keyDown(window, { key: "Enter" });
   expect(select).toHaveBeenCalledTimes(1);
 });
+
+function ById({ fn, combo, actionId }: { fn: () => void; combo: string; actionId: string }) {
+  useHotkey(combo, fn, { actionId, allowInInput: true });
+  return null;
+}
+const withBindings = (bindings: Record<string, string[]>) =>
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings, terminal_policy: "app_first" } }));
+
+// S-GL-4: an action id with a default chord (open-database) keeps it until rebound, [] switches it off
+test("an action id with a default chord falls back to it, follows a rebinding and can be disabled", () => {
+  const fn = vi.fn();
+  render(<ById fn={fn} combo="ctrl+shift+d" actionId="open-database" />);
+  withBindings({});
+  fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+  expect(fn).toHaveBeenCalledTimes(1);
+  withBindings({ "open-database": ["Alt+D"] });
+  fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+  fireEvent.keyDown(window, { key: "d", altKey: true });
+  expect(fn).toHaveBeenCalledTimes(2);
+  withBindings({ "open-database": [] });
+  fireEvent.keyDown(window, { key: "d", altKey: true });
+  expect(fn).toHaveBeenCalledTimes(2);
+});
+
+// S-GL-4: an action id without a default chord (new Claude session) fires only once the user binds it
+test("an action id without a default chord is silent until bound", () => {
+  const fn = vi.fn();
+  render(<ById fn={fn} combo="" actionId="new-claude-session" />);
+  withBindings({});
+  fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+  expect(fn).not.toHaveBeenCalled();
+  withBindings({ "new-claude-session": ["Ctrl+Shift+K"] });
+  fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+  expect(fn).toHaveBeenCalledTimes(1);
+});

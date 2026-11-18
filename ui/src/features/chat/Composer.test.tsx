@@ -32,6 +32,109 @@ async function renderChat(sessionId: string, { api = new FakeApi(), wired = fals
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
+const copiedFiles = () => ({
+  files: [new File(["content"], "notes.txt")],
+  items: [],
+});
+
+// S-CH-4
+test("pasting copied files consumes the paste and adds each returned path once", async () => {
+  const { api } = await renderChat("s-wait");
+  api.clipboardPaths = ["C:\\w\\notes.txt", "C:\\w\\assets", "C:\\w\\notes.txt"];
+  fireEvent.change(box(), { target: { value: "existing draft" } });
+
+  expect(fireEvent.paste(box(), { clipboardData: copiedFiles() })).toBe(false);
+
+  expect(await screen.findByText("notes.txt")).toBeInTheDocument();
+  expect(screen.getAllByText("notes.txt")).toHaveLength(1);
+  expect(screen.getByText("assets")).toBeInTheDocument();
+  expect(api.calls.filter(c => c.name === "attachmentsFromClipboard")).toEqual([
+    { name: "attachmentsFromClipboard", args: [] },
+  ]);
+  expect(box()).toHaveValue("existing draft");
+});
+
+// S-CH-4
+test("pasting a clipboard image item attaches its saved path without a file list", async () => {
+  const { api } = await renderChat("s-wait");
+  api.clipboardPaths = ["C:\\data\\pasted\\shot.png"];
+
+  expect(fireEvent.paste(box(), {
+    clipboardData: { files: [], items: [{ kind: "file", type: "image/png" }] },
+  })).toBe(false);
+  expect(await screen.findByText("shot.png")).toBeInTheDocument();
+});
+
+// S-CH-4
+test("pasting plain text leaves the browser's default paste alone", async () => {
+  const { api } = await renderChat("s-wait");
+
+  expect(fireEvent.paste(box(), {
+    clipboardData: { files: [], items: [{ kind: "string", type: "text/plain" }] },
+  })).toBe(true);
+  expect(api.calls.some(c => c.name === "attachmentsFromClipboard")).toBe(false);
+});
+
+// S-CH-4
+test("a clipboard command rejection flashes its message and permits retry", async () => {
+  const { api } = await renderChat("s-wait");
+  api.failNext("attachmentsFromClipboard", "the clipboard is busy");
+
+  await act(async () => {
+    fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  });
+  expect(useFlash.getState().text).toBe("the clipboard is busy");
+
+  api.clipboardPaths = ["C:\\w\\retry.txt"];
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  expect(await screen.findByText("retry.txt")).toBeInTheDocument();
+});
+
+// S-CH-4
+test("a pending clipboard operation consumes another file paste without calling again", async () => {
+  const { api, container } = await renderChat("s-wait");
+  let finish!: (paths: string[]) => void;
+  const pending = new Promise<string[]>(resolve => { finish = resolve; });
+  const readClipboard = vi.spyOn(api, "attachmentsFromClipboard").mockReturnValueOnce(pending);
+
+  expect(fireEvent.paste(box(), { clipboardData: copiedFiles() })).toBe(false);
+  expect(fireEvent.paste(box(), { clipboardData: copiedFiles() })).toBe(false);
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish([]));
+  expect(container.querySelector(".catts")).toBeNull();
+});
+
+// S-CH-4: the composer is remounted when the chat comes back from a file page; the pending read still counts
+test("a composer mounted again while a clipboard read is pending does not read again", async () => {
+  const api = new FakeApi();
+  let finish!: (paths: string[]) => void;
+  const pending = new Promise<string[]>(resolve => { finish = resolve; });
+  const readClipboard = vi.spyOn(api, "attachmentsFromClipboard").mockReturnValueOnce(pending);
+  const first = await renderChat("s-wait", { api });
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  first.unmount();
+
+  await renderChat("s-wait", { api });
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+  await act(async () => finish([]));
+});
+
+// S-CH-4
+test("file paste during IME composition is left to the browser", async () => {
+  const { api } = await renderChat("s-wait");
+  fireEvent.compositionStart(box());
+
+  expect(fireEvent.paste(box(), { clipboardData: copiedFiles() })).toBe(true);
+  expect(api.calls.some(c => c.name === "attachmentsFromClipboard")).toBe(false);
+
+  fireEvent.compositionEnd(box());
+  api.clipboardPaths = ["C:\\w\\notes.txt"];
+  fireEvent.paste(box(), { clipboardData: copiedFiles() });
+  expect(await screen.findByText("notes.txt")).toBeInTheDocument();
+});
+
 // S-CH-4, S-CH-8: P4 C4: a single bordered composer owns all controls, with the hint below.
 test("composer contains textarea, attachments and toolbar actions in one surface", async () => {
   const { container, api } = await renderChat("s-run");
