@@ -191,6 +191,11 @@ fn testing_an_unreachable_connection_reports_connect_without_saving() {
     drop(listener);
     let error = caller_rt.block_on(pg.test(draft)).unwrap_err();
     assert_eq!(error.kind, DbErrorKind::Connect);
+    assert!(
+        error.message.starts_with("error connecting to server: "),
+        "the cause is part of the message: {}",
+        error.message
+    );
     assert!(pg.list().unwrap().is_empty());
 }
 

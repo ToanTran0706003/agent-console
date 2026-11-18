@@ -165,10 +165,8 @@ fn pgclient_sends_the_saved_password_and_reports_auth_and_database_errors() {
         );
         input.password = Some(Password(String::new()));
         pg.save(input.clone()).unwrap();
-        assert_eq!(
-            pg.databases(&saved.id).await.unwrap_err().kind,
-            DbErrorKind::Auth
-        );
+        let error = pg.databases(&saved.id).await.unwrap_err();
+        assert_eq!(error.kind, DbErrorKind::Auth, "{error:?}");
 
         input.password = Some(Password("right".into()));
         input.database = "live_missing".into();

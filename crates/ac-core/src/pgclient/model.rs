@@ -315,8 +315,14 @@ impl From<tokio_postgres::Error> for DbError {
                 },
             };
         }
-        // tokio-postgres keeps its error kind private; its Display starts with the kind's fixed text.
-        let message = error.to_string();
+        // tokio-postgres keeps its error kind private; its Display is only the kind's fixed text ("error connecting to
+        // server"), so the causes are appended: they say what actually went wrong.
+        let mut message = error.to_string();
+        let mut cause = std::error::Error::source(&error);
+        while let Some(inner) = cause {
+            message = format!("{message}: {inner}");
+            cause = inner.source();
+        }
         let timed_out = std::error::Error::source(&error)
             .and_then(|source| source.downcast_ref::<std::io::Error>())
             .is_some_and(|io| io.kind() == std::io::ErrorKind::TimedOut);
