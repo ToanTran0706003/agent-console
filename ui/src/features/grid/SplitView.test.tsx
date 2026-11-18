@@ -221,7 +221,7 @@ test("a pane says what it waits for: the permission, else the error, else the ag
   expect(await within(perm).findByText("git push")).toBeInTheDocument();
   expect(within(perm).getByText("Bash")).toBeInTheDocument();
   const failed = paneOf(list, "s-a2");
-  expect(await within(failed).findByText("The agent stopped: its connection was lost")).toHaveClass("gp-err");
+  expect(await within(failed).findByText("Agent gặp lỗi")).toHaveClass("gp-err");
   const running = paneOf(list, "s-run");
   const words = await within(running).findByText(/Truy vấn quét cả bảng/);
   expect(words).not.toHaveClass("gp-err");

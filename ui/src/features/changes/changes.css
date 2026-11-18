@@ -55,7 +55,6 @@
   word-break: break-word;
 }
 .chg-error > .i { color: var(--destructive); }
-.chg-error .settings-description { font-family: var(--font-mono); font-size: 12px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .chg-list { flex: 1; min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }
 .chg-clean {
   display: flex;

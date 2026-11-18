@@ -604,4 +604,8 @@ export const vi: Record<keyof typeof en, string> = {
   "sg.openNotifications": "Mở Thông báo",
   "sg.openProjectSettings": "Mở cài đặt dự án",
   "sg.projectFirst": "Thêm dự án trước",
+
+  // --- C5 errors ---
+  "error.agent": "Agent gặp lỗi",
+  "notice.agent_error": "Agent gặp lỗi",
 };

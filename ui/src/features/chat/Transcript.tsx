@@ -7,7 +7,7 @@ import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { groupTranscript, noticeText, type Block } from "./group";
+import { agentError, groupTranscript, noticeText, type Block } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
@@ -66,8 +66,14 @@ function BlockView(props: { sessionId: string; block: Block; first: boolean; las
       if (e.type === "notice") return <Line text={noticeText(e.text, t)} />;
       return e.type === "exited" ? <Line text={e.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: e.code })} /> : null;
     }
-    case "error":
-      return block.item.event.type === "error" ? <Line text={noticeText(block.item.event.message, t)} bad /> : null;
+    case "error": {
+      if (block.item.event.type !== "error") return null;
+      const { title, detail } = agentError(block.item.event.message, t);
+      return <>
+        <Line text={title} bad />
+        {detail !== null ? <div className="raw-detail" translate="no">{detail}</div> : null}
+      </>;
+    }
     case "tools":
       return <ToolRunGroup block={block} />;
     case "turn-diff":
