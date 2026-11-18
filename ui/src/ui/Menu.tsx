@@ -135,6 +135,7 @@ export function Menu(props: {
   }, [id]);
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.target !== e.currentTarget && !(e.target instanceof Element && e.target.closest(ITEMS))) return;
     const all = [...root.current!.querySelectorAll<HTMLElement>(ITEMS)];
     if (all.length === 0) return;
     const at = all.indexOf(document.activeElement as HTMLElement);

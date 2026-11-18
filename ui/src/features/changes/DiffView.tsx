@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
+import { ErrorState } from "../../ui/ErrorState";
 import { DIFF_RENDER_LIMIT, parseUnifiedDiff, type DiffLine } from "./diff";
 
 const SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "-", ctx: "", hunk: "", meta: "", note: "" };
@@ -52,17 +53,15 @@ function Lines({ text }: { text: string }) {
  * The right half of the tab: the unified diff of the picked file, or what to do (pick one), or why there is none
  * (loading, a git error, nothing to show).
  */
-export function DiffView(props: { path: string | null; text: string | null; error: string | null }) {
-  const { path, text, error } = props;
+export function DiffView(props: { path: string | null; text: string | null; error: string | null; onRetry?: () => void }) {
+  const { path, text, error, onRetry } = props;
   const t = useT();
   return (
     <div className="chg-diff" tabIndex={0} role="region" aria-label={path ? t("changes.diffOf", { path }) : t("changes.diff")}>
       {path === null ? (
         <p className="chg-note">{t("changes.selectFile")}</p>
       ) : error !== null ? (
-        <p className="chg-note bad" role="alert">
-          {error}
-        </p>
+        <ErrorState size="page" title={t("error.diffLoad")} detail={error} onRetry={onRetry} />
       ) : text === null ? (
         <p className="chg-note">{t("changes.diffLoading")}</p>
       ) : (

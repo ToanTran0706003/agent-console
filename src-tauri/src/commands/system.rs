@@ -40,6 +40,26 @@ pub async fn open_url(url: String) -> Result<(), String> {
     .await
 }
 
+/// Reads copied files or saves a copied image, returning the attachment paths.
+#[tauri::command]
+pub async fn attachments_from_clipboard(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        blocking(move || {
+            Ok(crate::clipboard::read_attachments(|| {
+                app.path().app_data_dir().map_err(|err| err.to_string())
+            }))
+        })
+        .await?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
 fn web_url(text: &str) -> Result<String, String> {
     let url = tauri::Url::parse(text).map_err(|e| format!("not a web address: {e}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {

@@ -25,6 +25,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 - **S-GL-9** Contrast in both themes: text 4.5:1, and the focus ring and status marks 3:1, on every surface they are drawn on (selected, hovered and tinted rows included), computed from the tokens; error text uses `--destructive-text`. Under `prefers-reduced-motion` nothing animates, `::before`/`::after` included, and motion that carried meaning gets a still form (UI_AUDIT_3).
 - **S-GL-10** Input methods: a key that belongs to an IME composition (Microsoft Vietnamese Telex or VNI, Japanese, Chinese) is the IME's. Its Enter confirms the word and its Esc cancels it: neither sends, submits, saves, closes a dialog or runs a shortcut, in every field of the app. The app knows such a key by `isComposing` or by keyCode 229 (UI_AUDIT_4).
 - **S-GL-11** Vietnamese on Windows. The marks of a letter are never cut (Ẫ, Ỡ above a capital, Ặ below): a single line that ends in an ellipsis clips sideways only, a clamp of several lines leaves room over its first line, a field is as tall as its line rather than the font's ascent, and chat lines grow with the chat size. Under Windows high contrast (forced colours) every focus stop shows an outline ring; status marks, usage bars, project colours and swatches keep their colour; a switch shows its state; a selected, current or pressed item takes the system's selection colours; a separator or a tile edge is a border, which the system keeps (UI_AUDIT_4).
+- **S-GL-12** A failed load shows what failed in the interface language, the raw detail when available, Try again where the view can reload, and Copy details.
 
 ## 2. Window shell
 
@@ -139,6 +140,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 - **S-PA-1** Centered dialog, input "Search sessions, projects, settings and actions…", groups: "Needs you & recent" (no query) / "Sessions", "Projects", "Actions & settings", and last "Create worktree “<query>”" when a query is typed.
 - **S-PA-2** Matching is case- and diacritic-insensitive (Vietnamese: `đ` = `d`) over session title, branch, ticket, project name, action names.
 - **S-PA-3** ↑↓ move (wrap), Enter runs, Esc closes, hover selects; footer shows the keys.
+- **S-PA-4** Ctrl+P or the palette’s “Go to file…” action opens the palette in file mode for the current session’s folder. A non-empty query searches after a short delay, keeps only the latest reply, and shows up to 50 matches with their folders and a note when results are truncated. Enter or click opens the file in its session’s main area. With no session or an empty query, show a prompt without searching.
 
 ## 12. Status bar
 
