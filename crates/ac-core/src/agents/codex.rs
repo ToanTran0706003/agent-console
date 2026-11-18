@@ -142,6 +142,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             out.push(AgentEvent::SessionStarted {
                 agent_ref: id.into(),
                 model: v["result"]["model"].as_str().map(str::to_owned),
+                run_id: None,
             });
         } else if let Some(id) = v["result"]["turn"]["id"].as_str() {
             st.active_turn = Some(id.into());
@@ -601,7 +602,9 @@ impl CodexHandle {
                     reader_inbound(item);
                 }
             }),
-            Box::new(move |code| on_inbound(Inbound::Event(AgentEvent::Exited { code }))),
+            Box::new(move |code| {
+                on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
+            }),
         )?;
         *slot = Some(child);
         drop(slot);
@@ -978,7 +981,8 @@ mod tests {
             all[0],
             Inbound::Event(AgentEvent::SessionStarted {
                 agent_ref: "01a1e4aa-a550-7443-916f-f463151a6e61".into(),
-                model: Some("gpt-6.1-sol".into())
+                model: Some("gpt-6.1-sol".into()),
+                run_id: None,
             })
         );
         assert!(

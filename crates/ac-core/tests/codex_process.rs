@@ -105,7 +105,7 @@ fn finish_permission_turn(h: &mut dyn AgentHandle, rx: &Receiver<Inbound>) {
         matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))
     });
     recv_until(rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0), .. }))
     });
 }
 
@@ -300,7 +300,7 @@ fn deny_with_reason_declines_then_steers() {
             inbound,
             Inbound::Event(AgentEvent::FileChanged { .. } | AgentEvent::Error { .. })
         ));
-        if let Inbound::Event(AgentEvent::Exited { code }) = inbound {
+        if let Inbound::Event(AgentEvent::Exited { code, .. }) = inbound {
             assert_eq!(code, Some(0));
             break;
         }
@@ -380,7 +380,7 @@ fn interrupt_sends_turn_interrupt_with_active_turn() {
         matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))
     });
     recv_until(&rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0), .. }))
     });
     let sent = read_lines(log.path());
     let interrupt = sent
@@ -427,7 +427,7 @@ fn permissions_request_is_refused_with_notice() {
         })
     );
     recv_until(&rx, |i| {
-        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0) }))
+        matches!(i, Inbound::Event(AgentEvent::Exited { code: Some(0), .. }))
     });
     let sent = read_lines(log.path());
     assert!(sent.contains(&json!({"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"agent-console does not support permission profiles"}})));
