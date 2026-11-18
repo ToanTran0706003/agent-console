@@ -319,6 +319,8 @@ pub enum Language {
 pub enum NotifyKind {
     Permission,
     TurnDone,
+    Error,
+    Exited,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
