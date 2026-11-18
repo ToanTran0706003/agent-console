@@ -152,26 +152,18 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 
 ## Accepted gaps
 
-- S-BG-4: P2 background in progress 19/11; tests land with BG-R1..R4 / BG-U1..U5.
 - S-BG-7: P2 background in progress 19/11; tests land with BG-R1..R4 / BG-U1..U5.
-- S-DB-3: query engine is package DB-R2 (docs/design/DB_CLIENT.md §11), not started.
 - S-DB-4: agent tool is package DB-R3, not started.
-- S-DB-5: UI shell is package DB-U1, waiting for the DB-R1 contract (BOARD 16:08).
 - S-DB-7: settings pane is package DB-U3, after DB-R3.
 - S-DB-8: project binding is package DB-U3, after DB-R3.
 - S-DB-9: agent activity list and tool card are package DB-U3, after DB-R3.
-- S-SE-3: Terminal, spawn environment, proxy is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-4: Agents pane is implemented and covered by AgentsSection and start-mode tests.
-- S-SE-5: Git prefix, worktree location, projects, session lifecycle is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-6: Shortcuts: rebinding is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-7: Chat appearance, sending behavior, per-turn diff summaries and the New divider using the last-seen sequence in the UI store are implemented and covered by tests.
-- S-SE-8: Appearance, sidebar, status bar is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-9: Notifications is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-10: General: confirmations, Open in is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-11: Quick commands is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-12: Source control: AI recipes, auto-rename, compare base is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-13: Worktree cleanup is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
-- S-SE-14: Usage analytics and session search is planned in ORCA_SETTINGS.md §4.1; its owning package follows W0 and is not implemented yet.
+- S-SE-3: the Terminal pane, spawn environment and proxy are covered, except: terminal.29 ligatures (not started: `@xterm/addon-ligatures` reads system fonts through Node APIs and does not run in WebView2); terminal.7c, 10, 34, 39 and 40 (TUI wheel reports and the split-pane rows: the app has no split panes or mouse-mode forwarding); floating-workspace.1-3 (a floating terminal panel, which does not exist; the pane has no S-SE id of its own).
+- S-SE-4: the Agents pane is covered by AgentsSection and start-mode tests, except agents.14 (share Codex history across accounts): not built, because it links session folders between Codex account homes (data-loss risk) and belongs to the accounts plan (docs/design/ORCA_ACCOUNTS.md, S-AC-3).
+- S-SE-7: Chat appearance, sending behavior, per-turn diff summaries and the New divider using the last-seen sequence in the UI store are implemented and covered by tests, except chat.17 (continue chats when a usage limit resets): not built, because it needs the reset time from the agent's usage-limit message, which Claude and Codex may not expose, and an unattended resume spends money.
+- S-SE-10: General is covered, except general.7b, closing the app or choosing Quit in the tray with running sessions does not ask (`src-tauri/src/main.rs` close handler, `src-tauri/src/tray.rs`); it is built on ui/quit-confirm and rust/quit-confirm, not merged.
+- S-SE-11: one part is still open, the rest is covered. A multi-line terminal command is sent as written, then Enter: ORCA_SETTINGS.md quick-commands.8d says "flattened to one shell command list" but names no separator, and none fits every shell the user can pick.
+- S-SE-13: Worktree cleanup is covered, except these items: the Rust side is on main (`crates/ac-core/src/cleanup.rs`), the UI is not built yet. wc.1 `CleanupPreview.next_run_at` and `freed_bytes` (on `CleanupRun` and `Removed`) for the status line; wc.12a the run-level `CleanupRun.error` (`ui/src/features/cleanup/ActivityList.tsx` shows only the per-session `errors`); wc.12b `Removed.title`, `reasons` and `project` (the receipt list takes the title from the session store and shows only the branch).
+- S-SE-14: Usage analytics and session search are covered, except these items: the Rust side is on main, the UI is not built yet. session-history.4 `session_search_status` returns `SessionSearchStatus` (`enabled`, `searchable_sessions`, `backfill_complete`; `crates/ac-core/src/session_index.rs`), with no message count; the Api method exists, but the pane in `ui/src/features/settings/panes/session-search/` does not call it. stats.3 and stats.4c the extra cards from `UsageStats.providers` (`sessions`, `turns`, `zero_cache_turns`, `projects`, `errors`), and stats.1 the persisted lifetime counter (`sessions_created`, `tracking_since`), in `crates/ac-core/src/usage_analytics.rs`; the pane in `ui/src/features/settings/panes/stats/` reads only `days`.
 - S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`. Looked at in the M9-T05 smoke test of the installed app (17/11): the window was moved to 140,90 at 1100x720, the app quit, and every later start with that state saved came back at the same rectangle (5 of 5); a start with no state is a normal 1296x809 window. Two earlier starts came up maximized and were not reproduced.
 
 ## Checked by hand
