@@ -5,6 +5,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::script::DbRejection;
+
 /// How a connection uses TLS, named as libpq names it. `prefer` and `require` encrypt without checking the
 /// certificate; `verify-ca` checks it against the Windows certificate store; `verify-full` also checks the host name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -223,6 +225,86 @@ pub struct DbTrigger {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbColumnMeta {
+    pub name: String,
+    /// The PostgreSQL catalog type name (`pg_type.typname`).
+    pub type_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbResult {
+    pub statement: u32,
+    pub keyword: String,
+    pub columns: Vec<DbColumnMeta>,
+    pub rows: Vec<Vec<Option<String>>>,
+    #[ts(type = "number | null")]
+    pub rows_affected: Option<u64>,
+    pub has_more: bool,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbNotice {
+    pub severity: String,
+    pub message: String,
+    pub detail: Option<String>,
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbRun {
+    pub results: Vec<DbResult>,
+    pub notices: Vec<DbNotice>,
+    pub read_only: bool,
+    pub plan: Option<String>,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbPage {
+    pub rows: Vec<Vec<Option<String>>>,
+    pub has_more: bool,
+    pub notices: Vec<DbNotice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbExplain {
+    pub analyze: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DbQuerySource {
+    User,
+    Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbHistoryEntry {
+    pub id: String,
+    pub sql: String,
+    pub source: DbQuerySource,
+    pub session_id: Option<String>,
+    pub started_at: String,
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<u64>,
+    #[ts(type = "number | null")]
+    pub rows: Option<u64>,
+    pub error: Option<String>,
+}
+
 /// Which translated title the UI shows above the raw `message` (C5: translated title + raw detail).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -246,6 +328,11 @@ pub enum DbErrorKind {
     Closed,
     /// The Windows credential store failed.
     Secret,
+    /// The script guard refused to run any statement.
+    Rejected,
+    Cancelled,
+    /// The server-side cursor has been closed.
+    Expired,
     Internal,
 }
 
@@ -260,8 +347,10 @@ pub struct DbError {
     pub sqlstate: Option<String>,
     pub detail: Option<String>,
     pub hint: Option<String>,
-    /// 1-based character position in the statement, when the server gave one.
+    /// For `db_run`, a 1-based UTF-16 position in the whole script. Other server positions are 1-based in the query.
     pub position: Option<u32>,
+    #[serde(default)]
+    pub rejection: Option<DbRejection>,
 }
 
 impl DbError {
@@ -273,6 +362,7 @@ impl DbError {
             detail: None,
             hint: None,
             position: None,
+            rejection: None,
         }
     }
 
@@ -301,6 +391,7 @@ impl From<tokio_postgres::Error> for DbError {
             let kind = match db.code().code() {
                 "28P01" | "28000" => DbErrorKind::Auth,
                 "3D000" => DbErrorKind::Database,
+                "57014" | "55P03" => DbErrorKind::Timeout,
                 _ => DbErrorKind::Server,
             };
             return DbError {
@@ -313,6 +404,7 @@ impl From<tokio_postgres::Error> for DbError {
                     Some(tokio_postgres::error::ErrorPosition::Original(at)) => Some(*at),
                     _ => None,
                 },
+                rejection: None,
             };
         }
         // tokio-postgres keeps its error kind private; its Display is only the kind's fixed text ("error connecting to

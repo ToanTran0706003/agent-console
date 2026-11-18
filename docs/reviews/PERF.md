@@ -259,6 +259,7 @@ Budgets from `docs/design/DB_CLIENT.md` §1b that DB-R1 touches. Measured agains
 | Measure | Budget | Result |
 |---|---|---|
 | Connect + schema tree of a database with 1 000 tables (connect, databases, schemas, objects of `public`) | ≤ 1 s | 36 ms |
+| DB-R2 first page (1 000 rows × 10 columns, from sending the run to receiving `DbRun` on a warm tab, `pgclient_run::first_page_of_one_thousand_rows_and_ten_columns`) | ≤ 150 ms | 9.44 ms on PostgreSQL 18.4 over loopback |
 | App start | unchanged (±5 %) | unchanged by construction: `PgClient::new` builds an empty map; no socket, task or pool exists before the first `db_databases` / `db_connection_test` (`pgclient_live` checks that saving opens no server connection). Migration 0012 (two tables, one index) runs once. |
 
 ## Not measured

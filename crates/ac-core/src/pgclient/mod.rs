@@ -1,10 +1,16 @@
 //! A light PostgreSQL client (docs/design/DB_CLIENT.md): saved connections and their passwords, server connections
 //! opened on demand, and the schema browser. Nothing here opens a socket or spawns a task before the user first opens
 //! a connection (§1b).
+#![allow(clippy::result_large_err)] // The IPC contract carries the optional structured rejection inline.
+
 pub mod bridge;
 mod connect;
+pub mod export;
+mod history;
 pub mod model;
+mod run;
 pub mod schema;
+pub mod script;
 pub mod secrets;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_cluster;
@@ -58,6 +64,7 @@ pub struct PgClient {
     secrets: Arc<dyn SecretStore>,
     rt: Handle,
     cache: Mutex<HashMap<String, ConnectionCache>>,
+    tabs: Arc<run::TabStore>,
 }
 
 impl PgClient {
@@ -67,6 +74,7 @@ impl PgClient {
             secrets,
             rt,
             cache: Mutex::default(),
+            tabs: Arc::default(),
         })
     }
 
@@ -200,12 +208,14 @@ impl PgClient {
     }
 
     pub fn disconnect(&self, id: &str) {
+        self.tabs.close_connection(&self.rt, Some(id));
         if let Some(connection) = self.cache().get_mut(id) {
             connection.invalidate();
         }
     }
 
     pub fn close_all(&self) {
+        self.tabs.close_connection(&self.rt, None);
         for connection in self.cache().values_mut() {
             connection.invalidate();
         }
