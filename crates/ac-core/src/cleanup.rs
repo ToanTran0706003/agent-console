@@ -174,6 +174,20 @@ const NESTED_REPO_WALK: WalkLimits = WalkLimits {
     time: Duration::from_secs(2),
 };
 
+/// A link of any kind is never walked: on Windows every reparse point (a junction or symlink, and the tags std does not
+/// call a symlink either), elsewhere a symlink. Its target is not part of the worktree, and removal only unlinks it.
+#[cfg(windows)]
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // FILE_ATTRIBUTE_REPARSE_POINT
+    meta.file_attributes() & 0x400 != 0
+}
+
+#[cfg(not(windows))]
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
 /// The allowance one worktree check has left for [`Walk::may_hold_repository`].
 struct Walk {
     entries_left: usize,
@@ -188,43 +202,58 @@ impl Walk {
         }
     }
 
+    fn out_of_time(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    /// No time left, or no entries left to look at.
+    fn spent(&self) -> bool {
+        self.entries_left == 0 || self.out_of_time()
+    }
+
     /// Whether a repository may live inside `folder`: a `.git` entry (a folder, or the file of a worktree or submodule)
     /// at any depth, or the allowance ran out, or something could not be read. `git status` cannot see into an ignored
-    /// folder, and removing the worktree deletes whatever is in there. A link (junction or symlink) is never followed
-    /// and never counts, whether it is the folder itself or sits inside it: its target is not part of the worktree and
-    /// removal only unlinks it. Breadth first, so a repository near the top is found before the allowance goes on
-    /// build output below it.
+    /// folder, and removing the worktree deletes whatever is in there. A link ([`is_link`]) is never followed and never
+    /// counts, whether it is the folder itself or sits inside it. Breadth first, so a repository near the top is found
+    /// before the allowance goes on build output below it.
     fn may_hold_repository(&mut self, folder: &Path) -> bool {
         match folder.symlink_metadata() {
-            Ok(meta) if meta.file_type().is_symlink() => return false,
+            Ok(meta) if is_link(&meta) => return false,
             Ok(_) => {}
             Err(_) => return true,
         }
         let mut pending = VecDeque::from([folder.to_path_buf()]);
         while let Some(dir) = pending.pop_front() {
+            // Before every read, also of a folder that turns out empty: no allowance left is a maybe.
+            if self.spent() {
+                return true;
+            }
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 return true;
             };
             for entry in entries {
-                if self.entries_left == 0 || Instant::now() >= self.deadline {
+                if self.spent() {
                     return true;
                 }
                 self.entries_left -= 1;
                 let Ok(entry) = entry else {
                     return true;
                 };
+                // The name comes first: a link called `.git` still counts.
                 if entry.file_name().eq_ignore_ascii_case(".git") {
                     return true;
                 }
-                // `file_type` does not follow links: a junction or symlink is neither a folder nor a file here.
-                match entry.file_type() {
-                    Ok(kind) if kind.is_dir() => pending.push_back(entry.path()),
+                // `DirEntry::metadata` does not follow links.
+                match entry.metadata() {
+                    Ok(meta) if is_link(&meta) => {}
+                    Ok(meta) if meta.is_dir() => pending.push_back(entry.path()),
                     Ok(_) => {}
                     Err(_) => return true,
                 }
             }
         }
-        false
+        // "No repository" is only the answer of a walk that still had time.
+        self.out_of_time()
     }
 }
 
@@ -1560,6 +1589,41 @@ mod tests {
             walk.may_hold_repository(folder),
             "the second folder runs out"
         );
+    }
+
+    // S-SE-13: the allowance is checked before every folder is read, so an empty folder, or a queue of empty folders,
+    // is not answered "no repository" once time or entries are gone.
+    #[test]
+    fn cleanup_repository_search_checks_the_allowance_before_reading_a_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let search = |folder: &Path, entries, time| {
+            Walk::new(WalkLimits { entries, time }).may_hold_repository(folder)
+        };
+        let plenty = Duration::from_secs(60);
+        let empty = temp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        // Three empty folders: seeing them uses up an allowance of three, and reading them still has to be paid for.
+        let queue = temp.path().join("queue");
+        for name in ["a", "b", "c"] {
+            std::fs::create_dir_all(queue.join(name)).unwrap();
+        }
+        let cases = [
+            ("empty, allowance left", search(&empty, 10, plenty), false),
+            ("empty, no time", search(&empty, 10, Duration::ZERO), true),
+            ("empty, no entries", search(&empty, 0, plenty), true),
+            ("queue, allowance gone", search(&queue, 3, plenty), true),
+            (
+                "queue, one entry to spare",
+                search(&queue, 4, plenty),
+                false,
+            ),
+        ];
+        let wrong: Vec<_> = cases
+            .iter()
+            .filter(|(_, got, want)| got != want)
+            .map(|(name, ..)| *name)
+            .collect();
+        assert!(wrong.is_empty(), "wrong answers: {wrong:?}");
     }
 
     // S-SE-13: classify uses the allowance: a regenerable folder it cannot finish reading keeps the worktree.
