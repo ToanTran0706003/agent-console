@@ -56,6 +56,25 @@ test("high contrast: every focus stop has an outline ring, a switch shows its st
 });
 
 // S-GL-11
+test("high contrast: a vertical hairline is a border too, so the divider in the Settings header is not a 1 px wide fill", () => {
+  // the twin of the height check above: a fill as wide as a hairline is painted as the canvas and vanishes
+  expect(rules.filter(r => /(?:^|[;\s])width:\s*1px/.test(r.body) && /background/.test(r.body)).map(r => r.at)).toEqual([]);
+  // the divider between "Close settings" and the window buttons is the border the system keeps
+  const divider = rules.find(r => r.selector === ".settings-header-sep")?.body ?? "";
+  expect(divider).toMatch(/(?:^|[;\s])width:\s*0[;\s]/);
+  expect(divider).toMatch(/border-left:\s*1px solid var\(--border\)/);
+  expect(divider).not.toMatch(/background/);
+});
+
+// S-GL-11
+test("high contrast: a project's tile on the current Settings row takes the row's selection fill, so its letter stays readable", () => {
+  // base.css paints the current row in SelectedItem and takes it out of forced colours, and its text in SelectedItemText:
+  // the tile would keep its own tint under that text, so in forced colours it drops the tint and keeps a border
+  const block = uncommented(sheets["./features/settings/settings.css"]!).match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  expect(block).toMatch(/\.settings-nav-item\[aria-current="page"\] > \.mono \{[^}]*background:\s*transparent;[^}]*border-color:\s*currentColor;/);
+});
+
+// S-GL-11
 test("high contrast: every dot or bar drawn in a status colour keeps that colour", () => {
   const marks = forced.match(/:is\(([^)]*)\) \{ forced-color-adjust: none; \}/)?.[1]?.split(",").map(s => s.trim()) ?? [];
   expect(marks).toEqual(expect.arrayContaining([".wst", ".usage-dot", ".fl-dot", ".gf .d", ".palette-status"]));

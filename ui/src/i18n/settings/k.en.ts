@@ -1,5 +1,14 @@
 // --- K shortcuts ---
 export default {
+  "settings.k.clearSearch": "Clear shortcut search",
+  "settings.k.add": "Add binding",
+  "settings.k.addBinding": "Add binding for {action}",
+  "settings.k.removeBinding": "Remove {combo} binding for {action}",
+  "settings.k.enable": "Enable",
+  "settings.k.enableFor": "Enable with default keys for {action}",
+  "settings.k.modified": "Modified",
+  "settings.k.disabled": "Disabled",
+  "settings.k.fixedDescription": "Handled by the message composer; these keys cannot be edited.",
   "settings.k.terminalPolicy": "Shortcuts in terminal",
   "settings.k.terminalDescription": "Choose whether the app or the focused terminal receives overlapping shortcuts first.",
   "settings.k.appFirst": "App first",

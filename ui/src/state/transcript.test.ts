@@ -1,9 +1,10 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { FakeApi } from "../ipc/fake";
 import { useTranscript } from "./transcript";
 
 const item = (seq: number, text = "x"): TranscriptItem => ({ seq, at: "t", event: { type: "notice", text } });
+const seqs = (id: string) => useTranscript.getState().bySession[id]?.map(i => i.seq);
 
 test("load replaces a session's items, fetch asks the core (which marks it read), reset empties", async () => {
   const api = new FakeApi();
@@ -28,6 +29,43 @@ test("append adds to the end, starts a list for an unseen session, and ignores a
   useTranscript.getState().load("a", [item(1), item(2), item(3)]);
   useTranscript.getState().append("a", item(3, "dup of the one the open call already returned"));
   expect(useTranscript.getState().bySession.a).toHaveLength(3);
+});
+
+// S-SE-11: the palette opens a session and sends to it at once, so `transcript-appended` can beat the snapshot `sessionOpen` took before the send
+test("a snapshot older than an item that transcript-appended already brought keeps that item, once", () => {
+  useTranscript.getState().reset();
+  const { append, load } = useTranscript.getState();
+  append("a", item(3, "delivered first"));
+  load("a", [item(1), item(2)]);
+  expect(seqs("a")).toEqual([1, 2, 3]);
+  load("a", [item(1), item(2), item(3)]); // a later snapshot that has it does not double it
+  expect(seqs("a")).toEqual([1, 2, 3]);
+  append("b", item(1, "the first message of a session that had nothing yet"));
+  load("b", []);
+  expect(seqs("b")).toEqual([1]);
+  load("a", [item(7)]); // what the snapshot has is the truth for its own range: older items go
+  expect(seqs("a")).toEqual([7]);
+});
+
+// S-SE-11
+test("fetch keeps an item that arrived while sessionOpen was still on its way", async () => {
+  const api = new FakeApi();
+  useTranscript.getState().reset();
+  api.seed.transcripts["s-run"] = [item(1), item(2)];
+  const asked = api.sessionOpen.bind(api);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  api.sessionOpen = async id => {
+    const snapshot = await asked(id); // what the core had when it was asked
+    await held; // the answer is slower than the event
+    return snapshot;
+  };
+  const fetching = useTranscript.getState().fetch(api, "s-run");
+  await vi.waitFor(() => expect(api.calls.some(call => call.name === "sessionOpen")).toBe(true));
+  useTranscript.getState().append("s-run", item(3, "appended after the snapshot"));
+  release();
+  await fetching;
+  expect(seqs("s-run")).toEqual([1, 2, 3]);
 });
 
 test("a failed fetch rejects and keeps what was there", async () => {

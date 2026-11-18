@@ -352,6 +352,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "terminal.findCountMore": "{i}/{n}+",
   "terminal.findTotal": "{n}",
   "terminal.findMore": "Hơn {n} kết quả",
+  "terminal.gpuUnavailable": "Kết xuất bằng GPU không khả dụng; đang dùng bộ kết xuất chuẩn",
   "changes.refresh": "Làm mới",
   "changes.clean": "Không có thay đổi",
   "changes.group.staged": "Đã stage",

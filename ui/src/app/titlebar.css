@@ -48,11 +48,12 @@
 .gsearch kbd { flex: none; margin-left: auto; }
 .tb-right { justify-self: end; align-self: stretch; display: flex; align-items: center; gap: 8px; }
 .winctl { align-self: stretch; display: flex; }
+/* as tall as the bar that holds the group (42 px title bar, 48 px Settings header: both stretch it) and never under a 32 px hit area */
 .winbtn {
   display: grid;
   place-items: center;
   width: 46px;
-  height: 42px;
+  min-height: 32px;
   padding: 0;
   border: 0;
   background: transparent;

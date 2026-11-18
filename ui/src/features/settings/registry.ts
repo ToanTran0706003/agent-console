@@ -12,6 +12,8 @@ export type SettingsPane = {
   entries: SettingsEntry[]; Component: ComponentType<PreferenceProps>; order?: number; keywords?: string[];
   /** Project panes are expanded by the registry, one per project. */
   projectId?: string; title?: string;
+  /** Project panes only: the tile that stands for the project in the nav, in the colour of its sidebar tile. */
+  monogram?: { letter: string; color: string };
 };
 export type SettingsContribution = {
   pane: string; group: Key; order: number; entries: SettingsEntry[]; Rows: ComponentType<PreferenceProps>;
@@ -29,9 +31,12 @@ export function createSettingsRegistry(modules: Record<string, RegistryModule>):
 
 export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./panes/*/index.tsx", "./panes/*/contrib.tsx"], { eager: true }));
 
+/** The first initial of the project's sidebar tile (`monogram` in ProjectRow): its first letter or digit, upper case; `P` when the name has none. */
+const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "P").toLocaleUpperCase("vi");
+
 export function settingsPanes(registry: SettingsRegistry, projects: Project[]): SettingsPane[] {
   return registry.panes.flatMap(pane => pane.id === "projects"
-    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : "") }))
+    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : ""), monogram: { letter: initial(project.name), color: project.color } }))
     : [pane]);
 }
 
