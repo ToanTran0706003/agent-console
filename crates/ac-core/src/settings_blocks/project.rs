@@ -34,6 +34,27 @@ pub struct ProjectWorkflow {
 
 impl ProjectWorkflow {
     pub fn validate(&self) -> crate::Result<()> {
+        self.normalized().map(|_| ())
+    }
+
+    /// Picker input may start with one separator; persisted paths stay relative and unique.
+    pub fn normalized(&self) -> crate::Result<Self> {
+        let mut normalized = self.clone();
+        let mut seen = std::collections::HashSet::new();
+        normalized.linked_paths = self
+            .linked_paths
+            .iter()
+            .map(|path| {
+                let path = path.trim();
+                path.strip_prefix(['/', '\\']).unwrap_or(path).to_owned()
+            })
+            .filter(|path| seen.insert(path.clone()))
+            .collect();
+        normalized.validate_normalized()?;
+        Ok(normalized)
+    }
+
+    fn validate_normalized(&self) -> crate::Result<()> {
         use crate::CoreError;
         for (name, value, max) in [
             ("icon", self.icon.as_deref(), 128),
@@ -195,7 +216,7 @@ mod tests {
             "../secret",
             "a/../b",
             "a\\..\\b",
-            "/absolute",
+            "//absolute",
             "C:\\absolute",
             "\\\\host\\share",
             "",
@@ -211,7 +232,7 @@ mod tests {
         for value in [
             json!({"setup_script":"x".repeat(8001)}),
             json!({"archive_script":"x".repeat(8001)}),
-            json!({"linked_paths":vec!["x";33]}),
+            json!({"linked_paths":(0..33).map(|n| format!("x{n}")).collect::<Vec<_>>()}),
         ] {
             let block: ProjectWorkflow = serde_json::from_value(value).unwrap();
             assert!(block.validate().is_err());

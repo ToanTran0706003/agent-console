@@ -5,6 +5,107 @@ use ac_core::{
     Core,
 };
 
+// S-SE-5: normalize the picker input at the persisted project boundary.
+#[test]
+fn g2b_linked_paths_normalize_and_keep_first() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let (project, _) = two_projects(&core);
+    let mut config = project.config;
+    config.workflow.linked_paths = vec![
+        " /shared ".into(),
+        "shared".into(),
+        "\\cache".into(),
+        " .env ".into(),
+    ];
+    let updated = core
+        .projects
+        .update(
+            &project.id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        updated.config.workflow.linked_paths,
+        ["shared", "cache", ".env"]
+    );
+    for path in [
+        " /../secret ",
+        "\\..\\secret",
+        "//host/share",
+        "\\\\host\\share",
+        "C:/absolute",
+        "/C:/absolute",
+        "/.git",
+        "/a/../b",
+        " ",
+    ] {
+        let mut config = updated.config.clone();
+        config.workflow.linked_paths = vec![path.into()];
+        assert!(
+            core.projects
+                .update(
+                    &updated.id,
+                    ProjectPatch {
+                        config: Some(config),
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+            "accepted {path:?}"
+        );
+        assert_eq!(core.projects.get(&updated.id).unwrap(), updated);
+    }
+}
+
+// S-SE-5: project-scoped listing keeps the same traversal guard as session files.
+#[test]
+fn g2b_project_dir_list_subfolder_and_guards() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), RecordingSink::new()).unwrap();
+    let repo = TestRepo::new();
+    std::fs::create_dir_all(repo.path.join("shared/nested")).unwrap();
+    std::fs::write(repo.path.join("shared/value.txt"), "value").unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let entries = core.projects.dir_list(&project.id, "shared").unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("shared/nested", FileKind::Dir),
+            ("shared/value.txt", FileKind::File)
+        ]
+    );
+    assert!(core
+        .projects
+        .dir_list(&project.id, "")
+        .unwrap()
+        .iter()
+        .all(|entry| entry.name != ".git"));
+    for path in ["..", "shared/../../", "C:/outside", "\\\\host\\share"] {
+        assert!(
+            core.projects.dir_list(&project.id, path).is_err(),
+            "accepted {path}"
+        );
+    }
+    assert!(matches!(
+        core.projects.dir_list("unknown", ""),
+        Err(ac_core::CoreError::NotFound(_))
+    ));
+}
+
 // S-SB-8
 #[test]
 fn update_hide_colour_rename() {

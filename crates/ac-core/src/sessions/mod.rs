@@ -144,12 +144,8 @@ impl SessionService {
     }
 
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
-        let reservation = self
-            .worktrees
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let project = self.projects.get(&input.project_id)?;
-        project.config.workflow.validate()?;
+        let mut project = self.projects.get(&input.project_id)?;
+        project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;
         settings.worktree.validate()?;
         let repo = pick_repo(&project, input.repo_id.as_deref())?;
@@ -174,6 +170,30 @@ impl SessionService {
                 }
             }
         }
+        // Fetch and pin the base before reserving paths: a slow remote must not block create/delete.
+        let mut refresh_warning = None;
+        let prepared_base = if let Some(repo) = repo {
+            let repo_path = Path::new(&repo.path);
+            let base_ref = match input.base_ref.as_ref().or(project
+                .config
+                .workflow
+                .base_ref
+                .as_ref())
+            {
+                Some(base) => base.clone(),
+                None => git::default_branch(repo_path)?,
+            };
+            let (commit, warning) =
+                hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
+            refresh_warning = warning;
+            Some((base_ref, commit))
+        } else {
+            None
+        };
+        let reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut taken: HashSet<String> = self
             .list()?
             .into_iter()
@@ -211,14 +231,8 @@ impl SessionService {
         let mut base_commit = None;
         let worktree = if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
-            let base_ref = match input
-                .base_ref
-                .or_else(|| project.config.workflow.base_ref.clone())
-            {
-                Some(base) => base,
-                None => git::default_branch(repo_path)?,
-            };
-            let commit = hooks::worktree::before_create(&settings, repo_path, &base_ref)?;
+            let (base_ref, commit) =
+                prepared_base.expect("repository base was resolved before locking");
             let existing = match &input.branch {
                 Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
                 None => false,
@@ -303,6 +317,9 @@ impl SessionService {
         queries::insert(&mut self.db.conn(), &session, base_commit.as_deref())?;
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        if let Some(text) = refresh_warning {
+            self.append_event(&session.id, AgentEvent::Notice { text })?;
+        }
         if let Some(repo) = repo {
             if let Err(error) = hooks::worktree::after_create(
                 self,

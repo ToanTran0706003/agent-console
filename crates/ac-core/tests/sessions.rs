@@ -51,6 +51,220 @@ fn core_with(r: &TestRepo) -> (Arc<SessionService>, Arc<RecordingSink>, Project)
     (svc, sink, p)
 }
 
+// S-SE-5: exercise refresh through create, with all repositories confined to TempDir.
+#[test]
+fn g2b_create_refreshes_checked_out_base_bare() {
+    g2b_create_refreshed_base("main", false);
+}
+
+// S-SE-5
+#[test]
+fn g2b_create_refreshes_remote_ref_base_bare() {
+    g2b_create_refreshed_base("origin/main", false);
+}
+
+// S-SE-5: same regression over bundle transport when the sandbox refuses MSYS sh.
+#[test]
+fn g2b_create_refreshes_checked_out_base_bundle() {
+    g2b_create_refreshed_base("main", true);
+}
+
+// S-SE-5
+#[test]
+fn g2b_create_refreshes_remote_ref_base_bundle() {
+    g2b_create_refreshed_base("origin/main", true);
+}
+
+fn g2b_create_refreshed_base(base: &str, bundle: bool) {
+    let source = TestRepo::new();
+    let remote = source.dir.path().join(if bundle {
+        "remote.bundle"
+    } else {
+        "remote.git"
+    });
+    if !bundle {
+        run_git(
+            source.dir.path(),
+            &["init", "--bare", remote.to_str().unwrap()],
+        )
+        .unwrap();
+    }
+    run_git(
+        &source.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    let publish = || {
+        let args = if bundle {
+            vec!["bundle", "create", remote.to_str().unwrap(), "main"]
+        } else {
+            vec!["push", "origin", "main"]
+        };
+        run_git(&source.path, &args).unwrap();
+    };
+    publish();
+    let local = TestRepo::new();
+    run_git(
+        &local.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    run_git(
+        &local.path,
+        &["fetch", "origin", "main:refs/remotes/origin/main"],
+    )
+    .unwrap();
+    run_git(&local.path, &["reset", "--hard", "origin/main"]).unwrap();
+    let old = run_git(&local.path, &["rev-parse", "main"]).unwrap();
+    source.commit_file("new.txt", "remote tip");
+    publish();
+    let tip = run_git(&source.path, &["rev-parse", "HEAD"]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: local.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            base_ref: Some(base.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        run_git(Path::new(&session.cwd), &["rev-parse", "HEAD"]).unwrap(),
+        tip
+    );
+    assert_eq!(
+        run_git(&local.path, &["rev-parse", "main"]).unwrap(),
+        old,
+        "checked-out local branch must stay unchanged"
+    );
+}
+
+// S-SE-5: fetch failure is non-fatal and visible through the existing notice event.
+#[test]
+fn g2b_create_failed_fetch_warns_and_keeps_local_base() {
+    let repo = TestRepo::new();
+    let missing = repo.dir.path().join("missing.git");
+    run_git(
+        &repo.path,
+        &["remote", "add", "origin", missing.to_str().unwrap()],
+    )
+    .unwrap();
+    let old = run_git(&repo.path, &["rev-parse", "main"]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let start = std::time::Instant::now();
+    let session = svc
+        .create(CreateSessionInput {
+            project_id: project.id,
+            base_ref: Some("main".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(35));
+    assert_eq!(
+        run_git(Path::new(&session.cwd), &["rev-parse", "HEAD"]).unwrap(),
+        old
+    );
+    assert!(svc.transcript_tail(&session.id, 100).unwrap().iter().any(|item| matches!(&item.event, AgentEvent::Notice { text } if text == "notice.base_refresh_failed")));
+}
+
+// S-SE-5: a pending fetch must not reserve the global create/delete lock.
+#[test]
+fn g2b_pending_fetch_does_not_block_other_creates() {
+    use std::time::{Duration, Instant};
+    let repo = TestRepo::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/silent.git", listener.local_addr().unwrap());
+    run_git(&repo.path, &["remote", "add", "origin", &url]).unwrap();
+    run_git(&repo.path, &["config", "http.proxy", ""]).unwrap();
+    let (svc, sink, projects, db) = services(Arc::new(NoopRuntime));
+    SettingsService::new(db, sink)
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"refresh_local_base":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    let project = projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let folder = tempfile::tempdir().unwrap();
+    let other = projects
+        .add(AddProjectInput {
+            path: folder.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    std::thread::scope(|scope| {
+        let svc = &svc;
+        let fetching = scope.spawn(move || {
+            svc.create(CreateSessionInput {
+                project_id: project.id,
+                base_ref: Some("main".into()),
+                ..Default::default()
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let connection = loop {
+            match listener.accept() {
+                Ok((connection, _)) => break connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "Git did not reach the test remote"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let (send, receive) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            send.send(svc.create(CreateSessionInput {
+                project_id: other.id,
+                ..Default::default()
+            }))
+            .unwrap()
+        });
+        let result = receive.recv_timeout(Duration::from_secs(3));
+        drop(connection);
+        drop(listener);
+        fetching.join().unwrap().unwrap();
+        result
+            .expect("another create was blocked by the fetch")
+            .unwrap();
+    });
+}
+
 fn folder_with(
     runtime: Arc<dyn SessionRuntime>,
 ) -> (

@@ -132,6 +132,7 @@ fn main() {
             commands::projects::project_create,
             commands::projects::project_update,
             commands::projects::project_remove,
+            commands::projects::project_dir_list,
             commands::projects::branch_prefix_check,
             commands::projects::branch_name_preview,
             commands::hosts::hosts_list,
