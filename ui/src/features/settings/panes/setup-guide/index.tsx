@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from "react";
+import { useT } from "../../../../i18n";
+import { useApi } from "../../../../ipc/context";
+import { errorText } from "../../../../ipc/errorText";
+import { useProjects } from "../../../../state/projects";
+import { useSessions } from "../../../../state/sessions";
+import { useUi } from "../../../../state/ui";
+import { Icon } from "../../../../ui/Icon";
+import { checkEverything, ProviderLogin, ToolRows } from "../../../onboarding/OnboardingDialog";
+import { SETUP_STEPS, useSetupProgress, type SetupStep } from "../../../onboarding/setupGuide";
+import type { SettingsPane } from "../../registry";
+import "./setup-guide.css";
+
+export function SetupGuidePane() {
+  const t = useT(), api = useApi();
+  const { complete, done, total } = useSetupProgress();
+  const projects = useProjects(s => s.projects);
+  const [selected, select] = useState<SetupStep | null>(null);
+  const active = selected ?? SETUP_STEPS.find(id => !complete[id]) ?? SETUP_STEPS[0];
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const buttons = useRef<Partial<Record<SetupStep, HTMLButtonElement | null>>>({});
+  useEffect(() => {
+    let live = true;
+    setChecking(true);
+    void checkEverything().catch(e => { if (live) setError(errorText(e)); }).finally(() => { if (live) setChecking(false); });
+    return () => { live = false; };
+  }, [api]);
+  const recheck = async () => {
+    setChecking(true); setError("");
+    try { await checkEverything(); } catch (e) { setError(errorText(e)); } finally { setChecking(false); }
+  };
+  // Prefer the current session's project, then a visible project; hidden projects still count for existing scripts.
+  const sid = useUi(s => s.currentSessionId);
+  const currentProject = useSessions(s => sid ? s.byId[sid]?.project_id : undefined);
+  const project = projects.find(p => p.id === currentProject) ?? projects.find(p => !p.hidden) ?? projects[0];
+  return <div className="setup-guide" data-settings-section="setup-guide" data-row="setup-guide">
+    {done === total && <p className="setup-guide-ready" role="status">{t("sg.ready")}</p>}
+    <div className="setup-guide-layout">
+      <nav className="setup-guide-rail" aria-label={t("sg.steps")}>
+        {(["setup", "milestones"] as const).map(section => {
+          const ids = section === "setup" ? SETUP_STEPS.slice(0, 5) : SETUP_STEPS.slice(5);
+          return <section key={section} aria-label={t(`sg.${section}`)}>
+            <div className="setup-guide-section"><h3>{t(`sg.${section}`)}</h3><span className="setup-guide-count">{ids.filter(id => complete[id]).length}/{ids.length}</span></div>
+            <ol className="setup-guide-list">
+              {ids.map(id => <li key={id}><button type="button" className="btn btn-ghost setup-guide-step" aria-current={active === id ? "step" : undefined} aria-describedby={complete[id] ? `sg-done-${id}` : undefined} data-complete={complete[id]} ref={node => { buttons.current[id] = node; }} onClick={() => select(id)} onKeyDown={e => {
+                if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                e.preventDefault();
+                const index = (SETUP_STEPS.indexOf(id) + (e.key === "ArrowDown" ? 1 : -1) + total) % total;
+                buttons.current[SETUP_STEPS[index]!]?.focus();
+              }}><span className="setup-guide-ordinal" aria-hidden="true">{complete[id] ? <Icon name="check" size={12} /> : SETUP_STEPS.indexOf(id) + 1}</span><span className="setup-guide-step-label">{t(`sg.${id}.title`)}</span>{complete[id] && <span id={`sg-done-${id}`} hidden>{t("sg.done")}</span>}</button></li>)}
+            </ol>
+          </section>;
+        })}
+      </nav>
+      <section className="setup-guide-detail" aria-labelledby="setup-guide-step-title">
+        <header><h3 id="setup-guide-step-title">{t(`sg.${active}.title`)}</h3>{complete[active] && <span className="badge badge-outline">{t("sg.done")}</span>}</header>
+        <p className="settings-description">{t(`sg.${active}.description`)}</p>
+        <div className="setup-guide-panel ob-compact">
+          {active === "tools" && <><ToolRows onError={setError} /><button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}><Icon name="refresh" />{t("settings.accounts.refresh")}</button></>}
+          {active === "signin" && <div className="ob-list">{(["claude", "codex"] as const).map(provider => <ProviderLogin key={provider} provider={provider} defaultOnly onError={setError} />)}</div>}
+          {active === "project" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openDialog({ kind: "addProject" })}><Icon name="plus" />{t("sidebar.addProject")}</button>}
+          {active === "notify" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettings("notifications")}><Icon name="bell" />{t("sg.openNotifications")}</button>}
+          {active === "setup-script" && (project ? <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: `repo-${project.id}`, sectionId: "projects.setup" })}><Icon name="folder" />{t("sg.openProjectSettings")}</button> : <p className="settings-description">{t("sg.projectFirst")}</p>)}
+          {active === "parallel" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate({ projectId: currentProject })}><Icon name="branch" />{t("create.title")}</button>}
+          {error && <p role="alert" className="settings-error">{error}</p>}
+        </div>
+      </section>
+    </div>
+  </div>;
+}
+
+export const pane = {
+  id: "setup-guide", group: "setup", icon: "check", order: -1,
+  titleKey: "sg.title", descKey: "sg.description",
+  keywords: ["bắt đầu", "hướng dẫn", "get started", "setup guide", "onboarding"],
+  entries: [{ id: "setup-guide", titleKey: "sg.title", descKey: "sg.description" }],
+  Component: SetupGuidePane,
+} satisfies SettingsPane;

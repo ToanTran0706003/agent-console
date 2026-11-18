@@ -20,7 +20,7 @@ const TOOLS = [
 ] as const satisfies readonly { id: "git" | Provider; name: Key; docs: string | null }[];
 
 /** Reads the tools, then who is logged in under the default login of each tool that is there and under every account. */
-async function checkEverything() {
+export async function checkEverything() {
   const store = useAccounts.getState();
   await Promise.all([store.load(), store.refreshHealth()]);
   const { health, list } = useAccounts.getState();
@@ -31,7 +31,7 @@ async function checkEverything() {
 }
 
 /** A compact provider summary; account selection and management stay in Settings. */
-function ProviderLogin({ provider, onError }: { provider: Provider; onError: (message: string) => void }) {
+export function ProviderLogin({ provider, onError, defaultOnly = false }: { provider: Provider; onError: (message: string) => void; defaultOnly?: boolean }) {
   const t = useT();
   const api = useApi();
   const list = useAccounts(s => s.list);
@@ -43,18 +43,48 @@ function ProviderLogin({ provider, onError }: { provider: Provider; onError: (me
   const system = statuses[statusKey(provider, null)];
   const signed = (entry: typeof system) => typeof entry === "object" && entry.state === "logged_in";
   const fallback = own.find(a => signed(statuses[statusKey(provider, a.config_dir)]));
-  const account = active ?? (signed(system) ? undefined : fallback);
+  const account = active ?? (defaultOnly || signed(system) ? undefined : fallback);
   const entry = account ? statuses[statusKey(provider, account.config_dir)] : system;
   const signedIn = signed(entry);
   const email = typeof entry === "object" ? entry.email : null;
   const reading = (!entry && health?.[provider] !== null) || entry === "checking";
   const label = reading ? t("accounts.status.checking") : signedIn ? email ?? account?.label ?? t("accounts.status.apiKey") : t("a2a.signedOut");
+  const signIn = async () => {
+    if (pending?.url) return api.openLoginUrl(pending.url);
+    const before = new Set(list.map(a => a.id));
+    await useAccounts.getState().login(provider, account?.id);
+    // A new Claude login is isolated. The guide promises a usable default login, so select the one just created.
+    if (defaultOnly && !account) {
+      const added = useAccounts.getState().list.find(a => a.provider === provider && !before.has(a.id));
+      if (added && !added.is_default) await useAccounts.getState().select(provider, added.id);
+    }
+  };
   return <section className="ob-row ob-login" aria-label={t(`status.provider.${provider}`)}>
     <span className="ob-name">{t(`status.provider.${provider}`)}</span>
     <Tooltip content={label}><span className="ob-login-label" tabIndex={0} aria-label={label}>{label}</span></Tooltip>
     {!signedIn ? <button type="button" className="btn btn-outline btn-sm" disabled={reading || health?.[provider] === null || (!!pending && !pending.url)} aria-busy={!!pending}
-      onClick={() => void (pending?.url ? api.openLoginUrl(pending.url) : useAccounts.getState().login(provider, account?.id)).catch(e => onError(errorText(e)))}>{t("a2a.signIn")}</button> : null}
+      onClick={() => void signIn().catch(e => onError(errorText(e)))}>{t("a2a.signIn")}</button> : null}
   </section>;
+}
+
+/** The same tool rows serve the welcome dialog and the persistent setup guide. */
+export function ToolRows({ onError }: { onError: (message: string) => void }) {
+  const t = useT(), api = useApi();
+  const health = useAccounts(s => s.health);
+  return <ul className="ob-list" aria-label={t("onboarding.tools")}>
+    {TOOLS.map(tool => {
+      const version = health?.[tool.id] ?? null;
+      return <li key={tool.id} aria-label={t(tool.name)} className="ob-row">
+        <span className="ob-name">{t(tool.name)}</span>
+        {version !== null ? <Tooltip content={version}><span className="acc-status ok badge badge-success" aria-label={version}>
+          <Icon name="check" size={12} /><span className="acc-status-text">{version}</span>
+        </span></Tooltip> : health !== null ? <>
+          <span className="acc-status badge badge-outline ob-missing"><Icon name="alert" size={12} /><span className="acc-status-text">{t("onboarding.notInstalled")}</span></span>
+          {tool.docs ? <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(tool.docs).catch(e => onError(errorText(e)))}>{t("a2a.installHelp")}</button> : null}
+        </> : null}
+      </li>;
+    })}
+  </ul>;
 }
 
 /**
@@ -66,7 +96,6 @@ function ProviderLogin({ provider, onError }: { provider: Provider; onError: (me
 export function OnboardingDialog(props: { onClose: () => void }) {
   const t = useT();
   const api = useApi();
-  const health = useAccounts(s => s.health);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -119,32 +148,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
           {t("settings.accounts.refresh")}
         </button>
       </div>
-      <ul className="ob-list" aria-label={t("onboarding.tools")}>
-        {TOOLS.map(tool => {
-          const version = health?.[tool.id] ?? null;
-          return (
-            <li key={tool.id} aria-label={t(tool.name)} className="ob-row">
-              <span className="ob-name">{t(tool.name)}</span>
-              {version !== null ? (
-                <Tooltip content={version}>
-                  <span className="acc-status ok badge badge-success" aria-label={version}>
-                    <Icon name="check" size={12} />
-                    <span className="acc-status-text">{version}</span>
-                  </span>
-                </Tooltip>
-              ) : health !== null ? (
-                <>
-                  <span className="acc-status badge badge-outline ob-missing">
-                    <Icon name="alert" size={12} />
-                    <span className="acc-status-text">{t("onboarding.notInstalled")}</span>
-                  </span>
-                  {tool.docs ? <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(tool.docs).catch(e => setError(errorText(e)))}>{t("a2a.installHelp")}</button> : null}
-                </>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      <ToolRows onError={setError} />
       <div className="ob-head">
         <h3>{t("a2a.signIn")}</h3>
       </div>

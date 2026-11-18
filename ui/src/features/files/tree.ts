@@ -4,7 +4,7 @@ import type { GitStatus } from "../../bindings/GitStatus";
 import type { Language } from "../../bindings/Language";
 
 /** One visible row of the Files tab's tree. `open` is for a folder: its entries are (or are being) shown below it. */
-export type Row = { path: string; name: string; kind: FileKind; depth: number; open: boolean };
+export type Row = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean };
 
 /** What the status of the worktree says about the tree: the letter of each changed file, and every folder that holds one. */
 export type Marks = { files: ReadonlyMap<string, string>; dirs: ReadonlySet<string> };
@@ -17,11 +17,12 @@ const compare = (a: string, b: string) => (lower(a) < lower(b) ? -1 : lower(a) >
  * The rows of the lazily loaded tree: the entries of `dir` (the root by default), and right under each open folder the
  * entries of that folder. A folder that is open but whose entries have not arrived yet has none below it.
  */
-export function rowsOf(dirs: Record<string, FileEntry[] | undefined>, open: ReadonlySet<string>, dir = "", depth = 0): Row[] {
+export function rowsOf(dirs: Record<string, FileEntry[] | undefined>, open: ReadonlySet<string>, showGitIgnored = true, dir = "", depth = 0): Row[] {
   return (dirs[dir] ?? []).flatMap(entry => {
+    if (entry.ignored && !showGitIgnored) return [];
     const isOpen = entry.kind === "dir" && open.has(entry.path);
-    const row: Row = { path: entry.path, name: entry.name, kind: entry.kind, depth, open: isOpen };
-    return isOpen ? [row, ...rowsOf(dirs, open, entry.path, depth + 1)] : [row];
+    const row: Row = { ...entry, depth, open: isOpen };
+    return isOpen ? [row, ...rowsOf(dirs, open, showGitIgnored, entry.path, depth + 1)] : [row];
   });
 }
 
@@ -42,10 +43,10 @@ export function rowsOfPaths(paths: readonly string[]): Row[] {
   }
   const walk = (node: Node, prefix: string, depth: number): Row[] => [
     ...[...node.dirs.keys()].sort(compare).flatMap((name): Row[] => [
-      { path: prefix + name, name, kind: "dir", depth, open: true },
+      { path: prefix + name, name, kind: "dir", ignored: false, depth, open: true },
       ...walk(node.dirs.get(name)!, `${prefix}${name}/`, depth + 1),
     ]),
-    ...node.files.sort(compare).map((name): Row => ({ path: prefix + name, name, kind: "file", depth, open: false })),
+    ...node.files.sort(compare).map((name): Row => ({ path: prefix + name, name, kind: "file", ignored: false, depth, open: false })),
   ];
   return walk(root, "", 0);
 }

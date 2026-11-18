@@ -4,6 +4,20 @@ import { FakeApi } from "./fake";
 
 const SID = "s-run";
 
+// S-SE-8
+test("fake ignored folders and descendants carry flags while other entries remain unignored", async () => {
+  const api = new FakeApi();
+  const root = await api.filesList(SID, "");
+  for (const name of ["dist", "node_modules"]) {
+    expect(root.find(entry => entry.name === name)).toMatchObject({ kind: "dir", ignored: true });
+    const children = await api.filesList(SID, name);
+    expect(children.length).toBeGreaterThan(0);
+    expect(children.every(entry => "ignored" in entry && entry.ignored === true)).toBe(true);
+  }
+  expect(root.find(entry => entry.name === "README.md")).toMatchObject({ ignored: false });
+  expect((await api.filesFind(SID, "dist")).paths).toEqual([]);
+});
+
 // S-DT-4
 test("filesList gives the folders first, then the files, by name ignoring case, with paths from the root", async () => {
   const api = new FakeApi();
@@ -11,7 +25,9 @@ test("filesList gives the folders first, then the files, by name ignoring case, 
   expect(root.map(e => [e.name, e.kind])).toEqual([
     ["assets", "dir"],
     ["data", "dir"],
+    ["dist", "dir"],
     ["docs", "dir"],
+    ["node_modules", "dir"],
     ["src", "dir"],
     [".gitignore", "file"],
     ["package.json", "file"],
@@ -19,10 +35,10 @@ test("filesList gives the folders first, then the files, by name ignoring case, 
   ]);
   const queries = await api.filesList(SID, "src/queries");
   expect(queries).toEqual([
-    { name: "orders.sql", path: "src/queries/orders.sql", kind: "file" },
-    { name: "report.sql", path: "src/queries/report.sql", kind: "file" },
+    { name: "orders.sql", path: "src/queries/orders.sql", kind: "file", ignored: false },
+    { name: "report.sql", path: "src/queries/report.sql", kind: "file", ignored: false },
   ]);
-  expect(await api.filesList(SID, "src")).toEqual([{ name: "queries", path: "src/queries", kind: "dir" }]);
+  expect(await api.filesList(SID, "src")).toEqual([{ name: "queries", path: "src/queries", kind: "dir", ignored: false }]);
   expect(await api.filesList(SID, "src/")).toEqual(await api.filesList(SID, "src"));
   expect(api.calls.filter(c => c.name === "filesList").length).toBe(5);
 });

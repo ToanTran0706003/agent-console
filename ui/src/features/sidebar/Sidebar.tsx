@@ -19,6 +19,7 @@ import { SessionCard, cardTree } from "./SessionCard";
 import { SessionMenu } from "./SessionMenu";
 import { workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
+import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
 import "./sidebar.css";
 
@@ -199,6 +200,7 @@ export function Sidebar() {
       </div>
       {menu && menuSession ? <SessionMenu session={menuSession} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null}
       <div className="side-bottom">
+        <SetupGuideSidebarEntry />
         <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} healthIssues={healthIssues} onClick={() => openSettings()} />
         <NavButton
           icon={collapsed ? "chevr" : "chevl"}
