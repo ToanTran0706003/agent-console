@@ -133,7 +133,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const firstUnseen = boundary !== null ? blocks.findIndex(block => keyOf(block) > boundary) : -1;
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const [behind, setBehind] = useState(false);
+  const [behind, setBehind] = useState<number | null>(null);
+  const previousItems = useRef(items);
   const sent = useRef(props.sendCount);
   // ponytail: the newest blocks only; a "Mới" line older than them shows once the reader asks for earlier blocks
   const [limit, setLimit] = useState(PAGE);
@@ -143,25 +144,38 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
+    const previous = previousItems.current;
+    previousItems.current = items;
     const sending = sent.current !== props.sendCount;
     sent.current = props.sendCount;
     if (sending && chat.scroll_on_send) following.current = true;
-    if (following.current) { list.scrollTop = list.scrollHeight - list.clientHeight; setBehind(false); }
-    else setBehind(true);
-  }, [blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
+    if (following.current) {
+      list.scrollTop = list.scrollHeight - list.clientHeight;
+      setBehind(null);
+    } else {
+      let added = 0;
+      // A block's key is the item that opened it. Later events can update that block in place.
+      // compare by seq, not identity: a re-fetch of the same session brings the same items as new objects
+      if (items.length > previous.length && items[previous.length - 1]?.seq === previous.at(-1)?.seq) {
+        const appended = new Set(items.slice(previous.length).map(item => item.seq));
+        for (let i = blocks.length - 1; i >= 0 && appended.has(keyOf(blocks[i]!)); i--) added++;
+      }
+      setBehind(n => (n ?? 0) + added);
+    }
+  }, [items, blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
 
   const onScroll = () => {
     const list = listRef.current;
     if (!list) return;
     following.current = list.scrollHeight - list.scrollTop - list.clientHeight <= NEAR_BOTTOM;
-    if (following.current) setBehind(false);
+    if (following.current) setBehind(null);
   };
   const jump = () => {
     const list = listRef.current;
     if (!list) return;
     list.scrollTop = list.scrollHeight - list.clientHeight;
     following.current = true;
-    setBehind(false);
+    setBehind(null);
     list.focus({ preventScroll: true }); // the pill goes away with the focus on it: the transcript takes it, not the page
   };
   const earlier = () => {
@@ -188,9 +202,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         ))}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>
-      {behind ? (
+      {behind !== null ? (
         <button type="button" className="btn btn-default btn-sm tr-jump" onClick={jump}>
-          {t("transcript.jump")}
+          <Icon name="chevd" size={12} />
+          <span>{behind === 0 ? t("transcript.jump") : t("transcript.jumpCount", { n: behind > 99 ? "99+" : behind })}</span>
         </button>
       ) : null}
     </div>

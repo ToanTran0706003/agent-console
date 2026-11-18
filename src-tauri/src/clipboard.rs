@@ -321,11 +321,10 @@ fn hdrop_paths(bytes: &[u8]) -> Result<Vec<PathBuf>, String> {
         .ok_or_else(invalid)?;
     let wide = bytes[16..20] != [0; 4];
     if wide {
-        let units: Vec<_> = list
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
-        nul_paths(&units, 0, |path| Ok(wide_path(path)))
+        nul_paths(list.as_chunks::<2>().0, [0; 2], |path| {
+            let units: Vec<_> = path.iter().copied().map(u16::from_le_bytes).collect();
+            Ok(wide_path(&units))
+        })
     } else {
         nul_paths(list, 0, ansi_path)
     }
@@ -336,17 +335,29 @@ fn nul_paths<T: PartialEq + Copy>(
     nul: T,
     path_from: impl Fn(&[T]) -> Result<PathBuf, String>,
 ) -> Result<Vec<PathBuf>, String> {
+    const MAX_PATHS: usize = 4_096;
+    const MAX_PATH_UNITS: usize = 1_048_576;
     if list.starts_with(&[nul, nul]) {
         return Ok(Vec::new());
     }
     let mut paths = Vec::new();
     let mut rest = list;
+    let mut remaining = MAX_PATH_UNITS;
     let invalid = || "invalid clipboard file list".to_owned();
     loop {
-        let end = rest
-            .iter()
-            .position(|&unit| unit == nul)
-            .ok_or_else(invalid)?;
+        let allowed = if paths.len() == MAX_PATHS {
+            0
+        } else {
+            remaining
+        };
+        // Look one unit past the path budget to allow the NUL at the boundary.
+        let Some(end) = rest.iter().take(allowed + 1).position(|&unit| unit == nul) else {
+            return Err(if rest.len() > allowed {
+                "too many files on the clipboard".into()
+            } else {
+                invalid()
+            });
+        };
         if end == 0 {
             return if paths.is_empty() {
                 Err(invalid())
@@ -355,6 +366,7 @@ fn nul_paths<T: PartialEq + Copy>(
             };
         }
         paths.push(path_from(&rest[..end])?);
+        remaining -= end;
         rest = &rest[end + 1..];
     }
 }
@@ -404,14 +416,20 @@ fn save_png(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     if !is_png(bytes) {
         return Err("invalid clipboard PNG".into());
     }
-    fs::create_dir_all(dir).map_err(|err| format!("could not create pasted folder: {err}"))?;
+    fs::create_dir_all(dir).map_err(|err| {
+        tracing::warn!(error = %err, "could not create the pasted folder");
+        "could not create the pasted folder".to_owned()
+    })?;
     let path = dir.join(format!("{}.png", ac_core::ids::new_id()));
-    let mut file = fs::File::create_new(&path)
-        .map_err(|err| format!("could not save clipboard PNG: {err}"))?;
+    let mut file = fs::File::create_new(&path).map_err(|err| {
+        tracing::warn!(error = %err, "could not create the pasted image file");
+        "could not save the pasted image".to_owned()
+    })?;
     if let Err(err) = file.write_all(bytes) {
+        tracing::warn!(error = %err, "could not write the pasted image file");
         drop(file);
         let _ = fs::remove_file(&path);
-        return Err(format!("could not save clipboard PNG: {err}"));
+        return Err("could not save the pasted image".into());
     }
     Ok(path)
 }
@@ -478,6 +496,54 @@ mod tests {
 
     // S-CH-4
     #[test]
+    fn bounds_hdrop_entry_count() {
+        for wide in [true, false] {
+            let entry: &[u8] = if wide { &[b'a', 0, 0, 0] } else { b"a\0" };
+            let terminator = if wide { &[0, 0][..] } else { &[0][..] };
+            let mut list = entry.repeat(4096);
+            list.extend_from_slice(terminator);
+            assert_eq!(hdrop_paths(&dropfiles(wide, &list)).unwrap().len(), 4096);
+
+            list.truncate(list.len() - terminator.len());
+            list.extend_from_slice(entry);
+            list.extend_from_slice(terminator);
+            assert_eq!(
+                hdrop_paths(&dropfiles(wide, &list)).map(|paths| paths.len()),
+                Err("too many files on the clipboard".into()),
+                "wide={wide}"
+            );
+        }
+    }
+
+    // S-CH-4
+    #[test]
+    fn bounds_total_hdrop_path_length() {
+        for wide in [true, false] {
+            let unit: &[u8] = if wide { &[b'a', 0] } else { b"a" };
+            let nul = if wide { &[0, 0][..] } else { &[0][..] };
+            let half = unit.repeat(524_288);
+            let mut list = half.clone();
+            list.extend_from_slice(nul);
+            list.extend_from_slice(&half);
+            let boundary = list.len();
+            list.extend_from_slice(nul);
+            list.extend_from_slice(nul);
+            assert_eq!(hdrop_paths(&dropfiles(wide, &list)).unwrap().len(), 2);
+
+            list.truncate(boundary);
+            list.extend_from_slice(unit);
+            list.extend_from_slice(nul);
+            list.extend_from_slice(nul);
+            assert_eq!(
+                hdrop_paths(&dropfiles(wide, &list)).map(|paths| paths.len()),
+                Err("too many files on the clipboard".into()),
+                "wide={wide}"
+            );
+        }
+    }
+
+    // S-CH-4
+    #[test]
     fn reads_empty_hdrop_lists() {
         assert!(hdrop_paths(&dropfiles(true, &[0; 4])).unwrap().is_empty());
         assert!(hdrop_paths(&dropfiles(false, &[0; 2])).unwrap().is_empty());
@@ -531,6 +597,19 @@ mod tests {
         assert_eq!(first.parent(), Some(dir.as_path()));
         assert_eq!(first.extension().unwrap(), "png");
         assert_eq!(fs::read(first).unwrap(), png);
+    }
+
+    // S-CH-4
+    #[test]
+    fn reports_a_fixed_error_when_the_pasted_folder_cannot_be_created() {
+        let temp = TempDir::new();
+        let file = temp.0.join("file");
+        fs::File::create(&file).unwrap();
+
+        assert_eq!(
+            save_png(&file.join("pasted"), b"\x89PNG\r\n\x1a\n").unwrap_err(),
+            "could not create the pasted folder"
+        );
     }
 
     // S-CH-4
