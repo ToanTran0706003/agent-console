@@ -48,6 +48,11 @@ export function AboutSection({ visible }: SectionProps) {
     return () => { live = false; };
   }, [api]);
   const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(errorText(e))); };
+  // The saved folder's failure is said in the diagnostics row, next to its button, not at the top of the pane.
+  const openSavedFolder = (path: string) => {
+    setExportError("");
+    void api.openFolder(path).catch(e => setExportError(errorText(e)));
+  };
   const runExport = async () => {
     setBusy(true);
     try {
@@ -58,6 +63,7 @@ export function AboutSection({ visible }: SectionProps) {
       setExportError("");
       setSaved({ path, size: await api.exportDiagnostics(path) });
     } catch (e) {
+      setSaved(null); // the save dialog can fail too: the earlier result must not stand beside this failure
       setExportError(errorText(e));
     } finally {
       setBusy(false);
@@ -77,10 +83,9 @@ export function AboutSection({ visible }: SectionProps) {
       <button id="about.diagnostics" type="button" className="btn btn-outline btn-sm" disabled={busy} aria-busy={busy} onClick={() => void runExport()}>
         <Icon name="download" /><ChipLabel value={t(busy ? "settings.about.diagnosticsExporting" : "settings.about.diagnosticsExport")} options={[t("settings.about.diagnosticsExport"), t("settings.about.diagnosticsExporting")]} />
       </button>
-      {saved && <>
-        <p role="status" className="settings-description">{t("settings.about.diagnosticsSaved", { size: formatSize(saved.size, language), name: splitPath(saved.path).name })}</p>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => openFolder(splitPath(saved.path).dir)}><Icon name="folder" />{t("details.openFolder")}</button>
-      </>}
+      {/* Always on the page, as a live region has to be there before its text changes; empty it is for screen readers only and takes no room. */}
+      <p role="status" className={saved ? "settings-description" : "sr-only"}>{saved && t("settings.about.diagnosticsSaved", { size: formatSize(saved.size, language), name: splitPath(saved.path).name })}</p>
+      {saved && <button type="button" className="btn btn-outline btn-sm" onClick={() => openSavedFolder(splitPath(saved.path).dir)}><Icon name="folder" />{t("details.openFolder")}</button>}
     </Field>}
   </>;
 }
