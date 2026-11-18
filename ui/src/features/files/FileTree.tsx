@@ -1,9 +1,9 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { LETTERS } from "../changes/FileList";
-import type { Marks, Row } from "./tree";
+import { FOLDER_PAGE, type EntryRow, type Marks, type Row } from "./tree";
 
 /**
  * The rows of the Files tab as an ARIA tree (S-DT-6): one stop for Tab (the row that has the focus, the first row until
@@ -17,13 +17,30 @@ export function FileTree(props: {
   /** The file open in the viewer. */
   openPath: string | null;
   marks: Marks;
-  onActivate(row: Row): void;
-  onMenu(row: Row, at: { x: number; y: number }, anchor?: HTMLElement): void;
+  onActivate(row: EntryRow): void;
+  onMore(dir: string): void;
+  onMenu(row: EntryRow, at: { x: number; y: number }, anchor?: HTMLElement): void;
 }) {
   const { rows, marks } = props;
   const t = useT();
   const [active, setActive] = useState<string | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
+  const moreIndex = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (moreIndex.current === null) return;
+    const row = rows[moreIndex.current];
+    moreIndex.current = null;
+    if (row) {
+      setActive(row.path);
+      elements.current.get(row.path)?.focus();
+    }
+  }, [rows]);
+  const activate = (row: Row, index: number) => {
+    if (row.kind === "more") {
+      moreIndex.current = index;
+      props.onMore(row.dir);
+    } else props.onActivate(row);
+  };
   // the row Tab lands on: the one last used, or the first when that one is gone (a folder was shut over it)
   const stop = rows.some(r => r.path === active) ? active : (rows[0]?.path ?? null);
 
@@ -56,7 +73,7 @@ export function FileTree(props: {
         return handle(() => (row.kind === "dir" && row.open ? props.onActivate(row) : focusRow(parent)));
       case "Enter":
       case " ":
-        return handle(() => props.onActivate(row));
+        return handle(() => activate(row, index));
       case "ContextMenu":
         return handle(() => openMenu(e.currentTarget, row));
       case "F10":
@@ -65,6 +82,7 @@ export function FileTree(props: {
   }
 
   function openMenu(element: HTMLElement, row: Row) {
+    if (row.kind === "more") return;
     const box = element.getBoundingClientRect();
     props.onMenu(row, { x: box.left + 24, y: box.bottom }, element);
   }
@@ -72,6 +90,15 @@ export function FileTree(props: {
   return (
     <div className="fl-tree" role="tree" aria-label={props.label}>
       {rows.map((row, index) => {
+        if (row.kind === "more") return (
+          <div key={row.path} role="treeitem" className="fl-row more" aria-level={row.depth + 1}
+            ref={el => { if (el) elements.current.set(row.path, el); else elements.current.delete(row.path); }}
+            tabIndex={row.path === stop ? 0 : -1} style={{ paddingLeft: `min(${8 + row.depth * 12}px, 50%)` }}
+            onClick={() => activate(row, index)} onKeyDown={e => onKeyDown(e, row, index)}
+            onContextMenu={e => e.preventDefault()}>
+            <span className="fl-gap" aria-hidden="true" />{t("files.more", { n: Math.min(FOLDER_PAGE, row.rest) })}
+          </div>
+        );
         const dir = row.kind === "dir";
         const letter = dir ? undefined : marks.files.get(row.path);
         const look = letter ? (LETTERS[letter] ?? LETTERS.M!) : null;

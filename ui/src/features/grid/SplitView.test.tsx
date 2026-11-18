@@ -12,6 +12,56 @@ import { useOverlayStore } from "../../ui/overlay";
 import { SplitView } from "./SplitView";
 
 beforeEach(() => setLanguage("vi"));
+
+// S-SV-1
+test("grid pages panes and peeks while preserving full counts and focusing the new pane", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const base = api.sessions.find(s => s.id === "s-run")!;
+  api.sessions.splice(0, api.sessions.length, ...Array.from({ length: 30 }, (_, i) => ({ ...base, id: `page-${i}`, title: `Page ${i}` })));
+  const { user } = await renderGrid(api);
+  expect(await panes()).toHaveLength(24);
+  expect(api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(24);
+  expect(screen.getByText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Tất cả/ })).toHaveTextContent("30");
+  await user.click(screen.getByRole("button", { name: "Hiện thêm 6 phiên" }));
+  const list = await panes();
+  expect(list).toHaveLength(30);
+  expect(list[24]!.querySelector(".gp-title")).toHaveFocus();
+  expect(list[24]).toHaveAttribute("data-selected", "true");
+  expect(api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(30);
+  expect(screen.queryByRole("button", { name: /Hiện thêm/ })).toBeNull();
+  expect(screen.getByText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^Đang chạy/ }));
+  await user.click(screen.getByRole("button", { name: /^Tất cả/ }));
+  expect(await panes()).toHaveLength(24);
+  await user.click(screen.getByRole("button", { name: "Hiện thêm 6 phiên" }));
+  act(() => useUi.getState().setHostFilter(base.host_id));
+  expect(await panes()).toHaveLength(24);
+});
+
+// S-SV-1
+test("the eight-pane seed has no more button", async () => {
+  setLanguage("vi");
+  await renderGrid();
+  expect(await panes()).toHaveLength(8);
+  expect(screen.queryByRole("button", { name: /Hiện thêm/ })).toBeNull();
+});
+
+// S-SV-1
+test("changing hosts resets the page before peeking newly visible sessions", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const base = api.sessions.find(s => s.id === "s-run")!;
+  api.sessions.splice(0, api.sessions.length, ...Array.from({ length: 60 }, (_, i) => ({ ...base, id: `host-page-${i}`, host_id: i < 30 ? "local" : "wsl:Ubuntu" })));
+  const { user } = await renderGrid(api);
+  await user.click(screen.getByRole("button", { name: "Hiện thêm 24 phiên" }));
+  expect(await panes()).toHaveLength(48);
+  const before = api.calls.filter(c => c.name === "sessionPeek").length;
+  act(() => useUi.getState().setHostFilter("wsl:Ubuntu"));
+  expect(await panes()).toHaveLength(24);
+  expect(api.calls.filter(c => c.name === "sessionPeek").length - before).toBe(6);
+});
 afterEach(() => vi.useRealTimers());
 
 /**

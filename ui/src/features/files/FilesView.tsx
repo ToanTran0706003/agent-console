@@ -14,7 +14,7 @@ import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { useSessionChanges } from "../changes/useSessionChanges";
 import { FileTree } from "./FileTree";
-import { absolutePath, marksOf, rowsOf, rowsOfPaths, type Row } from "./tree";
+import { absolutePath, FOLDER_PAGE, marksOf, rowsOf, rowsOfPaths, type EntryRow } from "./tree";
 import "./files.css";
 
 /** How long the filter box waits for the typing to pause before it asks the core (ms). */
@@ -61,7 +61,8 @@ export function FilesView(props: { sessionId: string }) {
   const showGitIgnored = useSettings(s => s.settings?.appearance.show_git_ignored ?? true);
   const [query, setQuery] = useState("");
   const found = useFound(api, sessionId, query);
-  const [menu, setMenu] = useState<{ row: Row; x: number; y: number; anchor?: HTMLElement } | null>(null);
+  const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map());
+  const [menu, setMenu] = useState<{ row: EntryRow; x: number; y: number; anchor?: HTMLElement } | null>(null);
 
   useEffect(() => {
     void useFiles.getState().refresh(api, sessionId);
@@ -77,17 +78,17 @@ export function FilesView(props: { sessionId: string }) {
   }, [api, sessionId, changed]);
 
   const marks = useMemo(() => marksOf(status), [status]);
-  const rows = useMemo(() => (found ? rowsOfPaths(found.paths) : rowsOf(dirs, open, showGitIgnored)), [found, dirs, open, showGitIgnored]);
+  const rows = useMemo(() => (found ? rowsOfPaths(found.paths) : rowsOf(dirs, open, showGitIgnored, limits)), [found, dirs, open, showGitIgnored, limits]);
   const openPath = viewer?.kind === "file" && viewer.sessionId === sessionId ? viewer.path : null;
   const shownError = error ?? found?.error ?? null;
 
-  function activate(row: Row) {
+  function activate(row: EntryRow) {
     if (row.kind === "file") useUi.getState().openViewer({ kind: "file", sessionId, path: row.path });
     else if (!found) void useFiles.getState().toggle(api, sessionId, row.path);
   }
 
   const fail = (e: unknown) => flash(errorText(e));
-  const items = (row: Row): MenuItem[] => {
+  const items = (row: EntryRow): MenuItem[] => {
     const full = absolutePath(session?.cwd ?? "", row.path);
     return [
       { kind: "head", label: row.name },
@@ -141,6 +142,7 @@ export function FilesView(props: { sessionId: string }) {
           openPath={openPath}
           marks={marks}
           onActivate={activate}
+          onMore={dir => setLimits(now => new Map(now).set(dir, (now.get(dir) ?? FOLDER_PAGE) + FOLDER_PAGE))}
           onMenu={(row, at, anchor) => setMenu({ row, ...at, anchor })}
         />
         {found && found.paths.length === 0 && found.error === null ? <p className="fl-note">{t("files.noMatch")}</p> : null}
