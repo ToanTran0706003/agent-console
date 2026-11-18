@@ -18,6 +18,7 @@ use {
         net::windows::named_pipe::{
             ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
         },
+        sync::mpsc,
         task::JoinHandle,
         time::{self, Duration, Instant},
     },
@@ -27,6 +28,9 @@ pub const BRIDGE_ARG: &str = "--db-bridge";
 pub const SERVER_NAME: &str = "agent_console_db";
 pub const PIPE_ENV: &str = "AC_DB_BRIDGE_PIPE";
 pub const TOKEN_ENV: &str = "AC_DB_BRIDGE_TOKEN";
+
+#[cfg(windows)]
+const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct BridgeLaunch {
     pub pipe: String,
@@ -145,39 +149,73 @@ pub async fn serve_stdio<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
 
 #[cfg(windows)]
 async fn serve_mcp<P: AsyncRead + AsyncWrite + Unpin>(
-    mut input: impl AsyncBufRead + Unpin,
+    input: impl AsyncBufRead + Unpin,
     mut output: impl AsyncWrite + Unpin,
     pipe: impl Future<Output = io::Result<P>>,
     token: &str,
 ) -> io::Result<()> {
-    let mut pipe = tokio::select! {
-        pipe = async {
-            let mut pipe = pipe.await?;
-            write_json(&mut pipe, &Authentication { token: token.into() }).await?;
-            Ok::<_, io::Error>(BufReader::new(pipe))
-        } => pipe?,
-        ended = input_ended(&mut input) => return ended,
-    };
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let read = tokio::select! {
-            read = input.read_until(b'\n', &mut line) => read?,
-            error = unexpected_pipe_read(&mut pipe) => return Err(error),
-        };
-        if read == 0 {
-            return Ok(());
+    let mut pipe = BufReader::new(pipe.await?);
+    time::timeout(AUTH_TIMEOUT, async {
+        write_json(
+            pipe.get_mut(),
+            &Authentication {
+                token: token.into(),
+            },
+        )
+        .await?;
+        let mut line = Vec::new();
+        if !read_frame(&mut pipe, &mut line, FrameSource::Pipe).await? {
+            return Err(pipe_closed());
         }
-        let reply = tokio::select! {
-            reply = mcp_reply(&line, &mut pipe) => reply?,
-            ended = input_ended(&mut input) => return ended,
-        };
-        if let Some(reply) = reply {
-            tokio::select! {
-                written = write_json(&mut output, &reply) => written?,
-                error = unexpected_pipe_read(&mut pipe) => return Err(error),
-                ended = input_ended(&mut input) => return ended,
+        if !serde_json::from_slice::<Value>(&line).is_ok_and(|ack| ack == json!({"auth":"ok"})) {
+            return Err(invalid_message());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "database bridge authentication timed out",
+        )
+    })??;
+
+    let (send, mut receive) = mpsc::channel(16);
+    tokio::select! {
+        // EOF cancels the current call even when another request is waiting in the queue.
+        biased;
+        ended = queue_stdin(input, send) => ended,
+        served = async {
+            loop {
+                let line = tokio::select! {
+                    line = receive.recv() => match line {
+                        Some(line) => line,
+                        None => return Ok(()),
+                    },
+                    error = unexpected_pipe_read(&mut pipe) => return Err(error),
+                };
+                if let Some(reply) = mcp_reply(&line, &mut pipe).await? {
+                    tokio::select! {
+                        written = write_json(&mut output, &reply) => written?,
+                        error = unexpected_pipe_read(&mut pipe) => return Err(error),
+                    }
+                }
             }
+        } => served,
+    }
+}
+
+#[cfg(windows)]
+async fn queue_stdin(
+    mut input: impl AsyncBufRead + Unpin,
+    send: mpsc::Sender<Vec<u8>>,
+) -> io::Result<()> {
+    loop {
+        let mut line = Vec::new();
+        if !read_frame(&mut input, &mut line, FrameSource::Stdin).await?
+            || send.send(line).await.is_err()
+        {
+            return Ok(());
         }
     }
 }
@@ -234,9 +272,7 @@ async fn mcp_reply(
     {
         return Ok(Some(rpc_error(&Value::Null, -32600, "Invalid Request")));
     }
-    let Some(method) = method
-        .filter(|method| request.get("id").is_some() && !method.starts_with("notifications/"))
-    else {
+    let Some(method) = method.filter(|_| request.get("id").is_some()) else {
         return Ok(None);
     };
     let params = &request["params"];
@@ -271,7 +307,7 @@ async fn mcp_reply(
             };
             write_json(pipe.get_mut(), &call).await?;
             let mut line = Vec::new();
-            if !read_frame(pipe, &mut line).await? {
+            if !read_frame(pipe, &mut line, FrameSource::Pipe).await? {
                 return Err(pipe_closed());
             }
             let reply = serde_json::from_slice(&line).map_err(|_| invalid_message())?;
@@ -324,30 +360,52 @@ async fn write_json(
 }
 
 #[cfg(windows)]
+#[derive(PartialEq, Eq)]
+enum FrameSource {
+    Pipe,
+    Stdin,
+}
+
+#[cfg(windows)]
 async fn read_frame(
-    pipe: &mut (impl AsyncBufRead + Unpin),
+    input: &mut (impl AsyncBufRead + Unpin),
     line: &mut Vec<u8>,
+    source: FrameSource,
 ) -> io::Result<bool> {
     const MAX_FRAME_BYTES: usize = 1024 * 1024;
     line.clear();
+    let mut discarding = false;
     loop {
-        let available = pipe.fill_buf().await?;
+        let available = input.fill_buf().await?;
         if available.is_empty() {
-            return if line.is_empty() {
-                Ok(false)
-            } else {
+            return if source == FrameSource::Pipe && !line.is_empty() {
                 Err(invalid_message())
+            } else {
+                Ok(false)
             };
         }
         let newline = available.iter().position(|&byte| byte == b'\n');
         let len = newline.unwrap_or(available.len());
-        if len > MAX_FRAME_BYTES - line.len() {
-            return Err(invalid_message());
+        if !discarding {
+            if len > MAX_FRAME_BYTES - line.len() {
+                if source == FrameSource::Pipe {
+                    return Err(invalid_message());
+                }
+                eprintln!(
+                    "Database bridge: dropping stdin line larger than {MAX_FRAME_BYTES} bytes"
+                );
+                line.clear();
+                discarding = true;
+            } else {
+                line.extend_from_slice(&available[..len]);
+            }
         }
-        line.extend_from_slice(&available[..len]);
-        pipe.consume(len + usize::from(newline.is_some()));
+        input.consume(len + usize::from(newline.is_some()));
         if newline.is_some() {
-            return Ok(true);
+            if !discarding {
+                return Ok(true);
+            }
+            discarding = false;
         }
     }
 }
@@ -381,7 +439,14 @@ pub struct BridgeServer {
     #[cfg(windows)]
     handler: ToolHandler,
     #[cfg(windows)]
-    sessions: Mutex<HashMap<String, SessionPipe>>,
+    registry: Mutex<BridgeRegistry>,
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct BridgeRegistry {
+    closed: bool,
+    sessions: HashMap<String, SessionPipe>,
 }
 
 #[cfg(windows)]
@@ -402,14 +467,14 @@ impl BridgeServer {
             #[cfg(windows)]
             handler,
             #[cfg(windows)]
-            sessions: Mutex::default(),
+            registry: Mutex::default(),
         }
     }
 
     /// Register in the app's Tokio runtime context.
     #[cfg(windows)]
     pub fn register(&self, session_id: &str) -> CoreResult<BridgeLaunch> {
-        self.register_pipe(session_id, pipe_name(), Duration::from_secs(5))
+        self.register_pipe(session_id, pipe_name(), AUTH_TIMEOUT)
     }
 
     #[cfg(windows)]
@@ -419,8 +484,13 @@ impl BridgeServer {
         pipe: String,
         auth_timeout: Duration,
     ) -> CoreResult<BridgeLaunch> {
+        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        if registry.closed {
+            return Err(
+                io::Error::new(io::ErrorKind::BrokenPipe, "database bridge server closed").into(),
+            );
+        }
         let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
-        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         let listener = create_pipe(&pipe)?;
         let token = crate::ids::secret_token();
         let handler = self.handler.clone();
@@ -429,7 +499,9 @@ impl BridgeServer {
         let task = runtime.spawn(async move {
             let _ = serve_pipe(listener, &id, expected, auth_timeout, &handler).await;
         });
-        sessions.insert(session_id.to_owned(), SessionPipe(task));
+        registry
+            .sessions
+            .insert(session_id.to_owned(), SessionPipe(task));
         Ok(BridgeLaunch { pipe, token })
     }
 
@@ -440,9 +512,10 @@ impl BridgeServer {
 
     pub fn unregister(&self, session_id: &str) {
         #[cfg(windows)]
-        self.sessions
+        self.registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .sessions
             .remove(session_id);
         #[cfg(not(windows))]
         let _ = session_id;
@@ -450,10 +523,11 @@ impl BridgeServer {
 
     pub(crate) fn close_all(&self) {
         #[cfg(windows)]
-        self.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        {
+            let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            registry.closed = true;
+            registry.sessions.clear();
+        }
     }
 }
 
@@ -588,7 +662,11 @@ async fn serve_authenticated(
     let mut pipe = BufReader::new(pipe);
     let mut line = Vec::new();
     let authenticated = matches!(
-        time::timeout(auth_timeout, read_frame(&mut pipe, &mut line)).await,
+        time::timeout(
+            auth_timeout,
+            read_frame(&mut pipe, &mut line, FrameSource::Pipe)
+        )
+        .await,
         Ok(Ok(true))
     ) && serde_json::from_slice::<Authentication<'_>>(&line)
         .is_ok_and(|auth| token_matches(token, &auth.token));
@@ -596,7 +674,8 @@ async fn serve_authenticated(
         tracing::warn!("database bridge authentication failed");
         return Ok(());
     }
-    while read_frame(&mut pipe, &mut line).await? {
+    write_json(pipe.get_mut(), &json!({"auth":"ok"})).await?;
+    while read_frame(&mut pipe, &mut line, FrameSource::Pipe).await? {
         let call: PipeCall = serde_json::from_slice(&line).map_err(|_| invalid_message())?;
         let call = handler(ToolCall {
             session_id: session_id.to_owned(),
@@ -717,6 +796,98 @@ mod tests {
 
         // S-DB-4
         #[tokio::test]
+        async fn stdio_skips_an_oversized_line_and_answers_the_next_ping() {
+            let (pipe, _app) = duplex_pipe(
+                "s",
+                "token",
+                Duration::from_secs(5),
+                Arc::new(|_| panic!("ping should not call the app")),
+            );
+            let (client, bridge) = duplex(8192);
+            let (read, mut write) = tokio::io::split(client);
+            let (input, output) = tokio::io::split(bridge);
+            let task = tokio::spawn(serve_mcp(
+                BufReader::new(input),
+                output,
+                std::future::ready(Ok(pipe)),
+                "token",
+            ));
+            timeout(Duration::from_secs(5), async {
+                let chunk = [b'x'; 8192];
+                for _ in 0..128 {
+                    write.write_all(&chunk).await.unwrap();
+                }
+                write.write_all(b"x").await.unwrap();
+                write.write_all(b"\n").await.unwrap();
+                send(&mut write, json!({"jsonrpc":"2.0","id":1,"method":"ping"})).await;
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                incoming(&mut BufReader::new(read)).await,
+                json!({"jsonrpc":"2.0","id":1,"result":{}})
+            );
+            write.shutdown().await.unwrap();
+            task.await.unwrap().unwrap();
+        }
+
+        async fn require_auth_ack(close_pipe: bool) {
+            let (pipe, app) = duplex(8192);
+            let mut app = BufReader::new(app);
+            let (client, bridge) = duplex(8192);
+            let (read, mut write) = tokio::io::split(client);
+            let (input, output) = tokio::io::split(bridge);
+            let mut read = BufReader::new(read);
+            let task = tokio::spawn(serve_mcp(
+                BufReader::new(input),
+                output,
+                std::future::ready(Ok(pipe)),
+                "token",
+            ));
+            for (id, method) in ["initialize", "ping", "tools/list"].into_iter().enumerate() {
+                send(&mut write, json!({"jsonrpc":"2.0","id":id,"method":method})).await;
+            }
+            assert_eq!(incoming(&mut app).await, json!({"token":"token"}));
+            if close_pipe {
+                // Leave the pipe open briefly so queued requests are present before it closes.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                drop(app);
+            }
+            let mut reply = String::new();
+            timeout(Duration::from_secs(6), read.read_line(&mut reply))
+                .await
+                .expect("the bridge must close stdout after authentication fails")
+                .unwrap();
+            assert!(reply.is_empty(), "MCP replied before auth ACK: {reply}");
+            let error = timeout(Duration::from_secs(1), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(
+                error.kind(),
+                if close_pipe {
+                    io::ErrorKind::BrokenPipe
+                } else {
+                    io::ErrorKind::TimedOut
+                }
+            );
+        }
+
+        // S-DB-4
+        #[tokio::test]
+        async fn stdio_times_out_without_auth_ack_and_sends_no_reply() {
+            require_auth_ack(false).await;
+        }
+
+        // S-DB-4
+        #[tokio::test]
+        async fn stdio_sends_no_reply_when_the_pipe_closes_before_auth_ack() {
+            require_auth_ack(true).await;
+        }
+
+        // S-DB-4
+        #[tokio::test]
         async fn stdio_claude_and_codex_sequences() {
             let handler: ToolHandler = Arc::new(|call| {
                 Box::pin(async move {
@@ -773,6 +944,17 @@ mod tests {
                     json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
                 )
                 .await;
+                for notification_id in [json!("notification-1"), Value::Null] {
+                    send(
+                        &mut write,
+                        json!({"jsonrpc":"2.0","id":notification_id,"method":"notifications/initialized"}),
+                    )
+                    .await;
+                    assert_eq!(
+                        incoming(&mut read).await,
+                        json!({"jsonrpc":"2.0","id":notification_id,"error":{"code":-32601,"message":"Method not found"}})
+                    );
+                }
                 id += 1;
                 send(&mut write, json!({"jsonrpc":"2.0","id":id,"method":"tools/list","params":{"_meta":{"progressToken":3}}})).await;
                 let reply = incoming(&mut read).await;
@@ -849,6 +1031,14 @@ mod tests {
             }
         }
 
+        async fn authenticate_pipe(
+            pipe: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>,
+            token: &str,
+        ) {
+            send(pipe.get_mut(), json!({"token":token})).await;
+            assert_eq!(incoming(pipe).await, json!({"auth":"ok"}));
+        }
+
         async fn call_pipe(read: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>) -> Value {
             send(
                 read.get_mut(),
@@ -864,7 +1054,7 @@ mod tests {
             let handler: ToolHandler =
                 Arc::new(|call| Box::pin(async move { Ok(json!(call.session_id)) }));
             let server = BridgeServer::new(handler.clone());
-            assert!(server.sessions.lock().unwrap().is_empty());
+            assert!(server.registry.lock().unwrap().sessions.is_empty());
             let a = server.register("a").unwrap();
             let b = server.register("b").unwrap();
             assert!(a.pipe != b.pipe, "sessions must use distinct pipes");
@@ -873,7 +1063,7 @@ mod tests {
                 let (client, _task) =
                     duplex_pipe(id, token, Duration::from_secs(5), handler.clone());
                 let mut client = BufReader::new(client);
-                send(client.get_mut(), json!({"token":token})).await;
+                authenticate_pipe(&mut client, token).await;
                 assert_eq!(call_pipe(&mut client).await, json!({"ok":id}));
             }
             let open = |name: &str| ClientOptions::new().write(false).open(name);
@@ -886,7 +1076,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(open(&a.pipe).is_err());
-            assert!(server.sessions.lock().unwrap().contains_key("b"));
+            assert!(server.registry.lock().unwrap().sessions.contains_key("b"));
         }
 
         async fn expect_closed(read: &mut (impl AsyncBufRead + Unpin)) {
@@ -979,7 +1169,7 @@ mod tests {
                 );
                 let mut client = BufReader::new(client);
                 if authenticated {
-                    send(client.get_mut(), json!({"token":"token"})).await;
+                    authenticate_pipe(&mut client, "token").await;
                     assert_eq!(call_pipe(&mut client).await, json!({"ok":"db_list_tables"}));
                 }
                 // Rejection need not wait for a newline or a writer to finish.
@@ -1025,7 +1215,25 @@ mod tests {
             assert!(server
                 .register_pipe("s", name, Duration::from_secs(5))
                 .is_err());
-            assert!(server.sessions.lock().unwrap().is_empty());
+            assert!(server.registry.lock().unwrap().sessions.is_empty());
+        }
+
+        // S-DB-4
+        #[tokio::test]
+        async fn registration_after_close_all_does_not_create_a_pipe() {
+            let server = BridgeServer::new(Arc::new(|_| panic!("bridge server is closed")));
+            server.close_all();
+            let name = pipe_name();
+            assert!(
+                server
+                    .register_pipe("s", name.clone(), Duration::from_secs(5))
+                    .is_err(),
+                "registration must fail after close_all"
+            );
+            let _unused_pipe = ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(&name)
+                .expect("registration must not create a pipe after close_all");
         }
 
         // S-DB-4
@@ -1131,7 +1339,7 @@ mod tests {
 
         // S-DB-4
         #[tokio::test]
-        async fn stdin_eof_ends_the_bridge_during_a_tool_call() {
+        async fn stdin_eof_ends_the_bridge_during_a_tool_call_with_a_queued_request() {
             let called = Arc::new(tokio::sync::Notify::new());
             let signal = called.clone();
             let (pipe, app) = duplex_pipe(
@@ -1158,10 +1366,11 @@ mod tests {
             timeout(Duration::from_secs(2), called.notified())
                 .await
                 .unwrap();
+            send(&mut client, json!({"jsonrpc":"2.0","id":2,"method":"ping"})).await;
             client.shutdown().await.unwrap();
-            timeout(Duration::from_secs(2), bridge)
+            timeout(Duration::from_secs(1), bridge)
                 .await
-                .unwrap()
+                .expect("stdin EOF must end the bridge even with a queued request")
                 .unwrap()
                 .unwrap();
             timeout(Duration::from_secs(2), app)
