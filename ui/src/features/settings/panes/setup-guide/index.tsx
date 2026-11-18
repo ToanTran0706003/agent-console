@@ -80,16 +80,16 @@ export function SetupGuidePane() {
                 const chosen = settings?.default_agent === agent;
                 const tabAgent = focusedAgent ?? (settings?.default_agent === "codex" ? "codex" : "claude");
                 return <div key={agent} className="setup-guide-agent-option">
-                  <button type="button" role="radio" aria-checked={chosen} className="btn btn-outline setup-guide-agent-tile" tabIndex={tabAgent === agent ? 0 : -1} ref={node => { agentButtons.current[index] = node; }} onFocus={() => focusAgent(agent)} onClick={() => { select("agent"); void save({ default_agent: agent }); }} onKeyDown={e => {
+                  <button type="button" role="radio" aria-label={t(`agent.${agent}`)} aria-describedby={`sg-agent-status-${agent}`} aria-checked={chosen} className="btn btn-outline setup-guide-agent-tile" tabIndex={tabAgent === agent ? 0 : -1} ref={node => { agentButtons.current[index] = node; }} onFocus={() => focusAgent(agent)} onClick={() => { select("agent"); void save({ default_agent: agent }); }} onKeyDown={e => {
                     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
                     e.preventDefault();
                     agentButtons.current[1 - index]?.focus();
                   }}>
-                    <span>{t(`agent.${agent}`)}</span>
+                    <span className="setup-guide-agent-name">{t(`agent.${agent}`)}</span>
+                    <span id={`sg-agent-status-${agent}`} className={version ? "setup-guide-agent-version" : "badge badge-outline ob-missing"}>{!version && <Icon name="alert" size={12} />}{version || t("sg.agent.notFound")}</span>
                     <span className="setup-guide-agent-selection" aria-hidden={!chosen}><Icon name="check" size={12} />{t("sg.agent.selected")}</span>
                   </button>
                   <div className="setup-guide-agent-status">
-                    <span className={version ? "setup-guide-agent-version" : "badge badge-outline ob-missing"}>{!version && <Icon name="alert" size={12} />}{version || t("sg.agent.notFound")}</span>
                     {!version && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setError(errorText(e)))}><Icon name="external-link" />{t("a2a.installHelp")}</button>}
                   </div>
                 </div>;
