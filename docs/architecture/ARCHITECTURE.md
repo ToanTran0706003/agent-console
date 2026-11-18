@@ -11,6 +11,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Async runtime | tokio (`full`) | 1.x | process I/O, timers |
 | Storage | SQLite via `rusqlite` (`bundled`) + `rusqlite_migration` | rusqlite 0.32+ | one file, no server |
 | PostgreSQL client | `tokio-postgres` | 0.7 | asynchronous server connections on the core runtime |
+| PostgreSQL row stream | `futures-util` (`default-features = false`) | 0.3 | polls `tokio-postgres`'s row stream so a run drops rows past its cap instead of holding them; already in the graph through `tokio-postgres` (user approved 18/11) |
 | PostgreSQL TLS adapter | `postgres-native-tls` | 0.5 | connects the PostgreSQL driver to the native TLS backend |
 | Native TLS | `native-tls` | 0.2 | uses the Windows certificate store for verified PostgreSQL connections |
 | PostgreSQL credentials | `keyring` (`windows-native`) | 3 | stores saved passwords in Windows Credential Manager |
