@@ -69,7 +69,8 @@
 .settings-swatch[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 2px; }
 .settings-shortcuts { width: 100%; border-collapse: collapse; }
 .settings-shortcuts th, .settings-shortcuts td { padding: 14px 0; border-top: 1px solid var(--border); text-align: left; font-size: 14px; line-height: 20px; font-weight: 500; }
-.settings-shortcuts tr:first-child > * { border-top: 0; }
+.settings-shortcuts tr > * { border-top: 0; }
+.settings-shortcuts :where(tr:not([hidden])) ~ tr > * { border-top: 1px solid var(--border); }
 .settings-shortcuts td { text-align: right; width: 160px; }
 .settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius-md); color: var(--destructive-text); background: color-mix(in srgb, var(--destructive) 8%, transparent); font-size: 12px; line-height: 16px; }
 .settings-confirm > span { flex-basis: 100%; }

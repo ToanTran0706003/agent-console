@@ -760,6 +760,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "db.constraint.check": "Kiểm tra",
   "db.constraint.exclusion": "Loại trừ",
   "settings.shortcut.open-database": "Mở Cơ sở dữ liệu",
+  "settings.shortcut.settings.search": "Tìm trong cài đặt",
   "db.conn.newTitle": "Kết nối mới",
   "db.conn.editTitle": "Sửa kết nối",
   "db.conn.uri": "Dán chuỗi kết nối",
