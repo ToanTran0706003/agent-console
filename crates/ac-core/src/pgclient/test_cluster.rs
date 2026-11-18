@@ -172,6 +172,11 @@ fn start(bin: &Path) -> TestCluster {
         "initdb: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // Every role is trusted except `ac_password`, which a test creates to see the password reach the server.
+    let hba = data.join("pg_hba.conf");
+    let trusted = fs::read_to_string(&hba).expect("read pg_hba.conf");
+    let locked = "host all ac_password 127.0.0.1/32 scram-sha-256\n";
+    fs::write(&hba, format!("{locked}{trusted}")).expect("write pg_hba.conf");
 
     let mut failure = String::new();
     for _ in 0..3 {

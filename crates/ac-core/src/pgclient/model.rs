@@ -326,7 +326,10 @@ impl From<tokio_postgres::Error> for DbError {
             DbErrorKind::Timeout
         } else if message.starts_with("error performing TLS handshake") {
             DbErrorKind::Tls
-        } else if message.starts_with("authentication error") {
+        } else if message.starts_with("authentication error")
+            // The server asked for a password and none is saved.
+            || message == "invalid configuration: password missing"
+        {
             DbErrorKind::Auth
         } else if message.starts_with("error connecting to server")
             || message.starts_with("error communicating with the server")
