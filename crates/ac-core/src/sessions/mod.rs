@@ -1017,7 +1017,6 @@ mod team_tests {
         (service, db, sink, dir, project.id)
     }
 
-    // S-TEAM-5
     #[test]
     fn worker_requires_a_team_lead() {
         let (svc, _db, sink, _dir, project_id) = team_service();
@@ -1046,7 +1045,6 @@ mod team_tests {
         assert_eq!(sink.events().len(), events);
     }
 
-    // S-TEAM-5
     #[test]
     fn stale_worker_append_and_save_after_lead_deleted() {
         let (svc, db, _sink, _dir, project_id) = team_service();
@@ -1086,7 +1084,6 @@ mod team_tests {
         assert_eq!(queries::transcript(&conn, &worker.id).unwrap(), [item]);
     }
 
-    // S-TEAM-5
     #[test]
     fn deleting_lead_emits_orphaned_worker_changes() {
         let (svc, _db, sink, _dir, project_id) = team_service();

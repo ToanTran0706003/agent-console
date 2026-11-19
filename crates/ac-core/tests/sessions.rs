@@ -75,7 +75,6 @@ fn migration_0017_on_db_at_0015() {
     );
 }
 
-// S-TEAM-1
 #[test]
 fn create_team_lead_round_trips() {
     let (_dir, svc, sink, p, db) = folder_with(Arc::new(NoopRuntime));
@@ -119,7 +118,6 @@ fn create_team_lead_round_trips() {
     );
 }
 
-// S-TEAM-1
 #[test]
 fn blank_cannot_lead_team() {
     let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));

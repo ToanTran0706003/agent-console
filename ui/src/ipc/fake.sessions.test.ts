@@ -3,7 +3,6 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import { FakeApi } from "./fake";
 import { defaultProjectWorkflow, defaultSeed } from "./seed";
 
-// S-TEAM-1
 test("create rejects a blank team lead without adding a session or emitting events", async () => {
   const api = new FakeApi();
   const before = structuredClone(api.sessions);
@@ -17,7 +16,6 @@ test("create rejects a blank team lead without adding a session or emitting even
   expect(session.id).toBe("new-s-1");
 });
 
-// S-TEAM-1
 test("create passes the team flag through as a lead only", async () => {
   const api = new FakeApi();
   for (const team of [true, false, undefined]) {
