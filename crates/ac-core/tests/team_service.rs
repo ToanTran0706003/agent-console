@@ -2227,6 +2227,8 @@ fn a_replaced_lead_agent_loses_its_waiting_requests_and_queue() {
 fn the_user_reads_and_the_worker_gets_text_without_control_or_bidi_characters() {
     let f = Fixture::new();
     f.limits(1, 8);
+    // only this test's own tick starts the queued worker: the background tick may not pick it first
+    f.core.team.set_tick_every(Duration::from_secs(3600));
     let lead = f.lead();
     let first = f.create_in_thread(&lead, worker_args("First", "One.", false));
     let request = f.wait_for_request();
@@ -3651,4 +3653,67 @@ fn view_of_idle_lead_is_zeroed() {
     // what is not a lead has no team view
     let plain = f.create(false, AgentKind::Claude);
     assert!(f.core.team.view(&plain.id).is_err());
+}
+
+// S-TEAM-11
+#[test]
+fn retry_keeps_a_read_only_worker_read_only() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Review", "Read the code.", false))
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    assert_eq!(old.permission_mode, PermissionMode::Plan);
+    fail(&f, &old.id);
+    let new = f.core.team.retry(&old.id, Some(AgentKind::Claude)).unwrap();
+    assert_eq!(new.permission_mode, PermissionMode::Plan);
+    assert_eq!(
+        new.worktree.as_ref().unwrap().branch,
+        format!("team/{}/2-review", lead.creature)
+    );
+}
+
+// S-TEAM-11
+#[test]
+fn a_second_click_on_a_worker_being_switched_is_refused() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", false),
+        )
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    fail(&f, &old.id);
+    // the user clicks again in the gap before the first switch has started its worker
+    let second = Arc::new(std::sync::Mutex::new(None));
+    let (team, old_id, kept) = (Arc::downgrade(&f.core.team), old.id.clone(), second.clone());
+    let clicked = AtomicBool::new(false);
+    f.core.team.set_before_spawn(move || {
+        if !clicked.swap(true, Ordering::SeqCst) {
+            let reply = team
+                .upgrade()
+                .unwrap()
+                .retry(&old_id, Some(AgentKind::Claude));
+            *kept.lock().unwrap() = Some(reply);
+        }
+    });
+    let new = f.core.team.retry(&old.id, Some(AgentKind::Claude)).unwrap();
+    let second = second.lock().unwrap().take().expect("the second click");
+    assert!(
+        matches!(&second, Err(CoreError::Conflict(text)) if text == "this worker is already being retried"),
+        "{second:?}"
+    );
+    assert_eq!(f.workers().len(), 2, "one replacement, not two");
+    assert_eq!(new.title, format!("{}-w2", lead.creature));
+    // the worker is free again when the call ends: the user may switch it once more
+    f.core.team.set_before_spawn(|| {});
+    assert!(f.core.team.retry(&old.id, Some(AgentKind::Claude)).is_ok());
+    assert_eq!(f.workers().len(), 3);
 }
