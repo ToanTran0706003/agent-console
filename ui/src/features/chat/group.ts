@@ -279,12 +279,17 @@ export function pendingRequestId(items: TranscriptItem[] | undefined): string | 
 
 /** A notice that starts with `notice.` is an i18n key; any other notice text is shown as it is. */
 export function noticeText(text: string, t: Translate): string {
-  return text.startsWith("notice.") ? t(text as Key) : text;
+  if (!text.startsWith("notice.")) return text;
+  const separator = text.indexOf("|");
+  if (separator === -1) return t(text as Key);
+  const key = text.slice(0, separator) as Key;
+  const translated = t(key, { handle: text.slice(separator + 1) });
+  return translated === key ? text : translated;
 }
 
 /** Agent errors keep translated UI prose separate from the CLI/OS diagnostic. */
 export function agentError(message: string, t: Translate): { title: string; detail: string | null } {
   return message.startsWith("notice.")
-    ? { title: t(message as Key), detail: null }
+    ? { title: noticeText(message, t), detail: null }
     : { title: t("error.agent"), detail: message.trim() || null };
 }

@@ -1,0 +1,27 @@
+import { expect, test } from "vitest";
+import { agentError, noticeText } from "./group";
+import { setLanguage, t } from "../../i18n";
+
+test("notice and agent errors split only the first pipe", () => {
+  for (const [lang, expected] of [["vi", "Không khởi động được w3|detail"], ["en", "Could not start w3|detail"]] as const) {
+    setLanguage(lang);
+    expect(noticeText("notice.team_worker_start_failed|w3|detail", t)).toBe(expected);
+    expect(agentError("notice.team_worker_start_failed|w3|detail", t)).toEqual({ title: expected, detail: null });
+    expect(noticeText("notice.team_app_closed", t)).toBe(t("notice.team_app_closed"));
+    expect(noticeText("notice.unknown", t)).toBe("notice.unknown");
+    expect(noticeText("notice.unknown|w3", t)).toBe("notice.unknown|w3");
+    expect(agentError("notice.unknown|w3", t)).toEqual({ title: "notice.unknown|w3", detail: null });
+    expect(noticeText("raw|text", t)).toBe("raw|text");
+    expect(agentError(" raw|text ", t)).toEqual({ title: t("error.agent"), detail: "raw|text" });
+  }
+});
+
+test("team MCP agent errors translate in both languages", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLanguage(lang);
+    for (const key of ["notice.team_mcp_name_taken", "notice.team_mcp_unreadable"]) {
+      expect(agentError(key, t)).toEqual({ title: t(key), detail: null });
+      expect(t(key)).not.toBe(key);
+    }
+  }
+});

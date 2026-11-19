@@ -43,8 +43,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::worktree;
 use crate::ids::new_id;
 use crate::model::{
-    AgentKind, CreateSessionInput, Project, Repo, SendOutcome, Session, SessionState, Settings,
-    TeamRole,
+    AgentKind, CreateSessionInput, Project, Repo, SendOutcome, Session, SessionMode, SessionState,
+    Settings, TeamRole,
 };
 use crate::projects::ProjectService;
 use crate::sessions::runtime::SessionRuntime;
@@ -92,6 +92,8 @@ const MCP_JSON_MAX: u64 = 1 << 20;
 const IDLE_SLEEP: Duration = Duration::from_secs(60);
 /// The tool error of a request for a worker while the team's token budget is used up (S-TEAM-11).
 const PAUSED: &str = "team paused: budget reached";
+/// What a worker is told when its user lets it go on where it stopped (S-TEAM-11).
+const CONTINUE: &str = "Continue the task where you stopped.";
 /// The tool error of a worker that was admitted before the team was stopped (or its lead's agent ended): it never starts.
 const STOPPED: &str = "the team was stopped";
 /// `team_wait` calls of one lead that may block at the same time. A call holds a thread of the app until its wait ends,
@@ -182,6 +184,8 @@ struct Queued {
     starting: bool,
     /// The lead's generation when the call that asked for this worker began: a team stopped since does not start it.
     generation: u64,
+    /// The user asked for it (a retry), not the lead: the lead's agent need not run, and the worker is never queued.
+    user: bool,
 }
 
 impl Queued {
@@ -337,6 +341,8 @@ struct State {
     ledgers: HashMap<String, Ledger>,
     /// Counts the generations handed out, so that none is given twice.
     epoch: u64,
+    /// Workers a retry is working on right now: a tile clicked twice does not make two replacements.
+    retrying: HashSet<String>,
 }
 
 impl State {
@@ -466,6 +472,18 @@ impl Drop for Held<'_> {
                 counts.remove(&self.lead_id);
             }
         }
+    }
+}
+
+/// A worker a retry is working on, until dropped. Never create or drop one while `State` is locked.
+struct Retrying<'a> {
+    team: &'a TeamService,
+    id: &'a str,
+}
+
+impl Drop for Retrying<'_> {
+    fn drop(&mut self) {
+        self.team.lock().retrying.remove(self.id);
     }
 }
 
@@ -874,6 +892,127 @@ impl TeamService {
         stopped
     }
 
+    /// What the user's "Chạy lại" and "Đổi sang Claude/Codex" do to a worker (S-TEAM-11): the tile asks, not the lead.
+    /// - Without an agent the worker goes on where it stopped. It wakes as its user's own wake does, with no limit and no
+    ///   budget in the way (a worker its user wakes keeps running while the team is paused), and is told to continue; a
+    ///   worker at work gets that line after its turn, as every message does.
+    /// - With an agent the worker is put to sleep and stays a sleeping worker of its lead, and a new worker takes its
+    ///   place with its task and title, created as the lead's would be: its number, branch and permission mode, the
+    ///   limits and the budget. The task is read from the stored transcript, so a worker of an earlier run can be
+    ///   switched. The user is answered now: a worker that cannot start at once is refused with the limit that stops
+    ///   it, never queued.
+    ///
+    /// The session that goes on: the worker that was woken, or the new one.
+    pub fn retry(&self, worker_id: &str, agent: Option<AgentKind>) -> Result<Session> {
+        // Closing: the agents end and keep the state restart recovery needs; nothing may start or change it now.
+        if self.is_stopped() {
+            return Err(CoreError::Invalid("the app is closing".into()));
+        }
+        let worker = self.sessions.get(worker_id)?;
+        let Some(TeamRole::Worker { lead_id }) = worker.team.clone() else {
+            return Err(CoreError::Invalid("not a team worker".into()));
+        };
+        let lead = self.lead_session(&lead_id)?;
+        if worker.mode != SessionMode::Chat {
+            return Err(CoreError::Invalid(
+                "only a chat worker can be retried".into(),
+            ));
+        }
+        // A second click on the tile, while the first call still works on it, is told so.
+        if !self.lock().retrying.insert(worker.id.clone()) {
+            return Err(CoreError::Conflict(
+                "this worker is already being retried".into(),
+            ));
+        }
+        let _busy = Retrying {
+            team: self,
+            id: &worker.id,
+        };
+        let session = match agent {
+            None => self
+                .chat
+                .send(&worker.id, CONTINUE, Vec::new(), false)
+                .and_then(|_| self.sessions.get(&worker.id)),
+            Some(agent) => self.replace(&lead, &worker, agent),
+        };
+        // Told whatever came of it: the old worker may sleep although its replacement was refused.
+        self.emit_changed(&lead.id);
+        session
+    }
+
+    /// `retry` with an agent: the worker sleeps and another one does its task.
+    fn replace(&self, lead: &Session, old: &Session, agent: AgentKind) -> Result<Session> {
+        if agent == AgentKind::Blank {
+            return Err(CoreError::Invalid("a worker needs an agent".into()));
+        }
+        // Everything that can say no does so before the old worker is touched.
+        self.check_not_paused(&lead.id)?;
+        let project = self.projects.get(&lead.project_id)?;
+        let handle = self.handle_of(lead, old);
+        let args = CreateWorkerArgs {
+            title: clean(&self.title_of(lead, old, handle.as_deref()), false),
+            agent,
+            task: clean(&self.task_of(&old.id)?, true),
+            edit: was_editing(lead, old),
+        };
+        let generation = self.lock().generation(&lead.id);
+        // The old worker stays, asleep and stopped on purpose (a message of the lead does not wake it); its place is free
+        // for the new one.
+        self.chat.sleep(&old.id)?;
+        if let Some(handle) = &handle {
+            // The lead asking for the same job again is a new job.
+            self.lock().forget_attempts(&lead.id, handle);
+        }
+        let reply = self.spawn(lead, &project, args, generation, true)?;
+        self.resolve(&lead.id, reply["worker"].as_str().unwrap_or_default())
+    }
+
+    /// The task a worker was handed: the first message of the user in its stored transcript, but for the line `retry`
+    /// gives a worker that goes on (a worker that never got its task has that line first, and it is no task). The rows
+    /// are read from the newest, a page at a time, so the last first message found is the oldest.
+    // ponytail: a long transcript is read whole, once, when the user switches a worker; an ascending query would stop at
+    // the first message.
+    fn task_of(&self, worker_id: &str) -> Result<String> {
+        let mut first = None;
+        let mut before = None;
+        loop {
+            let page = self
+                .sessions
+                .transcript_page(worker_id, before, COUNT_PAGE)?;
+            if let Some(text) = page.items.iter().find_map(|item| match &item.event {
+                AgentEvent::UserMessage { text, .. } if text != CONTINUE => Some(text.clone()),
+                _ => None,
+            }) {
+                first = Some(text);
+            }
+            match page.items.first() {
+                Some(oldest) if page.has_more => before = Some(oldest.seq),
+                _ => break,
+            }
+        }
+        first.ok_or_else(|| CoreError::Invalid("this worker was never given a task".into()))
+    }
+
+    /// The handle the lead knows a worker by: this run's, else the number the app put in the worker's name.
+    fn handle_of(&self, lead: &Session, worker: &Session) -> Option<String> {
+        let known = self.lock().teams.get(&lead.id).and_then(|team| {
+            team.workers
+                .iter()
+                .find(|(_, id)| **id == worker.id)
+                .map(|(handle, _)| handle.clone())
+        });
+        known.or_else(|| title_number(&worker.title, &lead.creature).map(|n| format!("w{n}")))
+    }
+
+    /// The title the lead gave a worker: this run remembers it; after a restart what is left of it is the slug in the
+    /// worker's branch; a worker with neither keeps its name.
+    fn title_of(&self, lead: &Session, worker: &Session, handle: Option<&str>) -> String {
+        handle
+            .and_then(|handle| self.lock().teams.get(&lead.id)?.titles.get(handle).cloned())
+            .or_else(|| branch_title(&worker.worktree.as_ref()?.branch, &lead.creature))
+            .unwrap_or_else(|| worker.title.clone())
+    }
+
     /// The workers of the lead that the app ended for lack of work count as stopped on purpose from now on.
     fn forget_idle_sleeps(&self, lead_id: &str) {
         match self.workers_of(lead_id) {
@@ -1143,12 +1282,18 @@ impl TeamService {
         }
     }
 
-    /// The lead of a call: a team lead whose agent runs with a token.
-    fn live_lead(&self, lead_id: &str) -> Result<Session> {
+    /// A team lead, whether its agent runs or not.
+    fn lead_session(&self, lead_id: &str) -> Result<Session> {
         let lead = self.sessions.get(lead_id)?;
         if lead.team != Some(TeamRole::Lead) {
             return Err(CoreError::Invalid("not a team lead".into()));
         }
+        Ok(lead)
+    }
+
+    /// The lead of a call: a team lead whose agent runs with a token.
+    fn live_lead(&self, lead_id: &str) -> Result<Session> {
+        let lead = self.lead_session(lead_id)?;
         if !self.lock().live.contains(lead_id) {
             return Err(CoreError::Invalid("the team lead is not running".into()));
         }
@@ -1853,7 +1998,12 @@ impl TeamService {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
-        let lead = self.live_lead(&job.lead_id)?;
+        // The lead of a worker its user asked for need not be running (it may sleep after a restart).
+        let lead = if job.user {
+            self.lead_session(&job.lead_id)?
+        } else {
+            self.live_lead(&job.lead_id)?
+        };
         // The team was stopped, or its lead's agent was replaced, after the call that asked for this worker began.
         if !self.still_wanted(job) {
             return Err(CoreError::Conflict(STOPPED.into()));
@@ -1901,14 +2051,15 @@ impl TeamService {
         delivered
     }
 
-    /// Whether the worker of this job is still wanted: the app runs, the lead's agent is the one that asked for it, and
-    /// the team was not stopped since.
+    /// Whether the worker of this job is still wanted: the app runs, the lead's agent is the one that asked for it (a
+    /// worker the user asked for has no such agent to wait for), and the team was not stopped since.
     fn still_wanted(&self, job: &Queued) -> bool {
         if self.is_stopped() {
             return false;
         }
         let state = self.lock();
-        state.live.contains(&job.lead_id) && state.generation(&job.lead_id) == job.generation
+        (job.user || state.live.contains(&job.lead_id))
+            && state.generation(&job.lead_id) == job.generation
     }
 
     /// The session service asks this in the last moment before it starts the agent of a new worker.
@@ -1990,8 +2141,22 @@ impl TeamService {
         if self.lock().generation(&lead.id) != generation {
             return Err(CoreError::Conflict(STOPPED.into()));
         }
+        self.spawn(lead, &project, a, generation, false)
+    }
+
+    /// Gives the worker its number and admits it: it starts at once, or (the lead's call) waits in the queue. A worker the
+    /// user asked for (`user`: a retry) is answered now, so one that cannot start is refused with the limit that stops
+    /// it, never queued. `generation` is the lead's when the call began.
+    fn spawn(
+        &self,
+        lead: &Session,
+        project: &Project,
+        a: CreateWorkerArgs,
+        generation: u64,
+        user: bool,
+    ) -> Result<Value> {
         let settings = self.settings.get()?;
-        let n = self.pick_number(lead, repo_of(&project, lead))?;
+        let n = self.pick_number(lead, repo_of(project, lead))?;
         let job = Queued {
             queue_id: new_id(),
             lead_id: lead.id.clone(),
@@ -2003,6 +2168,7 @@ impl TeamService {
             reason: QueueReason::SessionLimit,
             starting: false,
             generation,
+            user,
         };
         let handle = job.handle();
         // First come, first served: workers already waiting that can start now go before this one.
@@ -2011,7 +2177,7 @@ impl TeamService {
                 tracing::warn!(%error, "team queue could not be drained");
             }
         }
-        let probe = probe_path(&settings, &project, lead);
+        let probe = probe_path(&settings, project, lead);
         let verdict = {
             let _gate = self.gate();
             let load = self.load(&lead.id, &probe)?;
@@ -2022,6 +2188,16 @@ impl TeamService {
                 false,
             ) {
                 Admission::Start => Verdict::Start(self.reserve(&lead.id)),
+                Admission::Queue(reason) if user => {
+                    // Refused: the number it took was never given to anyone.
+                    if let Some(team) = self.lock().teams.get_mut(&lead.id) {
+                        team.numbers.remove(&n);
+                    }
+                    return Err(CoreError::Invalid(format!(
+                        "the new worker cannot start now: {}",
+                        limit_text(reason)
+                    )));
+                }
                 Admission::Queue(reason) => {
                     let mut state = self.lock();
                     if !state.live.contains(&lead.id) {
@@ -2343,6 +2519,21 @@ fn branch_number(branch: &str, lead_creature: &str) -> Option<u32> {
         .ok()
 }
 
+/// The title in a worker branch `team/<creature>/<n>-<title>`: what is left of the title the lead gave (its slug).
+fn branch_title(branch: &str, lead_creature: &str) -> Option<String> {
+    let prefix = format!("team/{}/", crate::names::slugify(lead_creature));
+    let (n, title) = branch.strip_prefix(&prefix)?.split_once('-')?;
+    n.parse::<u32>().ok()?;
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
+/// Whether the worker was started to edit: its mode is not the one a read-only worker of its agent has under its lead.
+/// A Codex worker under a lead that asks reads the same either way: it counts as read-only, the least it may do.
+fn was_editing(lead: &Session, worker: &Session) -> bool {
+    worker.permission_mode
+        != launch::worker_mode(lead.permission_mode, lead.agent, worker.agent, false)
+}
+
 /// The number of a worker session named `<creature>-w<n>`.
 fn title_number(title: &str, lead_creature: &str) -> Option<u32> {
     title
@@ -2420,6 +2611,28 @@ mod tests {
         assert_eq!(title_number("otter-w2-more", "otter"), None);
         assert_eq!(title_number("manta-w2", "otter"), None);
         assert_eq!(title_number("otter", "otter"), None);
+    }
+
+    // S-TEAM-11
+    #[test]
+    fn a_worker_branch_keeps_the_slug_of_the_title_the_lead_gave() {
+        let title = |branch| branch_title(branch, "otter");
+        assert_eq!(
+            title("team/otter/3-fix-login").as_deref(),
+            Some("fix-login")
+        );
+        assert_eq!(title("team/otter/12-worker").as_deref(), Some("worker"));
+        // not a worker branch of this lead, or one without a title
+        for branch in [
+            "team/manta/3-fix",
+            "team/otter-2/3-fix",
+            "feature/otter/3-fix",
+            "team/otter/x-fix",
+            "team/otter/3",
+            "team/otter/3-",
+        ] {
+            assert_eq!(title(branch), None, "{branch}");
+        }
     }
 
     // S-TEAM-11
@@ -2650,6 +2863,7 @@ mod tests {
             reason: QueueReason::SessionLimit,
             starting: false,
             generation: 0,
+            user: false,
         }
     }
 
@@ -3084,6 +3298,7 @@ mod tests {
                 reason: QueueReason::SessionLimit,
                 starting: false,
                 generation: 0,
+                user: false,
             });
         }
         assert_eq!(
