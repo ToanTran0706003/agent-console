@@ -1410,8 +1410,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(check_mcp_name(dir.path()).is_ok(), "no file");
         let write = |text: &str| std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
+        // a file that does not parse is not known to be free of the name: the lead does not start
         write("not json");
-        assert!(check_mcp_name(dir.path()).is_ok());
+        let error = check_mcp_name(dir.path()).unwrap_err().to_string();
+        assert_eq!(error, "notice.team_mcp_unreadable");
         write(r#"{"mcpServers":{"docs":{"command":"docs"}}}"#);
         assert!(check_mcp_name(dir.path()).is_ok());
         write(r#"{"mcpServers":{"docs":{},"ac_team":{"command":"x"}}}"#);
@@ -1427,16 +1429,34 @@ mod tests {
         let named = |name: &str| {
             let text = json!({"mcpServers": {"docs": {}, name: {"command": "x"}}}).to_string();
             std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
-            check_mcp_name(dir.path()).is_err()
+            check_mcp_name(dir.path())
+                .err()
+                .map(|error| error.to_string())
         };
-        // Claude names the tools of a server after it, every character outside [A-Za-z0-9_-] turned into `_`
+        // Claude names the tools of a server after it, every character outside [A-Za-z0-9_-] turned into `_`; a
+        // server whose name goes on after `ac_team_` has tools that start like ours (`mcp__ac_team__...`)
         for name in [
-            "ac_team", "ac.team", "ac team", "ac:team", "ac/team", "AC_TEAM",
+            "ac_team",
+            "ac.team",
+            "ac team",
+            "ac:team",
+            "ac/team",
+            "AC_TEAM",
+            "ac_team_x",
+            "ac_team__x",
+            "ac.team.x",
+            "AC_TEAM_X",
         ] {
-            assert!(named(name), "{name} is mcp__ac_team to Claude");
+            assert_eq!(
+                named(name).as_deref(),
+                Some("notice.team_mcp_name_taken"),
+                "{name} is mcp__ac_team to Claude"
+            );
         }
-        for name in ["ac-team", "ac_teams", "ac__team", "team_ac", "ac", "acteam"] {
-            assert!(!named(name), "{name} is another server");
+        for name in [
+            "ac-team", "ac_teams", "ac__team", "team_ac", "ac", "acteam", "ac_tea",
+        ] {
+            assert_eq!(named(name), None, "{name} is another server");
         }
     }
 
@@ -1445,25 +1465,34 @@ mod tests {
     fn a_file_that_cannot_be_read_as_a_whole_is_not_known_to_be_free() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".mcp.json");
-        let blocked = |bytes: &[u8]| {
+        let checked = |bytes: &[u8]| {
             std::fs::write(&path, bytes).unwrap();
-            check_mcp_name(dir.path()).is_err()
+            check_mcp_name(dir.path()).map_err(|error| error.to_string())
         };
-        // not JSON, but it names the server (or something Claude would name that way)
-        assert!(blocked(br#"{"mcpServers":{"ac_team":{"command":"#));
-        assert!(blocked(br#"{"mcpServers":{"ac.team":{"command":"#));
-        assert!(blocked(b"\xff\xfe {\"ac_team\": "), "not even UTF-8");
-        // not JSON and no trace of the name
-        assert!(!blocked(b"not json"));
-        assert!(!blocked(br#"{"mcpServers":{"docs":{"command":"#));
-        // too big to be read as a whole: nothing says the name is free
+        let unreadable = Err("notice.team_mcp_unreadable".to_owned());
+        // not JSON: whatever it says, nothing shows that it is free of the name, and the UI says it could not be checked
+        assert_eq!(
+            checked(br#"{"mcpServers":{"ac_team":{"command":"#),
+            unreadable
+        );
+        assert_eq!(checked(br#"{"mcpServers":{"docs":{"command":"#), unreadable);
+        assert_eq!(checked(b"not json"), unreadable);
+        assert_eq!(checked(b""), unreadable);
+        assert_eq!(checked(b"\xff\xfe {\"docs\": "), unreadable, "not UTF-8");
+        // too big to be read as a whole
         let mut big = br#"{"mcpServers":{"docs":{}}}"#.to_vec();
         big.resize((1 << 20) + 1, b' ');
-        assert!(blocked(&big));
+        assert_eq!(checked(&big), unreadable);
+        // JSON that defines no server is free
+        assert_eq!(checked(b"{}"), Ok(()));
+        assert_eq!(checked(b"[]"), Ok(()));
         // a folder where the file should be cannot be read either
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(check_mcp_name(dir.path()).is_err());
+        assert_eq!(
+            check_mcp_name(dir.path()).unwrap_err().to_string(),
+            "notice.team_mcp_unreadable"
+        );
         std::fs::remove_dir(&path).unwrap();
         assert!(check_mcp_name(dir.path()).is_ok(), "no file: free");
     }
@@ -1471,12 +1500,12 @@ mod tests {
     // S-TEAM-7
     #[test]
     fn text_from_the_agent_loses_control_characters_and_bidi_overrides() {
-        // a title is one line of plain text
+        // a title is one line of plain text: a break or a tab is a space, any other control character is gone
         assert_eq!(
             clean("Fix\u{202E}gnp.exe\u{1b}[31m\0", false),
             "Fixgnp.exe[31m"
         );
-        assert_eq!(clean("a\nb\rc\td", false), "abcd");
+        assert_eq!(clean("a\nb\rc\td", false), "a b c d");
         // a task keeps its line breaks and tabs
         assert_eq!(
             clean("a\r\nb\tc\u{7}d\u{2066}e\u{2069}f\u{202A}g\u{85}h", true),
@@ -1488,6 +1517,36 @@ mod tests {
         assert_eq!(
             clean("Sửa lỗi đăng nhập 😀 — ok", false),
             "Sửa lỗi đăng nhập 😀 — ok"
+        );
+    }
+
+    // S-TEAM-7
+    #[test]
+    fn invisible_format_characters_are_dropped_from_titles_and_tasks() {
+        let invisible = ('\u{200B}'..='\u{200F}') // zero-width space and joiners, direction marks
+            .chain('\u{2060}'..='\u{2064}') // word joiner, invisible operators
+            .chain(['\u{FEFF}', '\u{061C}']) // byte-order mark, Arabic letter mark
+            .chain('\u{FE00}'..='\u{FE0F}') // variation selectors
+            .chain('\u{E0000}'..='\u{E007F}') // tags
+            .chain('\u{E0100}'..='\u{E01EF}'); // variation selectors supplement
+        for c in invisible {
+            for multiline in [false, true] {
+                assert_eq!(clean(&format!("a{c}b"), multiline), "ab", "{c:?}");
+            }
+        }
+        // the Unicode line and paragraph separators end a title's one line; a task keeps them
+        for c in ['\u{2028}', '\u{2029}'] {
+            assert_eq!(clean(&format!("a{c}b"), false), "ab", "{c:?} in a title");
+            assert_eq!(
+                clean(&format!("a{c}b"), true),
+                format!("a{c}b"),
+                "{c:?} in a task"
+            );
+        }
+        // what is shown stays: letters of any script, digits, punctuation, a space, an emoji
+        assert_eq!(
+            clean("Fix #12: ñ é ư ợ 漢字 👍", false),
+            "Fix #12: ñ é ư ợ 漢字 👍"
         );
     }
 
@@ -1684,6 +1743,80 @@ mod tests {
                 .count(),
             64,
             "each lead has its own 64"
+        );
+    }
+
+    // S-TEAM-7
+    #[test]
+    fn a_failed_call_is_forgotten_first_then_the_one_that_ended_earliest() {
+        let r = rig();
+        let team = &r.core.team;
+        let lead_id = r.lead.id.as_str();
+        let own = |task: &str| match team.begin(lead_id, &args_of(task)) {
+            Begin::Own(id) => id,
+            _ => panic!("{task} is a new call"),
+        };
+        let kept = |task: &str| {
+            team.lock()
+                .attempts
+                .iter()
+                .any(|t| t.lead_id == lead_id && t.task == task)
+        };
+        let failed = || {
+            team.lock()
+                .attempts
+                .iter()
+                .filter(|t| t.lead_id == lead_id && matches!(t.outcome, Some(Err(_))))
+                .count()
+        };
+        let all = || {
+            team.lock()
+                .attempts
+                .iter()
+                .filter(|t| t.lead_id == lead_id)
+                .count()
+        };
+        for n in 0..3 {
+            own(&format!("in flight {n}"));
+        }
+        // "late" was begun first and ended last, "early" the other way round
+        let late = own("late");
+        let early = own("early");
+        team.end(early, &Ok(json!({"worker": "w1"})));
+        std::thread::sleep(Duration::from_millis(5));
+        team.end(late, &Ok(json!({"worker": "w2"})));
+        // a call that failed after both, then calls up to the cap
+        std::thread::sleep(Duration::from_millis(5));
+        let refused = own("refused");
+        team.end(refused, &Err(CoreError::Invalid(DENIED.into())));
+        for n in 0..58 {
+            let id = own(&format!("task {n}"));
+            team.end(id, &Ok(json!({"worker": format!("w{}", n + 3)})));
+        }
+        assert_eq!(
+            (all(), failed()),
+            (64, 1),
+            "at the cap, nothing is forgotten yet"
+        );
+        // one more: the failed one goes, though it is newer than the good ones
+        let id = own("one more");
+        team.end(id, &Ok(json!({"worker": "w61"})));
+        assert_eq!((all(), failed()), (64, 0));
+        assert!(kept("early") && kept("late"));
+        // again: nothing failed is left, so the call that ended earliest goes, though "late" was begun before it
+        let id = own("and another");
+        team.end(id, &Ok(json!({"worker": "w62"})));
+        assert_eq!(all(), 64);
+        assert!(!kept("early"), "it ended before every other call");
+        assert!(kept("late"));
+        assert_eq!(
+            team.lock()
+                .attempts
+                .iter()
+                .filter(|t| t.lead_id == lead_id && t.outcome.is_none())
+                .count(),
+            3,
+            "a call in flight is never forgotten"
         );
     }
 
