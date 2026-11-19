@@ -3717,3 +3717,28 @@ fn a_second_click_on_a_worker_being_switched_is_refused() {
     assert!(f.core.team.retry(&old.id, Some(AgentKind::Claude)).is_ok());
     assert_eq!(f.workers().len(), 3);
 }
+
+// S-TEAM-10
+#[test]
+fn retry_refuses_while_the_app_closes() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write the docs.", false))
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    f.core.sleep_session(&worker.id).unwrap();
+    // the app closes: no agent starts and no session changes any more
+    f.core.team.shutdown();
+    for agent in [None, Some(AgentKind::Claude)] {
+        let error = f.core.team.retry(&worker.id, agent).unwrap_err();
+        assert!(
+            matches!(&error, CoreError::Invalid(text) if text == "the app is closing"),
+            "{error:?}"
+        );
+    }
+    assert!(!f.core.chat.is_running(&worker.id));
+    assert_eq!(f.workers().len(), 1);
+}

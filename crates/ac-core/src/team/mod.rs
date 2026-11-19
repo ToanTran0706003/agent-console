@@ -896,6 +896,10 @@ impl TeamService {
     ///
     /// The session that goes on: the worker that was woken, or the new one.
     pub fn retry(&self, worker_id: &str, agent: Option<AgentKind>) -> Result<Session> {
+        // Closing: the agents end and keep the state restart recovery needs; nothing may start or change it now.
+        if self.is_stopped() {
+            return Err(CoreError::Invalid("the app is closing".into()));
+        }
         let worker = self.sessions.get(worker_id)?;
         let Some(TeamRole::Worker { lead_id }) = worker.team.clone() else {
             return Err(CoreError::Invalid("not a team worker".into()));
@@ -932,9 +936,6 @@ impl TeamService {
     fn replace(&self, lead: &Session, old: &Session, agent: AgentKind) -> Result<Session> {
         if agent == AgentKind::Blank {
             return Err(CoreError::Invalid("a worker needs an agent".into()));
-        }
-        if self.is_stopped() {
-            return Err(CoreError::Invalid("the app is closing".into()));
         }
         // Everything that can say no does so before the old worker is touched.
         self.check_not_paused(&lead.id)?;
