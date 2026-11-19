@@ -507,6 +507,8 @@ pub const SERVER_NAME: &str = "ac_team";
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
 
+> Amended 19/11/2026 (CEO, security review): tokens carry the lead flag; /mcp refuses non-lead tokens (403); per-session in-flight cap 16; a client disconnect frees its slot at once; Host must be 127.0.0.1:<port> only.
+
 > Amended 19/11/2026 after spike T09 (CEO approved): never validate or require `MCP-Protocol-Version`; never issue an
 > `Mcp-Session-Id` (Codex only sends GET/DELETE when one is issued); Claude sends one GET /mcp, which gets 405 and is
 > not retried; tolerate a client closing the connection during a long-poll (no panic, no leaked slot); requests carry
@@ -520,18 +522,19 @@ pub const SERVER_NAME: &str = "ac_team";
 pub enum Route { Mcp, Hook, Notify }
 pub type Handler = Arc<dyn Fn(Route, &str /*lead or worker session id*/, Vec<u8>) -> HttpReply + Send + Sync>;
 pub struct HttpReply { pub status: u16, pub body: Vec<u8> }
-pub struct Tokens { /* token -> session id */ }
-impl Tokens { pub fn issue(&self, session_id: &str) -> String /* 64 hex: two uuid v4 simple */; pub fn revoke(&self, session_id: &str); pub fn resolve(&self, header: Option<&str>) -> Option<String> /* constant-time */ }
+pub struct Tokens { /* token -> (session id, is_lead) */ }
+impl Tokens { pub fn issue(&self, session_id: &str, lead: bool) -> String /* 64 hex: two uuid v4 simple */; pub fn revoke(&self, session_id: &str); pub fn resolve(&self, header: Option<&str>) -> Option<(String, bool)> /* constant-time */ }
 pub struct LoopbackServer { pub port: u16 }
 impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Tokens>, handler: Handler) -> Result<LoopbackServer> }
 ```
 **HTTP contract:**
 - Bind `127.0.0.1:0`. Each connection handles one request, then `Connection: close`.
 - Header block ≤ 16 KiB (431); body ≤ 1 MiB (413); 10 s read timeout for head and body.
-- At most 64 open connections (503).
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` header is refused (403).
+- At most 64 open connections and 16 in-flight requests per authenticated session (empty 503); permits are released as soon as the connection task ends, including on client disconnect while its blocking handler continues.
+- `Host` must be `127.0.0.1:<port>`, and any `Origin` header is refused (403).
 - Bad or missing bearer → 401 with an empty body.
 - POST `/mcp` | `/hook` | `/notify` → handler, run in `spawn_blocking` with no timeout after the body (long-poll up to 600 s).
+  `/mcp` requires a lead token (empty 403 otherwise); `/hook/<sid>` and `/notify/<sid>` accept either role only for the token's session id.
   Other methods on these paths → 405 with `Allow: POST`; other paths → 404.
 - MCP replies use `Content-Type: application/json`; `None` → 202.
 - Errors never echo the request or the token.
