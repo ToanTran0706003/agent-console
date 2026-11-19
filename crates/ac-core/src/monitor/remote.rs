@@ -59,6 +59,8 @@ const MAX_INTERVAL_S: u32 = 3_600;
 /// say over how much we keep or over numbers that no machine has.
 const MAX_ITEMS: usize = 256;
 const MAX_MB: u64 = 1 << 40;
+/// A mount point longer than this many characters is cut: it is a label to show, never a path to use.
+const MAX_MOUNT_CHARS: usize = 256;
 
 /// A target (distro, container, SSH alias) is `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (ARCHITECTURE §13.4), written by
 /// hand. The first character is a letter or a digit, so a target is never read as an option (`-oProxyCommand=x`), and
@@ -266,7 +268,11 @@ fn df_row(line: &str) -> Option<DiskUsage> {
     let total_kib: u64 = words[cap - 3].parse().ok()?;
     let free_kib: u64 = words[cap - 1].parse().ok()?;
     let filesystem = words[..cap - 3].join(" ");
-    let mount = words[cap + 1..].join(" ");
+    let mount: String = words[cap + 1..]
+        .join(" ")
+        .chars()
+        .take(MAX_MOUNT_CHARS)
+        .collect();
     // an empty disk has nothing to show (and a percentage of it would divide by zero)
     if total_kib == 0 || mount.is_empty() || !real_disk(&filesystem, &mount) {
         return None;
@@ -581,25 +587,38 @@ pub fn first_reading(block: &ProbeBlock) -> RemoteReading {
     }
 }
 
+/// Two accepted blocks of a probe are at least this far apart by our own clock; a block that comes sooner is dropped.
+pub(crate) const MIN_BLOCK_GAP: Duration = Duration::from_secs(1);
+
 /// The reader of one probe: the blocks of `stdout` become readings, `publish` gets each one. The first block gives
-/// [`first_reading`]; every later one is compared with the last block that was accepted and stamped `now_ms()` (OUR
+/// [`first_reading`]; every later one is compared with the last block that was ACCEPTED and stamped `now_ms()` (OUR
 /// clock).
 ///
-/// RED STATE: every block is accepted, however fast they come.
+/// A probe prints one block every 10 s. A block that arrives less than [`MIN_BLOCK_GAP`] after the last accepted one
+/// (by `clock`) is dropped, and the last accepted block stays the one to compare with: a hostile process cannot make
+/// the ring and the snapshot move at its speed.
+// ponytail: a flood is still read and parsed, only not published; a byte budget per second when that matters.
 pub(crate) fn read_probe(
     stdout: impl Read,
     mut clock: impl FnMut() -> Instant,
     now_ms: fn() -> u64,
     mut publish: impl FnMut(RemoteReading),
 ) {
-    let mut prev: Option<ProbeBlock> = None;
+    // the last accepted block and when it arrived
+    let mut prev: Option<(ProbeBlock, Instant)> = None;
     let _ = read_blocks(BufReader::new(stdout), |block| {
-        let _ = clock();
+        let now = clock();
+        if prev
+            .as_ref()
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) < MIN_BLOCK_GAP)
+        {
+            return;
+        }
         let reading = match &prev {
-            Some(prev) => reading(prev, &block, now_ms()),
+            Some((prev, _)) => reading(prev, &block, now_ms()),
             None => first_reading(&block),
         };
-        prev = Some(block);
+        prev = Some((block, now));
         publish(reading);
     });
 }
@@ -670,22 +689,27 @@ pub(crate) fn spawn_wsl_probe(distro: &str) -> io::Result<ProbeChild> {
     spawn_probe("wsl.exe", &argv)
 }
 
-/// The names that an answer of `wsl.exe -l -q --running` holds. RED STATE: a failed command is believed.
-#[allow(dead_code)]
-pub(crate) fn running_from(_success: bool, stdout: &str) -> Vec<String> {
-    crate::hosts::parse_wsl_list(stdout.as_bytes())
+/// The distros that an answer of `wsl.exe -l -q --running` names. A non-zero exit is believed to be what WSL answers
+/// when no distro runs (not in any fixture): an empty list, whatever it printed. That fails closed: nothing is started
+/// and the hosts debounce to Stopped.
+pub(crate) fn running_from(success: bool, stdout: &str) -> Vec<String> {
+    if success {
+        crate::hosts::parse_wsl_list(stdout.as_bytes())
+    } else {
+        Vec::new()
+    }
 }
 
-/// The distros of `wsl.exe -l -q --running`: this starts nothing. `None` when the command did not run, did not
-/// succeed or took more than 3 s (the caller keeps what it knew).
+/// The distros of `wsl.exe -l -q --running`: this starts nothing. `None` when the command did not start or took
+/// more than 3 s (nothing is known: the caller keeps what it knew); a failed command is an empty list, see
+/// [`running_from`].
 pub(crate) fn read_wsl_running() -> Option<Vec<String>> {
     let mut command = proc::cmd("wsl.exe");
     command.args(["-l", "-q", "--running"]);
     // UTF-8 instead of UTF-16 where WSL supports it: `run_capture` hands text over
     command.env("WSL_UTF8", "1");
     let out = proc::run_capture(command, Duration::from_secs(3))?;
-    out.success
-        .then(|| crate::hosts::parse_wsl_list(out.stdout.as_bytes()))
+    Some(running_from(out.success, &out.stdout))
 }
 
 /// Waits up to `limit` for a thread to end and joins it. A thread that does not end (its pipe is still held) is

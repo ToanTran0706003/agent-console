@@ -376,7 +376,10 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
     (a real cmd + ping tree, Windows);
   - security review: `read_blocks_splits_stream_and_resyncs`, `oversize_block_dropped`, `parsers_take_at_most_256`,
     `host_numbers_are_clamped`, `list_hides_docker_desktop_rows_already_in_the_db` (`tests/hosts.rs`); the live
-    `live_probe_argv_roundtrip_wsl` is `#[ignore]` (`AC_LIVE=1`, a distro that already runs).
+    `live_probe_argv_roundtrip_wsl` is `#[ignore]` (`AC_LIVE=1`, a distro that already runs);
+  - fix round 1: `read_blocks_from_a_real_pipe` (Windows), `host_watched_later_is_judged_by_a_fresh_read`,
+    `forced_read_judges_only_new_hosts`, `detached_reader_does_not_publish_after_forget`,
+    `blocks_faster_than_1s_are_dropped`, `failed_running_read_is_an_empty_list`, `df_mount_is_cut_at_256_chars`.
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
 **Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.

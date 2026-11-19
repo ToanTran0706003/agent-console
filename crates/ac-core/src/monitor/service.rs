@@ -2,7 +2,7 @@
 //! WSL hosts (S-VM-7).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{self, BufReader};
+use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -354,10 +354,14 @@ fn start_probe(
                 || clock(),
                 now_ms,
                 |reading| {
-                    lock(&shared).publish_remote(&id, reading);
+                    // `Running::stop` sets the flag before `forget` clears the numbers, and both look at the state
+                    // under its lock: a reader that outlived its probe cannot bring old numbers back
+                    let mut state = lock(&shared);
+                    if !flag.load(Ordering::SeqCst) {
+                        state.publish_remote(&id, reading);
+                    }
                 },
             );
-            let _ = &flag;
         })?;
     Ok(Running {
         reader,
@@ -374,7 +378,10 @@ struct RemoteProbes {
     hosts: BTreeMap<String, Host>,
     /// The names of the latest successful `--running` read.
     running_now: Vec<String>,
-    last_read: Option<Instant>,
+    /// When the last SCHEDULED read was made (every 10 s); a read forced by a new host does not move it.
+    last_scheduled: Option<Instant>,
+    /// A host was added that no read has judged yet.
+    force_read: bool,
     last_ok: Option<Instant>,
     /// Successful reads since something was last watched.
     reads: u64,
@@ -389,7 +396,8 @@ impl RemoteProbes {
             env,
             hosts: BTreeMap::new(),
             running_now: Vec::new(),
-            last_read: None,
+            last_scheduled: None,
+            force_read: false,
             last_ok: None,
             reads: 0,
             join_limit: JOIN_LIMIT,
@@ -402,7 +410,8 @@ impl RemoteProbes {
     /// - A host that nobody watches any more: its probe is ended and its numbers are dropped. Nothing watched at all:
     ///   no process and no `--running` read.
     /// - While something is watched, `wsl.exe -l -q --running` is read every 10 s (it starts nothing) and each read
-    ///   goes through the host's [`Debounce`].
+    ///   goes through the host's [`Debounce`]. A host that is new gets one more read at once, which judges that host
+    ///   only; a failed read judges nobody.
     /// - A distro that the debounce calls Running AND that the latest read lists gets ONE probe process. Nothing is
     ///   ever started for a distro that the latest read lacks, however the debounce stands: `wsl.exe -d` would boot it.
     /// - A probe that ends by itself most likely means the distro stopped. It is not restarted before a `--running`
@@ -419,7 +428,8 @@ impl RemoteProbes {
             self.forget(&id);
         }
         if wanted.is_empty() {
-            self.last_read = None;
+            self.last_scheduled = None;
+            self.force_read = false;
             self.last_ok = None;
             self.running_now.clear();
             self.reads = 0;
@@ -429,7 +439,7 @@ impl RemoteProbes {
             if !self.hosts.contains_key(id) {
                 self.hosts.insert(id.clone(), Host::new(distro));
                 // a host that no read has judged yet: read now, not at the next 10 s mark
-                self.last_read = None;
+                self.force_read = true;
             }
         }
         let reads = self.reads;
@@ -439,15 +449,22 @@ impl RemoteProbes {
                 host.end_probe(reads, join_limit);
             }
         }
-        if self
-            .last_read
-            .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY)
-        {
-            self.last_read = Some(now);
+        let scheduled = self
+            .last_scheduled
+            .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY);
+        if scheduled || self.force_read {
+            if scheduled {
+                self.last_scheduled = Some(now);
+            }
+            self.force_read = false;
             if let Some(list) = (self.env.running)() {
                 for host in self.hosts.values_mut() {
-                    host.debounce.feed(remote::is_running(&list, &host.distro));
-                    host.fed = true;
+                    // a read that a new host forced judges that host only. The others are judged by the scheduled
+                    // reads, so that watching more hosts cannot make a running one reach Stopped sooner.
+                    if scheduled || !host.fed {
+                        host.debounce.feed(remote::is_running(&list, &host.distro));
+                        host.fed = true;
+                    }
                 }
                 self.running_now = list;
                 self.last_ok = Some(now);
