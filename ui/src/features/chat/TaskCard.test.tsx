@@ -33,7 +33,7 @@ test("running_card_shows_last_three_steps", async () => {
   expect(screen.queryByText("file-0.ts")).toBeNull();
   expect(screen.queryByText("file-1.ts")).toBeNull();
   expect(container.querySelectorAll(".task-step")).toHaveLength(3);
-  expect(screen.getByText("file-4.ts").closest(".task-step")).toHaveAttribute("aria-live", "polite");
+  expect(screen.getByText("file-4.ts").closest(".task-step")).not.toHaveAttribute("aria-live");
   expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
   expect(screen.getByText("file-4.ts")).toHaveAttribute("title", "file-4.ts");
   expect(screen.getByText("Chạy bên trong phiên chính · chỉ xem")).toBeInTheDocument();
@@ -47,6 +47,28 @@ test("running_card_shows_last_three_steps", async () => {
 });
 
 // S-TEAM-2
+test.each([["vi", "lỗi"], ["en", "failed"]] as const)("%s keeps a persistent live region before the first step", (language, failure) => {
+  setLanguage(language);
+  const { append, container } = show(started, { type: "task_progress", id: "agent", description: "Reading" });
+  const live = container.querySelector('.sr-only[aria-live="polite"]');
+  expect(live).toBeInTheDocument();
+  expect(live).toHaveAttribute("aria-atomic", "true");
+  expect(live).toBeEmptyDOMElement();
+  append(...steps(1));
+  expect(container.querySelector('.sr-only[aria-live="polite"]')).toBe(live);
+  expect(live?.textContent).toBe("Read file-0.ts");
+  expect(container.querySelector(".task-progress")).not.toHaveAttribute("aria-live");
+  append({ type: "task_step", task_id: "agent", id: "new", tool: "Write", text: "new.ts", ok: null });
+  expect(live?.textContent).toBe("Write new.ts");
+  append({ type: "task_step", task_id: "agent", id: "new", tool: null, text: "result", ok: false });
+  expect(live?.textContent).toBe(`Write new.ts ${failure}`);
+  expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+  expect(container.querySelectorAll(".task-step[aria-live]")).toHaveLength(0);
+  append({ type: "task_finished", id: "agent", status: "completed", summary: null });
+  expect(container.querySelector('.sr-only[aria-live="polite"]')).toBeNull();
+});
+
+// S-TEAM-2
 test("failed_step_marked", () => {
   show(started, ...steps(1), { type: "task_step", task_id: "agent", id: "step-0", tool: null, text: "result hidden", ok: false });
   const row = screen.getByText("file-0.ts").closest(".task-step")!;
@@ -54,6 +76,40 @@ test("failed_step_marked", () => {
   expect(row.querySelector('.task-step-result svg path[d="M12 9v4M12 17h.01"]')).toBeInTheDocument();
   expect(row).toHaveClass("failed");
   expect(screen.queryByText("result hidden")).toBeNull();
+});
+
+// S-TEAM-2
+test.each([0, 1, 3, 4])("running card with %s steps only offers a toggle for hidden rows", n => {
+  const { container } = show(started, ...steps(n));
+  expect(container.querySelectorAll(".task-step")).toHaveLength(Math.min(n, 3));
+  const toggle = screen.queryByRole("button", { name: `${n} bước` });
+  if (n > 3) expect(toggle).toBeInTheDocument();
+  else expect(toggle).toBeNull();
+  const readOnly = screen.queryByText("Chạy bên trong phiên chính · chỉ xem");
+  if (n > 0) {
+    expect(readOnly).toBeInTheDocument();
+    expect(readOnly?.previousElementSibling).toHaveClass("task-steps");
+    if (toggle) expect(readOnly?.nextElementSibling).toBe(toggle);
+  } else expect(readOnly).toBeNull();
+});
+
+// S-TEAM-2
+test("finished card keeps both toggles together and read-only text beside visible rows", async () => {
+  const { container, user } = show(started, ...steps(3), { type: "task_finished", id: "agent", status: "completed", summary });
+  const stepToggle = screen.getByRole("button", { name: "3 bước" });
+  const summaryToggle = screen.getByRole("button", { name: "Xem kết quả" });
+  expect(screen.queryByText("Chạy bên trong phiên chính · chỉ xem")).toBeNull();
+  expect(container.querySelectorAll(".task-step")).toHaveLength(0);
+  expect(stepToggle.nextElementSibling).toBe(summaryToggle);
+  await user.click(stepToggle);
+  expect(container.querySelectorAll(".task-step")).toHaveLength(3);
+  const readOnly = screen.getByText("Chạy bên trong phiên chính · chỉ xem");
+  expect(readOnly.previousElementSibling).toHaveClass("task-steps");
+  expect(readOnly.nextElementSibling).toBe(stepToggle);
+  expect(stepToggle.nextElementSibling).toBe(summaryToggle);
+  await user.click(stepToggle);
+  expect(screen.queryByText("Chạy bên trong phiên chính · chỉ xem")).toBeNull();
+  expect(stepToggle.nextElementSibling).toBe(summaryToggle);
 });
 
 // S-TEAM-2

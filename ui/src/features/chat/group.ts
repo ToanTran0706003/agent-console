@@ -54,11 +54,15 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const startedIn = new Map<string, ToolsBlock>();
   const tasks = new Map<string, TaskBlock>();
   const taskIds = new Set<string>();
+  const lifecycleTaskIds = new Set<string>();
   const taskRun = new Map<TaskBlock, string | null>(); // the launch (session_started.run_id) a task began in
   let launch: string | null = null;
   // A shell can become a background task after its tool row has already appeared.
   for (const { event } of items) {
-    if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") taskIds.add(event.id);
+    if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") {
+      taskIds.add(event.id);
+      lifecycleTaskIds.add(event.id);
+    }
     else if (event.type === "task_step") taskIds.add(event.task_id);
   }
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
@@ -112,13 +116,13 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "exited": {
         // A late exit of a replaced process names its own run and ends only that run's tasks; no run id ends all.
         const ended = e.run_id ?? null;
-        for (const [id, task] of tasks) {
+        for (const task of tasks.values()) {
           if (ended !== null && taskRun.get(task) !== ended) continue;
           if (task.status === "running") {
             task.status = "stopped";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
-          tasks.delete(id);
+          // Retain the card and its launch so late steps merge without reopening it.
         }
         // fall through to show the process exit as a notice
       }
@@ -151,7 +155,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         const task = tasks.get(e.id);
         if (task || taskIds.has(e.id)) {
           // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
-          if (task && !taskIds.has(e.id)) {
+          if (task && !lifecycleTaskIds.has(e.id)) {
             task.status = e.ok ? "completed" : "failed";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }

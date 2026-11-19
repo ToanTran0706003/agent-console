@@ -18,6 +18,7 @@ export function TaskCard({ block }: { block: TaskBlock }) {
   const backgroundLabel = t(backgroundCommand ? "chat.task.command" : "chat.task.background");
   const running = status === "running";
   const visibleSteps = stepsOpen ? steps : running ? steps.slice(-3) : [];
+  const newestStep = steps[steps.length - 1];
 
   return (
     <div className="tr-tools task-card" role="group" aria-label={description
@@ -42,12 +43,14 @@ export function TaskCard({ block }: { block: TaskBlock }) {
         </span>
       </div>
       {running || (status === "stopped" && progress) ? <div className="task-progress" aria-live={running && !steps.length ? "polite" : undefined}>{progress}</div> : null}
+      {running ? <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {newestStep ? [newestStep.tool, newestStep.text, newestStep.ok === false ? t("task.stepFailed") : null].filter(Boolean).join(" ") : ""}
+      </div> : null}
       {steps.length ? (
         <>
           <div className="task-steps">
             {visibleSteps.map(step => (
-              <div key={step.id} className={`task-step${step.ok === false ? " failed" : ""}`}
-                aria-live={step.id === steps[steps.length - 1]!.id ? "polite" : undefined}>
+              <div key={step.id} className={`task-step${step.ok === false ? " failed" : ""}`}>
                 <Icon size={14} name={step.tool === null ? "chat"
                   : step.tool === "Bash" || step.tool === "PowerShell" ? "terminal"
                   : ["Read", "Write", "Edit"].includes(step.tool) ? "file" : "zap"} />
@@ -60,11 +63,11 @@ export function TaskCard({ block }: { block: TaskBlock }) {
               </div>
             ))}
           </div>
-          <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
+          {visibleSteps.length ? <p className="task-read-only">{t("task.readOnly")}</p> : null}
+          {!running || steps.length > 3 ? <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
             <Icon name={stepsOpen ? "chevd" : "chevr"} size={12} />
             {t("task.steps", { n: steps.length })}
-          </button>
-          <p className="task-read-only">{t("task.readOnly")}</p>
+          </button> : null}
         </>
       ) : null}
       {!running && summary ? (
