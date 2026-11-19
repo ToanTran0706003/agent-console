@@ -101,6 +101,14 @@ pub enum AgentEvent {
         id: String,
         description: String,
     },
+    /// One step inside a running sub-agent (S-TEAM-2). `task_id` is the parent Agent tool-use id (= TaskStarted.id).
+    TaskStep {
+        task_id: String,
+        id: String,
+        tool: Option<String>,
+        text: String,
+        ok: Option<bool>,
+    },
     TaskFinished {
         id: String,
         status: TaskStatus,
@@ -182,6 +190,22 @@ pub enum AgentEvent {
 mod tests {
     use super::{AgentEvent, PermissionDecision};
     use serde_json::json;
+
+    // S-TEAM-2
+    #[test]
+    fn task_step_round_trips_with_tag_and_snake_case_fields() {
+        for (tool, ok) in [
+            (Some("Bash"), None),
+            (None, Some(true)),
+            (None, Some(false)),
+        ] {
+            let value = json!({"type":"task_step","task_id":"parent","id":"tool",
+                "tool":tool,"text":"ls -la","ok":ok});
+            let event: AgentEvent = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&event).unwrap(), value);
+            assert_eq!(serde_json::from_value::<AgentEvent>(value).unwrap(), event);
+        }
+    }
 
     #[test]
     fn permission_decisions_use_tagged_snake_case_json() {
