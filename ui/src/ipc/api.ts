@@ -1,4 +1,6 @@
 import type { Account } from "../bindings/Account";
+import type { TeamView } from "../bindings/TeamView";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { PtyInfo } from "../bindings/PtyInfo";
@@ -60,6 +62,7 @@ export type SavePathFilter = { name: string; extensions: string[] };
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
+  "team-changed": TeamView;
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "settings-changed": Settings;
@@ -85,6 +88,11 @@ export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
+  teamView(leadId: string): Promise<TeamView>;
+  teamRequests(): Promise<SpawnRequest[]>;
+  teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
+  teamStopAll(leadId: string): Promise<number>;
+  teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session>;
   appInfo(): Promise<AppInfo>;
   settingsGet(): Promise<Settings>;
   keybindingsPath(): Promise<string>;
