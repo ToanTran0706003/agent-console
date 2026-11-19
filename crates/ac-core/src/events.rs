@@ -48,6 +48,8 @@ pub enum CoreEvent {
         session_id: String,
         models: Vec<AgentModel>,
     },
+    /// A team's queue, spawn requests or worker count changed (S-TEAM-8): the lead's whole view.
+    TeamChanged(crate::team::TeamView),
 }
 
 impl CoreEvent {
@@ -67,6 +69,7 @@ impl CoreEvent {
             CoreEvent::CommandsChanged { .. } => "commands-changed",
             CoreEvent::LoginEnded { .. } => "login-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
+            CoreEvent::TeamChanged(_) => "team-changed",
         }
     }
 
@@ -103,6 +106,7 @@ impl CoreEvent {
             CoreEvent::ModelsChanged { session_id, models } => {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
+            CoreEvent::TeamChanged(view) => to_json(view),
         }
     }
 }

@@ -76,6 +76,7 @@ pub struct Core {
     pub pty: Arc<PtyManager>,
     pub terminal: Arc<TerminalRuntime>,
     pub chat: Arc<ChatRuntime>,
+    pub team: Arc<team::TeamService>,
     pub queue: Arc<QueueStore>,
     pub usage: Arc<UsageTracker>,
     pub ledger: Arc<LedgerService>,
@@ -219,6 +220,15 @@ impl Core {
         );
         chat.set_usage(usage.clone());
         router.set_chat(chat.clone());
+        let team = team::TeamService::new(
+            data_dir.to_path_buf(),
+            sessions.clone(),
+            chat.clone(),
+            Arc::clone(&projects),
+            settings.clone(),
+            sink.clone(),
+            rt.handle().clone(),
+        );
         let login = Arc::new(LoginService::new(
             pty.clone(),
             settings.clone(),
@@ -260,6 +270,7 @@ impl Core {
             pty,
             terminal,
             chat,
+            team,
             queue,
             usage,
             ledger,

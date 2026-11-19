@@ -1,0 +1,993 @@
+//! M10-T14: the team service core. Fake agents (`fake-agent`, a replay that only waits for an interrupt, so it stays
+//! alive) play the CLIs; the loopback endpoint, its tokens and the git worktrees are real.
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ac_core::admit::QueueReason;
+use ac_core::agents::event::AgentEvent;
+use ac_core::events::{CoreEvent, RecordingSink};
+use ac_core::model::{
+    AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PermissionMode,
+    Project, ProjectPatch, Session, SettingsPatch, TeamRole,
+};
+use ac_core::sessions::runtime::SessionRuntime;
+use ac_core::settings_blocks::TeamSettings;
+use ac_core::team::mcp::{CreateWorkerArgs, TeamOps};
+use ac_core::team::SpawnRequest;
+use ac_core::testing::TestRepo;
+use ac_core::{Core, CoreError};
+use serde_json::{json, Value};
+
+/// The only row of the fake agent's replay: it waits for an interrupt that never comes, so the process lives until
+/// the app ends it.
+const GATE: &str =
+    r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#;
+
+/// What a plain Claude chat session is started with today (S-PM-1): the baseline `non_team_spawn_args_unchanged` pins.
+const CLAUDE_ARGS: [&str; 12] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "manual",
+    "--allow-dangerously-skip-permissions",
+    "--permission-prompt-tool",
+    "stdio",
+    "--include-partial-messages",
+];
+
+struct Fixture {
+    core: Core,
+    sink: Arc<RecordingSink>,
+    project: Project,
+    data: PathBuf,
+    args: PathBuf,
+    repo: TestRepo,
+    _data: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        let data = tempfile::tempdir().unwrap();
+        let sink = RecordingSink::new();
+        let core = Core::open(data.path(), sink.clone()).unwrap();
+        let repo = TestRepo::new();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: repo.path.to_string_lossy().into(),
+                mode: AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0);
+        let replay = data.path().join("gate.jsonl");
+        std::fs::write(&replay, GATE).unwrap();
+        let args = data.path().join("args.json");
+        core.chat.set_test_program(
+            AgentKind::Claude,
+            env!("CARGO_BIN_EXE_fake-agent").into(),
+            vec![
+                ("AC_FAKE_FIXTURE".into(), replay.to_string_lossy().into()),
+                ("AC_FAKE_ARGS_LOG".into(), args.to_string_lossy().into()),
+            ],
+        );
+        // A test must never reach the user's real Codex.
+        core.chat
+            .set_test_program(AgentKind::Codex, "C:/nope/codex.exe".into(), vec![]);
+        let fixture = Fixture {
+            core,
+            sink,
+            project,
+            data: data.path().to_path_buf(),
+            args,
+            repo,
+            _data: data,
+        };
+        // The limits are the product's; the machine that runs the tests may be short of RAM or disk.
+        fixture.limits(4, 8);
+        fixture
+    }
+
+    fn limits(&self, per_session: u8, global: u8) {
+        self.core
+            .settings
+            .set(SettingsPatch {
+                team: Some(TeamSettings {
+                    max_workers_per_session: per_session,
+                    max_workers_global: global,
+                    min_free_ram_mb: 0,
+                    min_free_disk_gb: 0,
+                    token_budget: 0,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    fn skip_confirm(&self) {
+        let mut config = self.project.config.clone();
+        config.workflow.team_skip_spawn_confirm = true;
+        self.core
+            .projects
+            .update(
+                &self.project.id,
+                ProjectPatch {
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+
+    fn create(&self, team: bool, agent: AgentKind) -> Session {
+        self.core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: self.project.id.clone(),
+                team: team.then_some(true),
+                agent,
+                ..Default::default()
+            })
+            .unwrap()
+    }
+
+    fn lead(&self) -> Session {
+        self.create(true, AgentKind::Claude)
+    }
+
+    /// What the last started agent was launched with; the log is cleared so the next start can be told from it.
+    fn take_args(&self) -> Vec<String> {
+        wait_for("the agent's arguments", || self.args.exists());
+        let args = serde_json::from_str(&std::fs::read_to_string(&self.args).unwrap()).unwrap();
+        std::fs::remove_file(&self.args).unwrap();
+        args
+    }
+
+    fn workers(&self) -> Vec<Session> {
+        self.core
+            .sessions
+            .list()
+            .unwrap()
+            .into_iter()
+            .filter(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
+            .collect()
+    }
+
+    fn endpoint(&self, lead: &Session) -> Endpoint {
+        let text = std::fs::read_to_string(self.data.join("team").join(&lead.id).join("mcp.json"))
+            .expect("the lead's mcp.json");
+        let config: Value = serde_json::from_str(&text).unwrap();
+        let server = &config["mcpServers"]["ac_team"];
+        Endpoint {
+            port: server["url"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("http://127.0.0.1:")
+                .unwrap()
+                .strip_suffix("/mcp")
+                .unwrap()
+                .parse()
+                .unwrap(),
+            token: server["headers"]["Authorization"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("Bearer ")
+                .unwrap()
+                .into(),
+        }
+    }
+
+    fn wait_for_request(&self) -> SpawnRequest {
+        wait_for("a spawn request", || !self.core.team.requests().is_empty());
+        self.core.team.requests().remove(0)
+    }
+
+    fn transcript(&self, id: &str) -> Vec<AgentEvent> {
+        self.core
+            .sessions
+            .open(id)
+            .unwrap()
+            .into_iter()
+            .map(|item| item.event)
+            .collect()
+    }
+
+    /// A new `create_worker` call on its own thread (it may wait for the user).
+    fn create_in_thread(
+        &self,
+        lead: &Session,
+        args: CreateWorkerArgs,
+    ) -> Receiver<Result<Value, CoreError>> {
+        let (team, lead_id) = (self.core.team.clone(), lead.id.clone());
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(team.create_worker(&lead_id, args));
+        });
+        rx
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
+struct Endpoint {
+    port: u16,
+    token: String,
+}
+
+struct ToolReply {
+    is_error: bool,
+    text: String,
+}
+
+fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !condition() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn finish<T>(rx: &Receiver<T>, what: &str) -> T {
+    rx.recv_timeout(Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+fn worker_args(title: &str, task: &str, edit: bool) -> CreateWorkerArgs {
+    CreateWorkerArgs {
+        title: title.into(),
+        agent: AgentKind::Claude,
+        task: task.into(),
+        edit,
+    }
+}
+
+fn request(port: u16, token: Option<&str>, body: &str) -> String {
+    let auth = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
+    format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// One request on a new connection, the way both CLIs send it; the server closes after its reply.
+fn http(port: u16, token: Option<&str>, body: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    stream
+        .write_all(request(port, token, body).as_bytes())
+        .unwrap();
+    let mut reply = Vec::new();
+    // a refusal may reset the connection after its reply: keep what arrived
+    let _ = stream.read_to_end(&mut reply);
+    let reply = String::from_utf8_lossy(&reply).into_owned();
+    let status = reply
+        .split(' ')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no HTTP reply: {reply:?}"))
+        .parse()
+        .unwrap();
+    let body = reply
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_owned())
+        .unwrap_or_default();
+    (status, body)
+}
+
+fn rpc(method: &str, params: Value) -> String {
+    json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string()
+}
+
+fn tool(ep: &Endpoint, name: &str, arguments: Value) -> ToolReply {
+    let (status, body) = http(
+        ep.port,
+        Some(&ep.token),
+        &rpc("tools/call", json!({"name":name,"arguments":arguments})),
+    );
+    assert_eq!(status, 200, "{body}");
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    ToolReply {
+        is_error: reply["result"]["isError"].as_bool().unwrap(),
+        text: reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .into(),
+    }
+}
+
+fn arg_after<'a>(args: &'a [String], flag: &str) -> &'a str {
+    let at = args.iter().position(|a| a == flag).expect(flag);
+    &args[at + 1]
+}
+
+// S-TEAM-13
+#[test]
+fn non_team_session_starts_no_listener() {
+    let f = Fixture::new();
+    assert!(!f.core.team.is_listening());
+    let plain = f.create(false, AgentKind::Claude);
+    assert!(f.core.chat.is_running(&plain.id));
+    assert!(
+        !f.core.team.is_listening(),
+        "a session without a team starts no endpoint"
+    );
+    assert!(!f.data.join("team").exists(), "and writes no team files");
+    f.core.team.tick().unwrap();
+    assert!(!f.core.team.is_listening(), "and nothing polls for it");
+    // the first team lead is what starts it
+    f.lead();
+    assert!(f.core.team.is_listening(), "a team lead gets the endpoint");
+}
+
+#[test]
+fn non_team_spawn_args_unchanged() {
+    let f = Fixture::new();
+    f.create(false, AgentKind::Claude);
+    let plain = f.take_args();
+    assert_eq!(
+        plain, CLAUDE_ARGS,
+        "a session without a team is started as before"
+    );
+    // A lead gets exactly those plus the endpoint: the config file and the allow rule for its tools.
+    let lead = f.lead();
+    let lead_args = f.take_args();
+    assert_eq!(lead_args[..CLAUDE_ARGS.len()], plain[..]);
+    let team = &lead_args[CLAUDE_ARGS.len()..];
+    let config = f.data.join("team").join(&lead.id).join("mcp.json");
+    assert_eq!(
+        team,
+        [
+            "--mcp-config",
+            config.to_string_lossy().as_ref(),
+            "--allowedTools",
+            "mcp__ac_team"
+        ]
+    );
+}
+
+// S-TEAM-7
+#[test]
+fn create_worker_asks_first_by_default() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let ep = f.endpoint(&lead);
+    let call = {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(tool(
+                &ep,
+                "team_create_worker",
+                json!({"title":"Fix login","agent":"claude","task":"Fix the login bug.","edit":true}),
+            ));
+        });
+        rx
+    };
+    let request = f.wait_for_request();
+    assert_eq!(request.lead_id, lead.id);
+    assert_eq!(request.title, "Fix login");
+    assert_eq!(request.agent, AgentKind::Claude);
+    assert!(request.edit);
+    assert!(
+        f.workers().is_empty(),
+        "nothing starts before the user answers"
+    );
+    assert!(f.sink.events().iter().any(
+        |e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.spawn_requests.len() == 1)
+    ));
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    let reply = finish(&call, "the MCP reply");
+    assert!(!reply.is_error, "{}", reply.text);
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply.text).unwrap(),
+        json!({"worker":"w1","status":"started"})
+    );
+    assert_eq!(f.workers().len(), 1);
+    assert!(f.core.team.requests().is_empty());
+    assert!(f.core.team.answer_spawn(&request.request_id, true).is_err());
+}
+
+#[test]
+fn denied_request_is_a_tool_error_and_starts_nothing() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let ep = f.endpoint(&lead);
+    let (tx, call) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(tool(
+            &ep,
+            "team_create_worker",
+            json!({"title":"Fix login","agent":"claude","task":"Fix it.","edit":false}),
+        ));
+    });
+    let request = f.wait_for_request();
+    f.core
+        .team
+        .answer_spawn(&request.request_id, false)
+        .unwrap();
+    let reply = finish(&call, "the MCP reply");
+    assert!(reply.is_error);
+    assert_eq!(reply.text, "denied by the user");
+    assert!(f.workers().is_empty());
+    assert!(f.core.team.requests().is_empty());
+}
+
+#[test]
+fn spawn_request_carries_task_text() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let task = "Làm theo bước: 1) đọc README 2) sửa lỗi\nline two".to_owned();
+    let call = f.create_in_thread(&lead, worker_args("Sửa lỗi đăng nhập", &task, false));
+    let request = f.wait_for_request();
+    assert_eq!(request.task, task);
+    assert_eq!(request.title, "Sửa lỗi đăng nhập");
+    assert!(!request.edit);
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert_eq!(view.spawn_requests.len(), 1);
+    assert_eq!(view.spawn_requests[0].request_id, request.request_id);
+    assert_eq!(view.spawn_requests[0].task, task);
+    f.core
+        .team
+        .answer_spawn(&request.request_id, false)
+        .unwrap();
+    assert!(finish(&call, "the denial").is_err());
+}
+
+#[test]
+fn spawn_request_times_out_as_denied() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    f.core.team.set_confirm_wait(Duration::from_millis(300));
+    let denied = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Slow", "No one answers.", true));
+    assert!(matches!(denied, Err(CoreError::Invalid(text)) if text == "denied by the user"));
+    assert!(f.core.team.requests().is_empty());
+    assert!(
+        f.workers().is_empty(),
+        "no permission is ever allowed by a timeout"
+    );
+}
+
+#[test]
+fn skip_confirm_starts_directly() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    let reply = f
+        .core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", false),
+        )
+        .unwrap();
+    assert_eq!(reply, json!({"worker":"w1","status":"started"}));
+    assert!(f.core.team.requests().is_empty());
+    let workers = f.workers();
+    assert_eq!(workers.len(), 1);
+    assert!(f.transcript(&workers[0].id).iter().any(
+        |e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Fix the login bug.")
+    ));
+}
+
+// S-TEAM-5
+#[test]
+fn lead_cannot_address_other_leads_worker() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead_a = f.lead();
+    let lead_b = f.lead();
+    f.core
+        .team
+        .create_worker(&lead_a.id, worker_args("A's job", "Do A.", false))
+        .unwrap();
+    let a_worker = f.workers().remove(0);
+    // Lead B names A's handle over the wire with its own token: no such worker for B.
+    let b = f.endpoint(&lead_b);
+    let reply = tool(&b, "team_stop", json!({"worker":"w1"}));
+    assert!(reply.is_error, "B stopped A's worker: {}", reply.text);
+    assert!(
+        f.core.chat.is_running(&a_worker.id),
+        "A's worker is untouched"
+    );
+    // B's own w1 is another session, and stopping it leaves A's alone.
+    let started = tool(
+        &b,
+        "team_create_worker",
+        json!({"title":"B's job","agent":"claude","task":"Do B.","edit":false}),
+    );
+    assert!(!started.is_error, "{}", started.text);
+    let b_worker = f
+        .workers()
+        .into_iter()
+        .find(|w| w.id != a_worker.id)
+        .unwrap();
+    assert_eq!(
+        b_worker.team,
+        Some(TeamRole::Worker {
+            lead_id: lead_b.id.clone()
+        })
+    );
+    assert!(!tool(&b, "team_stop", json!({"worker":"w1"})).is_error);
+    assert!(!f.core.chat.is_running(&b_worker.id));
+    assert!(f.core.chat.is_running(&a_worker.id));
+    // A reaches its own worker through its own token.
+    let a = f.endpoint(&lead_a);
+    assert!(!tool(&a, "team_stop", json!({"worker":"w1"})).is_error);
+    assert!(!f.core.chat.is_running(&a_worker.id));
+}
+
+#[test]
+fn worker_gets_explicit_mode_and_no_team_args() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.take_args();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Review", "Read the code.", false))
+        .unwrap();
+    let args = f.take_args();
+    let worker = f.workers().remove(0);
+    // a read-only Claude worker is in Plan; the CLI is told so
+    assert_eq!(worker.permission_mode, PermissionMode::Plan);
+    assert_eq!(arg_after(&args, "--permission-mode"), "plan");
+    for team_arg in ["--mcp-config", "--allowedTools"] {
+        assert!(
+            !args.iter().any(|a| a == team_arg),
+            "{team_arg} in {args:?}"
+        );
+    }
+    assert!(!args.iter().any(|a| a.contains("ac_team")), "{args:?}");
+    assert!(
+        std::env::var_os("AC_TEAM_TOKEN").is_none(),
+        "no token reaches this process' environment"
+    );
+    // the worker is not a lead: no endpoint files, and it is the app that named it
+    assert!(!f.data.join("team").join(&worker.id).exists());
+    assert_eq!(
+        worker.team,
+        Some(TeamRole::Worker {
+            lead_id: lead.id.clone()
+        })
+    );
+    assert_eq!(worker.title, format!("{}-w1", lead.creature));
+    let (lead_tree, tree) = (lead.worktree.as_ref().unwrap(), worker.worktree.unwrap());
+    assert_eq!(tree.branch, format!("team/{}/1-review", lead.creature));
+    assert_eq!(tree.base_ref, lead_tree.branch);
+    // an editing worker of an Ask lead asks as much as the lead
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Fix", "Change the code.", true))
+        .unwrap();
+    let args = f.take_args();
+    assert_eq!(arg_after(&args, "--permission-mode"), "manual");
+    let edit = f
+        .workers()
+        .into_iter()
+        .find(|w| w.title.ends_with("-w2"))
+        .unwrap();
+    assert_eq!(edit.permission_mode, PermissionMode::Ask);
+}
+
+#[test]
+fn claude_worker_never_gets_skip_permissions_flag() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core
+        .settings
+        .set(SettingsPatch {
+            claude_defaults: Some(AgentDefaults {
+                permission_mode: PermissionMode::Bypass,
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    let lead = f.lead();
+    let lead_args = f.take_args();
+    assert_eq!(
+        arg_after(&lead_args, "--permission-mode"),
+        "bypassPermissions"
+    );
+    assert!(
+        lead_args
+            .iter()
+            .any(|a| a == "--allow-dangerously-skip-permissions"),
+        "everything else keeps the flag: {lead_args:?}"
+    );
+    for (title, edit, mode) in [("Edit", true, "acceptEdits"), ("Read", false, "plan")] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", edit))
+            .unwrap();
+        let args = f.take_args();
+        assert_eq!(arg_after(&args, "--permission-mode"), mode);
+        assert!(
+            !args
+                .iter()
+                .any(|a| a == "--allow-dangerously-skip-permissions"),
+            "a team worker can never be put in Bypass at the CLI either: {args:?}"
+        );
+        assert!(!args.iter().any(|a| a.to_lowercase().contains("bypass")));
+    }
+}
+
+#[test]
+fn worker_branch_skips_existing_numbers() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    // creature names are reused after a lead is deleted, and its workers keep their branches
+    f.repo.branch(&format!("team/{}/1-old-job", lead.creature));
+    // and a session may already carry the next worker name
+    f.core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: f.project.id.clone(),
+            name: Some(format!("{}-w2", lead.creature)),
+            ..Default::default()
+        })
+        .unwrap();
+    let reply = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("New job", "Do it.", false))
+        .unwrap();
+    assert_eq!(reply, json!({"worker":"w3","status":"started"}));
+    let worker = f
+        .workers()
+        .into_iter()
+        .next()
+        .expect("the worker of the lead");
+    assert_eq!(
+        worker.worktree.unwrap().branch,
+        format!("team/{}/3-new-job", lead.creature)
+    );
+    assert_eq!(worker.title, format!("{}-w3", lead.creature));
+}
+
+#[test]
+fn queued_worker_starts_when_slot_frees() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    let lead = f.lead();
+    let first = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("First", "One.", false))
+        .unwrap();
+    assert_eq!(first, json!({"worker":"w1","status":"started"}));
+    let second = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Second", "Two.", true))
+        .unwrap();
+    assert_eq!(
+        second,
+        json!({"worker":"w2","status":"queued","position":1})
+    );
+    assert_eq!(
+        f.workers().len(),
+        1,
+        "a worker over the limit is queued, never refused"
+    );
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert_eq!((view.running, view.per_session_limit), (1, 1));
+    assert_eq!(view.queued.len(), 1);
+    let queued = &view.queued[0];
+    assert_eq!(
+        (
+            queued.handle.as_str(),
+            queued.title.as_str(),
+            queued.position,
+            queued.reason
+        ),
+        ("w2", "Second", 1, QueueReason::SessionLimit)
+    );
+    assert!(queued.edit);
+    f.core.team.tick().unwrap();
+    assert_eq!(f.workers().len(), 1, "no slot yet");
+    // the slot frees
+    let stopped = f.core.team.stop(&lead.id, "w1").unwrap();
+    assert_eq!(stopped["worker"], "w1");
+    f.core.team.tick().unwrap();
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert!(view.queued.is_empty());
+    assert_eq!(view.running, 1);
+    let second = f
+        .workers()
+        .into_iter()
+        .find(|w| w.title.ends_with("-w2"))
+        .expect("the queued worker started");
+    assert!(f.core.chat.is_running(&second.id));
+    assert!(f
+        .transcript(&second.id)
+        .iter()
+        .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Two.")));
+    assert!(f.sink.events().iter().any(
+        |e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.queued.len() == 1)
+    ));
+}
+
+#[test]
+fn queued_worker_starts_from_the_background_tick() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    f.core.team.set_tick_every(Duration::from_millis(100));
+    let lead = f.lead();
+    for (title, status) in [("First", "started"), ("Second", "queued")] {
+        let reply = f
+            .core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+        assert_eq!(reply["status"], status);
+    }
+    f.core.team.stop(&lead.id, "w1").unwrap();
+    wait_for("the queue to drain by itself", || {
+        f.core.team.view(&lead.id).unwrap().queued.is_empty()
+    });
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 1);
+}
+
+#[test]
+fn tick_never_starts_past_the_global_cap() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    // the lead has room, the app does not: the per-lead check alone would pick the queued worker
+    f.limits(4, 1);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("First", "One.", false))
+        .unwrap();
+    let second = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Second", "Two.", false))
+        .unwrap();
+    assert_eq!(second["status"], "queued");
+    for _ in 0..2 {
+        f.core.team.tick().unwrap();
+        let view = f.core.team.view(&lead.id).unwrap();
+        assert_eq!(f.workers().len(), 1);
+        assert_eq!(view.queued.len(), 1);
+        assert_eq!(view.queued[0].reason, QueueReason::GlobalLimit);
+    }
+    // the cap lifts with the setting: the next tick starts it
+    f.limits(4, 2);
+    f.core.team.tick().unwrap();
+    assert!(f.core.team.view(&lead.id).unwrap().queued.is_empty());
+    assert_eq!(f.workers().len(), 2);
+}
+
+#[test]
+fn stop_all_stops_running_workers_and_drops_the_queue() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(2, 8);
+    let lead = f.lead();
+    for title in ["One", "Two", "Three"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    assert_eq!(f.core.team.view(&lead.id).unwrap().queued.len(), 1);
+    assert_eq!(f.core.team.stop_all(&lead.id).unwrap(), 2);
+    for worker in f.workers() {
+        assert!(!f.core.chat.is_running(&worker.id));
+    }
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert!(view.queued.is_empty());
+    assert_eq!(view.running, 0);
+    f.core.team.tick().unwrap();
+    assert_eq!(f.workers().len(), 2, "a dropped entry never starts");
+}
+
+// S-TEAM-10
+#[test]
+fn stale_team_dirs_removed_at_start() {
+    let data = tempfile::tempdir().unwrap();
+    let stale = data.path().join("team").join("old-lead");
+    std::fs::create_dir_all(&stale).unwrap();
+    std::fs::write(stale.join("mcp.json"), "{}").unwrap();
+    std::fs::write(stale.join("auth.txt"), "Authorization: Bearer old").unwrap();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    assert!(
+        !stale.exists(),
+        "a team directory of an earlier run survived the start"
+    );
+    assert!(!core.team.is_listening());
+}
+
+#[test]
+fn lead_exit_revokes_token() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let ep = f.endpoint(&lead);
+    let dir = f.data.join("team").join(&lead.id);
+    let (status, _) = http(ep.port, Some(&ep.token), &rpc("ping", json!({})));
+    assert_eq!(status, 200);
+    // the agent ends: the chat runtime tells the team service
+    f.core.sleep_session(&lead.id).unwrap();
+    wait_for("the lead's team files to go", || !dir.exists());
+    let (status, body) = http(ep.port, Some(&ep.token), "");
+    assert_eq!(status, 401, "the old token still works");
+    assert!(body.is_empty());
+    // waking the lead gives it a fresh endpoint; the old token stays dead
+    f.core.wake_session(&lead.id).unwrap();
+    let again = f.endpoint(&lead);
+    assert_ne!(again.token, ep.token);
+    let (status, _) = http(again.port, Some(&again.token), &rpc("ping", json!({})));
+    assert_eq!(status, 200);
+    let (status, _) = http(ep.port, Some(&ep.token), "");
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn pending_request_denied_when_lead_exits() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let call = f.create_in_thread(&lead, worker_args("Wait", "Waiting for the user.", true));
+    let request = f.wait_for_request();
+    f.core.sleep_session(&lead.id).unwrap();
+    let reply = finish(&call, "the denial");
+    assert!(
+        matches!(reply, Err(CoreError::Invalid(text)) if text == "denied by the user"),
+        "the lead is gone: no one is left to answer"
+    );
+    assert!(f.core.team.requests().is_empty());
+    assert!(f.workers().is_empty());
+    // a late answer finds nothing to allow
+    assert!(f.core.team.answer_spawn(&request.request_id, true).is_err());
+    assert!(f
+        .core
+        .team
+        .view(&lead.id)
+        .unwrap()
+        .spawn_requests
+        .is_empty());
+}
+
+#[test]
+fn retried_create_worker_does_not_duplicate() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let args = || worker_args("Same job", "Do it once.", false);
+    let first = f.create_in_thread(&lead, args());
+    let request = f.wait_for_request();
+    // the client gave up (a tool timeout) and the model asks again while the first is still pending
+    let retry = f.create_in_thread(&lead, args());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        f.core.team.requests().len(),
+        1,
+        "one question for the user, not two"
+    );
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    let (first, retry) = (
+        finish(&first, "the first call"),
+        finish(&retry, "the retry"),
+    );
+    assert_eq!(first.unwrap(), json!({"worker":"w1","status":"started"}));
+    assert_eq!(retry.unwrap(), json!({"worker":"w1","status":"started"}));
+    // and once more after it finished
+    let later = f.core.team.create_worker(&lead.id, args()).unwrap();
+    assert_eq!(later, json!({"worker":"w1","status":"started"}));
+    assert_eq!(f.workers().len(), 1);
+    assert!(f.core.team.requests().is_empty());
+    // another task is another worker (it asks, as the project asks)
+    let other = f.create_in_thread(&lead, worker_args("Same job", "Do something else.", false));
+    let request = f.wait_for_request();
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    assert_eq!(finish(&other, "another task").unwrap()["worker"], "w2");
+}
+
+#[test]
+fn client_disconnect_still_starts_the_worker_after_allow() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let ep = f.endpoint(&lead);
+    {
+        let mut stream = TcpStream::connect(("127.0.0.1", ep.port)).unwrap();
+        let body = rpc(
+            "tools/call",
+            json!({"name":"team_create_worker","arguments":{"title":"Gone","agent":"claude","task":"Client leaves.","edit":false}}),
+        );
+        stream
+            .write_all(request(ep.port, Some(&ep.token), &body).as_bytes())
+            .unwrap();
+        // the client's tool timeout: it closes while the call waits for the user
+    }
+    let request = f.wait_for_request();
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    wait_for("the worker to start without a client", || {
+        f.workers().len() == 1
+    });
+}
+
+#[test]
+fn project_mcp_json_naming_ac_team_blocks_the_lead() {
+    let f = Fixture::new();
+    // another server of the project does not
+    f.repo
+        .commit_file(".mcp.json", r#"{"mcpServers":{"docs":{"command":"docs"}}}"#);
+    let fine = f.lead();
+    assert!(f.core.chat.is_running(&fine.id));
+    // a server of the same name could inherit the allow rule `mcp__ac_team`
+    f.repo.commit_file(
+        ".mcp.json",
+        r#"{"mcpServers":{"docs":{"command":"docs"},"ac_team":{"command":"mine"}}}"#,
+    );
+    let lead = f.lead();
+    assert!(!f.core.chat.is_running(&lead.id));
+    assert!(
+        f.transcript(&lead.id).iter().any(
+            |e| matches!(e, AgentEvent::Error { message } if message.contains("ac_team") && message.contains(".mcp.json"))
+        ),
+        "{:?}",
+        f.transcript(&lead.id)
+    );
+    assert!(!f.data.join("team").join(&lead.id).exists());
+}
+
+#[test]
+fn codex_lead_gets_endpoint_args_and_env_only_for_its_child() {
+    let f = Fixture::new();
+    // the Codex program of this test does not exist: the start fails and leaves no endpoint behind
+    let lead = f.create(true, AgentKind::Codex);
+    assert!(!f.core.chat.is_running(&lead.id));
+    assert!(!f.data.join("team").join(&lead.id).exists());
+    let (args, env) = f.core.team.lead_launch(&lead).unwrap();
+    let url = args[1]
+        .strip_prefix("mcp_servers.ac_team.url=\"http://127.0.0.1:")
+        .and_then(|rest| rest.strip_suffix("/mcp\""))
+        .unwrap_or_else(|| panic!("{args:?}"));
+    let port: u16 = url.parse().unwrap();
+    assert_eq!(args.len(), 8);
+    assert_eq!(args[0], "-c");
+    assert_eq!(env.len(), 1);
+    assert_eq!(env[0].0, "AC_TEAM_TOKEN");
+    assert_eq!(env[0].1.len(), 64);
+    assert!(
+        std::env::var_os("AC_TEAM_TOKEN").is_none(),
+        "the token is for the child's environment only"
+    );
+    let (status, _) = http(port, Some(&env[0].1), &rpc("ping", json!({})));
+    assert_eq!(status, 200);
+    f.core.team.lead_exited(&lead.id);
+    let (status, _) = http(port, Some(&env[0].1), "");
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn only_a_team_lead_gets_an_endpoint() {
+    let f = Fixture::new();
+    let plain = f.create(false, AgentKind::Claude);
+    assert!(f.core.team.lead_launch(&plain).is_err());
+    assert!(!f.core.team.is_listening());
+    assert!(f
+        .core
+        .team
+        .create_worker(&plain.id, worker_args("No", "No lead.", false))
+        .is_err());
+    assert!(f.workers().is_empty());
+}
