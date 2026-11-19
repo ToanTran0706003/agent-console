@@ -23,12 +23,24 @@ pub(crate) fn decode_wsl_output(bytes: &[u8]) -> String {
         .replace('\0', "")
 }
 
+/// Docker Desktop's own distros (`docker-desktop`, `docker-desktop-data`) are not places to run sessions: hidden,
+/// whatever their case (S-VM-2, M11 plan "Edge cases").
+pub(crate) fn is_hidden_distro(name: &str) -> bool {
+    const DOCKER: &str = "docker-desktop";
+    name.get(..DOCKER.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(DOCKER))
+}
+
 /// Parses the output of `wsl.exe -l -q`: distro names, with CRs and blank lines
-/// removed and duplicate names kept once.
+/// removed, duplicate names kept once and Docker Desktop's distros left out.
 pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
     let text = decode_wsl_output(bytes);
     let mut names: Vec<String> = Vec::new();
-    for line in text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+    for line in text
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !is_hidden_distro(l))
+    {
         if !names.iter().any(|n| n == line) {
             names.push(line.to_string());
         }

@@ -1,41 +1,128 @@
-//! Remote hosts, read through one long-lived `sh` loop per host (S-VM-7; PROTOCOLS "Remote hosts" answers 4 and 9).
+//! Remote hosts, read through one long-lived `sh` loop per host (S-VM-7; PROTOCOLS "Remote hosts" answers 4 and 9):
+//! the constant probe script, the pure parsers of what it prints, the WSL state of a distro, and the private argv
+//! builder of the probe process for WSL and Docker (ARCHITECTURE §13.4).
 //!
-//! RED STATE: signatures only, every body is a wrong constant so the tests below fail on values.
+//! Nothing here starts a process. The probe process belongs to `service` (M11-T06 part B), which runs the argv built
+//! here through `proc::cmd`. M11-T15 replaces the builders with `host_argv`.
 
 use std::ffi::OsString;
 
-use super::local::CpuTimes;
+use super::local::{cpu_percent, CpuTimes};
 use super::{DiskUsage, Sample};
 
-/// The constant probe loop. Argument `$1` is the interval in seconds.
-pub const PROBE_SCRIPT: &str = "";
+/// The probe loop, run as `sh -c <this> sh <interval>`: one block per interval, the first one at once.
+///
+/// - It is a constant. No user, agent or host text is ever spliced into it. The only variable input is the interval in
+///   `$1`, a number from our code; anything but a whole number of at least 1 becomes 10.
+/// - It reads nothing but four `/proc` files, `df` and `ss`, and writes nothing. Every command ends in `2>/dev/null`,
+///   so a host without `ss` gives an empty section, not a lost block.
+/// - It cannot spin: `sleep` is its only pause and the loop exits when `sleep` fails. It also exits when the write of
+///   `@@end` fails (a closed stdout; the default SIGPIPE usually ends it sooner). Not proved on Linux: a killed
+///   `wsl.exe` was measured to leave no loop behind (PROTOCOLS answer 9), a killed `docker exec` was not.
+/// - Written with explicit `\n`: the line endings of this source file cannot reach `sh`.
+///
+/// The block format is that of `fixtures/protocol/remote/probe-block.txt`, without its `@@self` section.
+pub const PROBE_SCRIPT: &str = concat!(
+    "i=${1:-10}\n",
+    "[ \"$i\" -ge 1 ] 2>/dev/null || i=10\n",
+    "while :; do\n",
+    "echo \"@@begin $(date +%s 2>/dev/null)\"\n",
+    "echo @@stat\n",
+    "grep '^cpu' /proc/stat 2>/dev/null\n",
+    "echo @@meminfo\n",
+    "grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo 2>/dev/null\n",
+    "echo @@net\n",
+    "cat /proc/net/dev 2>/dev/null\n",
+    "echo @@uptime\n",
+    "cat /proc/uptime 2>/dev/null\n",
+    "echo @@df\n",
+    "df -Pk 2>/dev/null\n",
+    "echo @@ss\n",
+    "ss -ltnH 2>/dev/null\n",
+    "echo @@end && sleep \"$i\" || exit\n",
+    "done\n",
+);
 
-/// `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`, written by hand.
-#[allow(dead_code)]
-pub(crate) fn valid_target(_s: &str) -> bool {
-    false
+/// The longest interval a builder accepts (an hour). 0 is refused: `sleep 0` would make the loop a busy loop.
+const MAX_INTERVAL_S: u32 = 3_600;
+
+/// A target (distro, container, SSH alias) is `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (ARCHITECTURE §13.4), written by
+/// hand. The first character is a letter or a digit, so a target is never read as an option (`-oProxyCommand=x`), and
+/// nothing in the set means anything to a shell, to `wsl.exe` or to `docker`.
+pub(crate) fn valid_target(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=64).contains(&b.len())
+        && b[0].is_ascii_alphanumeric()
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'@' | b'-'))
 }
 
-/// `wsl.exe` arguments of the probe process of one distro.
-#[allow(dead_code)]
-pub(crate) fn probe_argv_wsl(_distro: &str, _interval_s: u32) -> Option<Vec<OsString>> {
-    None
+/// A target that passed [`valid_target`] and an interval that is a real pause: the only inputs a builder accepts.
+fn probe_ok(target: &str, interval_s: u32) -> bool {
+    valid_target(target) && (1..=MAX_INTERVAL_S).contains(&interval_s)
 }
 
-/// `docker` arguments of the probe process of one container.
+/// The arguments of `wsl.exe` for the probe process of one distro: `-d D --exec sh -c <script> sh <interval>`.
+///
+/// Where every element comes from: `-d`, `--exec`, `sh`, `-c` and the second `sh` (argv[0] of the script) are
+/// constants; [`PROBE_SCRIPT`] is a constant; `D` is the distro, an argv element of its own that matched
+/// [`valid_target`]; the interval is a number printed in decimal. No shell of ours is between `wsl.exe` and `sh`
+/// (`--exec`), and no text but the interval reaches the script (PROTOCOLS answers 1 and 9: the script arrived
+/// intact). `None` for a bad target or interval: nothing is built, so nothing can reach a process.
+///
+/// `wsl.exe -d` BOOTS a stopped distro. Call this only for a distro that [`may_probe`] allows.
+// ponytail: unused until the probe process of part B (service.rs) starts; M11-T15 replaces it with `host_argv`.
 #[allow(dead_code)]
-pub(crate) fn probe_argv_docker(_name: &str, _interval_s: u32) -> Option<Vec<OsString>> {
-    None
+pub(crate) fn probe_argv_wsl(distro: &str, interval_s: u32) -> Option<Vec<OsString>> {
+    probe_ok(distro, interval_s).then(|| {
+        [
+            "-d",
+            distro,
+            "--exec",
+            "sh",
+            "-c",
+            PROBE_SCRIPT,
+            "sh",
+            interval_s.to_string().as_str(),
+        ]
+        .map(OsString::from)
+        .to_vec()
+    })
 }
 
-/// `/proc/stat`, every counter mapped to the `GetSystemTimes` shape.
+/// The arguments of `docker` for the probe process of one container: `exec NAME sh -c <script> sh <interval>`.
+/// Same rules as [`probe_argv_wsl`]; no `-i`, `-t`, `-u`, `-e`, `-w` or `--privileged`, and `docker exec` has no
+/// shell of ours either. A stopped container fails the `exec`; a stopped engine is never started by it.
+// ponytail: no Docker host kind exists before M11-T14, so nothing calls this yet; M11-T15 replaces it with `host_argv`.
+#[allow(dead_code)]
+pub(crate) fn probe_argv_docker(name: &str, interval_s: u32) -> Option<Vec<OsString>> {
+    probe_ok(name, interval_s).then(|| {
+        [
+            "exec",
+            name,
+            "sh",
+            "-c",
+            PROBE_SCRIPT,
+            "sh",
+            interval_s.to_string().as_str(),
+        ]
+        .map(OsString::from)
+        .to_vec()
+    })
+}
+
+/// The `cpu` and `cpuN` lines of `/proc/stat`, every counter mapped to the `GetSystemTimes` shape of
+/// [`local::CpuTimes`](CpuTimes) so that [`cpu_percent`] is the one percentage formula:
+/// `user` = user + nice, `idle` = idle + iowait, `kernel` = idle + system + irq + softirq + steal (`kernel` includes
+/// `idle`, as there). The two guest columns are already inside user and nice and are not counted again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CpuStat {
     pub total: CpuTimes,
     pub cores: Vec<CpuTimes>,
 }
 
-/// `/proc/meminfo` in whole MiB.
+/// `/proc/meminfo` in whole MiB (`kB` there is KiB), rounded down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemInfo {
     pub ram_used_mb: u64,
@@ -44,53 +131,217 @@ pub struct MemInfo {
     pub swap_total_mb: u64,
 }
 
-/// Bytes received and sent, summed over every interface but `lo`.
+/// Bytes received and sent since boot, summed over every interface but `lo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetCounters {
     pub rx_bytes: u64,
     pub tx_bytes: u64,
 }
 
-pub fn parse_proc_stat(_text: &str) -> Option<CpuStat> {
-    None
+/// One `cpu` line after its label: `user nice system idle [iowait irq softirq steal guest guest_nice]`. Old kernels
+/// print only the first four. `None` for fewer than four numbers or a word that is not one.
+fn cpu_times<'a>(words: impl Iterator<Item = &'a str>) -> Option<CpuTimes> {
+    let n: Vec<u64> = words.map(|w| w.parse().ok()).collect::<Option<_>>()?;
+    if n.len() < 4 {
+        return None;
+    }
+    let sum = |columns: &[usize]| {
+        columns.iter().fold(0u64, |acc, &i| {
+            acc.saturating_add(n.get(i).copied().unwrap_or(0))
+        })
+    };
+    let idle = sum(&[3, 4]);
+    Some(CpuTimes {
+        idle,
+        kernel: idle.saturating_add(sum(&[2, 5, 6, 7])),
+        user: sum(&[0, 1]),
+    })
 }
 
-pub fn parse_meminfo(_text: &str) -> Option<MemInfo> {
-    None
+/// The `cpu` line and the `cpuN` lines in the order they come; any other line is ignored. `None` without a usable
+/// `cpu` line.
+pub fn parse_proc_stat(text: &str) -> Option<CpuStat> {
+    let mut total = None;
+    let mut cores = Vec::new();
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let label = words.next().unwrap_or_default();
+        let is_core = label
+            .strip_prefix("cpu")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+        if label != "cpu" && !is_core {
+            continue;
+        }
+        let Some(times) = cpu_times(words) else {
+            continue;
+        };
+        if is_core {
+            cores.push(times);
+        } else {
+            total = Some(times);
+        }
+    }
+    Some(CpuStat {
+        total: total?,
+        cores,
+    })
 }
 
-pub fn parse_df(_text: &str) -> Vec<DiskUsage> {
-    Vec::new()
+/// The number of `key` in kB.
+fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
+    text.lines().find_map(|line| {
+        let (name, rest) = line.split_once(':')?;
+        if name.trim() != key {
+            return None;
+        }
+        rest.split_whitespace().next()?.parse().ok()
+    })
 }
 
-pub fn parse_net_dev(_text: &str) -> Option<NetCounters> {
-    None
+/// `MemTotal`, `MemAvailable`, `SwapTotal` and `SwapFree` (the four keys the probe prints); used = total - available
+/// (a host's own idea of free memory, caches included) and swap used = swap total - swap free. `None` without
+/// `MemTotal` or `MemAvailable`: RAM cannot be guessed. No swap lines mean no swap.
+pub fn parse_meminfo(text: &str) -> Option<MemInfo> {
+    let total = meminfo_kb(text, "MemTotal")?;
+    let available = meminfo_kb(text, "MemAvailable")?;
+    let swap_total = meminfo_kb(text, "SwapTotal").unwrap_or(0);
+    let swap_free = meminfo_kb(text, "SwapFree").unwrap_or(swap_total);
+    Some(MemInfo {
+        ram_used_mb: total.saturating_sub(available) / 1024,
+        ram_total_mb: total / 1024,
+        swap_used_mb: swap_total.saturating_sub(swap_free) / 1024,
+        swap_total_mb: swap_total / 1024,
+    })
 }
 
-pub fn parse_uptime(_text: &str) -> Option<u64> {
-    None
+/// KiB as GiB, divided in `f64` before the narrowing.
+fn gib(kib: u64) -> f32 {
+    (kib as f64 / 1_048_576.0) as f32
 }
 
-pub fn parse_ss(_text: &str) -> Vec<(String, u16)> {
-    Vec::new()
+/// A Windows drive as `drvfs` names it in the first column of `df`: `C:\`.
+fn is_windows_drive(filesystem: &str) -> bool {
+    matches!(filesystem.as_bytes(), [letter, b':', b'\\'] if letter.is_ascii_alphabetic())
 }
 
-/// One block of the probe loop, parsed.
+/// Which `df -Pk` rows are disks. KEPT: a row mounted at `/` (a distro's disk, a container's root, even when its
+/// file system is called `overlay`), a Windows drive (`C:\` mounted at `/mnt/c`) and a real block device (`/dev/...`,
+/// except `/dev/loop*`, the read-only images of snaps). DROPPED: every other row, which is a pseudo file system of
+/// the host (`none`, `tmpfs`, `rootfs`, `drivers`, an `overlay` below `/`, ...) or a network share (a dead one would
+/// hang `df` itself).
+fn real_disk(filesystem: &str, mount: &str) -> bool {
+    mount == "/"
+        || is_windows_drive(filesystem)
+        || (filesystem.starts_with("/dev/") && !filesystem.starts_with("/dev/loop"))
+}
+
+/// One row of `df -Pk`: `Filesystem 1024-blocks Used Available Capacity Mounted-on`. The capacity word (`94%`, or `-`
+/// for an empty file system) with three numbers before it is the anchor, so a first column with a space or a backslash
+/// (`C:\`) and a mount point with a space both parse: `mount` is everything after the capacity.
+fn df_row(line: &str) -> Option<DiskUsage> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let cap = (4..words.len()).find(|&i| {
+        (words[i].ends_with('%') || words[i] == "-")
+            && words[i - 3..i].iter().all(|w| w.parse::<u64>().is_ok())
+    })?;
+    let total_kib: u64 = words[cap - 3].parse().ok()?;
+    let free_kib: u64 = words[cap - 1].parse().ok()?;
+    let filesystem = words[..cap - 3].join(" ");
+    let mount = words[cap + 1..].join(" ");
+    // an empty disk has nothing to show (and a percentage of it would divide by zero)
+    if total_kib == 0 || mount.is_empty() || !real_disk(&filesystem, &mount) {
+        return None;
+    }
+    Some(DiskUsage {
+        mount,
+        free_gb: gib(free_kib),
+        total_gb: gib(total_kib),
+    })
+}
+
+/// The disks of a `df -Pk` listing, in its order; see [`real_disk`] for the rule. `free_gb` is the Available column.
+// ponytail: a container repeats its device for each bind-mounted file (`/etc/hosts`, ...); dedupe by device when
+// Docker hosts exist (M11-T14). `df` also hangs on a dead network mount: a timeout on the probe's `df` when it bites.
+pub fn parse_df(text: &str) -> Vec<DiskUsage> {
+    text.lines().filter_map(df_row).collect()
+}
+
+/// `/proc/net/dev`: the received bytes are the first number after `name:` and the sent bytes the ninth. `lo` is left
+/// out of the sums (it carries no traffic of the host); a line with fewer columns counts for nothing. `None` when no
+/// interface line was read at all.
+pub fn parse_net_dev(text: &str) -> Option<NetCounters> {
+    let mut sum = None;
+    for line in text.lines() {
+        let Some((name, counters)) = line.split_once(':') else {
+            continue;
+        };
+        let mut fields = counters.split_whitespace();
+        let rx = fields.next().and_then(|w| w.parse::<u64>().ok());
+        let tx = fields.nth(7).and_then(|w| w.parse::<u64>().ok());
+        let (Some(rx), Some(tx)) = (rx, tx) else {
+            continue;
+        };
+        let sum = sum.get_or_insert(NetCounters {
+            rx_bytes: 0,
+            tx_bytes: 0,
+        });
+        if name.trim() != "lo" {
+            sum.rx_bytes = sum.rx_bytes.saturating_add(rx);
+            sum.tx_bytes = sum.tx_bytes.saturating_add(tx);
+        }
+    }
+    sum
+}
+
+/// `/proc/uptime`: the first number, whole seconds.
+pub fn parse_uptime(text: &str) -> Option<u64> {
+    text.split_whitespace()
+        .next()?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// `ss -ltnH`: the local address and port of every listener. The local address is the fourth word, split at the LAST
+/// `:`; the brackets of an IPv6 address and a `%scope` are dropped (`[::1]:80` is `("::1", 80)`,
+/// `127.0.0.53%lo:53` is `("127.0.0.53", 53)`). A header line (`ss -ltn` without `-H`) and a line without a port are
+/// skipped.
+pub fn parse_ss(text: &str) -> Vec<(String, u16)> {
+    text.lines()
+        .filter_map(|line| {
+            let local = line.split_whitespace().nth(3)?;
+            let (address, port) = local.rsplit_once(':')?;
+            let address = address.trim_start_matches('[').trim_end_matches(']');
+            let address = address.split_once('%').map_or(address, |(a, _)| a);
+            Some((address.to_string(), port.parse().ok()?))
+        })
+        .collect()
+}
+
+/// One block of the probe loop, parsed. A section the host could not print is `None` or empty; the block is still a
+/// block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProbeBlock {
+    /// `date +%s` on the host when the block started.
     pub epoch_s: u64,
     pub cpu: Option<CpuStat>,
     pub mem: Option<MemInfo>,
     pub net: Option<NetCounters>,
     pub uptime_s: Option<u64>,
     pub disks: Vec<DiskUsage>,
+    /// `(address, port)` of every listener, see [`parse_ss`].
     pub listeners: Vec<(String, u16)>,
 }
 
 /// What two blocks say about a host.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteReading {
+    /// `None` when the CPU counters gave no usable delta (see [`cpu_percent`]) or there is no memory section: keep
+    /// the older block and wait for the next one. `at_ms` is the host's `date +%s` times 1000; the caller may restamp
+    /// it with its own clock.
     pub sample: Option<Sample>,
+    /// One percentage per core of the newer block; 0 for a core without a usable delta.
     pub per_core: Vec<f32>,
     pub disks: Vec<DiskUsage>,
     pub net_rx_bps: Option<u64>,
@@ -98,34 +349,160 @@ pub struct RemoteReading {
     pub uptime_s: Option<u64>,
 }
 
-pub fn parse_block(_text: &str) -> Option<ProbeBlock> {
-    None
+/// The sections of a block that [`parse_block`] reads, in the order the script prints them.
+const SECTIONS: [&str; 6] = ["@@stat", "@@meminfo", "@@net", "@@uptime", "@@df", "@@ss"];
+
+/// One complete block: `@@begin <epoch>`, any of the sections, `@@end`. `None` for an incomplete block, a bad epoch,
+/// anything but blank lines after `@@end`, or a second `@@begin`; a section nobody reads (the fixture's `@@self`) is
+/// skipped. Whole text only: the reader of the stream (part B) cuts it at `@@begin` and `@@end`.
+pub fn parse_block(text: &str) -> Option<ProbeBlock> {
+    let mut lines = text.lines().map(str::trim_end).skip_while(|l| l.is_empty());
+    let epoch_s = lines
+        .next()?
+        .strip_prefix("@@begin ")?
+        .trim()
+        .parse()
+        .ok()?;
+    // one body per section; the last one takes the lines of the sections nobody reads
+    let mut bodies: [String; 7] = Default::default();
+    let mut at = SECTIONS.len();
+    let mut ended = false;
+    for line in lines {
+        if ended {
+            if line.is_empty() {
+                continue;
+            }
+            return None;
+        }
+        if line.starts_with("@@begin") {
+            return None;
+        }
+        if line == "@@end" {
+            ended = true;
+        } else if line.starts_with("@@") && !line.contains(' ') {
+            at = SECTIONS
+                .iter()
+                .position(|s| *s == line)
+                .unwrap_or(SECTIONS.len());
+        } else {
+            bodies[at].push_str(line);
+            bodies[at].push('\n');
+        }
+    }
+    if !ended {
+        return None;
+    }
+    let [stat, meminfo, net, uptime, df, ss, _] = bodies;
+    Some(ProbeBlock {
+        epoch_s,
+        cpu: parse_proc_stat(&stat),
+        mem: parse_meminfo(&meminfo),
+        net: parse_net_dev(&net),
+        uptime_s: parse_uptime(&uptime),
+        disks: parse_df(&df),
+        listeners: parse_ss(&ss),
+    })
 }
 
-pub fn reading(_prev: &ProbeBlock, _now: &ProbeBlock) -> RemoteReading {
+/// What `now` says against `prev`, the block before it: CPU % (total and per core) from the counter deltas, the
+/// network rates from the byte deltas over the host's own clock (`@@begin` epochs), memory, disks and uptime of `now`.
+/// No second between the blocks, or a counter that went back (an interface vanished, the VM restarted), gives no
+/// rate for that direction.
+pub fn reading(prev: &ProbeBlock, now: &ProbeBlock) -> RemoteReading {
+    let per_core = now.cpu.as_ref().map_or_else(Vec::new, |cpu| {
+        cpu.cores
+            .iter()
+            .enumerate()
+            .map(|(i, core)| {
+                prev.cpu
+                    .as_ref()
+                    .and_then(|p| p.cores.get(i))
+                    .and_then(|p| cpu_percent(*p, *core))
+                    .unwrap_or(0.0)
+            })
+            .collect()
+    });
+    let cpu_pct = prev
+        .cpu
+        .as_ref()
+        .zip(now.cpu.as_ref())
+        .and_then(|(p, n)| cpu_percent(p.total, n.total));
+    let sample = cpu_pct.zip(now.mem).map(|(cpu_pct, mem)| Sample {
+        at_ms: now.epoch_s.saturating_mul(1000),
+        cpu_pct,
+        ram_used_mb: mem.ram_used_mb,
+        ram_total_mb: mem.ram_total_mb,
+        swap_used_mb: mem.swap_used_mb,
+        swap_total_mb: mem.swap_total_mb,
+    });
+    let secs = now.epoch_s.checked_sub(prev.epoch_s).filter(|s| *s > 0);
+    let rate = |before: u64, after: u64| Some(after.checked_sub(before)? / secs?);
+    let (net_rx_bps, net_tx_bps) = match (&prev.net, &now.net) {
+        (Some(p), Some(n)) => (rate(p.rx_bytes, n.rx_bytes), rate(p.tx_bytes, n.tx_bytes)),
+        _ => (None, None),
+    };
     RemoteReading {
-        sample: None,
-        per_core: Vec::new(),
-        disks: Vec::new(),
-        net_rx_bps: None,
-        net_tx_bps: None,
-        uptime_s: None,
+        sample,
+        per_core,
+        disks: now.disks.clone(),
+        net_rx_bps,
+        net_tx_bps,
+        uptime_s: now.uptime_s,
     }
 }
 
-/// `(name, VERSION digit)` of every distro of `wsl.exe -l -v`.
-pub fn parse_wsl_lv(_bytes: &[u8]) -> Vec<(String, Option<u8>)> {
-    Vec::new()
+/// `(name, VERSION digit)` of every distro of `wsl.exe -l -v` (UTF-16LE, or UTF-8 under `WSL_UTF8=1`). Only the name
+/// (the first word, after the `* ` of the default distro) and the VERSION (the last word) are read: the STATE words
+/// are localised and may hold a space (`Đang chạy`), and so is the header, which is skipped when its last word is
+/// not a number. The state itself is membership in `wsl.exe -l -q --running` ([`is_running`]). Docker Desktop's
+/// distros are left out.
+pub fn parse_wsl_lv(bytes: &[u8]) -> Vec<(String, Option<u8>)> {
+    let text = crate::hosts::decode_wsl_output(bytes);
+    let mut rows = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .peekable();
+    let _header = rows.next_if(|first| {
+        first
+            .split_whitespace()
+            .next_back()
+            .is_none_or(|w| w.parse::<u8>().is_err())
+    });
+    rows.filter_map(|row| {
+        let mut words = row.trim_start_matches('*').split_whitespace();
+        let name = words.next()?;
+        let version = words.next_back()?.parse().ok();
+        (!crate::hosts::is_hidden_distro(name)).then(|| (name.to_string(), version))
+    })
+    .collect()
 }
 
-/// Running to Stopped only after three reads in a row without the distro.
+/// Reads without the distro in a row that turn Running into Stopped. A distro that another WSL client touches drops
+/// out of `--running` for a read now and then (PROTOCOLS, the paragraph after answer 9): one read is not an answer.
+const MISSES_TO_STOP: u8 = 3;
+
+/// The state of a distro over the reads of `wsl.exe -l -q --running`: Running to Stopped only after
+/// [`MISSES_TO_STOP`] reads in a row without it; Stopped to Running at once. Starts Stopped.
 #[derive(Debug, Clone, Default)]
 pub struct Debounce {
     running: bool,
+    misses: u8,
 }
 
 impl Debounce {
-    pub fn feed(&mut self, _running_now: bool) -> bool {
+    /// One read: whether the distro was in it. Returns the debounced state.
+    pub fn feed(&mut self, running_now: bool) -> bool {
+        if running_now {
+            self.running = true;
+            self.misses = 0;
+        } else if self.running {
+            self.misses += 1;
+            if self.misses >= MISSES_TO_STOP {
+                self.running = false;
+                self.misses = 0;
+            }
+        }
         self.running
     }
 
@@ -134,25 +511,75 @@ impl Debounce {
     }
 }
 
-pub fn is_running(_running_now: &[String], _distro: &str) -> bool {
-    false
+/// Is `distro` in `running_now`, the names of the latest `wsl.exe -l -q --running` read? Windows compares distro names
+/// without case.
+pub fn is_running(running_now: &[String], distro: &str) -> bool {
+    running_now
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(distro))
 }
 
-pub fn may_probe(_distro: &str, _running_now: &[String]) -> bool {
-    false
+/// The gate before every probe process: the distro is in the LATEST `--running` read and is a valid target.
+/// `wsl.exe -d` boots a stopped distro (PROTOCOLS answer 1), so the debounced state is not enough: a distro that the
+/// [`Debounce`] still calls Running for two more reads but that the latest read lacks is refused.
+pub fn may_probe(distro: &str, running_now: &[String]) -> bool {
+    valid_target(distro) && is_running(running_now, distro)
 }
 
-/// One row of `docker stats --no-stream --format "{{json .}}"`.
+/// One running container of `docker stats --no-stream --format "{{json .}}"`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DockerStat {
     pub name: String,
+    /// Of one core, so a container on several cores can pass 100.
     pub cpu_pct: f32,
     pub mem_used_mb: u64,
+    /// The container's limit; the host's memory when it has none.
     pub mem_limit_mb: u64,
 }
 
-pub fn parse_docker_stats(_text: &str) -> Vec<DockerStat> {
-    Vec::new()
+/// `"1.5MiB"`, `"7.6GiB"`, `"3GB"`, `"100B"` as whole MiB, rounded down. KiB, MiB, GiB and TiB are powers of 1024;
+/// kB, MB, GB and TB are powers of 1000 (Docker prints both kinds). `None` for a dash or a unit it does not know.
+fn docker_mb(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let (number, unit) = text.split_at(text.find(|c: char| c.is_ascii_alphabetic())?);
+    let value: f64 = number.trim().parse().ok()?;
+    let bytes = match unit {
+        "B" => 1.0,
+        "kB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        "KiB" => 1_024.0,
+        "MiB" => 1_048_576.0,
+        "GiB" => 1_073_741_824.0,
+        "TiB" => 1_099_511_627_776.0,
+        _ => return None,
+    };
+    (value.is_finite() && value >= 0.0).then(|| (value * bytes / 1_048_576.0) as u64)
+}
+
+/// One JSON object per line with `Name`, `CPUPerc` (`"1.23%"`) and `MemUsage` (`"1.5MiB / 7.6GiB"`). A line that is
+/// not JSON, lacks one of the three, or holds dashes (a container that does not run) is skipped. Written from the
+/// Docker docs: no Docker engine was available to measure (PROTOCOLS "Remote hosts", answer 6).
+pub fn parse_docker_stats(text: &str) -> Vec<DockerStat> {
+    text.lines()
+        .filter_map(|line| {
+            let json: serde_json::Value = serde_json::from_str(line).ok()?;
+            let field = |key: &str| json.get(key)?.as_str();
+            let (used, limit) = field("MemUsage")?.split_once('/')?;
+            Some(DockerStat {
+                name: field("Name")?.to_string(),
+                cpu_pct: field("CPUPerc")?
+                    .trim()
+                    .strip_suffix('%')?
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v >= 0.0)?,
+                mem_used_mb: docker_mb(used)?,
+                mem_limit_mb: docker_mb(limit)?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
