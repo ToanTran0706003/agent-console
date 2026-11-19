@@ -9,13 +9,15 @@ const STATUS_ICON = { completed: "check", failed: "alert", stopped: "stop" } as 
 export function TaskCard({ block }: { block: TaskBlock }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const { agentType, background, description, progress, status, summary } = block;
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const { agentType, background, description, progress, status, summary, steps } = block;
   const source = block.item.event;
   const backgroundCommand = background && agentType === null
     && !(source.type === "tool_started" && (source.name === "Agent" || source.name === "Task"));
   const label = t(backgroundCommand ? "chat.task.command" : "chat.task.agent");
   const backgroundLabel = t(backgroundCommand ? "chat.task.command" : "chat.task.background");
   const running = status === "running";
+  const visibleSteps = stepsOpen ? steps : running ? steps.slice(-3) : [];
 
   return (
     <div className="tr-tools task-card" role="group" aria-label={description
@@ -39,7 +41,32 @@ export function TaskCard({ block }: { block: TaskBlock }) {
           {t(`chat.task.${status}`)}
         </span>
       </div>
-      {running || (status === "stopped" && progress) ? <div className="task-progress" aria-live={running ? "polite" : undefined}>{progress}</div> : null}
+      {running || (status === "stopped" && progress) ? <div className="task-progress" aria-live={running && !steps.length ? "polite" : undefined}>{progress}</div> : null}
+      {steps.length ? (
+        <>
+          <div className="task-steps">
+            {visibleSteps.map(step => (
+              <div key={step.id} className={`task-step${step.ok === false ? " failed" : ""}`}
+                aria-live={step.id === steps[steps.length - 1]!.id ? "polite" : undefined}>
+                <Icon size={14} name={step.tool === null ? "chat"
+                  : step.tool === "Bash" || step.tool === "PowerShell" ? "terminal"
+                  : ["Read", "Write", "Edit"].includes(step.tool) ? "file" : "zap"} />
+                {step.tool !== null ? <span className="task-step-tool" translate="no">{step.tool}</span> : null}
+                <span className="task-step-text" title={step.text}>{step.text}</span>
+                {step.ok === false ? <span className="task-step-result">
+                  <Icon name="alert" size={14} />
+                  <span className="sr-only">{t("task.stepFailed")}</span>
+                </span> : step.ok === true ? <Icon name="check" size={14} /> : null}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
+            <Icon name={stepsOpen ? "chevd" : "chevr"} size={12} />
+            {t("task.steps", { n: steps.length })}
+          </button>
+          <p className="task-read-only">{t("task.readOnly")}</p>
+        </>
+      ) : null}
       {!running && summary ? (
         <>
           <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>

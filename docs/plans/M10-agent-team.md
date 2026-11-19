@@ -394,6 +394,7 @@ export function buildMembers(lead: Session, sessions: Session[], leadItems: Tran
 // order: lead, then needsYou first, then running, then the rest in start order; subagents from TaskBlocks of leadItems
 export function MeetingView({ leadId }: { leadId: string }): JSX.Element
 ```
+> Amendment (CEO 19/11 12:00): T07 ships buildMembers(lead, sessions, leadItems); T17 adds the 4th parameter view: TeamView | null once T16's binding is on main.
 **Behaviour (prototype `buildStage`/`buildStrip`/`pick`):**
 - The big tile is the selected member: the lead's ChatView by default.
   - A sub-agent selected shows its task card steps read-only, with the `.subnote` line "Sub-agent chạy bên trong phiên
@@ -726,6 +727,8 @@ Event `team-changed: TeamView`. TS:
 - [ ] **Verify:** `npm --prefix ui test -- src/ipc/fake.team.test.ts`; `cargo test -p ac-core --all-features retry_switches_agent`; `npm run check`.
 
 ### Task M10-T17 (U): Meeting view with workers (chat form)
+
+> Amendment (CEO 19/11 12:00): add view: TeamView | null to buildMembers here (queued members).
 
 **Files:** `ui/src/features/team/members.ts`, `MeetingView.tsx`, `TeamTile.tsx`, `TeamHeader.tsx` (new), `team.css`,
 `MeetingView.workers.test.tsx` (new), `ui/src/state/team.ts` (new zustand `useTeam`, fed by `team-changed`),

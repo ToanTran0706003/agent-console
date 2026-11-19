@@ -23,6 +23,50 @@ function show(...events: AgentEvent[]) {
 
 beforeEach(() => setLanguage("vi"));
 
+const steps = (n: number): AgentEvent[] => Array.from({ length: n }, (_, i) => ({
+  type: "task_step", task_id: "agent", id: `step-${i}`, tool: "Read", text: `file-${i}.ts`, ok: null,
+}));
+
+// S-TEAM-2
+test("running_card_shows_last_three_steps", async () => {
+  const { user, container } = show(started, { type: "task_progress", id: "agent", description: "Đọc tệp" }, ...steps(5));
+  expect(screen.queryByText("file-0.ts")).toBeNull();
+  expect(screen.queryByText("file-1.ts")).toBeNull();
+  expect(container.querySelectorAll(".task-step")).toHaveLength(3);
+  expect(screen.getByText("file-4.ts").closest(".task-step")).toHaveAttribute("aria-live", "polite");
+  expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+  expect(screen.getByText("file-4.ts")).toHaveAttribute("title", "file-4.ts");
+  expect(screen.getByText("Chạy bên trong phiên chính · chỉ xem")).toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "5 bước" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await user.click(button);
+  expect(container.querySelectorAll(".task-step")).toHaveLength(5);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  await user.click(button);
+  expect(container.querySelectorAll(".task-step")).toHaveLength(3);
+});
+
+// S-TEAM-2
+test("failed_step_marked", () => {
+  show(started, ...steps(1), { type: "task_step", task_id: "agent", id: "step-0", tool: null, text: "result hidden", ok: false });
+  const row = screen.getByText("file-0.ts").closest(".task-step")!;
+  expect(within(row as HTMLElement).getByText("lỗi")).toHaveClass("sr-only");
+  expect(row.querySelector('.task-step-result svg path[d="M12 9v4M12 17h.01"]')).toBeInTheDocument();
+  expect(row).toHaveClass("failed");
+  expect(screen.queryByText("result hidden")).toBeNull();
+});
+
+// S-TEAM-2
+test("finished_card_hides_steps_until_expanded", async () => {
+  const { user } = show(started, ...steps(1), { type: "task_finished", id: "agent", status: "completed", summary });
+  expect(screen.queryByText("file-0.ts")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "1 bước" }));
+  expect(screen.getByText("file-0.ts")).toBeInTheDocument();
+  expect(screen.queryByText(/Đã tìm thấy truy vấn/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Xem kết quả" }));
+  expect(screen.getByText(/Đã tìm thấy truy vấn/)).toBeInTheDocument();
+});
+
 // S-CH-12
 test("a running agent shows its latest live activity, chips and spinner", () => {
   const { append } = show(started, { type: "task_progress", id: "agent", description: "Đọc tệp" });

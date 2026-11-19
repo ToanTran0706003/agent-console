@@ -20,6 +20,47 @@ const permRes = (request_id: string, decision: "allow" | "deny") =>
   at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false });
 const tools = (b: Block | undefined) => b as Extract<Block, { kind: "tools" }>;
 
+// S-TEAM-2
+test("task_steps_stay_inside_their_card", () => {
+  const task_id = "toolu_019uNLTzhE7DrZhsZgQxouHY";
+  const id = "toolu_01Wkp5GvJcVGFrfmGPEb34HV";
+  const before = tool("lead-before", "Read"), after = tool("lead-after", "Read");
+  const blocks = groupTranscript([
+    before,
+    at({ type: "task_started", id: task_id, description: "List files", agent_type: "general-purpose", background: false }),
+    at({ type: "task_step", task_id, id, tool: "Bash", text: "ls -la", ok: null }),
+    at({ type: "task_step", task_id, id, tool: null, text: "total 77", ok: true }),
+    after,
+  ]);
+  expect(blocks).toMatchObject([
+    { kind: "tools", items: [before] },
+    { kind: "task", id: task_id, steps: [{ id, tool: "Bash", text: "ls -la", ok: true }] },
+    { kind: "tools", items: [after] },
+  ]);
+  expect(blocks).toHaveLength(3);
+  expect(blocks.filter(b => b.kind === "tools").flatMap(b => b.items).some(i => i.event.type === "task_step")).toBe(false);
+});
+
+// S-TEAM-2
+test("steps arriving first create their card and preserve first appearance and call text", () => {
+  const step = (id: string, tool: string | null, text: string, ok: boolean | null) =>
+    at({ type: "task_step", task_id: "early", id, tool, text, ok });
+  const blocks = groupTranscript([
+    tool("early", "PowerShell"),
+    step("call", null, "result first", false),
+    step("text", null, "Considering files", null),
+    step("call", "Read", "orders.ts", null),
+    step("call", "Write", "ignored duplicate", null),
+    step("call", null, "result", true),
+  ]);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]).toMatchObject({ kind: "task", steps: [
+    { id: "call", tool: "Read", text: "orders.ts", ok: true },
+    { id: "text", tool: null, text: "Considering files", ok: null },
+  ] });
+  expect(groupTranscript([at({ type: "task_progress", id: "empty", description: "Waiting" })])[0]).toMatchObject({ steps: [] });
+});
+
 test("groups consecutive tools with counts", () => {
   const b = groupTranscript([user("hi"), tool("t1", "Bash"), done("t1", true), tool("t2", "Write"), done("t2", false), fileChanged("t3", "a.ts"), assistant("m:0", "ok"), turnDone()]);
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant"]);
