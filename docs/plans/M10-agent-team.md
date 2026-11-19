@@ -259,7 +259,7 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - a worker is never put in the `resume` list;
   - a chat worker in Working/NeedsPermission/Starting → `Sleeping` and appends `AgentEvent::Notice { text: "notice.team_app_closed" }`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tests/sessions.rs`:
     - `// S-TEAM-10` `migration_0017_on_db_at_0015` — copy a DB migrated to 0015, open it, every session has `team == None`;
     - `create_team_lead_round_trips`;
@@ -268,8 +268,8 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - `tests/session_modes.rs`: `// S-TEAM-6` `worker_refuses_bypass`.
   - `tests/recovery.rs`: `// S-TEAM-10` `workers_not_resumed_after_restart_get_notice`.
   - They fail because there is no column, field or rule.
-- [ ] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
+- [x] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
 
 **Review:** migration on a real 0015 DB; the CHECK constraint; `ON DELETE SET NULL`; no IPC path can create a worker.
 

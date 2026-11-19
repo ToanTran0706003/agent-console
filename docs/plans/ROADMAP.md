@@ -116,7 +116,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 ### M10 — Nhóm agent
 - [x] M10-T00 Docs: SPEC §18 S-TEAM, ARCHITECTURE §12, plan, accepted gaps
 - [x] M10-T01 `AgentEvent::TaskStep`: giữ từng bước của sub-agent (Claude Chat)
-- [ ] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
+- [x] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
 - [ ] M10-T03 UI hàng "Cần bạn" chung trên thanh tiêu đề (A/D/N)
 - [ ] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
 - [ ] M10-T05 UI bước sống trong thẻ sub-agent
