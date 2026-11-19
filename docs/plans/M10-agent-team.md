@@ -692,10 +692,14 @@ transcript; the part after `|` is the `{handle}` parameter) and `notice.team_mcp
 
 **Review round 2:** a project's `.mcp.json` that is there but cannot be read, is too big or is not JSON refuses the lead
 too (new notice key `notice.team_mcp_unreadable`, the lead's start Error; the UI lead writes the string), and so does a
-server whose name Claude turns into `ac_team` or `ac_team_<anything>` (`notice.team_mcp_name_taken`). A lead whose queue
-is full is refused before the user is asked. The title and task also lose zero-width, direction, joining and
+server whose name Claude turns into `ac_team` or `ac_team_<anything>` (`notice.team_mcp_name_taken`). A `.mcp.json` that
+is there but is not a regular file (a folder, a pipe, a device) is refused as unreadable before it is opened. A lead whose
+queue is full is refused before the user is asked. The title and task also lose zero-width, direction, joining and
 invisible-operator marks, the byte-order mark, tags and variation selectors; a title turns a break or tab into a space.
-Of the 64 remembered calls a failed one is forgotten first, then the one that ended earliest.
+They lose the rest of the default-ignorable characters too: the soft hyphen, the combining grapheme joiner, the Hangul,
+Khmer and braille fillers and blanks, the Mongolian variation selectors, the interlinear annotation marks, and the whole
+tag block U+E0000 to U+E0FFF. Of the 64 remembered calls a failed one is forgotten first, then the one that ended
+earliest.
 
 - [x] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
   - `// S-TEAM-13` `non_team_session_starts_no_listener`;

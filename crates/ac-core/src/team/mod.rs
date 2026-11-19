@@ -67,7 +67,7 @@ const MAX_ATTEMPTS: usize = 64;
 /// start like the team's (`mcp__ac_team`).
 const MCP_NAME_TAKEN: &str = "notice.team_mcp_name_taken";
 /// The notice key (UI text) a lead's start is refused with when its project's `.mcp.json` is there but cannot be
-/// checked: it cannot be opened or read, is too big, or is not JSON.
+/// checked: it is not a regular file, cannot be opened or read, is too big, or is not JSON.
 const MCP_UNREADABLE: &str = "notice.team_mcp_unreadable";
 /// The tool error of a request for a worker that could not even wait: the lead's queue is full.
 const QUEUE_FULL: &str = "team queue is full";
@@ -1293,23 +1293,32 @@ impl TeamOps for TeamService {
 
 /// Text of the agent as the user reads it and the worker is given it. Control characters are gone, and so are the
 /// characters that are not drawn but change what the text means or hide it: zero-width and joining marks, direction
-/// marks, bidi overrides and isolates, invisible operators, the byte-order mark, tags and variation selectors. A task
-/// keeps its line breaks and tabs. A title is one line: a break or a tab is a space, and the Unicode line and paragraph
-/// separators are gone.
+/// marks, bidi overrides and isolates, invisible operators, the byte-order mark, the soft hyphen, the combining grapheme
+/// joiner, the Hangul and Khmer fillers, the braille blank, Mongolian and other variation selectors, interlinear
+/// annotation marks and the whole tag block. A task keeps its line breaks and tabs. A title is one line: a break or a
+/// tab is a space, and the Unicode line and paragraph separators are gone.
 fn clean(text: &str, multiline: bool) -> String {
     text.chars()
         .filter_map(|c| match c {
             '\n' | '\r' | '\t' => Some(if multiline { c } else { ' ' }),
             '\u{2028}' | '\u{2029}' => multiline.then_some(c),
             c if c.is_control() => None,
-            '\u{061C}'
+            '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-            | '\u{E0100}'..='\u{E01EF}' => None,
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E0FFF}' => None,
             c => Some(c),
         })
         .collect()
@@ -1365,17 +1374,20 @@ fn title_number(title: &str, lead_creature: &str) -> Option<u32> {
 
 /// A project's own `.mcp.json` that already names a server `ac_team`, or one whose tools start like ours, would
 /// inherit the allow rule the lead is started with (`mcp__ac_team`): the lead does not start. Neither does it when the
-/// file is there but cannot be shown to be free of such a server: it cannot be opened or read, is too big, or is not
-/// JSON.
+/// file is there but cannot be shown to be free of such a server: it is not a regular file (a folder, a pipe, a
+/// device), cannot be opened or read, is too big, or is not JSON.
 // ponytail: only this one file is read. Servers of the user's own scope live in ~/.claude.json, which also holds
 // credentials and is never opened here; `claude mcp list` before the first launch would see them.
 fn check_mcp_name(cwd: &Path) -> Result<()> {
     let unreadable = || CoreError::Invalid(MCP_UNREADABLE.into());
-    let file = match std::fs::File::open(cwd.join(".mcp.json")) {
-        Ok(file) => file,
+    let path = cwd.join(".mcp.json");
+    // before it is opened: opening a pipe can block, and a folder or a device is not a file to read as a whole
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err(unreadable()),
-    };
+        _ => return Err(unreadable()),
+    }
+    let file = std::fs::File::open(&path).map_err(|_| unreadable())?;
     let mut bytes = Vec::new();
     let read = file.take(MCP_JSON_MAX + 1).read_to_end(&mut bytes);
     if read.is_err() || bytes.len() as u64 > MCP_JSON_MAX {
@@ -1523,6 +1535,17 @@ mod tests {
         assert!(check_mcp_name(dir.path()).is_ok(), "no file: free");
     }
 
+    // S-TEAM-6
+    #[test]
+    fn a_folder_named_mcp_json_is_refused_as_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".mcp.json")).unwrap();
+        assert_eq!(
+            check_mcp_name(dir.path()).unwrap_err().to_string(),
+            "notice.team_mcp_unreadable"
+        );
+    }
+
     // S-TEAM-7
     #[test]
     fn text_from_the_agent_loses_control_characters_and_bidi_overrides() {
@@ -1550,11 +1573,16 @@ mod tests {
     #[test]
     fn invisible_format_characters_are_dropped_from_titles_and_tasks() {
         let invisible = ('\u{200B}'..='\u{200F}') // zero-width space and joiners, direction marks
-            .chain('\u{2060}'..='\u{2064}') // word joiner, invisible operators
+            .chain('\u{2060}'..='\u{206F}') // word joiner, invisible operators, deprecated format characters
             .chain(['\u{FEFF}', '\u{061C}']) // byte-order mark, Arabic letter mark
             .chain('\u{FE00}'..='\u{FE0F}') // variation selectors
-            .chain('\u{E0000}'..='\u{E007F}') // tags
-            .chain('\u{E0100}'..='\u{E01EF}'); // variation selectors supplement
+            .chain('\u{E0000}'..='\u{E0FFF}') // tags, variation selectors supplement, the rest of the block
+            .chain(['\u{00AD}', '\u{034F}']) // soft hyphen, combining grapheme joiner
+            .chain(['\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}']) // Hangul fillers
+            .chain(['\u{17B4}', '\u{17B5}']) // Khmer inherent vowels
+            .chain('\u{180B}'..='\u{180F}') // Mongolian variation selectors, vowel separator
+            .chain('\u{FFF9}'..='\u{FFFB}') // interlinear annotation anchor, separator, terminator
+            .chain(['\u{2800}']); // braille blank
         for c in invisible {
             for multiline in [false, true] {
                 assert_eq!(clean(&format!("a{c}b"), multiline), "ab", "{c:?}");

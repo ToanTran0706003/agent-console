@@ -615,7 +615,7 @@ Event `team-changed: TeamView` = `CoreEvent::TeamChanged(TeamView)`.
 
 New `AgentEvent::TaskStep { task_id, id, tool: Option<String>, text, ok: Option<bool> }`.
 
-New notice keys: `notice.team_app_closed`, `notice.team_budget_80`, `notice.team_budget_paused`, `notice.team_trust`.
+New notice keys: `notice.team_app_closed`, `notice.team_budget_80`, `notice.team_budget_paused`, `notice.team_trust`, `notice.team_worker_start_failed` (the text arrives as `notice.team_worker_start_failed|<handle>`; the part after `|` is the `{handle}` parameter), `notice.team_mcp_name_taken`, `notice.team_mcp_unreadable`.
 
 ### 12.6 UI
 - `ui/src/features/team/`: `MeetingView`, `TeamStrip`, `TeamTile`, `TeamHeader`, `StopLeadDialog`, `members.ts`.
