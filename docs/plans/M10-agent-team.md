@@ -450,9 +450,13 @@ Write down:
 6. Claude's tool timeout on a 55 s call;
 7. the tool-name form the agents see (`mcp__ac_team__team_wait`).
 
-- [ ] Fixtures committed; the PROTOCOLS § answers points 1–7. T10/T11 read it.
+- [x] Fixtures committed; the PROTOCOLS § answers points 1–7. T10/T11 read it.
 
 ### Task M10-T10 (R): `team::mcp`, the pure JSON-RPC handler and the tool schemas
+
+> Amended 19/11/2026 after spike T09 (CEO approved): `handle()` echoes the request `id` exactly as sent, string or
+> number (Claude sends string ids, e.g. for `server/discover`). Claude asks protocolVersion 2025-11-25 and accepts the
+> downgrade to one of the listed versions.
 
 **Files:** `crates/ac-core/src/team/mod.rs` (new: `pub mod mcp;` only), `crates/ac-core/src/team/mcp.rs` (new),
 `crates/ac-core/src/lib.rs` (`pub mod team;`).
@@ -502,6 +506,11 @@ pub const SERVER_NAME: &str = "ac_team";
 - [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
+
+> Amended 19/11/2026 after spike T09 (CEO approved): never validate or require `MCP-Protocol-Version`; never issue an
+> `Mcp-Session-Id` (Codex only sends GET/DELETE when one is issued); Claude sends one GET /mcp, which gets 405 and is
+> not retried; tolerate a client closing the connection during a long-poll (no panic, no leaked slot); requests carry
+> Content-Length (no chunked bodies seen).
 
 **Files:** `crates/ac-core/src/team/http.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod http;`),
 `crates/ac-core/Cargo.toml` (uuid `features = ["v7","v4"]`; needs the §1 line from T00).
@@ -570,6 +579,14 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 - [ ] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
 
 ### Task M10-T13 (R): `team::launch`, pure launch rules
+
+> Amended 19/11/2026 after spike T09 (CEO approved): `claude_lead_args` =
+> `["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]` (without it every team call raises a can_use_tool
+> ask on top of the app's spawn confirmation; S-TEAM-7 stays the real gate). `tool_timeout_sec=120` is kept only as a
+> pin (Codex's default did not fail at 55/70/130 s). `auth.txt` is read by neither CLI; only the terminal-form curl
+> hooks use it. Do NOT set `MCP_TOOL_TIMEOUT` (it would change the user's other MCP servers); Claude's MCP tool timeout
+> is 60 s, so `team_wait` stays capped at 50 s. Tool descriptions and the lead's prompt should name the tools (Claude
+> often defers MCP tools behind ToolSearch).
 
 **Files:** `crates/ac-core/src/team/launch.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod launch;`).
 
