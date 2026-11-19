@@ -4,6 +4,7 @@ import { useUi } from "../state/ui";
 import { Icon, type IconName } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
 import { WindowControls } from "./WindowControls";
+import { NeedsQueue } from "../features/needs/NeedsQueue";
 import "./titlebar.css";
 
 const NEXT_THEME: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
@@ -37,6 +38,7 @@ export function TitleBar() {
       </button>
 
       <div className="tb-right">
+        <NeedsQueue />
         <Tooltip content={themeLabel} side="bottom"><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={themeLabel} onClick={() => setTheme(NEXT_THEME[theme])}>
           <Icon name={THEME_ICON[theme]} />
         </button></Tooltip>
