@@ -690,6 +690,13 @@ reads them and the worker gets them; the project's `.mcp.json` check names like 
 notice keys (the UI lead writes the strings): `notice.team_worker_start_failed|<handle>` (a Notice in the lead's
 transcript; the part after `|` is the `{handle}` parameter) and `notice.team_mcp_name_taken` (the lead's start Error).
 
+**Review round 2:** a project's `.mcp.json` that is there but cannot be read, is too big or is not JSON refuses the lead
+too (new notice key `notice.team_mcp_unreadable`, the lead's start Error; the UI lead writes the string), and so does a
+server whose name Claude turns into `ac_team` or `ac_team_<anything>` (`notice.team_mcp_name_taken`). A lead whose queue
+is full is refused before the user is asked. The title and task also lose zero-width, direction, joining and
+invisible-operator marks, the byte-order mark, tags and variation selectors; a title turns a break or tab into a space.
+Of the 64 remembered calls a failed one is forgotten first, then the one that ended earliest.
+
 - [x] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
   - `// S-TEAM-13` `non_team_session_starts_no_listener`;
   - `non_team_spawn_args_unchanged`;
