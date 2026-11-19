@@ -650,11 +650,19 @@ impl MonitorService {
     }
 
     pub fn watch(&self, host_id: &str) {
-        lock(&self.state).leases.watch(host_id, Instant::now());
+        self.watch_at(host_id, Instant::now());
     }
 
     pub fn watched(&self) -> Vec<String> {
-        lock(&self.state).leases.watched(Instant::now())
+        self.watched_at(Instant::now())
+    }
+
+    pub(crate) fn watch_at(&self, host_id: &str, now: Instant) {
+        lock(&self.state).leases.watch(host_id, now);
+    }
+
+    pub(crate) fn watched_at(&self, now: Instant) -> Vec<String> {
+        lock(&self.state).leases.watched(now)
     }
 }
 
@@ -695,6 +703,37 @@ mod tests {
             min_free_disk_gb: 4,
             ..TeamSettings::default()
         }
+    }
+
+    // S-VM-7
+    #[test]
+    fn watch_lease_expires() {
+        // Exercise the service boundary without a sampler or a real remote process.
+        let (stop, _receiver) = mpsc::channel();
+        let service = MonitorService {
+            state: Arc::new(Mutex::new(State::default())),
+            stop,
+            thread: None,
+        };
+        let t0 = Instant::now();
+        service.watch_at("wsl:Ubuntu", t0);
+        assert_eq!(service.watched(), ["wsl:Ubuntu"]);
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(29)),
+            ["wsl:Ubuntu"]
+        );
+        service.watch_at("wsl:Ubuntu", t0 + Duration::from_secs(29));
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(30)),
+            ["wsl:Ubuntu"]
+        );
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(58)),
+            ["wsl:Ubuntu"]
+        );
+        assert!(service.watched_at(t0 + Duration::from_secs(59)).is_empty());
+        service.watch("local");
+        assert_eq!(service.watched(), ["local"]);
     }
 
     #[test]

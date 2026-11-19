@@ -8,6 +8,7 @@ pub mod files;
 pub mod git;
 pub mod hosts;
 pub mod ledger;
+pub mod monitor;
 pub mod notify;
 pub mod projects;
 pub mod pty;
