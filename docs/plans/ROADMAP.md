@@ -118,7 +118,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M10-T01 `AgentEvent::TaskStep`: giữ từng bước của sub-agent (Claude Chat)
 - [x] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
 - [ ] M10-T03 UI hàng "Cần bạn" chung trên thanh tiêu đề (A/D/N)
-- [ ] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
+- [x] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
 - [ ] M10-T05 UI bước sống trong thẻ sub-agent
 - [ ] M10-T06 UI ô "Nhóm agent" trong hộp thoại tạo phiên
 - [ ] M10-T07 UI kiểu cuộc họp (phiên chính + sub-agent), dải chip khi màn hình thấp

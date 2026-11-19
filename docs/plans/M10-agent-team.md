@@ -342,13 +342,13 @@ pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::P
 
 `peek_from_items` fills `risky` with the session's cwd (`SessionService::peek` passes it).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-4` `permission_risk_table` — 12 rows: push, rm, `Remove-Item`, curl, WebFetch, a write outside the
     worktree, a write with `..`, a write inside → false, `ls` → false, `git status` → false, `npm test` → false, a
     `C:\W\` vs `c:\w\` case → inside;
   - `team_settings_defaults_and_bounds`;
   - `project_workflow_team_confirm_defaults_to_ask`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
 
 ### Task M10-T05 (U): Live sub-agent steps inside the task card
 
