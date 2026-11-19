@@ -1042,13 +1042,13 @@ pub fn terminal_args(agent: AgentKind, worker_mode: Option<PermissionMode>, file
 - **Trust:** no `SessionStart` within 8 s for a Claude terminal worker → NeedsPermission with Notice `notice.team_trust`
   ("Cần bạn: mở để xác nhận thư mục").
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-6` `worker_terminal_ignores_extra_args`;
   - `// S-TEAM-13` `non_team_terminal_command_unchanged`;
   - `// S-TEAM-12` `task_is_pasted_not_passed_as_argument`;
   - `trust_wait_8s_needs_you`;
   - `codex_worker_policy_matches_chat_table`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime --test team_service`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime --test team_service`; `npm run check`.
 
 ### Task M10-T25 (R): Codex `OSC 7501` and `notify`
 

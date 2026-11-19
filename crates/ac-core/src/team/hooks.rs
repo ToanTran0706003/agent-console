@@ -432,7 +432,6 @@ pub fn is_ready(team: &TeamService, session_id: &str) -> bool {
 }
 
 /// End/replacement of a process must discard its readiness and subagent ids.
-// TODO(M10-T24): call hooks::forget when a worker's process ends, sleeps or is replaced
 pub fn forget(team: &TeamService, session_id: &str) {
     let mut sessions = team
         .hook_state
@@ -516,10 +515,12 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
             HookEffect::State(input) => {
                 team.sessions.set_state_input(session_id, input).map(|_| ())
             }
-            HookEffect::Ready => {
-                sessions.entry(session_id.into()).or_default().ready = true;
-                Ok(())
-            }
+            HookEffect::Ready => team
+                .sessions
+                .set_state_input(session_id, StateInput::TerminalReady)
+                .map(|_| {
+                    sessions.entry(session_id.into()).or_default().ready = true;
+                }),
             HookEffect::AwaitDecision {
                 request_id,
                 tool,
@@ -580,6 +581,9 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
             return super::empty_reply(500);
         }
     }
+    if text(&payload, "hook_event_name") == "UserPromptSubmit" {
+        team.terminal_delivered(session_id);
+    }
     super::empty_reply(200)
 }
 
@@ -616,6 +620,219 @@ mod tests {
             })
             .unwrap();
         (core, dir, lead)
+    }
+
+    #[test]
+    fn worker_token_is_its_own_and_revoked_on_exit() {
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        let lead_token = core.team.tokens.issue(&lead.id, true);
+        let token = core.team.tokens.issue(&worker.id, false);
+        assert_ne!(lead_token, token);
+        assert_eq!(
+            core.team.tokens.resolve(Some(&format!("Bearer {token}"))),
+            Some((worker.id.clone(), false))
+        );
+        let dir = super::super::launch::session_dir(&core.team.data_dir, &worker.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("auth.txt"),
+            format!("Authorization: Bearer {token}"),
+        )
+        .unwrap();
+        on_hook(
+            &core.team,
+            &worker.id,
+            br#"{"hook_event_name":"SessionStart"}"#,
+        );
+        assert!(is_ready(&core.team, &worker.id));
+        core.team.terminal_exited(&worker.id);
+        assert!(core
+            .team
+            .tokens
+            .resolve(Some(&format!("Bearer {token}")))
+            .is_none());
+        assert!(core
+            .team
+            .tokens
+            .resolve(Some(&format!("Bearer {lead_token}")))
+            .is_some());
+        assert!(!dir.exists());
+        assert!(!is_ready(&core.team, &worker.id));
+    }
+
+    #[test]
+    fn worker_exit_releases_held_permission_with_empty_reply() {
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        let team = core.team.clone();
+        let sid = worker.id.clone();
+        let job = std::thread::spawn(move || {
+            on_hook(
+                &team,
+                &sid,
+                br#"{"hook_event_name":"PermissionRequest","tool_name":"Read","tool_input":{}}"#,
+            )
+        });
+        let end = Instant::now() + Duration::from_secs(2);
+        while core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none()
+        {
+            assert!(Instant::now() < end);
+            std::thread::yield_now();
+        }
+        core.team.terminal_exited(&worker.id);
+        let reply = job.join().unwrap();
+        assert_eq!(reply.status, 200);
+        assert!(reply.body.is_empty());
+        assert!(core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none());
+    }
+
+    #[test]
+    fn round2_terminal_ready_and_stop_leave_starting() {
+        use crate::model::SessionState::{Starting, WaitingInput, Working};
+        let (core, _dir, lead) = core_lead();
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, Starting);
+        assert_eq!(
+            on_hook(
+                &core.team,
+                &lead.id,
+                br#"{"hook_event_name":"SessionStart"}"#
+            )
+            .status,
+            200
+        );
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+        on_hook(
+            &core.team,
+            &lead.id,
+            br#"{"hook_event_name":"UserPromptSubmit","prompt":"work"}"#,
+        );
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, Working);
+        on_hook(&core.team, &lead.id, br#"{"hook_event_name":"Stop"}"#);
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+        core.sessions
+            .set_state_input(&lead.id, StateInput::Spawned)
+            .unwrap();
+        on_hook(&core.team, &lead.id, br#"{"hook_event_name":"Stop"}"#);
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+    }
+
+    #[test]
+    fn round2_ready_worker_is_not_done_until_terminal_delivered() {
+        use crate::model::{PermissionMode, SessionMode, SessionState};
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        {
+            let mut state = core.team.lock();
+            state
+                .teams
+                .entry(lead.id.clone())
+                .or_default()
+                .workers
+                .insert("w1".into(), worker.id.clone());
+            state.delivering.insert(worker.id.clone());
+        }
+        on_hook(
+            &core.team,
+            &worker.id,
+            br#"{"hook_event_name":"SessionStart"}"#,
+        );
+        let ready = core.sessions.get(&worker.id).unwrap();
+        assert_eq!(ready.state, SessionState::WaitingInput);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert!(!core
+            .team
+            .sleep_if_idle(&worker.id, &ready.updated_at)
+            .unwrap());
+        core.terminal.test_submit_worker(&worker.id);
+        assert_ne!(
+            core.team.roster(&lead).unwrap()[0].word(),
+            "done",
+            "CR alone must not report a worker done before UserPromptSubmit"
+        );
+        assert_eq!(
+            on_hook(
+                &core.team,
+                &worker.id,
+                br#"{"hook_event_name":"UserPromptSubmit","prompt":"work"}"#,
+            )
+            .status,
+            200
+        );
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(
+            on_hook(&core.team, &worker.id, br#"{"hook_event_name":"Stop"}"#).status,
+            200
+        );
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+
+        // Missing hooks must release the guard at the injectable cap, too.
+        core.terminal
+            .set_team_timing(crate::sessions::terminal::TeamTerminalTiming {
+                submit_cap: Duration::ZERO,
+                ..Default::default()
+            });
+        core.team.lock().delivering.insert(worker.id.clone());
+        core.terminal.test_submit_worker(&worker.id);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+
+        core.team.lock().delivering.insert(worker.id.clone());
+        core.team.terminal_exited(&worker.id);
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+    }
+
+    #[test]
+    fn terminal_trust_notice_sets_needs_permission() {
+        let (core, _dir, lead) = core_lead();
+        core.team.terminal_trust_wait(&lead.id);
+        assert_eq!(
+            core.sessions.get(&lead.id).unwrap().state,
+            crate::model::SessionState::NeedsPermission
+        );
+        assert!(
+            matches!(&core.sessions.transcript_tail(&lead.id, 1).unwrap()[0].event, AgentEvent::Notice { text } if text == "notice.team_trust")
+        );
     }
 
     #[test]

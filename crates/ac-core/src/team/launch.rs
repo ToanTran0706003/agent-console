@@ -20,6 +20,77 @@ pub struct TeamFiles {
     pub auth_header: PathBuf,
 }
 
+pub struct TerminalTeamArgs {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+pub fn terminal_args(
+    agent: AgentKind,
+    worker_mode: Option<PermissionMode>,
+    files: &TeamFiles,
+    settings_file: Option<&Path>,
+    port: u16,
+    sid: &str,
+    curl: &Path,
+) -> TerminalTeamArgs {
+    // Defend the boundary as well as worker_mode: a worker can never inherit bypass.
+    let worker_mode = worker_mode.map(|mode| {
+        if mode == PermissionMode::Bypass {
+            PermissionMode::Ask
+        } else {
+            mode
+        }
+    });
+    let mut args = Vec::new();
+    match agent {
+        AgentKind::Claude => {
+            if let Some(settings) = settings_file {
+                args.extend(["--settings".into(), settings.to_string_lossy().into_owned()]);
+            }
+            if let Some(mode) = worker_mode {
+                args.extend([
+                    "--permission-mode".into(),
+                    match mode {
+                        PermissionMode::Ask | PermissionMode::Bypass => "manual",
+                        PermissionMode::Plan => "plan",
+                        PermissionMode::AcceptEdits => "acceptEdits",
+                    }
+                    .into(),
+                ]);
+            } else {
+                args.extend(claude_lead_args(files));
+            }
+        }
+        AgentKind::Codex => {
+            if let Some(mode) = worker_mode {
+                let (approval, sandbox) = crate::agents::codex::codex_policy(mode);
+                args.extend(["-a".into(), approval.into(), "-s".into(), sandbox.into()]);
+            } else {
+                args.extend(codex_lead_args(port));
+            }
+            let notify = serde_json::json!([
+                curl.to_string_lossy(),
+                "-s",
+                "-H",
+                format!("@{}", files.auth_header.display()),
+                format!("http://127.0.0.1:{port}/notify/{sid}"),
+                "--data-binary"
+            ]);
+            args.extend(["-c".into(), format!("notify={notify}")]);
+        }
+        AgentKind::Blank => {}
+    }
+    TerminalTeamArgs { args, env: vec![] }
+}
+
+pub fn curl_path(system_root: &Path) -> PathBuf {
+    // Do not canonicalize: hooks run under Git Bash, where //?/ is not a usable drive path.
+    let root = system_root.to_string_lossy();
+    let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
+    PathBuf::from(root).join("System32").join("curl.exe")
+}
+
 /// Workers never ask less than their lead and never receive Bypass.
 /// Codex AcceptEdits runs sandboxed commands without asking, so it requires
 /// a Codex AcceptEdits lead or a Bypass lead. Read-only requests use the agent's
@@ -274,6 +345,81 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use tempfile::TempDir;
+
+    fn terminal(mode: Option<PermissionMode>, agent: AgentKind) -> TerminalTeamArgs {
+        terminal_args(
+            agent,
+            mode,
+            &TeamFiles {
+                mcp_config: PathBuf::from("mcp.json"),
+                auth_header: PathBuf::from("auth.txt"),
+            },
+            Some(Path::new("settings.json")),
+            1234,
+            "worker-1",
+            Path::new(r"C:\Windows\System32\curl.exe"),
+        )
+    }
+
+    #[test]
+    fn claude_worker_ask_is_manual_never_bypass() {
+        for (mode, expected) in [
+            (PermissionMode::Ask, "manual"),
+            (PermissionMode::Plan, "plan"),
+            (PermissionMode::AcceptEdits, "acceptEdits"),
+            (PermissionMode::Bypass, "manual"),
+        ] {
+            assert_eq!(
+                terminal(Some(mode), AgentKind::Claude).args,
+                ["--settings", "settings.json", "--permission-mode", expected]
+            );
+        }
+        let lead = terminal(None, AgentKind::Claude);
+        assert!(lead
+            .args
+            .windows(2)
+            .any(|p| p == ["--allowedTools", "mcp__ac_team"]));
+        assert!(!lead.args.iter().any(|p| p == "--permission-mode"));
+    }
+
+    #[test]
+    fn codex_worker_policy_matches_chat_table() {
+        // Terminal workers intentionally downgrade Bypass to Ask in terminal_args;
+        // the chat policy table itself still supports Bypass for user sessions.
+        for (mode, approval) in [
+            (PermissionMode::Ask, "untrusted"),
+            (PermissionMode::Plan, "untrusted"),
+            (PermissionMode::AcceptEdits, "on-request"),
+            (PermissionMode::Bypass, "untrusted"),
+        ] {
+            let args = terminal(Some(mode), AgentKind::Codex).args;
+            assert_eq!(
+                args.get(..4),
+                Some(
+                    ["-a", approval, "-s", "workspace-write"]
+                        .map(String::from)
+                        .as_slice()
+                )
+            );
+            let notify = args.last().unwrap().strip_prefix("notify=").unwrap();
+            let notify: Vec<String> = serde_json::from_str(notify).unwrap();
+            assert_eq!(notify[3], "@auth.txt");
+            assert_eq!(notify[4], "http://127.0.0.1:1234/notify/worker-1");
+            assert_eq!(notify.last().unwrap(), "--data-binary");
+        }
+    }
+
+    #[test]
+    fn curl_path_from_systemroot_not_verbatim() {
+        assert_eq!(
+            curl_path(Path::new(r"D:\Windows")),
+            PathBuf::from(r"D:\Windows\System32\curl.exe")
+        );
+        assert_eq!(
+            curl_path(Path::new(r"\\?\D:\Windows")),
+            PathBuf::from(r"D:\Windows\System32\curl.exe")
+        );
+    }
 
     // S-TEAM-6
     #[test]

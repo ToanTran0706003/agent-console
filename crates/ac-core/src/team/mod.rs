@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -494,6 +494,8 @@ type Picked<'a> = (Queued, Held<'a>);
 pub type LeadLaunch = (Vec<String>, Vec<(String, String)>);
 
 pub struct TeamService {
+    terminal: OnceLock<Weak<crate::sessions::terminal::TerminalRuntime>>,
+    terminal_sessions: Mutex<HashSet<String>>,
     data_dir: PathBuf,
     sessions: Arc<SessionService>,
     chat: Arc<ChatRuntime>,
@@ -523,6 +525,130 @@ pub struct TeamService {
 }
 
 impl TeamService {
+    pub(crate) fn set_terminal(&self, terminal: Weak<crate::sessions::terminal::TerminalRuntime>) {
+        let _ = self.terminal.set(terminal);
+    }
+
+    fn terminal(&self) -> Result<Arc<crate::sessions::terminal::TerminalRuntime>> {
+        self.terminal
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| CoreError::Process("terminal runtime unavailable".into()))
+    }
+
+    pub(crate) fn terminal_launch(
+        &self,
+        session: &Session,
+    ) -> Result<Option<launch::TerminalTeamArgs>> {
+        let worker = match &session.team {
+            None => return Ok(None),
+            Some(TeamRole::Lead) => false,
+            Some(TeamRole::Worker { .. }) => true,
+        };
+        self.terminal_exited(&session.id);
+        let dir = launch::session_dir(&self.data_dir, &session.id)?;
+        // Register before any fallible setup, so a failed spawn revokes tokens and removes files too.
+        self.terminal_sessions
+            .lock()
+            .unwrap()
+            .insert(session.id.clone());
+        let result = (|| {
+            let (port, files, env) = if worker {
+                let port = self.ensure_server()?;
+                let token = self.tokens.issue(&session.id, false);
+                hooks::forget(self, &session.id);
+                let files = launch::write_files(&TeamEndpoint {
+                    port,
+                    token,
+                    dir: dir.clone(),
+                })?;
+                (port, files, vec![])
+            } else {
+                let (_, env) = self.lead_launch(session)?;
+                let port = self.ensure_server()?;
+                (
+                    port,
+                    launch::TeamFiles {
+                        mcp_config: dir.join("mcp.json"),
+                        auth_header: dir.join("auth.txt"),
+                    },
+                    env,
+                )
+            };
+            let root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+            let curl = launch::curl_path(&root);
+            let settings = if session.agent == AgentKind::Claude {
+                Some(hooks::write_settings(
+                    &dir,
+                    port,
+                    &session.id,
+                    &files.auth_header,
+                    &curl,
+                    worker,
+                )?)
+            } else {
+                None
+            };
+            let mode = if worker {
+                let Some(TeamRole::Worker { lead_id }) = &session.team else {
+                    unreachable!()
+                };
+                let lead = self.sessions.get(lead_id)?;
+                let cap =
+                    launch::worker_mode(lead.permission_mode, lead.agent, session.agent, true);
+                Some(terminal_worker_mode(session.permission_mode, cap))
+            } else {
+                None
+            };
+            let mut args = launch::terminal_args(
+                session.agent,
+                mode,
+                &files,
+                settings.as_deref(),
+                port,
+                &session.id,
+                &curl,
+            );
+            args.env = env;
+            Ok(Some(args))
+        })();
+        if result.is_err() {
+            self.terminal_exited(&session.id);
+        }
+        result
+    }
+
+    pub(crate) fn terminal_exited(&self, session_id: &str) {
+        // A worker has its own hook-only token: never revoke its lead's token here.
+        self.tokens.revoke(session_id);
+        hooks::forget(self, session_id);
+        self.terminal_sessions.lock().unwrap().remove(session_id);
+        self.lock().delivering.remove(session_id);
+        self.lead_exited(session_id);
+        if let Ok(dir) = launch::session_dir(&self.data_dir, session_id) {
+            launch::remove_dir(&dir);
+        }
+    }
+
+    pub(crate) fn terminal_registered(&self, id: &str) -> bool {
+        self.terminal_sessions.lock().unwrap().contains(id)
+    }
+
+    pub(crate) fn terminal_trust_wait(&self, id: &str) {
+        let _ = self.sessions.append_event(
+            id,
+            AgentEvent::Notice {
+                text: "notice.team_trust".into(),
+            },
+        );
+    }
+
+    pub(crate) fn terminal_delivered(&self, id: &str) {
+        self.lock().delivering.remove(id);
+    }
+
     pub(crate) fn new(
         data_dir: PathBuf,
         sessions: Arc<SessionService>,
@@ -533,6 +659,8 @@ impl TeamService {
         rt: tokio::runtime::Handle,
     ) -> Arc<TeamService> {
         Arc::new_cyclic(|weak| TeamService {
+            terminal: OnceLock::new(),
+            terminal_sessions: Mutex::new(HashSet::new()),
             data_dir,
             sessions,
             chat,
@@ -915,7 +1043,7 @@ impl TeamService {
         let lead = self.lead_session(&lead_id)?;
         if worker.mode != SessionMode::Chat {
             return Err(CoreError::Invalid(
-                "only a chat worker can be retried".into(),
+                "terminal worker: not supported yet".into(),
             ));
         }
         // A second click on the tile, while the first call still works on it, is told so.
@@ -1036,7 +1164,15 @@ impl TeamService {
         let mut slept = 0;
         let mut failure = None;
         for worker in self.workers_of(lead_id)? {
-            let was_running = if on_purpose {
+            let was_running = if worker.mode == SessionMode::Terminal {
+                let terminal = self.terminal()?;
+                let running = terminal.is_running(&worker.id);
+                if running || on_purpose {
+                    terminal.sleep(&worker.id).map(|_| running)
+                } else {
+                    Ok(false)
+                }
+            } else if on_purpose {
                 self.chat.stop_for_team(&worker.id)
             } else if self.sessions.is_running(&worker.id) {
                 self.chat.sleep(&worker.id).map(|_| true)
@@ -1211,19 +1347,26 @@ impl TeamService {
     /// state and its error: only its process ends.
     fn sleep_if_idle(&self, id: &str, seen: &str) -> Result<bool> {
         let mut slept = false;
-        self.chat.sleep_if(id, &mut || {
+        let terminal = self.sessions.get(id)?.mode == SessionMode::Terminal;
+        let mut prepare = || {
             let worker = self.sessions.get(id)?;
             slept = worker.updated_at == seen
                 && matches!(
                     worker.state,
                     SessionState::WaitingInput | SessionState::Done | SessionState::Error
                 )
-                && self.chat.queued(id)?.is_empty();
+                && (terminal || self.chat.queued(id)?.is_empty())
+                && !self.lock().delivering.contains(id);
             if slept && worker.state != SessionState::Error {
                 self.sessions.set_state_input(id, StateInput::Slept)?;
             }
             Ok(slept)
-        })?;
+        };
+        if terminal {
+            self.terminal()?.sleep_if(id, &mut prepare)?;
+        } else {
+            self.chat.sleep_if(id, &mut prepare)?;
+        }
         Ok(slept)
     }
 
@@ -2030,7 +2173,11 @@ impl TeamService {
         if !self.still_wanted(job) {
             // The agent did not start, or the team was stopped in the very moment it did: nothing of it may run.
             if self.sessions.is_running(&worker.id) {
-                let _ = self.chat.sleep(&worker.id);
+                if worker.mode == SessionMode::Terminal {
+                    let _ = self.terminal()?.sleep(&worker.id);
+                } else {
+                    let _ = self.chat.sleep(&worker.id);
+                }
             }
             return Err(CoreError::Conflict(STOPPED.into()));
         }
@@ -2043,7 +2190,9 @@ impl TeamService {
             state.delivering.insert(worker.id.clone());
         }
         let delivered = self.deliver(&worker.id, job);
-        self.lock().delivering.remove(&worker.id);
+        if worker.mode == SessionMode::Chat || delivered.is_err() {
+            self.lock().delivering.remove(&worker.id);
+        }
         if delivered.is_err() && !self.still_wanted(job) {
             // It was the stop that took the worker from its task, not a failure of the worker.
             return Err(CoreError::Conflict(STOPPED.into()));
@@ -2080,6 +2229,10 @@ impl TeamService {
 
     /// Hands a new worker its task. The task never starts an agent: a worker that does not run is not delivered to.
     fn deliver(&self, worker_id: &str, job: &Queued) -> Result<()> {
+        if self.sessions.get(worker_id)?.mode == SessionMode::Terminal {
+            self.lock().delivering.insert(worker_id.into());
+            return self.terminal()?.queue_team_task(worker_id, &job.task);
+        }
         let mut not_running = false;
         let sent = self
             .chat
@@ -2283,6 +2436,11 @@ impl TeamOps for TeamService {
                 ..
             }) => session,
         };
+        if session.mode == SessionMode::Terminal {
+            return Err(CoreError::Invalid(
+                "terminal worker: not supported yet".into(),
+            ));
+        }
         // A team whose budget is used up sends nothing, to a worker that runs as to one that sleeps.
         self.check_not_paused(lead_id)?;
         // What the user reads in the worker's transcript is what the worker gets, as for a task.
@@ -2427,11 +2585,28 @@ impl TeamOps for TeamService {
             let session = self.resolve(lead_id, worker)?;
             // Running, or put to sleep for lack of work, it is stopped on purpose now: a message does not start it. The
             // look and the stop are one step under the worker's lock: a message that is starting it just now ends first.
-            self.chat.stop_for_team(&session.id)?;
+            if session.mode == SessionMode::Terminal {
+                self.terminal()?.sleep(&session.id)?;
+            } else {
+                self.chat.stop_for_team(&session.id)?;
+            }
             self.lock().forget_attempts(lead_id, worker);
         }
         self.emit_changed(lead_id);
         Ok(json!({"worker": worker, "status": "stopped"}))
+    }
+}
+
+/// Keep the stricter of the worker's stored mode and its lead's current cap.
+fn terminal_worker_mode(
+    stored: crate::model::PermissionMode,
+    cap: crate::model::PermissionMode,
+) -> crate::model::PermissionMode {
+    use crate::model::PermissionMode::*;
+    match stored {
+        Plan => Plan,
+        Ask if cap != Plan => Ask,
+        _ => cap,
     }
 }
 
@@ -2849,6 +3024,139 @@ mod tests {
             _repo: repo,
             _data: data,
         }
+    }
+
+    fn terminal_worker_rig() -> (Core, tempfile::TempDir, Session, Session) {
+        let data = tempfile::tempdir().unwrap();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        // A routing regression must never invoke an installed, authenticated CLI.
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            core.chat.set_test_program(agent, "cmd.exe".into(), vec![]);
+        }
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        core.team.lock().live.insert(lead.id.clone());
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    mode: SessionMode::Terminal,
+                    name: Some(launch::worker_name(&lead.creature, 1)),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        (core, data, lead, worker)
+    }
+
+    #[test]
+    fn round1_terminal_send_is_unsupported() {
+        let (core, _data, lead, worker) = terminal_worker_rig();
+        let result = core.team.send(&lead.id, "w1", "work");
+        core.chat.stop(&worker.id).unwrap();
+        assert!(
+            matches!(result, Err(CoreError::Invalid(ref message)) if message == "terminal worker: not supported yet"),
+            "terminal send must be explicitly unsupported"
+        );
+        assert!(core
+            .sessions
+            .transcript_tail(&worker.id, 100)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn round1_terminal_retry_and_replace_are_unsupported() {
+        let (core, _data, _lead, worker) = terminal_worker_rig();
+        for agent in [None, Some(AgentKind::Claude), Some(AgentKind::Codex)] {
+            let result = core.team.retry(&worker.id, agent);
+            assert!(
+                matches!(result, Err(CoreError::Invalid(ref message)) if message == "terminal worker: not supported yet"),
+                "terminal retry/replace must be explicitly unsupported"
+            );
+        }
+        assert_eq!(core.sessions.list().unwrap().len(), 2);
+    }
+
+    #[cfg(windows)]
+    fn stop_terminal_worker(all: bool) {
+        let (core, data, lead, worker) = terminal_worker_rig();
+        core.pty
+            .open(
+                &worker.id,
+                crate::pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: data.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                crate::pty::PtyHooks::none(),
+            )
+            .unwrap();
+        let count = if all {
+            core.team.stop_all(&lead.id).unwrap()
+        } else {
+            core.team.stop(&lead.id, "w1").unwrap();
+            1
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while core.terminal.is_running(&worker.id) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let alive = core.terminal.is_running(&worker.id);
+        let state = core.sessions.get(&worker.id).unwrap().state;
+        core.pty.kill_all();
+        assert_eq!(count, 1, "stop_all must count a terminal worker");
+        assert!(!alive, "stop must end the terminal worker PTY");
+        assert_eq!(state, SessionState::Sleeping);
+        assert!(!core.chat.is_running(&worker.id));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn round1_stop_terminal_worker_ends_pty() {
+        stop_terminal_worker(false);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn round1_stop_all_terminal_workers_ends_pty() {
+        stop_terminal_worker(true);
+    }
+
+    #[test]
+    fn round1_terminal_mode_obeys_current_lead_cap() {
+        use crate::model::PermissionMode::*;
+        assert_eq!(
+            terminal_worker_mode(Ask, Plan),
+            Plan,
+            "current lead Plan must cap stored Ask"
+        );
+        assert_eq!(terminal_worker_mode(AcceptEdits, Ask), Ask);
+        assert_eq!(terminal_worker_mode(Plan, Ask), Plan);
+        assert_eq!(terminal_worker_mode(Ask, AcceptEdits), Ask);
+        assert_eq!(terminal_worker_mode(Bypass, AcceptEdits), AcceptEdits);
     }
 
     fn job_of(lead_id: &str, n: u32) -> Queued {
