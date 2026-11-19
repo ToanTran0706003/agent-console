@@ -10,9 +10,10 @@ use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
     AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage, SendOutcome,
-    Session, SessionState,
+    Session, SessionState, TeamRole,
 };
 use crate::settings::SettingsService;
+use crate::team::TeamService;
 use crate::usage::UsageTracker;
 use crate::{CoreError, Result};
 
@@ -66,6 +67,8 @@ pub struct ChatRuntime {
     pending: Mutex<HashMap<(String, String), PendingAsk>>,
     weak_self: Weak<Self>,
     usage: OnceLock<Arc<UsageTracker>>,
+    /// The team service, for a team lead's endpoint at its start and the end of its agent. Weak: it owns this runtime.
+    team: OnceLock<Weak<TeamService>>,
     shutting_down: AtomicBool,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
@@ -94,6 +97,7 @@ impl ChatRuntime {
             pending: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             usage: OnceLock::new(),
+            team: OnceLock::new(),
             shutting_down: AtomicBool::new(false),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
@@ -115,6 +119,14 @@ impl ChatRuntime {
             .get(id)
             .cloned()
             .unwrap_or_default()
+    }
+
+    pub(crate) fn set_team(&self, team: Weak<TeamService>) {
+        let _ = self.team.set(team);
+    }
+
+    fn team(&self) -> Option<Arc<TeamService>> {
+        self.team.get()?.upgrade()
     }
 
     pub fn set_usage(&self, u: Arc<UsageTracker>) {
@@ -827,6 +839,14 @@ impl ChatRuntime {
                 }
                 opts
             };
+            // A team lead gets the team endpoint (S-TEAM-13: no other session does). Its token reaches the child only
+            // through the child's own environment, added after the test seam above, which replaces the environment.
+            let (team_args, team_env) = match (&session.team, self.team()) {
+                (Some(TeamRole::Lead), Some(team)) => team.lead_launch(session)?,
+                _ => (Vec::new(), Vec::new()),
+            };
+            let opts = super::hooks::spawn::with_team_env(opts, team_env);
+            let team_worker = matches!(session.team, Some(TeamRole::Worker { .. }));
             let weak = self.weak_self.clone();
             let id = session.id.clone();
             let callback_generation = generation.clone();
@@ -884,6 +904,8 @@ impl ChatRuntime {
                         }
                     }
                 }),
+                team_args,
+                team_worker,
             )
         })();
         match result {
@@ -897,6 +919,10 @@ impl ChatRuntime {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .active = false;
+                // A lead whose start failed after its endpoint was made must not leave the token or the files behind.
+                if let Some(team) = self.team() {
+                    team.lead_exited(&session.id);
+                }
                 let event = AgentEvent::Error {
                     message: match &error {
                         CoreError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
@@ -1015,6 +1041,10 @@ impl ChatRuntime {
                     }
                 }
                 Inbound::Event(event @ AgentEvent::Exited { code, .. }) => {
+                    // A team lead's endpoint ends with its agent. First: a failure below must not leave the token usable.
+                    if let Some(team) = self.team() {
+                        team.lead_exited(session_id);
+                    }
                     self.cancel_pending(session_id)?;
                     sessions.append_event(session_id, event)?;
                     if !self.shutting_down.load(Ordering::Acquire)

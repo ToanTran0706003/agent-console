@@ -76,6 +76,7 @@ pub struct Core {
     pub pty: Arc<PtyManager>,
     pub terminal: Arc<TerminalRuntime>,
     pub chat: Arc<ChatRuntime>,
+    pub team: Arc<team::TeamService>,
     pub queue: Arc<QueueStore>,
     pub usage: Arc<UsageTracker>,
     pub ledger: Arc<LedgerService>,
@@ -162,6 +163,8 @@ impl Core {
         orca_root: Option<PathBuf>,
     ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
+        // Token files of a run that did not end cleanly (S-TEAM-10); no agent of this run exists yet.
+        team::launch::remove_stale(data_dir);
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
         #[cfg(windows)]
         let backend = Box::new(power::Win32Power::new());
@@ -219,6 +222,17 @@ impl Core {
         );
         chat.set_usage(usage.clone());
         router.set_chat(chat.clone());
+        let team = team::TeamService::new(
+            data_dir.to_path_buf(),
+            sessions.clone(),
+            chat.clone(),
+            Arc::clone(&projects),
+            settings.clone(),
+            sink.clone(),
+            rt.handle().clone(),
+        );
+        // Before any session starts: an agent resumed at restart may be a team lead.
+        chat.set_team(Arc::downgrade(&team));
         let login = Arc::new(LoginService::new(
             pty.clone(),
             settings.clone(),
@@ -260,6 +274,7 @@ impl Core {
             pty,
             terminal,
             chat,
+            team,
             queue,
             usage,
             ledger,
@@ -424,6 +439,8 @@ impl Core {
     pub fn shutdown(&self) {
         self.pg.close_all();
         self.cleanup.stop();
+        // First: nothing new starts and every waiting team call is released while the agents are stopped.
+        self.team.shutdown();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
         self.sessions.stop_running();
@@ -441,6 +458,7 @@ impl Core {
 impl Drop for Core {
     fn drop(&mut self) {
         self.cleanup.stop();
+        self.team.shutdown();
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
         }
