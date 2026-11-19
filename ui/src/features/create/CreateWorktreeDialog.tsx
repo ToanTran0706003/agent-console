@@ -67,6 +67,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [agentPick, setAgentPick] = useState<AgentKind | null>(null);
   const [modePick, setModePick] = useState<SessionMode | null>(null);
   const [setDefault, setSetDefault] = useState(false);
+  const [team, setTeam] = useState(false);
   const [advanced, setAdvanced] = useState(prefill.parentId !== undefined);
   const [branchName, setBranchName] = useState("");
   const [parentPick, setParentPick] = useState(prefill.parentId ?? "");
@@ -98,6 +99,9 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const defaultAgent = settings?.default_agent ?? "claude";
   const agent = agentPick ?? prefill.agent ?? defaultAgent;
   const blank = agent === "blank";
+  useEffect(() => {
+    if (blank) setTeam(false);
+  }, [blank]);
   const mode = modePick ?? settings?.default_mode ?? "chat";
   const missingCli = !blank && appInfo !== null && appInfo[agent === "claude" ? "claude_version" : "codex_version"] === null;
   const cliBlocked = missingCli && mode === "chat";
@@ -196,6 +200,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       ...(parentId ? { parent_id: parentId } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(askSetup ? { run_setup: runSetup } : {}),
+      ...(!blank && team ? { team: true } : {}),
     } as CreateSessionInput; // the optional keys are left out, not sent as null
   }
 
@@ -487,6 +492,15 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               ) : null}
             </div>
             {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
+            {!blank ? (
+              <div className="cw-field">
+                <label className="cw-def cw-setdef">
+                  <input type="checkbox" className="checkbox" checked={team} onChange={e => setTeam(e.target.checked)} aria-describedby={`${uid}-team-hint`} />
+                  {t("create.team")}
+                </label>
+                <div className="cw-help" id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
+              </div>
+            ) : null}
           </div>
 
           <button type="button" className="btn btn-ghost btn-sm cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>
