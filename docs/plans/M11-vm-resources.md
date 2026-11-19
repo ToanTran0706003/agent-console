@@ -361,12 +361,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - **SSH is not in this task.** M11-T15 adds SSH probing and replaces this builder with `host_argv`.
 
 - [ ] **Failing tests:**
-  - `parse_proc_stat/meminfo/df/net_dev/uptime/ss` (one test per parser);
+  - `parse_proc_stat`, `parse_proc_meminfo`, `parse_df`, `parse_net_dev`, `parse_uptime`, `parse_ss` (one test per parser);
+  - `probe_block_reading`, `probe_block_incomplete_is_none` (`parse_block`, `reading`);
   - `wsl_lv_states_utf16`;
+  - `running_debounced_over_3_reads`;
   - `stopped_distro_never_probed`;
   - `docker_stats_json`;
-  - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex` (names proposed by T00; the dev may rename
-    them in this block before the red tests).
+  - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex`, `probe_script_reads_only_proc_df_ss`
+    (names proposed by T00; the dev may rename them in this block before the red tests).
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
 **Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.
