@@ -1,0 +1,15 @@
+# ssh.exe (OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2) failure outputs. There is no ~/.ssh/config on the test machine, so no
+# alias existed and no real host was contacted: only a documentation address (RFC 5737) and made-up names were used.
+# Every command: C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes -o ConnectTimeout=<n> -- <operand> true
+
+operand 192.0.2.1 (ConnectTimeout=8)
+exit=255 after 8.05 s
+ssh: connect to host 192.0.2.1 port 22: Connection timed out
+
+operand -oProxyCommand=ac-spike-no-such-command (ConnectTimeout=3): an alias that looks like an option, after `--`
+exit=255 after 0.04 s
+hostname contains invalid characters
+
+operand ac-spike-no-such-alias (ConnectTimeout=3), no config file
+exit=255 after 1.31 s
+ssh: Could not resolve hostname ac-spike-no-such-alias: No such host is known.

@@ -1,0 +1,2 @@
+Filesystem     1024-blocks    Used  Available Capacity Mounted on
+/dev/sde        1055762868 1504252 1000555144       1% /

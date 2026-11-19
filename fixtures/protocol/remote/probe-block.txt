@@ -1,0 +1,55 @@
+@@begin 1795091203
+@@stat
+cpu  5668 19 10728 2049305 1982 0 2662 0 0 0
+cpu0 403 0 1326 170133 163 0 1781 0 0 0
+cpu1 592 0 852 170614 250 0 455 0 0 0
+cpu2 453 0 1052 170531 218 0 225 0 0 0
+cpu3 447 0 723 171074 141 0 66 0 0 0
+cpu4 626 0 1003 170500 182 0 25 0 0 0
+cpu5 401 0 764 171117 146 0 34 0 0 0
+cpu6 444 0 922 170849 167 0 10 0 0 0
+cpu7 454 0 698 171145 155 0 18 0 0 0
+cpu8 639 19 1016 170528 222 0 8 0 0 0
+cpu9 339 0 750 171111 81 0 20 0 0 0
+cpu10 411 0 906 170827 139 0 7 0 0 0
+cpu11 454 0 713 170870 110 0 8 0 0 0
+@@meminfo
+MemTotal:       16005768 kB
+MemAvailable:   15331288 kB
+SwapTotal:       4194304 kB
+SwapFree:        4194304 kB
+@@net
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:   40356     528    0    0    0     0          0         0    40356     528    0    0    0     0       0          0
+  eth0:  105666     517    0    0    0     0          0        27   100626     531    0    0    0     0       0          0
+@@uptime
+1726.12 20493.10
+@@df
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+none               8002884         0   8002884       0% /usr/lib/modules/6.18.33.1-microsoft-standard-WSL2
+none               8002884         4   8002880       1% /mnt/wsl
+drivers          392939516 366532088  26407428      94% /usr/lib/wsl/drivers
+/dev/sdd        1055762868  24062140 977997256       3% /
+none               8002884        36   8002848       1% /mnt/wslg
+none               8002884         0   8002884       0% /usr/lib/wsl/lib
+rootfs             7997124      2772   7994352       1% /init
+none               8002884       540   8002344       1% /run
+none               8002884         0   8002884       0% /run/lock
+none               8002884         0   8002884       0% /run/shm
+none               8002884       104   8002780       1% /mnt/wslg/versions.txt
+none               8002884       104   8002780       1% /mnt/wslg/doc
+C:\              392939516 366532088  26407428      94% /mnt/c
+D:\              104856572  52949708  51906864      51% /mnt/d
+tmpfs              8002884         0   8002884       0% /tmp
+none                  1024         0      1024       0% /run/credentials/systemd-journald.service
+none                  1024         0      1024       0% /run/credentials/systemd-resolved.service
+tmpfs              1600576        12   1600564       1% /run/user/0
+none                  1024         0      1024       0% /run/credentials/getty@tty1.service
+@@ss
+LISTEN 0      4096       127.0.0.54:53 0.0.0.0:*
+LISTEN 0      4096    127.0.0.53%lo:53 0.0.0.0:*
+LISTEN 0      1000   192.0.2.1:53 0.0.0.0:*
+@@self
+974 (sh) S 973 974 974 34816 974 4194560 452 51881 0 39 0 1 8 7 20 0 1 0 155578 2957312 473 18446744073709551615 108031914401792 108031914487469 140736261184272 0 0 0 0 0 65538 1 0 0 17 5 0 0 0 0 0 108031914511824 108031914517024 108032923746304 140736261189738 140736261190327 140736261190327 140736261193712 0
+@@end
