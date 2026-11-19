@@ -1,0 +1,23 @@
+##### ss -ltnH rc=0
+LISTEN 0      5             0.0.0.0:45240 0.0.0.0:*
+LISTEN 0      5           127.0.0.1:45242 0.0.0.0:*
+LISTEN 0      4096       127.0.0.54:53    0.0.0.0:*
+LISTEN 0      4096    127.0.0.53%lo:53    0.0.0.0:*
+LISTEN 0      1000   192.0.2.1:53    0.0.0.0:*
+LISTEN 0      5               [::1]:45243    [::]:*
+LISTEN 0      5                [::]:45241    [::]:*
+##### ss -ltn rc=0
+State  Recv-Q Send-Q  Local Address:Port  Peer Address:PortProcess
+LISTEN 0      5             0.0.0.0:45240      0.0.0.0:*          
+LISTEN 0      5           127.0.0.1:45242      0.0.0.0:*          
+LISTEN 0      4096       127.0.0.54:53         0.0.0.0:*          
+LISTEN 0      4096    127.0.0.53%lo:53         0.0.0.0:*          
+LISTEN 0      1000   192.0.2.1:53         0.0.0.0:*          
+LISTEN 0      5               [::1]:45243         [::]:*          
+LISTEN 0      5                [::]:45241         [::]:*
+##### ss -ltnH (ours only) rc=0
+LISTEN 0      5             0.0.0.0:45240 0.0.0.0:*
+LISTEN 0      5           127.0.0.1:45242 0.0.0.0:*
+LISTEN 0      5               [::1]:45243    [::]:*
+LISTEN 0      5                [::]:45241    [::]:*
+listeners left: 0 | python left: 0

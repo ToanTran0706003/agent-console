@@ -1,0 +1,20 @@
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+none               8002884         0   8002884       0% /usr/lib/modules/6.18.33.1-microsoft-standard-WSL2
+none               8002884         4   8002880       1% /mnt/wsl
+drivers          392939516 368952520  23986996      94% /usr/lib/wsl/drivers
+/dev/sdd        1055762868  24064676 977994720       3% /
+none               8002884        36   8002848       1% /mnt/wslg
+none               8002884         0   8002884       0% /usr/lib/wsl/lib
+rootfs             7997124      2772   7994352       1% /init
+none               8002884       540   8002344       1% /run
+none               8002884         0   8002884       0% /run/lock
+none               8002884         0   8002884       0% /run/shm
+none               8002884       104   8002780       1% /mnt/wslg/versions.txt
+none               8002884       104   8002780       1% /mnt/wslg/doc
+C:\              392939516 368952520  23986996      94% /mnt/c
+D:\              104856572  52949708  51906864      51% /mnt/d
+none                  1024         0      1024       0% /run/credentials/systemd-journald.service
+tmpfs              8002884         0   8002884       0% /tmp
+none                  1024         0      1024       0% /run/credentials/systemd-resolved.service
+none                  1024         0      1024       0% /run/credentials/getty@tty1.service
+tmpfs              1600576        12   1600564       1% /run/user/0

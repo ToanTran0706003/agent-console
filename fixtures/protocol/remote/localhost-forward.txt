@@ -1,0 +1,10 @@
+# WSL localhost forwarding, measured 2026-11-19 on WSL 2.7.8.0 (no %USERPROFILE%\.wslconfig file: all defaults).
+# Listener inside Ubuntu: python3 -m http.server 46262 --bind 127.0.0.1 --directory <dir holding index.html "ac-spike-ok">
+# Windows side: C:\Windows\System32\curl.exe -sS -o - -w "\n[http=%{http_code} ip=%{remote_ip} t=%{time_total}s]" --max-time 6 <url>
+
+inside the distro, ss -ltnH:   LISTEN 0      5           127.0.0.1:46262 0.0.0.0:*
+curl http://localhost:46262/   -> ac-spike-ok  [http=200 ip=127.0.0.1 t=0.005463s]
+curl http://127.0.0.1:46262/   -> ac-spike-ok  [http=200 ip=127.0.0.1 t=0.002258s]
+curl http://[::1]:46262/       -> curl: (7) Failed to connect to ::1:46262 after 0 ms: Could not connect to server   (exit 7)
+Windows listener while the Linux one is up:   127.0.0.1:46262 owned by the process `wslrelay`
+after killing the listener:    curl localhost -> curl: (7) Failed to connect ...; the Windows listener is gone

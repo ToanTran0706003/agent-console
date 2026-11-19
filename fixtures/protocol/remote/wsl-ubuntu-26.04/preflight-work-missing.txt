@@ -1,0 +1,13 @@
+preflight=1
+user=root
+os=Ubuntu 26.04 LTS
+git.found=1
+git.path=/usr/bin/git
+git.version=git version 2.53.0
+tmux.found=1
+tmux.path=/usr/bin/tmux
+tmux.version=tmux 3.6
+claude.found=0
+codex.found=windows-interop
+work.exists=0
+home.free_kb=977997268

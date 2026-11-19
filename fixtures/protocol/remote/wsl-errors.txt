@@ -1,0 +1,35 @@
+# wsl.exe edge outputs, measured on WSL 2.7.8.0 (Ubuntu and Ubuntu-22.04 gave the same lines).
+# Format: the command shape, then `exit=<wsl.exe exit code>` and what was printed (pty text or stderr). <n> is a Linux pid.
+
+wsl.exe -d Ubuntu --exec no-such-program-xyz
+exit=1
+<3>WSL (<n> - Relay) ERROR: CreateProcessCommon:818: execvpe(no-such-program-xyz) failed: No such file or directory
+
+wsl.exe -d Ubuntu --cd /does/not/exist --exec pwd
+exit=0                      (NOT an error: the program ran, in /)
+stdout: /
+stderr: <3>WSL (<n> - Relay) ERROR: CreateProcessCommon:810: chdir(/does/not/exist) failed 2
+
+wsl.exe -d NoSuchDistro-xyz --exec true
+exit=4294967295             (0xFFFFFFFF)
+There is no distribution with the supplied name.
+Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND
+
+wsl.exe -d Ubuntu --cd relative/dir --exec true
+exit=4294967295             (0xFFFFFFFF)
+The parameter is incorrect.            (a space follows the full stop)
+Error code: Wsl/E_INVALIDARG
+
+wsl.exe -d Ubuntu-22.04 --exec true        (the distro was Stopped: cold start, 2.21 s; 0.11 s when already running)
+exit=0
+stderr: wsl: Failed to start the systemd user session for 'root'. See journalctl for more details.
+
+# exit code of wsl.exe when the Linux program ends
+sh -c 'exit 42'              -> 42
+sh -c 'exit 255'             -> 255
+sh -c 'kill -INT $$'         -> 2       (the signal number, not 128+n)
+sh -c 'kill -TERM $$'        -> 15
+sh -c 'kill -KILL $$'        -> 9
+bash -i, `sleep` then ^C     -> `$?` is 130 inside bash (a shell's own rule)
+ClosePseudoConsole on the ConPTY of a running wsl.exe -> wsl.exe exits 3221225786 (0xC000013A) after 0.05 s
+TerminateProcess(wsl.exe)    -> exit code is what the caller passed (1)
