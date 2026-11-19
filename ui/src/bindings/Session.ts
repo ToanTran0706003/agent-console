@@ -4,6 +4,7 @@ import type { ContextUsage } from "./ContextUsage";
 import type { PermissionMode } from "./PermissionMode";
 import type { SessionMode } from "./SessionMode";
 import type { SessionState } from "./SessionState";
+import type { TeamRole } from "./TeamRole";
 import type { WorkStatus } from "./WorkStatus";
 import type { Worktree } from "./Worktree";
 
@@ -11,4 +12,4 @@ export type Session = { id: string, project_id: string, worktree: Worktree | nul
 /**
  * How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
  */
-permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, };
+permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, };

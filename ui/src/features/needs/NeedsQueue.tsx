@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
-import { useSessions } from "../../state/sessions";
+import { needsYouCount, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
@@ -20,7 +20,7 @@ export function NeedsQueue(): JSX.Element {
   const byId = useSessions(s => s.byId);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const count = Object.values(byId).filter(s => s.state === "needs_permission" || s.state === "error").length;
+  const count = needsYouCount(Object.values(byId));
   const label = t("needs.button", { n: count });
   const [beforeCount, afterCount] = t("needs.button", { n: "{n}" }).split("{n}") as [string, string];
   return <>
@@ -97,7 +97,7 @@ function NeedsPopover({ byId, anchor, onClose }: { byId: Record<string, Session>
           const project = projects.find(p => p.id === item.projectId);
           const from = t("needs.from", { project: project?.name ?? item.projectId, session: session.title });
           const pending = peeks[item.sessionId]?.pending_permission;
-          const detail = item.kind === "permission" && pending ? `${pending.tool} · ${pending.input_summary}` : item.kind === "error" ? `${t("needs.kind.error")}${peeks[item.sessionId]?.last_error ? ` · ${peeks[item.sessionId]!.last_error}` : ""}` : t("needs.kind.question");
+          const detail = item.kind === "permission" && pending ? `${pending.tool} · ${pending.input_summary}` : item.kind === "error" ? `${t("needs.kind.error")}${peeks[item.sessionId]?.last_error ? ` · ${peeks[item.sessionId]!.last_error}` : ""}` : item.kind === "reply" ? t("needs.kind.reply") : t("needs.kind.question");
           return <div key={item.sessionId} role="group" aria-labelledby={`${rowId}-${i}-from`} aria-describedby={`${rowId}-${i}-detail`} aria-current={i === index ? "true" : undefined} data-session-id={item.sessionId} className="needs-row" onFocusCapture={() => { if (currentId !== item.sessionId) focusFromRow.current = true; select(i); }}>
             <div id={`${rowId}-${i}-from`} className="needs-from" title={from}>{from}</div>
             <div id={`${rowId}-${i}-detail`} className={`needs-detail${item.kind === "permission" ? " needs-tool" : ""}`} title={detail}>{detail}</div>

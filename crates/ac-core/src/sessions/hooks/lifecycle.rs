@@ -1,20 +1,26 @@
+use crate::agents::event::AgentEvent;
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::now_rfc3339;
-use crate::model::{Session, SessionMode, SessionState};
+use crate::model::{Session, SessionMode, SessionState, TeamRole, TranscriptItem};
 use crate::Result;
 
 pub(crate) fn recover_after_restart(
     db: &Db,
     sink: &dyn EventSink,
 ) -> Result<(Vec<Session>, Vec<String>)> {
-    let (changed, resume) = {
+    let (changed, resume, notices) = {
         let mut conn = db.conn();
-        let tx = conn.transaction()?;
+        let mut tx = conn.transaction()?;
         let mut changed = Vec::new();
         let mut resume = Vec::new();
+        let mut notices = Vec::new();
         for mut session in queries::list(&tx)? {
-            if session.mode == SessionMode::Chat && session.state == SessionState::Working {
+            let worker = matches!(session.team, Some(TeamRole::Worker { .. }));
+            if !worker
+                && session.mode == SessionMode::Chat
+                && session.state == SessionState::Working
+            {
                 resume.push(session.id.clone());
             }
             let state = match (&session.mode, &session.state) {
@@ -33,12 +39,46 @@ pub(crate) fn recover_after_restart(
             };
             session.state = state;
             session.updated_at = now_rfc3339();
-            queries::save(&tx, &session)?;
+            if worker && session.mode == SessionMode::Chat {
+                let notice = (|| -> Result<TranscriptItem> {
+                    let savepoint = tx.savepoint()?;
+                    let last_seq: i64 = savepoint.query_row(
+                        "SELECT last_seq FROM sessions WHERE id=?1",
+                        [&session.id],
+                        |row| row.get(0),
+                    )?;
+                    let item = TranscriptItem {
+                        seq: last_seq + 1,
+                        at: session.updated_at.clone(),
+                        event: AgentEvent::Notice {
+                            text: "notice.team_app_closed".into(),
+                        },
+                    };
+                    queries::append(&savepoint, &session, &item, false)?;
+                    savepoint.commit()?;
+                    Ok(item)
+                })();
+                match notice {
+                    Ok(item) => {
+                        notices.push((session.id.clone(), item));
+                        session = queries::get(&tx, &session.id)?;
+                    }
+                    Err(_) => {
+                        tracing::warn!(id = %session.id, "cannot append team recovery notice");
+                        queries::save(&tx, &session)?;
+                    }
+                }
+            } else {
+                queries::save(&tx, &session)?;
+            }
             changed.push(session);
         }
         tx.commit()?;
-        (changed, resume)
+        (changed, resume, notices)
     };
+    for (session_id, item) in notices {
+        sink.emit(CoreEvent::TranscriptAppended { session_id, item });
+    }
     for session in &changed {
         sink.emit(CoreEvent::SessionChanged(session.clone()));
     }
