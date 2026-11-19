@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { needsQueue } from "./needs";
+import { mkSpawn } from "../../test/factories";
+import { needsCount } from "./needs";
 
 // S-TEAM-4
 test("queue_gathers_all_projects", async () => {
@@ -41,4 +43,23 @@ test("equal_timestamps_sort_by_id_without_mutating_sessions", () => {
   const sessions = [{ ...session, id: "z" }, { ...session, id: "a" }];
   expect(needsQueue(sessions, {}).map(s => s.sessionId)).toEqual(["a", "z"]);
   expect(sessions.map(s => s.id)).toEqual(["z", "a"]);
+});
+
+// T18-11: requests have no timestamp; preserve the core's order after oldest-first sessions.
+test("spawn_item_order_is_after_sessions_in_core_order", () => {
+  const api = new FakeApi();
+  const lead = { ...api.sessions.find(s => s.id === "s-wait")!, unread: false, team: { role: "lead" as const } };
+  const error = { ...api.sessions.find(s => s.id === "s-a2")!, updated_at: "2020-01-01T00:00:00Z" };
+  const question = { ...api.sessions.find(s => s.id === "s-perm")!, updated_at: "2021-01-01T00:00:00Z" };
+  const sessions = [question, lead, error];
+  const requests = [mkSpawn({ request_id: "z", lead_id: lead.id }), mkSpawn({ request_id: "a", lead_id: lead.id })];
+  const before = structuredClone({ sessions, requests });
+  expect(needsQueue(sessions, {}, requests)).toEqual([
+    { sessionId: error.id, projectId: error.project_id, kind: "error" },
+    { sessionId: question.id, projectId: question.project_id, kind: "question" },
+    ...requests.map(r => expect.objectContaining({ kind: "spawn", requestId: r.request_id, sessionId: lead.id, projectId: lead.project_id })),
+  ]);
+  expect(needsCount(sessions, requests)).toBe(4);
+  expect(needsCount([lead], [])).toBe(0);
+  expect({ sessions, requests }).toEqual(before);
 });
