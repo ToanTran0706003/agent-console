@@ -3742,3 +3742,38 @@ fn retry_refuses_while_the_app_closes() {
     assert!(!f.core.chat.is_running(&worker.id));
     assert_eq!(f.workers().len(), 1);
 }
+
+// S-TEAM-11
+#[test]
+fn retry_switch_never_uses_continue_as_task() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    // the Codex of this core cannot start: the worker is made, and its task never reaches it
+    let args = CreateWorkerArgs {
+        agent: AgentKind::Codex,
+        ..worker_args("Docs", "Write the docs.", false)
+    };
+    assert!(f.core.team.create_worker(&lead.id, args).is_err());
+    let worker = f.worker(&lead, "w1");
+    assert!(user_lines(&f, &worker.id).is_empty());
+    // "Chạy lại" once Codex starts: the line the worker is given is no task
+    codex_agents(&f.core);
+    f.core.team.retry(&worker.id, None).unwrap();
+    assert_eq!(
+        user_lines(&f, &worker.id),
+        ["Continue the task where you stopped."]
+    );
+    // switching it must not hand that line to a new worker as its task: refused, and nothing is touched
+    let error = f
+        .core
+        .team
+        .retry(&worker.id, Some(AgentKind::Claude))
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "this worker was never given a task"),
+        "{error:?}"
+    );
+    assert!(f.core.chat.is_running(&worker.id));
+    assert_eq!(f.workers().len(), 1);
+}

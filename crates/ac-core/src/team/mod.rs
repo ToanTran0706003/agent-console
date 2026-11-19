@@ -959,8 +959,9 @@ impl TeamService {
         self.resolve(&lead.id, reply["worker"].as_str().unwrap_or_default())
     }
 
-    /// The task a worker was handed: the first message of the user in its stored transcript. The rows are read from the
-    /// newest, a page at a time, so the last first message found is the oldest.
+    /// The task a worker was handed: the first message of the user in its stored transcript, but for the line `retry`
+    /// gives a worker that goes on (a worker that never got its task has that line first, and it is no task). The rows
+    /// are read from the newest, a page at a time, so the last first message found is the oldest.
     // ponytail: a long transcript is read whole, once, when the user switches a worker; an ascending query would stop at
     // the first message.
     fn task_of(&self, worker_id: &str) -> Result<String> {
@@ -971,7 +972,7 @@ impl TeamService {
                 .sessions
                 .transcript_page(worker_id, before, COUNT_PAGE)?;
             if let Some(text) = page.items.iter().find_map(|item| match &item.event {
-                AgentEvent::UserMessage { text, .. } => Some(text.clone()),
+                AgentEvent::UserMessage { text, .. } if text != CONTINUE => Some(text.clone()),
                 _ => None,
             }) {
                 first = Some(text);
