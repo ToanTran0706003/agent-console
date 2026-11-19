@@ -859,7 +859,7 @@ Run with the user's normal CLI config, exactly like the existing `live_agents` t
 7. The user answering in the terminal while the hook waits: what happens to the hook process, and does PostToolUse arrive?
 8. Idle RAM per worker process (claude, codex), to sanity-check 1.5 GB and 8.
 
-- [ ] PROTOCOLS § answers 1–8; fixtures committed. If 1 fails, T22 uses the fallback written there.
+- [x] PROTOCOLS § answers 1–8; fixtures committed. If 1 fails, T22 uses the fallback written there.
 
 ### Task M10-T22 (R): `team::hooks`, Claude settings file and hook events
 
