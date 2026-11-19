@@ -3,6 +3,7 @@ import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import { ChatView } from "../features/chat/ChatView";
+import { MeetingView } from "../features/team/MeetingView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DbSkeleton } from "../features/db/DbSkeleton";
 import { DetailsPane } from "../features/details/DetailsPane";
@@ -53,6 +54,9 @@ function AppBody() {
   const dialog = useUi(s => s.dialog);
   const currentSessionId = useUi(s => s.currentSessionId);
   const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
+  const leadId = openSession?.team?.role === "lead" ? openSession.id
+    : openSession?.team?.role === "worker" ? openSession.team.lead_id : null;
+  const teamLead = useSessions(s => leadId ? s.byId[leadId] : undefined);
   const reviewSessionId = useLedger(s => s.reviewSessionId);
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
   const [settingsFailed, setSettingsFailed] = useState(false);
@@ -177,7 +181,7 @@ function AppBody() {
       {(view !== "settings" || settingsFailed) && <TitleBar />}
       {(view !== "settings" || settingsFailed) && <Sidebar />}
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
-        {view === "chat" && <ErrorBoundary key="chat">{openSession ? <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
+        {view === "chat" && <ErrorBoundary key="chat">{openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
         {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
