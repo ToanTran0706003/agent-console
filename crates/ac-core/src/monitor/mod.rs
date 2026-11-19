@@ -6,6 +6,7 @@ use ts_rs::TS;
 pub mod info;
 pub mod local;
 pub mod pdh;
+pub mod remote;
 pub mod service;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

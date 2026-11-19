@@ -23,12 +23,25 @@ pub(crate) fn decode_wsl_output(bytes: &[u8]) -> String {
         .replace('\0', "")
 }
 
+/// Docker Desktop's own two distros, `docker-desktop` and `docker-desktop-data`, are not places to run sessions:
+/// hidden, whatever their case (S-VM-2, M11 plan "Edge cases"). Exactly those two names: a distro that only starts
+/// with one of them (or contains it) is an ordinary distro.
+pub(crate) fn is_hidden_distro(name: &str) -> bool {
+    ["docker-desktop", "docker-desktop-data"]
+        .iter()
+        .any(|hidden| name.eq_ignore_ascii_case(hidden))
+}
+
 /// Parses the output of `wsl.exe -l -q`: distro names, with CRs and blank lines
-/// removed and duplicate names kept once.
+/// removed, duplicate names kept once and Docker Desktop's distros left out.
 pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
     let text = decode_wsl_output(bytes);
     let mut names: Vec<String> = Vec::new();
-    for line in text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+    for line in text
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !is_hidden_distro(l))
+    {
         if !names.iter().any(|n| n == line) {
             names.push(line.to_string());
         }
@@ -70,7 +83,8 @@ impl HostService {
         Ok(())
     }
 
-    /// This computer first, then the others by name.
+    /// This computer first, then the others by name. Rows of Docker Desktop's distros that an earlier version of the
+    /// app stored stay in the database but are not listed.
     pub fn list(&self) -> Result<Vec<Host>> {
         let conn = self.db.conn();
         let mut stmt = conn.prepare(
@@ -94,6 +108,9 @@ impl HostService {
                 "wsl" => HostKind::Wsl,
                 other => return Err(CoreError::Invalid(format!("unknown host kind {other:?}"))),
             };
+            if kind == HostKind::Wsl && distro.as_deref().is_some_and(is_hidden_distro) {
+                continue;
+            }
             hosts.push(Host {
                 id,
                 kind,
