@@ -361,3 +361,16 @@ With no `tool_timeout_sec` a 55 s call **completes** (`durationMs` 55008), and s
   - The lead's instructions should name the tools (`mcp__ac_team__team_*` for Claude; the tool and server names for Codex): the model may need a search step first.
 
 Not measured here: a wrong or revoked token (the design spike, prototype-workers-NOTES §5 #3, saw 401 and `failed` for both), an HTTP 4xx answer to the `server/discover` probe, the Terminal (ConPTY) form of Claude, Codex's default timeout beyond 130 s, more than one tool on the server.
+
+## Terminal team (spike S2, M10-T21, 2026-11-19)
+
+WIP checkpoint: the full write-up replaces this text. Measured with `claude 2.1.328` and `codex-cli 0.166.0` in a real ConPTY with the developer's normal config (D5), explicit `--permission-mode manual` for claude and explicit `-a`/`-s` for codex. Fixtures: `fixtures/protocol/claude-hooks.jsonl` (23 payloads of one clean session), `fixtures/protocol/codex-osc7501.bin` (raw bytes of one Codex turn).
+
+1. **PROVED, with a correction.** Claude runs hooks under Git Bash (`BASH_VERSION` 5.3.9): the plan's `"%SystemRoot%\System32\curl.exe"` is not expanded and never reaches the server; the absolute `C:\Windows\System32\curl.exe` (quoted, backslashes) and `C:/Windows/System32/curl.exe` (forward slashes) both deliver, with `-H @auth.txt` honoured. Stdout reply of `PermissionRequest`: allow runs the tool, deny does not, an empty body leaves the terminal's own dialog, a hook timeout leaves it too.
+2. **PROVED.** `--mcp-config` with an HTTP server works in the TUI (`server/discover`, `initialize`, `tools/list`, `tools/call` all authorised; result in `PostToolUse.tool_response`).
+3. **PROVED.** `manual` is a listed `--permission-mode` choice of 2.1.328, the TUI shows `manual mode on`, hooks report `permission_mode: "default"`, `bypassPermissions` of the user's config is not applied.
+4. Not tested (D5), 8 s trust timer kept.
+5. **NOT PROVED as written.** One write of `ESC[200~ task ESC[201~ \r` after `SessionStart` submitted first time in 1 of 5 claude starts; paste, then `\r` in a separate write 300 ms or more later: 5 of 5. Codex: same finding; the first `idle` OSC is not a ready signal.
+6. **PROVED.** The JSON arrives as the last argument; one POST for the task and one for Codex's title thread.
+7. **PROVED.** A held hook keeps running after the user answers Yes in the terminal (until Claude exits or the timeout); Esc/No kills it; `PostToolUse` arrives after Yes.
+8. **PROVED.** Idle claude about 0.31 GB working set (0.56 GB private), codex 0.24 GB (0.18 GB private); whole trees 0.5 to 1.1 GB with this machine's MCP servers.
