@@ -29,6 +29,10 @@ use asks::PendingAsk;
 struct AgentState {
     generation: String,
     active: bool,
+    /// The app ended this agent for lack of work (a team worker that finished its turn, `sleep_idle_if`), and nothing
+    /// has started or stopped it since: a team lead's message may start it again. Every start and every other sleep
+    /// clears it.
+    idle_slept: bool,
     usage_account: Option<String>,
     // Outer None means never bound; Some(None) means the CLI's System default.
     launch_account: Option<Option<String>>,
@@ -474,20 +478,28 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, attachments, steer, None)
+        self.send_locked(id, text, attachments, steer, None, &mut |_| Ok(()))
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
     /// sleeping agent). The gate runs with the session's operation lock held, so nothing else can start, stop or send to
-    /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. It must not call
-    /// back into this runtime for the same session.
+    /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. The gate may
+    /// look at other sessions and at the app's limits, but it must not call back into this runtime for this session.
+    /// (A session named after its first message is named even when the gate refuses; a team worker is named by the
+    /// app.)
     pub fn send_gated(
         &self,
         id: &str,
         text: &str,
-        _gate: &mut dyn FnMut(Delivery) -> Result<()>,
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
-        self.send(id, text, Vec::new(), false)
+        self.sessions()?.get(id)?;
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.send_locked(id, text, Vec::new(), false, None, gate)
     }
 
     fn send_locked(
@@ -497,6 +509,7 @@ impl ChatRuntime {
         attachments: Vec<String>,
         steer: bool,
         drain_generation: Option<&str>,
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
         if text.trim().is_empty() && attachments.is_empty() {
             return Err(CoreError::Invalid("empty message".into()));
@@ -526,6 +539,7 @@ impl ChatRuntime {
                     SessionState::Working | SessionState::NeedsPermission
                 )
             {
+                gate(Delivery::Queue(self.queue.list(id)?.len()))?;
                 let queued = self.queue.push(id, text, &attachments)?;
                 self.emit_queue(id)?;
                 return Ok(SendOutcome::Queued { queued });
@@ -535,6 +549,7 @@ impl ChatRuntime {
             if drain_generation.is_some() {
                 return Err(CoreError::Conflict("agent exited".into()));
             }
+            gate(Delivery::Wake)?;
             let session = sessions.set_state_input(id, StateInput::Woke)?;
             self.start_locked(&session)?;
         }
@@ -613,7 +628,14 @@ impl ChatRuntime {
             .into_iter()
             .find(|m| m.id == queued_id)
             .ok_or_else(|| CoreError::NotFound(format!("queued message {queued_id}")))?;
-        self.send_locked(id, &message.text, message.attachments, true, None)?;
+        self.send_locked(
+            id,
+            &message.text,
+            message.attachments,
+            true,
+            None,
+            &mut |_| Ok(()),
+        )?;
         self.queue.remove(id, queued_id)?;
         self.emit_queue(id)
     }
@@ -743,6 +765,7 @@ impl ChatRuntime {
                         message.attachments,
                         false,
                         Some(&generation),
+                        &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
                         runtime.queue.remove(&id, &message.id)?;
@@ -810,6 +833,7 @@ impl ChatRuntime {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.generation = generation.clone();
             state.active = true;
+            state.idle_slept = false;
             sessions.set_state_input(&session.id, StateInput::Spawned)?;
         }
         let result = (|| {
@@ -995,6 +1019,62 @@ impl ChatRuntime {
         self.sleep_locked(id)
     }
 
+    /// The app ends the agent of a team worker that has nothing to do (S-TEAM-9), after `prepare` looked once more where
+    /// nothing else can send to the agent or stop it, and remembers that it was the app: a message of the team lead may
+    /// start the agent again (`idle_slept`). Any start, and any other sleep, forgets it. Otherwise as `sleep_if`.
+    pub fn sleep_idle_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        self.sleep_if_marking(id, prepare, true)
+    }
+
+    fn sleep_if_marking(
+        &self,
+        id: &str,
+        prepare: &mut dyn FnMut() -> Result<bool>,
+        idle: bool,
+    ) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !prepare()? {
+                return Ok(());
+            }
+            state.active = false;
+            state.idle_slept = idle;
+        }
+        self.stop_locked(id)
+    }
+
+    /// Whether the app ended this agent for lack of work (`sleep_idle_if`) and nothing has started or stopped it since.
+    pub fn idle_slept(&self, id: &str) -> bool {
+        self.existing_agent(id).is_some_and(|agent| {
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .idle_slept
+        })
+    }
+
+    /// From now on the agent counts as stopped on purpose: a message of the team lead does not start it.
+    pub fn clear_idle_sleep(&self, id: &str) {
+        let Some(agent) = self.existing_agent(id) else {
+            return;
+        };
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        agent
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .idle_slept = false;
+    }
+
     /// Stop a running agent and finish a session change before any send or wake can start it again.
     pub fn sleep_then<T>(&self, id: &str, change: impl FnOnce() -> Result<T>) -> Result<T> {
         let agent = self.agent(id);
@@ -1008,12 +1088,14 @@ impl ChatRuntime {
         change()
     }
 
+    /// Puts the agent to sleep, as a stop on purpose: a lead's message no longer wakes it (see `sleep_idle_if`).
     fn sleep_locked(&self, id: &str) -> Result<Session> {
         let agent = self.agent(id);
         let sessions = self.sessions()?;
         {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.active = false;
+            state.idle_slept = false;
             self.cancel_pending(id)?;
             sessions.set_state_input(id, StateInput::Slept)?;
         }
@@ -1170,19 +1252,7 @@ impl ChatRuntime {
 
 impl SessionRuntime for ChatRuntime {
     fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
-        let agent = self.agent(session_id);
-        let _operation = agent
-            .operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        {
-            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if !prepare()? {
-                return Ok(());
-            }
-            state.active = false;
-        }
-        self.stop_locked(session_id)
+        self.sleep_if_marking(session_id, prepare, false)
     }
 
     fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {

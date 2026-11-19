@@ -44,8 +44,7 @@ use crate::model::{
     TeamRole,
 };
 use crate::projects::ProjectService;
-use crate::sessions::runtime::SessionRuntime;
-use crate::sessions::runtime_chat::ChatRuntime;
+use crate::sessions::runtime_chat::{ChatRuntime, Delivery};
 use crate::sessions::state::StateInput;
 use crate::sessions::SessionService;
 use crate::settings::SettingsService;
@@ -91,6 +90,13 @@ const IDLE_SLEEP: Duration = Duration::from_secs(60);
 const PAUSED: &str = "team paused: budget reached";
 /// The tool error of a worker that was admitted before the team was stopped (or its lead's agent ended): it never starts.
 const STOPPED: &str = "the team was stopped";
+/// `team_wait` calls of one lead that may block at the same time. A call holds a thread of the app until its wait ends,
+/// whether its client is still there or not.
+const MAX_WAIT_CALLS: u32 = 4;
+/// The tool error of a `team_wait` call past that number.
+const TOO_MANY_WAITS: &str = "too many team_wait calls at once";
+/// Messages that may wait for one worker's next turn: a lead cannot make the app hold more.
+const MAX_MESSAGES: usize = 20;
 /// The notice key (UI text) the lead is told once its team used 80% of the token budget (S-TEAM-11).
 const BUDGET_80: &str = "notice.team_budget_80";
 /// The notice key (UI text) the lead is told once its team used the whole token budget and was paused (S-TEAM-11).
@@ -308,6 +314,8 @@ struct State {
     starting: HashMap<String, u32>,
     /// Calls waiting for the user or for the call they repeat, per lead: a lead has only so many places.
     waiting: HashMap<String, u32>,
+    /// `team_wait` calls that block right now, per lead.
+    calls: HashMap<String, u32>,
     /// Until when the user's last "no" to a lead holds: its new requests are denied without a question.
     cooldown: HashMap<String, Instant>,
     attempts: Vec<Attempt>,
@@ -344,9 +352,21 @@ impl State {
         self.ledger(lead_id).generation = epoch;
     }
 
-    /// Lets go of what is remembered about sessions that are gone: their token counts, their idle time, and the budget
-    /// and ledger of a lead that is deleted. A lead whose agent runs is never let go of.
-    fn forget_gone(&mut self, _existing: &HashSet<String>) {}
+    /// Lets go of what is remembered about sessions that are gone: their token counts, their idle time, what the lead
+    /// was told of them, and the team, budget and ledger of a lead that is deleted. A lead whose agent runs is never
+    /// let go of.
+    fn forget_gone(&mut self, existing: &HashSet<String>) {
+        self.counted.retain(|id, _| existing.contains(id));
+        self.idle.retain(|id, _| existing.contains(id));
+        let live = &self.live;
+        let wanted = |lead_id: &String| existing.contains(lead_id) || live.contains(lead_id);
+        self.ledgers.retain(|lead_id, _| wanted(lead_id));
+        self.budgets.retain(|lead_id, _| wanted(lead_id));
+        self.teams.retain(|lead_id, _| wanted(lead_id));
+        for ledger in self.ledgers.values_mut() {
+            ledger.reported.retain(|id, _| existing.contains(id));
+        }
+    }
 
     /// What a call answers for a worker it already started or queued, as of now.
     fn reply_for(&self, lead_id: &str, handle: &str) -> Value {
@@ -379,11 +399,15 @@ impl State {
     }
 
     /// The lead's agent is gone, or another agent took its place: what it waits for leaves the list without an answer,
-    /// which denies it, and what it had queued is dropped. The user's last "no" was to that agent.
+    /// which denies it, and what it had queued is dropped. The user's last "no" was to that agent, and so was what
+    /// `team_wait` told: the next agent is told again. A worker admitted for that agent does not start. What the lead
+    /// heard of its budget stays: the pause is still on, and a worker its user woke is not put to sleep again.
     fn clear_lead(&mut self, lead_id: &str) {
         self.requests.retain(|r| r.lead_id != lead_id);
         self.queue.retain(|q| q.lead_id != lead_id);
         self.cooldown.remove(lead_id);
+        self.bump(lead_id);
+        self.ledger(lead_id).reported.clear();
     }
 
     /// How many workers of the lead wait in the queue.
@@ -395,6 +419,7 @@ impl State {
         match count {
             Count::Starting => &mut self.starting,
             Count::Waiting => &mut self.waiting,
+            Count::Calls => &mut self.calls,
         }
     }
 }
@@ -403,6 +428,7 @@ impl State {
 enum Count {
     Starting,
     Waiting,
+    Calls,
 }
 
 enum Begin {
@@ -470,7 +496,6 @@ pub struct TeamService {
     weak_self: Weak<TeamService>,
     /// Testing seam: runs right before a worker's agent would be started.
     #[cfg(any(test, feature = "testing"))]
-    #[allow(dead_code)]
     before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
@@ -820,6 +845,9 @@ impl TeamService {
         // The queue goes first: a slot freed below must not start one of its entries.
         {
             let mut state = self.lock();
+            // A worker that was admitted and is not running yet (its call is between the user's "allow" and the start of
+            // its agent, or a tick picked it) was admitted under the generation that ends here: it never starts.
+            state.bump(lead_id);
             state.queue.retain(|q| q.lead_id != lead_id);
             // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
             state.requests.retain(|r| r.lead_id != lead_id);
@@ -830,8 +858,24 @@ impl TeamService {
                 .retain(|t| t.lead_id != lead_id || t.ended.is_none());
         }
         let stopped = self.sleep_workers(lead_id);
+        // What the app put to sleep for lack of work is stopped now too: a message does not start it again.
+        self.forget_idle_sleeps(lead_id);
         self.emit_changed(lead_id);
         stopped
+    }
+
+    /// The workers of the lead that the app ended for lack of work count as stopped on purpose from now on.
+    fn forget_idle_sleeps(&self, lead_id: &str) {
+        match self.workers_of(lead_id) {
+            Ok(workers) => {
+                for worker in workers {
+                    self.chat.clear_idle_sleep(&worker.id);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the workers of a stopped team could not be listed")
+            }
+        }
     }
 
     /// Puts every running worker of the lead to sleep; its history stays. How many were running. A worker that cannot be
@@ -871,8 +915,9 @@ impl TeamService {
     }
 
     /// Looks at the token budget of every team that is at work (S-TEAM-11). The lead hears once that its team used 80%,
-    /// and once that it used all of it; then every worker sleeps, and keeps sleeping while the budget is used up.
-    /// Raising the budget unpauses the team at once: the state is only what was said, never whether it is paused.
+    /// and once that it used all of it; at the step to all of it every running worker sleeps, once. The pause keeps the
+    /// app from starting or waking workers, it does not take back a worker whose user woke it. Raising the budget
+    /// unpauses the team at once: what is remembered is only what was said, never whether it is paused.
     fn watch_budgets(&self) -> Result<()> {
         let budget = self.settings.get()?.team.token_budget;
         if budget == 0 {
@@ -884,58 +929,83 @@ impl TeamService {
         leads.extend(self.lock().live.iter().cloned());
         leads.sort();
         leads.dedup();
+        // A team that cannot be looked at does not keep the others from it.
         for lead_id in leads {
-            let used = self.tokens_used(&lead_id)?;
-            let level = budget_level(used, budget);
-            let (told, shown) = {
-                let mut state = self.lock();
-                let heard = state.budgets.entry(lead_id.clone()).or_default();
-                let told = (level > heard.told).then_some(level);
-                heard.told = level;
-                (told, std::mem::replace(&mut heard.shown, used) != used)
-            };
-            if let Some(level) = told {
-                let text = if level == 1 { BUDGET_80 } else { BUDGET_PAUSED };
-                if let Err(error) = self
-                    .sessions
-                    .append_event(&lead_id, AgentEvent::Notice { text: text.into() })
-                {
-                    tracing::debug!(%error, "cannot tell the lead's session");
-                }
-            }
-            let slept = if level == 2 {
-                self.sleep_workers(&lead_id)?
-            } else {
-                0
-            };
-            if told.is_some() || shown || slept > 0 {
-                self.emit_changed(&lead_id);
+            if let Err(error) = self.watch_budget(&lead_id, budget) {
+                tracing::warn!(%error, "the budget of a team could not be checked");
             }
         }
         Ok(())
     }
 
-    /// S-TEAM-9: a worker that finished its turn, with no message waiting for it, ends its process after the idle time;
-    /// its history stays. The time is counted from the first look that finds the worker so, and starts again whenever
-    /// its session changes.
+    fn watch_budget(&self, lead_id: &str, budget: u64) -> Result<()> {
+        let used = self.tokens_used(lead_id)?;
+        let level = budget_level(used, budget);
+        let (rising, shown) = {
+            let mut state = self.lock();
+            let heard = state.budgets.entry(lead_id.to_owned()).or_default();
+            let rising = (level > heard.told).then_some(level);
+            if level < heard.told {
+                // The budget was raised: each step is told again when it is reached again.
+                heard.told = level;
+            }
+            (rising, std::mem::replace(&mut heard.shown, used) != used)
+        };
+        // The step to the whole budget is only said, and remembered, once every worker sleeps: a failure is tried again.
+        let slept = match rising {
+            Some(2) => self.sleep_workers(lead_id),
+            _ => Ok(0),
+        };
+        let told = rising.filter(|_| slept.is_ok());
+        if let Some(level) = told {
+            self.lock()
+                .budgets
+                .entry(lead_id.to_owned())
+                .or_default()
+                .told = level;
+            let text = if level == 1 { BUDGET_80 } else { BUDGET_PAUSED };
+            if let Err(error) = self
+                .sessions
+                .append_event(lead_id, AgentEvent::Notice { text: text.into() })
+            {
+                tracing::debug!(%error, "cannot tell the lead's session");
+            }
+        }
+        if told.is_some() || shown || matches!(slept, Ok(n) if n > 0) {
+            self.emit_changed(lead_id);
+        }
+        slept.map(|_| ())
+    }
+
+    /// S-TEAM-9: a worker that finished its turn or failed, with no message waiting for it, ends its process after the
+    /// idle time; its history stays, and so does its error. The time is counted from the first look that finds the
+    /// worker so, and starts again whenever its session changes.
     fn sleep_idle_workers(&self) -> Result<()> {
         let idle_for = self.timing().idle_sleep;
+        let sessions = self.sessions.list()?;
+        let existing: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
         let mut finished = Vec::new();
-        for worker in self.sessions.list()? {
+        for worker in sessions {
             let idle = matches!(worker.team, Some(TeamRole::Worker { .. }))
                 && matches!(
                     worker.state,
-                    SessionState::WaitingInput | SessionState::Done
+                    SessionState::WaitingInput | SessionState::Done | SessionState::Error
                 )
-                && self.sessions.is_running(&worker.id)
-                && self.chat.queued(&worker.id)?.is_empty();
-            if idle {
-                finished.push(worker);
+                && self.sessions.is_running(&worker.id);
+            if !idle {
+                continue;
+            }
+            match self.chat.queued(&worker.id) {
+                Ok(queued) if queued.is_empty() => finished.push(worker),
+                Ok(_) => {}
+                Err(error) => tracing::debug!(%error, "cannot read what waits for a worker"),
             }
         }
         let due: Vec<Session> = {
             let now = Instant::now();
             let mut state = self.lock();
+            // The sweep for what is remembered about sessions that were deleted: it has just read them all.
+            state.forget_gone(&existing);
             state
                 .idle
                 .retain(|id, _| finished.iter().any(|worker| &worker.id == id));
@@ -955,10 +1025,17 @@ impl TeamService {
         };
         let mut leads = Vec::new();
         for worker in due {
-            if self.sleep_if_idle(&worker.id, &worker.updated_at)? {
-                self.lock().idle.remove(&worker.id);
-                if let Some(TeamRole::Worker { lead_id }) = worker.team {
-                    leads.push(lead_id);
+            // One worker that cannot be put to sleep does not keep the others awake.
+            match self.sleep_if_idle(&worker.id, &worker.updated_at) {
+                Ok(true) => {
+                    self.lock().idle.remove(&worker.id);
+                    if let Some(TeamRole::Worker { lead_id }) = worker.team {
+                        leads.push(lead_id);
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "an idle team worker could not be put to sleep")
                 }
             }
         }
@@ -970,17 +1047,21 @@ impl TeamService {
         Ok(())
     }
 
-    /// Ends the process of a worker that is still idle: looked at once more where nothing else can send to the worker or
-    /// end it, so that a message that arrives now is not lost to the sleep.
-    fn sleep_if_idle(&self, id: &str, _seen: &str) -> Result<bool> {
+    /// Ends the process of a worker that is still idle, as it was when its idle time was measured (`seen` is the session's
+    /// `updated_at` then): looked at once more where nothing else can send to the worker or end it, so that a message
+    /// that arrives now, or a turn that began and ended in between, is not lost to the sleep. A worker in error keeps its
+    /// state and its error: only its process ends.
+    fn sleep_if_idle(&self, id: &str, seen: &str) -> Result<bool> {
         let mut slept = false;
-        self.chat.sleep_if(id, &mut || {
+        self.chat.sleep_idle_if(id, &mut || {
             let worker = self.sessions.get(id)?;
-            slept = matches!(
-                worker.state,
-                SessionState::WaitingInput | SessionState::Done
-            ) && self.chat.queued(id)?.is_empty();
-            if slept {
+            slept = worker.updated_at == seen
+                && matches!(
+                    worker.state,
+                    SessionState::WaitingInput | SessionState::Done | SessionState::Error
+                )
+                && self.chat.queued(id)?.is_empty();
+            if slept && worker.state != SessionState::Error {
                 self.sessions.set_state_input(id, StateInput::Slept)?;
             }
             Ok(slept)
@@ -995,7 +1076,10 @@ impl TeamService {
             let result = self.start_job(&job, reservation);
             self.lock().queue.retain(|q| q.queue_id != job.queue_id);
             if let Err(error) = result {
-                self.start_failed(&job, &error);
+                // The user stopped the team: that is not a failure to tell the lead about.
+                if !matches!(&error, CoreError::Conflict(text) if text == STOPPED) {
+                    self.start_failed(&job, &error);
+                }
             }
             self.emit_changed(&lead_id);
         }
@@ -1155,6 +1239,81 @@ impl TeamService {
         Ok(())
     }
 
+    /// What `team_wait` tells of a worker that is not at work, `None` while there is nothing to tell. With `only_news` a
+    /// worker the lead was told of already, and that did nothing since, is not told again: it is news when its word
+    /// changed or when it has a newer turn, error or question than the last one the lead was told of. What a look found
+    /// is remembered, so that the next look at an unchanged worker reads one row of its transcript and no more.
+    fn report(
+        &self,
+        lead_id: &str,
+        generation: u64,
+        member: &Member,
+        session: &Session,
+        only_news: bool,
+    ) -> Result<Option<Value>> {
+        let word = member.word();
+        let before = self
+            .lock()
+            .ledgers
+            .get(lead_id)
+            .and_then(|ledger| ledger.reported.get(&session.id))
+            .copied();
+        let newest = self
+            .sessions
+            .transcript_page(&session.id, None, 1)?
+            .items
+            .last()
+            .map_or(0, |item| item.seq);
+        if only_news && before.is_some_and(|told| told.word == word && told.seq == newest) {
+            return Ok(None);
+        }
+        let (news, seq) = self.news_of(&session.id)?;
+        let fresh = before.is_none_or(|told| told.word != word || news > told.news);
+        if only_news && !fresh {
+            let news = before.map_or(news, |told| told.news);
+            self.remember(lead_id, generation, &session.id, Told { word, news, seq });
+            return Ok(None);
+        }
+        let peek = self.sessions.peek(&session.id)?;
+        let Some(mut result) = wait::wait_result(session, &peek) else {
+            return Ok(None);
+        };
+        self.remember(lead_id, generation, &session.id, Told { word, news, seq });
+        result["worker"] = json!(member.handle);
+        Ok(Some(result))
+    }
+
+    /// The newest turn, error or question of a worker (0 if it has none) and the newest row of its transcript, as far as
+    /// the newest rows go: the same window `peek` reads.
+    fn news_of(&self, id: &str) -> Result<(i64, i64)> {
+        let items = self.sessions.transcript_page(id, None, 200)?.items;
+        let seq = items.last().map_or(0, |item| item.seq);
+        let news = items
+            .iter()
+            .rev()
+            .find(|item| {
+                matches!(
+                    item.event,
+                    AgentEvent::TurnCompleted { .. }
+                        | AgentEvent::Error { .. }
+                        | AgentEvent::PermissionRequested { .. }
+                        | AgentEvent::QuestionAsked { .. }
+                )
+            })
+            .map_or(0, |item| item.seq);
+        Ok((news, seq))
+    }
+
+    /// Keeps what the lead was told of a worker, unless the lead's agent was replaced (or its team stopped) since the call
+    /// began: then the next agent is told again, which is better than never.
+    fn remember(&self, lead_id: &str, generation: u64, worker_id: &str, told: Told) {
+        let mut state = self.lock();
+        let ledger = state.ledger(lead_id);
+        if ledger.generation == generation {
+            ledger.reported.insert(worker_id.to_owned(), told);
+        }
+    }
+
     /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
     fn roster(&self, lead: &Session) -> Result<Vec<Member>> {
         let sessions = self.workers_of(&lead.id)?;
@@ -1186,6 +1345,10 @@ impl TeamService {
             let handle = format!("w{n}");
             if delivering.contains(&session.id) {
                 session.state = SessionState::Starting;
+            } else if session.state == SessionState::Sleeping && self.chat.idle_slept(&session.id) {
+                // The app ended its process for lack of work: to the lead it is done, not stopped, and a message
+                // starts it again.
+                session.state = SessionState::Done;
             }
             members.push(Member {
                 n,
@@ -1466,20 +1629,67 @@ impl TeamService {
         }
     }
 
+    /// The leave to start a worker the app put to sleep for lack of work, for the message that wakes it (S-TEAM-9). The
+    /// worker takes a place among the limits as a new one would (its team's, the app's, memory and disk), and the budget
+    /// must allow it. What was stopped on purpose is not started. The place is taken before the gate is let go, so that
+    /// two messages cannot both take the last one; the caller keeps it until the agent runs. Called by the runtime with
+    /// the session's operation lock held, so it takes no lock of that session.
+    fn admit_wake(&self, lead: &Session, worker: &str, session: &Session) -> Result<Held<'_>> {
+        if self.is_stopped() {
+            return Err(CoreError::Invalid("the app is closing".into()));
+        }
+        if !self.chat.idle_slept(&session.id) {
+            return Err(CoreError::Invalid(format!("worker {worker} is stopped")));
+        }
+        self.check_not_paused(&lead.id)?;
+        let settings = self.settings.get()?;
+        let project = self.projects.get(&lead.project_id)?;
+        let probe = probe_path(&settings, &project, lead);
+        let _gate = self.gate();
+        let load = self.load(&lead.id, &probe)?;
+        match admit::admit(
+            &load,
+            &settings.team,
+            settings.terminal.max_terminals,
+            false,
+        ) {
+            Admission::Start => Ok(self.reserve(&lead.id)),
+            Admission::Queue(reason) => Err(CoreError::Invalid(format!(
+                "worker {worker} is stopped and cannot start now: {}",
+                limit_text(reason)
+            ))),
+        }
+    }
+
     /// A place among the calls of this lead that wait (for the user, or for the call they repeat). A lead that has
     /// used them all is refused, so that it cannot fill the screen with questions or hold the app's threads.
     fn wait_place(&self, lead_id: &str) -> Result<Held<'_>> {
+        self.place(
+            lead_id,
+            Count::Waiting,
+            MAX_WAITING,
+            "too many requests waiting",
+        )
+    }
+
+    /// A place among the `team_wait` calls of this lead that block at once. The call holds it until it returns: the
+    /// thread that serves a call goes on after its client gave up, so only so many may be held by one lead.
+    fn call_place(&self, lead_id: &str) -> Result<Held<'_>> {
+        self.place(lead_id, Count::Calls, MAX_WAIT_CALLS, TOO_MANY_WAITS)
+    }
+
+    fn place(&self, lead_id: &str, count: Count, most: u32, refusal: &str) -> Result<Held<'_>> {
         let mut state = self.lock();
-        let waiting = state.waiting.entry(lead_id.into()).or_default();
-        if *waiting >= MAX_WAITING {
-            return Err(CoreError::Invalid("too many requests waiting".into()));
+        let held = state.counts(count).entry(lead_id.into()).or_default();
+        if *held >= most {
+            return Err(CoreError::Invalid(refusal.into()));
         }
-        *waiting += 1;
+        *held += 1;
         drop(state);
         Ok(Held {
             team: self,
             lead_id: lead_id.into(),
-            count: Count::Waiting,
+            count,
         })
     }
 
@@ -1597,6 +1807,10 @@ impl TeamService {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
         let lead = self.live_lead(&job.lead_id)?;
+        // The team was stopped, or its lead's agent was replaced, after the call that asked for this worker began.
+        if !self.still_wanted(job) {
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
         let repo_id = lead.worktree.as_ref().map(|w| w.repo_id.clone());
         let input = CreateSessionInput {
             project_id: lead.project_id.clone(),
@@ -1609,9 +1823,20 @@ impl TeamService {
             ..Default::default()
         };
         let mode = launch::worker_mode(lead.permission_mode, lead.agent, job.agent, job.edit);
-        let created = self.sessions.create_worker(input, &lead.id, mode);
+        // The last look is the session service's, right before the agent would start: the user may stop the team any
+        // time until then.
+        let created = self
+            .sessions
+            .create_worker_if(input, &lead.id, mode, &|| self.may_start(job));
         drop(reservation);
         let worker = created?;
+        if !self.still_wanted(job) {
+            // The agent did not start, or the team was stopped in the very moment it did: nothing of it may run.
+            if self.sessions.is_running(&worker.id) {
+                let _ = self.chat.sleep(&worker.id);
+            }
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
         {
             let mut state = self.lock();
             let team = state.teams.entry(lead.id.clone()).or_default();
@@ -1622,23 +1847,63 @@ impl TeamService {
         }
         let delivered = self.deliver(&worker.id, job);
         self.lock().delivering.remove(&worker.id);
+        if delivered.is_err() && !self.still_wanted(job) {
+            // It was the stop that took the worker from its task, not a failure of the worker.
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
         delivered
     }
 
-    /// Hands a new worker its task.
+    /// Whether the worker of this job is still wanted: the app runs, the lead's agent is the one that asked for it, and
+    /// the team was not stopped since.
+    fn still_wanted(&self, job: &Queued) -> bool {
+        if self.is_stopped() {
+            return false;
+        }
+        let state = self.lock();
+        state.live.contains(&job.lead_id) && state.generation(&job.lead_id) == job.generation
+    }
+
+    /// The session service asks this in the last moment before it starts the agent of a new worker.
+    fn may_start(&self, job: &Queued) -> bool {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self
+                .before_spawn
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        self.still_wanted(job)
+    }
+
+    /// Hands a new worker its task. The task never starts an agent: a worker that does not run is not delivered to.
     fn deliver(&self, worker_id: &str, job: &Queued) -> Result<()> {
-        if !self.sessions.is_running(worker_id) {
-            return Err(CoreError::Process(format!(
-                "worker {} could not start: see its session",
-                job.handle()
-            )));
+        let mut not_running = false;
+        let sent = self
+            .chat
+            .send_gated(worker_id, &job.task, &mut |delivery| match delivery {
+                Delivery::Wake => {
+                    not_running = true;
+                    Err(CoreError::Process(format!(
+                        "worker {} could not start: see its session",
+                        job.handle()
+                    )))
+                }
+                Delivery::Queue(_) => Ok(()),
+            });
+        match sent {
+            Ok(_) => Ok(()),
+            Err(error) if not_running => Err(error),
+            Err(error) => {
+                // A worker that never got its task would hold a slot for nothing.
+                let _ = self.chat.sleep(worker_id);
+                Err(error)
+            }
         }
-        if let Err(error) = self.chat.send(worker_id, &job.task, Vec::new(), false) {
-            // A worker that never got its task would hold a slot for nothing.
-            let _ = self.chat.sleep(worker_id);
-            return Err(error);
-        }
-        Ok(())
     }
 
     /// A worker the lead was told is queued could not be started: the lead's call is long over, so the user is told,
@@ -1673,8 +1938,11 @@ impl TeamService {
         } else if self.is_stopped() || !self.lock().live.contains(&lead.id) {
             return Err(CoreError::Invalid(DENIED.into()));
         }
-        // The user may have taken a while to answer: the budget may be used up by now.
+        // The user may have taken a while to answer: the budget may be used up by now, or the team stopped.
         self.check_not_paused(&lead.id)?;
+        if self.lock().generation(&lead.id) != generation {
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
         let settings = self.settings.get()?;
         let n = self.pick_number(lead, repo_of(&project, lead))?;
         let job = Queued {
@@ -1711,6 +1979,13 @@ impl TeamService {
                     let mut state = self.lock();
                     if !state.live.contains(&lead.id) {
                         return Err(CoreError::Invalid("the team lead is not running".into()));
+                    }
+                    // Stopped since: nothing is queued for a team the user stopped.
+                    if state.generation(&lead.id) != generation {
+                        if let Some(team) = state.teams.get_mut(&lead.id) {
+                            team.numbers.remove(&n);
+                        }
+                        return Err(CoreError::Conflict(STOPPED.into()));
                     }
                     if state.queued_of(&lead.id) >= MAX_QUEUED {
                         // Refused: the number it took was never given to the lead.
@@ -1761,7 +2036,9 @@ impl TeamOps for TeamService {
         }
     }
 
-    /// A message to one worker of this lead: it goes in at once, or waits for the end of the worker's turn.
+    /// A message to one worker of this lead: it goes in at once, or waits for the end of the worker's turn. A worker the
+    /// app put to sleep for lack of work (S-TEAM-9) is started again by it, if the limits and the budget allow; a worker
+    /// that was stopped on purpose, by its user, by the lead, or with the whole team, is not.
     fn send(&self, lead_id: &str, worker: &str, text: &str) -> Result<Value> {
         let lead = self.live_lead(lead_id)?;
         let session = match self
@@ -1783,27 +2060,45 @@ impl TeamOps for TeamService {
                 ..
             }) => session,
         };
-        // A message never starts a worker again: its place among the limits, the budget and the "stop" of the lead or of
-        // the user are not the message's to undo.
-        if !self.sessions.is_running(&session.id) {
-            return Err(CoreError::Invalid(format!("worker {worker} is stopped")));
-        }
+        // A team whose budget is used up sends nothing, to a worker that runs as to one that sleeps.
+        self.check_not_paused(lead_id)?;
         // What the user reads in the worker's transcript is what the worker gets, as for a task.
+        let text = clean(text, true);
+        // The decision to queue the message or to start the agent for it is the runtime's, taken under the session's own
+        // lock: nothing can start, stop or send to the agent between the check and the effect.
+        let mut place = None;
         let sent = self
             .chat
-            .send(&session.id, &clean(text, true), Vec::new(), false)?;
-        Ok(match sent {
+            .send_gated(&session.id, &text, &mut |delivery| match delivery {
+                Delivery::Queue(waiting) if waiting >= MAX_MESSAGES => Err(CoreError::Invalid(
+                    format!("worker {worker} already has {MAX_MESSAGES} messages waiting"),
+                )),
+                Delivery::Queue(_) => Ok(()),
+                Delivery::Wake => {
+                    place = Some(self.admit_wake(&lead, worker, &session)?);
+                    Ok(())
+                }
+            });
+        // The agent runs by now (or does not): the place it was given is not needed any more.
+        drop(place);
+        Ok(match sent? {
             SendOutcome::Sent => json!({"status": "sent"}),
             SendOutcome::Queued { .. } => json!({"status": "queued"}),
         })
     }
 
-    /// Waits for one worker of this lead, or for the first of them (`any`) that is no longer at work, at most `timeout_s`
-    /// seconds and never more than the cap. The answer is that worker's state and last words, or `running` with the
-    /// workers that were looked at.
+    /// Waits for one worker of this lead, or for the first of them (`any`) that has news, at most `timeout_s` seconds and
+    /// never more than the cap. A worker that is no longer at work answers with its state and last words; one asked for
+    /// by name answers every time, but for `any` each piece of news is told once (S-TEAM-11). When nothing is new the
+    /// answer is `running` with the workers that were looked at.
     fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value> {
         let timing = self.timing();
         let deadline = Instant::now() + wait::wait_budget(timeout_s, timing.wait_cap);
+        // A lead has only so many calls that block at once. The place lasts as long as this thread does: it goes on after
+        // its client gave up.
+        let _place = self.call_place(lead_id)?;
+        // What this call tells is remembered for the lead's agent that asked, not for one that took its place meanwhile.
+        let generation = self.lock().generation(lead_id);
         // ponytail: polling has a 50 s ceiling (a call holds one thread of the HTTP layer that long); switch to a notify
         // from the runtime when a worker's state changes once many leads wait.
         loop {
@@ -1832,9 +2127,9 @@ impl TeamOps for TeamService {
                 if wait::lead_state(session.state) == "running" {
                     continue;
                 }
-                let peek = self.sessions.peek(&session.id)?;
-                if let Some(mut result) = wait::wait_result(session, &peek) {
-                    result["worker"] = json!(member.handle);
+                if let Some(result) =
+                    self.report(lead_id, generation, member, session, worker == "any")?
+                {
                     return Ok(result);
                 }
             }
@@ -1909,6 +2204,9 @@ impl TeamOps for TeamService {
             let session = self.resolve(lead_id, worker)?;
             if self.sessions.is_running(&session.id) {
                 self.chat.sleep(&session.id)?;
+            } else {
+                // Put to sleep for lack of work or not, it is stopped on purpose now: a message does not start it.
+                self.chat.clear_idle_sleep(&session.id);
             }
             self.lock().forget_attempts(lead_id, worker);
         }
@@ -1954,6 +2252,17 @@ fn empty_reply(status: u16) -> HttpReply {
     HttpReply {
         status,
         body: Vec::new(),
+    }
+}
+
+/// What the lead reads of the limit that keeps a worker from starting now.
+fn limit_text(reason: QueueReason) -> &'static str {
+    match reason {
+        QueueReason::SessionLimit => "this team already runs as many workers as it may",
+        QueueReason::GlobalLimit => "the app already runs as many workers as it may",
+        QueueReason::TerminalLimit => "the app already has as many terminals as it may",
+        QueueReason::LowMemory => "the computer is short of free memory",
+        QueueReason::LowDisk => "the disk is short of free space",
     }
 }
 
@@ -2585,7 +2894,10 @@ mod tests {
             seq: 9,
         };
         let mut state = State::default();
-        state.ledger("lead").reported.insert("worker-1".into(), told);
+        state
+            .ledger("lead")
+            .reported
+            .insert("worker-1".into(), told);
         state
             .ledger("gone-lead")
             .reported
@@ -2597,13 +2909,9 @@ mod tests {
             .idle
             .insert("worker-9".into(), ("t".into(), Instant::now()));
         for lead in ["lead", "gone-lead"] {
-            state.budgets.insert(
-                lead.into(),
-                Budget {
-                    told: 2,
-                    shown: 7,
-                },
-            );
+            state
+                .budgets
+                .insert(lead.into(), Budget { told: 2, shown: 7 });
         }
         // the lead's agent ends: what it was told is not what the next agent knows, and what began before may not start
         let before = state.generation("lead");
@@ -2611,7 +2919,11 @@ mod tests {
         assert!(state.ledger("lead").reported.is_empty());
         assert_ne!(state.generation("lead"), before);
         assert_eq!(state.ledger("gone-lead").reported.len(), 1);
-        assert_eq!(state.generation("gone-lead"), 0, "another lead's is its own");
+        assert_eq!(
+            state.generation("gone-lead"),
+            0,
+            "another lead's is its own"
+        );
         // sessions that are gone leave nothing behind; a lead that still runs keeps what it has
         state.live.insert("running-lead".into());
         state.ledger("running-lead");

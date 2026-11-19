@@ -2345,7 +2345,10 @@ fn a_worker_the_app_put_to_sleep_still_reads_done_and_is_not_news() {
         .unwrap();
     f.finish_turn(&docs.id, 1, 1);
     // the lead hears of it once, while the worker is still alive
-    assert_eq!(f.core.team.wait(&lead.id, "any", 5).unwrap()["worker"], "w1");
+    assert_eq!(
+        f.core.team.wait(&lead.id, "any", 5).unwrap()["worker"],
+        "w1"
+    );
     idle_out(&f, &[&docs]);
     assert_eq!(
         f.core.sessions.get(&docs.id).unwrap().state,
@@ -2814,11 +2817,7 @@ fn a_worker_has_at_most_twenty_messages_waiting() {
             .unwrap();
         assert_eq!(reply, json!({"status":"queued"}), "{n}");
     }
-    let error = f
-        .core
-        .team
-        .send(&lead.id, "w1", "Message 21.")
-        .unwrap_err();
+    let error = f.core.team.send(&lead.id, "w1", "Message 21.").unwrap_err();
     assert!(
         matches!(&error, CoreError::Invalid(text) if text == "worker w1 already has 20 messages waiting"),
         "{error:?}"
