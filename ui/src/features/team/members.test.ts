@@ -4,7 +4,7 @@ import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { defaultSeed } from "../../ipc/seed";
 
 const base = defaultSeed().sessions.find(s => s.id === "s-wait")!;
-const lead: Session = { ...base, id: "lead", title: "Main", team: { role: "lead" } };
+const lead: Session = { ...base, id: "lead", title: "Main", unread: false, team: { role: "lead" } };
 const worker = (id: string, state: Session["state"], time: string): Session => ({
   ...base, id, title: id, state, unread: false, created_at: time, team: { role: "worker", lead_id: lead.id },
 });

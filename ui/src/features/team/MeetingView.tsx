@@ -18,6 +18,12 @@ import "./team.css";
 
 const EMPTY_ITEMS: import("../../bindings/TranscriptItem").TranscriptItem[] = [];
 
+// Register after the selected chat's composer, which also owns Esc to stop an agent.
+function BackShortcut({ onBack }: { onBack(): void }) {
+  useHotkey("escape", onBack);
+  return null;
+}
+
 export function MeetingView({ leadId }: { leadId: string }) {
   const t = useT();
   const api = useApi();
@@ -63,7 +69,6 @@ export function MeetingView({ leadId }: { leadId: string }) {
   useHotkey("7", () => nth(6));
   useHotkey("8", () => nth(7));
   useHotkey("9", () => nth(8));
-  useHotkey("escape", back, { enabled: selected?.kind !== "lead" });
   const task = selected?.taskId ? tasks.find(b => b.id === selected.taskId) : undefined;
   return <section className="meeting-view" aria-label={t("team.meeting")}>
     <div className="team-stage">
@@ -73,6 +78,7 @@ export function MeetingView({ leadId }: { leadId: string }) {
       {task ? <><div className="team-task"><TaskCard key={task.id} block={task} expanded /></div>
         <p className="subnote"><Icon name="info" size={14} />{t("team.subnote")}</p></>
         : <ChatView sessionId={selected?.sessionId ?? leadId} />}
+      {selected && selected.kind !== "lead" ? <BackShortcut key={selected.key} onBack={back} /> : null}
     </div>
     <TeamStrip members={strip} chips={chips} sessions={sessions} tasks={tasks} peeks={peeks}
       taskTimes={Object.fromEntries(items.map(item => [item.seq, item.at]))} onSelect={pick} />

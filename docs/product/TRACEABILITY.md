@@ -150,8 +150,8 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-DB-8 | **ACCEPTED GAP**: project binding is package DB-U3, after DB-R3. |
 | S-DB-9 | **ACCEPTED GAP**: agent activity list and tool card are package DB-U3, after DB-R3. |
 | S-TEAM-1 | **ACCEPTED GAP**: Accepted gap: planned in M10-T06 |
-| S-TEAM-2 | ui/src/features/chat/group.test.ts::task_steps_stay_inside_their_card<br>ui/src/features/chat/group.test.ts::steps arriving first create their card and preserve first appearance and call text<br>ui/src/features/chat/TaskCard.test.tsx::running_card_shows_last_three_steps<br>ui/src/features/chat/TaskCard.test.tsx::failed_step_marked<br>ui/src/features/chat/TaskCard.test.tsx::finished_card_hides_steps_until_expanded<br>crates/ac-core/src/agents/claude.rs::subagent_frames_become_task_steps<br>crates/ac-core/src/agents/claude.rs::subagent_steps_summarize_inputs_and_cap_results<br>crates/ac-core/src/agents/claude.rs::subagent_text_keeps_block_ids_across_frames_and_drops_thinking<br>crates/ac-core/src/agents/event.rs::task_step_round_trips_with_tag_and_snake_case_fields<br>crates/ac-core/tests/chat_runtime.rs::claude_subagent_events_are_stored_and_broadcast_during_the_turn |
-| S-TEAM-3 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
+| S-TEAM-2 | ui/src/features/chat/group.test.ts::step-only task keeps tool_finished fallback (ok=%s)<br>ui/src/features/chat/group.test.ts::a reused task id creates a new card owned by the new launch<br>ui/src/features/chat/group.test.ts::late steps keep their original card after %s<br>ui/src/features/chat/group.test.ts::task_steps_stay_inside_their_card<br>ui/src/features/chat/group.test.ts::steps arriving first create their card and preserve first appearance and call text<br>ui/src/features/chat/TaskCard.test.tsx::running_card_shows_last_three_steps<br>ui/src/features/chat/TaskCard.test.tsx::%s keeps a persistent live region before the first step<br>ui/src/features/chat/TaskCard.test.tsx::failed_step_marked<br>ui/src/features/chat/TaskCard.test.tsx::running card with %s steps only offers a toggle for hidden rows<br>ui/src/features/chat/TaskCard.test.tsx::finished card keeps both toggles together and read-only text beside visible rows<br>ui/src/features/chat/TaskCard.test.tsx::finished_card_hides_steps_until_expanded<br>crates/ac-core/src/agents/claude.rs::subagent_frames_become_task_steps<br>crates/ac-core/src/agents/claude.rs::subagent_steps_summarize_inputs_and_cap_results<br>crates/ac-core/src/agents/claude.rs::subagent_text_keeps_block_ids_across_frames_and_drops_thinking<br>crates/ac-core/src/agents/event.rs::task_step_round_trips_with_tag_and_snake_case_fields<br>crates/ac-core/tests/chat_runtime.rs::claude_subagent_events_are_stored_and_broadcast_during_the_turn |
+| S-TEAM-3 | ui/src/features/team/MeetingView.test.tsx::click_tile_brings_it_up_and_back<br>ui/src/features/team/MeetingView.test.tsx::short_window_uses_chip_strip |
 | S-TEAM-4 | ui/src/features/needs/needs.test.ts::queue_gathers_all_projects<br>ui/src/features/needs/NeedsQueue.test.tsx::title_bar_and_status_bar_show_the_same_count |
 | S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
 | S-TEAM-6 | crates/ac-core/src/sessions/mod.rs::create_worker_stores_role_and_explicit_mode_before_start<br>crates/ac-core/src/team/launch.rs::session_dir_rejects_invalid_ids<br>crates/ac-core/src/team/launch.rs::writing_and_removing_reject_invalid_session_paths<br>crates/ac-core/src/team/launch.rs::worker_mode_table<br>crates/ac-core/src/team/launch.rs::claude_lead_args_allow_team_tools<br>crates/ac-core/src/team/launch.rs::cleanup_does_not_follow_junctions<br>crates/ac-core/src/team/launch.rs::cleanup_through_junction_keeps_outside_files<br>crates/ac-core/src/team/launch.rs::team_files_are_private_to_owner_and_system<br>crates/ac-core/tests/session_modes.rs::worker_refuses_bypass |
@@ -161,7 +161,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-10 | crates/ac-core/tests/recovery.rs::workers_not_resumed_after_restart_get_notice<br>crates/ac-core/tests/recovery.rs::worker_recovery_notice_and_state_roll_back_together<br>crates/ac-core/tests/recovery.rs::worker_recovery_notice_failure_does_not_prevent_open<br>crates/ac-core/tests/sessions.rs::migration_0017_on_db_at_0015<br>crates/ac-core/tests/sessions.rs::deleting_lead_orphans_workers_as_plain_sessions<br>crates/ac-core/tests/sessions.rs::team_role_check_rejects_boss |
 | S-TEAM-11 | **ACCEPTED GAP**: Accepted gap: planned in M10-T15 |
 | S-TEAM-12 | **ACCEPTED GAP**: Accepted gap: planned in M10-T22 |
-| S-TEAM-13 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
+| S-TEAM-13 | ui/src/features/team/MeetingView.test.tsx::no_strip_without_team |
 | S-TEAM-14 | **ACCEPTED GAP**: Accepted gap: planned in M10-T19 |
 
 ## Accepted gaps
@@ -180,14 +180,12 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SE-14: Usage analytics and session search are covered, except these items: the Rust side is on main, the UI is not built yet. session-history.4 `session_search_status` returns `SessionSearchStatus` (`enabled`, `searchable_sessions`, `backfill_complete`; `crates/ac-core/src/session_index.rs`), with no message count; the Api method exists, but the pane in `ui/src/features/settings/panes/session-search/` does not call it. stats.3 and stats.4c the extra cards from `UsageStats.providers` (`sessions`, `turns`, `zero_cache_turns`, `projects`, `errors`), and stats.1 the persisted lifetime counter (`sessions_created`, `tracking_since`), in `crates/ac-core/src/usage_analytics.rs`; the pane in `ui/src/features/settings/panes/stats/` reads only `days`.
 - S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`. Looked at in the M9-T05 smoke test of the installed app (17/11): the window was moved to 140,90 at 1100x720, the app quit, and every later start with that state saved came back at the same rectangle (5 of 5); a start with no state is a normal 1296x809 window. Two earlier starts came up maximized and were not reproduced.
 - S-TEAM-1: Accepted gap: planned in M10-T06
-- S-TEAM-3: Accepted gap: planned in M10-T07
 - S-TEAM-5: Accepted gap: planned in M10-T14
 - S-TEAM-7: Accepted gap: planned in M10-T14
 - S-TEAM-8: Accepted gap: planned in M10-T12
 - S-TEAM-9: Accepted gap: planned in M10-T15
 - S-TEAM-11: Accepted gap: planned in M10-T15
 - S-TEAM-12: Accepted gap: planned in M10-T22
-- S-TEAM-13: Accepted gap: planned in M10-T07
 - S-TEAM-14: Accepted gap: planned in M10-T19
 
 ## Checked by hand

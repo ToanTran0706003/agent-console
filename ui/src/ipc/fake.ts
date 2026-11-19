@@ -1657,6 +1657,9 @@ export class FakeApi implements Api {
       if (text.trim().toLowerCase() === "ask me") {
         // the script word of the dev build: the agent stops to ask a question and waits for it (S-CH-11)
         this.turns.set(id, setTimeout(() => this.askQuestion(id), 300));
+      } else if (session.agent === "claude" && session.mode === "chat" && session.team?.role === "lead" && /\bteam\b/i.test(text)) {
+        this.demoTeam(session);
+        this.demoSubagent(id, text);
       } else if (session.agent === "claude" && /\bsubagent\b/i.test(text)) {
         this.demoSubagent(id, text);
       } else {
@@ -1667,6 +1670,27 @@ export class FakeApi implements Api {
       }
     }
     return { type: "sent" };
+  }
+
+  private demoTeam(lead: Session): void {
+    const now = new Date().toISOString();
+    for (let index = 0; index < 2; index++) {
+      const worker: Session = {
+        ...structuredClone(lead), id: `new-s-${this.nextSessionId++}`,
+        team: { role: "worker", lead_id: lead.id },
+        title: index === 0 ? "Worker 1 · Sửa API" : "Worker 2 · Viết test",
+        state: index === 0 ? "working" : "needs_permission",
+        auto_named: false, unread: false, last_seen_seq: null, created_at: now, updated_at: now,
+      };
+      this.seed.sessions.push(worker);
+      this.seed.transcripts[worker.id] = [];
+      if (index === 1) this.appendItem(worker.id, {
+        type: "permission_requested", request_id: `fake-perm-${this.nextMessageId++}`,
+        tool: "Bash", input: { command: "npm test" }, reason: null,
+        deadline: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      });
+      this.emit("session-changed", structuredClone(worker));
+    }
   }
 
   private demoSubagent(sessionId: string, text: string): void {

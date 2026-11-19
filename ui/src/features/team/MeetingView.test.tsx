@@ -7,8 +7,19 @@ import { defaultSeed } from "../../ipc/seed";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
+import { TeamTile } from "./TeamTile";
+import { setLanguage } from "../../i18n";
 
 afterEach(() => vi.restoreAllMocks());
+
+test("tile_footer_shows_24_hour_local_time_in_both_languages", () => {
+  const updatedAt = new Date(2026, 10, 19, 10, 0).toISOString();
+  const { container } = renderWithApi(<TeamTile member={{ key: "worker", kind: "worker", label: "Worker", title: "Work", needsYou: false, status: "running" }} index={0} updatedAt={updatedAt} onSelect={() => {}} />);
+  for (const language of ["vi", "en"] as const) {
+    act(() => setLanguage(language));
+    expect(container.querySelector(".team-tile-foot time")).toHaveTextContent("10:00");
+  }
+});
 
 async function ready({ team = true, workers = 2, tasks = true } = {}) {
   const seed = defaultSeed();
@@ -61,7 +72,7 @@ test("keys_1_to_9_and_esc", async () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(useUi.getState().currentSessionId).toBe(lead.id);
   }
-  const box = screen.getByRole("textbox", { name: "Tin nhắn" });
+  const box = screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" });
   fireEvent.keyDown(box, { key: "1" });
   expect(useUi.getState().currentSessionId).toBe(lead.id);
   act(() => useUi.getState().setPaletteOpen(true));
@@ -77,15 +88,16 @@ test("needs_you_tile_comes_first", async () => {
 // S-TEAM-3
 test("short_window_uses_chip_strip", async () => {
   const original = window.matchMedia;
-  const listeners = new Set<() => void>();
   let short = true;
-  vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-height: 799px)" ? {
-    matches: short, media: query, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
-  } as MediaQueryList : original(query));
+  const media = Object.assign(new EventTarget(), {
+    matches: short, media: "(max-height: 799px)", onchange: null,
+    addListener: () => {}, removeListener: () => {},
+  });
+  vi.spyOn(window, "matchMedia").mockImplementation(query => query === media.media ? media : original(query));
   await ready();
   expect(strip()).toHaveClass("team-strip-chips");
   expect(within(strip()).getAllByRole("button")[0]).toHaveAccessibleName(/Worker 1/);
-  act(() => { short = false; listeners.forEach(fn => fn()); });
+  act(() => { short = false; media.matches = short; media.dispatchEvent(new Event("change")); });
   expect(strip()).not.toHaveClass("team-strip-chips");
 });
 

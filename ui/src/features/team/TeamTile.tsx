@@ -1,5 +1,6 @@
 import type { SessionPeek } from "../../bindings/SessionPeek";
-import { formatDateTime, useT } from "../../i18n";
+import { locales, useT } from "../../i18n";
+import { useUi } from "../../state/ui";
 import { Icon, type IconName } from "../../ui/Icon";
 import type { TaskBlock } from "../chat/group";
 import type { Member } from "./members";
@@ -10,11 +11,13 @@ export function TeamTile({ member, index, peek, task, updatedAt, onSelect }: {
   member: Member; index: number; peek?: SessionPeek; task?: TaskBlock; updatedAt?: string; onSelect(): void;
 }) {
   const t = useT();
+  const language = useUi(s => s.language);
   const label = member.kind === "lead" ? t("team.lead") : member.kind === "subagent" && member.label === "team.subagent" ? t("team.subagent") : member.label;
   const status = t(`team.status.${member.status}`);
   const feed = task ? task.steps.slice(-3).map(step => [step.tool, step.text].filter(Boolean).join(" "))
     : (peek?.pending_permission ? `${peek.pending_permission.tool} ${peek.pending_permission.input_summary}` : peek?.last_agent_text ?? "").split(/\r?\n/).slice(-3);
-  const time = updatedAt && !Number.isNaN(Date.parse(updatedAt)) ? formatDateTime(updatedAt).slice(-5) : null;
+  const time = updatedAt && !Number.isNaN(Date.parse(updatedAt))
+    ? new Intl.DateTimeFormat(locales[language], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(updatedAt)) : null;
   return <button type="button" className={`team-tile${member.needsYou ? " needs-you" : ""}`} data-status={member.status}
     data-member-key={member.key} aria-label={`${label} ${member.title} ${status}`} onClick={onSelect}>
     <span className="team-chip-number" aria-hidden="true">{index + 1}</span>
