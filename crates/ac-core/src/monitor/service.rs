@@ -1231,6 +1231,40 @@ mod tests {
 
     // S-VM-2
     #[test]
+    fn host_watched_later_is_judged_by_a_fresh_read() {
+        let fake = Fake::new(&["Ubuntu", "Debian"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // 3 s later a second host is watched: its state is not guessed from a read that never asked about it, and a
+        // process is not started on a read that is older than the host's first pass
+        pass_at(&state, &mut probes, t0, 3, &["wsl:Debian"]);
+        assert_eq!(
+            fake.reads.load(SeqCst),
+            2,
+            "a new host is judged by a read of its own"
+        );
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+        assert!(remote(&state, "wsl:Debian").is_none());
+        // the read fails for a third host: nothing is known about it, so it is not said to be stopped
+        fake.set_running(None);
+        pass_at(&state, &mut probes, t0, 5, &["wsl:Ubuntu-22.04"]);
+        assert_eq!(fake.reads.load(SeqCst), 3);
+        assert!(remote(&state, "wsl:Ubuntu-22.04").is_none());
+        // the next read that works judges it
+        fake.set_running(Some(&["Ubuntu", "Debian"]));
+        pass_at(&state, &mut probes, t0, 15, &[]);
+        assert_eq!(
+            remote(&state, "wsl:Ubuntu-22.04").unwrap().state,
+            HostState::Stopped
+        );
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+    }
+
+    // S-VM-2
+    #[test]
     fn stopped_distro_never_spawned() {
         let fake = Fake::new(&["Ubuntu", "docker-desktop"]);
         let (state, mut probes) = new_probes(&fake);
