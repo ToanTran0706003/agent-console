@@ -252,12 +252,15 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+type ReadRunning = Box<dyn FnMut() -> Option<Vec<String>> + Send>;
+type SpawnProbe = Box<dyn FnMut(&str) -> io::Result<ProbeChild> + Send>;
+
 /// What the probes ask of the outside world; tests put a pretend host here, so no WSL is ever started by a test.
 struct Env {
     /// `wsl.exe -l -q --running`; `None` when it could not be read.
-    running: Box<dyn FnMut() -> Option<Vec<String>> + Send>,
+    running: ReadRunning,
     /// The probe process of one distro. Called only for a distro that the latest `--running` read lists.
-    spawn: Box<dyn FnMut(&str) -> io::Result<ProbeChild> + Send>,
+    spawn: SpawnProbe,
     now_ms: fn() -> u64,
 }
 
@@ -369,9 +372,94 @@ impl RemoteProbes {
         }
     }
 
-    /// RED STATE: does nothing.
+    /// One look at what is watched, with `now` as the clock. `wanted` is `(host id, distro)` of every WSL host whose
+    /// lease is alive.
+    ///
+    /// - A host that nobody watches any more: its probe is ended and its numbers are dropped. Nothing watched at all:
+    ///   no process and no `--running` read.
+    /// - While something is watched, `wsl.exe -l -q --running` is read every 10 s (it starts nothing) and each read
+    ///   goes through the host's [`Debounce`].
+    /// - A distro that the debounce calls Running AND that the latest read lists gets ONE probe process. Nothing is
+    ///   ever started for a distro that the latest read lacks, however the debounce stands: `wsl.exe -d` would boot it.
+    /// - A probe that ends by itself most likely means the distro stopped. It is not restarted before a `--running`
+    ///   read that is newer than its end lists the distro again, and the host becomes Stopped only through the
+    ///   debounce. A probe that cannot start waits for the next read too, so a failing one cannot spin.
     fn pass(&mut self, now: Instant, wanted: &[(String, String)]) {
-        let _ = (now, wanted);
+        let gone: Vec<String> = self
+            .hosts
+            .keys()
+            .filter(|id| !wanted.iter().any(|(w, _)| w == *id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.forget(&id);
+        }
+        if wanted.is_empty() {
+            self.last_read = None;
+            self.last_ok = None;
+            self.running_now.clear();
+            self.reads = 0;
+            return;
+        }
+        for (id, distro) in wanted {
+            self.hosts
+                .entry(id.clone())
+                .or_insert_with(|| Host::new(distro));
+        }
+        let reads = self.reads;
+        for host in self.hosts.values_mut() {
+            if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
+                host.end_probe(reads);
+            }
+        }
+        if self
+            .last_read
+            .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY)
+        {
+            self.last_read = Some(now);
+            if let Some(list) = (self.env.running)() {
+                for host in self.hosts.values_mut() {
+                    host.debounce.feed(remote::is_running(&list, &host.distro));
+                }
+                self.running_now = list;
+                self.last_ok = Some(now);
+                self.reads += 1;
+            }
+        }
+        let fresh = self
+            .last_ok
+            .is_some_and(|t| now.saturating_duration_since(t) < READ_FRESH);
+        let Self {
+            state,
+            env,
+            hosts,
+            running_now,
+            reads,
+            ..
+        } = self;
+        for (id, host) in hosts.iter_mut() {
+            if !host.debounce.is_running() {
+                host.end_probe(*reads);
+                if *reads > 0 {
+                    lock(state).set_remote_stopped(id);
+                }
+                continue;
+            }
+            lock(state).clear_remote_stopped(id);
+            if host.probe.is_none()
+                && fresh
+                && *reads > host.restart_after
+                && remote::may_probe(&host.distro, running_now)
+            {
+                match start_probe(state, env, id, &host.distro) {
+                    Ok(running) => host.probe = Some(running),
+                    Err(error) => {
+                        tracing::debug!(%error, host = %id, "could not start the probe process");
+                        host.restart_after = *reads;
+                    }
+                }
+            }
+        }
     }
 
     /// Ends the probe of a host that is no longer watched and drops its numbers.

@@ -19,6 +19,8 @@ use crate::proc::{self, JobGuard};
 ///
 /// - It is a constant. No user, agent or host text is ever spliced into it. The only variable input is the interval in
 ///   `$1`, a number from our code; anything but a whole number of at least 1 becomes 10.
+/// - Its first line sets `PATH` to the Linux system folders: `wsl.exe --exec` ends the `PATH` with the Windows folders
+///   (PROTOCOLS answer 1, trap 4), and no Windows program may stand in for `grep`, `df` or `sleep`.
 /// - It reads nothing but four `/proc` files, `df` and `ss`, and writes nothing. Every command ends in `2>/dev/null`,
 ///   so a host without `ss` gives an empty section, not a lost block.
 /// - It cannot spin: `sleep` is its only pause and the loop exits when `sleep` fails. It also exits when the write of
@@ -28,6 +30,7 @@ use crate::proc::{self, JobGuard};
 ///
 /// The block format is that of `fixtures/protocol/remote/probe-block.txt`, without its `@@self` section.
 pub const PROBE_SCRIPT: &str = concat!(
+    "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\n",
     "i=${1:-10}\n",
     "[ \"$i\" -ge 1 ] 2>/dev/null || i=10\n",
     "while :; do\n",
@@ -50,6 +53,12 @@ pub const PROBE_SCRIPT: &str = concat!(
 
 /// The longest interval a builder accepts (an hour). 0 is refused: `sleep 0` would make the loop a busy loop.
 const MAX_INTERVAL_S: u32 = 3_600;
+
+/// What a block may hold, however much a host prints: at most this many cores, disks and listeners are read from one
+/// block, and no memory figure goes above this many MiB (2^40 MiB is one EiB). The text of a host is data: it gets no
+/// say over how much we keep or over numbers that no machine has.
+const MAX_ITEMS: usize = 256;
+const MAX_MB: u64 = 1 << 40;
 
 /// A target (distro, container, SSH alias) is `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (ARCHITECTURE §13.4), written by
 /// hand. The first character is a letter or a digit, so a target is never read as an option (`-oProxyCommand=x`), and
@@ -77,8 +86,7 @@ fn probe_ok(target: &str, interval_s: u32) -> bool {
 /// intact). `None` for a bad target or interval: nothing is built, so nothing can reach a process.
 ///
 /// `wsl.exe -d` BOOTS a stopped distro. Call this only for a distro that [`may_probe`] allows.
-// ponytail: unused until the probe process of part B (service.rs) starts; M11-T15 replaces it with `host_argv`.
-#[allow(dead_code)]
+// ponytail: M11-T15 replaces this builder with `host_argv`.
 pub(crate) fn probe_argv_wsl(distro: &str, interval_s: u32) -> Option<Vec<OsString>> {
     probe_ok(distro, interval_s).then(|| {
         [
@@ -99,6 +107,10 @@ pub(crate) fn probe_argv_wsl(distro: &str, interval_s: u32) -> Option<Vec<OsStri
 /// The arguments of `docker` for the probe process of one container: `exec NAME sh -c <script> sh <interval>`.
 /// Same rules as [`probe_argv_wsl`]; no `-i`, `-t`, `-u`, `-e`, `-w` or `--privileged`, and `docker exec` has no
 /// shell of ours either. A stopped container fails the `exec`; a stopped engine is never started by it.
+///
+/// Ending the probe means killing the `docker` client, and that may NOT signal the loop inside the container
+/// (believed, not measured: PROTOCOLS answer 6). The loop then ends at its next failed write, which is at most one
+/// interval later (see [`PROBE_SCRIPT`]); until then it is a harmless orphan that reads four files and prints.
 // ponytail: no Docker host kind exists before M11-T14, so nothing calls this yet; M11-T15 replaces it with `host_argv`.
 #[allow(dead_code)]
 pub(crate) fn probe_argv_docker(name: &str, interval_s: u32) -> Option<Vec<OsString>> {
@@ -163,8 +175,8 @@ fn cpu_times<'a>(words: impl Iterator<Item = &'a str>) -> Option<CpuTimes> {
     })
 }
 
-/// The `cpu` line and the `cpuN` lines in the order they come; any other line is ignored. `None` without a usable
-/// `cpu` line.
+/// The `cpu` line and the `cpuN` lines in the order they come (the first 256 cores); any other line is ignored. `None`
+/// without a usable `cpu` line.
 pub fn parse_proc_stat(text: &str) -> Option<CpuStat> {
     let mut total = None;
     let mut cores = Vec::new();
@@ -180,10 +192,10 @@ pub fn parse_proc_stat(text: &str) -> Option<CpuStat> {
         let Some(times) = cpu_times(words) else {
             continue;
         };
-        if is_core {
-            cores.push(times);
-        } else {
+        if !is_core {
             total = Some(times);
+        } else if cores.len() < MAX_ITEMS {
+            cores.push(times);
         }
     }
     Some(CpuStat {
@@ -205,17 +217,19 @@ fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
 
 /// `MemTotal`, `MemAvailable`, `SwapTotal` and `SwapFree` (the four keys the probe prints); used = total - available
 /// (a host's own idea of free memory, caches included) and swap used = swap total - swap free. `None` without
-/// `MemTotal` or `MemAvailable`: RAM cannot be guessed. No swap lines mean no swap.
+/// `MemTotal` or `MemAvailable`: RAM cannot be guessed. No swap lines mean no swap. Every figure is clamped to
+/// 2^40 MiB.
 pub fn parse_meminfo(text: &str) -> Option<MemInfo> {
     let total = meminfo_kb(text, "MemTotal")?;
     let available = meminfo_kb(text, "MemAvailable")?;
     let swap_total = meminfo_kb(text, "SwapTotal").unwrap_or(0);
     let swap_free = meminfo_kb(text, "SwapFree").unwrap_or(swap_total);
+    let mb = |kb: u64| (kb / 1024).min(MAX_MB);
     Some(MemInfo {
-        ram_used_mb: total.saturating_sub(available) / 1024,
-        ram_total_mb: total / 1024,
-        swap_used_mb: swap_total.saturating_sub(swap_free) / 1024,
-        swap_total_mb: swap_total / 1024,
+        ram_used_mb: mb(total.saturating_sub(available)),
+        ram_total_mb: mb(total),
+        swap_used_mb: mb(swap_total.saturating_sub(swap_free)),
+        swap_total_mb: mb(swap_total),
     })
 }
 
@@ -257,18 +271,21 @@ fn df_row(line: &str) -> Option<DiskUsage> {
     if total_kib == 0 || mount.is_empty() || !real_disk(&filesystem, &mount) {
         return None;
     }
+    // a disk never has more free than it has in all, whatever the host prints
+    let total_gb = gib(total_kib);
     Some(DiskUsage {
         mount,
-        free_gb: gib(free_kib),
-        total_gb: gib(total_kib),
+        free_gb: gib(free_kib).min(total_gb),
+        total_gb,
     })
 }
 
-/// The disks of a `df -Pk` listing, in its order; see [`real_disk`] for the rule. `free_gb` is the Available column.
+/// The disks of a `df -Pk` listing, in its order (the first 256); see [`real_disk`] for the rule. `free_gb` is the
+/// Available column, at most `total_gb`.
 // ponytail: a container repeats its device for each bind-mounted file (`/etc/hosts`, ...); dedupe by device when
 // Docker hosts exist (M11-T14). `df` also hangs on a dead network mount: a timeout on the probe's `df` when it bites.
 pub fn parse_df(text: &str) -> Vec<DiskUsage> {
-    text.lines().filter_map(df_row).collect()
+    text.lines().filter_map(df_row).take(MAX_ITEMS).collect()
 }
 
 /// `/proc/net/dev`: the received bytes are the first number after `name:` and the sent bytes the ninth. `lo` is left
@@ -311,7 +328,7 @@ pub fn parse_uptime(text: &str) -> Option<u64> {
 /// `ss -ltnH`: the local address and port of every listener. The local address is the fourth word, split at the LAST
 /// `:`; the brackets of an IPv6 address and a `%scope` are dropped (`[::1]:80` is `("::1", 80)`,
 /// `127.0.0.53%lo:53` is `("127.0.0.53", 53)`). A header line (`ss -ltn` without `-H`) and a line without a port are
-/// skipped.
+/// skipped. The first 256 listeners.
 pub fn parse_ss(text: &str) -> Vec<(String, u16)> {
     text.lines()
         .filter_map(|line| {
@@ -321,6 +338,7 @@ pub fn parse_ss(text: &str) -> Vec<(String, u16)> {
             let address = address.split_once('%').map_or(address, |(a, _)| a);
             Some((address.to_string(), port.parse().ok()?))
         })
+        .take(MAX_ITEMS)
         .collect()
 }
 
@@ -343,8 +361,8 @@ pub struct ProbeBlock {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteReading {
     /// `None` when the CPU counters gave no usable delta (see [`cpu_percent`]) or there is no memory section: keep
-    /// the older block and wait for the next one. `at_ms` is the host's `date +%s` times 1000; the caller may restamp
-    /// it with its own clock.
+    /// the older block and wait for the next one. `at_ms` is OUR clock (what the caller passed to [`reading`]), never
+    /// the host's: a host clock that is wrong or lies cannot put a sample out of order in the ring.
     pub sample: Option<Sample>,
     /// One percentage per core of the newer block; 0 for a core without a usable delta.
     pub per_core: Vec<f32>,
@@ -353,6 +371,9 @@ pub struct RemoteReading {
     pub net_tx_bps: Option<u64>,
     pub uptime_s: Option<u64>,
 }
+
+/// Two blocks further apart than this (by the host's clock) give no network rate: an hour, not a rate of the moment.
+const MAX_RATE_WINDOW_S: u64 = 3_600;
 
 /// The sections of a block that [`parse_block`] reads, in the order the script prints them.
 const SECTIONS: [&str; 6] = ["@@stat", "@@meminfo", "@@net", "@@uptime", "@@df", "@@ss"];
@@ -411,9 +432,12 @@ pub fn parse_block(text: &str) -> Option<ProbeBlock> {
 
 /// What `now` says against `prev`, the block before it: CPU % (total and per core) from the counter deltas, the
 /// network rates from the byte deltas over the host's own clock (`@@begin` epochs), memory, disks and uptime of `now`.
-/// No second between the blocks, or a counter that went back (an interface vanished, the VM restarted), gives no
-/// rate for that direction.
-pub fn reading(prev: &ProbeBlock, now: &ProbeBlock, _at_ms: u64) -> RemoteReading {
+///
+/// - `at_ms` (Unix epoch milliseconds) stamps the sample: it is OUR clock, read by the caller when the block arrived.
+///   The host's epoch is used for one thing only, the interval of the network rates.
+/// - No second between the blocks (or the host clock went back), more than an hour between them, or a counter that
+///   went back (an interface vanished, the VM restarted), gives no rate for that direction.
+pub fn reading(prev: &ProbeBlock, now: &ProbeBlock, at_ms: u64) -> RemoteReading {
     let per_core = now.cpu.as_ref().map_or_else(Vec::new, |cpu| {
         cpu.cores
             .iter()
@@ -433,14 +457,17 @@ pub fn reading(prev: &ProbeBlock, now: &ProbeBlock, _at_ms: u64) -> RemoteReadin
         .zip(now.cpu.as_ref())
         .and_then(|(p, n)| cpu_percent(p.total, n.total));
     let sample = cpu_pct.zip(now.mem).map(|(cpu_pct, mem)| Sample {
-        at_ms: now.epoch_s.saturating_mul(1000),
+        at_ms,
         cpu_pct,
         ram_used_mb: mem.ram_used_mb,
         ram_total_mb: mem.ram_total_mb,
         swap_used_mb: mem.swap_used_mb,
         swap_total_mb: mem.swap_total_mb,
     });
-    let secs = now.epoch_s.checked_sub(prev.epoch_s).filter(|s| *s > 0);
+    let secs = now
+        .epoch_s
+        .checked_sub(prev.epoch_s)
+        .filter(|s| (1..=MAX_RATE_WINDOW_S).contains(s));
     let rate = |before: u64, after: u64| Some(after.checked_sub(before)? / secs?);
     let (net_rx_bps, net_tx_bps) = match (&prev.net, &now.net) {
         (Some(p), Some(n)) => (rate(p.rx_bytes, n.rx_bytes), rate(p.tx_bytes, n.tx_bytes)),
@@ -461,11 +488,83 @@ pub fn reading(prev: &ProbeBlock, now: &ProbeBlock, _at_ms: u64) -> RemoteReadin
 pub(crate) const MAX_BLOCK_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_LINE_BYTES: usize = 4 * 1024;
 
-/// The blocks of a probe's stdout, one `on_block` call per complete, parsed block. RED STATE: reads nothing.
+/// One line into `line`, without its `\n` or `\r\n`: `Ok(Some(false))`. A line of more than `MAX_LINE_BYTES` is read
+/// to its end and thrown away, never held: `Ok(Some(true))` with `line` empty. `Ok(None)` at the end of the stream (a
+/// last line without its `\n` is lost: the process ended in the middle of it).
+fn read_capped_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<bool>> {
+    line.clear();
+    let mut too_long = false;
+    loop {
+        let chunk = match reader.fill_buf() {
+            Ok(chunk) => chunk,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if chunk.is_empty() {
+            return Ok(None);
+        }
+        let newline = chunk.iter().position(|&b| b == b'\n');
+        let take = newline.map_or(chunk.len(), |i| i + 1);
+        let content = &chunk[..newline.unwrap_or(take)];
+        if !too_long {
+            if line.len() + content.len() > MAX_LINE_BYTES {
+                too_long = true;
+                line.clear();
+            } else {
+                line.extend_from_slice(content);
+            }
+        }
+        reader.consume(take);
+        if newline.is_some() {
+            if !too_long && line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Some(too_long));
+        }
+    }
+}
+
+/// The blocks of a probe's stdout (or any stream of them), one `on_block` call per complete block that parses.
+///
+/// What a host prints is data, and a hostile container or distro may print anything: lines before the first `@@begin`
+/// are skipped; a block is at most [`MAX_BLOCK_BYTES`] and a line at most [`MAX_LINE_BYTES`], and one that is over is
+/// dropped whole, with the reader resynchronising at the next `@@begin`; a block that a new `@@begin` cuts off, or that
+/// the stream ends in, is not reported. At most one block and one line are held at any time.
 pub(crate) fn read_blocks(
-    _reader: impl BufRead,
-    _on_block: impl FnMut(ProbeBlock),
+    mut reader: impl BufRead,
+    mut on_block: impl FnMut(ProbeBlock),
 ) -> io::Result<()> {
+    let mut line = Vec::new();
+    let mut block = String::new();
+    // false until an `@@begin`, and again after a block was dropped or has ended
+    let mut inside = false;
+    while let Some(too_long) = read_capped_line(&mut reader, &mut line)? {
+        if too_long {
+            inside = false;
+            block.clear();
+            continue;
+        }
+        let text = String::from_utf8_lossy(&line);
+        if text.starts_with("@@begin ") {
+            block.clear();
+            inside = true;
+        }
+        if !inside {
+            continue;
+        }
+        block.push_str(&text);
+        block.push('\n');
+        if block.len() > MAX_BLOCK_BYTES {
+            inside = false;
+            block.clear();
+        } else if text == "@@end" {
+            inside = false;
+            if let Some(parsed) = parse_block(&block) {
+                on_block(parsed);
+            }
+            block.clear();
+        }
+    }
     Ok(())
 }
 
@@ -513,10 +612,31 @@ impl Drop for ProbeChild {
     }
 }
 
-/// Starts `program args` as a probe: through `proc::cmd`, stdin closed, stdout piped, stderr dropped, inside a job so
-/// that ending it ends what it started. RED STATE: starts nothing.
-pub(crate) fn spawn_probe(_program: &str, _args: &[OsString]) -> io::Result<ProbeChild> {
-    Err(io::Error::other("red state"))
+/// Starts `program args` as a probe: through `proc::cmd` (no console window, stdin closed), stdout piped, stderr
+/// dropped, inside a job so that ending it ends what it started too. It streams, so it does not go through
+/// `run_capture`.
+pub(crate) fn spawn_probe(program: &str, args: &[OsString]) -> io::Result<ProbeChild> {
+    let mut child = proc::cmd(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut job = JobGuard::new(&child);
+    let Some(stdout) = child.stdout.take() else {
+        proc::kill_tree(&mut child);
+        return Err(io::Error::other("the probe has no stdout"));
+    };
+    Ok(ProbeChild::new(
+        Box::new(stdout),
+        Box::new(move || {
+            // closing the job ends the process and what it started; without a job, `taskkill /T` does
+            if job.close() {
+                let _ = child.wait();
+            } else {
+                proc::kill_tree(&mut child);
+            }
+        }),
+    ))
 }
 
 /// The probe process of one WSL distro. Starts the distro if it is stopped: only for a distro that [`may_probe`]
@@ -620,11 +740,14 @@ pub fn is_running(running_now: &[String], distro: &str) -> bool {
         .any(|name| name.eq_ignore_ascii_case(distro))
 }
 
-/// The gate before every probe process: the distro is in the LATEST `--running` read and is a valid target.
-/// `wsl.exe -d` boots a stopped distro (PROTOCOLS answer 1), so the debounced state is not enough: a distro that the
-/// [`Debounce`] still calls Running for two more reads but that the latest read lacks is refused.
+/// The gate before every probe process: the distro is in the LATEST `--running` read, is a valid target and is not one
+/// of Docker Desktop's own. `wsl.exe -d` boots a stopped distro (PROTOCOLS answer 1), so the debounced state is not
+/// enough: a distro that the [`Debounce`] still calls Running for two more reads but that the latest read lacks is
+/// refused.
 pub fn may_probe(distro: &str, running_now: &[String]) -> bool {
-    valid_target(distro) && is_running(running_now, distro)
+    valid_target(distro)
+        && !crate::hosts::is_hidden_distro(distro)
+        && is_running(running_now, distro)
 }
 
 /// One running container of `docker stats --no-stream --format "{{json .}}"`.
