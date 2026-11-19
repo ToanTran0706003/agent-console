@@ -427,6 +427,40 @@ mod tests {
             .any(|arg| arg.contains("secret-token")));
     }
 
+    // The endpoint listens on 127.0.0.1 only; `localhost` can resolve to ::1 and never connect.
+    #[test]
+    fn team_urls_use_ipv4_loopback() {
+        const LOOPBACK: &str = "http://127.0.0.1:";
+        let data = TempDir::new().unwrap();
+        let ep = TeamEndpoint {
+            port: 43210,
+            token: "secret".into(),
+            dir: data.path().join("team").join("sid"),
+        };
+        let files = write_files(&ep).unwrap();
+        let config_text = fs::read_to_string(&files.mcp_config).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&config_text).unwrap();
+        let claude_url = config["mcpServers"]["ac_team"]["url"].as_str().unwrap();
+        let codex_args = codex_lead_args(ep.port);
+        let codex_url = codex_args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("mcp_servers.ac_team.url="))
+            .unwrap()
+            .trim_matches('"');
+        for url in [claude_url, codex_url] {
+            assert!(url.starts_with(LOOPBACK), "not IPv4 loopback: {url}");
+        }
+        // no other URL hides in the files or arguments the module emits
+        let emitted = format!("{config_text}\n{}", codex_args.join("\n"));
+        for (at, _) in emitted.match_indices("://") {
+            assert!(
+                emitted[..at].ends_with("http") && emitted[at - 4..].starts_with(LOOPBACK),
+                "URL outside IPv4 loopback near byte {at}"
+            );
+        }
+        assert!(!emitted.contains("localhost") && !emitted.contains("[::1]"));
+    }
+
     #[test]
     fn stale_dirs_removed() {
         let data = TempDir::new().unwrap();
