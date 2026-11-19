@@ -167,7 +167,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-VM-2 | **ACCEPTED GAP**: Accepted gap: planned in M11-T09 |
 | S-VM-3 | **ACCEPTED GAP**: Accepted gap: planned in M11-T09 |
 | S-VM-4 | **ACCEPTED GAP**: Accepted gap: planned in M11-T05 |
-| S-VM-5 | **ACCEPTED GAP**: Accepted gap: planned in M11-T02 |
+| S-VM-5 | crates/ac-core/src/monitor/info.rs::local_host_info_smoke<br>crates/ac-core/src/monitor/info.rs::virt_classify_table<br>crates/ac-core/src/monitor/info.rs::parse_wslconfig<br>crates/ac-core/src/monitor/info.rs::parse_os_reg<br>crates/ac-core/src/monitor/info.rs::docker_info_json<br>crates/ac-core/src/monitor/info.rs::wsl_version_from_fixture |
 | S-VM-6 | **ACCEPTED GAP**: Accepted gap: planned in M11-T11 |
 | S-VM-7 | **ACCEPTED GAP**: Accepted gap: planned in M11-T07 |
 | S-VM-8 | **ACCEPTED GAP**: Accepted gap: planned in M11-T21 |
@@ -199,7 +199,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-VM-2: Accepted gap: planned in M11-T09
 - S-VM-3: Accepted gap: planned in M11-T09
 - S-VM-4: Accepted gap: planned in M11-T05
-- S-VM-5: Accepted gap: planned in M11-T02
 - S-VM-6: Accepted gap: planned in M11-T11
 - S-VM-7: Accepted gap: planned in M11-T07
 - S-VM-8: Accepted gap: planned in M11-T21
