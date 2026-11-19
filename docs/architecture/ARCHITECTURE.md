@@ -33,7 +33,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
 | Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
-| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph); features `Win32_System_SystemInformation` (GlobalMemoryStatusEx) and `Win32_Storage_FileSystem` (GetDiskFreeSpaceExW) for team admission (S-TEAM-8). Approved by CEO 19/11/2026 (user approved M10 in full). | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
+| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph); features `Win32_System_SystemInformation` (GlobalMemoryStatusEx) and `Win32_Storage_FileSystem` (GetDiskFreeSpaceExW) for team admission (S-TEAM-8). Approved by CEO 19/11/2026 (user approved M10 in full). Feature `Win32_System_Performance` (PDH: per-core CPU, network rates) for the resource monitor (S-VM-3, §13). Approved by CEO 19/11/2026, user: 'cứ thêm'. | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
 No other dependency without a line in this table. Before adding one, update this table.
@@ -623,3 +623,45 @@ New notice keys: `notice.team_app_closed`, `notice.team_budget_80`, `notice.team
 - `ui/src/state/team.ts`: `useTeam`, fed by `team-changed` in `wire.ts`.
 - `App.tsx` wraps the chat or terminal of a team lead or worker in `MeetingView`.
 - §7 Views is unchanged: the meeting view lives inside the chat view, not as a new view.
+
+## 13. VMs and resources (S-VM-*, decided 2026-11-19)
+
+### 13.1 Core layout
+New `crates/ac-core/src/monitor/`:
+- `mod.rs`: the types of §13.2;
+- `local.rs`: this computer: `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetLogicalDrives` + `GetDiskFreeSpaceExW`, `GetTickCount64`;
+- `pdh.rs`: PDH (windows-sys feature `Win32_System_Performance`, §1): per-core CPU, network rates;
+- `info.rs`: host info, virtualization classification;
+- `remote.rs`: the constant probe script; pure parsers for `/proc`, `df`, `ss` and docker;
+- `service.rs`: `MonitorService`: a 5 s sampler thread, a 720-point ring, watch leases.
+
+Remote exec: `crates/ac-core/src/hosts/exec.rs`; `hosts.rs` becomes `hosts/mod.rs`.
+
+### 13.2 Types
+ts-rs, in `monitor/mod.rs`, not `model.rs`:
+```rust
+pub struct Sample { pub at_ms: u64, pub cpu_pct: f32, pub ram_used_mb: u64, pub ram_total_mb: u64, pub swap_used_mb: u64, pub swap_total_mb: u64 }
+pub struct DiskUsage { pub mount: String, pub free_gb: f32, pub total_gb: f32 }
+pub struct HostSnapshot { pub host_id: String, pub state: HostState /* running|stopped|unreachable|unknown */, pub sample: Option<Sample>, pub per_core: Vec<f32>, pub disks: Vec<DiskUsage>, pub net_rx_bps: Option<u64>, pub net_tx_bps: Option<u64>, pub uptime_s: Option<u64>, pub alerts: Vec<Alert> }
+pub enum Alert { HighCpu, LowRam, LowDisk }   // snake_case
+pub struct SessionUsage { pub session_id: String, pub cpu_pct: f32, pub ram_mb: u64, pub processes: u32 }
+pub struct HostInfo { pub os: String, pub kernel: Option<String>, pub cpu_model: Option<String>, pub cores: u32, pub ram_total_mb: u64, pub ip: Option<String>, pub virt: Virt, pub wsl_version: Option<String>, pub wslconfig: Option<WslConfig>, pub docker: Option<DockerInfo> }
+```
+
+### 13.3 IPC
+- `monitor_snapshot() -> Vec<HostSnapshot>`;
+- `monitor_history(host_id) -> Vec<Sample>`;
+- `monitor_sessions() -> Vec<SessionUsage>`;
+- `host_info(host_id) -> HostInfo`;
+- `monitor_watch(host_id) -> ()`: a 30 s lease.
+
+Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias)`, `hosts_add_docker(container)`, `host_update(id, patch)`, `ssh_aliases()`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port)`, `session_reconnect(id)`.
+
+No new event: the UI pulls every 5 s, only while visible (`window-visible` + `document.hidden`).
+
+### 13.4 Remote exec rules
+- Everything goes through `host_argv`.
+- WSL: `wsl.exe -d D --cd C --exec …`; Docker: `docker exec -w C name …` (no shell).
+- SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- alias <each arg single-quoted>`.
+- A host target (SSH alias, container name) must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
+- The probe script is a constant; user or agent text is never spliced into a script.

@@ -163,6 +163,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-12 | **ACCEPTED GAP**: Accepted gap: planned in M10-T22 |
 | S-TEAM-13 | ui/src/features/create/CreateWorktreeDialog.team.test.tsx::team_off_sends_no_team (toggle: %s)<br>ui/src/features/team/MeetingView.test.tsx::no_strip_without_team |
 | S-TEAM-14 | **ACCEPTED GAP**: Accepted gap: planned in M10-T19 |
+| S-VM-1 | **ACCEPTED GAP**: Accepted gap: planned in M11-T08 |
+| S-VM-2 | **ACCEPTED GAP**: Accepted gap: planned in M11-T09 |
+| S-VM-3 | **ACCEPTED GAP**: Accepted gap: planned in M11-T09 |
+| S-VM-4 | **ACCEPTED GAP**: Accepted gap: planned in M11-T05 |
+| S-VM-5 | **ACCEPTED GAP**: Accepted gap: planned in M11-T02 |
+| S-VM-6 | **ACCEPTED GAP**: Accepted gap: planned in M11-T11 |
+| S-VM-7 | **ACCEPTED GAP**: Accepted gap: planned in M11-T07 |
+| S-VM-8 | **ACCEPTED GAP**: Accepted gap: planned in M11-T21 |
+| S-VM-9 | **ACCEPTED GAP**: Accepted gap: planned in M11-T16 |
+| S-VM-10 | **ACCEPTED GAP**: Accepted gap: planned in M11-T17 |
+| S-VM-11 | **ACCEPTED GAP**: Accepted gap: planned in M11-T18 |
+| S-VM-12 | **ACCEPTED GAP**: Accepted gap: planned in M11-T19 |
+| S-VM-13 | **ACCEPTED GAP**: Accepted gap: planned in M11-T20 |
+| S-VM-14 | **ACCEPTED GAP**: Accepted gap: planned in M11-T23 |
 
 ## Accepted gaps
 
@@ -185,6 +199,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-TEAM-11: Accepted gap: planned in M10-T15
 - S-TEAM-12: Accepted gap: planned in M10-T22
 - S-TEAM-14: Accepted gap: planned in M10-T19
+- S-VM-1: Accepted gap: planned in M11-T08
+- S-VM-2: Accepted gap: planned in M11-T09
+- S-VM-3: Accepted gap: planned in M11-T09
+- S-VM-4: Accepted gap: planned in M11-T05
+- S-VM-5: Accepted gap: planned in M11-T02
+- S-VM-6: Accepted gap: planned in M11-T11
+- S-VM-7: Accepted gap: planned in M11-T07
+- S-VM-8: Accepted gap: planned in M11-T21
+- S-VM-9: Accepted gap: planned in M11-T16
+- S-VM-10: Accepted gap: planned in M11-T17
+- S-VM-11: Accepted gap: planned in M11-T18
+- S-VM-12: Accepted gap: planned in M11-T19
+- S-VM-13: Accepted gap: planned in M11-T20
+- S-VM-14: Accepted gap: planned in M11-T23
 
 ## Checked by hand
 

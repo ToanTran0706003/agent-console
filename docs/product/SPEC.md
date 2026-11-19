@@ -10,7 +10,7 @@ A Windows desktop app for one developer who runs many AI coding agents (Claude C
 
 Users: a solo developer now; public release later, so nothing may be hard-coded to one company or project.
 
-Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/VM/Docker/SSH hosts (hosts are detected and listed only), GitHub/Linear/GitLab task sources, mobile companion, agent teams beyond §18 (no depth-2 teams, no automatic merging between workers), cloud sync, auto-update, telemetry, any automatic commit or push.
+Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessions on remote hosts; workers placed on a host other than the lead's (see §19), GitHub/Linear/GitLab task sources, mobile companion, agent teams beyond §18 (no depth-2 teams, no automatic merging between workers), cloud sync, auto-update, telemetry, any automatic commit or push.
 
 ## 1. Global
 
@@ -36,7 +36,7 @@ Out of scope for v1 (do not build, do not leave stubs): running sessions on WSL/
 ## 3. Sidebar
 
 - **S-SB-1** Top: **Split view** item with a count badge of sessions that need you.
-- **S-SB-2** **Hosts** section: one row per enabled host (icon, name, open-session count, running dot). Click filters the session list to that host and labels the Workspaces header "on <host>"; click again clears. "Add host" opens Settings › Hosts. In v1 only the local machine is enabled; detected WSL distros appear in Settings as "Detected — not supported yet". A host's count keeps room for four digits, in the header chip as in the rows (UI_AUDIT_4).
+- **S-SB-2** **Hosts** section: one row per enabled host (icon, name, open-session count, running dot). Click filters the session list to that host and labels the Workspaces header "on <host>"; click again clears. "Add host" opens Settings › Hosts. Hosts are enabled in Settings › Hosts (S-VM-8); rows show live CPU/RAM (S-VM-2). A host's count keeps room for four digits, in the header chip as in the rows (UI_AUDIT_4).
 - **S-SB-3** **Workspaces** header with three buttons: options (sliders icon), add project (folder icon), new workspace (+, same as Ctrl N).
 - **S-SB-4** Options menu: Group by (Project · Status · None), Sort by (Agent activity: needs-you first · Recent · Name), Card layout (Detailed 2 lines · Compact 1 line), Show finished. Choices persist.
 - **S-SB-5** Group by Project: one expandable row per project (colour monogram, name, needs-you count, hover ⋯ menu, + button). Group by Status: headers Todo / In progress / In review / Done with counts. None: flat list with a project chip on each card.
@@ -252,3 +252,20 @@ Known residual risks of the query engine (S-DB-3), accepted: (1) the read-only g
 - **S-TEAM-12** Terminal form: Claude workers report through hooks from a per-session settings file (no change to the user's config), and a low-risk permission can be answered from the tile; Codex workers report through their in-band status (OSC 7501) and turn-end notify, and are answered in the big tile. A Claude worker with no start signal within 8 s needs you ("mở để xác nhận thư mục"). Tasks reach a terminal agent by paste, never on its command line.
 - **S-TEAM-13** A session without a team starts no endpoint, gets no extra arguments or files, and shows no tiles.
 - **S-TEAM-14** Sidebar and Split view: a lead's card and pane show "N worker · M cần bạn"; worker cards sit under their lead and fold past 3; creating a second team in a project with a running team warns "Dự án này đang có 1 nhóm khác chạy".
+
+## 19. VMs and resources (M11, approved 19/11/2026)
+
+- **S-VM-1** Status bar, right: "CPU n% · RAM used/total GB · Đĩa n GB trống" for this computer (disk = the drive of the worktree root); amber/red per S-VM-6; click opens the host panel of this computer. Settings › Status bar › "Tài nguyên máy" (default on).
+- **S-VM-2** Each Hosts row shows live CPU % and RAM %; a stopped WSL distro / stopped Docker shows "đã dừng" and is never started by the app. The row's info button opens the host panel.
+- **S-VM-3** Host panel: per-core CPU bars, RAM, swap/page file, every disk (free/total), network rx/tx per second, uptime, a 1-hour CPU and RAM sparkline, and the top sessions by RAM on that host. Temperatures are not shown.
+- **S-VM-4** A session's CPU % and RAM count its whole process tree (the agent and what it started); shown in Details and in the host panel. Remote sessions show "—".
+- **S-VM-5** Host info: OS name/version/build, kernel (WSL/SSH/Docker), CPU model, logical cores, RAM total, uptime, primary IP, virtualization ("Máy thật", "Hyper-V", "VMware", "VirtualBox", "KVM/QEMU", "WSL2", "Container"); WSL version and .wslconfig limits (memory, processors, swap); Docker CPU/memory limits per container and of the engine VM.
+- **S-VM-6** Warnings: CPU ≥ 90 % averaged over 60 s, free RAM below Team › min free RAM, free disk below Team › min free disk. Shown on the chip and in the create dialog, where Create then takes two presses; workers keep queuing as in S-TEAM-8.
+- **S-VM-7** Cost: this computer is sampled every 5 s by the core (< 0.1 % CPU); a remote host is probed every 10 s only while its row or panel is on screen and the window is visible, through one long-lived process per host, stopped 30 s after it is no longer watched. SSH never prompts (BatchMode); no credential file is read.
+- **S-VM-8** Settings › Hosts: enable a detected WSL distro, add an SSH host by its alias from ~/.ssh/config, add a running Docker container; each has a work folder on the host; remove only deletes the row.
+- **S-VM-9** Preflight per host: reachable, git, claude, codex (versions), signed in, tmux, free disk of the work folder; a session cannot be created on a host whose preflight fails, with the reason.
+- **S-VM-10** A Terminal session (Claude, Codex, Blank) can run on an enabled remote host: its worktree is created on the host under the work folder from the project's repo path on that host; Changes works through git on the host; the Files tab works on WSL only.
+- **S-VM-11** Remote terminal sessions run inside tmux (`ac-<id8>`); a dropped connection shows "Mất kết nối" with "Kết nối lại", which re-attaches; after the app restarts such a session offers "Kết nối lại" and is never re-attached by itself.
+- **S-VM-12** The host panel lists listening TCP ports; "Mở" opens http://localhost:<port> (WSL: directly; SSH: through a forward bound to 127.0.0.1 that ends with the app; Docker: published ports only).
+- **S-VM-13** "Mở trong VS Code" opens the worktree with VS Code Remote (WSL / SSH / attached container); "Terminal nhanh" opens a Blank Terminal session on the host.
+- **S-VM-14** A team lead on a remote host runs its workers on the same host; admission uses that host's free RAM/disk.

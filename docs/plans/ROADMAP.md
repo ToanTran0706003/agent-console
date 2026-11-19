@@ -28,6 +28,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 | M8 | Sổ ticket tự động (chức năng riêng) | M4, M6, M7 | – | [M8-ticket-ledger.md](M8-ticket-ledger.md) |
 | M9 | Cài đặt, đóng gói, hoàn thiện | M7, M8 | – | [M9-settings-release.md](M9-settings-release.md) |
 | M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
+| M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (B, T05, T23); A song song M10 | A | [M11-vm-resources.md](M11-vm-resources.md) |
 
 ## TODO theo task
 
@@ -143,6 +144,36 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M10-T26 UI kiểu cuộc họp dạng Terminal
 - [ ] M10-T27 Test chạy thật nhóm dạng Terminal (AC_LIVE)
 - [ ] M10-T28 Đóng milestone
+
+### M11 — Máy ảo & tài nguyên
+
+Song song với M10 (không chung file): T01–T04, T06, T08, T09, T12. T01 sửa một dòng `lib.rs`, gộp sau M10-T14. Cột "∥M10" đầy đủ nằm trong plan.
+
+- [x] M11-T00 Docs: SPEC §19 S-VM, ARCHITECTURE §13, plan, accepted gaps
+- [ ] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
+- [ ] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
+- [ ] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
+- [ ] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
+- [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)
+- [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v`
+- [ ] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
+- [ ] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
+- [ ] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
+- [ ] M11-T10 UI mức dùng của phiên trong Chi tiết
+- [ ] M11-T11 UI cảnh báo tài nguyên thấp trong hộp thoại tạo, bấm hai lần
+- [ ] M11-T12 Spike S3: WSL/SSH/Docker trong ConPTY, tmux, kiểm tra đăng nhập, URI VS Code, chuyển cổng
+- M11-T13 (chỗ trống, giữ số, không có việc)
+- [ ] M11-T14 Migration (số kế tiếp, không phải 0018): loại máy chủ ssh/docker, thư mục làm việc, bí danh ssh
+- [ ] M11-T15 `hosts::exec`: `host_argv`, `sh_quote` (review bảo mật)
+- [ ] M11-T16 Preflight theo máy chủ
+- [ ] M11-T17 Git + worktree trên máy chủ (`git::Runner`)
+- [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại
+- [ ] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1)
+- [ ] M11-T20 Mở trong VS Code Remote + Terminal nhanh
+- [ ] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
+- [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng
+- [ ] M11-T23 Worker chạy trên máy chủ của phiên chính, nhận vào theo tải máy chủ đó
+- [ ] M11-T24 Test chạy thật (AC_LIVE) trên WSL Ubuntu + Docker, ngân sách CPU, đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
