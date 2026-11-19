@@ -137,10 +137,10 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
 - [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
 - [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
-- [ ] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
+- [x] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
 - [x] M10-T21 Spike S2: hooks qua curl.exe, trust thư mục, dán task, OSC 7501, notify
-- [ ] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
-- [ ] M10-T23 Duyệt quyền Claude Terminal từ app
+- [x] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
+- [x] M10-T23 Duyệt quyền Claude Terminal từ app
 - [ ] M10-T24 Khởi động dạng Terminal cho phiên chính/worker, dán task, phát hiện hộp thoại trust
 - [ ] M10-T25 Codex OSC 7501 + notify
 - [ ] M10-T26 UI kiểu cuộc họp dạng Terminal

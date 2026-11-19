@@ -17,6 +17,9 @@
 //!
 //! Lock order: `ChatRuntime` holds an agent's `state` lock while it reports that agent's exit (`lead_exited`), so no
 //! method here may call into the runtimes (`is_running`, `send`, `sleep`, ...) while holding `State`.
+//! Hook lifecycle calls also run without `State`: `hook_state` precedes each request's answer mutex;
+//! a held HTTP handler waits only on that request's condvar, with neither service nor hook-state lock held.
+pub mod hooks;
 pub mod http;
 pub mod launch;
 pub mod mcp;
@@ -499,6 +502,7 @@ pub struct TeamService {
     sink: Arc<dyn EventSink>,
     rt: tokio::runtime::Handle,
     tokens: Arc<Tokens>,
+    hook_state: hooks::HookState,
     /// Started by the first team lead; a session without a team never starts it (S-TEAM-13).
     server: Mutex<Option<LoopbackServer>>,
     ticker: Mutex<Option<JoinHandle<()>>>,
@@ -537,6 +541,7 @@ impl TeamService {
             sink,
             rt,
             tokens: Arc::new(Tokens::default()),
+            hook_state: hooks::HookState::default(),
             server: Mutex::new(None),
             ticker: Mutex::new(None),
             state: Mutex::new(State::default()),
@@ -595,8 +600,9 @@ impl TeamService {
                     Some(body) => HttpReply { status: 200, body },
                     None => empty_reply(202),
                 },
-                // The terminal form's hooks and notifications are M10-T22 and T25.
-                Route::Hook | Route::Notify => empty_reply(404),
+                Route::Hook => hooks::on_hook(&team, lead_id, &body),
+                // Terminal notifications are M10-T25.
+                Route::Notify => empty_reply(404),
             }
         });
         let started = LoopbackServer::start(&self.rt, self.tokens.clone(), handler)?;
@@ -746,6 +752,7 @@ impl TeamService {
         }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
         let token = self.tokens.issue(&lead.id, true);
+        hooks::forget_team(self, &lead.id);
         let files = match launch::write_files(&TeamEndpoint {
             port,
             token: token.clone(),
@@ -776,6 +783,7 @@ impl TeamService {
             return;
         }
         self.tokens.revoke(lead_id);
+        hooks::forget_team(self, lead_id);
         {
             let mut state = self.lock();
             state.live.remove(lead_id);
@@ -1239,6 +1247,7 @@ impl TeamService {
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
+        hooks::cancel_all(self);
         {
             let mut state = self.lock();
             state.requests.clear();
@@ -1255,10 +1264,14 @@ impl TeamService {
             ticker.abort();
         }
         // A handler that is running ends on its own: it was woken above.
-        self.server
+        if let Some(server) = self
+            .server
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
+            .take()
+        {
+            server.shutdown();
+        }
     }
 
     /// Tells the UI the lead's team changed. Never called with `State` held: it reads the team again.
