@@ -9,6 +9,10 @@
 //! - what one lead can make the app hold is capped: calls waiting, workers queued, calls remembered; after the user
 //!   denies a request the lead is not asked about again for a while;
 //! - the title and task the user reads are the ones the worker gets, without control or bidi-override characters;
+//! - a lead sees and addresses only its own workers, and what it reads of a worker (its words, its error) loses the same
+//!   characters before it reaches the lead (`wait`), as what it sends does before it reaches the worker (S-TEAM-5);
+//! - a team whose token budget is used up starts nothing and keeps its workers asleep until the budget is raised
+//!   (S-TEAM-11);
 //! - tokens, task text and request bodies are never logged.
 //!
 //! Lock order: `ChatRuntime` holds an agent's `state` lock while it reports that agent's exit (`lead_exited`), so no
@@ -35,9 +39,14 @@ use crate::agents::event::AgentEvent;
 use crate::events::{CoreEvent, EventSink};
 use crate::git::worktree;
 use crate::ids::new_id;
-use crate::model::{AgentKind, CreateSessionInput, Project, Repo, Session, Settings, TeamRole};
+use crate::model::{
+    AgentKind, CreateSessionInput, Project, Repo, SendOutcome, Session, SessionState, Settings,
+    TeamRole,
+};
 use crate::projects::ProjectService;
+use crate::sessions::runtime::SessionRuntime;
 use crate::sessions::runtime_chat::ChatRuntime;
+use crate::sessions::state::StateInput;
 use crate::sessions::SessionService;
 use crate::settings::SettingsService;
 use crate::{CoreError, Result};
@@ -78,6 +87,14 @@ const WORKER_START_FAILED: &str = "notice.team_worker_start_failed";
 const MCP_JSON_MAX: u64 = 1 << 20;
 /// A worker that finished its turn and has nothing waiting ends its process after this long idle (S-TEAM-9).
 const IDLE_SLEEP: Duration = Duration::from_secs(60);
+/// The tool error of a request for a worker while the team's token budget is used up (S-TEAM-11).
+const PAUSED: &str = "team paused: budget reached";
+/// The notice key (UI text) the lead is told once its team used 80% of the token budget (S-TEAM-11).
+const BUDGET_80: &str = "notice.team_budget_80";
+/// The notice key (UI text) the lead is told once its team used the whole token budget and was paused (S-TEAM-11).
+const BUDGET_PAUSED: &str = "notice.team_budget_paused";
+/// The most transcript rows read at once while the tokens of a session are counted.
+const COUNT_PAGE: u32 = 500;
 
 /// How long the team service waits for things; what the tests shorten.
 #[derive(Clone, Copy)]
@@ -190,8 +207,66 @@ struct Attempt {
 struct Team {
     /// `w<n>` to the worker's session, for this run. After a restart the title `<creature>-w<n>` names it.
     workers: HashMap<String, String>,
+    /// `w<n>` to the title the lead gave the worker, for this run. After a restart the session's title stands for it.
+    titles: HashMap<String, String>,
     /// Numbers handed out in this run, started or still queued: never given twice.
     numbers: HashSet<u32>,
+}
+
+/// The tokens of one session counted so far: what its finished turns used, up to row `seq` of its transcript.
+#[derive(Clone, Copy, Default)]
+struct Counted {
+    seq: i64,
+    tokens: u64,
+}
+
+/// What a lead was told about its team's token budget, and what the UI was last shown.
+#[derive(Default)]
+struct Budget {
+    /// The `budget_level` the lead last heard of: it hears each step once, and again after the budget was raised.
+    told: u8,
+    /// The tokens the UI was last shown as used.
+    shown: u64,
+}
+
+/// How far a team is into its token budget (S-TEAM-11): 0 below 80%, 1 from 80%, 2 from 100% (the team is paused).
+/// A budget of 0 is off.
+fn budget_level(used: u64, budget: u64) -> u8 {
+    if budget == 0 {
+        0
+    } else if used >= budget {
+        2
+    } else if u128::from(used) * 5 >= u128::from(budget) * 4 {
+        1
+    } else {
+        0
+    }
+}
+
+/// One worker of a lead as the lead sees it, started or still waiting in the queue.
+struct Member {
+    /// The number in `handle`: workers are listed by it.
+    n: u32,
+    handle: String,
+    title: String,
+    agent: AgentKind,
+    place: Place,
+}
+
+enum Place {
+    /// Waiting in the app-wide queue: its place there, counted from 1.
+    Queued(usize),
+    Started(Box<Session>),
+}
+
+impl Member {
+    /// The word `team_wait` and `team_status` use for the worker's state.
+    fn word(&self) -> &'static str {
+        match &self.place {
+            Place::Queued(_) => "queued",
+            Place::Started(session) => wait::lead_state(session.state),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -212,6 +287,15 @@ struct State {
     cooldown: HashMap<String, Instant>,
     attempts: Vec<Attempt>,
     next_attempt: u64,
+    /// Tokens counted so far, for each session of a lead or of its workers.
+    counted: HashMap<String, Counted>,
+    /// What each lead heard of its budget.
+    budgets: HashMap<String, Budget>,
+    /// Workers that have a session and were not handed their task yet: they are not done, whatever their state says.
+    delivering: HashSet<String>,
+    /// Workers that finished their turn and wait for the idle time to pass: the `updated_at` of their session when they
+    /// were first seen so, and when. A change of the session starts the time again.
+    idle: HashMap<String, (String, Instant)>,
 }
 
 impl State {
@@ -608,6 +692,7 @@ impl TeamService {
             .iter()
             .filter(|l| l.as_str() == lead_id)
             .count() as u32;
+        let tokens_used = self.tokens_used(lead_id)?;
         let state = self.lock();
         Ok(TeamView {
             lead_id: lead_id.into(),
@@ -626,10 +711,9 @@ impl TeamService {
                 .collect(),
             running,
             per_session_limit: u32::from(settings.team.max_workers_per_session),
-            // M10-T15 counts tokens and pauses the team at its budget.
-            tokens_used: 0,
+            tokens_used,
             token_budget: settings.team.token_budget,
-            paused: false,
+            paused: budget_level(tokens_used, settings.team.token_budget) == 2,
         })
     }
 
@@ -664,38 +748,183 @@ impl TeamService {
         Ok(())
     }
 
-    /// Stops the lead's running workers and drops its queue; how many were running.
+    /// "Stop the whole team" (S-TEAM-9): stops the lead's running workers, drops its queue and denies the spawn requests
+    /// that wait for the user; how many workers were running. Stop means stop: nothing the lead asked for before starts
+    /// afterwards.
     pub fn stop_all(&self, lead_id: &str) -> Result<u32> {
         // The queue goes first: a slot freed below must not start one of its entries.
         {
             let mut state = self.lock();
             state.queue.retain(|q| q.lead_id != lead_id);
+            // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
+            state.requests.retain(|r| r.lead_id != lead_id);
+            self.changed.notify_all();
             // Stopping the team on purpose: asking for the same job again is a new job. A call in flight stays.
             state
                 .attempts
                 .retain(|t| t.lead_id != lead_id || t.ended.is_none());
         }
-        let mut stopped = 0;
+        let stopped = self.sleep_workers(lead_id);
+        self.emit_changed(lead_id);
+        stopped
+    }
+
+    /// Puts every running worker of the lead to sleep; its history stays. How many were running. A worker that cannot be
+    /// put to sleep does not keep the others running: the first failure is returned after every one was tried.
+    fn sleep_workers(&self, lead_id: &str) -> Result<u32> {
+        let mut slept = 0;
         let mut failure = None;
-        for session in self.sessions.list()? {
-            let owned =
-                matches!(&session.team, Some(TeamRole::Worker { lead_id: l }) if l == lead_id);
-            if owned && self.sessions.is_running(&session.id) {
-                match self.chat.sleep(&session.id) {
-                    Ok(_) => stopped += 1,
+        for worker in self.workers_of(lead_id)? {
+            if self.sessions.is_running(&worker.id) {
+                match self.chat.sleep(&worker.id) {
+                    Ok(_) => slept += 1,
                     Err(error) => failure = failure.or(Some(error)),
                 }
             }
         }
-        self.emit_changed(lead_id);
         match failure {
             Some(error) => Err(error),
-            None => Ok(stopped),
+            None => Ok(slept),
         }
     }
 
-    /// Starts what the limits now allow of the queued workers, oldest first. Called every few seconds.
+    /// What the team service does every few seconds: counts the tokens against the budgets, ends the process of the
+    /// workers that stayed idle after their turn, and starts the queued workers the limits now allow.
     pub fn tick(&self) -> Result<()> {
+        // Closing: the agents end and keep the state restart recovery needs; nothing may change it now.
+        if self.is_stopped() {
+            return Ok(());
+        }
+        // A part that fails does not keep the others from running.
+        if let Err(error) = self.watch_budgets() {
+            tracing::warn!(%error, "team budgets could not be checked");
+        }
+        if let Err(error) = self.sleep_idle_workers() {
+            tracing::warn!(%error, "idle team workers could not be put to sleep");
+        }
+        self.drain()
+    }
+
+    /// Looks at the token budget of every team that is at work (S-TEAM-11). The lead hears once that its team used 80%,
+    /// and once that it used all of it; then every worker sleeps, and keeps sleeping while the budget is used up.
+    /// Raising the budget unpauses the team at once: the state is only what was said, never whether it is paused.
+    fn watch_budgets(&self) -> Result<()> {
+        let budget = self.settings.get()?.team.token_budget;
+        if budget == 0 {
+            // Off: when it is set again, the lead hears every step again.
+            self.lock().budgets.clear();
+            return Ok(());
+        }
+        let mut leads = self.running_workers()?;
+        leads.extend(self.lock().live.iter().cloned());
+        leads.sort();
+        leads.dedup();
+        for lead_id in leads {
+            let used = self.tokens_used(&lead_id)?;
+            let level = budget_level(used, budget);
+            let (told, shown) = {
+                let mut state = self.lock();
+                let heard = state.budgets.entry(lead_id.clone()).or_default();
+                let told = (level > heard.told).then_some(level);
+                heard.told = level;
+                (told, std::mem::replace(&mut heard.shown, used) != used)
+            };
+            if let Some(level) = told {
+                let text = if level == 1 { BUDGET_80 } else { BUDGET_PAUSED };
+                if let Err(error) = self
+                    .sessions
+                    .append_event(&lead_id, AgentEvent::Notice { text: text.into() })
+                {
+                    tracing::debug!(%error, "cannot tell the lead's session");
+                }
+            }
+            let slept = if level == 2 {
+                self.sleep_workers(&lead_id)?
+            } else {
+                0
+            };
+            if told.is_some() || shown || slept > 0 {
+                self.emit_changed(&lead_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// S-TEAM-9: a worker that finished its turn, with no message waiting for it, ends its process after the idle time;
+    /// its history stays. The time is counted from the first look that finds the worker so, and starts again whenever
+    /// its session changes.
+    fn sleep_idle_workers(&self) -> Result<()> {
+        let idle_for = self.timing().idle_sleep;
+        let mut finished = Vec::new();
+        for worker in self.sessions.list()? {
+            let idle = matches!(worker.team, Some(TeamRole::Worker { .. }))
+                && matches!(
+                    worker.state,
+                    SessionState::WaitingInput | SessionState::Done
+                )
+                && self.sessions.is_running(&worker.id)
+                && self.chat.queued(&worker.id)?.is_empty();
+            if idle {
+                finished.push(worker);
+            }
+        }
+        let due: Vec<Session> = {
+            let now = Instant::now();
+            let mut state = self.lock();
+            state
+                .idle
+                .retain(|id, _| finished.iter().any(|worker| &worker.id == id));
+            finished
+                .into_iter()
+                .filter(|worker| {
+                    let since = state
+                        .idle
+                        .entry(worker.id.clone())
+                        .or_insert_with(|| (worker.updated_at.clone(), now));
+                    if since.0 != worker.updated_at {
+                        *since = (worker.updated_at.clone(), now);
+                    }
+                    now.duration_since(since.1) >= idle_for
+                })
+                .collect()
+        };
+        let mut leads = Vec::new();
+        for worker in due {
+            if self.sleep_if_idle(&worker.id)? {
+                self.lock().idle.remove(&worker.id);
+                if let Some(TeamRole::Worker { lead_id }) = worker.team {
+                    leads.push(lead_id);
+                }
+            }
+        }
+        leads.sort();
+        leads.dedup();
+        for lead_id in leads {
+            self.emit_changed(&lead_id);
+        }
+        Ok(())
+    }
+
+    /// Ends the process of a worker that is still idle: looked at once more where nothing else can send to the worker or
+    /// end it, so that a message that arrives now is not lost to the sleep.
+    fn sleep_if_idle(&self, id: &str) -> Result<bool> {
+        let mut slept = false;
+        self.chat.sleep_if(id, &mut || {
+            let worker = self.sessions.get(id)?;
+            slept = matches!(
+                worker.state,
+                SessionState::WaitingInput | SessionState::Done
+            ) && self.chat.queued(id)?.is_empty();
+            if slept {
+                self.sessions.set_state_input(id, StateInput::Slept)?;
+            }
+            Ok(slept)
+        })?;
+        Ok(slept)
+    }
+
+    /// Starts what the limits now allow of the queued workers, oldest first.
+    fn drain(&self) -> Result<()> {
         while let Some((job, reservation)) = self.pick()? {
             let lead_id = job.lead_id.clone();
             let result = self.start_job(&job, reservation);
@@ -766,6 +995,158 @@ impl TeamService {
                 _ => None,
             })
             .collect())
+    }
+
+    /// The sessions of the lead's workers: those of this run and of the runs before.
+    fn workers_of(&self, lead_id: &str) -> Result<Vec<Session>> {
+        Ok(self
+            .sessions
+            .list()?
+            .into_iter()
+            .filter(|s| matches!(&s.team, Some(TeamRole::Worker { lead_id: l }) if l == lead_id))
+            .collect())
+    }
+
+    /// The tokens the team of this lead used (S-TEAM-11): what every finished turn of the lead and of its workers
+    /// reported, input and output. Each session is read from where the last look ended, so a look at a session with
+    /// nothing new costs one row.
+    fn tokens_used(&self, lead_id: &str) -> Result<u64> {
+        let mut ids = vec![lead_id.to_owned()];
+        ids.extend(self.workers_of(lead_id)?.into_iter().map(|w| w.id));
+        let mut total = 0u64;
+        for id in ids {
+            let seen = self.lock().counted.get(&id).copied().unwrap_or_default();
+            let counted = match self.count_tokens(&id, seen) {
+                Ok(counted) => counted,
+                // deleted since the list was read: nothing more to count
+                Err(CoreError::NotFound(_)) => seen,
+                Err(error) => return Err(error),
+            };
+            if counted.seq > seen.seq {
+                let mut state = self.lock();
+                let kept = state.counted.entry(id).or_default();
+                if counted.seq > kept.seq {
+                    *kept = counted;
+                }
+            }
+            total = total.saturating_add(counted.tokens);
+        }
+        Ok(total)
+    }
+
+    /// `seen` plus the tokens of the turns that finished after the transcript row it ends at.
+    fn count_tokens(&self, id: &str, seen: Counted) -> Result<Counted> {
+        let newest = self
+            .sessions
+            .transcript_page(id, None, 1)?
+            .items
+            .last()
+            .map(|item| item.seq);
+        let Some(newest) = newest.filter(|seq| *seq > seen.seq) else {
+            return Ok(seen);
+        };
+        let limit = (newest - seen.seq).min(i64::from(COUNT_PAGE)) as u32;
+        let mut counted = seen;
+        let mut before = None;
+        loop {
+            let page = self.sessions.transcript_page(id, before, limit)?;
+            let mut reached = !page.has_more;
+            for item in page.items.iter().rev() {
+                if item.seq <= seen.seq {
+                    reached = true;
+                    break;
+                }
+                counted.seq = counted.seq.max(item.seq);
+                if let AgentEvent::TurnCompleted {
+                    input_tokens,
+                    output_tokens,
+                    ..
+                } = &item.event
+                {
+                    counted.tokens = counted
+                        .tokens
+                        .saturating_add(input_tokens.unwrap_or(0))
+                        .saturating_add(output_tokens.unwrap_or(0));
+                }
+            }
+            match page.items.first() {
+                Some(oldest) if !reached => before = Some(oldest.seq),
+                _ => return Ok(counted),
+            }
+        }
+    }
+
+    /// Whether the team's token budget is used up (S-TEAM-11). A budget of 0 is off.
+    fn is_paused(&self, lead_id: &str, budget: u64) -> Result<bool> {
+        Ok(budget > 0 && self.tokens_used(lead_id)? >= budget)
+    }
+
+    /// A team whose budget is used up starts no worker until the user raises the budget.
+    fn check_not_paused(&self, lead_id: &str) -> Result<()> {
+        let budget = self.settings.get()?.team.token_budget;
+        if self.is_paused(lead_id, budget)? {
+            return Err(CoreError::Invalid(PAUSED.into()));
+        }
+        Ok(())
+    }
+
+    /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
+    fn roster(&self, lead: &Session) -> Result<Vec<Member>> {
+        let sessions = self.workers_of(&lead.id)?;
+        let (handles, titles, delivering, queued) = {
+            let state = self.lock();
+            let team = state.teams.get(&lead.id);
+            (
+                team.map(|t| t.workers.clone()).unwrap_or_default(),
+                team.map(|t| t.titles.clone()).unwrap_or_default(),
+                state.delivering.clone(),
+                state
+                    .queue
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, q)| q.lead_id == lead.id)
+                    .map(|(at, q)| (q.n, q.title.clone(), q.agent, at + 1))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let mut members = Vec::new();
+        for mut session in sessions {
+            // This run's handle, else the number the app put in the worker's name.
+            let n = handles
+                .iter()
+                .find(|(_, id)| **id == session.id)
+                .and_then(|(handle, _)| handle.strip_prefix('w')?.parse().ok())
+                .or_else(|| title_number(&session.title, &lead.creature));
+            let Some(n) = n else { continue };
+            let handle = format!("w{n}");
+            if delivering.contains(&session.id) {
+                session.state = SessionState::Starting;
+            }
+            members.push(Member {
+                n,
+                title: titles
+                    .get(&handle)
+                    .cloned()
+                    .unwrap_or_else(|| session.title.clone()),
+                agent: session.agent,
+                handle,
+                place: Place::Started(Box::new(session)),
+            });
+        }
+        for (n, title, agent, position) in queued {
+            // An entry being started already has its session: it is one worker.
+            if members.iter().all(|m| m.n != n) {
+                members.push(Member {
+                    n,
+                    handle: format!("w{n}"),
+                    title,
+                    agent,
+                    place: Place::Queued(position),
+                });
+            }
+        }
+        members.sort_by_key(|m| m.n);
+        Ok(members)
     }
 
     /// The worker `w<n>` of this lead and of no other lead (S-TEAM-5).
@@ -1056,6 +1437,15 @@ impl TeamService {
                 .collect();
             (waiting, state.starting.clone())
         };
+        // A team whose budget is used up starts nothing: its workers stay queued until the budget is raised.
+        let (mut paused, mut asked) = (HashSet::new(), HashSet::new());
+        for (_, lead_id) in &waiting {
+            if asked.insert(lead_id.as_str())
+                && self.is_paused(lead_id, settings.team.token_budget)?
+            {
+                paused.insert(lead_id.as_str());
+            }
+        }
         let running = self.running_workers()?;
         let global = running.len() as u32 + reserved.values().sum::<u32>();
         let mut of_lead: HashMap<&str, u32> = reserved
@@ -1074,6 +1464,9 @@ impl TeamService {
         // with `session_limit` here and does not hold up the entries of other leads. (`admit::next_admissible` is the
         // same rule without the reasons; it stays T12's API, unused here.)
         for (queue_id, lead_id) in &waiting {
+            if paused.contains(lead_id.as_str()) {
+                continue;
+            }
             let load = Load {
                 running_global: global,
                 running_for_lead: of_lead.get(lead_id.as_str()).copied().unwrap_or(0),
@@ -1154,21 +1547,30 @@ impl TeamService {
         let created = self.sessions.create_worker(input, &lead.id, mode);
         drop(reservation);
         let worker = created?;
-        self.lock()
-            .teams
-            .entry(lead.id.clone())
-            .or_default()
-            .workers
-            .insert(job.handle(), worker.id.clone());
-        if !self.sessions.is_running(&worker.id) {
+        {
+            let mut state = self.lock();
+            let team = state.teams.entry(lead.id.clone()).or_default();
+            team.workers.insert(job.handle(), worker.id.clone());
+            team.titles.insert(job.handle(), job.title.clone());
+            // Until it has its task a worker that waits for input is not done.
+            state.delivering.insert(worker.id.clone());
+        }
+        let delivered = self.deliver(&worker.id, job);
+        self.lock().delivering.remove(&worker.id);
+        delivered
+    }
+
+    /// Hands a new worker its task.
+    fn deliver(&self, worker_id: &str, job: &Queued) -> Result<()> {
+        if !self.sessions.is_running(worker_id) {
             return Err(CoreError::Process(format!(
                 "worker {} could not start: see its session",
                 job.handle()
             )));
         }
-        if let Err(error) = self.chat.send(&worker.id, &job.task, Vec::new(), false) {
+        if let Err(error) = self.chat.send(worker_id, &job.task, Vec::new(), false) {
             // A worker that never got its task would hold a slot for nothing.
-            let _ = self.chat.sleep(&worker.id);
+            let _ = self.chat.sleep(worker_id);
             return Err(error);
         }
         Ok(())
@@ -1196,12 +1598,16 @@ impl TeamService {
         if self.lock().queued_of(&lead.id) >= MAX_QUEUED {
             return Err(CoreError::Invalid(QUEUE_FULL.into()));
         }
+        // A team whose budget is used up is refused before the user is asked about a worker that could not start.
+        self.check_not_paused(&lead.id)?;
         let project = self.projects.get(&lead.project_id)?;
         if !project.config.workflow.team_skip_spawn_confirm {
             self.confirm(&lead.id, &a)?;
         } else if self.is_stopped() || !self.lock().live.contains(&lead.id) {
             return Err(CoreError::Invalid(DENIED.into()));
         }
+        // The user may have taken a while to answer: the budget may be used up by now.
+        self.check_not_paused(&lead.id)?;
         let settings = self.settings.get()?;
         let n = self.pick_number(lead, repo_of(&project, lead))?;
         let job = Queued {
@@ -1218,7 +1624,7 @@ impl TeamService {
         let handle = job.handle();
         // First come, first served: workers already waiting that can start now go before this one.
         if !self.lock().queue.is_empty() {
-            if let Err(error) = self.tick() {
+            if let Err(error) = self.drain() {
                 tracing::warn!(%error, "team queue could not be drained");
             }
         }
@@ -1287,17 +1693,122 @@ impl TeamOps for TeamService {
         }
     }
 
-    // M10-T15.
-    fn send(&self, _lead_id: &str, _worker: &str, _text: &str) -> Result<Value> {
-        Err(CoreError::Invalid("not available yet".into()))
+    /// A message to one worker of this lead: it goes in at once, or waits for the end of the worker's turn.
+    fn send(&self, lead_id: &str, worker: &str, text: &str) -> Result<Value> {
+        let lead = self.live_lead(lead_id)?;
+        let session = match self
+            .roster(&lead)?
+            .into_iter()
+            .find(|member| member.handle == worker)
+        {
+            None => return Err(CoreError::Invalid(format!("no such worker: {worker}"))),
+            Some(Member {
+                place: Place::Queued(_),
+                ..
+            }) => {
+                return Err(CoreError::Invalid(format!(
+                    "worker {worker} has not started yet"
+                )))
+            }
+            Some(Member {
+                place: Place::Started(session),
+                ..
+            }) => session,
+        };
+        // A message never starts a worker again: its place among the limits, the budget and the "stop" of the lead or of
+        // the user are not the message's to undo.
+        if !self.sessions.is_running(&session.id) {
+            return Err(CoreError::Invalid(format!("worker {worker} is stopped")));
+        }
+        // What the user reads in the worker's transcript is what the worker gets, as for a task.
+        let sent = self
+            .chat
+            .send(&session.id, &clean(text, true), Vec::new(), false)?;
+        Ok(match sent {
+            SendOutcome::Sent => json!({"status": "sent"}),
+            SendOutcome::Queued { .. } => json!({"status": "queued"}),
+        })
     }
 
-    fn wait(&self, _lead_id: &str, _worker: &str, _timeout_s: u64) -> Result<Value> {
-        Err(CoreError::Invalid("not available yet".into()))
+    /// Waits for one worker of this lead, or for the first of them (`any`) that is no longer at work, at most `timeout_s`
+    /// seconds and never more than the cap. The answer is that worker's state and last words, or `running` with the
+    /// workers that were looked at.
+    fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value> {
+        let timing = self.timing();
+        let deadline = Instant::now() + wait::wait_budget(timeout_s, timing.wait_cap);
+        // ponytail: polls the sessions every 500 ms and holds one thread of the HTTP layer for at most 50 s per waiting
+        // lead; a signal from the runtime when a worker's state changes replaces the polling when many leads wait.
+        loop {
+            // Every look checks the lead again: one whose agent ended (its token is revoked) has no one to answer, and
+            // neither has one that waits while the app closes.
+            if self.is_stopped() {
+                return Err(CoreError::Invalid("the app is closing".into()));
+            }
+            let lead = self.live_lead(lead_id)?;
+            let roster = self.roster(&lead)?;
+            let asked: Vec<&Member> = roster
+                .iter()
+                .filter(|member| worker == "any" || member.handle == worker)
+                .collect();
+            if asked.is_empty() {
+                return Err(CoreError::Invalid(if worker == "any" {
+                    "no workers".into()
+                } else {
+                    format!("no such worker: {worker}")
+                }));
+            }
+            for member in &asked {
+                let Place::Started(session) = &member.place else {
+                    continue;
+                };
+                if wait::lead_state(session.state) == "running" {
+                    continue;
+                }
+                let peek = self.sessions.peek(&session.id)?;
+                if let Some(mut result) = wait::wait_result(session, &peek) {
+                    result["worker"] = json!(member.handle);
+                    return Ok(result);
+                }
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                let workers: Vec<Value> = asked
+                    .iter()
+                    .map(|member| json!({"worker": member.handle, "state": member.word()}))
+                    .collect();
+                return Ok(json!({"state": "running", "workers": workers}));
+            }
+            // No lock is held while the call sleeps.
+            std::thread::sleep(timing.wait_every.min(deadline - now));
+        }
     }
 
-    fn status(&self, _lead_id: &str) -> Result<Value> {
-        Err(CoreError::Invalid("not available yet".into()))
+    /// Every worker of this lead: its handle, title, agent, state and last line; the queued ones with their place.
+    fn status(&self, lead_id: &str) -> Result<Value> {
+        let lead = self.live_lead(lead_id)?;
+        let budget = self.settings.get()?.team.token_budget;
+        let paused = self.is_paused(lead_id, budget)?;
+        let mut workers = Vec::new();
+        for member in self.roster(&lead)? {
+            let (position, last_line) = match &member.place {
+                Place::Queued(position) => (Some(*position), None),
+                Place::Started(session) => {
+                    (None, wait::last_line(&self.sessions.peek(&session.id)?))
+                }
+            };
+            let mut row = json!({
+                "worker": member.handle,
+                "title": member.title,
+                "agent": member.agent,
+                "state": member.word(),
+                "last_line": last_line,
+            });
+            if let Some(position) = position {
+                row["position"] = json!(position);
+            }
+            workers.push(row);
+        }
+        Ok(json!({"paused": paused, "workers": workers}))
     }
 
     /// Stops one worker of this lead: a queued one is dropped, a running one is put to sleep (its history stays).
@@ -1487,6 +1998,22 @@ mod tests {
         assert_eq!(title_number("otter-w2-more", "otter"), None);
         assert_eq!(title_number("manta-w2", "otter"), None);
         assert_eq!(title_number("otter", "otter"), None);
+    }
+
+    // S-TEAM-11
+    #[test]
+    fn the_budget_steps_are_80_and_100_percent_and_zero_is_off() {
+        assert_eq!(budget_level(0, 0), 0);
+        assert_eq!(budget_level(u64::MAX, 0), 0, "no budget, nothing to reach");
+        assert_eq!(budget_level(0, 1000), 0);
+        assert_eq!(budget_level(799, 1000), 0);
+        assert_eq!(budget_level(800, 1000), 1);
+        assert_eq!(budget_level(999, 1000), 1);
+        assert_eq!(budget_level(1000, 1000), 2);
+        assert_eq!(budget_level(5000, 1000), 2);
+        // the biggest numbers do not overflow
+        assert_eq!(budget_level(u64::MAX - 1, u64::MAX), 1);
+        assert_eq!(budget_level(u64::MAX, u64::MAX), 2);
     }
 
     #[test]

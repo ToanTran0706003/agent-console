@@ -2,29 +2,60 @@
 //! no clock. The text of a worker is the lead's input, so it loses the characters that hide or change what it says.
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use super::clean;
 use crate::model::{Session, SessionPeek, SessionState};
 
 /// The longest one `team_wait` blocks.
 pub const WAIT_CAP: Duration = Duration::from_secs(50);
 /// How often a waiting call looks at its workers.
 pub const WAIT_EVERY: Duration = Duration::from_millis(500);
+/// The most characters of a worker's last words, or of its error, the lead is given.
+const TEXT_MAX: usize = 20_000;
+/// The most characters of the `last_line` of `team_status`.
+const LINE_MAX: usize = 200;
 
-pub fn wait_budget(timeout_s: u64, _cap: Duration) -> Duration {
-    Duration::from_secs(timeout_s)
+/// How long a wait that asked for `timeout_s` seconds blocks: what it asked for, never more than the cap.
+pub fn wait_budget(timeout_s: u64, cap: Duration) -> Duration {
+    Duration::from_secs(timeout_s).min(cap)
 }
 
-pub fn lead_state(_state: SessionState) -> &'static str {
-    "running"
+/// The one word the lead reads for the state of a worker.
+pub fn lead_state(state: SessionState) -> &'static str {
+    use SessionState::*;
+    match state {
+        Starting | Working => "running",
+        WaitingInput | Done => "done",
+        Error => "error",
+        NeedsPermission => "needs_you",
+        Sleeping | Exited => "stopped",
+    }
 }
 
-pub fn wait_result(_session: &Session, _peek: &SessionPeek) -> Option<Value> {
-    None
+/// What `team_wait` answers for a worker without its handle: `None` while the worker is at work, else its state, its
+/// last words and its error. The lead reads the text of another agent: it loses the characters that hide or change
+/// what it says, and a very long one is cut (never inside a character).
+pub fn wait_result(session: &Session, peek: &SessionPeek) -> Option<Value> {
+    let state = lead_state(session.state);
+    if state == "running" {
+        return None;
+    }
+    let told = |text: Option<&str>| {
+        text.map(|text| clean(text, true).chars().take(TEXT_MAX).collect::<String>())
+    };
+    Some(json!({
+        "state": state,
+        "last_message": told(peek.last_agent_text.as_deref()),
+        "error": told(peek.last_error.as_deref()),
+    }))
 }
 
-pub fn last_line(_peek: &SessionPeek) -> Option<String> {
-    None
+/// The last line of the worker's last words that says something, as one short line.
+pub fn last_line(peek: &SessionPeek) -> Option<String> {
+    let text = clean(peek.last_agent_text.as_deref()?, true);
+    let line = text.lines().rfind(|line| !line.trim().is_empty())?;
+    Some(clean(line.trim(), false).chars().take(LINE_MAX).collect())
 }
 
 #[cfg(test)]
@@ -118,7 +149,9 @@ mod tests {
         );
         assert_eq!(
             failed,
-            Some(json!({"state":"error","last_message":"Tried twice.\nGave up.","error":"Usage limit reached"}))
+            Some(
+                json!({"state":"error","last_message":"Tried twice.\nGave up.","error":"Usage limit reached"})
+            )
         );
         for (state, word) in [
             (SessionState::WaitingInput, "done"),
@@ -150,7 +183,10 @@ mod tests {
         // a long answer is cut at 20000 characters, never inside one
         let long = "ế".repeat(25_000);
         let told = wait_result(&session(SessionState::Done), &peek(Some(&long), None)).unwrap();
-        assert_eq!(told["last_message"].as_str().unwrap().chars().count(), 20_000);
+        assert_eq!(
+            told["last_message"].as_str().unwrap().chars().count(),
+            20_000
+        );
         let told = wait_result(&session(SessionState::Error), &peek(None, Some(&long))).unwrap();
         assert!(told["error"].as_str().unwrap().chars().count() <= 20_000);
     }

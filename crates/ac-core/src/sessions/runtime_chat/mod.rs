@@ -596,6 +596,11 @@ impl ChatRuntime {
         self.emit_queue(id)
     }
 
+    /// The messages that wait for the session's next turn, oldest first (read only: nothing is announced).
+    pub fn queued(&self, id: &str) -> Result<Vec<QueuedMessage>> {
+        self.queue.list(id)
+    }
+
     /// Deletes one queued message (the UI's Delete and Edit) and announces the new queue.
     pub fn queue_remove(&self, id: &str, queued_id: &str) -> Result<Vec<QueuedMessage>> {
         let agent = self.agent(id);

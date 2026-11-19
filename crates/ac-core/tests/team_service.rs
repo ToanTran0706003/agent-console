@@ -1373,7 +1373,10 @@ fn wait_reports_done_needs_you_and_stopped() {
         )
         .unwrap();
     let asked = state("w2");
-    assert_eq!((asked["worker"].as_str(), asked["state"].as_str()), (Some("w2"), Some("needs_you")));
+    assert_eq!(
+        (asked["worker"].as_str(), asked["state"].as_str()),
+        (Some("w2"), Some("needs_you"))
+    );
     // stopped on purpose: the history stays and the lead is told so
     f.core.team.stop(&lead.id, "w3").unwrap();
     assert_eq!(state("w3")["state"], "stopped");
@@ -1522,9 +1525,8 @@ fn send_reaches_a_running_worker_or_waits_in_its_queue() {
             .unwrap();
     }
     let first = f.worker(&lead, "w1");
-    let send = |handle: &str, text: &str| {
-        tool(&ep, "team_send", json!({"worker":handle,"text":text}))
-    };
+    let send =
+        |handle: &str, text: &str| tool(&ep, "team_send", json!({"worker":handle,"text":text}));
     // the first worker is in the middle of its turn: the message waits for the end of it
     let reply = send("w1", "Also add tests.");
     assert!(!reply.is_error, "{}", reply.text);
@@ -1542,9 +1544,10 @@ fn send_reaches_a_running_worker_or_waits_in_its_queue() {
         serde_json::from_str::<Value>(&reply.text).unwrap(),
         json!({"status":"sent"})
     );
-    assert!(f.transcript(&first.id).iter().any(
-        |e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Now the docs.")
-    ));
+    assert!(f
+        .transcript(&first.id)
+        .iter()
+        .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Now the docs.")));
     // the second worker is still in the queue: there is no one to tell yet
     let reply = send("w2", "Hurry.");
     assert_eq!(
@@ -1714,9 +1717,11 @@ fn budget_pauses_team_at_100() {
     }
     assert!(f.core.chat.is_running(&lead.id), "the lead stays");
     assert_eq!(f.notices(&lead.id), ["notice.team_budget_paused"]);
-    assert!(f.sink.events().iter().any(
-        |e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.paused)
-    ));
+    assert!(f
+        .sink
+        .events()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.paused)));
     // told once, not at every tick
     f.core.team.tick().unwrap();
     assert_eq!(f.notices(&lead.id).len(), 1);
