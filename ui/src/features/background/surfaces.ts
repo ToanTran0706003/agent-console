@@ -8,6 +8,7 @@ export const surfaces = {
     "body", ".startup-failure", ".compose", ".permcard", ".ask-opt", ".task-card", ".tg-diff",
     ".chg-commit", ".chg-diff", ".db-grid", ".db-grid-row-number", ".db-sql-editor .cm-editor", ".gp",
     ".settings-group-card", ".settings-segment-selected", ".usage-card", ".term-exit", ".btn-outline",
+    ".team-strip", ".team-tile",
     ".settings-segment-selected:hover", ".settings-segment-selected:active",
     ".switch-thumb", '.tabs [role="tab"][aria-selected="true"]', ".term",
   ],

@@ -10,6 +10,8 @@ export type HotkeyOptions = {
   allowInInput?: boolean;
   /** Fire while a dialog, menu or palette is open. Default: no. */
   allowWithOverlay?: boolean;
+  /** Try before ordinary entries; newest first among priority entries. Input and overlay rules still apply. */
+  priority?: boolean;
   /** `false` switches the shortcut off without unregistering it. */
   enabled?: boolean;
 };
@@ -88,8 +90,11 @@ function onKeyDown(e: KeyboardEvent) {
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
   const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;
   if (terminal && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
-  // The handler registered last gets the key first, and the first one that takes it ends the search.
-  for (const { combo, latest } of [...entries].reverse()) {
+  // Priority entries go first; registration order breaks ties within each group.
+  const newest = [...entries].reverse();
+  const ordered = [...newest.filter(entry => entry.latest.current.opts.priority),
+    ...newest.filter(entry => !entry.latest.current.opts.priority)];
+  for (const { combo, latest } of ordered) {
     const { handler, opts } = latest.current;
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
