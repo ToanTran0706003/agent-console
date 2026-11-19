@@ -499,14 +499,14 @@ pub const SERVER_NAME: &str = "ac_team";
   - turns an op error into `isError:true` with the message.
 - Descriptions are plain English and never mention "Orca".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-5` `initialize_list_call_round_trip` (from the T09 fixture requests);
   - `discover_is_method_not_found`;
   - `notification_has_no_body`;
   - `oversize_task_rejected`;
   - `unknown_agent_rejected`;
   - `op_error_is_tool_error`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
 
