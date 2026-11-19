@@ -230,11 +230,11 @@ API row, §2 hosts line, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-
 **Probes** (ARCHITECTURE §13.1): `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetLogicalDrives` + `GetDiskFreeSpaceExW`,
 `GetTickCount64`. The types of §13.2 live in `monitor/mod.rs`; T01 adds `Sample` and `DiskUsage`.
 
-- [ ] **Failing tests:** (`monitor/local.rs`)
+- [x] **Failing tests:** (`monitor/local.rs`)
   - `cpu_percent_from_deltas` (a table; a zero tick delta gives `None`);
   - `disks_skip_unready`;
   - `local_probe_some_on_windows`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::local`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::local`; `npm run check`.
 
 **Review:** `SAFETY` comments on every windows-sys call and field.
 
@@ -274,6 +274,7 @@ S-VM-5 says what they hold:
 - [ ] **Verify:** `cargo test -p ac-core --all-features monitor::info`; `npm run check`.
 
 ### Task M11-T03 (R): PDH per-core CPU and network rates
+> NOTE (T01 review): T01's `Sample.swap_used_mb` is only an upper estimate (commit charge minus RAM in use). T03 also reads `\Paging File(_Total)\% Usage` (test `page_file_pct_some_on_windows`); T04 sets `swap_used_mb = swap_total_mb * pct / 100` when it is known.
 
 **Files:** `crates/ac-core/src/monitor/pdh.rs` (new), `crates/ac-core/src/monitor/mod.rs` (`pub mod pdh;`),
 `crates/ac-core/Cargo.toml` (windows-sys features: add `Win32_System_Performance`, D1).
@@ -376,7 +377,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - `src-tauri/src/commands/monitor.rs` (new), `src-tauri/src/commands/mod.rs`, `src-tauri/src/main.rs`;
 - `crates/ac-core/src/lib.rs` (`Core.monitor`);
 - `crates/ac-core/src/settings_blocks/statusbar.rs` (`show_monitor`, default on: Settings › Status bar › "Tài nguyên máy");
-- `ui/src/ipc/{api,tauri,fake,seed}.ts`;
+- `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.monitor.test.ts` (new; holds `fake_monitor_snapshot_shape`);
 - the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T02–T04, T06; after M10-T16/T23. **∥M10:** no (ipc).

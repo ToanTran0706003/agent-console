@@ -18,6 +18,7 @@ pub mod keybindings_file;
 pub mod ledger;
 pub mod login;
 pub mod model;
+pub mod monitor;
 pub mod names;
 pub mod notify_rules;
 pub mod open;

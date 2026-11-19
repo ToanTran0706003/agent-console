@@ -30,7 +30,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 | M8 | Sổ ticket tự động (chức năng riêng) | M4, M6, M7 | – | [M8-ticket-ledger.md](M8-ticket-ledger.md) |
 | M9 | Cài đặt, đóng gói, hoàn thiện | M7, M8 | – | [M9-settings-release.md](M9-settings-release.md) |
 | M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
-| M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (T05, T23); phần đo (T01–T09) song song M10; phần máy từ xa sau M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
+| M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (T05, T23); phần đo (T01–T04, T06) song song M10; phần máy từ xa sau M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
 
 ## TODO theo task
 
@@ -152,12 +152,12 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 Song song với M10 (∥M10, không chung file và không chờ task M10 nào): T01–T04, T06, T12. T01 sửa một dòng `lib.rs`, gộp sau M10-T14. Cột "∥M10" đầy đủ nằm trong plan.
 
 - [x] M11-T00 Docs: SPEC §19 S-VM, ARCHITECTURE §13, plan, accepted gaps
-- [ ] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
+- [x] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
 - [ ] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
 - [ ] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
 - [ ] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
 - [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)
-- [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v`
+- [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
 - [ ] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
 - [ ] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
 - [ ] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
@@ -165,13 +165,13 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [ ] M11-T11 UI cảnh báo tài nguyên thấp trong hộp thoại tạo, bấm hai lần
 - [x] M11-T12 Spike S3: WSL/SSH/Docker trong ConPTY, tmux, kiểm tra đăng nhập, URI VS Code, chuyển cổng
 - M11-T13 (chỗ trống, giữ số, không có việc)
-- [ ] M11-T14 Migration (số kế tiếp, không phải 0018): loại máy chủ ssh/docker, thư mục làm việc, bí danh ssh
+- [ ] M11-T14 Migration (số kế tiếp, không phải 0018): loại máy chủ ssh/docker, thư mục làm việc, bí danh ssh (review bảo mật)
 - [ ] M11-T15 `hosts::exec`: `host_argv`, `sh_quote` (review bảo mật)
 - [ ] M11-T16 Preflight theo máy chủ
 - [ ] M11-T17 Git + worktree trên máy chủ (`git::Runner`)
-- [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại
-- [ ] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1)
-- [ ] M11-T20 Mở trong VS Code Remote + Terminal nhanh
+- [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại (review bảo mật)
+- [ ] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1) (review bảo mật)
+- [ ] M11-T20 Mở trong VS Code Remote + Terminal nhanh (review bảo mật)
 - [ ] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
 - [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng
 - [ ] M11-T23 Worker chạy trên máy chủ của phiên chính, nhận vào theo tải máy chủ đó
