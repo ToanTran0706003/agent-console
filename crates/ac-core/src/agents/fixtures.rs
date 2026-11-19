@@ -49,6 +49,7 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
             AgentEvent::ToolFinished { .. } => "tool_finished",
             AgentEvent::TaskStarted { .. } => "task_started",
             AgentEvent::TaskProgress { .. } => "task_progress",
+            AgentEvent::TaskStep { .. } => "task_step",
             AgentEvent::TaskFinished { .. } => "task_finished",
             AgentEvent::FileChanged { .. } => "file_changed",
             AgentEvent::PermissionRequested { .. } => "permission_requested",

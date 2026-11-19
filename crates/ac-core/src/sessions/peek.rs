@@ -10,11 +10,15 @@ const SUMMARY_CHARS: usize = 200;
 
 /// What a tool was asked to do on one line: `input.command`, else `input.file_path`, else the compact JSON of the input,
 /// cut to [`SUMMARY_CHARS`] characters (never inside one).
-fn input_summary(input: &Value) -> String {
+pub(crate) fn input_summary(input: &Value) -> String {
     let text = ["command", "file_path"]
         .iter()
         .find_map(|key| input.get(*key).and_then(Value::as_str))
         .map_or_else(|| input.to_string(), str::to_owned);
+    truncate_summary(&text)
+}
+
+pub(crate) fn truncate_summary(text: &str) -> String {
     text.chars().take(SUMMARY_CHARS).collect()
 }
 

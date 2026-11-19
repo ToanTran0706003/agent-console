@@ -4,6 +4,7 @@ use super::{
     preview, ts_to_rfc3339, Attachment, Inbound, ModeChange, SpawnOptions,
 };
 use crate::model::{AgentCommand, AgentModel, PermissionMode};
+use crate::sessions::peek::{input_summary, truncate_summary};
 use crate::Result;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -193,11 +194,61 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 });
             }
         }
-        // ponytail: show subagent progress and omit the inner transcript. Add nesting when users ask to drill in.
         "assistant" | "user"
             if v["parent_tool_use_id"]
                 .as_str()
-                .is_some_and(|id| !id.is_empty()) => {}
+                .is_some_and(|id| !id.is_empty()) =>
+        {
+            let task_id = v["parent_tool_use_id"].as_str().unwrap();
+            if let Some(blocks) = v["message"]["content"].as_array() {
+                for block in blocks {
+                    let event = if v["type"] == "assistant" {
+                        if let Some(msg_id) = v["message"]["id"].as_str() {
+                            let n = st.msg_blocks.entry(msg_id.into()).or_default();
+                            let block_id = format!("{msg_id}:{n}");
+                            *n += 1;
+                            match block["type"].as_str().unwrap_or("") {
+                                "tool_use" => {
+                                    match (block["id"].as_str(), block["name"].as_str()) {
+                                        (Some(id), Some(name)) => Some(AgentEvent::TaskStep {
+                                            task_id: task_id.into(),
+                                            id: id.into(),
+                                            tool: Some(name.into()),
+                                            text: input_summary(&block["input"]),
+                                            ok: None,
+                                        }),
+                                        _ => None,
+                                    }
+                                }
+                                "text" => block["text"].as_str().map(|text| AgentEvent::TaskStep {
+                                    task_id: task_id.into(),
+                                    id: block_id,
+                                    tool: None,
+                                    text: text.into(),
+                                    ok: None,
+                                }),
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                    } else if block["type"] == "tool_result" {
+                        block["tool_use_id"]
+                            .as_str()
+                            .map(|id| AgentEvent::TaskStep {
+                                task_id: task_id.into(),
+                                id: id.into(),
+                                tool: None,
+                                text: truncate_summary(&preview(&block["content"])),
+                                ok: Some(!block["is_error"].as_bool().unwrap_or(false)),
+                            })
+                    } else {
+                        None
+                    };
+                    out.extend(event);
+                }
+            }
+        }
         "assistant" => {
             if let (Some(id), Some(blocks)) = (
                 v["message"]["id"].as_str(),
@@ -758,6 +809,112 @@ mod tests {
         )));
     }
 
+    // S-TEAM-2
+    #[test]
+    fn subagent_frames_become_task_steps() {
+        let mut st = Default::default();
+        let all: Vec<_> = include_str!("../../../../fixtures/protocol/claude-subagent.jsonl")
+            .lines()
+            .flat_map(|line| parse_line(line, &mut st))
+            .collect();
+        let events: Vec<Value> = all
+            .iter()
+            .filter_map(|item| match item {
+                Inbound::Event(event) => Some(serde_json::to_value(event).unwrap()),
+                _ => None,
+            })
+            .collect();
+        let steps: Vec<_> = events.iter().filter(|e| e["type"] == "task_step").collect();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(
+            steps[0],
+            &json!({
+                "type":"task_step", "task_id":"toolu_019uNLTzhE7DrZhsZgQxouHY",
+                "id":"toolu_01Wkp5GvJcVGFrfmGPEb34HV", "tool":"Bash", "text":"ls -la", "ok":null
+            })
+        );
+        assert_eq!(steps[1]["task_id"], steps[0]["task_id"]);
+        assert_eq!(steps[1]["id"], steps[0]["id"]);
+        assert_eq!(steps[1]["tool"], Value::Null);
+        assert_eq!(steps[1]["ok"], true);
+        assert!(steps[1]["text"].as_str().unwrap().starts_with("total 77"));
+        assert_eq!(steps[1]["text"].as_str().unwrap().chars().count(), 200);
+        assert!(!events.iter().any(|e| e["type"] == "user_message"));
+    }
+
+    // S-TEAM-2
+    #[test]
+    fn subagent_steps_summarize_inputs_and_cap_results() {
+        let long = "đ".repeat(201);
+        for (input, expected) in [
+            (
+                json!({"command":long, "file_path":"ignored"}),
+                "đ".repeat(200),
+            ),
+            (json!({"file_path":"test.txt"}), "test.txt".into()),
+            (json!({"pattern":"TODO"}), r#"{"pattern":"TODO"}"#.into()),
+        ] {
+            let frame = json!({"type":"assistant", "parent_tool_use_id":"parent",
+                "message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Read","input":input}]}});
+            let parsed = parse_line(&frame.to_string(), &mut Default::default());
+            assert_eq!(parsed.len(), 1);
+            let Inbound::Event(event) = &parsed[0] else {
+                panic!("expected event")
+            };
+            assert_eq!(
+                serde_json::to_value(event).unwrap(),
+                json!({"type":"task_step",
+                "task_id":"parent","id":"t","tool":"Read","text":expected,"ok":null})
+            );
+        }
+        for content in [json!(long), json!([{"type":"text","text":long}])] {
+            let frame = json!({"type":"user", "parent_tool_use_id":"parent", "message":{"content":[
+                {"type":"tool_result","tool_use_id":"t","content":content,"is_error":true},
+                {"type":"text","text":"prompt"}]}});
+            let parsed = parse_line(&frame.to_string(), &mut Default::default());
+            assert_eq!(parsed.len(), 1);
+            let Inbound::Event(event) = &parsed[0] else {
+                panic!("expected event")
+            };
+            assert_eq!(
+                serde_json::to_value(event).unwrap(),
+                json!({"type":"task_step",
+                "task_id":"parent","id":"t","tool":null,"text":"đ".repeat(200),"ok":false})
+            );
+        }
+    }
+
+    // S-TEAM-2
+    #[test]
+    fn subagent_text_keeps_block_ids_across_frames_and_drops_thinking() {
+        let mut st = Default::default();
+        for (content, id, text) in [
+            (
+                json!([{"type":"thinking"}, {"type":"text","text":"hello"}]),
+                "m:1",
+                "hello".to_owned(),
+            ),
+            (
+                json!([{"type":"text","text":"đ".repeat(201)}]),
+                "m:2",
+                "đ".repeat(201),
+            ),
+        ] {
+            let frame = json!({"type":"assistant","parent_tool_use_id":"parent",
+                "message":{"id":"m","content":content}});
+            let parsed = parse_line(&frame.to_string(), &mut st);
+            assert_eq!(parsed.len(), 1);
+            let Inbound::Event(event) = &parsed[0] else {
+                panic!("expected event")
+            };
+            assert_eq!(
+                serde_json::to_value(event).unwrap(),
+                json!({"type":"task_step",
+                "task_id":"parent","id":id,"tool":null,"text":text,"ok":null})
+            );
+        }
+    }
+
     // S-CH-12
     #[test]
     fn claude_subagent_replay_keeps_the_parent_tool_and_reports_task_activity() {
@@ -770,7 +927,10 @@ mod tests {
             let parsed = parse_line(line, &mut st);
             if frame["parent_tool_use_id"] == ID {
                 assert!(
-                    parsed.is_empty(),
+                    parsed
+                        .iter()
+                        .all(|item| matches!(item, Inbound::Event(event)
+                        if serde_json::to_value(event).unwrap()["type"] == "task_step")),
                     "inner {} leaked: {parsed:?}",
                     frame["type"]
                 );
@@ -862,7 +1022,23 @@ mod tests {
         let mut assistant = json!({"type":"assistant","parent_tool_use_id":"agent-tool",
             "message":{"id":"m","content":[{"type":"text","text":"hello"},{"type":"thinking"},
                 {"type":"tool_use","id":"t","name":"Write","input":{"file_path":"test.txt"}}]}});
-        assert!(parse_line(&assistant.to_string(), &mut st).is_empty());
+        let inner = parse_line(&assistant.to_string(), &mut st);
+        let inner: Vec<_> = inner
+            .into_iter()
+            .map(|item| match item {
+                Inbound::Event(event) => serde_json::to_value(event).unwrap(),
+                _ => panic!("expected task step"),
+            })
+            .collect();
+        assert_eq!(
+            inner,
+            vec![
+                json!({"type":"task_step","task_id":"agent-tool","id":"m:0","tool":null,"text":"hello","ok":null}),
+                json!({"type":"task_step","task_id":"agent-tool","id":"t","tool":"Write","text":"test.txt","ok":null}),
+            ]
+        );
+        // Check null/empty parents independently of the inner message's block counter.
+        let mut st = Default::default();
         let permission = r#"{"type":"control_request","parent_tool_use_id":"agent-tool","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Write","input":{}}}"#;
         assert!(matches!(
             parse_line(permission, &mut st).as_slice(),
