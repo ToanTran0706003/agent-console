@@ -1816,7 +1816,7 @@ export class FakeApi implements Api {
   /** The core's `SessionService::peek` (`sessions/peek.rs`): what a pane shows of a session, from the newest 200 transcript items. */
   async sessionPeek(id: string): Promise<SessionPeek> {
     this.log("sessionPeek", id);
-    this.sessionById(id);
+    const session = this.sessionById(id);
     const answered = new Set<string>();
     const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null };
     let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
@@ -1825,7 +1825,37 @@ export class FakeApi implements Api {
       else if (e.type === "permission_requested" && peek.pending_permission === null && !answered.has(e.request_id)) {
         const input = e.input as Record<string, unknown> | null;
         const line = [input?.command, input?.file_path].find(v => typeof v === "string") ?? JSON.stringify(e.input);
-        peek.pending_permission = { request_id: e.request_id, tool: e.tool, input_summary: Array.from(String(line)).slice(0, 200).join(""), deadline: e.deadline };
+        const command = typeof input?.command === "string" ? input.command
+          : Array.isArray(input?.command) ? input.command.filter(v => typeof v === "string").join(" ") : "";
+        const gitPush = command.split(/[;&|\r\n]+/).some(statement => {
+          const words = statement.trim().split(/\s+/).map(word => word.replace(/^["'`]+|["'`]+$/g, ""));
+          return words.some((word, index) => {
+            if (!/^(git|git\.exe)$/i.test(word.split(/[\\/]/).at(-1)!)) return false;
+            let i = index + 1;
+            while (words[i]?.startsWith("-")) {
+              const option = words[i++];
+              if (["-C", "-c", "--git-dir", "--work-tree"].includes(option!)) i++;
+            }
+            return words[i]?.toLowerCase() === "push";
+          });
+        });
+        const file = typeof input?.file_path === "string" ? input.file_path
+          : e.tool === "NotebookEdit" && typeof input?.notebook_path === "string" ? input.notebook_path : null;
+        const parts = (path: string) => path.toLowerCase().split(/[\\/]+/).filter(p => p !== "" && p !== ".");
+        const cwd = parts(session.cwd);
+        const outside = (path: string) => {
+          const resolved = parts(/^(?:[a-z]:|[\\/])/i.test(path) ? path : `${session.cwd}\\${path}`);
+          const ambiguousRoot = /^[\\/](?![\\/])/.test(path) || /^[a-z]:(?![\\/])/i.test(path);
+          return ambiguousRoot || parts(path).includes("..") || cwd.some((part, i) => resolved[i] !== part);
+        };
+        const riskyChanges = Array.isArray(input?.changes) && input.changes.some(change => {
+          if (change === null || typeof change !== "object") return false;
+          return change.kind?.type === "delete" || (typeof change.path === "string" && outside(change.path));
+        });
+        const risky = e.tool === "WebFetch" || e.tool === "WebSearch"
+          || gitPush || /\bgit\s+push\b|\b(rm|rmdir|del|erase|rd|ri)\b|Remove-Item|\b(curl|wget|iwr|irm|scp|ssh)\b|Invoke-(WebRequest|RestMethod)|npm\s+publish/i.test(command)
+          || (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(e.tool) && ((file !== null && outside(file)) || riskyChanges));
+        peek.pending_permission = { request_id: e.request_id, tool: e.tool, input_summary: Array.from(String(line)).slice(0, 200).join(""), deadline: e.deadline, risky };
       } else if (e.type === "assistant_text" && peek.last_agent_text === null) peek.last_agent_text = e.text;
       else if (e.type === "error" && peek.last_error === null && !userSpoke) peek.last_error = e.message;
       else if (e.type === "user_message") userSpoke = true;

@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::path::{Component, Path};
+use std::sync::LazyLock;
 
 use serde_json::Value;
 
@@ -7,6 +9,104 @@ use crate::model::{PendingPermission, SessionPeek, TranscriptItem};
 
 /// The longest `input_summary`, in characters.
 const SUMMARY_CHARS: usize = 200;
+
+/// Whether answering this request requires opening the session for confirmation.
+pub fn permission_risk(tool: &str, input: &Value, cwd: &Path) -> bool {
+    static RISKY_COMMAND: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\bgit\s+push\b|\b(rm|rmdir|del|erase|rd|ri)\b|Remove-Item|\b(curl|wget|iwr|irm|scp|ssh)\b|Invoke-(WebRequest|RestMethod)|npm\s+publish")
+            .expect("valid permission risk regex")
+    });
+    if matches!(tool, "WebFetch" | "WebSearch") {
+        return true;
+    }
+    let command = match input.get("command") {
+        Some(Value::String(command)) => command.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    };
+    let git_push = command.split([';', '&', '|', '\r', '\n']).any(|statement| {
+        let mut words = statement
+            .split_whitespace()
+            .map(|word| word.trim_matches(['\'', '"', '`']));
+        while let Some(word) = words.next() {
+            let program = word.rsplit(['\\', '/']).next().unwrap_or(word);
+            if !program.eq_ignore_ascii_case("git") && !program.eq_ignore_ascii_case("git.exe") {
+                continue;
+            }
+            let mut args = words.clone();
+            while let Some(arg) = args.next() {
+                if !arg.starts_with('-') {
+                    if arg.eq_ignore_ascii_case("push") {
+                        return true;
+                    }
+                    break;
+                }
+                if matches!(arg, "-C" | "-c" | "--git-dir" | "--work-tree") {
+                    args.next();
+                }
+            }
+        }
+        false
+    });
+    if git_push || RISKY_COMMAND.is_match(&command) {
+        return true;
+    }
+    if !matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
+        return false;
+    }
+    if input
+        .get("changes")
+        .and_then(Value::as_array)
+        .is_some_and(|changes| {
+            changes.iter().any(|change| {
+                change["kind"]["type"] == "delete"
+                    || change["path"]
+                        .as_str()
+                        .is_some_and(|file| path_outside_cwd(file, cwd))
+            })
+        })
+    {
+        return true;
+    }
+    let file = input.get("file_path").and_then(Value::as_str).or_else(|| {
+        (tool == "NotebookEdit")
+            .then(|| input.get("notebook_path").and_then(Value::as_str))
+            .flatten()
+    });
+    file.is_some_and(|file| path_outside_cwd(file, cwd))
+}
+
+fn path_outside_cwd(file: &str, cwd: &Path) -> bool {
+    let path = Path::new(file);
+    if path
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
+    {
+        return true;
+    }
+    // Root-only and drive-relative Windows paths do not resolve against cwd unambiguously.
+    if !path.is_absolute()
+        && (path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_))))
+    {
+        return true;
+    }
+    let resolved = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let mut components = resolved.components();
+    !cwd.components().all(|part| {
+        components.next().is_some_and(|other| {
+            part.as_os_str().to_string_lossy().to_lowercase()
+                == other.as_os_str().to_string_lossy().to_lowercase()
+        })
+    })
+}
 
 /// What a tool was asked to do on one line: `input.command`, else `input.file_path`, else the compact JSON of the input,
 /// cut to [`SUMMARY_CHARS`] characters (never inside one).
@@ -26,7 +126,7 @@ pub(crate) fn truncate_summary(text: &str) -> String {
 /// - the pending permission is the newest request with no answer after it;
 /// - `last_agent_text` is the newest text of the agent;
 /// - `last_error` is the newest error, unless the user wrote after it (a retry has been sent).
-pub fn peek_from_items(session_id: &str, items: &[TranscriptItem]) -> SessionPeek {
+pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -> SessionPeek {
     let mut answered = HashSet::new();
     let mut pending_permission = None;
     let mut last_agent_text = None;
@@ -45,6 +145,7 @@ pub fn peek_from_items(session_id: &str, items: &[TranscriptItem]) -> SessionPee
                 ..
             } if pending_permission.is_none() && !answered.contains(request_id.as_str()) => {
                 pending_permission = Some(PendingPermission {
+                    risky: permission_risk(tool, input, cwd),
                     request_id: request_id.clone(),
                     tool: tool.clone(),
                     input_summary: input_summary(input),
@@ -76,6 +177,189 @@ mod tests {
     use crate::model::TranscriptItem;
     use serde_json::{json, Value};
 
+    // S-TEAM-4
+    #[test]
+    fn permission_risk_table() {
+        let cwd = std::path::Path::new(r"C:\W");
+        for (tool, input, expected) in [
+            ("Bash", json!({"command":"git push"}), true),
+            (
+                "Bash",
+                json!({"command":r#""C:\x\pwsh.exe" -Command 'git push'"#}),
+                true,
+            ),
+            (
+                "Bash",
+                json!({"command":r#""C:\x\pwsh.exe" -Command 'git -C x push origin'"#}),
+                true,
+            ),
+            ("Bash", json!({"command":r#"bash -lc "git push""#}), true),
+            (
+                "Bash",
+                json!({"command":r#""C:\Program Files\Git\cmd\git.exe" push"#}),
+                true,
+            ),
+            (
+                "Bash",
+                json!({"command":r#""C:\x\pwsh.exe" -Command 'Remove-Item -Recurse x'"#}),
+                true,
+            ),
+            (
+                "Bash",
+                json!({"command":r#""C:\x\pwsh.exe" -Command 'git status'"#}),
+                false,
+            ),
+            (
+                "Bash",
+                json!({"command":r#""C:\x\pwsh.exe" -Command 'Set-Content -Path mode.txt -Value ok'"#}),
+                false,
+            ),
+            (
+                "Bash",
+                json!({"command":r#"bash -lc "/usr/bin/git -C x 'push' origin""#}),
+                true,
+            ),
+            ("Bash", json!({"command":"`git.exe` `push`"}), true),
+            ("Bash", json!({"command":"git -C x push"}), true),
+            ("Bash", json!({"command":"git --git-dir=y push"}), true),
+            ("Bash", json!({"command":"git -c a=b push"}), true),
+            ("Bash", json!({"command":"git\tpush"}), true),
+            ("Bash", json!({"command":"git    push"}), true),
+            ("PowerShell", json!({"command":"ri -Recurse x"}), true),
+            ("Bash", json!({"command":"git status; git push"}), true),
+            ("Bash", json!({"command":"echo push"}), false),
+            ("Bash", json!({"command":"git log --grep push"}), false),
+            (
+                "Bash",
+                json!({"command":"GIT.EXE --work-tree x --git-dir y push"}),
+                true,
+            ),
+            (
+                "Bash",
+                json!({"command":"git status && git -C x push"}),
+                true,
+            ),
+            (
+                "Bash",
+                json!({"command":"git status || git -C x push"}),
+                true,
+            ),
+            ("Bash", json!({"command":"echo x | git -C x push"}), true),
+            ("Bash", json!({"command":"git status\ngit -C x push"}), true),
+            ("Bash", json!({"command":"git -C push status"}), false),
+            ("Bash", json!({"command":"git --git-dir push log"}), false),
+            ("Bash", json!({"command":"rm a"}), true),
+            ("PowerShell", json!({"command":"Remove-Item a"}), true),
+            ("Bash", json!({"command":"curl example.com"}), true),
+            ("WebFetch", json!({"url":"https://example.com"}), true),
+            ("Write", json!({"file_path":r"C:\other\a"}), true),
+            ("Write", json!({"file_path":r"a\..\b"}), true),
+            ("Write", json!({"file_path":r"C:\W\a"}), false),
+            ("Bash", json!({"command":"ls"}), false),
+            ("Bash", json!({"command":"git status"}), false),
+            ("Bash", json!({"command":"npm test"}), false),
+            ("Edit", json!({"file_path":r"c:\w\a"}), false),
+            ("WebSearch", json!({"query":"rust"}), true),
+            ("Bash", json!({"command":["GIT", "PUSH", "origin"]}), true),
+            ("Bash", json!({"command":"npm publish"}), true),
+            (
+                "Bash",
+                json!({"command":"Invoke-RestMethod example.com"}),
+                true,
+            ),
+            ("Write", json!({"file_path":r"C:\Work\a"}), true),
+            ("MultiEdit", json!({"file_path":r"src\a"}), false),
+            (
+                "NotebookEdit",
+                json!({"notebook_path":r"C:\other\a.ipynb"}),
+                true,
+            ),
+            ("NotebookEdit", json!({"file_path":r"src\a.ipynb"}), false),
+            ("Read", json!({"file_path":r"C:\other\a"}), false),
+        ] {
+            assert_eq!(
+                permission_risk(tool, &input, cwd),
+                expected,
+                "{tool} {input}"
+            );
+        }
+    }
+
+    // S-TEAM-4
+    #[test]
+    fn permission_risk_codex_changes_outside() {
+        for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
+            let inside = json!({"path":r"C:\W\a", "kind":{"type":"add"}, "diff":"hi\n"});
+            assert!(!permission_risk(
+                tool,
+                &json!({"changes":[inside.clone()]}),
+                Path::new(r"C:\W")
+            ));
+            for path in [r"C:\other\b", r"src\..\b", r"\W\b", r"C:b"] {
+                assert!(
+                    permission_risk(
+                        tool,
+                        &json!({"changes":[inside.clone(), {"path":path,"kind":{"type":"update"}}]}),
+                        Path::new(r"C:\W")
+                    ),
+                    "{tool} {path}"
+                );
+            }
+        }
+    }
+
+    // S-TEAM-4
+    #[test]
+    fn permission_risk_codex_delete_inside() {
+        for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
+            assert!(permission_risk(
+                tool,
+                &json!({"changes":[{"path":r"C:\W\a", "kind":{"type":"delete"}}]}),
+                Path::new(r"C:\W")
+            ));
+        }
+    }
+
+    // S-TEAM-4
+    #[test]
+    fn permission_risk_codex_command_approval() {
+        use crate::agents::codex::{parse_line, CodexParseState};
+        use crate::agents::Inbound;
+        for command in [
+            json!("git push"),
+            json!(["git", "-C", "x", "push"]),
+            json!(
+                r#""C:\work\AppData\Local\Programs\PowerShell\7\pwsh.exe" -Command 'git -C x push origin'"#
+            ),
+        ] {
+            let mut state = CodexParseState::default();
+            parse_line(&json!({"method":"item/started","params":{"item":{"type":"commandExecution","id":"c1","command":command}}}).to_string(), &mut state);
+            let approval = parse_line(
+                r#"{"id":1,"method":"item/commandExecution/requestApproval","params":{"itemId":"c1"}}"#,
+                &mut state,
+            );
+            let Inbound::PermissionAsk { tool, input, .. } = &approval[0] else {
+                panic!("expected approval")
+            };
+            assert_eq!(input["command"], command);
+            assert!(permission_risk(tool, input, Path::new(r"C:\W")), "{input}");
+        }
+    }
+
+    // S-TEAM-4
+    #[test]
+    fn peek_marks_pending_risky_permission() {
+        let peek = peek_from_items(
+            "s",
+            Path::new(r"C:\W"),
+            &[item(1, ask("r", json!({"command":"git push"})))],
+        );
+        assert_eq!(
+            serde_json::to_value(peek.pending_permission.unwrap()).unwrap()["risky"],
+            true
+        );
+    }
+
     fn item(seq: i64, event: AgentEvent) -> TranscriptItem {
         TranscriptItem {
             seq,
@@ -96,7 +380,7 @@ mod tests {
     }
 
     fn summary(input: Value) -> String {
-        peek_from_items("s", &[item(1, ask("r", input))])
+        peek_from_items("s", Path::new(r"C:\W"), &[item(1, ask("r", input))])
             .pending_permission
             .unwrap()
             .input_summary
@@ -144,7 +428,7 @@ mod tests {
                 },
             ),
         ];
-        let p = peek_from_items("s1", &items);
+        let p = peek_from_items("s1", Path::new(r"C:\W"), &items);
         let pp = p.pending_permission.unwrap();
         assert_eq!(
             (pp.request_id.as_str(), pp.input_summary.as_str()),
@@ -162,6 +446,7 @@ mod tests {
     fn peek_clears_error_after_user_message() {
         let p = peek_from_items(
             "s",
+            Path::new(r"C:\W"),
             &[
                 item(
                     1,
@@ -191,6 +476,7 @@ mod tests {
         };
         let p = peek_from_items(
             "s",
+            Path::new(r"C:\W"),
             &[
                 item(1, err("first")),
                 item(2, text("a note")),
@@ -241,14 +527,16 @@ mod tests {
             ),
         ];
         assert_eq!(
-            peek_from_items("s", &items).last_agent_text.as_deref(),
+            peek_from_items("s", Path::new(r"C:\W"), &items)
+                .last_agent_text
+                .as_deref(),
             Some("new")
         );
     }
 
     #[test]
     fn an_empty_transcript_has_nothing_to_show() {
-        let p = peek_from_items("s", &[]);
+        let p = peek_from_items("s", Path::new(r"C:\W"), &[]);
         assert_eq!(p.session_id, "s");
         assert!(
             p.pending_permission.is_none() && p.last_agent_text.is_none() && p.last_error.is_none()
@@ -265,6 +553,7 @@ mod tests {
         };
         let open = peek_from_items(
             "s",
+            Path::new(r"C:\W"),
             &[
                 item(1, ask("a", json!({"command":"ls"}))),
                 item(2, resolved("b")),
@@ -273,6 +562,7 @@ mod tests {
         assert_eq!(open.pending_permission.unwrap().request_id, "a");
         let done = peek_from_items(
             "s",
+            Path::new(r"C:\W"),
             &[
                 item(1, ask("a", json!({"command":"ls"}))),
                 item(2, resolved("a")),
@@ -285,6 +575,7 @@ mod tests {
     fn the_newest_unanswered_request_wins_when_several_are_open() {
         let p = peek_from_items(
             "s",
+            Path::new(r"C:\W"),
             &[
                 item(1, ask("first", json!({"command":"one"}))),
                 item(2, ask("second", json!({"command":"two"}))),

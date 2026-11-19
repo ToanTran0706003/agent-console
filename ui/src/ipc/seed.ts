@@ -25,7 +25,8 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 /** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
 export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
-  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background"> = {
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team"> = {
+  team: { max_workers_per_session: 4, max_workers_global: 8, min_free_ram_mb: 1536, min_free_disk_gb: 5, token_budget: 0 },
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
     font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
@@ -72,7 +73,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
   return {
     icon: null, base_ref: null, worktree_root: null, setup_script: "",
     setup_policy: "run_by_default", wait_for_setup: false, archive_script: "",
-    linked_paths: [], trust_workspace: null,
+    linked_paths: [], trust_workspace: null, team_skip_spawn_confirm: false,
   };
 }
 
