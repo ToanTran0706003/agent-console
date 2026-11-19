@@ -7,6 +7,24 @@ import { defaultSeed } from "../ipc/seed";
 
 afterEach(() => useSettings.getState().reset());
 
+test("priority entries precede ordinary entries, newest first, with normal input and overlay rules", () => {
+  const first = vi.fn(), second = vi.fn(), ordinary = vi.fn();
+  const priority = { priority: true } as Parameters<typeof useHotkey>[2];
+  const view = render(<><Probe fn={first} opts={priority} /><Probe fn={second} opts={priority} />
+    <Probe fn={ordinary} opts={{ allowInInput: true }} /></>);
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(first).not.toHaveBeenCalled();
+  expect(ordinary).not.toHaveBeenCalled();
+  fireEvent.keyDown(view.getAllByRole("textbox")[0]!, { key: "j" });
+  expect(ordinary).toHaveBeenCalledTimes(1);
+  act(() => useOverlayStore.getState().openOverlay("dialog"));
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(ordinary).toHaveBeenCalledTimes(1);
+  act(() => useOverlayStore.getState().closeOverlay("dialog"));
+});
+
 function Probe({ fn, opts }: { fn: () => void; opts?: Parameters<typeof useHotkey>[2] }) {
   useHotkey("mod+n", fn, opts);
   useHotkey("j", fn, opts);

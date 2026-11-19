@@ -1,0 +1,47 @@
+/* @scale-checked */
+.meeting-view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.team-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.team-stage > .chat { flex: 1; min-height: 0; }
+.team-stage-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--border); }
+.team-task { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.subnote { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 12px; border-top: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground); font-size: 12.5px; line-height: 20px; }
+.team-strip { flex: none; display: flex; gap: 8px; height: 164px; min-height: 164px; padding: 12px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--sidebar); align-items: center; }
+.team-strip-empty { margin: auto; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.team-tile { flex: none; display: flex; flex-direction: column; gap: 4px; width: 236px; height: 140px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); text-align: left; cursor: pointer; transition: background-color 150ms, border-color 150ms, opacity 150ms; }
+.team-tile:hover { background: var(--hover-fill); }
+.team-tile:active { background: var(--active-fill); }
+.team-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: 0 0 0 3px var(--ring-halo); }
+.team-tile:disabled { opacity: .5; pointer-events: none; }
+.team-tile.needs-you { border-color: var(--agent-question); }
+.team-tile[data-status="failed"] { border-color: var(--destructive); }
+.team-tile[data-status="done"], .team-tile[data-status="stopped"] { opacity: .55; }
+.team-tile[data-status="done"]:hover, .team-tile[data-status="stopped"]:hover { opacity: .9; }
+.team-tile-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.team-avatar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--muted); }
+.team-tile-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.team-tile-name strong { font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
+.team-tile-name > span { font-size: 12px; line-height: 18px; color: var(--muted-foreground); white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
+.team-status { flex: none; max-width: 50%; }
+.team-status > span { white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
+.team-tile[data-status="running"] .team-status { color: var(--agent-working); }
+.team-tile.needs-you .team-status { color: var(--agent-question-text); }
+.team-tile[data-status="failed"] .team-status { color: var(--destructive-text); }
+.team-tile[data-status="done"] .team-status { color: var(--status-success); }
+.team-tile-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); font-size: 12px; line-height: 18px; }
+.team-tile-feed > span { flex: none; white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
+.team-tile-foot { flex: none; display: flex; justify-content: flex-end; min-height: 16px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.team-chip-number { display: none; font-variant-numeric: tabular-nums; }
+.team-strip-chips { height: 56px; min-height: 56px; }
+.team-strip-chips .team-tile { flex-direction: row; align-items: center; width: 236px; height: 32px; padding: 0 8px; gap: 8px; }
+.team-strip-chips .team-chip-number { display: inline; font-size: 12px; }
+.team-strip-chips .team-tile-head { flex: 1; }
+.team-strip-chips .team-tile-name > span, .team-strip-chips .team-avatar, .team-strip-chips .team-tile-feed, .team-strip-chips .team-tile-foot, .team-strip-chips .team-status > span { display: none; }
+.team-strip-chips .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
+@media (max-height: 799px) {
+  .team-strip { height: 56px; min-height: 56px; }
+  .team-tile { flex-direction: row; align-items: center; height: 32px; padding: 0 8px; gap: 8px; }
+  .team-chip-number { display: inline; font-size: 12px; }
+  .team-tile-head { flex: 1; }
+  .team-tile-name > span, .team-avatar, .team-tile-feed, .team-tile-foot, .team-status > span { display: none; }
+  .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
+}
