@@ -63,9 +63,14 @@ const MAX_WAITING: u32 = 8;
 const MAX_QUEUED: usize = 32;
 /// Calls of one lead kept to recognise a repeated call.
 const MAX_ATTEMPTS: usize = 64;
-/// The notice key (UI text) a lead's start is refused with when its project already defines a server of the team's
-/// name.
+/// The notice key (UI text) a lead's start is refused with when its project already defines a server whose tools would
+/// start like the team's (`mcp__ac_team`).
 const MCP_NAME_TAKEN: &str = "notice.team_mcp_name_taken";
+/// The notice key (UI text) a lead's start is refused with when its project's `.mcp.json` is there but cannot be
+/// checked: it cannot be opened or read, is too big, or is not JSON.
+const MCP_UNREADABLE: &str = "notice.team_mcp_unreadable";
+/// The tool error of a request for a worker that could not even wait: the lead's queue is full.
+const QUEUE_FULL: &str = "team queue is full";
 /// The notice key (UI text) a lead is told that a queued worker could not start; the handle follows after a `|`.
 const WORKER_START_FAILED: &str = "notice.team_worker_start_failed";
 /// The largest `.mcp.json` that is read. A bigger one cannot be checked.
@@ -223,6 +228,11 @@ impl State {
         self.requests.retain(|r| r.lead_id != lead_id);
         self.queue.retain(|q| q.lead_id != lead_id);
         self.cooldown.remove(lead_id);
+    }
+
+    /// How many workers of the lead wait in the queue.
+    fn queued_of(&self, lead_id: &str) -> usize {
+        self.queue.iter().filter(|q| q.lead_id == lead_id).count()
     }
 
     fn counts(&mut self, count: Count) -> &mut HashMap<String, u32> {
@@ -786,7 +796,8 @@ impl TeamService {
             outcome: None,
             ended: None,
         });
-        // A lead keeps only so many calls: the one that ended longest ago goes (a call in flight is still needed).
+        // A lead keeps only so many calls. A call still in flight is needed. Of the others a failed one goes first (a
+        // repeat of it is never matched), then the one that ended earliest.
         if state
             .attempts
             .iter()
@@ -794,11 +805,14 @@ impl TeamService {
             .count()
             > MAX_ATTEMPTS
         {
-            if let Some(at) = state
+            let evicted = state
                 .attempts
                 .iter()
-                .position(|t| t.lead_id == lead_id && t.ended.is_some())
-            {
+                .enumerate()
+                .filter(|(_, t)| t.lead_id == lead_id && t.ended.is_some())
+                .min_by_key(|(_, t)| (!matches!(t.outcome, Some(Err(_))), t.ended))
+                .map(|(at, _)| at);
+            if let Some(at) = evicted {
                 state.attempts.remove(at);
             }
         }
@@ -1011,7 +1025,8 @@ impl TeamService {
         let mut refused = Vec::new();
         let mut chosen = None;
         // First come, first served. `admit` asks the lead's own cap first, so an entry of a lead at its cap is refused
-        // with `session_limit` here and does not hold up the entries of other leads.
+        // with `session_limit` here and does not hold up the entries of other leads. (`admit::next_admissible` is the
+        // same rule without the reasons; it stays T12's API, unused here.)
         for (queue_id, lead_id) in &waiting {
             let load = Load {
                 running_global: global,
@@ -1130,6 +1145,11 @@ impl TeamService {
         if a.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("a worker needs an agent".into()));
         }
+        // A lead whose queue is full is refused at once, before the user is asked about a worker that could not wait
+        // anywhere. The check under the lock below is the one that holds when two requests are answered together.
+        if self.lock().queued_of(&lead.id) >= MAX_QUEUED {
+            return Err(CoreError::Invalid(QUEUE_FULL.into()));
+        }
         let project = self.projects.get(&lead.project_id)?;
         if !project.config.workflow.team_skip_spawn_confirm {
             self.confirm(&lead.id, &a)?;
@@ -1172,12 +1192,12 @@ impl TeamService {
                     if !state.live.contains(&lead.id) {
                         return Err(CoreError::Invalid("the team lead is not running".into()));
                     }
-                    if state.queue.iter().filter(|q| q.lead_id == lead.id).count() >= MAX_QUEUED {
+                    if state.queued_of(&lead.id) >= MAX_QUEUED {
                         // Refused: the number it took was never given to the lead.
                         if let Some(team) = state.teams.get_mut(&lead.id) {
                             team.numbers.remove(&n);
                         }
-                        return Err(CoreError::Invalid("team queue is full".into()));
+                        return Err(CoreError::Invalid(QUEUE_FULL.into()));
                     }
                     state.queue.push(Queued {
                         reason,
@@ -1271,14 +1291,26 @@ impl TeamOps for TeamService {
     }
 }
 
-/// Text of the agent as the user reads it and the worker is given it: no control characters (a task keeps its line
-/// breaks and tabs) and none of the bidi overrides that make text read differently from what it says.
+/// Text of the agent as the user reads it and the worker is given it. Control characters are gone, and so are the
+/// characters that are not drawn but change what the text means or hide it: zero-width and joining marks, direction
+/// marks, bidi overrides and isolates, invisible operators, the byte-order mark, tags and variation selectors. A task
+/// keeps its line breaks and tabs. A title is one line: a break or a tab is a space, and the Unicode line and paragraph
+/// separators are gone.
 fn clean(text: &str, multiline: bool) -> String {
     text.chars()
-        .filter(|c| {
-            let kept_control = multiline && matches!(c, '\n' | '\r' | '\t');
-            (kept_control || !c.is_control())
-                && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(if multiline { c } else { ' ' }),
+            '\u{2028}' | '\u{2029}' => multiline.then_some(c),
+            c if c.is_control() => None,
+            '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}' => None,
+            c => Some(c),
         })
         .collect()
 }
@@ -1331,42 +1363,36 @@ fn title_number(title: &str, lead_creature: &str) -> Option<u32> {
         .ok()
 }
 
-/// A project's own `.mcp.json` that already names a server `ac_team` would inherit the allow rule the lead is started
-/// with (`mcp__ac_team`): the lead does not start. Neither does it when the file cannot be shown to be free of it:
-/// unreadable, too big, or not JSON (the raw text is then searched).
+/// A project's own `.mcp.json` that already names a server `ac_team`, or one whose tools start like ours, would
+/// inherit the allow rule the lead is started with (`mcp__ac_team`): the lead does not start. Neither does it when the
+/// file is there but cannot be shown to be free of such a server: it cannot be opened or read, is too big, or is not
+/// JSON.
 // ponytail: only this one file is read. Servers of the user's own scope live in ~/.claude.json, which also holds
 // credentials and is never opened here; `claude mcp list` before the first launch would see them.
 fn check_mcp_name(cwd: &Path) -> Result<()> {
-    let taken = match std::fs::File::open(cwd.join(".mcp.json")) {
-        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-        Ok(file) => {
-            let mut bytes = Vec::new();
-            match file.take(MCP_JSON_MAX + 1).read_to_end(&mut bytes) {
-                Ok(read) if read as u64 <= MCP_JSON_MAX => names_ac_team(&bytes),
-                // too big to be read as a whole, or not readable
-                _ => true,
-            }
-        }
+    let unreadable = || CoreError::Invalid(MCP_UNREADABLE.into());
+    let file = match std::fs::File::open(cwd.join(".mcp.json")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(unreadable()),
     };
+    let mut bytes = Vec::new();
+    let read = file.take(MCP_JSON_MAX + 1).read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() as u64 > MCP_JSON_MAX {
+        return Err(unreadable());
+    }
+    let config: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    let own = format!("{}_", mcp::SERVER_NAME);
+    let taken = config["mcpServers"].as_object().is_some_and(|servers| {
+        servers.keys().any(|name| {
+            let name = claude_name(name).to_ascii_lowercase();
+            name == mcp::SERVER_NAME || name.starts_with(&own)
+        })
+    });
     if taken {
         return Err(CoreError::Invalid(MCP_NAME_TAKEN.into()));
     }
     Ok(())
-}
-
-/// Whether the text of a `.mcp.json` defines the server `ac_team`, by any name Claude turns into it.
-fn names_ac_team(bytes: &[u8]) -> bool {
-    match serde_json::from_slice::<Value>(bytes) {
-        Ok(config) => config["mcpServers"].as_object().is_some_and(|servers| {
-            servers
-                .keys()
-                .any(|name| claude_name(name).eq_ignore_ascii_case(mcp::SERVER_NAME))
-        }),
-        // Not JSON that can be read as a whole: the name may still be in it, written in any of those ways.
-        Err(_) => claude_name(&String::from_utf8_lossy(bytes))
-            .to_ascii_lowercase()
-            .contains(mcp::SERVER_NAME),
-    }
 }
 
 /// How Claude writes a server's name into the names of its tools: every character outside `[A-Za-z0-9_-]` is `_`.
