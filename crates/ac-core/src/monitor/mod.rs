@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub mod local;
+pub mod pdh;
 
 /// One reading of a computer. `at_ms` is Unix epoch milliseconds; every `_mb` field is MiB (1024 * 1024 bytes).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
