@@ -155,7 +155,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
 - [x] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
 - [x] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
-- [ ] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
+- [x] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
 - [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)
 - [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
 - [ ] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
