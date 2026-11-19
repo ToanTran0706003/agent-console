@@ -866,6 +866,11 @@ impl TeamService {
         stopped
     }
 
+    /// Red stub (M10-T16): the real one follows once its tests have been seen to fail.
+    pub fn retry(&self, _worker_id: &str, _agent: Option<AgentKind>) -> Result<Session> {
+        Err(CoreError::Invalid("retry is not implemented yet".into()))
+    }
+
     /// The workers of the lead that the app ended for lack of work count as stopped on purpose from now on.
     fn forget_idle_sleeps(&self, lead_id: &str) {
         match self.workers_of(lead_id) {
