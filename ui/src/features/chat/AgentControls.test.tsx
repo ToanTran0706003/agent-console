@@ -97,6 +97,8 @@ test("the existing permission card offers always allow only when supplied", asyn
   expect(screen.getByRole("button", { name: /^Deny/ })).toHaveClass("btn-outline");
   expect(screen.getByRole("button", { name: "Always allow" })).toHaveClass("btn-ghost");
   await user.click(screen.getByRole("button", { name: "Always allow" }));
+  expect(api.calls.filter(c => c.name === "sessionPermission")).toHaveLength(0); // no peek matches request p yet
+  await user.click(screen.getByRole("button", { name: "Press again to allow" }));
   expect(api.calls.filter(c => c.name === "sessionPermission").at(-1)?.args).toEqual(["s-perm", "p", { type: "allow_always" }]);
 });
 

@@ -135,6 +135,11 @@ export function SplitView() {
   const answer = (s: Session, decision: PermissionDecision) => {
     const pending = peeks[s.id]?.pending_permission;
     if (!pending || answered.current.has(pending.request_id)) return;
+    if (pending.risky && decision.type !== "deny") {
+      open(s);
+      flash(t("needs.riskyOpen"));
+      return;
+    }
     answered.current.add(pending.request_id);
     api.sessionPermission(s.id, pending.request_id, decision).catch(e => {
       answered.current.delete(pending.request_id);
@@ -150,7 +155,7 @@ export function SplitView() {
   useHotkey("arrowup", () => select(index - columns), keys);
   useHotkey("j", () => select(index + 1), keys);
   useHotkey("k", () => select(index - 1), keys);
-  useHotkey("a", () => current && answer(current, { type: "allow" }), keys);
+  useHotkey("a", e => { if (!e.repeat && current) answer(current, { type: "allow" }); }, keys);
   useHotkey("d", () => current && answer(current, { type: "deny", reason: null }), keys);
   useHotkey("o", () => current && open(current), keys);
   const focusReply = () => current && inputs.current.get(current.id)?.focus();

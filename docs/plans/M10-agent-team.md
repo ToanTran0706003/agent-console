@@ -301,13 +301,13 @@ export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidd
   - `needs.allow`, `needs.deny`, `needs.next`, `needs.open`;
   - `needs.from` "{project} · {session}".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 3 needing you (including an unread finished turn): count = 3, in order;
   - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
   - `letters_typed_elsewhere_do_nothing`;
   - `hidden_when_nothing_needs_you`.
   - They fail because the component does not exist.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs`; `npm run check`.
 
 ### Task M10-T04 (R): Team settings, project "ask before worker", `PendingPermission.risky`
 
@@ -342,13 +342,13 @@ pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::P
 
 `peek_from_items` fills `risky` with the session's cwd (`SessionService::peek` passes it).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-4` `permission_risk_table` — 12 rows: push, rm, `Remove-Item`, curl, WebFetch, a write outside the
     worktree, a write with `..`, a write inside → false, `ls` → false, `git status` → false, `npm test` → false, a
     `C:\W\` vs `c:\w\` case → inside;
   - `team_settings_defaults_and_bounds`;
   - `project_workflow_team_confirm_defaults_to_ask`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
 
 ### Task M10-T05 (U): Live sub-agent steps inside the task card
 
@@ -361,11 +361,11 @@ pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::P
 - `aria-live="polite"` on the newest step line.
 - Strings: `task.steps` "{n} bước", `task.readOnly` "Chạy bên trong phiên chính · chỉ xem".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-2` `task_steps_stay_inside_their_card` (group.test.ts, from the fixture events);
   - `running_card_shows_last_three_steps`;
   - `failed_step_marked`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 ### Task M10-T06 (U): "Agent team" in the create dialog
 
@@ -376,11 +376,11 @@ i18n vi/en.
   `create.teamHint` "Phiên này có thể chia việc cho worker và sub-agent. Cả nhóm cùng dạng Chat hoặc Terminal."
 - Hidden for Blank Terminal. Sends `team: true` in `sessionCreate`. Not persisted as a default (YAGNI).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-1` `team_checkbox_sends_team_true`;
   - `team_hidden_for_blank`;
   - `team_off_sends_no_team` (U7).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
 
 ### Task M10-T07 (U): Meeting view (phase 1: lead + sub-agent tiles)
 
@@ -408,14 +408,14 @@ export function MeetingView({ leadId }: { leadId: string }): JSX.Element
   and a CSS rule in `team.css`.
 - Empty strip text: `team.empty` "Chưa có worker. Phiên chính sẽ tạo worker và sub-agent khi chia việc."
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-3` `click_tile_brings_it_up_and_back`;
   - `keys_1_to_9_and_esc`;
   - `needs_you_tile_comes_first`;
   - `// S-TEAM-3` `short_window_uses_chip_strip` (mock `matchMedia`);
   - `// S-TEAM-13` `no_strip_without_team`;
   - `members.test.ts` `build_members_order`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T08 (U): The queue respects `risky`
 
@@ -426,8 +426,8 @@ export function MeetingView({ leadId }: { leadId: string }): JSX.Element
 - In the session, the existing PermissionCard Allow takes two presses when `risky` is true.
   - Add that to `PermissionCard.tsx`, with a test `// S-TEAM-4` `risky_allow_takes_two_presses`.
 
-- [ ] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
+- [x] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
 
 ---
 
@@ -499,16 +499,18 @@ pub const SERVER_NAME: &str = "ac_team";
   - turns an op error into `isError:true` with the message.
 - Descriptions are plain English and never mention "Orca".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-5` `initialize_list_call_round_trip` (from the T09 fixture requests);
   - `discover_is_method_not_found`;
   - `notification_has_no_body`;
   - `oversize_task_rejected`;
   - `unknown_agent_rejected`;
   - `op_error_is_tool_error`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
+
+> Amended 19/11/2026 (CEO, security review): tokens carry the lead flag; /mcp refuses non-lead tokens (403); per-session in-flight cap 16; a client disconnect frees its slot at once; Host must be 127.0.0.1:<port> only; at most 64 running handlers (503), a handler keeps its slot until it returns.
 
 > Amended 19/11/2026 after spike T09 (CEO approved): never validate or require `MCP-Protocol-Version`; never issue an
 > `Mcp-Session-Id` (Codex only sends GET/DELETE when one is issued); Claude sends one GET /mcp, which gets 405 and is
@@ -523,23 +525,24 @@ pub const SERVER_NAME: &str = "ac_team";
 pub enum Route { Mcp, Hook, Notify }
 pub type Handler = Arc<dyn Fn(Route, &str /*lead or worker session id*/, Vec<u8>) -> HttpReply + Send + Sync>;
 pub struct HttpReply { pub status: u16, pub body: Vec<u8> }
-pub struct Tokens { /* token -> session id */ }
-impl Tokens { pub fn issue(&self, session_id: &str) -> String /* 64 hex: two uuid v4 simple */; pub fn revoke(&self, session_id: &str); pub fn resolve(&self, header: Option<&str>) -> Option<String> /* constant-time */ }
+pub struct Tokens { /* token -> (session id, is_lead) */ }
+impl Tokens { pub fn issue(&self, session_id: &str, lead: bool) -> String /* 64 hex: two uuid v4 simple */; pub fn revoke(&self, session_id: &str); pub fn resolve(&self, header: Option<&str>) -> Option<(String, bool)> /* constant-time */ }
 pub struct LoopbackServer { pub port: u16 }
 impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Tokens>, handler: Handler) -> Result<LoopbackServer> }
 ```
 **HTTP contract:**
 - Bind `127.0.0.1:0`. Each connection handles one request, then `Connection: close`.
 - Header block ≤ 16 KiB (431); body ≤ 1 MiB (413); 10 s read timeout for head and body.
-- At most 64 open connections (503).
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` header is refused (403).
+- At most 64 open connections and 16 in-flight requests per authenticated session (empty 503); permits are released as soon as the connection task ends, including on client disconnect while its blocking handler continues.
+- `Host` must be `127.0.0.1:<port>`, and any `Origin` header is refused (403).
 - Bad or missing bearer → 401 with an empty body.
 - POST `/mcp` | `/hook` | `/notify` → handler, run in `spawn_blocking` with no timeout after the body (long-poll up to 600 s).
+  `/mcp` requires a lead token (empty 403 otherwise); `/hook/<sid>` and `/notify/<sid>` accept either role only for the token's session id.
   Other methods on these paths → 405 with `Allow: POST`; other paths → 404.
 - MCP replies use `Content-Type: application/json`; `None` → 202.
 - Errors never echo the request or the token.
 
-- [ ] **Failing tests** (tokio, real socket):
+- [x] **Failing tests** (tokio, real socket):
   - `// S-TEAM-5` `rejects_bad_token_with_401`;
   - `binds_loopback_only` (`local_addr().ip().is_loopback()`);
   - `rejects_foreign_host_and_origin`;
@@ -547,7 +550,7 @@ impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Toke
   - `get_is_405`;
   - `token_is_64_hex_and_unique` (1000 issues, no duplicate);
   - `revoked_token_401`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::http`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::http`; `npm run check`.
 
 **Security review required before merge.**
 
@@ -571,7 +574,7 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 ```
 `None` probes never block. A threshold of 0 = off.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-8` `per_session_cap_queues_fifth`;
   - `global_cap_fifo_across_projects`;
   - `fair_queue_skips_capped_lead`;
@@ -579,9 +582,11 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
   - `low_disk_queues`;
   - `terminal_counts_toward_max_terminals`;
   - `probes_return_some_on_windows` (`#[cfg(windows)]`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
 
 ### Task M10-T13 (R): `team::launch`, pure launch rules
+
+> Amended 19/11/2026 (CEO): a worker never asks less than its lead; a Codex may-edit worker gets Accept edits only under a Codex Accept-edits lead or a Bypass lead, else Ask.
 
 > Amended 19/11/2026 after spike T09 (CEO approved): `claude_lead_args` =
 > `["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]` (without it every team call raises a can_use_tool
@@ -595,9 +600,18 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 
 **Interfaces:**
 ```rust
-pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode
+pub fn worker_mode(lead: PermissionMode, lead_agent: AgentKind, agent: AgentKind, edit: bool) -> PermissionMode
 //   edit=false: Claude -> Plan, Codex -> Ask
-//   edit=true : Ask->Ask, AcceptEdits->AcceptEdits, Plan->Plan (Codex: Ask), Bypass->AcceptEdits  (CEO decision D1, 19/11/2026: a Bypass lead gives Accept edits)
+//   edit=true (lead mode, lead agent -> Claude worker, Codex worker):
+//     Ask,         Claude -> Ask,         Ask
+//     Ask,         Codex  -> Ask,         Ask
+//     AcceptEdits, Claude -> AcceptEdits, Ask
+//     AcceptEdits, Codex  -> AcceptEdits, AcceptEdits
+//     Plan,        Claude -> Plan,        Ask
+//     Plan,        Codex  -> Plan,        Ask
+//     Bypass,      Claude -> AcceptEdits, AcceptEdits
+//     Bypass,      Codex  -> AcceptEdits, AcceptEdits
+//   Blank worker -> Ask; never returns Bypass (CEO decision D1).
 pub fn worker_branch(lead_creature: &str, n: u32, title: &str) -> String // "team/<slugify(lead_creature)>/<n>-<slugify(title) or "worker">", slug ≤ 40
 pub fn worker_name(lead_creature: &str, n: u32) -> String                 // "<lead_creature>-w<n>" (worktree folder via SessionService)
 pub struct TeamEndpoint { pub port: u16, pub token: String, pub dir: PathBuf } // dir = <data_dir>/team/<session_id>
@@ -614,7 +628,7 @@ pub fn remove_dir(dir: &Path); pub fn remove_stale(data_dir: &Path)       // del
 `mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <t>"}}}}`.
 
 - [x] **Failing tests:**
-  - `// S-TEAM-6` `worker_mode_table` (all 4×2×2 combinations; never Bypass);
+  - `// S-TEAM-6` `worker_mode_table` (all 4 lead modes × 2 lead agents × 2 worker agents × 2 edit values = 32 combinations; never Bypass; Blank worker -> Ask);
   - `worker_branch_is_app_named` (title `"../../x; rm -rf"` gives `team/coral/2-x-rm-rf`);
   - `two_leads_get_distinct_branches`;
   - `mcp_config_shape`;

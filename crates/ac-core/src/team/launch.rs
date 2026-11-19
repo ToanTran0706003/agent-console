@@ -20,10 +20,16 @@ pub struct TeamFiles {
     pub auth_header: PathBuf,
 }
 
-/// Plan and Ask are the strict tier, below AcceptEdits, below Bypass.
-/// Plan maps to Ask on Codex; workers never receive Bypass. Read-only requests
-/// use the agent's strict mode regardless of the lead's mode.
-pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode {
+/// Workers never ask less than their lead and never receive Bypass.
+/// Codex AcceptEdits runs sandboxed commands without asking, so it requires
+/// a Codex AcceptEdits lead or a Bypass lead. Read-only requests use the agent's
+/// strict mode regardless of the lead's mode.
+pub fn worker_mode(
+    lead: PermissionMode,
+    lead_agent: AgentKind,
+    agent: AgentKind,
+    edit: bool,
+) -> PermissionMode {
     use PermissionMode::*;
     if agent == AgentKind::Blank {
         return Ask;
@@ -37,6 +43,7 @@ pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> Permis
     }
     match lead {
         Bypass => AcceptEdits,
+        AcceptEdits if agent == AgentKind::Codex && lead_agent != AgentKind::Codex => Ask,
         Plan if agent == AgentKind::Codex => Ask,
         mode => mode,
     }
@@ -305,20 +312,39 @@ mod tests {
     #[test]
     fn worker_mode_table() {
         use PermissionMode::*;
-        for (lead, claude, codex) in [
-            (Ask, Ask, Ask),
-            (AcceptEdits, AcceptEdits, AcceptEdits),
-            (Plan, Plan, Ask),
-            (Bypass, AcceptEdits, AcceptEdits),
+        let mut results = Vec::new();
+        for (lead, lead_agent, claude, codex) in [
+            (Ask, AgentKind::Claude, Ask, Ask),
+            (Ask, AgentKind::Codex, Ask, Ask),
+            (AcceptEdits, AgentKind::Claude, AcceptEdits, Ask),
+            (AcceptEdits, AgentKind::Codex, AcceptEdits, AcceptEdits),
+            (Plan, AgentKind::Claude, Plan, Ask),
+            (Plan, AgentKind::Codex, Plan, Ask),
+            (Bypass, AgentKind::Claude, AcceptEdits, AcceptEdits),
+            (Bypass, AgentKind::Codex, AcceptEdits, AcceptEdits),
         ] {
             for (agent, editable, readonly) in [
                 (AgentKind::Claude, claude, Plan),
                 (AgentKind::Codex, codex, Ask),
             ] {
                 for (edit, expected) in [(false, readonly), (true, editable)] {
-                    let actual = worker_mode(lead, agent, edit);
-                    assert_eq!(actual, expected, "{lead:?} {agent:?} edit={edit}");
-                    assert_ne!(actual, Bypass);
+                    let actual = worker_mode(lead, lead_agent, agent, edit);
+                    assert_eq!(
+                        actual, expected,
+                        "{lead:?} lead={lead_agent:?} worker={agent:?} edit={edit}"
+                    );
+                    results.push(actual);
+                }
+            }
+        }
+        assert_eq!(results.len(), 32);
+        for result in results {
+            assert_ne!(result, Bypass);
+        }
+        for lead in [Ask, AcceptEdits, Plan, Bypass] {
+            for lead_agent in [AgentKind::Claude, AgentKind::Codex, AgentKind::Blank] {
+                for edit in [false, true] {
+                    assert_eq!(worker_mode(lead, lead_agent, AgentKind::Blank, edit), Ask);
                 }
             }
         }
@@ -425,6 +451,40 @@ mod tests {
         assert!(!codex_lead_args(0)
             .iter()
             .any(|arg| arg.contains("secret-token")));
+    }
+
+    // The endpoint listens on 127.0.0.1 only; `localhost` can resolve to ::1 and never connect.
+    #[test]
+    fn team_urls_use_ipv4_loopback() {
+        const LOOPBACK: &str = "http://127.0.0.1:";
+        let data = TempDir::new().unwrap();
+        let ep = TeamEndpoint {
+            port: 43210,
+            token: "secret".into(),
+            dir: data.path().join("team").join("sid"),
+        };
+        let files = write_files(&ep).unwrap();
+        let config_text = fs::read_to_string(&files.mcp_config).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&config_text).unwrap();
+        let claude_url = config["mcpServers"]["ac_team"]["url"].as_str().unwrap();
+        let codex_args = codex_lead_args(ep.port);
+        let codex_url = codex_args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("mcp_servers.ac_team.url="))
+            .unwrap()
+            .trim_matches('"');
+        for url in [claude_url, codex_url] {
+            assert!(url.starts_with(LOOPBACK), "not IPv4 loopback: {url}");
+        }
+        // no other URL hides in the files or arguments the module emits
+        let emitted = format!("{config_text}\n{}", codex_args.join("\n"));
+        for (at, _) in emitted.match_indices("://") {
+            assert!(
+                emitted[..at].ends_with("http") && emitted[at - 4..].starts_with(LOOPBACK),
+                "URL outside IPv4 loopback near byte {at}"
+            );
+        }
+        assert!(!emitted.contains("localhost") && !emitted.contains("[::1]"));
     }
 
     #[test]

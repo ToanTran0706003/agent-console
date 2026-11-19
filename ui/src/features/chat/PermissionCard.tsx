@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -8,6 +8,7 @@ import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { composing } from "../../ui/hotkeys";
 import "./permission.css";
 
 /** `m:ss` for a time left in milliseconds. A second that has started still counts, and the time never goes below zero. */
@@ -75,9 +76,41 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const agent = useSessions(s => s.byId[sessionId]?.agent);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const [risk, setRisk] = useState<{ key: string; risky: boolean }>();
+  const [armed, setArmed] = useState<{ key: string; type: PermissionDecision["type"]; until: number }>();
   const [now, setNow] = useState(() => Date.now());
   const ask = request.event;
   const waiting = resolved === undefined;
+  const requestId = ask.type === "permission_requested" ? ask.request_id : undefined;
+  const key = JSON.stringify([sessionId, requestId]);
+  // Until a peek matches this request, require two presses as for a risky request. A missing/stale peek cannot bypass confirmation.
+  const risky = risk?.key === key ? risk.risky : true;
+  const armedType = armed?.key === key ? armed.type : undefined;
+
+  useEffect(() => {
+    if (!waiting || requestId === undefined) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (attempt: number) => {
+      void api.sessionPeek(sessionId).then(peek => {
+        if (cancelled) return;
+        if (peek.pending_permission?.request_id === requestId) setRisk({ key, risky: peek.pending_permission.risky });
+        // The transcript can reach the UI before the core publishes this pending request.
+        else if (attempt < 3) timer = setTimeout(() => read(attempt + 1), 300);
+      }, () => {});
+    };
+    read(1);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [api, sessionId, requestId, key, waiting]);
+
+  useEffect(() => {
+    if (!armed) return;
+    const disarm = () => setArmed(undefined);
+    const timer = setTimeout(disarm, Math.max(0, armed.until - Date.now()));
+    window.addEventListener("blur", disarm);
+    return () => { clearTimeout(timer); window.removeEventListener("blur", disarm); };
+  }, [armed]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -91,29 +124,43 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const plan = planOf(ask.tool, ask.input);
   const agentName = t(`agent.${agent ?? "claude"}`);
   const answer = (decision: PermissionDecision) => {
+    if (sending.current) return;
+    if (decision.type !== "deny" && risky && (armed?.key !== key || armed.type !== decision.type || Date.now() >= armed.until)) {
+      setArmed({ key, type: decision.type, until: Date.now() + 5000 });
+      return;
+    }
+    setArmed(undefined);
+    sending.current = true;
     setBusy(true);
     api
       .sessionPermission(sessionId, ask.request_id, decision)
       .catch(e => flash(errorText(e)))
-      .finally(() => setBusy(false));
+      .finally(() => { sending.current = false; setBusy(false); });
   };
   return (
-    <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}>
+    <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} onBlur={e => {
+      // Moving from the focused card to Allow keeps A → click confirmation; leaving a button disarms it.
+      if (e.target instanceof HTMLButtonElement || !e.currentTarget.contains(e.relatedTarget as Node | null)) setArmed(undefined);
+    }} aria-label={plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}>
       <div className="ph">
         <Icon name="alert" size={16} />
         <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}</b>
       </div>
+      {risk?.key === key && risk.risky && <p className="perm-risk"><Icon name="alert" size={14} />{t("perm.risky")}</p>}
       <pre className={plan !== null ? "plan" : undefined}>{plan ?? inputText(ask.input)}</pre>
       <input className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
-      <div className="acts">
-        <button type="button" className="btn btn-default btn-sm" disabled={busy} onClick={() => answer({ type: "allow" })}>
-          {plan !== null ? t("plan.approve") : t("perm.allow")}
+      <div className="acts" onKeyDown={e => {
+        if (composing(e)) return;
+        if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement && e.target.dataset.permissionAction !== "deny") e.preventDefault();
+      }}>
+        <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={() => answer({ type: "allow" })}>
+          <span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === "allow" ? t("perm.allowAgain") : plan !== null ? t("plan.approve") : t("perm.allow")}</span></span>
           <kbd className="kbd">A</kbd>
         </button>
         {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
-          <button key={d.type} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => answer(d)}>{t(`perm.${d.type}`)}</button>
+          <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={() => answer(d)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
         ))}
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
+        <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
           {plan !== null ? t("plan.revise") : t("perm.deny")}
           <kbd className="kbd">D</kbd>
         </button>
@@ -121,6 +168,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
           {t("perm.countdown", { mmss: formatCountdown(Date.parse(ask.deadline) - now) })}
         </span>
       </div>
+      <span className="sr-only" aria-live="polite">{armedType ? t("perm.allowAgain") : ""}</span>
     </div>
   );
 }

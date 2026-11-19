@@ -14,6 +14,6 @@ export function needsQueue(sessions: Session[], peeks: Record<string, SessionPee
       if (s.state === "error") return { ...base, kind: "error" };
       if (s.state === "waiting_input") return { ...base, kind: "reply" };
       const permission = peeks[s.id]?.pending_permission;
-      return permission ? { ...base, kind: "permission", requestId: permission.request_id } : { ...base, kind: "question" };
+      return permission ? { ...base, kind: "permission", requestId: permission.request_id, risky: permission.risky } : { ...base, kind: "question" };
     });
 }

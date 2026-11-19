@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
-import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useUnsent } from "../../state/unsent";
 import { DiffPage } from "../changes/DiffPage";
 import { FilePage } from "../files/FilePage";
-import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalView } from "../terminal/TerminalView";
 import useChatAppearance from "../settings/panes/chat/effects";
@@ -35,9 +32,7 @@ export function ChatView(props: { sessionId?: string }) {
   const root = useRef<HTMLElement>(null);
   const [sendCount, setSendCount] = useState(0);
   useChatAppearance(root, session?.id);
-  const api = useApi();
   const pending = pendingRequestId(useTranscript(s => (id ? s.bySession[id] : undefined)));
-  const answering = useRef(false);
   const armedAt = useRef(0); // the keys answer only from this moment on
   const cameFrom = useRef<HTMLElement | null>(null); // the message box the card took the cursor from
 
@@ -66,18 +61,14 @@ export function ChatView(props: { sessionId?: string }) {
   // dialog open, and while the chat is not on screen (a terminal session's keys are the shell's; a diff has hidden the card).
   const shownViewer = viewer !== null && viewer.sessionId === id ? viewer : null;
   const answer = (decision: PermissionDecision) => {
-    if (!id || !pending || answering.current || Date.now() < armedAt.current) return;
-    answering.current = true;
-    api
-      .sessionPermission(id, pending, decision)
-      .catch(e => flash(errorText(e)))
-      .finally(() => {
-        answering.current = false;
-      });
+    if (!id || !pending || Date.now() < armedAt.current) return;
+    // Keys and clicks use the same card handler and its request-local confirmation state.
+    const card = [...(root.current?.querySelectorAll<HTMLElement>("[data-request-id]") ?? [])].find(e => e.dataset.requestId === pending);
+    card?.querySelector<HTMLButtonElement>(`[data-permission-action="${decision.type}"]`)?.click();
   };
   const keys = { enabled: pending !== undefined && session?.mode === "chat" && shownViewer === null };
-  useHotkey("a", () => answer({ type: "allow" }), keys);
-  useHotkey("d", () => answer({ type: "deny", reason: null }), keys);
+  useHotkey("a", e => { if (!e.repeat) answer({ type: "allow" }); }, keys);
+  useHotkey("d", e => { if (!e.repeat) answer({ type: "deny", reason: null }); }, keys);
 
   if (!session) return <div className="main-empty"><ChatEmptyState /></div>;
 
