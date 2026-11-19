@@ -588,7 +588,10 @@ mod tests {
         assert_eq!(merged.resume_ref.as_deref(), Some("ref"));
         // the command line the lead gets names the endpoint, never the token, and this process never holds it
         let args = crate::team::launch::codex_lead_args(4321);
-        assert!(!args.iter().any(|arg| arg.contains("lead-token")), "{args:?}");
+        assert!(
+            !args.iter().any(|arg| arg.contains("lead-token")),
+            "{args:?}"
+        );
         assert!(std::env::var_os("AC_TEAM_TOKEN").is_none());
         // a session that is not a team lead adds nothing
         assert_eq!(

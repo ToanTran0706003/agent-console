@@ -6,6 +6,9 @@
 //! - a worker is never in Bypass, and a lead's tokens are revoked BEFORE its team directory is removed;
 //! - the token reaches the agent through its owner-only files and the child's own environment, never `std::env`;
 //! - a request that times out, is denied, or whose lead ended is DENIED, never allowed;
+//! - what one lead can make the app hold is capped: calls waiting, workers queued, calls remembered; after the user
+//!   denies a request the lead is not asked about again for a while;
+//! - the title and task the user reads are the ones the worker gets, without control or bidi-override characters;
 //! - tokens, task text and request bodies are never logged.
 //!
 //! Lock order: `ChatRuntime` holds an agent's `state` lock while it reports that agent's exit (`lead_exited`), so no
@@ -54,6 +57,19 @@ const ATTACH_GRACE: Duration = Duration::from_secs(60);
 const DENIED: &str = "denied by the user";
 /// After the user denies a request, the lead's new requests are denied for this long without asking again.
 const DENY_COOLDOWN: Duration = Duration::from_secs(30);
+/// Calls of one lead that may wait at the same time, for the user or for the call they repeat.
+const MAX_WAITING: u32 = 8;
+/// Workers of one lead that may wait in the queue.
+const MAX_QUEUED: usize = 32;
+/// Calls of one lead kept to recognise a repeated call.
+const MAX_ATTEMPTS: usize = 64;
+/// The notice key (UI text) a lead's start is refused with when its project already defines a server of the team's
+/// name.
+const MCP_NAME_TAKEN: &str = "notice.team_mcp_name_taken";
+/// The notice key (UI text) a lead is told that a queued worker could not start; the handle follows after a `|`.
+const WORKER_START_FAILED: &str = "notice.team_worker_start_failed";
+/// The largest `.mcp.json` that is read. A bigger one cannot be checked.
+const MCP_JSON_MAX: u64 = 1 << 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -162,6 +178,10 @@ struct State {
     queue: Vec<Queued>,
     /// Workers admitted and being created, per lead: they count against the limits before they run.
     starting: HashMap<String, u32>,
+    /// Calls waiting for the user or for the call they repeat, per lead: a lead has only so many places.
+    waiting: HashMap<String, u32>,
+    /// Until when the user's last "no" to a lead holds: its new requests are denied without a question.
+    cooldown: HashMap<String, Instant>,
     attempts: Vec<Attempt>,
     next_attempt: u64,
 }
@@ -196,6 +216,27 @@ impl State {
             !(t.lead_id == lead_id && matches!(&t.outcome, Some(Ok(h)) if h == handle))
         });
     }
+
+    /// The lead's agent is gone, or another agent took its place: what it waits for leaves the list without an answer,
+    /// which denies it, and what it had queued is dropped. The user's last "no" was to that agent.
+    fn clear_lead(&mut self, lead_id: &str) {
+        self.requests.retain(|r| r.lead_id != lead_id);
+        self.queue.retain(|q| q.lead_id != lead_id);
+        self.cooldown.remove(lead_id);
+    }
+
+    fn counts(&mut self, count: Count) -> &mut HashMap<String, u32> {
+        match count {
+            Count::Starting => &mut self.starting,
+            Count::Waiting => &mut self.waiting,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Count {
+    Starting,
+    Waiting,
 }
 
 enum Begin {
@@ -207,29 +248,32 @@ enum Begin {
 }
 
 enum Verdict<'a> {
-    Start(Reserved<'a>),
+    Start(Held<'a>),
     Queued(usize),
 }
 
-/// A slot taken for a worker that is being created; given back when dropped, whatever happens.
-struct Reserved<'a> {
+/// One of a lead's places, taken for something that goes on (a worker being created, a call waiting) and given back
+/// when dropped, whatever happens. Never create or drop one while `State` is locked.
+struct Held<'a> {
     team: &'a TeamService,
     lead_id: String,
+    count: Count,
 }
 
-impl Drop for Reserved<'_> {
+impl Drop for Held<'_> {
     fn drop(&mut self) {
         let mut state = self.team.lock();
-        if let Some(count) = state.starting.get_mut(&self.lead_id) {
-            *count -= 1;
-            if *count == 0 {
-                state.starting.remove(&self.lead_id);
+        let counts = state.counts(self.count);
+        if let Some(held) = counts.get_mut(&self.lead_id) {
+            *held -= 1;
+            if *held == 0 {
+                counts.remove(&self.lead_id);
             }
         }
     }
 }
 
-type Picked<'a> = (Queued, Reserved<'a>);
+type Picked<'a> = (Queued, Held<'a>);
 
 /// What a team lead is started with besides what every chat agent gets: command-line arguments, and environment
 /// pairs for the child process only.
@@ -385,6 +429,13 @@ impl TeamService {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn deny_cooldown(&self) -> Duration {
+        *self
+            .deny_cooldown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Testing seam: how long a spawn request waits for the user.
     #[cfg(any(test, feature = "testing"))]
     pub fn set_confirm_wait(&self, wait: Duration) {
@@ -430,6 +481,20 @@ impl TeamService {
             check_mcp_name(Path::new(&lead.cwd))?;
         }
         let port = self.ensure_server()?;
+        // A lead that is still live is started again before its old agent's end was reported (a wake that overtook the
+        // end of a sleep): what the old agent waits for and queued is not the new agent's. Its token goes below.
+        let replaced = {
+            let mut state = self.lock();
+            let replaced = state.live.contains(&lead.id);
+            if replaced {
+                state.clear_lead(&lead.id);
+                self.changed.notify_all();
+            }
+            replaced
+        };
+        if replaced {
+            self.emit_changed(&lead.id);
+        }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
         let token = self.tokens.issue(&lead.id, true);
         let files = match launch::write_files(&TeamEndpoint {
@@ -466,8 +531,7 @@ impl TeamService {
             let mut state = self.lock();
             state.live.remove(lead_id);
             // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
-            state.requests.retain(|r| r.lead_id != lead_id);
-            state.queue.retain(|q| q.lead_id != lead_id);
+            state.clear_lead(lead_id);
             self.changed.notify_all();
         }
         if let Ok(dir) = launch::session_dir(&self.data_dir, lead_id) {
@@ -521,6 +585,7 @@ impl TeamService {
     /// The user's answer to a spawn request. A request nobody waits for any more (answered, timed out, its lead ended)
     /// is not found.
     pub fn answer_spawn(&self, request_id: &str, allow: bool) -> Result<()> {
+        let cooldown = self.deny_cooldown();
         let lead_id = {
             let mut state = self.lock();
             let at = state
@@ -529,6 +594,12 @@ impl TeamService {
                 .position(|r| r.request_id == request_id)
                 .ok_or_else(|| CoreError::NotFound("spawn request".into()))?;
             let request = state.requests.remove(at);
+            if !allow {
+                // The user said no (a timeout does not count): the same lead is not asked again for a while.
+                state
+                    .cooldown
+                    .insert(request.lead_id.clone(), Instant::now() + cooldown);
+            }
             state.answers.insert(request.request_id, allow);
             self.changed.notify_all();
             request.lead_id
@@ -715,6 +786,22 @@ impl TeamService {
             outcome: None,
             ended: None,
         });
+        // A lead keeps only so many calls: the one that ended longest ago goes (a call in flight is still needed).
+        if state
+            .attempts
+            .iter()
+            .filter(|t| t.lead_id == lead_id)
+            .count()
+            > MAX_ATTEMPTS
+        {
+            if let Some(at) = state
+                .attempts
+                .iter()
+                .position(|t| t.lead_id == lead_id && t.ended.is_some())
+            {
+                state.attempts.remove(at);
+            }
+        }
         Begin::Own(id)
     }
 
@@ -738,6 +825,7 @@ impl TeamService {
 
     /// A repeated call waits for the call in flight and answers what it answered.
     fn attached(&self, lead_id: &str, id: u64) -> Result<Value> {
+        let _place = self.wait_place(lead_id)?;
         let deadline = Instant::now() + self.confirm_wait() + ATTACH_GRACE;
         let mut state = self.lock();
         loop {
@@ -764,6 +852,16 @@ impl TeamService {
     /// S-TEAM-7: asks the user and blocks until the answer, the timeout, or the end of the lead. Only an answer of
     /// allow, to a lead that still runs, returns `Ok`.
     fn confirm(&self, lead_id: &str, a: &CreateWorkerArgs) -> Result<()> {
+        // The user just said no to this lead: it is not asked about again for a while.
+        let cooling = self
+            .lock()
+            .cooldown
+            .get(lead_id)
+            .is_some_and(|until| Instant::now() < *until);
+        if cooling {
+            return Err(CoreError::Invalid(DENIED.into()));
+        }
+        let _place = self.wait_place(lead_id)?;
         let request_id = new_id();
         {
             let mut state = self.lock();
@@ -853,55 +951,76 @@ impl TeamService {
         })
     }
 
-    fn reserve(&self, lead_id: &str) -> Reserved<'_> {
+    fn reserve(&self, lead_id: &str) -> Held<'_> {
         *self.lock().starting.entry(lead_id.into()).or_default() += 1;
-        Reserved {
+        Held {
             team: self,
             lead_id: lead_id.into(),
+            count: Count::Starting,
         }
     }
 
-    /// The next queued worker that may start now, marked as being started, with its slot taken. Entries the limits
-    /// still refuse stay queued with the reason they are refused for now.
+    /// A place among the calls of this lead that wait (for the user, or for the call they repeat). A lead that has
+    /// used them all is refused, so that it cannot fill the screen with questions or hold the app's threads.
+    fn wait_place(&self, lead_id: &str) -> Result<Held<'_>> {
+        let mut state = self.lock();
+        let waiting = state.waiting.entry(lead_id.into()).or_default();
+        if *waiting >= MAX_WAITING {
+            return Err(CoreError::Invalid("too many requests waiting".into()));
+        }
+        *waiting += 1;
+        drop(state);
+        Ok(Held {
+            team: self,
+            lead_id: lead_id.into(),
+            count: Count::Waiting,
+        })
+    }
+
+    /// The next queued worker that may start now, marked as being started, with its slot taken. Every entry the limits
+    /// still refuse stays queued, with the reason it is refused for now.
     fn pick(&self) -> Result<Option<Picked<'_>>> {
         if self.is_stopped() || self.lock().queue.iter().all(|q| q.starting) {
             return Ok(None);
         }
         let settings = self.settings.get()?;
         let _gate = self.gate();
+        // Only ids are copied: the tasks stay where they are until one worker is picked.
         let (waiting, reserved) = {
             let state = self.lock();
-            let waiting: Vec<Queued> = state
+            let waiting: Vec<(String, String)> = state
                 .queue
                 .iter()
                 .filter(|q| !q.starting)
-                .cloned()
+                .map(|q| (q.queue_id.clone(), q.lead_id.clone()))
                 .collect();
             (waiting, state.starting.clone())
         };
         let running = self.running_workers()?;
         let global = running.len() as u32 + reserved.values().sum::<u32>();
-        let of_lead = |lead: &str| {
-            running.iter().filter(|l| l.as_str() == lead).count() as u32
-                + reserved.get(lead).copied().unwrap_or(0)
-        };
+        let mut of_lead: HashMap<&str, u32> = reserved
+            .iter()
+            .map(|(lead, n)| (lead.as_str(), *n))
+            .collect();
+        for lead in &running {
+            *of_lead.entry(lead.as_str()).or_default() += 1;
+        }
         let free_ram_mb = admit::free_ram_mb();
-        let cap = u32::from(settings.team.max_workers_per_session);
+        // The disk is asked about once for each lead, not for each of its waiting workers.
+        let mut disks: HashMap<&str, Option<u64>> = HashMap::new();
         let mut refused = Vec::new();
         let mut chosen = None;
-        let mut from = 0;
-        // `next_admissible` only knows the lead's own cap: the global cap, memory and disk are asked for each entry.
-        while let Some(found) =
-            admit::next_admissible(&waiting[from..], |q| q.lead_id.as_str(), of_lead, cap)
-        {
-            let at = from + found;
-            let entry = &waiting[at];
+        // First come, first served. `admit` asks the lead's own cap first, so an entry of a lead at its cap is refused
+        // with `session_limit` here and does not hold up the entries of other leads.
+        for (queue_id, lead_id) in &waiting {
             let load = Load {
                 running_global: global,
-                running_for_lead: of_lead(&entry.lead_id),
+                running_for_lead: of_lead.get(lead_id.as_str()).copied().unwrap_or(0),
                 terminals_open: 0,
                 free_ram_mb,
-                free_disk_gb: self.free_disk_of(&entry.lead_id, &settings),
+                free_disk_gb: *disks
+                    .entry(lead_id.as_str())
+                    .or_insert_with(|| self.free_disk_of(lead_id, &settings)),
             };
             match admit::admit(
                 &load,
@@ -910,39 +1029,27 @@ impl TeamService {
                 false,
             ) {
                 Admission::Start => {
-                    chosen = Some(entry.clone());
-                    break;
+                    chosen.get_or_insert(queue_id);
                 }
-                Admission::Queue(reason) => {
-                    refused.push((entry.queue_id.clone(), reason));
-                    from = at + 1;
-                }
+                Admission::Queue(reason) => refused.push((queue_id, reason)),
             }
         }
         let mut changed = Vec::new();
         let picked = {
             let mut state = self.lock();
             for (queue_id, reason) in refused {
-                if let Some(q) = state.queue.iter_mut().find(|q| q.queue_id == queue_id) {
+                if let Some(q) = state.queue.iter_mut().find(|q| &q.queue_id == queue_id) {
                     if q.reason != reason {
                         q.reason = reason;
                         changed.push(q.lead_id.clone());
                     }
                 }
             }
-            chosen.filter(|entry| {
+            chosen.and_then(|queue_id| {
                 // `stop` or the end of the lead may have taken it meanwhile.
-                match state
-                    .queue
-                    .iter_mut()
-                    .find(|q| q.queue_id == entry.queue_id)
-                {
-                    Some(q) => {
-                        q.starting = true;
-                        true
-                    }
-                    None => false,
-                }
+                let job = state.queue.iter_mut().find(|q| &q.queue_id == queue_id)?;
+                job.starting = true;
+                Some(job.clone())
             })
         };
         let picked = picked.map(|job| {
@@ -966,7 +1073,7 @@ impl TeamService {
 
     /// Creates the worker's session in a worktree of the lead's branch and hands it its task. The reservation ends as
     /// soon as the worker's agent runs and is counted as running.
-    fn start_job(&self, job: &Queued, reservation: Reserved<'_>) -> Result<()> {
+    fn start_job(&self, job: &Queued, reservation: Held<'_>) -> Result<()> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -1006,13 +1113,14 @@ impl TeamService {
         Ok(())
     }
 
-    /// A worker the lead was told is queued could not be started: the lead's call is long over, so the user is told.
+    /// A worker the lead was told is queued could not be started: the lead's call is long over, so the user is told,
+    /// in the lead's transcript, with a notice key the UI translates. The cause stays in the log.
     fn start_failed(&self, job: &Queued, error: &CoreError) {
         tracing::warn!(%error, handle = %job.handle(), "queued team worker did not start");
-        let message = format!("Team worker {} could not start: {error}", job.handle());
+        let text = format!("{WORKER_START_FAILED}|{}", job.handle());
         if let Err(error) = self
             .sessions
-            .append_event(&job.lead_id, AgentEvent::Error { message })
+            .append_event(&job.lead_id, AgentEvent::Notice { text })
         {
             tracing::debug!(%error, "cannot tell the lead's session");
         }
@@ -1064,6 +1172,13 @@ impl TeamService {
                     if !state.live.contains(&lead.id) {
                         return Err(CoreError::Invalid("the team lead is not running".into()));
                     }
+                    if state.queue.iter().filter(|q| q.lead_id == lead.id).count() >= MAX_QUEUED {
+                        // Refused: the number it took was never given to the lead.
+                        if let Some(team) = state.teams.get_mut(&lead.id) {
+                            team.numbers.remove(&n);
+                        }
+                        return Err(CoreError::Invalid("team queue is full".into()));
+                    }
                     state.queue.push(Queued {
                         reason,
                         ..job.clone()
@@ -1088,6 +1203,12 @@ impl TeamService {
 
 impl TeamOps for TeamService {
     fn create_worker(&self, lead_id: &str, a: CreateWorkerArgs) -> Result<Value> {
+        // What the user reads is what the worker gets: the agent's text is cleaned once, here.
+        let a = CreateWorkerArgs {
+            title: clean(&a.title, false),
+            task: clean(&a.task, true),
+            ..a
+        };
         let lead = self.live_lead(lead_id)?;
         match self.begin(lead_id, &a) {
             Begin::Reuse(reply) => Ok(reply),
@@ -1150,9 +1271,16 @@ impl TeamOps for TeamService {
     }
 }
 
-/// Text of the agent as the user reads it and the worker is given it.
-fn clean(text: &str, _multiline: bool) -> String {
-    text.to_owned()
+/// Text of the agent as the user reads it and the worker is given it: no control characters (a task keeps its line
+/// breaks and tabs) and none of the bidi overrides that make text read differently from what it says.
+fn clean(text: &str, multiline: bool) -> String {
+    text.chars()
+        .filter(|c| {
+            let kept_control = multiline && matches!(c, '\n' | '\r' | '\t');
+            (kept_control || !c.is_control())
+                && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect()
 }
 
 fn empty_reply(status: u16) -> HttpReply {
@@ -1204,27 +1332,54 @@ fn title_number(title: &str, lead_creature: &str) -> Option<u32> {
 }
 
 /// A project's own `.mcp.json` that already names a server `ac_team` would inherit the allow rule the lead is started
-/// with (`mcp__ac_team`): the lead does not start.
+/// with (`mcp__ac_team`): the lead does not start. Neither does it when the file cannot be shown to be free of it:
+/// unreadable, too big, or not JSON (the raw text is then searched).
 // ponytail: only this one file is read. Servers of the user's own scope live in ~/.claude.json, which also holds
 // credentials and is never opened here; `claude mcp list` before the first launch would see them.
 fn check_mcp_name(cwd: &Path) -> Result<()> {
-    let mut text = String::new();
-    let read = std::fs::File::open(cwd.join(".mcp.json"))
-        .and_then(|file| file.take(1 << 20).read_to_string(&mut text));
-    if read.is_err() {
-        return Ok(());
-    }
-    let Ok(config) = serde_json::from_str::<Value>(&text) else {
-        return Ok(());
+    let taken = match std::fs::File::open(cwd.join(".mcp.json")) {
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        Ok(file) => {
+            let mut bytes = Vec::new();
+            match file.take(MCP_JSON_MAX + 1).read_to_end(&mut bytes) {
+                Ok(read) if read as u64 <= MCP_JSON_MAX => names_ac_team(&bytes),
+                // too big to be read as a whole, or not readable
+                _ => true,
+            }
+        }
     };
-    if config["mcpServers"].get(mcp::SERVER_NAME).is_some() {
-        return Err(CoreError::Invalid(format!(
-            "The project's .mcp.json already defines an MCP server named {}, which the team feature needs. \
-             Rename it and start the lead again.",
-            mcp::SERVER_NAME
-        )));
+    if taken {
+        return Err(CoreError::Invalid(MCP_NAME_TAKEN.into()));
     }
     Ok(())
+}
+
+/// Whether the text of a `.mcp.json` defines the server `ac_team`, by any name Claude turns into it.
+fn names_ac_team(bytes: &[u8]) -> bool {
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(config) => config["mcpServers"].as_object().is_some_and(|servers| {
+            servers
+                .keys()
+                .any(|name| claude_name(name).eq_ignore_ascii_case(mcp::SERVER_NAME))
+        }),
+        // Not JSON that can be read as a whole: the name may still be in it, written in any of those ways.
+        Err(_) => claude_name(&String::from_utf8_lossy(bytes))
+            .to_ascii_lowercase()
+            .contains(mcp::SERVER_NAME),
+    }
+}
+
+/// How Claude writes a server's name into the names of its tools: every character outside `[A-Za-z0-9_-]` is `_`.
+fn claude_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1275,7 +1430,9 @@ mod tests {
             check_mcp_name(dir.path()).is_err()
         };
         // Claude names the tools of a server after it, every character outside [A-Za-z0-9_-] turned into `_`
-        for name in ["ac_team", "ac.team", "ac team", "ac:team", "ac/team", "AC_TEAM"] {
+        for name in [
+            "ac_team", "ac.team", "ac team", "ac:team", "ac/team", "AC_TEAM",
+        ] {
             assert!(named(name), "{name} is mcp__ac_team to Claude");
         }
         for name in ["ac-team", "ac_teams", "ac__team", "team_ac", "ac", "acteam"] {
@@ -1315,7 +1472,10 @@ mod tests {
     #[test]
     fn text_from_the_agent_loses_control_characters_and_bidi_overrides() {
         // a title is one line of plain text
-        assert_eq!(clean("Fix\u{202E}gnp.exe\u{1b}[31m\0", false), "Fixgnp.exe[31m");
+        assert_eq!(
+            clean("Fix\u{202E}gnp.exe\u{1b}[31m\0", false),
+            "Fixgnp.exe[31m"
+        );
         assert_eq!(clean("a\nb\rc\td", false), "abcd");
         // a task keeps its line breaks and tabs
         assert_eq!(
@@ -1325,7 +1485,10 @@ mod tests {
         for c in ('\u{202A}'..='\u{202E}').chain('\u{2066}'..='\u{2069}') {
             assert_eq!(clean(&format!("x{c}y"), true), "xy", "{c:?}");
         }
-        assert_eq!(clean("Sửa lỗi đăng nhập 😀 — ok", false), "Sửa lỗi đăng nhập 😀 — ok");
+        assert_eq!(
+            clean("Sửa lỗi đăng nhập 😀 — ok", false),
+            "Sửa lỗi đăng nhập 😀 — ok"
+        );
     }
 
     /// A core in which nothing runs, and a team lead with the endpoint the chat runtime would give it.
@@ -1339,8 +1502,9 @@ mod tests {
     fn rig() -> Rig {
         let repo = TestRepo::new();
         let data = tempfile::tempdir().unwrap();
-        let core = Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
-            .unwrap();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
         let project = core
             .projects
             .add(AddProjectInput {

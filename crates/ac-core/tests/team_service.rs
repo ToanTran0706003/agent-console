@@ -387,9 +387,12 @@ fn create_worker_asks_first_by_default() {
         f.workers().is_empty(),
         "nothing starts before the user answers"
     );
-    assert!(f.sink.events().iter().any(
-        |e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.spawn_requests.len() == 1)
-    ));
+    // the UI is told right after the request is listed, not at the same instant: wait for the event
+    wait_for("the UI to be told of the request", || {
+        f.sink.events().iter().any(
+            |e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id && v.spawn_requests.len() == 1),
+        )
+    });
     f.core.team.answer_spawn(&request.request_id, true).unwrap();
     let reply = finish(&call, "the MCP reply");
     assert!(!reply.is_error, "{}", reply.text);
@@ -1166,9 +1169,11 @@ fn deny_cooldown_skips_new_prompt() {
         "{again:?}"
     );
     assert!(
-        !f.sink.events().iter().skip(seen).any(
-            |e| matches!(e, CoreEvent::TeamChanged(v) if !v.spawn_requests.is_empty())
-        ),
+        !f.sink
+            .events()
+            .iter()
+            .skip(seen)
+            .any(|e| matches!(e, CoreEvent::TeamChanged(v) if !v.spawn_requests.is_empty())),
         "the user was asked again"
     );
     assert!(f.workers().is_empty());
@@ -1338,7 +1343,8 @@ fn the_user_reads_and_the_worker_gets_text_without_control_or_bidi_characters() 
         .into_iter()
         .find(|w| w.title.ends_with("-w2"))
         .expect("the queued worker started");
-    assert!(f.transcript(&second.id).iter().any(
-        |e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Do it.\nThenthis.")
-    ));
+    assert!(f
+        .transcript(&second.id)
+        .iter()
+        .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Do it.\nThenthis.")));
 }
