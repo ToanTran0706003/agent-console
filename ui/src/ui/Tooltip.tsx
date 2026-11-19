@@ -23,6 +23,8 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
   const isOpen = useRef(false);
   const pointerFocus = useRef(false);
   const [open, setOpen] = useState(false);
+  const hasContent = content !== null && content !== undefined && content !== "";
+  const visible = open && hasContent;
 
   function cancelTimer() {
     clearTimeout(timer.current);
@@ -30,6 +32,7 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
   }
   function show() {
     cancelTimer();
+    if (!hasContent) return;
     isOpen.current = true;
     setOpen(true);
   }
@@ -49,7 +52,11 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
   }, []);
 
   useEffect(() => {
-    if (!open || !dismissOnEscape) return;
+    if (!hasContent) close();
+  }, [hasContent]);
+
+  useEffect(() => {
+    if (!visible || !dismissOnEscape) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || composing(event)) return;
       event.preventDefault();
@@ -58,10 +65,10 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
     };
     document.addEventListener("keydown", escape, true);
     return () => document.removeEventListener("keydown", escape, true);
-  }, [open, dismissOnEscape]);
+  }, [visible, dismissOnEscape]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     function position() {
       const el = tip.current, trigger = anchor.current;
       if (!el || !trigger) return;
@@ -91,9 +98,9 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     };
-  }, [open, side, content]);
+  }, [visible, side, content]);
 
-  const describedBy = [children.props["aria-describedby"], open ? id : undefined].filter(Boolean).join(" ") || undefined;
+  const describedBy = [children.props["aria-describedby"], visible ? id : undefined].filter(Boolean).join(" ") || undefined;
   return (
     <>
       <span
@@ -105,7 +112,7 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
         onPointerDown={() => { pointerFocus.current = true; }}
         onPointerUp={() => { pointerFocus.current = false; }}
         onPointerEnter={event => {
-          if (event.pointerType === "touch") return;
+          if (!hasContent || event.pointerType === "touch") return;
           cancelTimer();
           timer.current = setTimeout(show, Date.now() - lastClosedAt < 1000 ? 100 : 500);
         }}
@@ -120,7 +127,7 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
       >
         {cloneElement(children, { "aria-describedby": describedBy })}
       </span>
-      {open ? createPortal(<div ref={tip} id={id} role="tooltip" className="tooltip">{content}</div>, document.body) : null}
+      {visible ? createPortal(<div ref={tip} id={id} role="tooltip" className="tooltip">{content}</div>, document.body) : null}
     </>
   );
 }

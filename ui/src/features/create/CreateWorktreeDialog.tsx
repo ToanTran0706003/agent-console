@@ -501,7 +501,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
             {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
             {!blank ? (
               <div className={team ? "cw-field" : undefined}>
-                {team ? teamControl : <Tooltip content={t("create.teamHint")}>{teamControl}</Tooltip>}
+                <Tooltip content={team ? null : t("create.teamHint")}>{teamControl}</Tooltip>
                 <div className={team ? "cw-help" : "sr-only"} id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
               </div>
             ) : null}

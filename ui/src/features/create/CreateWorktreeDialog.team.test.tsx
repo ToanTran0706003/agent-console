@@ -24,6 +24,22 @@ const teamCheckbox = () => screen.getByRole("checkbox", { name: "Nhóm agent" })
 const lastCreate = (api: ReturnType<typeof renderWithApi>["api"]) =>
   api.calls.filter(c => c.name === "sessionCreate").at(-1)!.args[0] as CreateSessionInput;
 
+test("team_checkbox_keeps_focus_when_toggled", async () => {
+  const { user } = await openDialog();
+  const checkbox = teamCheckbox();
+  const hintId = checkbox.getAttribute("aria-describedby");
+  act(() => checkbox.focus());
+  await user.keyboard(" ");
+  expect(checkbox).toHaveFocus();
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAttribute("aria-describedby", hintId);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.keyboard(" ");
+  expect(checkbox).toHaveFocus();
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toHaveAttribute("aria-describedby", hintId);
+});
+
 test("team_hint_shows_only_when_checked", async () => {
   const { user } = await openDialog();
   let checkbox = teamCheckbox();
@@ -47,7 +63,7 @@ test("team_hint_shows_only_when_checked", async () => {
   expect(document.getElementById(hintId)).toHaveClass("cw-help");
   expect(document.getElementById(hintId)).not.toHaveClass("sr-only");
   expect(document.getElementById(hintId)).toBeVisible();
-  expect(checkbox.closest(".tooltip-trigger")).toBeNull();
+  expect(checkbox.closest(".tooltip-trigger")).not.toBeNull();
   await user.hover(checkbox.closest("label")!);
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.unhover(checkbox.closest("label")!);
