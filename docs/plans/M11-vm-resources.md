@@ -266,12 +266,12 @@ S-VM-5 says what they hold:
 - the WSL version and the `.wslconfig` limits (memory, processors, swap);
 - Docker CPU / memory limits per container and of the engine VM.
 
-- [ ] **Failing tests:** (`// S-VM-5`)
+- [x] **Failing tests:** (`// S-VM-5`)
   - `virt_classify_table` (VBS on + bare metal is not Hyper-V);
   - `parse_wslconfig`;
   - `parse_os_reg`;
   - `docker_info_json` (a fixture).
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::info`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::info`; `npm run check`.
 
 ### Task M11-T03 (R): PDH per-core CPU and network rates
 > NOTE (T01 review): T01's `Sample.swap_used_mb` is only an upper estimate (commit charge minus RAM in use). T03 also reads `\Paging File(_Total)\% Usage` (test `page_file_pct_some_on_windows`); T04 sets `swap_used_mb = swap_total_mb * pct / 100` when it is known.
