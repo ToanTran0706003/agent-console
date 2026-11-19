@@ -232,16 +232,24 @@ pub(crate) fn command_spec(
 }
 
 /// Chat protocol arguments are controlled by the adapters, never by terminal launch settings.
+/// `team_args` are the endpoint arguments of a team lead (empty for every other session, whose command line is then
+/// exactly what it was before teams); `team_worker` keeps a team worker from ever being put in bypass.
 pub(crate) fn chat_agent(
     settings: &Settings,
     agent: AgentKind,
     opts: SpawnOptions,
     on_inbound: InboundFn,
+    team_args: Vec<String>,
+    team_worker: bool,
 ) -> Result<Box<dyn AgentHandle>> {
-    let args = launch_args(settings, agent, SessionMode::Chat);
+    let mut args = launch_args(settings, agent, SessionMode::Chat);
+    args.extend(team_args);
     match agent {
         AgentKind::Claude => Ok(Box::new(ClaudeHandle::spawn_with_args(
-            opts, on_inbound, args,
+            opts,
+            on_inbound,
+            args,
+            team_worker,
         )?)),
         AgentKind::Codex => Ok(Box::new(CodexHandle::spawn_with_args(
             opts, on_inbound, args,

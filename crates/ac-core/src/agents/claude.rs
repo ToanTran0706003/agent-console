@@ -402,7 +402,8 @@ pub fn encode_set_permission_mode(request_id: &str, mode: PermissionMode) -> Str
 
 /// The command line of the CLI. `--allow-dangerously-skip-permissions` only makes bypass possible later: without it the
 /// CLI refuses `set_permission_mode bypassPermissions` (`bypass_not_launched`); the mode itself is `--permission-mode`.
-fn spawn_args(opts: &SpawnOptions) -> Vec<String> {
+/// A team worker (`team_worker`) never gets the flag: nothing can put it in bypass, whatever the lead asks (S-TEAM-5).
+fn spawn_args(opts: &SpawnOptions, team_worker: bool) -> Vec<String> {
     let mode = match opts.permission_mode {
         PermissionMode::Ask => "manual",
         other => mode_name(other),
@@ -424,6 +425,9 @@ fn spawn_args(opts: &SpawnOptions) -> Vec<String> {
     .into_iter()
     .map(str::to_owned)
     .collect();
+    if team_worker {
+        args.retain(|arg| arg != "--allow-dangerously-skip-permissions");
+    }
     if let Some(model) = &opts.model {
         args.extend(["--model".into(), model.clone()]);
     }
@@ -560,13 +564,14 @@ impl ClaudeHandle {
     }
 
     pub fn spawn(opts: SpawnOptions, on_inbound: super::InboundFn) -> Result<ClaudeHandle> {
-        Self::spawn_with_args(opts, on_inbound, Vec::new())
+        Self::spawn_with_args(opts, on_inbound, Vec::new(), false)
     }
 
     pub(crate) fn spawn_with_args(
         opts: SpawnOptions,
         on_inbound: super::InboundFn,
         extra_args: Vec<String>,
+        team_worker: bool,
     ) -> Result<ClaudeHandle> {
         use std::sync::{Arc, Mutex};
         let pending = Arc::new(Mutex::new(HashMap::new()));
@@ -579,7 +584,7 @@ impl ClaudeHandle {
         let reader_initialized = initialized.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
-        let mut args = spawn_args(&opts);
+        let mut args = spawn_args(&opts, team_worker);
         args.extend(extra_args);
         let mut env = opts
             .account
@@ -1592,7 +1597,7 @@ mod tests {
             (PermissionMode::Plan, "plan"),
             (PermissionMode::Bypass, "bypassPermissions"),
         ] {
-            let args = spawn_args(&spawn_options(mode));
+            let args = spawn_args(&spawn_options(mode), false);
             assert_eq!(value_of(&args, "--permission-mode"), Some(flag), "{mode:?}");
             // without this flag the CLI refuses to switch to bypass later (error bypass_not_launched)
             assert!(
@@ -1600,6 +1605,18 @@ mod tests {
                     .any(|a| a == "--allow-dangerously-skip-permissions"),
                 "{mode:?}: {args:?}"
             );
+        }
+    }
+    // S-TEAM-5
+    #[test]
+    fn a_team_worker_never_gets_the_bypass_flag_and_keeps_every_other_argument() {
+        for mode in [PermissionMode::Ask, PermissionMode::AcceptEdits, PermissionMode::Plan] {
+            let options = spawn_options(mode);
+            let worker = spawn_args(&options, true);
+            assert!(!worker.iter().any(|a| a == "--allow-dangerously-skip-permissions"));
+            let mut rest = spawn_args(&options, false);
+            rest.retain(|a| a != "--allow-dangerously-skip-permissions");
+            assert_eq!(worker, rest, "{mode:?}");
         }
     }
     // S-PM-1
