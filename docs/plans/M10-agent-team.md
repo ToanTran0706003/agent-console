@@ -683,6 +683,13 @@ impl TeamOps for TeamService { /* create_worker, stop here; send/wait/status in 
 
 Workers get no team args. A non-team session never calls `lead_launch`.
 
+**Review round 1 (security and code review of T14):** per lead at most 8 calls waiting, 32 queued workers and 64
+remembered calls; after the user denies a request the lead is denied without a question for 30 s; `QueuedWorker.reason`
+is refreshed for every entry on every tick; the title and task lose control and bidi-override characters before the user
+reads them and the worker gets them; the project's `.mcp.json` check names like Claude does and fails closed. New
+notice keys (the UI lead writes the strings): `notice.team_worker_start_failed|<handle>` (a Notice in the lead's
+transcript; the part after `|` is the `{handle}` parameter) and `notice.team_mcp_name_taken` (the lead's start Error).
+
 - [x] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
   - `// S-TEAM-13` `non_team_session_starts_no_listener`;
   - `non_team_spawn_args_unchanged`;
