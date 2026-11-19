@@ -1759,13 +1759,16 @@ mod tests {
     #[ignore = "live: needs AC_LIVE=1 and a running WSL distro"]
     fn live_probe_argv_roundtrip_wsl() {
         if std::env::var("AC_LIVE").as_deref() != Ok("1") {
+            eprintln!("live_probe_argv_roundtrip_wsl: skipped, AC_LIVE is not 1");
             return;
         }
         // `-l -q --running` starts nothing; when no distro runs there is nothing to test
         let Some(distro) = read_wsl_running().and_then(|l| l.into_iter().find(|d| valid_target(d)))
         else {
+            eprintln!("live_probe_argv_roundtrip_wsl: skipped, no WSL distro is running");
             return;
         };
+        eprintln!("live_probe_argv_roundtrip_wsl: through the running distro {distro}");
         let mut command = proc::cmd("wsl.exe");
         command.args([
             "-d",

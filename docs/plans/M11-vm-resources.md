@@ -368,7 +368,15 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - `stopped_distro_never_probed`;
   - `docker_stats_json`;
   - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex`, `probe_script_reads_only_proc_df_ss`
-    (names proposed by T00; the dev may rename them in this block before the red tests).
+    (names proposed by T00; the dev may rename them in this block before the red tests);
+  - part B (`monitor/service.rs`, a pretend host, no WSL): `probe_starts_on_lease_and_stops_after`,
+    `probe_not_restarted_while_not_running`, `probe_restarts_only_after_a_read_that_lists_the_distro`,
+    `probe_that_cannot_start_waits_for_the_next_read`, `stopped_distro_never_spawned`,
+    `failed_running_read_starts_nothing`, `service_runs_probes_on_its_tick`; `probe_child_drop_ends_the_process`
+    (a real cmd + ping tree, Windows);
+  - security review: `read_blocks_splits_stream_and_resyncs`, `oversize_block_dropped`, `parsers_take_at_most_256`,
+    `host_numbers_are_clamped`, `list_hides_docker_desktop_rows_already_in_the_db` (`tests/hosts.rs`); the live
+    `live_probe_argv_roundtrip_wsl` is `#[ignore]` (`AC_LIVE=1`, a distro that already runs).
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
 **Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.
