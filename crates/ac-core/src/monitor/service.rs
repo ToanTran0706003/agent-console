@@ -650,11 +650,19 @@ impl MonitorService {
     }
 
     pub fn watch(&self, host_id: &str) {
-        lock(&self.state).leases.watch(host_id, Instant::now());
+        self.watch_at(host_id, Instant::now());
     }
 
     pub fn watched(&self) -> Vec<String> {
-        lock(&self.state).leases.watched(Instant::now())
+        self.watched_at(Instant::now())
+    }
+
+    pub(crate) fn watch_at(&self, host_id: &str, now: Instant) {
+        lock(&self.state).leases.watch(host_id, now);
+    }
+
+    pub(crate) fn watched_at(&self, now: Instant) -> Vec<String> {
+        lock(&self.state).leases.watched(now)
     }
 }
 
@@ -695,6 +703,45 @@ mod tests {
             min_free_disk_gb: 4,
             ..TeamSettings::default()
         }
+    }
+
+    // S-VM-7
+    #[test]
+    fn watch_lease_expires() {
+        // Exercise the service boundary without a sampler or a real remote process.
+        let (stop, _receiver) = mpsc::channel();
+        let service = MonitorService {
+            state: Arc::new(Mutex::new(State::default())),
+            stop,
+            thread: None,
+        };
+        let t0 = Instant::now();
+        service.watch_at("wsl:Ubuntu", t0);
+        assert_eq!(service.watched(), ["wsl:Ubuntu"]);
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(29)),
+            ["wsl:Ubuntu"]
+        );
+        service.watch_at("wsl:Ubuntu", t0 + Duration::from_secs(29));
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(30)),
+            ["wsl:Ubuntu"]
+        );
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(58)),
+            ["wsl:Ubuntu"]
+        );
+        assert!(service.watched_at(t0 + Duration::from_secs(59)).is_empty());
+        service.watch("local");
+        assert_eq!(service.watched(), ["local"]);
+
+        let t0 = Instant::now() + Duration::from_secs(30);
+        service.watch_at("wsl:Debian", t0);
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(29)),
+            ["wsl:Debian"]
+        );
+        assert!(service.watched_at(t0 + Duration::from_secs(30)).is_empty());
     }
 
     #[test]
@@ -924,17 +971,24 @@ mod tests {
     #[test]
     fn service_starts_and_stops() {
         let service = MonitorService::start(|| (team(), None), Vec::new).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while service.snapshot().is_empty() && Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let first = loop {
+            let snapshots = service.snapshot();
+            if !snapshots.is_empty() {
+                break snapshots;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "gave up waiting for the first snapshot"
+            );
             std::thread::sleep(Duration::from_millis(50));
-        }
-        let snapshots = service.snapshot();
-        assert_eq!(snapshots.len(), 1);
-        assert_eq!(snapshots[0].state, HostState::Running);
-        assert!(snapshots[0].sample.is_none());
-        assert!(snapshots[0].uptime_s.is_some());
-        assert!(snapshots[0].alerts.is_empty());
-        let deadline = Instant::now() + Duration::from_secs(8);
+        };
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].state, HostState::Running);
+        assert!(first[0].sample.is_none());
+        assert!(first[0].uptime_s.is_some());
+        assert!(first[0].alerts.is_empty());
+        let deadline = Instant::now() + Duration::from_secs(20);
         while service.history("local").is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }

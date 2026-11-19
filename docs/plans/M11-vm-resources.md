@@ -402,11 +402,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - `host_info(host_id) -> HostInfo`;
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
-- [ ] **Failing tests:**
+> NOTE (lead): `monitor_sessions` / `SessionUsage` are outside T07; M11-T05 adds the type, command, FakeApi implementation and test.
+> NOTE (lead): `Core.monitor` starts lazily on the first monitor call. Sampler callbacks capture independent `Arc<SettingsService>` / `Arc<HostService>` handles, never a Core lock: settings supply current Team limits and the worktree-root drive mount (`PathBuf` prefix, unknown → `None`); `HostService::list()` supplies every WSL row as (`wsl:<distro>`, distro), including disabled rows (Docker Desktop rows are already hidden).
+
+- [x] **Failing tests:**
   - `fake_monitor_snapshot_shape`;
   - `statusbar_defaults_include_show_monitor`;
   - `// S-VM-7` `watch_lease_expires`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- statusbar_defaults_include_show_monitor watch_lease_expires`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- statusbar_defaults_include_show_monitor watch_lease_expires`;
   `npm --prefix ui test -- src/ipc`; `npm run check`.
 
 ### Task M11-T08 (U): Status bar chips and the sparkline popover

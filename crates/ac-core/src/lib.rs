@@ -39,7 +39,7 @@ pub mod usage;
 pub mod usage_analytics;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 pub use error::{CoreError, Result};
 pub use sessions::hooks::spawn::terminal_available_shells;
@@ -68,6 +68,7 @@ use usage::UsageTracker;
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
+    monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
     pub db: Arc<Db>,
     pub accounts: Arc<AccountService>,
     pub settings: Arc<SettingsService>,
@@ -93,6 +94,69 @@ pub struct Core {
 }
 
 impl Core {
+    /// Starts the sampler only when monitoring is first used. Its callbacks own service Arcs,
+    /// never Core or its initialization lock, so joining the sampler cannot deadlock on Core.
+    pub fn monitor(&self) -> Result<&monitor::service::MonitorService> {
+        self.monitor
+            .get_or_init(|| {
+                let settings = self.settings.clone();
+                let hosts = self.hosts.clone();
+                monitor::service::MonitorService::start(
+                    move || match settings.get() {
+                        Ok(settings) => {
+                            let mount = settings.worktree_root.as_deref().and_then(worktree_drive);
+                            (settings.team, mount)
+                        }
+                        Err(error) => {
+                            tracing::warn!("could not read monitor settings: {error}");
+                            (Default::default(), None)
+                        }
+                    },
+                    move || match hosts.list() {
+                        Ok(hosts) => hosts
+                            .into_iter()
+                            .filter_map(|host| {
+                                if host.kind == model::HostKind::Wsl {
+                                    host.distro.map(|distro| (format!("wsl:{distro}"), distro))
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect(),
+                        Err(error) => {
+                            tracing::warn!("could not read monitor hosts: {error}");
+                            Vec::new()
+                        }
+                    },
+                )
+            })
+            .as_ref()
+            .map_err(|error| std::io::Error::new(error.kind(), error.to_string()).into())
+    }
+
+    pub fn monitor_snapshot(&self) -> Result<Vec<monitor::HostSnapshot>> {
+        Ok(self.monitor()?.snapshot())
+    }
+
+    pub fn monitor_history(&self, host_id: &str) -> Result<Vec<monitor::Sample>> {
+        Ok(self.monitor()?.history(host_id))
+    }
+
+    pub fn monitor_watch(&self, host_id: &str) -> Result<()> {
+        self.monitor()?.watch(host_id);
+        Ok(())
+    }
+
+    /// Blocking: callers must keep the local OS probes off async workers.
+    pub fn host_info(&self, host_id: &str) -> Result<monitor::HostInfo> {
+        if host_id != "local" {
+            return Err(CoreError::Invalid(
+                "host info is only available for this computer for now".into(),
+            ));
+        }
+        Ok(monitor::info::local_host_info())
+    }
+
     /// Answers a held terminal hook first, then an existing chat request.
     pub fn answer_permission(
         &self,
@@ -282,6 +346,7 @@ impl Core {
             pty.clone(),
         );
         let core = Core {
+            monitor: OnceLock::new(),
             cleanup,
             db,
             accounts,
@@ -479,6 +544,67 @@ impl Drop for Core {
         self.team.shutdown();
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
+        }
+    }
+}
+
+/// UNC, relative and unset worktree roots have no Windows drive mount.
+fn worktree_drive(root: &str) -> Option<String> {
+    let root = PathBuf::from(root);
+    match root.components().next() {
+        Some(std::path::Component::Prefix(prefix)) => match prefix.kind() {
+            std::path::Prefix::Disk(drive) | std::path::Prefix::VerbatimDisk(drive) => {
+                Some(format!("{}:", char::from(drive).to_ascii_uppercase()))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod monitor_tests {
+    use super::*;
+
+    #[test]
+    fn monitor_is_lazy_and_core_watch_uses_the_same_service() {
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
+        assert!(core.monitor.get().is_none());
+        assert_eq!(
+            core.host_info("wsl:Ubuntu").unwrap_err().to_string(),
+            "host info is only available for this computer for now"
+        );
+        assert!(core.monitor.get().is_none());
+        core.host_info("local").unwrap();
+        assert!(core.monitor.get().is_none());
+        core.monitor_watch("local").unwrap();
+        let service = core.monitor().unwrap();
+        assert!(std::ptr::eq(service, core.monitor().unwrap()));
+        assert_eq!(service.watched(), ["local"]);
+        assert!(core.monitor_history("missing").unwrap().is_empty());
+        assert!(core
+            .monitor_snapshot()
+            .unwrap()
+            .iter()
+            .all(|s| s.host_id == "local"));
+        core.shutdown();
+        drop(core);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn monitor_worktree_drive_uses_windows_prefix() {
+        for (root, expected) in [
+            (r"C:\work\trees", Some("C:")),
+            ("d:/work/trees", Some("D:")),
+            (r"\\?\E:\work\trees", Some("E:")),
+            (r"\\server\share\trees", None),
+            (r"\\?\UNC\server\share", None),
+            ("relative/path", None),
+            ("", None),
+        ] {
+            assert_eq!(worktree_drive(root).as_deref(), expected, "{root}");
         }
     }
 }

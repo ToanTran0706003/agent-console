@@ -45,7 +45,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
     enter_queues: true, scroll_on_send: true, mark_new: true,
   },
   appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300, minimize_to_tray_on_close: false },
-  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true, show_monitor: true },
   notifications: { enabled: true, suppress_when_focused: true, session_error: true, session_exited: true },
   general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
   quick_commands: { items: [] },
@@ -85,6 +85,9 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
+  monitorHistory: Record<string, import("../bindings/Sample").Sample[]>;
+  localHostInfo: import("../bindings/HostInfo").HostInfo;
   teamQueued?: QueuedWorker[];
   teamRequests?: SpawnRequest[];
   dbConnections: DbConnection[];
@@ -339,6 +342,11 @@ function seedSessions(projects: Project[]): Session[] {
 
 /** `settings` equals the Rust `Settings::default()`. */
 export function defaultSeed(): Seed {
+  const now = Date.now();
+  const history = Array.from({ length: 720 }, (_, i) => ({
+    at_ms: now - (719 - i) * 5000, cpu_pct: 18 + 7 * Math.sin(i / 20),
+    ram_used_mb: 12_288, ram_total_mb: 32_768, swap_used_mb: 512, swap_total_mb: 8192,
+  }));
   const projects = [
     project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
@@ -351,6 +359,24 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    monitorSnapshots: [
+      {
+        host_id: "local", state: "running", sample: history[719]!,
+        per_core: Array.from({ length: 12 }, (_, i) => 12 + i),
+        disks: [{ mount: "C:", free_gb: 180, total_gb: 512 }, { mount: "D:", free_gb: 650, total_gb: 1024 }],
+        net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
+      },
+      {
+        host_id: "wsl:Ubuntu-22.04", state: "stopped", sample: null, per_core: [], disks: [],
+        net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
+      },
+    ],
+    monitorHistory: { local: history },
+    localHostInfo: {
+      os: "Windows 11 Pro (build 26200)", kernel: null, cpu_model: "12-core desktop CPU", cores: 12,
+      ram_total_mb: 32_768, ip: "192.0.2.10", virt: "bare_metal", wsl_version: "2.7.8.0",
+      wslconfig: null, docker: null,
+    },
     settings: {
       default_branch_prefix: "git_username",
       language: "vi",

@@ -16,6 +16,9 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostSnapshot } from "../bindings/HostSnapshot";
+import type { Sample } from "../bindings/Sample";
+import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { Repo } from "../bindings/Repo";
@@ -241,6 +244,28 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  readonly monitorLeases = new Map<string, number>();
+
+  async monitorSnapshot(): Promise<HostSnapshot[]> {
+    this.log("monitorSnapshot");
+    return structuredClone(this.seed.monitorSnapshots);
+  }
+
+  async monitorHistory(hostId: string): Promise<Sample[]> {
+    this.log("monitorHistory", hostId);
+    return structuredClone(this.seed.monitorHistory[hostId] ?? []);
+  }
+
+  async hostInfo(hostId: string): Promise<HostInfo> {
+    this.log("hostInfo", hostId);
+    if (hostId !== "local") throw new Error("host info is only available for this computer for now");
+    return structuredClone(this.seed.localHostInfo);
+  }
+
+  async monitorWatch(hostId: string): Promise<void> {
+    this.log("monitorWatch", hostId);
+    this.monitorLeases.set(hostId, Date.now() + 30_000);
+  }
   private sessionsCreated = 0;
   private readonly trackingSince = new Date().toISOString();
   private readonly reportedAgentModels = new Map<AgentKind, Map<string, AgentModel>>();

@@ -82,10 +82,10 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   await user.click(screen.getByRole("radio", { name: "Remaining" }));
   await user.click(screen.getByRole("switch", { name: "Show Claude chip" }));
   await user.click(screen.getByRole("switch", { name: "Show Codex chip" }));
-  expect(api.seed.settings.statusbar).toEqual({ usage_display: "remaining", show_claude: false, show_codex: false });
+  expect(api.seed.settings.statusbar).toEqual({ usage_display: "remaining", show_claude: false, show_codex: false, show_monitor: true });
   for (const call of api.calls.filter(call => call.name === "settingsSet")) {
     const patch = call.args[0] as Record<string, object>;
-    for (const key of Object.keys(patch)) expect(Object.keys(patch[key]!)).toHaveLength(key === "appearance" ? 6 : 3);
+    for (const key of Object.keys(patch)) expect(Object.keys(patch[key]!)).toHaveLength(key === "appearance" ? 6 : 4);
   }
   await user.click(cache);
   expect(screen.queryByRole("radiogroup", { name: "Timer duration" })).toBeNull();
