@@ -301,13 +301,13 @@ export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidd
   - `needs.allow`, `needs.deny`, `needs.next`, `needs.open`;
   - `needs.from` "{project} · {session}".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 3 needing you (including an unread finished turn): count = 3, in order;
   - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
   - `letters_typed_elsewhere_do_nothing`;
   - `hidden_when_nothing_needs_you`.
   - They fail because the component does not exist.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs`; `npm run check`.
 
 ### Task M10-T04 (R): Team settings, project "ask before worker", `PendingPermission.risky`
 
@@ -361,11 +361,11 @@ pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::P
 - `aria-live="polite"` on the newest step line.
 - Strings: `task.steps` "{n} bước", `task.readOnly` "Chạy bên trong phiên chính · chỉ xem".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-2` `task_steps_stay_inside_their_card` (group.test.ts, from the fixture events);
   - `running_card_shows_last_three_steps`;
   - `failed_step_marked`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 ### Task M10-T06 (U): "Agent team" in the create dialog
 
@@ -408,14 +408,14 @@ export function MeetingView({ leadId }: { leadId: string }): JSX.Element
   and a CSS rule in `team.css`.
 - Empty strip text: `team.empty` "Chưa có worker. Phiên chính sẽ tạo worker và sub-agent khi chia việc."
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-3` `click_tile_brings_it_up_and_back`;
   - `keys_1_to_9_and_esc`;
   - `needs_you_tile_comes_first`;
   - `// S-TEAM-3` `short_window_uses_chip_strip` (mock `matchMedia`);
   - `// S-TEAM-13` `no_strip_without_team`;
   - `members.test.ts` `build_members_order`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T08 (U): The queue respects `risky`
 
