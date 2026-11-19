@@ -156,7 +156,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
 | S-TEAM-6 | crates/ac-core/src/sessions/mod.rs::create_worker_stores_role_and_explicit_mode_before_start<br>crates/ac-core/src/team/launch.rs::session_dir_rejects_invalid_ids<br>crates/ac-core/src/team/launch.rs::writing_and_removing_reject_invalid_session_paths<br>crates/ac-core/src/team/launch.rs::worker_mode_table<br>crates/ac-core/src/team/launch.rs::claude_lead_args_allow_team_tools<br>crates/ac-core/src/team/launch.rs::cleanup_does_not_follow_junctions<br>crates/ac-core/src/team/launch.rs::cleanup_through_junction_keeps_outside_files<br>crates/ac-core/src/team/launch.rs::team_files_are_private_to_owner_and_system<br>crates/ac-core/tests/session_modes.rs::worker_refuses_bypass |
 | S-TEAM-7 | crates/ac-core/src/settings_blocks/project.rs::project_workflow_team_confirm_defaults_to_ask |
-| S-TEAM-8 | crates/ac-core/src/settings.rs::team_settings_defaults_and_bounds |
+| S-TEAM-8 | crates/ac-core/src/admit.rs::per_session_cap_queues_fifth<br>crates/ac-core/src/admit.rs::global_cap_fifo_across_projects<br>crates/ac-core/src/admit.rs::fair_queue_skips_capped_lead<br>crates/ac-core/src/admit.rs::low_memory_queues<br>crates/ac-core/src/admit.rs::low_disk_queues<br>crates/ac-core/src/admit.rs::terminal_counts_toward_max_terminals<br>crates/ac-core/src/admit.rs::probes_return_some_on_windows<br>crates/ac-core/src/settings.rs::team_settings_defaults_and_bounds |
 | S-TEAM-9 | **ACCEPTED GAP**: Accepted gap: planned in M10-T15 |
 | S-TEAM-10 | crates/ac-core/tests/recovery.rs::workers_not_resumed_after_restart_get_notice<br>crates/ac-core/tests/recovery.rs::worker_recovery_notice_and_state_roll_back_together<br>crates/ac-core/tests/recovery.rs::worker_recovery_notice_failure_does_not_prevent_open<br>crates/ac-core/tests/sessions.rs::migration_0017_on_db_at_0015<br>crates/ac-core/tests/sessions.rs::deleting_lead_orphans_workers_as_plain_sessions<br>crates/ac-core/tests/sessions.rs::team_role_check_rejects_boss |
 | S-TEAM-11 | **ACCEPTED GAP**: Accepted gap: planned in M10-T15 |
@@ -182,7 +182,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-TEAM-3: Accepted gap: planned in M10-T07
 - S-TEAM-5: Accepted gap: planned in M10-T14
 - S-TEAM-7: Accepted gap: planned in M10-T14
-- S-TEAM-8: Accepted gap: planned in M10-T12
 - S-TEAM-9: Accepted gap: planned in M10-T15
 - S-TEAM-11: Accepted gap: planned in M10-T15
 - S-TEAM-12: Accepted gap: planned in M10-T22

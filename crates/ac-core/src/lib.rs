@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod admit;
 pub mod agents;
 pub mod auth;
 pub mod background;

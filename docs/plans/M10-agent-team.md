@@ -571,7 +571,7 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 ```
 `None` probes never block. A threshold of 0 = off.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-8` `per_session_cap_queues_fifth`;
   - `global_cap_fifo_across_projects`;
   - `fair_queue_skips_capped_lead`;
@@ -579,7 +579,7 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
   - `low_disk_queues`;
   - `terminal_counts_toward_max_terminals`;
   - `probes_return_some_on_windows` (`#[cfg(windows)]`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
 
 ### Task M10-T13 (R): `team::launch`, pure launch rules
 

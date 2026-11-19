@@ -126,7 +126,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M10-T09 Spike S1: ghi lại MCP HTTP của Claude/Codex
 - [x] M10-T10 `team::mcp` JSON-RPC thuần + 5 công cụ
 - [ ] M10-T11 `team::http` cổng loopback + token (review bảo mật)
-- [ ] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
+- [x] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
 - [x] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
 - [ ] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
 - [ ] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
