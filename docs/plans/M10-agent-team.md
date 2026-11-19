@@ -542,7 +542,7 @@ impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Toke
 - MCP replies use `Content-Type: application/json`; `None` → 202.
 - Errors never echo the request or the token.
 
-- [ ] **Failing tests** (tokio, real socket):
+- [x] **Failing tests** (tokio, real socket):
   - `// S-TEAM-5` `rejects_bad_token_with_401`;
   - `binds_loopback_only` (`local_addr().ip().is_loopback()`);
   - `rejects_foreign_host_and_origin`;
@@ -550,7 +550,7 @@ impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Toke
   - `get_is_405`;
   - `token_is_64_hex_and_unique` (1000 issues, no duplicate);
   - `revoked_token_401`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::http`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::http`; `npm run check`.
 
 **Security review required before merge.**
 
