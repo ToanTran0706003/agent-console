@@ -1,0 +1,114 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import App from "../../app/App";
+import type { TranscriptItem } from "../../bindings/TranscriptItem";
+import { FakeApi } from "../../ipc/fake";
+import { defaultSeed } from "../../ipc/seed";
+import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+
+afterEach(() => vi.restoreAllMocks());
+
+async function ready({ team = true, workers = 2, tasks = true } = {}) {
+  const seed = defaultSeed();
+  const lead = seed.sessions.find(s => s.id === "s-wait")!;
+  lead.team = team ? { role: "lead" } : null;
+  lead.unread = false;
+  const items: TranscriptItem[] = [{ seq: 1, at: "2026-11-19T10:00:00Z", event: { type: "task_started", id: "sub", description: "Inspect all files", agent_type: "Explore", background: true } },
+    ...Array.from({ length: 5 }, (_, i): TranscriptItem => ({ seq: i + 2, at: `2026-11-19T10:00:0${i + 1}Z`, event: { type: "task_step", task_id: "sub", id: `step${i}`, tool: "Read", text: `file${i}.ts`, ok: true } })),
+    { seq: 7, at: "2026-11-19T10:00:06Z", event: { type: "task_finished", id: "sub", status: "completed", summary: "All inspected" } }];
+  seed.transcripts[lead.id] = tasks ? items : [];
+  for (let i = 0; i < workers; i++) {
+    const id = `worker${i}`;
+    seed.sessions.push({ ...lead, id, title: `Worker ${i}`, team: { role: "worker", lead_id: lead.id }, state: i === 1 ? "needs_permission" : "working", created_at: `2026-11-19T09:00:0${i}Z` });
+    seed.transcripts[id] = [];
+  }
+  const api = new FakeApi(seed);
+  const rendered = renderWithApi(<App />, api);
+  await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+  act(() => useUi.getState().openSession(lead.id));
+  await screen.findByTestId("chat-body");
+  return { ...rendered, lead, api };
+}
+
+const strip = () => document.querySelector<HTMLElement>(".team-strip")!;
+
+// S-TEAM-3
+test("click_tile_brings_it_up_and_back", async () => {
+  const { user, lead } = await ready();
+  await user.click(await within(strip()).findByRole("button", { name: /Worker 0/ }));
+  expect(useUi.getState().currentSessionId).toBe("worker0");
+  expect(document.querySelector(".team-stage .chat")).toHaveAttribute("aria-label", "Worker 0");
+  await user.click(screen.getByRole("button", { name: "Về phiên chính" }));
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  await user.click(await within(strip()).findByRole("button", { name: /Explore/ }));
+  const stage = document.querySelector<HTMLElement>(".team-stage")!;
+  expect(within(stage).getByText("Sub-agent chạy bên trong phiên chính: chỉ xem, không nhắn riêng được.")).toBeInTheDocument();
+  expect(stage.querySelector(".composer")).toBeNull();
+  for (let i = 0; i < 5; i++) expect(within(stage).getByText(`file${i}.ts`)).toBeInTheDocument();
+  expect(within(stage).getByText("All inspected")).toBeInTheDocument();
+  await user.click(within(strip()).getByRole("button", { name: /Phiên chính/ }));
+  expect(document.querySelector(".team-stage .composer")).not.toBeNull();
+});
+
+test("keys_1_to_9_and_esc", async () => {
+  const { lead } = await ready({ workers: 9, tasks: false });
+  for (let n = 1; n <= 9; n++) {
+    const target = within(strip()).getAllByRole("button")[n - 1]!.getAttribute("data-member-key");
+    fireEvent.keyDown(document.body, { key: String(n) });
+    expect(useUi.getState().currentSessionId).toBe(target);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(useUi.getState().currentSessionId).toBe(lead.id);
+  }
+  const box = screen.getByRole("textbox", { name: "Tin nhắn" });
+  fireEvent.keyDown(box, { key: "1" });
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  act(() => useUi.getState().setPaletteOpen(true));
+  fireEvent.keyDown(document.body, { key: "1" });
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+});
+
+test("needs_you_tile_comes_first", async () => {
+  await ready();
+  expect(within(strip()).getAllByRole("button")[0]).toHaveAccessibleName(/Worker 1/);
+});
+
+// S-TEAM-3
+test("short_window_uses_chip_strip", async () => {
+  const original = window.matchMedia;
+  const listeners = new Set<() => void>();
+  let short = true;
+  vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-height: 799px)" ? {
+    matches: short, media: query, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+  } as MediaQueryList : original(query));
+  await ready();
+  expect(strip()).toHaveClass("team-strip-chips");
+  expect(within(strip()).getAllByRole("button")[0]).toHaveAccessibleName(/Worker 1/);
+  act(() => { short = false; listeners.forEach(fn => fn()); });
+  expect(strip()).not.toHaveClass("team-strip-chips");
+});
+
+// S-TEAM-13
+test("no_strip_without_team", async () => {
+  const { api } = await ready({ team: false, workers: 0, tasks: false });
+  expect(strip()).toBeNull();
+  expect(document.querySelector(".meeting-view")).toBeNull();
+  expect(document.querySelector(".main > .chat")).not.toBeNull();
+  expect(api.calls.filter(c => c.name === "sessionPeek")).toEqual([]);
+});
+
+test("empty_strip_text", async () => {
+  await ready({ workers: 0, tasks: false });
+  expect(await screen.findByText("Chưa có worker. Phiên chính sẽ tạo worker và sub-agent khi chia việc.")).toBeInTheDocument();
+});
+
+test("orphan_worker_keeps_plain_chat", async () => {
+  await ready({ workers: 0, tasks: false });
+  act(() => {
+    const lead = useSessions.getState().byId["s-wait"]!;
+    useSessions.getState().upsert({ ...lead, team: { role: "worker", lead_id: "missing" } });
+  });
+  expect(document.querySelector(".meeting-view")).toBeNull();
+  expect(document.querySelector(".main > .chat")).not.toBeNull();
+});

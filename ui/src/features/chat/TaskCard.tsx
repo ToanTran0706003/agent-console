@@ -6,7 +6,7 @@ import type { TaskBlock } from "./group";
 
 const STATUS_ICON = { completed: "check", failed: "alert", stopped: "stop" } as const;
 
-export function TaskCard({ block }: { block: TaskBlock }) {
+export function TaskCard({ block, expanded = false }: { block: TaskBlock; expanded?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -17,7 +17,7 @@ export function TaskCard({ block }: { block: TaskBlock }) {
   const label = t(backgroundCommand ? "chat.task.command" : "chat.task.agent");
   const backgroundLabel = t(backgroundCommand ? "chat.task.command" : "chat.task.background");
   const running = status === "running";
-  const visibleSteps = stepsOpen ? steps : running ? steps.slice(-3) : [];
+  const visibleSteps = expanded || stepsOpen ? steps : running ? steps.slice(-3) : [];
   const newestStep = steps[steps.length - 1];
 
   return (
@@ -64,7 +64,7 @@ export function TaskCard({ block }: { block: TaskBlock }) {
             ))}
           </div>
           {visibleSteps.length ? <p className="task-read-only">{t("task.readOnly")}</p> : null}
-          {!running || steps.length > 3 ? <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
+          {!expanded && (!running || steps.length > 3) ? <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
             <Icon name={stepsOpen ? "chevd" : "chevr"} size={12} />
             {t("task.steps", { n: steps.length })}
           </button> : null}
@@ -72,11 +72,11 @@ export function TaskCard({ block }: { block: TaskBlock }) {
       ) : null}
       {!running && summary ? (
         <>
-          <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+          {!expanded ? <button type="button" className="btn btn-ghost btn-xs task-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
             <Icon name={open ? "chevd" : "chevr"} size={12} />
             {t(open ? "chat.task.hide" : "chat.task.show")}
-          </button>
-          {open ? <p className="task-summary">{summary}</p> : null}
+          </button> : null}
+          {expanded || open ? <p className="task-summary">{summary}</p> : null}
         </>
       ) : null}
     </div>

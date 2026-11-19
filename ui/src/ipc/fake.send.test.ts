@@ -18,6 +18,35 @@ function watch(api: FakeApi, id: string): AgentEvent[] {
 
 const stateOf = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!.state;
 
+test("team demo creates two workers and a subagent only for a Claude chat lead", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const lead = api.sessions.find(s => s.id === "s-wait")!;
+  lead.team = { role: "lead" };
+  const changed: string[] = [];
+  api.on("session-changed", s => changed.push(s.id));
+  await api.sessionSend(lead.id, "Demo team", [], false);
+  const workers = api.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === lead.id);
+  expect(workers).toHaveLength(2);
+  expect(workers.map(s => [s.title, s.state, s.project_id])).toEqual([
+    ["Worker 1 · Sửa API", "working", lead.project_id], ["Worker 2 · Viết test", "needs_permission", lead.project_id],
+  ]);
+  expect(changed).toEqual(expect.arrayContaining(workers.map(s => s.id)));
+  expect((await api.sessionPeek(workers[1]!.id)).pending_permission).toMatchObject({ tool: "Bash", input_summary: "npm test" });
+  await vi.runAllTimersAsync();
+  expect((await api.sessionOpen(lead.id)).some(i => i.event.type === "task_started")).toBe(true);
+  for (const [agent, mode, team, text] of [
+    ["claude", "chat", null, "team"], ["codex", "chat", { role: "lead" }, "team"],
+    ["claude", "chat", { role: "lead" }, "teammate"],
+  ] as const) {
+    const other = new FakeApi();
+    Object.assign(other.sessions.find(s => s.id === "s-wait")!, { agent, mode, team });
+    await other.sessionSend("s-wait", text, [], false);
+    await vi.runAllTimersAsync();
+    expect(other.sessions.some(s => s.team?.role === "worker")).toBe(false);
+  }
+});
+
 // S-CH-12
 test("a Claude subagent demo streams task events and keeps the session working", async () => {
   vi.useFakeTimers();
