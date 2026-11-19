@@ -23,7 +23,8 @@ pub(crate) fn decode_wsl_output(bytes: &[u8]) -> String {
         .replace('\0', "")
 }
 
-/// Distro names, with CRs and blank lines removed and duplicate names kept once.
+/// Parses the output of `wsl.exe -l -q`: distro names, with CRs and blank lines
+/// removed and duplicate names kept once.
 pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
     let text = decode_wsl_output(bytes);
     let mut names: Vec<String> = Vec::new();

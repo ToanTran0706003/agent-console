@@ -39,7 +39,7 @@ pub fn classify_virt(
 pub fn parse_wslconfig(text: &str) -> WslConfig {
     let mut config = WslConfig::default();
     let mut wsl2 = false;
-    for line in text.lines() {
+    for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.split(['#', ';']).next().unwrap_or_default().trim();
         if line.starts_with('[') {
             wsl2 = line
@@ -156,6 +156,14 @@ pub fn parse_wsl_version(bytes: &[u8]) -> Option<String> {
 pub fn parse_docker_info(json: &str) -> Option<DockerInfo> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let object = value.as_object()?;
+    if object
+        .get("ServerErrors")
+        .and_then(|v| v.as_array())
+        .is_some_and(|errors| !errors.is_empty())
+        || (!object.contains_key("NCPU") && !object.contains_key("MemTotal"))
+    {
+        return None;
+    }
     Some(DockerInfo {
         engine_cpus: object
             .get("NCPU")
@@ -236,15 +244,20 @@ fn primary_ip() -> Option<String> {
 fn docker_info() -> Option<DockerInfo> {
     let docker = crate::proc::resolve_program("docker")?;
     let mut info = parse_docker_info(&capture(&docker, &["info", "--format", "{{json .}}"], 5)?)?;
-    let ids = capture(&docker, &["ps", "-q"], 5)?;
-    let ids: Vec<_> = ids.split_whitespace().collect();
-    if !ids.is_empty() {
-        let args: Vec<_> = std::iter::once("inspect").chain(ids).collect();
-        info.containers = parse_docker_inspect(&capture(&docker, &args, 5)?)?;
+    if let Some(ids) = capture(&docker, &["ps", "-q"], 5) {
+        let ids: Vec<_> = ids.split_whitespace().collect();
+        if !ids.is_empty() {
+            let args: Vec<_> = std::iter::once("inspect").chain(ids).collect();
+            info.containers = capture(&docker, &args, 5)
+                .and_then(|json| parse_docker_inspect(&json))
+                .unwrap_or_default();
+        }
     }
     Some(info)
 }
 
+/// Blocking: runs several one-shot processes (worst case about 25 seconds).
+/// Call off the UI/async thread.
 #[cfg(windows)]
 pub fn local_host_info() -> HostInfo {
     let os = capture(
@@ -268,8 +281,8 @@ pub fn local_host_info() -> HostInfo {
         capture("wsl.exe", &["--version"], 3).and_then(|s| parse_wsl_version(s.as_bytes()));
     let wslconfig = std::env::var_os("USERPROFILE")
         .map(std::path::PathBuf::from)
-        .and_then(|p| std::fs::read_to_string(p.join(".wslconfig")).ok())
-        .map(|s| parse_wslconfig(&s));
+        .and_then(|p| std::fs::read(p.join(".wslconfig")).ok())
+        .map(|bytes| parse_wslconfig(&crate::hosts::decode_wsl_output(&bytes)));
     // The only OS smoke test is permitted to run registry and WSL version probes, never Docker.
     #[cfg(test)]
     let docker = None;
@@ -391,6 +404,10 @@ mod tests {
     // S-VM-5
     #[test]
     fn parse_wslconfig() {
+        assert_eq!(
+            super::parse_wslconfig("\u{feff}[wsl2]\nmemory=2GB").memory_mb,
+            Some(2048)
+        );
         let c = super::parse_wslconfig("[other]\nmemory=1GB\n[wSl2] ; limits\n MEMORY = 8gb # RAM\nprocessors=4\nswap=4096MB\nnetworkingMODE=mirrored\nlocalhostFORWARDING=FALSE\n[other]\nprocessors=99");
         assert_eq!(
             c,
@@ -459,6 +476,27 @@ mod tests {
     // S-VM-5
     #[test]
     fn docker_info_json() {
+        assert!(super::parse_docker_info(
+            r#"{"ServerErrors":["Cannot connect to the Docker daemon"],"ClientInfo":{}}"#
+        )
+        .is_none());
+        assert!(super::parse_docker_info(
+            r#"{"ServerErrors":["Cannot connect to the Docker daemon"],"NCPU":8,"MemTotal":8589934592}"#
+        )
+        .is_none());
+        assert!(super::parse_docker_info(r#"{"ClientInfo":{}}"#).is_none());
+        assert_eq!(
+            super::parse_docker_info(r#"{"NCPU":8,"ServerErrors":[]}"#)
+                .unwrap()
+                .engine_cpus,
+            Some(8)
+        );
+        assert_eq!(
+            super::parse_docker_info(r#"{"MemTotal":2147483648}"#)
+                .unwrap()
+                .engine_mem_mb,
+            Some(2048)
+        );
         // from the Docker docs, not measured (PROTOCOLS Remote hosts, answer 6)
         let info = super::parse_docker_info(r#"{"NCPU":8,"MemTotal":8589934592}"#).unwrap();
         assert_eq!(info.engine_cpus, Some(8));
