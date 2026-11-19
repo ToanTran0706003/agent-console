@@ -12,6 +12,21 @@ const CAPACITY: usize = 720;
 const TICK: Duration = Duration::from_secs(5);
 const LEASE: Duration = Duration::from_secs(30);
 
+/// Called only for ticks after the sampler's baseline collect.
+fn pdh_should_reopen(failures: &mut u8, has_reading: bool) -> bool {
+    *failures = if has_reading {
+        0
+    } else {
+        failures.saturating_add(1)
+    };
+    if *failures >= 3 {
+        *failures = 0;
+        true
+    } else {
+        false
+    }
+}
+
 /// One hour of samples, oldest first, with storage allocated once.
 pub struct Ring(VecDeque<Sample>);
 
@@ -109,11 +124,22 @@ impl State {
         uptime_s: u64,
         (team, mount): (TeamSettings, Option<String>),
     ) {
-        let reading = pdh.unwrap_or_default();
+        let reading = pdh.unwrap_or_else(|| {
+            self.latest
+                .as_ref()
+                .map(|snapshot| PdhReading {
+                    per_core: snapshot.per_core.clone(),
+                    net_rx_bps: snapshot.net_rx_bps,
+                    net_tx_bps: snapshot.net_tx_bps,
+                    page_file_pct: None,
+                })
+                .unwrap_or_default()
+        });
         let sample = prev.and_then(source).map(|(mut sample, next)| {
             *prev = Some(next);
             if let Some(pct) = reading.page_file_pct {
-                sample.swap_used_mb = (sample.swap_total_mb as f64 * f64::from(pct) / 100.0) as u64;
+                sample.swap_used_mb =
+                    (sample.swap_total_mb as f64 * f64::from(pct.clamp(0.0, 100.0)) / 100.0) as u64;
             }
             self.ring.push(sample.clone());
             sample
@@ -124,7 +150,8 @@ impl State {
                 .find(|d| d.mount.eq_ignore_ascii_case(&mount))
                 .map(|d| d.free_gb)
         });
-        let alerts = alerts_from(self.ring.0.iter(), sample.as_ref(), free_disk, &team);
+        let alerts = alerts_from(self.ring.0.iter(), self.ring.0.back(), free_disk, &team);
+        let sample = sample.or_else(|| self.latest.as_ref().and_then(|s| s.sample.clone()));
         self.latest = Some(HostSnapshot {
             host_id: "local".into(),
             state: HostState::Running,
@@ -149,6 +176,7 @@ pub struct MonitorService {
 impl MonitorService {
     /// `deps` supplies current Team settings and the worktree-root drive mount (e.g. `C:`),
     /// or `None` when the drive is unknown. It runs once per tick on the sampler thread.
+    /// It must not take a lock the caller holds while dropping the service: Drop joins that thread.
     pub fn start(
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
     ) -> std::io::Result<Self> {
@@ -161,7 +189,21 @@ impl MonitorService {
                 // PDH handles are not Send: create, use and drop them on this thread.
                 let mut pdh = pdh::PdhSampler::open();
                 let _ = pdh.collect();
+                let mut pdh_failures = 0;
                 let mut prev = local::cpu_times();
+                let disks = local::disks();
+                let uptime_s = local::uptime_s();
+                lock(&shared).latest = Some(HostSnapshot {
+                    host_id: "local".into(),
+                    state: HostState::Running,
+                    sample: None,
+                    per_core: Vec::new(),
+                    disks,
+                    net_rx_bps: None,
+                    net_tx_bps: None,
+                    uptime_s: Some(uptime_s),
+                    alerts: Vec::new(),
+                });
                 while matches!(
                     receiver.recv_timeout(TICK),
                     Err(mpsc::RecvTimeoutError::Timeout)
@@ -171,6 +213,10 @@ impl MonitorService {
                     }
                     let sample = prev.and_then(local::sample);
                     let reading = pdh.collect();
+                    if pdh_should_reopen(&mut pdh_failures, reading.is_some()) {
+                        pdh = pdh::PdhSampler::open();
+                        let _ = pdh.collect();
+                    }
                     let disks = local::disks();
                     let uptime = local::uptime_s();
                     let deps = deps();
@@ -383,7 +429,11 @@ mod tests {
             1,
             "failed tick must not invent history"
         );
-        assert!(state.latest.as_ref().unwrap().sample.is_none());
+        let snapshot = state.latest.as_ref().unwrap();
+        assert_eq!(snapshot.sample, state.ring.0.back().cloned());
+        assert_eq!(snapshot.per_core, [10.0, 14.0]);
+        assert_eq!(snapshot.net_rx_bps, Some(1234));
+        assert_eq!(snapshot.net_tx_bps, Some(5678));
         state.tick(
             &mut prev,
             |_| Some((sample(456, 0.0), baseline)),
@@ -394,21 +444,93 @@ mod tests {
         );
         let snapshot = state.latest.as_ref().unwrap();
         assert_eq!(snapshot.sample.as_ref().unwrap().swap_used_mb, 900);
-        assert!(snapshot.per_core.is_empty());
-        assert_eq!(snapshot.net_rx_bps, None);
+        assert_eq!(snapshot.per_core, [10.0, 14.0]);
+        assert_eq!(snapshot.net_rx_bps, Some(1234));
+        assert_eq!(snapshot.net_tx_bps, Some(5678));
+
+        // A failed local sample still uses the newest history for resource alerts.
+        state.ring.push(sample(60_000, 95.0));
+        for i in 1..=12 {
+            let mut s = sample(60_000 + i * 5000, 95.0);
+            s.ram_used_mb = 950;
+            state.ring.push(s);
+        }
+        state.tick(&mut prev, |_| None, None, vec![], 45, (team(), None));
+        assert_eq!(
+            state.latest.as_ref().unwrap().alerts,
+            [Alert::HighCpu, Alert::LowRam]
+        );
+    }
+
+    #[test]
+    fn tick_clamps_page_file_percent() {
+        let baseline = local::CpuTimes {
+            idle: 1,
+            kernel: 2,
+            user: 3,
+        };
+        for (pct, expected) in [(-10.0, 0), (150.0, 1000), (25.0, 250)] {
+            let mut state = State::default();
+            state.tick(
+                &mut Some(baseline),
+                |_| Some((sample(0, 0.0), baseline)),
+                Some(PdhReading {
+                    page_file_pct: Some(pct),
+                    ..PdhReading::default()
+                }),
+                vec![],
+                0,
+                (team(), None),
+            );
+            assert_eq!(
+                state.latest.unwrap().sample.unwrap().swap_used_mb,
+                expected,
+                "page-file percent {pct}"
+            );
+        }
+    }
+
+    #[test]
+    fn pdh_reopens_after_3_failures() {
+        let mut failures = 0;
+        for _ in 0..2 {
+            assert!(!pdh_should_reopen(&mut failures, false));
+        }
+        assert_eq!(failures, 2);
+        assert!(!pdh_should_reopen(&mut failures, true));
+        assert_eq!(failures, 0, "a reading breaks the failure streak");
+        for _ in 0..2 {
+            assert!(!pdh_should_reopen(&mut failures, false));
+        }
+        assert!(pdh_should_reopen(&mut failures, false));
+        assert_eq!(failures, 0, "reopening starts a new failure streak");
+        assert!(!pdh_should_reopen(&mut failures, false));
+    }
+
+    #[test]
+    fn service_is_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<MonitorService>();
     }
 
     #[cfg(windows)]
     #[test]
     fn service_starts_and_stops() {
         let service = MonitorService::start(|| (team(), None)).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(2);
         while service.snapshot().is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
         let snapshots = service.snapshot();
         assert_eq!(snapshots.len(), 1);
-        assert!(snapshots[0].sample.is_some());
+        assert_eq!(snapshots[0].state, HostState::Running);
+        assert!(snapshots[0].sample.is_none());
+        assert!(snapshots[0].uptime_s.is_some());
+        assert!(snapshots[0].alerts.is_empty());
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while service.history("local").is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         assert!(!service.history("local").is_empty());
         assert!(service.history("missing").is_empty());
         service.watch("remote");
