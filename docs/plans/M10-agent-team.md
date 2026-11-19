@@ -683,7 +683,7 @@ impl TeamOps for TeamService { /* create_worker, stop here; send/wait/status in 
 
 Workers get no team args. A non-team session never calls `lead_launch`.
 
-- [ ] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
+- [x] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
   - `// S-TEAM-13` `non_team_session_starts_no_listener`;
   - `non_team_spawn_args_unchanged`;
   - `// S-TEAM-7` `create_worker_asks_first_by_default`;
@@ -693,7 +693,7 @@ Workers get no team args. A non-team session never calls `lead_launch`.
   - `queued_worker_starts_when_slot_frees`;
   - `// S-TEAM-10` `stale_team_dirs_removed_at_start`;
   - `lead_exit_revokes_token`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
 
 **Review:** security (token↔lead binding), process lifetime, no IPC-created worker.
 

@@ -1610,10 +1610,16 @@ mod tests {
     // S-TEAM-5
     #[test]
     fn a_team_worker_never_gets_the_bypass_flag_and_keeps_every_other_argument() {
-        for mode in [PermissionMode::Ask, PermissionMode::AcceptEdits, PermissionMode::Plan] {
+        for mode in [
+            PermissionMode::Ask,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Plan,
+        ] {
             let options = spawn_options(mode);
             let worker = spawn_args(&options, true);
-            assert!(!worker.iter().any(|a| a == "--allow-dangerously-skip-permissions"));
+            assert!(!worker
+                .iter()
+                .any(|a| a == "--allow-dangerously-skip-permissions"));
             let mut rest = spawn_args(&options, false);
             rest.retain(|a| a != "--allow-dangerously-skip-permissions");
             assert_eq!(worker, rest, "{mode:?}");

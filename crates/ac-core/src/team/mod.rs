@@ -177,6 +177,17 @@ impl State {
         }
     }
 
+    /// Whether the lead has this worker: queued, or started in this run.
+    fn knows(&self, lead_id: &str, handle: &str) -> bool {
+        self.queue
+            .iter()
+            .any(|q| q.lead_id == lead_id && q.handle() == handle)
+            || self
+                .teams
+                .get(lead_id)
+                .is_some_and(|team| team.workers.contains_key(handle))
+    }
+
     /// The worker was stopped on purpose: asking for the same job again is a new job.
     fn forget_attempts(&mut self, lead_id: &str, handle: &str) {
         self.attempts.retain(|t| {
@@ -217,6 +228,10 @@ impl Drop for Reserved<'_> {
 }
 
 type Picked<'a> = (Queued, Reserved<'a>);
+
+/// What a team lead is started with besides what every chat agent gets: command-line arguments, and environment
+/// pairs for the child process only.
+pub type LeadLaunch = (Vec<String>, Vec<(String, String)>);
 
 pub struct TeamService {
     data_dir: PathBuf,
@@ -387,7 +402,7 @@ impl TeamService {
     /// The chat runtime calls this before it starts a team lead: starts the endpoint when it is the first lead, issues
     /// the lead's token and writes its owner-only files. Returns the lead's extra command-line arguments and the
     /// environment pairs for its child process only (Codex reads its token from the environment).
-    pub fn lead_launch(&self, lead: &Session) -> Result<(Vec<String>, Vec<(String, String)>)> {
+    pub fn lead_launch(&self, lead: &Session) -> Result<LeadLaunch> {
         if lead.team != Some(TeamRole::Lead) {
             return Err(CoreError::Invalid(
                 "only a team lead gets the team endpoint".into(),
@@ -418,7 +433,10 @@ impl TeamService {
         };
         self.lock().live.insert(lead.id.clone());
         Ok(match lead.agent {
-            AgentKind::Codex => (launch::codex_lead_args(port), launch::codex_lead_env(&token)),
+            AgentKind::Codex => (
+                launch::codex_lead_args(port),
+                launch::codex_lead_env(&token),
+            ),
             _ => (launch::claude_lead_args(&files), Vec::new()),
         })
     }
@@ -623,9 +641,8 @@ impl TeamService {
             .get(lead_id)
             .and_then(|team| team.workers.get(handle).cloned());
         let lead = self.sessions.get(lead_id)?;
-        let owned = |s: &Session| {
-            matches!(&s.team, Some(TeamRole::Worker { lead_id: l }) if l == lead_id)
-        };
+        let owned =
+            |s: &Session| matches!(&s.team, Some(TeamRole::Worker { lead_id: l }) if l == lead_id);
         let found = known
             .and_then(|id| self.sessions.get(&id).ok())
             .filter(owned);
@@ -657,15 +674,21 @@ impl TeamService {
                 && t.task == a.task
         };
         // A call that failed does not count: asking again after a refusal asks again.
-        if let Some(t) = state
+        if let Some(at) = state
             .attempts
             .iter()
-            .find(|t| same(t) && !matches!(t.outcome, Some(Err(_))))
+            .position(|t| same(t) && !matches!(t.outcome, Some(Err(_))))
         {
-            return match &t.outcome {
-                Some(Ok(handle)) => Begin::Reuse(state.reply_for(lead_id, handle)),
-                _ => Begin::Attach(t.id),
-            };
+            match state.attempts[at].outcome.clone() {
+                None => return Begin::Attach(state.attempts[at].id),
+                Some(Ok(handle)) if state.knows(lead_id, &handle) => {
+                    return Begin::Reuse(state.reply_for(lead_id, &handle));
+                }
+                // Its worker is gone (the lead ended while it was queued): this is a new job.
+                _ => {
+                    state.attempts.remove(at);
+                }
+            }
         }
         let id = state.next_attempt;
         state.next_attempt += 1;
@@ -689,6 +712,11 @@ impl TeamService {
         };
         let mut state = self.lock();
         if let Some(t) = state.attempts.iter_mut().find(|t| t.id == id) {
+            if outcome.is_err() {
+                // Only what a repeated call needs to find is kept: a failed call is never repeated for.
+                t.title.clear();
+                t.task.clear();
+            }
             t.outcome = Some(outcome);
             t.ended = Some(Instant::now());
         }
@@ -724,14 +752,21 @@ impl TeamService {
     /// allow, to a lead that still runs, returns `Ok`.
     fn confirm(&self, lead_id: &str, a: &CreateWorkerArgs) -> Result<()> {
         let request_id = new_id();
-        self.lock().requests.push(SpawnRequest {
-            request_id: request_id.clone(),
-            lead_id: lead_id.into(),
-            title: a.title.clone(),
-            agent: a.agent,
-            edit: a.edit,
-            task: a.task.clone(),
-        });
+        {
+            let mut state = self.lock();
+            // The lead may have ended since the call began: nobody is left to ask for.
+            if !state.live.contains(lead_id) {
+                return Err(CoreError::Invalid(DENIED.into()));
+            }
+            state.requests.push(SpawnRequest {
+                request_id: request_id.clone(),
+                lead_id: lead_id.into(),
+                title: a.title.clone(),
+                agent: a.agent,
+                edit: a.edit,
+                task: a.task.clone(),
+            });
+        }
         self.emit_changed(lead_id);
         let deadline = Instant::now() + self.confirm_wait();
         let (allowed, withdrew) = {
@@ -843,12 +878,9 @@ impl TeamService {
         let mut chosen = None;
         let mut from = 0;
         // `next_admissible` only knows the lead's own cap: the global cap, memory and disk are asked for each entry.
-        while let Some(found) = admit::next_admissible(
-            &waiting[from..],
-            |q| q.lead_id.as_str(),
-            &of_lead,
-            cap,
-        ) {
+        while let Some(found) =
+            admit::next_admissible(&waiting[from..], |q| q.lead_id.as_str(), of_lead, cap)
+        {
             let at = from + found;
             let entry = &waiting[at];
             let load = Load {
@@ -858,7 +890,12 @@ impl TeamService {
                 free_ram_mb,
                 free_disk_gb: self.free_disk_of(&entry.lead_id, &settings),
             };
-            match admit::admit(&load, &settings.team, settings.terminal.max_terminals, false) {
+            match admit::admit(
+                &load,
+                &settings.team,
+                settings.terminal.max_terminals,
+                false,
+            ) {
                 Admission::Start => {
                     chosen = Some(entry.clone());
                     break;
@@ -1002,11 +1039,22 @@ impl TeamService {
         let verdict = {
             let _gate = self.gate();
             let load = self.load(&lead.id, &probe)?;
-            match admit::admit(&load, &settings.team, settings.terminal.max_terminals, false) {
+            match admit::admit(
+                &load,
+                &settings.team,
+                settings.terminal.max_terminals,
+                false,
+            ) {
                 Admission::Start => Verdict::Start(self.reserve(&lead.id)),
                 Admission::Queue(reason) => {
                     let mut state = self.lock();
-                    state.queue.push(Queued { reason, ..job.clone() });
+                    if !state.live.contains(&lead.id) {
+                        return Err(CoreError::Invalid("the team lead is not running".into()));
+                    }
+                    state.queue.push(Queued {
+                        reason,
+                        ..job.clone()
+                    });
                     Verdict::Queued(state.queue.len())
                 }
             }
@@ -1055,18 +1103,28 @@ impl TeamOps for TeamService {
     /// Stops one worker of this lead: a queued one is dropped, a running one is put to sleep (its history stays).
     fn stop(&self, lead_id: &str, worker: &str) -> Result<Value> {
         self.live_lead(lead_id)?;
-        let dropped = {
+        let (dropped, starting) = {
             let mut state = self.lock();
             let before = state.queue.len();
             state
                 .queue
-                .retain(|q| !(q.lead_id == lead_id && q.handle() == worker));
+                .retain(|q| !(q.lead_id == lead_id && q.handle() == worker && !q.starting));
             let dropped = state.queue.len() != before;
             if dropped {
                 state.forget_attempts(lead_id, worker);
             }
-            dropped
+            // What is still queued under this handle is being created right now.
+            let starting = state
+                .queue
+                .iter()
+                .any(|q| q.lead_id == lead_id && q.handle() == worker);
+            (dropped, starting)
         };
+        if starting {
+            return Err(CoreError::Invalid(format!(
+                "worker {worker} is just starting: stop it again in a moment"
+            )));
+        }
         if !dropped {
             let session = self.resolve(lead_id, worker)?;
             if self.sessions.is_running(&session.id) {
@@ -1180,7 +1238,10 @@ mod tests {
         assert!(check_mcp_name(dir.path()).is_ok());
         write(r#"{"mcpServers":{"docs":{},"ac_team":{"command":"x"}}}"#);
         let error = check_mcp_name(dir.path()).unwrap_err().to_string();
-        assert!(error.contains("ac_team") && error.contains(".mcp.json"), "{error}");
+        assert!(
+            error.contains("ac_team") && error.contains(".mcp.json"),
+            "{error}"
+        );
     }
 
     #[test]

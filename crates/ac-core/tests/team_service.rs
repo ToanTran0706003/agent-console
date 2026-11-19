@@ -983,11 +983,98 @@ fn only_a_team_lead_gets_an_endpoint() {
     let f = Fixture::new();
     let plain = f.create(false, AgentKind::Claude);
     assert!(f.core.team.lead_launch(&plain).is_err());
+    assert!(f.core.team.view(&plain.id).is_err());
     assert!(!f.core.team.is_listening());
     assert!(f
         .core
         .team
         .create_worker(&plain.id, worker_args("No", "No lead.", false))
         .is_err());
+    assert!(f.workers().is_empty());
+}
+
+// S-TEAM-8
+#[test]
+fn stop_drops_a_queued_worker_before_it_ever_starts() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    let lead = f.lead();
+    for title in ["First", "Second"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    assert_eq!(f.core.team.view(&lead.id).unwrap().queued.len(), 1);
+    let stopped = f.core.team.stop(&lead.id, "w2").unwrap();
+    assert_eq!(stopped, json!({"worker":"w2","status":"stopped"}));
+    assert!(f.core.team.view(&lead.id).unwrap().queued.is_empty());
+    // the slot frees and there is nothing left to start
+    f.core.team.stop(&lead.id, "w1").unwrap();
+    f.core.team.tick().unwrap();
+    assert_eq!(f.workers().len(), 1);
+    assert!(f.core.team.stop(&lead.id, "w2").is_err(), "it is gone");
+}
+
+#[test]
+fn the_same_call_after_its_queued_worker_was_dropped_is_a_new_job() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    let lead = f.lead();
+    let call = |title: &str| {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Same task.", false))
+    };
+    assert_eq!(call("First").unwrap()["status"], "started");
+    assert_eq!(
+        call("Second").unwrap(),
+        json!({"worker":"w2","status":"queued","position":1})
+    );
+    // the lead ends: its queue is dropped, its first worker goes on
+    f.core.sleep_session(&lead.id).unwrap();
+    wait_for("the queue to be dropped", || {
+        f.core.team.view(&lead.id).unwrap().queued.is_empty()
+    });
+    f.core.wake_session(&lead.id).unwrap();
+    // asked again, w2 no longer exists: this is a new worker, not the answer of the old call
+    assert_eq!(
+        call("Second").unwrap(),
+        json!({"worker":"w3","status":"queued","position":1})
+    );
+}
+
+#[test]
+fn send_wait_and_status_are_not_available_yet() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let ep = f.endpoint(&lead);
+    for (name, arguments) in [
+        ("team_send", json!({"worker":"w1","text":"Hello."})),
+        ("team_wait", json!({"worker":"w1"})),
+        ("team_status", json!({})),
+    ] {
+        let reply = tool(&ep, name, arguments);
+        assert!(reply.is_error, "{name}");
+        assert_eq!(reply.text, "not available yet", "{name}");
+    }
+}
+
+#[test]
+fn shutdown_releases_a_waiting_call_as_denied() {
+    let f = Fixture::new();
+    let lead = f.lead();
+    let call = f.create_in_thread(&lead, worker_args("Waiting", "Never answered.", false));
+    f.wait_for_request();
+    f.core.team.shutdown();
+    let reply = finish(&call, "the denial");
+    assert!(
+        matches!(reply, Err(CoreError::Invalid(text)) if text == "denied by the user"),
+        "the app is closing: nothing is allowed"
+    );
+    assert!(f.core.team.requests().is_empty());
+    assert!(!f.core.team.is_listening());
     assert!(f.workers().is_empty());
 }

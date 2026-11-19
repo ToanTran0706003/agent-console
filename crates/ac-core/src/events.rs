@@ -195,4 +195,39 @@ mod tests {
             ] })
         );
     }
+
+    // S-TEAM-8
+    #[test]
+    fn team_changed_has_the_name_and_the_whole_view_as_payload() {
+        let event = CoreEvent::TeamChanged(crate::team::TeamView {
+            lead_id: "lead".into(),
+            queued: vec![crate::team::QueuedWorker {
+                queue_id: "q".into(),
+                lead_id: "lead".into(),
+                handle: "w2".into(),
+                title: "Second".into(),
+                agent: crate::model::AgentKind::Codex,
+                edit: true,
+                position: 1,
+                reason: crate::admit::QueueReason::SessionLimit,
+            }],
+            spawn_requests: vec![],
+            running: 1,
+            per_session_limit: 4,
+            tokens_used: 0,
+            token_budget: 0,
+            paused: false,
+        });
+        assert_eq!(event.name(), "team-changed");
+        assert_eq!(
+            event.payload(),
+            serde_json::json!({
+                "lead_id": "lead",
+                "queued": [{ "queue_id": "q", "lead_id": "lead", "handle": "w2", "title": "Second",
+                    "agent": "codex", "edit": true, "position": 1, "reason": "session_limit" }],
+                "spawn_requests": [], "running": 1, "per_session_limit": 4,
+                "tokens_used": 0, "token_budget": 0, "paused": false
+            })
+        );
+    }
 }
