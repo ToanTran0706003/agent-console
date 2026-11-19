@@ -282,17 +282,19 @@ Uses only existing APIs (`sessionsList` store, `sessionPeek`, `sessionPermission
 
 **Interfaces:**
 ```ts
-export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "spawn"; requestId?: string; risky?: boolean };
+export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "reply" | "spawn"; requestId?: string; risky?: boolean };
 export function needsQueue(sessions: Session[], peeks: Record<string, SessionPeek>): NeedItem[] // oldest first; all projects; excludes done
 export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidden when n = 0) + popover list
 ```
+> Amendment (CEO 19/11 12:25): the queue uses needsYou (sidebar/status.ts) as the one app-wide definition; NeedItem.kind gains "reply" (an unread finished turn).
+
 - **Keys inside the popover** (`useHotkey`, not while typing):
   - `A` allows the current item;
   - `D` denies;
   - `N` goes to the next;
   - `O`/Enter opens the session;
   - Esc closes.
-- A question or error item: `A`/`D` do nothing; `O` opens.
+- A question, error or reply item: `A`/`D` do nothing; `O` opens.
 - Strings:
   - `needs.button` "Cần bạn · {n}" / "Needs you · {n}";
   - `needs.empty`;
@@ -300,7 +302,7 @@ export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidd
   - `needs.from` "{project} · {session}".
 
 - [ ] **Failing tests:**
-  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 2 needing you: count = 2, in order;
+  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 3 needing you (including an unread finished turn): count = 3, in order;
   - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
   - `letters_typed_elsewhere_do_nothing`;
   - `hidden_when_nothing_needs_you`.
