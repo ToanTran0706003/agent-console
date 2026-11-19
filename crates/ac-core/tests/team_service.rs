@@ -5,8 +5,9 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ac_core::admit::QueueReason;
@@ -2757,9 +2758,10 @@ fn a_worker_the_user_woke_while_the_team_is_paused_is_left_running() {
 fn a_lead_has_at_most_four_waits_at_a_time() {
     let f = Fixture::new();
     f.skip_confirm();
+    // The four waits must still be held when the fifth call comes: a loaded machine may be late by seconds.
     f.core
         .team
-        .set_wait(Duration::from_secs(4), Duration::from_millis(50));
+        .set_wait(Duration::from_secs(8), Duration::from_millis(50));
     let (lead, other) = (f.lead(), f.lead());
     for lead in [&lead, &other] {
         f.core
@@ -2968,4 +2970,95 @@ fn a_message_whose_gate_refuses_never_starts_a_sleeping_agent() {
         .unwrap();
     assert!(matches!(queued, SendOutcome::Queued { .. }), "{queued:?}");
     assert_eq!(heard, [Delivery::Queue(0)]);
+}
+
+/// A message to the session that stays in the runtime's gate, with the session's lock held, until the sender is used or
+/// dropped; the gate then lets it go on if `admit`, else refuses it. The receiver says that the message is in the gate.
+fn message_in_the_gate(
+    f: &Fixture,
+    id: &str,
+    admit: bool,
+) -> (
+    Receiver<()>,
+    Sender<()>,
+    JoinHandle<Result<SendOutcome, CoreError>>,
+) {
+    let (inside, entered) = channel();
+    let (go, wait) = channel::<()>();
+    let (chat, id) = (f.core.chat.clone(), id.to_owned());
+    let message = std::thread::spawn(move || {
+        chat.send_gated(&id, "Back to work.", &mut |_| {
+            inside.send(()).unwrap();
+            let _ = wait.recv();
+            if admit {
+                Ok(())
+            } else {
+                Err(CoreError::Invalid("held".into()))
+            }
+        })
+    });
+    (entered, go, message)
+}
+
+/// What the lead gets for a message to a worker that was stopped on purpose.
+#[track_caller]
+fn assert_stopped_on_purpose(f: &Fixture, lead: &Session, handle: &str) {
+    let error = f
+        .core
+        .team
+        .send(&lead.id, handle, "Back to work.")
+        .expect_err("a message started a worker that was stopped on purpose");
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if *text == format!("worker {handle} is stopped")),
+        "{error:?}"
+    );
+}
+
+// S-TEAM-9
+#[test]
+fn stop_all_forgets_the_idle_sleeps_before_it_puts_a_running_worker_to_sleep() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    for title in ["Idle", "Busy"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    let (idle, busy) = (f.worker(&lead, "w1"), f.worker(&lead, "w2"));
+    // w1 ended its turn and the app put it to sleep; w2 is at work
+    f.finish_turn(&idle.id, 1, 1);
+    idle_out(&f, &[&idle]);
+    assert!(f.core.chat.idle_slept(&idle.id));
+    assert!(f.core.chat.is_running(&busy.id));
+    // putting w2 to sleep takes a while (a message to it holds its lock): the user stops the whole team meanwhile
+    let (entered, go, held) = message_in_the_gate(&f, &busy.id, false);
+    finish(&entered, "the message to w2 to be in the gate");
+    let stop = {
+        let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
+        std::thread::spawn(move || team.stop_all(&lead_id))
+    };
+    // w1 is stopped before w2 is looked at, and not after: a message in that time must not start it
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while f.core.chat.idle_slept(&idle.id) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let forgotten = !f.core.chat.idle_slept(&idle.id);
+    // (no message otherwise: one that starts w1 waits for the lock of w2 to count the running workers)
+    if forgotten {
+        assert_stopped_on_purpose(&f, &lead, "w1");
+    }
+    go.send(()).unwrap();
+    held.join().unwrap().unwrap_err();
+    let stopped = stop.join().unwrap().unwrap();
+    assert!(
+        forgotten,
+        "stop_all left w1 free to be started by a message while it put w2 to sleep"
+    );
+    assert_eq!(stopped, 1, "w2 was the only one running");
+    for w in [&idle, &busy] {
+        assert!(!f.core.chat.is_running(&w.id), "{}", w.title);
+    }
 }

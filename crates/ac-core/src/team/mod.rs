@@ -858,9 +858,10 @@ impl TeamService {
                 .attempts
                 .retain(|t| t.lead_id != lead_id || t.ended.is_none());
         }
-        let stopped = self.sleep_workers(lead_id);
-        // What the app put to sleep for lack of work is stopped now too: a message does not start it again.
+        // What the app put to sleep for lack of work is stopped now too: a message does not start it again. This comes
+        // first: putting the running workers to sleep takes seconds, and a message in that time must not start one.
         self.forget_idle_sleeps(lead_id);
+        let stopped = self.sleep_workers(lead_id);
         self.emit_changed(lead_id);
         stopped
     }
