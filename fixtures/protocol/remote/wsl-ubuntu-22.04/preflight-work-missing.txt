@@ -1,0 +1,13 @@
+preflight=1
+user=root
+os=Ubuntu 22.04.5 LTS
+git.found=1
+git.path=/usr/bin/git
+git.version=git version 2.34.1
+tmux.found=1
+tmux.path=/usr/bin/tmux
+tmux.version=tmux 3.2a
+claude.found=0
+codex.found=windows-interop
+work.exists=0
+home.free_kb=1000538364

@@ -1,0 +1,20 @@
+# VS Code Remote URI forms. NOT run here (VS Code is never launched by this spike). Status BELIEVED (docs), except the hex line.
+#
+# WSL (documented, https://code.visualstudio.com/docs/remote/wsl, "From the Windows command prompt"):
+code --remote wsl+Ubuntu /home/demo/work/proj
+code --folder-uri vscode-remote://wsl+Ubuntu/home/demo/work/proj         (the docs: "force that a folder is opened")
+#   The path must be absolute: a maintainer says `~` and ${HOME} cannot be resolved when the URI is built
+#   (microsoft/vscode-remote-release issue 8517).
+#
+# SSH (documented as an authority in https://code.visualstudio.com/docs/editor/command-line, `--remote` row):
+code --remote ssh-remote+demo-host /home/demo/work/proj
+code --folder-uri vscode-remote://ssh-remote+demo-host/home/demo/work/proj   (community form, same authority)
+#
+# Attached container (NOT in the official docs; a maintainer in microsoft/vscode-remote-release issue 5867, 2021: "Not officially
+# supported"; the hex form is community-documented, e.g. the gist "How to open Visual Studio Code via command line ..."):
+#   authority = attached-container+<hex of the UTF-8 bytes of the JSON {"containerName":"/<name>"}>
+code --folder-uri vscode-remote://attached-container+7b22636f6e7461696e65724e616d65223a222f64656d6f2d637472227d/workspace/proj
+#
+# PROVED here (pure computation, no VS Code): json.dumps({"containerName": "/demo-ctr"}, separators=(",", ":")).encode().hex()
+#   = 7b22636f6e7461696e65724e616d65223a222f64656d6f2d637472227d
+#   and the same recipe on {"containerName":"/test"} gives the value the gist prints (7b22...7374227d).

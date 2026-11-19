@@ -1,0 +1,24 @@
+git version 2.53.0
+init=0
+commit=0
+worktree_add_b=0
+--- status --porcelain=v2 --branch -z --untracked-files=all (NUL shown as |)
+# branch.oid fffc6bde13e1e88f87195018e0bb5c26c610af82|# branch.head feat|? a.txt|
+--- worktree list --porcelain
+worktree TMP/repo
+HEAD fffc6bde13e1e88f87195018e0bb5c26c610af82
+branch refs/heads/main
+
+worktree TMP/wt1
+HEAD fffc6bde13e1e88f87195018e0bb5c26c610af82
+branch refs/heads/feat
+
+--- for-each-ref
+refs/heads/feat
+refs/heads/main
+--- rev-parse --abbrev-ref HEAD in wt1
+feat
+worktree_remove_force=0
+prune=0
+--- git in a missing dir via -C
+git -C missing dir exit=128
