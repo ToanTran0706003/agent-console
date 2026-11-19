@@ -510,7 +510,7 @@ pub const SERVER_NAME: &str = "ac_team";
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
 
-> Amended 19/11/2026 (CEO, security review): tokens carry the lead flag; /mcp refuses non-lead tokens (403); per-session in-flight cap 16; a client disconnect frees its slot at once; Host must be 127.0.0.1:<port> only.
+> Amended 19/11/2026 (CEO, security review): tokens carry the lead flag; /mcp refuses non-lead tokens (403); per-session in-flight cap 16; a client disconnect frees its slot at once; Host must be 127.0.0.1:<port> only; at most 64 running handlers (503), a handler keeps its slot until it returns.
 
 > Amended 19/11/2026 after spike T09 (CEO approved): never validate or require `MCP-Protocol-Version`; never issue an
 > `Mcp-Session-Id` (Codex only sends GET/DELETE when one is issued); Claude sends one GET /mcp, which gets 405 and is

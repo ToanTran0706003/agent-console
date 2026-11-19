@@ -14,6 +14,8 @@ use tokio::{
 const HEAD_LIMIT: usize = 16 * 1024;
 const BODY_LIMIT: usize = 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Server-wide handler limit, held until each blocking handler returns.
+const MAX_HANDLERS: usize = 64;
 
 pub enum Route {
     Mcp,
@@ -112,6 +114,7 @@ impl LoopbackServer {
         let listener = TcpListener::from_std(listener)?;
         let task = rt.spawn(async move {
             let slots = Arc::new(Semaphore::new(64));
+            let handler_slots = Arc::new(Semaphore::new(MAX_HANDLERS));
             let mut connections = JoinSet::new();
             let mut accept_error_logged = false;
             loop {
@@ -138,9 +141,10 @@ impl LoopbackServer {
                         };
                         let tokens = tokens.clone();
                         let handler = handler.clone();
+                        let handler_slots = handler_slots.clone();
                         connections.spawn(async move {
                             let _slot = slot;
-                            serve(stream, port, tokens, handler).await;
+                            serve(stream, port, tokens, handler, handler_slots).await;
                         });
                     }
                 }
@@ -170,7 +174,13 @@ fn empty(status: u16) -> HttpReply {
     }
 }
 
-async fn serve(mut stream: TcpStream, port: u16, tokens: Arc<Tokens>, handler: Handler) {
+async fn serve(
+    mut stream: TcpStream,
+    port: u16,
+    tokens: Arc<Tokens>,
+    handler: Handler,
+    handler_slots: Arc<Semaphore>,
+) {
     let mut session_slot = None;
     let reply = match timeout(READ_TIMEOUT, read_head(&mut stream)).await {
         Ok(Ok(head)) => match parse_head(&head, port, &tokens, &mut session_slot) {
@@ -178,7 +188,13 @@ async fn serve(mut stream: TcpStream, port: u16, tokens: Arc<Tokens>, handler: H
                 let mut body = vec![0; request.length];
                 match timeout(READ_TIMEOUT, stream.read_exact(&mut body)).await {
                     Ok(Ok(_)) => {
+                        let Ok(handler_slot) = handler_slots.try_acquire_owned() else {
+                            let _ =
+                                timeout(READ_TIMEOUT, write_reply(&mut stream, empty(503))).await;
+                            return;
+                        };
                         let task = tokio::task::spawn_blocking(move || {
+                            let _handler_slot = handler_slot;
                             (handler)(request.route, &request.session_id, body)
                         });
                         let mut extra = [0u8; 1];
@@ -830,6 +846,65 @@ mod tests {
             status(&reply, 202);
         }
         release_tx.send(()).unwrap();
+    }
+
+    // S-TEAM-5
+    #[tokio::test]
+    async fn running_handlers_cap_503() {
+        let tokens = Arc::new(Tokens::default());
+        let token = tokens.issue("lead-1", true);
+        let other = tokens.issue("lead-2", true);
+        let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (finished_tx, mut finished_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let handler: Handler = Arc::new(move |_, _, body| {
+            if body == b"wait" {
+                started_tx.send(()).unwrap();
+                let _ = release_rx.lock().unwrap().recv();
+                finished_tx.send(()).unwrap();
+            }
+            empty(202)
+        });
+        let s = LoopbackServer::start(&tokio::runtime::Handle::current(), tokens, handler).unwrap();
+        // Each signal counts one more running handler before its client disconnects.
+        for _ in 0..64 {
+            let mut client = TcpStream::connect(("127.0.0.1", s.port)).await.unwrap();
+            client
+                .write_all(request(s.port, &token, "POST", "/mcp", "", "wait").as_bytes())
+                .await
+                .unwrap();
+            timeout(Duration::from_secs(2), started_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            drop(client);
+        }
+        // A different authenticated session must share the server-wide handler cap.
+        let rejected = exchange(s.port, &request(s.port, &other, "POST", "/mcp", "", "")).await;
+        assert!(finished_rx.try_recv().is_err());
+        drop(release_tx);
+        for _ in 0..64 {
+            timeout(Duration::from_secs(2), finished_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        let recovered = timeout(Duration::from_secs(2), async {
+            loop {
+                let reply =
+                    exchange(s.port, &request(s.port, &other, "POST", "/mcp", "", "")).await;
+                if reply.starts_with("HTTP/1.1 202 ") {
+                    break reply;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        status(&rejected, 503);
+        assert_eq!(rejected.split_once("\r\n\r\n").unwrap().1, "");
+        status(&recovered, 202);
     }
 
     // S-TEAM-5

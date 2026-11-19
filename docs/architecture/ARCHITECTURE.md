@@ -577,7 +577,7 @@ Queue and spawn requests live in memory only; they are lost on exit by design (U
 
 ### 12.3 Endpoint contract
 - Bind `127.0.0.1:0`, started at the first lead spawn.
-- One request per connection; header ≤ 16 KiB, body ≤ 1 MiB; ≤ 64 connections and ≤ 16 in-flight requests per authenticated session (empty 503). A client disconnect releases both permits immediately, even while its blocking handler continues.
+- One request per connection; header ≤ 16 KiB, body ≤ 1 MiB; ≤ 64 connections and ≤ 16 in-flight requests per authenticated session (empty 503); at most 64 running handlers (503), a handler keeps its slot until it returns. A client disconnect releases both connection and per-session permits immediately, even while its blocking handler continues.
 - `Host` must be `127.0.0.1:<port>`, and any `Origin` is refused.
 - Bearer token: 64 hex characters, carries the lead flag, one per lead or worker session, revoked when its process exits.
 - Routes:
