@@ -6,6 +6,7 @@ import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
+import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { TeamTile } from "./TeamTile";
 import { setLanguage } from "../../i18n";
@@ -21,7 +22,7 @@ test("tile_footer_shows_24_hour_local_time_in_both_languages", () => {
   }
 });
 
-async function ready({ team = true, workers = 2, tasks = true } = {}) {
+async function ready({ team = true, workers = 2, tasks = true, onWorker = false, liveLead = false } = {}) {
   const seed = defaultSeed();
   const lead = seed.sessions.find(s => s.id === "s-wait")!;
   lead.team = team ? { role: "lead" } : null;
@@ -38,12 +39,108 @@ async function ready({ team = true, workers = 2, tasks = true } = {}) {
   const api = new FakeApi(seed);
   const rendered = renderWithApi(<App />, api);
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
-  act(() => useUi.getState().openSession(lead.id));
+  act(() => {
+    if (liveLead) useTranscript.getState().append(lead.id, { seq: 8, at: "2026-11-19T10:00:07Z", event: { type: "notice", text: "Live update" } });
+    useUi.getState().openSession(onWorker ? "worker0" : lead.id);
+  });
   await screen.findByTestId("chat-body");
   return { ...rendered, lead, api };
 }
 
 const strip = () => document.querySelector<HTMLElement>(".team-strip")!;
+
+test("esc_closes_details_overlay_before_going_back", async () => {
+  const original = window.matchMedia;
+  vi.spyOn(window, "matchMedia").mockImplementation(query =>
+    query === "(max-width: 1099px)" ? { ...original(query), matches: true } : original(query));
+  const { api, lead } = await ready({ onWorker: true });
+  const stop = vi.spyOn(api, "sessionStop");
+  act(() => useUi.getState().setDetailsOpen(true));
+  expect(document.getElementById("session-details")).toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().detailsOpen).toBe(false);
+  expect(document.getElementById("session-details")).not.toBeInTheDocument();
+  expect(useUi.getState().currentSessionId).toBe("worker0");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test("esc_clears_sidebar_selection_before_going_back", async () => {
+  const { api, lead } = await ready({ onWorker: true });
+  const stop = vi.spyOn(api, "sessionStop");
+  act(() => {
+    useUi.getState().toggleSelected("worker0");
+    useUi.getState().toggleSelected("worker1");
+  });
+  expect(useUi.getState().selectedSessions.size).toBe(2);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().selectedSessions.size).toBe(0);
+  expect(useUi.getState().currentSessionId).toBe("worker0");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test("esc_goes_back_after_viewer_reopens_composer", async () => {
+  const { api, lead } = await ready({ onWorker: true });
+  const stop = vi.spyOn(api, "sessionStop");
+  const original = document.querySelector(".team-stage .composer");
+  act(() => useUi.getState().openViewer({ kind: "file", sessionId: "worker0", path: "README.md" }));
+  expect(document.querySelector(".team-stage .composer")).toBeNull();
+  act(() => useUi.getState().closeViewer());
+  expect(document.querySelector(".team-stage .composer")).not.toBe(original);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test("esc_inside_empty_running_worker_composer_still_stops", async () => {
+  const { api } = await ready({ onWorker: true });
+  const stop = vi.spyOn(api, "sessionStop");
+  const box = screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" });
+  box.focus();
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(stop).toHaveBeenCalledWith("worker0");
+  expect(useUi.getState().currentSessionId).toBe("worker0");
+});
+
+test("subagent_selection_resets_on_session_change", async () => {
+  const { user, lead } = await ready();
+  await user.click(await within(strip()).findByRole("button", { name: /Explore/ }));
+  expect(document.querySelector(".team-stage .composer")).toBeNull();
+  act(() => useUi.getState().openSession("worker0"));
+  act(() => useUi.getState().openSession(lead.id));
+  expect(document.querySelector(".team-stage .composer")).not.toBeNull();
+  expect(document.querySelector(".team-stage .subnote")).toBeNull();
+});
+
+test("worker_open_hydrates_lead_even_with_a_live_item", async () => {
+  const { api, lead } = await ready({ onWorker: true, liveLead: true });
+  expect(await within(strip()).findByRole("button", { name: /Explore/ })).toBeInTheDocument();
+  expect(useTranscript.getState().bySession[lead.id]?.some(item => item.seq === 8)).toBe(true);
+  expect(api.calls.filter(c => c.name === "sessionOpen" && c.args[0] === lead.id)).toHaveLength(1);
+});
+
+test("picking_subagent_from_worker_opens_lead_and_keeps_subagent_selected", async () => {
+  const { user, lead } = await ready({ onWorker: true });
+  await user.click(await within(strip()).findByRole("button", { name: /Explore/ }));
+  expect(useUi.getState().currentSessionId).toBe(lead.id);
+  expect(document.querySelector(".team-stage .subnote")).not.toBeNull();
+  expect(document.querySelector(".team-stage .composer")).toBeNull();
+  await user.click(within(strip()).getByRole("button", { name: /Phiên chính/ }));
+  expect(document.querySelector(".team-stage .composer")).not.toBeNull();
+});
+
+test("tile_status_is_inside_header_and_worker_label_is_distinct_from_title", async () => {
+  const { user } = await ready();
+  const tile = within(strip()).getByRole("button", { name: /Worker 0/ });
+  expect(tile.querySelector(".team-tile-head .team-status")).not.toBeNull();
+  expect(tile.querySelector("strong")).toHaveTextContent("Worker 1");
+  expect(tile.querySelector(".team-tile-name > span")).toHaveTextContent("Worker 0");
+  await user.click(tile);
+  expect(useUi.getState().currentSessionId).toBe("worker0");
+});
 
 // S-TEAM-3
 test("click_tile_brings_it_up_and_back", async () => {

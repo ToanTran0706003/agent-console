@@ -1678,7 +1678,7 @@ export class FakeApi implements Api {
       const worker: Session = {
         ...structuredClone(lead), id: `new-s-${this.nextSessionId++}`,
         team: { role: "worker", lead_id: lead.id },
-        title: index === 0 ? "Worker 1 · Sửa API" : "Worker 2 · Viết test",
+        title: index === 0 ? "Sửa API" : "Viết test",
         state: index === 0 ? "working" : "needs_permission",
         auto_named: false, unread: false, last_seen_seq: null, created_at: now, updated_at: now,
       };

@@ -960,6 +960,7 @@ export const en = {
   "needs.kind.error": "Error",
   "needs.close": "Close",
   "team.lead": "Main session",
+  "team.worker": "Worker {n}",
   "team.subagent": "Sub-agent",
   "team.subnote": "A sub-agent runs inside the main session: view only, no direct messages.",
   "team.back": "Back to main session",

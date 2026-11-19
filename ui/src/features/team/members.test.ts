@@ -23,6 +23,12 @@ test("build_members_order", async () => {
     ["task:task", "subagent", "done"], ["done", "worker", "done"],
   ]);
   expect(buildMembers(lead, sessions, items)[3]).toMatchObject({ taskId: "task", label: "Explore", title: "Read code", needsYou: false });
+  expect(buildMembers(lead, sessions, items).filter(m => m.kind === "worker").map(m => [m.key, m.label, m.title])).toEqual([
+    ["ask", "Worker 3", "ask"], ["run", "Worker 1", "run"], ["done", "Worker 2", "done"],
+  ]);
+  expect(buildMembers(lead, [...sessions].reverse(), items).filter(m => m.kind === "worker").map(m => [m.key, m.label])).toEqual([
+    ["ask", "Worker 3"], ["run", "Worker 1"], ["done", "Worker 2"],
+  ]);
 });
 
 test("maps_every_session_state_and_unread_without_mutating_inputs", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
@@ -11,6 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { ChatView } from "../chat/ChatView";
 import { groupTranscript } from "../chat/group";
 import { TaskCard } from "../chat/TaskCard";
+import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { usePeeks } from "../grid/SplitView";
 import { buildMembers, type Member } from "./members";
 import { TeamStrip } from "./TeamStrip";
@@ -18,9 +19,12 @@ import "./team.css";
 
 const EMPTY_ITEMS: import("../../bindings/TranscriptItem").TranscriptItem[] = [];
 
-// Register after the selected chat's composer, which also owns Esc to stop an agent.
 function BackShortcut({ onBack }: { onBack(): void }) {
-  useHotkey("escape", onBack);
+  useHotkey("escape", e => {
+    if (dismissDetailsOnEscape(e)) return;
+    if (useUi.getState().selectedSessions.size) return;
+    onBack();
+  }, { priority: true });
   return null;
 }
 
@@ -29,9 +33,15 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const api = useApi();
   const sessions = useSessions(s => s.byId);
   const currentId = useUi(s => s.currentSessionId);
+  const language = useUi(s => s.language);
   const items = useTranscript(s => s.bySession[leadId]) ?? EMPTY_ITEMS;
   const lead = sessions[leadId];
   const [subagent, setSubagent] = useState<{ key: string; from: string | null } | null>(null);
+  const hydratedLead = useRef<string | null>(null);
+  useEffect(() => {
+    // A tile pick records its target lead, so the switch to that lead preserves the new selection.
+    setSubagent(selected => selected?.from === currentId ? selected : null);
+  }, [currentId]);
   const [chips, setChips] = useState(() => window.matchMedia("(max-height: 799px)").matches);
   useEffect(() => {
     const media = window.matchMedia("(max-height: 799px)");
@@ -42,11 +52,13 @@ export function MeetingView({ leadId }: { leadId: string }) {
   }, []);
   // Direct worker opens need the lead's tasks too; live additions use App's existing transcript subscription.
   useEffect(() => {
-    if (currentId !== leadId && !useTranscript.getState().bySession[leadId]) {
+    if (currentId !== leadId && hydratedLead.current !== leadId) {
+      hydratedLead.current = leadId;
+      // sessionOpen marks the lead read; that is acceptable because its tile is on screen.
       void useTranscript.getState().fetch(api, leadId).catch(e => flash(errorText(e)));
     }
   }, [api, leadId, currentId]);
-  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items) : [], [lead, sessions, items]);
+  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items) : [], [lead, sessions, items, language]);
   const tasks = useMemo(() => groupTranscript(items).filter(b => b.kind === "task"), [items]);
   const selected = (subagent?.from === currentId ? members.find(m => m.key === subagent.key) : undefined)
     ?? members.find(m => m.sessionId === currentId) ?? members[0];
@@ -56,7 +68,10 @@ export function MeetingView({ leadId }: { leadId: string }) {
     if (member.sessionId) {
       setSubagent(null);
       useUi.getState().openSession(member.sessionId);
-    } else setSubagent({ key: member.key, from: currentId });
+    } else {
+      useUi.getState().openSession(leadId);
+      setSubagent({ key: member.key, from: leadId });
+    }
   };
   const back = () => { setSubagent(null); useUi.getState().openSession(leadId); };
   const nth = (i: number) => { if (strip[i]) pick(strip[i]); };

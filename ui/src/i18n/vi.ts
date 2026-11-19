@@ -938,6 +938,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "needs.kind.error": "Lỗi",
   "needs.close": "Đóng",
   "team.lead": "Phiên chính",
+  "team.worker": "Worker {n}",
   "team.subagent": "Sub-agent",
   "team.subnote": "Sub-agent chạy bên trong phiên chính: chỉ xem, không nhắn riêng được.",
   "team.back": "Về phiên chính",

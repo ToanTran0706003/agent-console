@@ -1,5 +1,6 @@
 import type { Session } from "../../bindings/Session";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
+import { t } from "../../i18n";
 import { groupTranscript } from "../chat/group";
 import { needsYou } from "../sidebar/status";
 
@@ -15,11 +16,11 @@ function sessionMember(session: Session, kind: "lead" | "worker"): Member {
     sessionId: session.id, needsYou: needsYou(session), status };
 }
 
-/** App labels stay translation keys here; rendering supplies the current locale. */
+/** Lead/sub-agent fallback labels stay translation keys; numbered worker labels use the current locale. */
 export function buildMembers(lead: Session, sessions: Session[], leadItems: TranscriptItem[]): Member[] {
   const workers = sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === lead.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    .map(s => ({ member: sessionMember(s, "worker"), at: s.created_at }));
+    .map((s, index) => ({ member: { ...sessionMember(s, "worker"), label: t("team.worker", { n: index + 1 }) }, at: s.created_at }));
   const tasks = groupTranscript(leadItems).filter(b => b.kind === "task")
     .sort((a, b) => a.item.seq - b.item.seq)
     .map(b => ({ member: { key: `task:${b.id}`, kind: "subagent", label: b.agentType ?? "team.subagent", title: b.description,

@@ -24,8 +24,8 @@ export function TeamTile({ member, index, peek, task, updatedAt, onSelect }: {
     <span className="team-tile-head">
       <span className="team-avatar"><Icon name={member.kind === "subagent" ? "bot" : member.kind === "lead" ? "users" : "terminal"} size={20} /></span>
       <span className="team-tile-name"><strong>{label}</strong><span title={member.title}>{member.title}</span></span>
+      <span className="badge badge-secondary team-status"><Icon name={member.needsYou ? "hand" : icons[member.status]} size={12} /><span>{status}</span></span>
     </span>
-    <span className="badge badge-secondary team-status"><Icon name={member.needsYou ? "hand" : icons[member.status]} size={12} /><span>{status}</span></span>
     <span className="team-tile-feed">{feed.map((line, i) => <span key={i} title={line}>{line}</span>)}</span>
     <span className="team-tile-foot">{time ? <time dateTime={updatedAt}>{time}</time> : null}</span>
   </button>;

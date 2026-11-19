@@ -29,7 +29,7 @@ test("team demo creates two workers and a subagent only for a Claude chat lead",
   const workers = api.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === lead.id);
   expect(workers).toHaveLength(2);
   expect(workers.map(s => [s.title, s.state, s.project_id])).toEqual([
-    ["Worker 1 · Sửa API", "working", lead.project_id], ["Worker 2 · Viết test", "needs_permission", lead.project_id],
+    ["Sửa API", "working", lead.project_id], ["Viết test", "needs_permission", lead.project_id],
   ]);
   expect(changed).toEqual(expect.arrayContaining(workers.map(s => s.id)));
   expect((await api.sessionPeek(workers[1]!.id)).pending_permission).toMatchObject({ tool: "Bash", input_summary: "npm test" });
