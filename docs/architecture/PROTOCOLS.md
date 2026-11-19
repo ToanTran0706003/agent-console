@@ -279,3 +279,85 @@ Measured on Windows 11 with throw-away login folders under `%TEMP%` (deleted aft
 **A session that follows the default.** `sessions.account_id` is `NULL` for a session that follows the provider's default. When the default moves, such a session would resume its conversation from a folder that does not have it, so `AccountService::set_default` first pins them to the old default (S-AC-9). Removing an account clears `agent_ref` of the sessions on it (the foreign key already sets their `account_id` to `NULL`).
 
 **Codex sandbox and a separate `CODEX_HOME`, measured again.** §2 records commands that never returned under a separate `CODEX_HOME`. On 2026-11-17 `codex sandbox cmd /c echo hi` failed with the default `~/.codex` (`windows sandbox failed: orchestrator_helper_exit_nonzero`), printed in 1 s with `CODEX_HOME` under `AppData\Roaming`, and ran with a warning under `%TEMP%` (helper binaries are not created under a temp folder). So the hang is not a property of a separate `CODEX_HOME`: it follows the machine's sandbox set-up. Accounts the app makes live under its data folder (`accounts\codex-<id>`).
+
+## Team MCP over HTTP (M10-T09 spike, 2026-11-19)
+
+Measured with `claude 2.1.328` (`--model haiku`, answered as `claude-haiku-5-5`) and `codex-cli 0.166.0` (`gpt-6-luna`) on Windows 11, with the developer's normal login and config (we set no `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; whatever the environment already had was kept). The child environment only lost `CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_AGENT_SDK_VERSION` and `ORCA_*`, so the run could not talk to the agent or terminal that started it. A scratch stdlib Python server on `127.0.0.1` (not in the repo) logged every request raw and answered the way `team::mcp` and `team::http` are planned to: MCP server `ac_team` with one tool `team_wait(worker: string, timeout_s: integer)` that replies after a set delay; bearer token required (64 hex); JSON to POST, 202 to notifications, 405 + `Allow: POST` to GET and DELETE, `Connection: close` on every reply; `initialize` by the T10 rule (echo `2025-06-18`, `2025-03-26` or `2024-11-05`, else the first); `server/discover` and every other unknown method `-32601`. No `Mcp-Session-Id` was issued, except in the two variant runs.
+
+Recordings: `fixtures/protocol/team-mcp-claude.http.txt` and `team-mcp-codex.http.txt`. Run 1 of each is the clean exchange to replay; runs 2-4 are the 55 s call, a timeout and the session-id variant (the layout is in each file's header). Token -> `<token>`, port -> `<port>`; no user path appeared in any body. Cost: 7 Claude runs USD 0.044 (`total_cost_usd` of the result frames); 9 Codex model turns about 0.78 M tokens, 0.54 M of them cached input because the developer's other MCP tools are in the prompt (Codex reports no cost).
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose --permission-mode default
+       --allow-dangerously-skip-permissions --permission-prompt-tool stdio --include-partial-messages --model haiku
+       --mcp-config <mcp.json> --allowedTools mcp__ac_team__team_wait --no-session-persistence
+codex app-server -c mcp_servers.ac_team.url="http://127.0.0.1:<port>/mcp"
+                 -c mcp_servers.ac_team.bearer_token_env_var="AC_TEAM_TOKEN"
+                 -c mcp_servers.ac_team.default_tools_approval_mode="approve"        (env AC_TEAM_TOKEN=<token>)
+   then initialize, initialized, thread/start {cwd, approvalPolicy:"untrusted", sandbox:"read-only", model:"gpt-6-luna", ephemeral:true}, turn/start
+```
+
+`mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`. Claude took it as written and listed `ac_team` as `connected` next to the developer's other MCP servers (no `--strict-mcp-config`).
+
+### 1. Requests
+
+All HTTP/1.1; every request came on a new TCP connection, as our `Connection: close` replies force (Claude asks for keep-alive anyway), and neither client complained or retried; never more than 2 were open at once (Codex's two parallel `resources/*` requests) and nothing else is sent during a long call; bodies only with `Content-Length` (never chunked, no `Expect`); header blocks under 400 bytes; `Host: 127.0.0.1:<port>`; no `Origin`, no cookies. Header names are case-insensitive and mixed.
+
+| | Claude Code 2.1.328 | Codex 0.166.0 |
+|---|---|---|
+| `User-Agent` | `claude-code/2.1.328 (sdk-cli)` | `codex-mcp-client/0.166.0` |
+| `Accept` on POST | `application/json, text/event-stream` | `text/event-stream, application/json` (the other order) |
+| other headers | `Accept-Encoding: identity`, `Connection: keep-alive` | none |
+| `MCP-Protocol-Version` | on every request after `initialize`: `2025-06-18`; the first probe has `2026-07-28` | on every request after `initialize`: `2025-06-18` |
+| `Mcp-Session-Id` | none unless the server issued one, then echoed on every later request | same |
+| order | `POST server/discover` (id `"server-discover-probe-1"`, header `mcp-method: server/discover`), `POST initialize` (id 0), `POST notifications/initialized`, `GET /mcp`, `POST tools/list` (id 1), later `POST tools/call` (id 2) | `POST initialize` (id 0), `POST notifications/initialized`, `POST tools/list` (id 1; `params._meta.progressToken`), later `POST tools/call` (id 2) |
+| `tools/call` `params._meta` | `{"claudecode/toolUseId":"toolu_…","progressToken":2}` | `{"callId","x-codex-turn-metadata":{…},"threadId","sessionId","windowId","itemId","progressToken"}` (body about 860 bytes) |
+
+`notifications/initialized` has no `params`. Claude connects when the process starts, before the first user line (first request about 1-2 s after spawn); Codex connects at `thread/start` (`mcpServer/startupStatus/updated` `ac_team` `starting`, then `ready`), so the listener and the token must exist before either. Codex's `mcpServerStatus/list` (not used by the app) also sends `resources/list` and `resources/templates/list`; the `-32601` answers were tolerated (`toolsError: null`).
+
+### 2. GET (SSE) and DELETE
+
+- **Claude:** one `GET /mcp` (`Accept: text/event-stream`) right after `notifications/initialized`, with or without a session id. The 405 ends it: no second GET in 75 s, and `tools/list` and `tools/call` worked after it in all 7 runs. DELETE: never, even when a session id was issued.
+- **Codex:** with no session id, neither GET nor DELETE. With a session id: one GET after `tools/list` and one DELETE (`Accept: */*`) at teardown; both got 405, were ignored, the app-server exited 0 and the tool had been listed.
+- So answering every non-POST on `/mcp` with 405 + `Allow: POST` is harmless, and neither client needs SSE.
+
+### 3. protocolVersion
+
+Claude's `initialize` asks `2025-11-25` (its `server/discover` probe says `2026-07-28`). The server answered `2025-06-18` (T10's rule: not in the list, so the first) and Claude carried on with `MCP-Protocol-Version: 2025-06-18`: the downgrade is accepted. Codex asks `2025-06-18`, which is echoed.
+
+### 4. Codex `-c` position
+
+Works after `app-server` (the order of `spawn_with_args`), before it, and in both places at once. Evidence: `mcpServerStatus/list {"serverName":"ac_team"}` returned `tools: ["team_wait"]` and `authStatus: "bearerToken"` in all three and the server saw `initialize` + `tools/list`; with no `-c` it returned `data: []`. The embedded double quotes survive the npm shim `codex.cmd`: a Rust `std::process::Command` (rustc 1.96.1, `CREATE_NO_WINDOW`) with the four values listed the tool; unquoted values work too (the help says a value that is not valid TOML is taken as a literal string). `thread/start` also has a `config` map, not tried.
+
+### 5. Codex tool timeout
+
+With no `tool_timeout_sec` a 55 s call **completes** (`durationMs` 55008), and so do 70 s (70022) and 130 s (130007): 0.166.0 does not enforce the 60 s of Codex's own docs, and its real default was not found below 130 s. `-c mcp_servers.ac_team.tool_timeout_sec=120` (an integer) is accepted and a 70 s call completes (70013). The key is honoured: `=5` with a 12 s call gives `mcpToolCall` `status:"failed"` after 5.009 s, `error.message` = ``tool call error: tool call failed for `ac_team/team_wait`\n\nCaused by:\n    timed out awaiting tools/call after 5s``; the client closes the connection and POSTs `notifications/cancelled` `{"requestId":2,"reason":"MCP response future dropped"}` on a new one; the model is told the error text.
+
+### 6. Claude tool timeout
+
+**60 s by default.** A 55 s call completes (the tool result came 55.56 s after the `tool_use`). A 75 s call is abandoned after 59.997 s: the client closes the connection, the model gets a `tool_result` with `is_error: true` and the text `The operation timed out.`, and no `notifications/cancelled` is sent. `MCP_TOOL_TIMEOUT=<milliseconds>` in the environment of the claude process lifts it: `300000` with a 75 s call completes (75.46 s). Environment only; no settings file was read or edited.
+
+### 7. Tool names
+
+- **Claude:** `mcp__ac_team__team_wait` in `system/init` `tools`, in `tool_use.name` and in `ToolSearch` (`select:mcp__ac_team__team_wait`); `system/init` `mcp_servers` has `{"name":"ac_team","status":"connected","source":"dynamic"}`. With many MCP tools Claude defers them: in 5 of 7 runs the model first called `ToolSearch`, then the tool (one extra model step, no HTTP traffic).
+- Without an allow rule (`default` mode, `--permission-prompt-tool stdio`) every call arrives as a `can_use_tool` control request: `tool_name: "mcp__ac_team__team_wait"`, `mcp_server: "ac_team"`, `display_name`, `input`, `tool_use_id`, `server_policy_ask_only`, `permission_suggestions: [{"type":"addRules","rules":[{"toolName":"mcp__ac_team__team_wait"}],"behavior":"allow","destination":"localSettings"}]`. `--allowedTools mcp__ac_team` (a server-level rule) lets the calls through with no request (shown with the one tool of the scratch server).
+- **Codex:** the host sees two fields, not a joined name: `item.type: "mcpToolCall"`, `server: "ac_team"`, `tool: "team_wait"`, `arguments`, `status` (`inProgress`, then `completed` or `failed`), `result {content:[{type:"text",text}],structuredContent:null}`, `error {message}`, `durationMs`. The function name the model sees cannot be read from the protocol: asked directly, the model answered `NOT LISTED` (it probably finds MCP tools on demand), yet it called the tool in every turn whose prompt named the server and the tool. With `default_tools_approval_mode="approve"`, `approvalPolicy: "untrusted"` and `sandbox: "read-only"` no approval or elicitation request reached the host in any turn.
+
+### Settings for T10, T11, T13
+
+- **T10 (`team::mcp`).**
+  - Claude's first request is `server/discover` with a string id: answer HTTP 200 with `-32601` (shown: Claude then sends `initialize`); echo the id as received.
+  - Keep the `initialize` rule (shown with Claude's `2025-11-25`).
+  - Accept unknown fields (the `_meta` above differs per client). `notifications/*`, including Codex's `notifications/cancelled`, return `None` (202). `resources/*` answered `-32601` is tolerated.
+  - Keep `timeout_s` at most 50: Claude abandons a call at 60 s (item 6).
+  - Both clients passed `result.content[0].text` to the model unchanged.
+- **T11 (`team::http`).**
+  - Read `Content-Length` bodies only; match headers case-insensitively; keep `127.0.0.1` in the URLs (that is the `Host` both send) and refuse `Origin` (neither sends it).
+  - Do not validate `MCP-Protocol-Version` (the probe says `2026-07-28`). No `Mcp-Session-Id`, no SSE: non-POST on `/mcp` is 405 + `Allow: POST` as planned. One request per connection with `Connection: close` works with both.
+  - A client may close the connection while the handler still waits (Claude at 60 s, Codex at `tool_timeout_sec`); writing the late reply must fail quietly. Codex then POSTs `notifications/cancelled` on a new connection, Claude sends nothing, so the wait must end at its own `timeout_s`.
+- **T13 (`team::launch`).**
+  - `claude_lead_args`: `--mcp-config <mcp.json>` connects. **Add `--allowedTools mcp__ac_team`**; without it every team call is a PermissionCard on top of the spawn confirmation. `auth.txt` is read by neither client (Claude takes `headers` from `mcp.json`, Codex the env var).
+  - Do not set `MCP_TOOL_TIMEOUT`: it also applies to the developer's other MCP servers in that process (believed, not measured).
+  - `codex_lead_args`: the three keys are enough for a 55 s call. `tool_timeout_sec=120` is accepted and honoured, so keep it as a pin against the 60 s of the docs and later versions. Position after `app-server` is fine. `codex_lead_env` is `AC_TEAM_TOKEN` only.
+  - The lead's instructions should name the tools (`mcp__ac_team__team_*` for Claude; the tool and server names for Codex): the model may need a search step first.
+
+Not measured here: a wrong or revoked token (the design spike, prototype-workers-NOTES §5 #3, saw 401 and `failed` for both), an HTTP 4xx answer to the `server/discover` probe, the Terminal (ConPTY) form of Claude, Codex's default timeout beyond 130 s, more than one tool on the server.
