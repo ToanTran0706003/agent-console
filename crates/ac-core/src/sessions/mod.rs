@@ -880,6 +880,16 @@ impl SessionService {
     }
 
     pub fn append_event(&self, id: &str, ev: AgentEvent) -> Result<TranscriptItem> {
+        self.append_event_with_state(id, ev, None)
+    }
+
+    /// Apply the remaining hook wait's state in the same transaction as its resolution.
+    pub(crate) fn append_event_with_state(
+        &self,
+        id: &str,
+        ev: AgentEvent,
+        remaining: Option<StateInput<'_>>,
+    ) -> Result<TranscriptItem> {
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
             let session = self.get(id)?;
             self.projects
@@ -952,6 +962,9 @@ impl SessionService {
                     r.get(0)
                 })?;
             session.state = next_state(session.state, &StateInput::Agent(&ev));
+            if let Some(input) = remaining {
+                session.state = next_state(session.state, &input);
+            }
             session.updated_at = now_rfc3339();
             let item = TranscriptItem {
                 seq: last_seq + 1,

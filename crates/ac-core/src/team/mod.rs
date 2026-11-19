@@ -17,6 +17,8 @@
 //!
 //! Lock order: `ChatRuntime` holds an agent's `state` lock while it reports that agent's exit (`lead_exited`), so no
 //! method here may call into the runtimes (`is_running`, `send`, `sleep`, ...) while holding `State`.
+//! Hook lifecycle calls also run without `State`: `hook_state` precedes each request's answer mutex;
+//! a held HTTP handler waits only on that request's condvar, with neither service nor hook-state lock held.
 pub mod hooks;
 pub mod http;
 pub mod launch;
@@ -732,7 +734,7 @@ impl TeamService {
         }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
         let token = self.tokens.issue(&lead.id, true);
-        hooks::forget(self, &lead.id);
+        hooks::forget_team(self, &lead.id);
         let files = match launch::write_files(&TeamEndpoint {
             port,
             token: token.clone(),
@@ -763,7 +765,7 @@ impl TeamService {
             return;
         }
         self.tokens.revoke(lead_id);
-        hooks::forget(self, lead_id);
+        hooks::forget_team(self, lead_id);
         {
             let mut state = self.lock();
             state.live.remove(lead_id);
@@ -1106,6 +1108,7 @@ impl TeamService {
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
+        hooks::cancel_all(self);
         {
             let mut state = self.lock();
             state.requests.clear();
@@ -1122,10 +1125,14 @@ impl TeamService {
             ticker.abort();
         }
         // A handler that is running ends on its own: it was woken above.
-        self.server
+        if let Some(server) = self
+            .server
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
+            .take()
+        {
+            server.shutdown();
+        }
     }
 
     /// Tells the UI the lead's team changed. Never called with `State` held: it reads the team again.

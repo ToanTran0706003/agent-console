@@ -17,6 +17,24 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Server-wide handler limit, held until each blocking handler returns.
 const MAX_HANDLERS: usize = 64;
 
+// A blocking handler can observe its own connection lifetime without changing the route API.
+thread_local! {
+    static DISCONNECTED: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn disconnect_signal() -> Arc<std::sync::atomic::AtomicBool> {
+    DISCONNECTED
+        .with(|slot| slot.borrow().clone())
+        .unwrap_or_default()
+}
+
+struct ConnectionLifetime(Arc<std::sync::atomic::AtomicBool>);
+impl Drop for ConnectionLifetime {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 pub enum Route {
     Mcp,
     Hook,
@@ -97,6 +115,7 @@ impl Tokens {
 pub struct LoopbackServer {
     pub port: u16,
     task: JoinHandle<()>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
     #[cfg(test)]
     bound_addr: std::net::SocketAddr,
 }
@@ -112,6 +131,7 @@ impl LoopbackServer {
         listener.set_nonblocking(true)?;
         let _entered = rt.enter();
         let listener = TcpListener::from_std(listener)?;
+        let (stop, mut stopping) = tokio::sync::oneshot::channel();
         let task = rt.spawn(async move {
             let slots = Arc::new(Semaphore::new(64));
             let handler_slots = Arc::new(Semaphore::new(MAX_HANDLERS));
@@ -120,6 +140,7 @@ impl LoopbackServer {
             loop {
                 tokio::select! {
                     biased;
+                    _ = &mut stopping => break,
                     _ = connections.join_next(), if !connections.is_empty() => {}
                     accepted = listener.accept() => {
                         let (mut stream, _) = match accepted {
@@ -149,13 +170,26 @@ impl LoopbackServer {
                     }
                 }
             }
+            drop(listener);
+            // Service shutdown has resolved held waits. Give their empty replies a bounded drain
+            // before JoinSet drops sockets; incomplete/misbehaving clients cannot hold shutdown open.
+            let _ = timeout(Duration::from_secs(1), async {
+                while connections.join_next().await.is_some() {}
+            }).await;
         });
         Ok(Self {
             port,
             task,
+            stop: Some(stop),
             #[cfg(test)]
             bound_addr,
         })
+    }
+
+    pub(super) fn shutdown(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
     }
 }
 
@@ -163,7 +197,9 @@ impl Drop for LoopbackServer {
     fn drop(&mut self) {
         // Dropping the JoinSet also aborts all asynchronous connection tasks. A running
         // blocking handler finishes on its own; it must enforce its application wait cap.
-        self.task.abort();
+        if self.stop.is_some() {
+            self.task.abort();
+        }
     }
 }
 
@@ -193,9 +229,14 @@ async fn serve(
                                 timeout(READ_TIMEOUT, write_reply(&mut stream, empty(503))).await;
                             return;
                         };
+                        let lifetime = ConnectionLifetime(Arc::default());
+                        let disconnected = lifetime.0.clone();
                         let task = tokio::task::spawn_blocking(move || {
                             let _handler_slot = handler_slot;
-                            (handler)(request.route, &request.session_id, body)
+                            DISCONNECTED.with(|slot| *slot.borrow_mut() = Some(disconnected));
+                            let reply = (handler)(request.route, &request.session_id, body);
+                            DISCONNECTED.with(|slot| *slot.borrow_mut() = None);
+                            reply
                         });
                         let mut extra = [0u8; 1];
                         tokio::select! {

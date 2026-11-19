@@ -1,18 +1,32 @@
 //! Claude terminal hooks (S-TEAM-12). Bodies, tool inputs and auth are never logged.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::http::HttpReply;
 use super::TeamService;
-use crate::agents::event::{AgentEvent, TaskStatus};
+use crate::agents::event::{AgentEvent, PermissionDecision, TaskStatus};
 use crate::ids::new_id;
 use crate::sessions::state::StateInput;
 use crate::{CoreError, Result};
 
 const BODY_LIMIT: usize = 1024 * 1024;
+const TOOL_INPUT_LIMIT: usize = 64 * 1024;
+const MAX_SESSION_HELD_WAITS: usize = 8;
+const MAX_HELD_WAITS: usize = 24;
+
+#[cfg(any(test, feature = "testing"))]
+pub fn set_permission_wait(team: &TeamService, wait: Duration) {
+    *team
+        .hook_state
+        .permission_wait
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(wait);
+}
 
 /// Paths are app-owned. Single quotes protect Git Bash metacharacters, including `$` and backticks.
 fn shell_path(path: &Path) -> String {
@@ -224,17 +238,193 @@ pub fn map_hook(payload: &Value) -> Vec<HookEffect> {
 struct HookSession {
     ready: bool,
     active: HashSet<String>,
+    pending: HashMap<String, Arc<PermissionWait>>,
+}
+
+struct PermissionWait {
+    event: AgentEvent,
+    deadline: Instant,
+    disconnected: Arc<AtomicBool>,
+    // None = waiting; Some(None) = terminal fallback; Some(Some(..)) = user's explicit decision.
+    answer: Mutex<Option<Option<PermissionDecision>>>,
+    changed: Condvar,
 }
 
 #[derive(Default)]
 // ponytail: one global mutex is held across DB appends, serialising hooks of all sessions;
 // use per-session locks if contention ever matters.
-pub(super) struct HookState(Mutex<HashMap<String, HookSession>>);
+pub(super) struct HookState {
+    sessions: Mutex<HashMap<String, HookSession>>,
+    permission_wait: Mutex<Option<Duration>>,
+}
+
+const DENIED: &str = "Denied by the user in Agent Console";
+const ALLOW_BODY: &[u8] = br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#;
+const DENY_BODY: &[u8] = br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user in Agent Console"}}}"#;
+
+fn deny() -> PermissionDecision {
+    PermissionDecision::Deny {
+        reason: Some(DENIED.into()),
+    }
+}
+
+// Called only with hook_state held. Publish the record before releasing the HTTP waiter.
+fn finish(
+    team: &TeamService,
+    sid: &str,
+    session: &mut HookSession,
+    id: &str,
+    decision: Option<PermissionDecision>,
+) -> Result<()> {
+    let Some(wait) = session.pending.remove(id) else {
+        return Ok(());
+    };
+    let remaining = session
+        .pending
+        .iter()
+        .min_by_key(|(id, _)| *id)
+        .map(|(_, wait)| StateInput::Agent(&wait.event));
+    // Resolution and the oldest remaining wait's state commit together. On failure,
+    // roll back the user's decision and attempt an auto-Deny record; never return Allow.
+    let result = team.sessions.append_event_with_state(
+        sid,
+        AgentEvent::PermissionResolved {
+            request_id: id.into(),
+            decision: decision.clone().unwrap_or_else(deny),
+            auto: decision.is_none(),
+        },
+        remaining,
+    );
+    if result.is_err() {
+        let _ = team.sessions.append_event(
+            sid,
+            AgentEvent::PermissionResolved {
+                request_id: id.into(),
+                decision: deny(),
+                auto: true,
+            },
+        );
+    }
+    *wait.answer.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(if result.is_ok() { decision } else { None });
+    wait.changed.notify_all();
+    result.map(|_| ())
+}
+
+fn cancel_session(team: &TeamService, sid: &str, session: &mut HookSession) {
+    let ids: Vec<_> = session.pending.keys().cloned().collect();
+    for id in ids {
+        let _ = finish(team, sid, session, &id, None);
+    }
+}
+
+pub(super) fn cancel_all(team: &TeamService) {
+    let mut sessions = team
+        .hook_state
+        .sessions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    for (sid, session) in sessions.iter_mut() {
+        cancel_session(team, sid, session);
+    }
+}
+
+pub(super) fn forget_team(team: &TeamService, lead_id: &str) {
+    forget(team, lead_id);
+    if let Ok(sessions) = team.sessions.list() {
+        for session in sessions {
+            if matches!(&session.team, Some(crate::model::TeamRole::Worker { lead_id: id }) if id == lead_id)
+            {
+                forget(team, &session.id);
+            }
+        }
+    }
+}
+
+/// Returns false only when this is not a held hook request; Core then tries the chat runtime.
+pub(crate) fn answer(
+    team: &TeamService,
+    sid: &str,
+    id: &str,
+    decision: PermissionDecision,
+) -> Result<bool> {
+    let mut sessions = team
+        .hook_state
+        .sessions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let Some(session) = sessions.get_mut(sid) else {
+        return Ok(false);
+    };
+    let Some(wait) = session.pending.get(id) else {
+        return Ok(false);
+    };
+    if team.is_stopped()
+        || Instant::now() >= wait.deadline
+        || wait.disconnected.load(Ordering::Acquire)
+    {
+        finish(team, sid, session, id, None)?;
+        return Err(CoreError::Invalid(
+            "This request was already answered".into(),
+        ));
+    }
+    if !matches!(
+        decision,
+        PermissionDecision::Allow | PermissionDecision::Deny { .. }
+    ) {
+        return Err(CoreError::Invalid(
+            "Unsupported hook permission decision".into(),
+        ));
+    }
+    let decision = if matches!(decision, PermissionDecision::Allow) {
+        decision
+    } else {
+        deny()
+    };
+    finish(team, sid, session, id, Some(decision))?;
+    Ok(true)
+}
+
+fn await_reply(team: &TeamService, sid: &str, id: &str, wait: Arc<PermissionWait>) -> HttpReply {
+    loop {
+        let answer = wait.answer.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(decision) = &*answer {
+            return HttpReply {
+                status: 200,
+                body: match decision {
+                    Some(PermissionDecision::Allow) => ALLOW_BODY.to_vec(),
+                    Some(_) => DENY_BODY.to_vec(),
+                    None => vec![],
+                },
+            };
+        }
+        if team.is_stopped()
+            || Instant::now() >= wait.deadline
+            || wait.disconnected.load(Ordering::Acquire)
+        {
+            drop(answer);
+            let mut sessions = team
+                .hook_state
+                .sessions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(session) = sessions.get_mut(sid) {
+                let _ = finish(team, sid, session, id, None);
+            }
+            continue;
+        }
+        // Poll only the connection cancellation flag; app answers signal this request's condvar immediately.
+        let _ = wait
+            .changed
+            .wait_timeout(answer, Duration::from_millis(20))
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
 
 /// T24 uses readiness for task delivery; SessionStart's CLI id is not the app session id.
 pub fn is_ready(team: &TeamService, session_id: &str) -> bool {
     team.hook_state
-        .0
+        .sessions
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(session_id)
@@ -244,11 +434,14 @@ pub fn is_ready(team: &TeamService, session_id: &str) -> bool {
 /// End/replacement of a process must discard its readiness and subagent ids.
 // TODO(M10-T24): call hooks::forget when a worker's process ends, sleeps or is replaced
 pub fn forget(team: &TeamService, session_id: &str) {
-    team.hook_state
-        .0
+    let mut sessions = team
+        .hook_state
+        .sessions
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(session_id);
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(mut session) = sessions.remove(session_id) {
+        cancel_session(team, session_id, &mut session);
+    }
 }
 
 /// The transport already authenticated this exact app session, and capped the body before reading it.
@@ -271,9 +464,17 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
     // append_event may emit events, and must never run while that service lock is held.
     let mut sessions = team
         .hook_state
-        .0
+        .sessions
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    if team.is_stopped() {
+        return super::empty_reply(503);
+    }
+    if matches!(text(&payload, "hook_event_name"), "PostToolUse" | "Stop") {
+        if let Some(session) = sessions.get_mut(session_id) {
+            cancel_session(team, session_id, session);
+        }
+    }
     for mut effect in effects {
         if let HookEffect::AwaitDecision { request_id, .. } = &mut effect {
             *request_id = new_id();
@@ -319,10 +520,60 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
                 sessions.entry(session_id.into()).or_default().ready = true;
                 Ok(())
             }
-            HookEffect::AwaitDecision { .. } => {
-                // ponytail: M10-T23 will hold the reply for the user's decision. Empty leaves the terminal prompt;
-                // this task must NEVER supply an allow (including on errors or timeouts).
-                Ok(())
+            HookEffect::AwaitDecision {
+                request_id,
+                tool,
+                input,
+            } => {
+                if sessions
+                    .get(session_id)
+                    .is_some_and(|session| session.pending.len() >= MAX_SESSION_HELD_WAITS)
+                    || sessions
+                        .values()
+                        .map(|session| session.pending.len())
+                        .sum::<usize>()
+                        >= MAX_HELD_WAITS
+                    || serde_json::to_vec(&input)
+                        .map_or(true, |bytes| bytes.len() > TOOL_INPUT_LIMIT)
+                {
+                    return super::empty_reply(200);
+                }
+                let duration = team
+                    .hook_state
+                    .permission_wait
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .unwrap_or(Duration::from_secs(600));
+                let event = AgentEvent::PermissionRequested {
+                    request_id: request_id.clone(),
+                    tool,
+                    input,
+                    reason: None,
+                    choices: None,
+                    deadline: (chrono::Utc::now()
+                        + chrono::Duration::from_std(duration)
+                            .unwrap_or(chrono::Duration::seconds(600)))
+                    .to_rfc3339(),
+                };
+                let session = sessions.entry(session_id.into()).or_default();
+                if team
+                    .sessions
+                    .set_state_input(session_id, StateInput::UserSent)
+                    .and_then(|_| team.sessions.append_event(session_id, event.clone()))
+                    .is_err()
+                {
+                    return super::empty_reply(500);
+                }
+                let wait = Arc::new(PermissionWait {
+                    event,
+                    deadline: Instant::now() + duration,
+                    disconnected: super::http::disconnect_signal(),
+                    answer: Mutex::new(None),
+                    changed: Condvar::new(),
+                });
+                session.pending.insert(request_id.clone(), wait.clone());
+                drop(sessions);
+                return await_reply(team, session_id, &request_id, wait);
             }
         };
         if applied.is_err() {
@@ -365,6 +616,57 @@ mod tests {
             })
             .unwrap();
         (core, dir, lead)
+    }
+
+    #[test]
+    fn remaining_wait_uses_oldest_request_id() {
+        let (core, _dir, lead) = core_lead();
+        // Distinguishable events make selection observable, independent of HashMap iteration order.
+        for _ in 0..16 {
+            core.sessions
+                .set_state_input(&lead.id, StateInput::UserSent)
+                .unwrap();
+            let mut session = HookSession::default();
+            for n in 0..8 {
+                let event = if n == 0 {
+                    AgentEvent::PermissionRequested {
+                        request_id: format!("{n:032}"),
+                        tool: "Read".into(),
+                        input: json!({}),
+                        reason: None,
+                        choices: None,
+                        deadline: String::new(),
+                    }
+                } else {
+                    AgentEvent::Error {
+                        message: "selection sentinel".into(),
+                    }
+                };
+                session.pending.insert(
+                    format!("{n:032}"),
+                    Arc::new(PermissionWait {
+                        event,
+                        deadline: Instant::now() + Duration::from_secs(600),
+                        disconnected: Arc::new(AtomicBool::new(false)),
+                        answer: Mutex::new(None),
+                        changed: Condvar::new(),
+                    }),
+                );
+            }
+            finish(
+                &core.team,
+                &lead.id,
+                &mut session,
+                &format!("{:032}", 7),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                core.sessions.get(&lead.id).unwrap().state,
+                crate::model::SessionState::NeedsPermission,
+                "remaining state must come from the oldest request"
+            );
+        }
     }
 
     async fn exchange(port: u16, token: &str, sid: &str, body: &str) -> Vec<u8> {
@@ -438,13 +740,111 @@ mod tests {
             .is_empty());
     }
 
+    #[test]
+    fn lead_exit_releases_its_workers_permissions() {
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        core.team.lock().live.insert(lead.id.clone());
+        let team = core.team.clone();
+        let sid = worker.id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let job = std::thread::spawn(move || {
+            tx.send(on_hook(
+                &team,
+                &sid,
+                br#"{"hook_event_name":"PermissionRequest","tool_name":"Read","tool_input":{}}"#,
+            ))
+            .unwrap();
+        });
+        let end = Instant::now() + Duration::from_secs(2);
+        while core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none()
+        {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        core.team.lead_exited(&lead.id);
+        let reply = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        job.join().unwrap();
+        assert_eq!(reply.status, 200);
+        assert!(reply.body.is_empty());
+        assert!(core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none());
+        assert!(core
+            .sessions
+            .transcript_tail(&worker.id, 100)
+            .unwrap()
+            .iter()
+            .any(|row| matches!(
+                &row.event,
+                AgentEvent::PermissionResolved {
+                    auto: true,
+                    decision: PermissionDecision::Deny { .. },
+                    ..
+                }
+            )));
+    }
+
+    #[tokio::test]
+    async fn shutdown_sends_empty_200_to_connected_hook() {
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        let sid = lead.id.clone();
+        let job = tokio::spawn(async move {
+            exchange(
+                port,
+                &token,
+                &sid,
+                r#"{"hook_event_name":"PermissionRequest","tool_name":"Read","tool_input":{}}"#,
+            )
+            .await
+        });
+        let end = Instant::now() + Duration::from_secs(2);
+        while core
+            .sessions
+            .peek(&lead.id)
+            .unwrap()
+            .pending_permission
+            .is_none()
+        {
+            assert!(Instant::now() < end);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        core.team.shutdown();
+        let reply = job.await.unwrap();
+        assert!(
+            reply.starts_with(b"HTTP/1.1 200 "),
+            "shutdown must send the held empty 200 before closing its socket"
+        );
+        assert!(reply.ends_with(b"\r\n\r\n"));
+    }
+
     #[tokio::test]
     async fn lead_replacement_revokes_token_before_forgetting_hooks() {
         let (core, _dir, lead) = core_lead();
         core.team.ensure_server().unwrap();
         let old_token = core.team.tokens.issue(&lead.id, true);
         // Block cleanup at the hook-state mutex; revocation must already have happened.
-        let guard = core.team.hook_state.0.lock().unwrap();
+        let guard = core.team.hook_state.sessions.lock().unwrap();
         let team = core.team.clone();
         let replacing = std::thread::spawn(move || team.lead_launch(&lead));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
