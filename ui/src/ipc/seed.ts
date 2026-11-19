@@ -15,9 +15,11 @@ import type { Project } from "../bindings/Project";
 import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
+import type { QueuedWorker } from "../bindings/QueuedWorker";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { Settings } from "../bindings/Settings";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
@@ -83,6 +85,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  teamQueued?: QueuedWorker[];
+  teamRequests?: SpawnRequest[];
   dbConnections: DbConnection[];
   dbCatalog: Map<string, Map<string, Map<string, FakeDbObject[]>>>;
   modelsBySession?: Record<string, AgentModel[]>;
@@ -529,4 +533,31 @@ export function defaultSeed(): Seed {
       { account_id: "system:codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
     ],
   };
+}
+
+/** Opt-in meeting preview; defaultSeed stays free of team sessions. */
+export function teamSeed(seed: Seed = defaultSeed()): Seed {
+  const result = structuredClone(seed);
+  const base = result.sessions.find(s => s.mode === "chat" && s.agent === "claude");
+  if (!base) throw new Error("team seed needs a Claude chat session");
+  const lead: Session = { ...structuredClone(base), id: "team-lead", title: "Agent team", state: "working", team: { role: "lead" }, parent_id: null, auto_named: false, pinned: false };
+  result.sessions.push(lead);
+  result.transcripts[lead.id] = [];
+  const states = ["needs_permission", "needs_permission", "error", "sleeping", "done"] as const;
+  for (const [index, state] of states.entries()) {
+    const id = `team-w${index + 1}`;
+    result.sessions.push({ ...structuredClone(lead), id, title: `Worker ${index + 1}`, parent_id: null, team: { role: "worker", lead_id: lead.id }, state, created_at: new Date(Date.parse(lead.created_at) + (index + 1) * 1000).toISOString() });
+    result.transcripts[id] = [item(1, 0, { type: "user_message", text: `Task ${index + 1}`, attachments: [], steered: false })];
+    if (index < 2) result.transcripts[id]!.push(item(2, 1, {
+      type: "permission_requested", request_id: `team-perm-${index + 1}`, tool: "Bash",
+      input: { command: index === 0 ? "npm test" : "git push" }, reason: null,
+      deadline: new Date(Date.now() + 600_000).toISOString(),
+    }));
+    if (index === 2) result.transcripts[id]!.push(item(2, 1, { type: "error", message: "Worker could not start" }));
+    if (index === 3) result.transcripts[id]!.push(item(2, 1, { type: "notice", text: "notice.team_app_closed" }));
+  }
+  result.teamQueued = [{ queue_id: "team-q1", lead_id: lead.id, handle: "w6", title: "Queued worker", agent: "codex", edit: false, position: 1, reason: "session_limit" }];
+  result.teamRequests = [true, false].map((edit, index) => ({ request_id: `team-r${index + 1}`, lead_id: lead.id, title: edit ? "Edit API" : "Review API", agent: "claude", edit, task: edit ? "Fix the API" : "Review the API" }));
+  result.settings.team = { ...result.settings.team, token_budget: 100_000 };
+  return result;
 }
