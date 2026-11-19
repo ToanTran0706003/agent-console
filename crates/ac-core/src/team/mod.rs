@@ -1736,8 +1736,8 @@ impl TeamOps for TeamService {
     fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value> {
         let timing = self.timing();
         let deadline = Instant::now() + wait::wait_budget(timeout_s, timing.wait_cap);
-        // ponytail: polls the sessions every 500 ms and holds one thread of the HTTP layer for at most 50 s per waiting
-        // lead; a signal from the runtime when a worker's state changes replaces the polling when many leads wait.
+        // ponytail: polling has a 50 s ceiling (a call holds one thread of the HTTP layer that long); switch to a notify
+        // from the runtime when a worker's state changes once many leads wait.
         loop {
             // Every look checks the lead again: one whose agent ended (its token is revoked) has no one to answer, and
             // neither has one that waits while the app closes.
@@ -1798,7 +1798,8 @@ impl TeamOps for TeamService {
             };
             let mut row = json!({
                 "worker": member.handle,
-                "title": member.title,
+                // after a restart the title is the session's, which the user may have renamed
+                "title": clean(&member.title, false),
                 "agent": member.agent,
                 "state": member.word(),
                 "last_line": last_line,

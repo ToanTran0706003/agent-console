@@ -739,14 +739,14 @@ earliest.
   - `token_budget == 0` → off.
 - **Restart:** workers already became Sleeping with `notice.team_app_closed` (T02). `status` reports them `"stopped"`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-11` `wait_reports_worker_error`;
   - `wait_returns_within_cap` (51 s request → returns by 50 s with "running");
   - `send_to_unknown_handle_errors`;
   - `// S-TEAM-9` `finished_worker_process_ends`;
   - `// S-TEAM-11` `budget_pauses_team_at_100`;
   - `// S-TEAM-10` `status_after_restart_reports_stopped`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
 
 ### Task M10-T16 (R + ipc): Team commands, event, FakeApi
 
