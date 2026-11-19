@@ -21,7 +21,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Errors | `thiserror` in `ac-core`, `anyhow` only inside tests/tools | | |
 | Logging | `tracing` + `tracing-subscriber` + `tracing-appender` (daily file in app data dir, keep 7) | `tracing-appender = "0.2"` | `AC_LOG` overrides the default `info` level |
 | Regex | `regex` | 1.x | user-supplied ticket patterns (M8) |
-| IDs | `uuid` v7 (time-ordered) as `String` | | sortable |
+| IDs | `uuid` v7 (time-ordered) as `String` for ids; feature `v4` for team tokens (S-TEAM-5; getrandom is already in the graph through v7). Approved by CEO 19/11/2026 (user approved M10 in full). | | sortable |
 | Time | `chrono` (UTC, RFC 3339 strings over IPC) | | |
 | Frontend | React 19 + TypeScript 5 (strict) + Vite | | user decision |
 | UI state | `zustand` | 5.x | small, no boilerplate |
@@ -33,7 +33,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
 | Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
-| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph) | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
+| Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph); features `Win32_System_SystemInformation` (GlobalMemoryStatusEx) and `Win32_Storage_FileSystem` (GetDiskFreeSpaceExW) for team admission (S-TEAM-8). Approved by CEO 19/11/2026 (user approved M10 in full). | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
 No other dependency without a line in this table. Before adding one, update this table.
@@ -550,3 +550,76 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 - **Switching has two meanings.** Switching the *default* (status bar, palette, Settings) only changes which account new sessions use, and pins the sessions that followed the default (S-AC-9). Switching a *session* (`Core::switch_session_account`) ends its agent, clears its `agent_ref` and appends `notice.account_switched`; the agent starts again with the next message.
 - **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.
 - **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root.
+
+## 12. Agent team (S-TEAM-*, decided 2026-11-19)
+
+### 12.1 Core layout
+`crates/ac-core/src/team/`:
+- `mod.rs`: `TeamService`, `TeamView`, `QueuedWorker`, `SpawnRequest`, `impl TeamOps`;
+- `mcp.rs`: pure JSON-RPC, server name `ac_team`;
+- `http.rs`: loopback endpoint and `Tokens`;
+- `launch.rs`: `worker_mode`, `worker_branch`, `worker_name`, `write_files`, args;
+- `hooks.rs`: Claude settings file, `map_hook`;
+- `wait.rs`.
+
+`crates/ac-core/src/admit.rs`: `admit`, `next_admissible`, `free_ram_mb`, `free_disk_gb`.
+
+`Core.team: Arc<TeamService>`. `ChatRuntime` and `TerminalRuntime` hold `OnceLock<Weak<TeamService>>`.
+
+### 12.2 Data
+Migration `0017_team.sql`: `sessions.team_role TEXT CHECK IN ('lead','worker')`, `sessions.team_lead_id TEXT REFERENCES sessions(id) ON DELETE SET NULL`, partial index.
+- `Session.team: Option<TeamRole>`, with `TeamRole = { role: "lead" } | { role: "worker", lead_id }`.
+- `CreateSessionInput.team: Option<bool>` (a lead only; workers are created only by `TeamService` through `SessionService::create_worker`).
+
+`Settings.team: TeamSettings { max_workers_per_session 4, max_workers_global 8, min_free_ram_mb 1536, min_free_disk_gb 5, token_budget 0 }`, `ProjectWorkflow.team_skip_spawn_confirm: bool`, `PendingPermission.risky: bool` (`sessions::peek::permission_risk`).
+
+Queue and spawn requests live in memory only; they are lost on exit by design (U4: the lead sees it through `team_status`).
+
+### 12.3 Endpoint contract
+- Bind `127.0.0.1:0`, started at the first lead spawn.
+- One request per connection; header ≤ 16 KiB, body ≤ 1 MiB; ≤ 64 connections.
+- `Host` must be `127.0.0.1|localhost:<port>`, and any `Origin` is refused.
+- Bearer token: 64 hex characters, one per lead or worker session, revoked when its process exits.
+- Routes:
+  - `POST /mcp` (lead only);
+  - `POST /hook/<sid>`, `POST /notify/<sid>` (the token must belong to `<sid>`);
+  - otherwise 404/405.
+- MCP replies are plain JSON (no SSE); notifications get 202.
+- Per-session files live in `<data_dir>/team/<session_id>/` (`mcp.json`, `auth.txt`, `settings.json`). They are removed on exit and at app start.
+
+### 12.4 Launch contract
+
+| | Chat | Terminal |
+|---|---|---|
+| Claude lead | `--mcp-config <mcp.json>` (no `--strict-mcp-config`) | `--settings <settings.json> --mcp-config <mcp.json>` |
+| Codex lead | `app-server` + `-c mcp_servers.ac_team.{url,bearer_token_env_var="AC_TEAM_TOKEN",default_tools_approval_mode="approve",tool_timeout_sec}` + env `AC_TEAM_TOKEN` | same + `-c notify=[curl…]` |
+| Claude worker | existing adapter, `--permission-mode` from `worker_mode` | `--settings` (with PermissionRequest) `--permission-mode …`; `agents_launch.claude.args` ignored |
+| Codex worker | `approvalPolicy`/sandbox from `worker_mode` | `-a/-s` from `codex_policy(worker_mode)` + notify; `agents_launch.codex.args` ignored |
+
+- The hook and notify transport is `%SystemRoot%\System32\curl.exe` by absolute path, with `-H @auth.txt`.
+- A task is the first chat message, or a bracketed paste after the ready signal (Claude `SessionStart`, Codex first OSC `idle`).
+
+### 12.5 IPC
+
+| Command | Args | Returns |
+|---|---|---|
+| `team_view` | `lead_id` | `TeamView` |
+| `team_requests` | – | `Vec<SpawnRequest>` |
+| `team_spawn_answer` | `request_id, allow` | `()` |
+| `team_stop_all` | `lead_id` | `u32` |
+| `team_worker_retry` | `worker_id, agent: Option<AgentKind>` | `Session` |
+
+`session_permission` now goes through `Core::answer_permission` (a held team hook first, then chat).
+
+Event `team-changed: TeamView` = `CoreEvent::TeamChanged(TeamView)`.
+
+New `AgentEvent::TaskStep { task_id, id, tool: Option<String>, text, ok: Option<bool> }`.
+
+New notice keys: `notice.team_app_closed`, `notice.team_budget_80`, `notice.team_budget_paused`, `notice.team_trust`.
+
+### 12.6 UI
+- `ui/src/features/team/`: `MeetingView`, `TeamStrip`, `TeamTile`, `TeamHeader`, `StopLeadDialog`, `members.ts`.
+- `ui/src/features/needs/`: `NeedsQueue`, `needs.ts`.
+- `ui/src/state/team.ts`: `useTeam`, fed by `team-changed` in `wire.ts`.
+- `App.tsx` wraps the chat or terminal of a team lead or worker in `MeetingView`.
+- §7 Views is unchanged: the meeting view lives inside the chat view, not as a new view.

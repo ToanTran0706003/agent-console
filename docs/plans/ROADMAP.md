@@ -27,6 +27,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 | M7 | Giám sát: Xem song song, Ctrl K, thanh trạng thái, thông báo, giữ máy thức, Chi tiết | M4 | B | [M7-supervision.md](M7-supervision.md) |
 | M8 | Sổ ticket tự động (chức năng riêng) | M4, M6, M7 | – | [M8-ticket-ledger.md](M8-ticket-ledger.md) |
 | M9 | Cài đặt, đóng gói, hoàn thiện | M7, M8 | – | [M9-settings-release.md](M9-settings-release.md) |
+| M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
 
 ## TODO theo task
 
@@ -111,6 +112,37 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M9-T04 Dọn tiến trình khi thoát + khôi phục trạng thái khi mở lại
 - [x] M9-T05 Đóng gói bộ cài NSIS + biểu tượng + quy trình build
 - [x] M9-T06 Rà soát truy cập (a11y), hoàn thiện, đối chiếu toàn bộ SPEC
+
+### M10 — Nhóm agent
+- [x] M10-T00 Docs: SPEC §18 S-TEAM, ARCHITECTURE §12, plan, accepted gaps
+- [ ] M10-T01 `AgentEvent::TaskStep`: giữ từng bước của sub-agent (Claude Chat)
+- [ ] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
+- [ ] M10-T03 UI hàng "Cần bạn" chung trên thanh tiêu đề (A/D/N)
+- [ ] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
+- [ ] M10-T05 UI bước sống trong thẻ sub-agent
+- [ ] M10-T06 UI ô "Nhóm agent" trong hộp thoại tạo phiên
+- [ ] M10-T07 UI kiểu cuộc họp (phiên chính + sub-agent), dải chip khi màn hình thấp
+- [ ] M10-T08 UI lệnh rủi ro không duyệt nhanh được
+- [ ] M10-T09 Spike S1: ghi lại MCP HTTP của Claude/Codex
+- [ ] M10-T10 `team::mcp` JSON-RPC thuần + 5 công cụ
+- [ ] M10-T11 `team::http` cổng loopback + token (review bảo mật)
+- [ ] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
+- [ ] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
+- [ ] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
+- [ ] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
+- [ ] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
+- [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
+- [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
+- [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
+- [ ] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
+- [ ] M10-T21 Spike S2: hooks qua curl.exe, trust thư mục, dán task, OSC 7501, notify
+- [ ] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
+- [ ] M10-T23 Duyệt quyền Claude Terminal từ app
+- [ ] M10-T24 Khởi động dạng Terminal cho phiên chính/worker, dán task, phát hiện hộp thoại trust
+- [ ] M10-T25 Codex OSC 7501 + notify
+- [ ] M10-T26 UI kiểu cuộc họp dạng Terminal
+- [ ] M10-T27 Test chạy thật nhóm dạng Terminal (AC_LIVE)
+- [ ] M10-T28 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
