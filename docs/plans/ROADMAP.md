@@ -153,7 +153,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 
 - [x] M11-T00 Docs: SPEC §19 S-VM, ARCHITECTURE §13, plan, accepted gaps
 - [x] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
-- [ ] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
+- [x] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
 - [ ] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
 - [ ] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
 - [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)

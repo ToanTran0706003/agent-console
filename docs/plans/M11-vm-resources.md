@@ -253,7 +253,7 @@ API row, §2 hosts line, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-
 refine them in this block before the red tests):
 ```rust
 pub enum Virt { BareMetal, HyperV, Vmware, VirtualBox, KvmQemu, Wsl2, Container, Unknown }   // snake_case
-pub struct WslConfig { pub memory_mb: Option<u64>, pub processors: Option<u32>, pub swap_mb: Option<u64>, pub networking_mode: Option<String> }
+pub struct WslConfig { pub memory_mb: Option<u64>, pub processors: Option<u32>, pub swap_mb: Option<u64>, pub networking_mode: Option<String>, pub localhost_forwarding: Option<bool> }
 pub struct DockerContainer { pub name: String, pub cpu_limit: Option<f32>, pub mem_limit_mb: Option<u64> }
 pub struct DockerInfo { pub engine_cpus: Option<u32>, pub engine_mem_mb: Option<u64>, pub containers: Vec<DockerContainer> }
 ```
@@ -266,12 +266,12 @@ S-VM-5 says what they hold:
 - the WSL version and the `.wslconfig` limits (memory, processors, swap);
 - Docker CPU / memory limits per container and of the engine VM.
 
-- [ ] **Failing tests:** (`// S-VM-5`)
+- [x] **Failing tests:** (`// S-VM-5`)
   - `virt_classify_table` (VBS on + bare metal is not Hyper-V);
   - `parse_wslconfig`;
   - `parse_os_reg`;
   - `docker_info_json` (a fixture).
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::info`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::info`; `npm run check`.
 
 ### Task M11-T03 (R): PDH per-core CPU and network rates
 > NOTE (T01 review): T01's `Sample.swap_used_mb` is only an upper estimate (commit charge minus RAM in use). T03 also reads `\Paging File(_Total)\% Usage` (test `page_file_pct_some_on_windows`); T04 sets `swap_used_mb = swap_total_mb * pct / 100` when it is known.
