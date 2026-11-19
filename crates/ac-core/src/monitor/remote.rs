@@ -6,9 +6,14 @@
 //! here through `proc::cmd`. M11-T15 replaces the builders with `host_argv`.
 
 use std::ffi::OsString;
+use std::io::{self, BufRead, Read};
+use std::process::Stdio;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use super::local::{cpu_percent, CpuTimes};
 use super::{DiskUsage, Sample};
+use crate::proc::{self, JobGuard};
 
 /// The probe loop, run as `sh -c <this> sh <interval>`: one block per interval, the first one at once.
 ///
@@ -408,7 +413,7 @@ pub fn parse_block(text: &str) -> Option<ProbeBlock> {
 /// network rates from the byte deltas over the host's own clock (`@@begin` epochs), memory, disks and uptime of `now`.
 /// No second between the blocks, or a counter that went back (an interface vanished, the VM restarted), gives no
 /// rate for that direction.
-pub fn reading(prev: &ProbeBlock, now: &ProbeBlock) -> RemoteReading {
+pub fn reading(prev: &ProbeBlock, now: &ProbeBlock, _at_ms: u64) -> RemoteReading {
     let per_core = now.cpu.as_ref().map_or_else(Vec::new, |cpu| {
         cpu.cores
             .iter()
@@ -449,6 +454,102 @@ pub fn reading(prev: &ProbeBlock, now: &ProbeBlock) -> RemoteReading {
         net_tx_bps,
         uptime_s: now.uptime_s,
     }
+}
+
+/// A block is at most this many bytes and a line at most this many: a hostile container or distro cannot make the
+/// reader hold more. Whatever is over is dropped whole.
+pub(crate) const MAX_BLOCK_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_LINE_BYTES: usize = 4 * 1024;
+
+/// The blocks of a probe's stdout, one `on_block` call per complete, parsed block. RED STATE: reads nothing.
+pub(crate) fn read_blocks(
+    _reader: impl BufRead,
+    _on_block: impl FnMut(ProbeBlock),
+) -> io::Result<()> {
+    Ok(())
+}
+
+/// The first block of a probe has nothing to be compared with: no sample and no rates yet, only what one block
+/// knows (disks, uptime).
+pub fn first_reading(block: &ProbeBlock) -> RemoteReading {
+    RemoteReading {
+        sample: None,
+        per_core: Vec::new(),
+        disks: block.disks.clone(),
+        net_rx_bps: None,
+        net_tx_bps: None,
+        uptime_s: block.uptime_s,
+    }
+}
+
+/// The seconds between two blocks of a probe process.
+pub(crate) const PROBE_INTERVAL_S: u32 = 10;
+
+/// A running probe process: its stdout and the way to end it. Dropping it ends the process and what it started.
+pub(crate) struct ProbeChild {
+    stdout: Option<Box<dyn Read + Send>>,
+    stop: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl ProbeChild {
+    pub(crate) fn new(stdout: Box<dyn Read + Send>, stop: Box<dyn FnOnce() + Send>) -> Self {
+        Self {
+            stdout: Some(stdout),
+            stop: Some(stop),
+        }
+    }
+
+    /// The pipe to read the blocks from; once.
+    pub(crate) fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> {
+        self.stdout.take()
+    }
+}
+
+impl Drop for ProbeChild {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop();
+        }
+    }
+}
+
+/// Starts `program args` as a probe: through `proc::cmd`, stdin closed, stdout piped, stderr dropped, inside a job so
+/// that ending it ends what it started. RED STATE: starts nothing.
+pub(crate) fn spawn_probe(_program: &str, _args: &[OsString]) -> io::Result<ProbeChild> {
+    Err(io::Error::other("red state"))
+}
+
+/// The probe process of one WSL distro. Starts the distro if it is stopped: only for a distro that [`may_probe`]
+/// allowed.
+pub(crate) fn spawn_wsl_probe(distro: &str) -> io::Result<ProbeChild> {
+    let argv = probe_argv_wsl(distro, PROBE_INTERVAL_S)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a usable distro name"))?;
+    spawn_probe("wsl.exe", &argv)
+}
+
+/// The distros of `wsl.exe -l -q --running`: this starts nothing. `None` when the command did not run, did not
+/// succeed or took more than 3 s (the caller keeps what it knew).
+pub(crate) fn read_wsl_running() -> Option<Vec<String>> {
+    let mut command = proc::cmd("wsl.exe");
+    command.args(["-l", "-q", "--running"]);
+    // UTF-8 instead of UTF-16 where WSL supports it: `run_capture` hands text over
+    command.env("WSL_UTF8", "1");
+    let out = proc::run_capture(command, Duration::from_secs(3))?;
+    out.success
+        .then(|| crate::hosts::parse_wsl_list(out.stdout.as_bytes()))
+}
+
+/// Waits up to `limit` for a thread to end and joins it. A thread that does not end (its pipe is still held) is
+/// detached: closing the app must not hang on it.
+pub(crate) fn join_within(handle: JoinHandle<()>, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while !handle.is_finished() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    handle.join().is_ok()
 }
 
 /// `(name, VERSION digit)` of every distro of `wsl.exe -l -v` (UTF-16LE, or UTF-8 under `WSL_UTF8=1`). Only the name
@@ -956,10 +1057,21 @@ mod tests {
             Some(first.clone())
         );
 
+        // the first block alone: what one block knows, no sample and no rate
+        let f = first_reading(&first);
+        assert!(f.sample.is_none() && f.per_core.is_empty());
+        assert_eq!(
+            (f.net_rx_bps, f.net_tx_bps, f.uptime_s),
+            (None, None, Some(1_726))
+        );
+        assert_eq!(f.disks, first.disks);
+
         let second = parse_block(&second_block(&text)).unwrap();
-        let r = reading(&first, &second);
+        // OUR clock stamps the sample, never the host's: the host's epoch (1795091213) only measures the interval
+        const AT: u64 = 1_800_000_000_123;
+        let r = reading(&first, &second, AT);
         let sample = r.sample.clone().expect("a sample");
-        assert_eq!(sample.at_ms, 1_795_091_213_000);
+        assert_eq!(sample.at_ms, AT);
         assert!(near(sample.cpu_pct, 16.67), "{sample:?}"); // busy 200 of 1200 ticks
         assert_eq!(
             (
@@ -979,22 +1091,35 @@ mod tests {
         assert_eq!(r.disks.len(), 3);
         assert!(near(r.disks[0].free_gb, 858.31), "{:?}", r.disks);
 
-        // no second passed: no rate, but the sample stands
-        let same_second = with_line(&second_block(&text), "@@begin", "@@begin 1795091203");
-        let r = reading(&first, &parse_block(&same_second).unwrap());
-        assert_eq!((r.net_rx_bps, r.net_tx_bps), (None, None));
-        assert!(r.sample.is_some());
+        // no second passed, or the host's clock went back: no rate, but the sample stands
+        for epoch in [1_795_091_203, 1_795_091_100] {
+            let same_second =
+                with_line(&second_block(&text), "@@begin", &format!("@@begin {epoch}"));
+            let r = reading(&first, &parse_block(&same_second).unwrap(), AT);
+            assert_eq!((r.net_rx_bps, r.net_tx_bps), (None, None), "epoch {epoch}");
+            assert!(r.sample.is_some());
+        }
+        // up to an hour between two blocks still gives a rate (10000 bytes in 3600 s), more than an hour none
+        for (epoch, want) in [
+            (1_795_094_803, (Some(2), Some(1))),
+            (1_795_094_804, (None, None)),
+        ] {
+            let late = with_line(&second_block(&text), "@@begin", &format!("@@begin {epoch}"));
+            let r = reading(&first, &parse_block(&late).unwrap(), AT);
+            assert_eq!((r.net_rx_bps, r.net_tx_bps), want, "epoch {epoch}");
+            assert!(r.sample.is_some());
+        }
         // a counter that went back (an interface was removed, the VM restarted): no rate for that direction only
         let reset = with_line(
             &second_block(&text),
             "  eth0:",
             "  eth0:     100     517    0    0    0     0          0        27   105626     531    0    0    0     0       0          0",
         );
-        let r = reading(&first, &parse_block(&reset).unwrap());
+        let r = reading(&first, &parse_block(&reset).unwrap(), AT);
         assert_eq!((r.net_rx_bps, r.net_tx_bps), (None, Some(500)));
         // CPU counters that did not move: no percentage (keep the older block), the cores are still answered
         let frozen = with_line(&text, "@@begin", "@@begin 1795091213");
-        let r = reading(&first, &parse_block(&frozen).unwrap());
+        let r = reading(&first, &parse_block(&frozen).unwrap(), AT);
         assert_eq!(r.sample, None);
         assert_eq!(r.per_core, vec![0.0; 12]);
     }
@@ -1113,6 +1238,19 @@ mod tests {
         // a name that cannot be one argv element is refused even when a read lists it
         assert!(!may_probe("a;b", &["a;b".to_string()]));
         assert!(!may_probe("", &[String::new()]));
+        // Docker Desktop's own distros are never probed, even when a read lists them
+        for hidden in ["docker-desktop", "Docker-Desktop-Data", "DOCKER-DESKTOP"] {
+            assert!(!may_probe(hidden, &[hidden.to_string()]), "{hidden}");
+        }
+        // only those two names: a distro that merely starts with them is an ordinary distro
+        assert!(may_probe(
+            "docker-desktop2",
+            &["docker-desktop2".to_string()]
+        ));
+        assert!(may_probe(
+            "my-docker-desktop",
+            &["my-docker-desktop".to_string()]
+        ));
     }
 
     // S-VM-7
@@ -1263,6 +1401,12 @@ mod tests {
             script.len()
         );
         assert!(!script.contains('\r'), "CRLF would break `sh`");
+        // the first thing it does: the commands come from the host's own Linux folders, never from the Windows
+        // folders that `wsl.exe --exec` appends to PATH
+        assert!(
+            script.starts_with("PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\n"),
+            "{script}"
+        );
         // the markers, in the order of the fixture block (`@@self` is not printed)
         let fixture = fixture_text("probe-block.txt");
         let want: Vec<&str> = fixture
@@ -1322,6 +1466,198 @@ mod tests {
         assert!(script.contains("df -Pk") && script.contains("ss -ltnH"));
         // the loop ends when the pipe is closed or `sleep` fails, so an orphan cannot spin
         assert!(script.contains("|| exit"));
+    }
+
+    fn blocks_of(stream: String) -> Vec<u64> {
+        let mut epochs = Vec::new();
+        read_blocks(std::io::Cursor::new(stream), |b| epochs.push(b.epoch_s)).unwrap();
+        epochs
+    }
+
+    // S-VM-7
+    #[test]
+    fn read_blocks_splits_stream_and_resyncs() {
+        let text = fixture_text("probe-block.txt");
+        let second = second_block(&text);
+        // what a real stream has around its blocks: a warning line first, a block that a new `@@begin` cuts off, a
+        // transport with CRLF, a last block that never ends
+        let stream = format!(
+            "wsl: Failed to start the systemd user session for 'root'.\r\n{text}@@begin 1\n@@stat\ncpu  1 2 3 4\n{}{text}@@begin 99\n@@stat\n",
+            second.replace('\n', "\r\n"),
+        );
+        assert_eq!(
+            blocks_of(stream),
+            [1_795_091_203, 1_795_091_213, 1_795_091_203]
+        );
+        assert!(blocks_of(String::new()).is_empty());
+        assert!(blocks_of("no block here\n@@end\n".to_string()).is_empty());
+    }
+
+    // S-VM-7
+    #[test]
+    fn oversize_block_dropped() {
+        let text = fixture_text("probe-block.txt");
+        let second = second_block(&text);
+        // 300 KiB of valid lines is a block that is too big, whatever its lines are
+        let row = "/dev/sdb1 1000 100 900 10% /mnt/x\n";
+        let big = format!(
+            "@@begin 7\n@@df\n{}@@end\n",
+            row.repeat(MAX_BLOCK_BYTES * 3 / 2 / row.len())
+        );
+        assert!(big.len() > MAX_BLOCK_BYTES);
+        // one line over the cap drops its block whole; the cap itself is a line that still fits
+        let long_line = format!(
+            "@@begin 8\n@@df\n{}\n@@end\n",
+            "x".repeat(MAX_LINE_BYTES + 1)
+        );
+        let edge_line = format!("@@begin 9\n@@df\n{}\n@@end\n", "y".repeat(MAX_LINE_BYTES));
+        // the same for the block: exactly the cap fits, one byte more does not
+        let overhead = "@@begin 10\n@@df\n@@end\n".len();
+        let room = MAX_BLOCK_BYTES - overhead;
+        let mut filler = String::new();
+        while filler.len() + 1_000 <= room {
+            filler += &format!("{}\n", "z".repeat(999));
+        }
+        let rest = room - filler.len();
+        if rest > 0 {
+            filler += &format!("{}\n", "z".repeat(rest - 1));
+        }
+        let edge_block = format!("@@begin 10\n@@df\n{filler}@@end\n");
+        assert_eq!(edge_block.len(), MAX_BLOCK_BYTES);
+        let over_block = format!("@@begin 11\n@@df\n{filler}z\n@@end\n");
+        assert_eq!(over_block.len(), MAX_BLOCK_BYTES + 2);
+        // dropped blocks do not disturb the ones around them: the reader resyncs at the next `@@begin`
+        let stream =
+            format!("{text}{big}{second}{long_line}{text}{edge_line}{over_block}{edge_block}");
+        assert_eq!(
+            blocks_of(stream),
+            [1_795_091_203, 1_795_091_213, 1_795_091_203, 9, 10]
+        );
+        // a stream of endless lines that never says `@@begin` is read and forgotten, block after block
+        assert!(blocks_of("q".repeat(MAX_BLOCK_BYTES * 2)).is_empty());
+    }
+
+    // S-VM-3
+    #[test]
+    fn parsers_take_at_most_256() {
+        let cores: String = (0..1000).map(|i| format!("cpu{i} 1 2 3 4\n")).collect();
+        let stat = super::parse_proc_stat(&format!("cpu  1 2 3 4\n{cores}")).unwrap();
+        assert_eq!(stat.cores.len(), 256);
+        let df: String = (0..1000)
+            .map(|i| format!("/dev/sd{i} 1000 100 900 10% /mnt/{i}\n"))
+            .collect();
+        let disks = super::parse_df(&df);
+        assert_eq!(disks.len(), 256);
+        assert_eq!(disks[255].mount, "/mnt/255", "the first 256, in order");
+        let ss: String = (0..1000)
+            .map(|i| format!("LISTEN 0 5 0.0.0.0:{} 0.0.0.0:*\n", 1000 + i))
+            .collect();
+        let listeners = super::parse_ss(&ss);
+        assert_eq!(listeners.len(), 256);
+        assert_eq!(listeners[255].1, 1255);
+    }
+
+    // S-VM-3
+    #[test]
+    fn host_numbers_are_clamped() {
+        const MAX: u64 = 1 << 40;
+        // a host that claims 1.8e16 kB of RAM (17 EiB) and u64::MAX kB of swap
+        let liar = super::parse_meminfo(
+            "MemTotal: 18000000000000000 kB\nMemAvailable: 1 kB\nSwapTotal: 18446744073709551615 kB\nSwapFree: 0 kB\n",
+        )
+        .unwrap();
+        assert_eq!(
+            liar,
+            MemInfo {
+                ram_used_mb: MAX,
+                ram_total_mb: MAX,
+                swap_used_mb: MAX,
+                swap_total_mb: MAX
+            }
+        );
+        // an honest 1 TiB machine is below the cap and stays as it is
+        let big =
+            super::parse_meminfo("MemTotal: 1073741824 kB\nMemAvailable: 536870912 kB\n").unwrap();
+        assert_eq!((big.ram_total_mb, big.ram_used_mb), (1_048_576, 524_288));
+        // a disk never has more free than total
+        let disks = super::parse_df("/dev/sdb1 1000 100 5000000 10% /mnt/x\n");
+        assert_eq!(disks.len(), 1);
+        assert!(
+            disks[0].free_gb > 0.0 && disks[0].free_gb <= disks[0].total_gb,
+            "{disks:?}"
+        );
+        // through a whole block, the sample is clamped too
+        let text = fixture_text("probe-block.txt");
+        let first = parse_block(&text).unwrap();
+        let lie = with_line(&second_block(&text), "MemAvailable:", "MemAvailable: 1 kB");
+        let lie = with_line(&lie, "MemTotal:", "MemTotal: 18000000000000000 kB");
+        let r = reading(&first, &parse_block(&lie).unwrap(), 1_800_000_000_000);
+        let sample = r.sample.expect("a sample");
+        assert_eq!((sample.ram_total_mb, sample.ram_used_mb), (MAX, MAX));
+    }
+
+    // S-VM-7
+    #[cfg(windows)]
+    #[test]
+    fn probe_child_drop_ends_the_process() {
+        // a harmless real child tree: cmd prints at once and starts a ping that would run for 30 s and keeps the
+        // pipe open (it inherits it). The pipe only closes when the whole tree is gone.
+        let argv: Vec<OsString> = ["/d", "/c", "echo started & ping -n 30 127.0.0.1 >nul"]
+            .map(OsString::from)
+            .to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        let mut stdout = child.take_stdout().expect("a pipe");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut first = [0u8; 1];
+            tx.send(stdout.read(&mut first).unwrap_or(0)).ok();
+            let mut rest = Vec::new();
+            let _ = stdout.read_to_end(&mut rest);
+            tx.send(0).ok();
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)),
+            Ok(1),
+            "it started"
+        );
+        let ended = Instant::now();
+        drop(child);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(0),
+            "pipe closed"
+        );
+        assert!(ended.elapsed() < Duration::from_secs(5));
+        reader.join().unwrap();
+    }
+
+    // S-VM-7: AC_LIVE=1 and a distro that already runs; it never starts one
+    #[test]
+    #[ignore = "live: needs AC_LIVE=1 and a running WSL distro"]
+    fn live_probe_argv_roundtrip_wsl() {
+        if std::env::var("AC_LIVE").as_deref() != Ok("1") {
+            return;
+        }
+        // `-l -q --running` starts nothing; when no distro runs there is nothing to test
+        let Some(distro) = read_wsl_running().and_then(|l| l.into_iter().find(|d| valid_target(d)))
+        else {
+            return;
+        };
+        let mut command = proc::cmd("wsl.exe");
+        command.args([
+            "-d",
+            &distro,
+            "--exec",
+            "sh",
+            "-c",
+            "printf %s \"$1\"",
+            "sh",
+            PROBE_SCRIPT,
+        ]);
+        let out = proc::run_capture(command, Duration::from_secs(20)).expect("wsl.exe answered");
+        assert!(out.success, "{}", out.stderr);
+        // the script went through Rust's command line, `wsl.exe` and `sh` unchanged
+        assert_eq!(out.stdout, PROBE_SCRIPT);
     }
 
     #[test]

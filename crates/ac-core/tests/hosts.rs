@@ -11,13 +11,48 @@ fn parse_wsl_list_utf16() {
     assert_eq!(parse_wsl_list(&bytes), vec!["Ubuntu", "Ubuntu-22.04"]);
     assert_eq!(parse_wsl_list(b"Debian\nDebian\n"), vec!["Debian"]);
     assert!(parse_wsl_list(b"").is_empty());
-    // Docker Desktop's own distros are never a host (any case; only a name that starts with it)
+    // Docker Desktop's own two distros are never a host (any case); a name that only starts with theirs is an ordinary
+    // distro, and so is one that merely contains it
     assert_eq!(
         parse_wsl_list(&utf16le(
-            "docker-desktop\r\nUbuntu\r\nDocker-Desktop-Data\r\ndocker-desktop-data\r\nmy-docker-desktop\r\nDOCKER-DESKTOP\r\n"
+            "docker-desktop\r\nUbuntu\r\nDocker-Desktop-Data\r\ndocker-desktop-data\r\nmy-docker-desktop\r\nDOCKER-DESKTOP\r\ndocker-desktop2\r\ndocker-desktop-custom\r\n"
         )),
-        ["Ubuntu", "my-docker-desktop"]
+        [
+            "Ubuntu",
+            "my-docker-desktop",
+            "docker-desktop2",
+            "docker-desktop-custom"
+        ]
     );
+}
+
+// S-SB-2: rows of Docker Desktop's distros that an earlier version of the app already stored are not listed
+#[test]
+fn list_hides_docker_desktop_rows_already_in_the_db() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), Arc::new(NullSink)).unwrap();
+    for distro in [
+        "docker-desktop",
+        "Docker-Desktop-Data",
+        "Ubuntu",
+        "docker-desktop2",
+    ] {
+        core.db
+            .conn()
+            .execute(
+                "INSERT INTO hosts(id, kind, name, distro, enabled) VALUES (?1, 'wsl', ?2, ?2, 0)",
+                rusqlite::params![format!("wsl:{distro}"), distro],
+            )
+            .unwrap();
+    }
+    let ids: Vec<_> = core
+        .hosts
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.id)
+        .collect();
+    assert_eq!(ids, ["local", "wsl:docker-desktop2", "wsl:Ubuntu"]);
 }
 
 // S-SB-2
