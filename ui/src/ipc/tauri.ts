@@ -1,4 +1,6 @@
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
+import type { TeamView } from "../bindings/TeamView";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -67,6 +69,26 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  teamView(leadId: string): Promise<TeamView> {
+    return invoke<TeamView>("team_view", { leadId });
+  }
+
+  teamRequests(): Promise<SpawnRequest[]> {
+    return invoke<SpawnRequest[]>("team_requests");
+  }
+
+  teamSpawnAnswer(requestId: string, allow: boolean): Promise<void> {
+    return invoke<void>("team_spawn_answer", { requestId, allow });
+  }
+
+  teamStopAll(leadId: string): Promise<number> {
+    return invoke<number>("team_stop_all", { leadId });
+  }
+
+  teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session> {
+    return invoke<Session>("team_worker_retry", { workerId, agent });
+  }
+
   setZoom(factor: number): Promise<void> {
     return getCurrentWebview().setZoom(factor);
   }

@@ -1,4 +1,6 @@
 import type { Account } from "../bindings/Account";
+import type { TeamView } from "../bindings/TeamView";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { BackgroundError } from "../bindings/BackgroundError";
@@ -770,6 +772,105 @@ export class FakeApi implements Api {
     this.log("sessionSleep", id);
     if (this.demoTasks.has(id)) this.cancelTurn(id);
     return this.moveTo(id, "sleeping");
+  }
+
+  /** Same running set as cleanup's protection of live sessions. */
+  private teamRunning(session: Session): boolean {
+    return ["starting", "working", "needs_permission", "waiting_input"].includes(session.state);
+  }
+
+  private teamSnapshot(leadId: string): TeamView {
+    this.sessionById(leadId);
+    return structuredClone({
+      lead_id: leadId,
+      running: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length,
+      per_session_limit: this.seed.settings.team.max_workers_per_session,
+      tokens_used: 0, token_budget: this.seed.settings.team.token_budget, paused: false,
+      queued: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId),
+      spawn_requests: (this.seed.teamRequests ?? []).filter(r => r.lead_id === leadId),
+    });
+  }
+
+  private announceTeam(leadId: string): void {
+    this.emit("team-changed", this.teamSnapshot(leadId));
+  }
+
+  async teamView(leadId: string): Promise<TeamView> {
+    this.log("teamView", leadId);
+    return this.teamSnapshot(leadId);
+  }
+
+  async teamRequests(): Promise<SpawnRequest[]> {
+    this.log("teamRequests");
+    return structuredClone(this.seed.teamRequests ?? []);
+  }
+
+  private createTeamWorker(request: SpawnRequest): Session {
+    const lead = this.sessionById(request.lead_id);
+    let id: string;
+    do { id = `new-s-${this.nextSessionId++}`; } while (this.sessions.some(s => s.id === id));
+    const now = new Date().toISOString();
+    const worker: Session = {
+      ...structuredClone(lead), id, parent_id: null, team: { role: "worker", lead_id: lead.id },
+      title: request.title, agent: request.agent, state: "working", auto_named: false,
+      unread: false, last_seen_seq: null, pinned: false, created_at: now, updated_at: now,
+      context_usage: null, cost_usd: null,
+    };
+    this.sessions.push(worker);
+    this.seed.transcripts[id] = [];
+    this.appendItem(id, { type: "user_message", text: request.task, attachments: [], steered: false });
+    this.emit("session-changed", structuredClone(worker));
+    return structuredClone(worker);
+  }
+
+  async teamSpawnAnswer(requestId: string, allow: boolean): Promise<void> {
+    this.log("teamSpawnAnswer", requestId, allow);
+    const request = this.seed.teamRequests?.find(r => r.request_id === requestId);
+    if (!request) throw new Error(`not found: spawn request ${requestId}`);
+    this.sessionById(request.lead_id);
+    this.seed.teamRequests = this.seed.teamRequests!.filter(r => r.request_id !== requestId);
+    if (allow) this.createTeamWorker(request);
+    this.announceTeam(request.lead_id);
+  }
+
+  async teamStopAll(leadId: string): Promise<number> {
+    this.log("teamStopAll", leadId);
+    this.sessionById(leadId);
+    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s));
+    this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(q => q.lead_id !== leadId);
+    this.seed.teamRequests = (this.seed.teamRequests ?? []).filter(r => r.lead_id !== leadId);
+    for (const worker of workers) {
+      this.cancelTurn(worker.id);
+      this.moveTo(worker.id, "sleeping");
+    }
+    this.announceTeam(leadId);
+    return workers.length;
+  }
+
+  async teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session> {
+    this.log("teamWorkerRetry", workerId, agent);
+    const worker = this.sessionById(workerId);
+    if (worker.team?.role !== "worker") throw new Error("session is not a team worker");
+    const leadId = worker.team.lead_id;
+    this.sessionById(leadId);
+    this.cancelTurn(workerId);
+    let result: Session;
+    if (agent === null) {
+      result = this.moveTo(workerId, "starting");
+      this.appendItem(workerId, { type: "user_message", text: "Continue the task where you stopped.", attachments: [], steered: false });
+      this.turns.set(workerId, setTimeout(() => {
+        if (this.sessions.find(s => s.id === workerId)?.state !== "starting") return;
+        this.turns.delete(workerId);
+        this.moveTo(workerId, "working");
+        this.announceTeam(leadId);
+      }, 300));
+    } else {
+      const task = this.seed.transcripts[workerId]?.find(item => item.event.type === "user_message")?.event;
+      this.moveTo(workerId, "sleeping");
+      result = this.createTeamWorker({ request_id: "", lead_id: leadId, title: worker.title, agent, edit: worker.worktree !== null, task: task?.type === "user_message" ? task.text : "" });
+    }
+    this.announceTeam(leadId);
+    return result;
   }
 
   /** `starting` at once, `waiting_input` after 300 ms (the agent answering its handshake), unless the session was put to sleep or removed meanwhile. */
@@ -1673,24 +1774,19 @@ export class FakeApi implements Api {
   }
 
   private demoTeam(lead: Session): void {
-    const now = new Date().toISOString();
     for (let index = 0; index < 2; index++) {
-      const worker: Session = {
-        ...structuredClone(lead), id: `new-s-${this.nextSessionId++}`,
-        team: { role: "worker", lead_id: lead.id },
-        title: index === 0 ? "Sửa API" : "Viết test",
-        state: index === 0 ? "working" : "needs_permission",
-        auto_named: false, unread: false, last_seen_seq: null, created_at: now, updated_at: now,
-      };
-      this.seed.sessions.push(worker);
-      this.seed.transcripts[worker.id] = [];
+      const worker = this.createTeamWorker({ request_id: "", lead_id: lead.id, title: index === 0 ? "Sửa API" : "Viết test", agent: lead.agent, edit: false, task: index === 0 ? "Sửa API" : "Viết test" });
       if (index === 1) this.appendItem(worker.id, {
         type: "permission_requested", request_id: `fake-perm-${this.nextMessageId++}`,
         tool: "Bash", input: { command: "npm test" }, reason: null,
         deadline: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       });
-      this.emit("session-changed", structuredClone(worker));
+      if (index === 1) this.moveTo(worker.id, "needs_permission");
     }
+    if (!this.projectById(lead.project_id).config.workflow.team_skip_spawn_confirm) {
+      (this.seed.teamRequests ??= []).push({ request_id: `fake-team-r-${this.nextMessageId++}`, lead_id: lead.id, title: "Review", agent: lead.agent, edit: false, task: "Review the changes" });
+    }
+    this.announceTeam(lead.id);
   }
 
   private demoSubagent(sessionId: string, text: string): void {
@@ -1847,7 +1943,9 @@ export class FakeApi implements Api {
     this.log("sessionPeek", id);
     const session = this.sessionById(id);
     const answered = new Set<string>();
-    const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null };
+    const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null };
+    const notice = [...(this.seed.transcripts[id] ?? [])].reverse().find(item => item.event.type === "notice")?.event;
+    if (notice?.type === "notice") peek.last_notice = notice.text;
     let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
     for (const { event: e } of (this.seed.transcripts[id] ?? []).slice(-200).reverse()) {
       if (e.type === "permission_resolved") answered.add(e.request_id);
