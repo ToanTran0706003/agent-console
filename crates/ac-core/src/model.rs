@@ -650,6 +650,8 @@ pub enum SendOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PendingPermission {
+    #[serde(default)]
+    pub risky: bool,
     pub request_id: String,
     pub tool: String,
     /// What the tool was asked to do on one line: the command, else the file, else the input as JSON (at most 200 characters).
@@ -724,6 +726,8 @@ impl Default for SidebarPrefs {
 #[ts(export)]
 pub struct Settings {
     #[serde(default)]
+    pub team: crate::settings_blocks::TeamSettings,
+    #[serde(default)]
     pub background: crate::settings_blocks::BackgroundSettings,
     #[serde(default)]
     pub terminal: crate::settings_blocks::TerminalSettings,
@@ -783,6 +787,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            team: Default::default(),
             background: Default::default(),
             terminal: Default::default(),
             network: Default::default(),
@@ -834,6 +839,9 @@ fn default_orca_import_enabled() -> bool {
 #[serde(default)]
 #[ts(export)]
 pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub team: Option<crate::settings_blocks::TeamSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub background: Option<crate::settings_blocks::BackgroundSettings>,
@@ -949,6 +957,9 @@ where
 impl Settings {
     /// Overwrites every setting the patch names; leaves the others alone.
     pub fn apply(&mut self, p: SettingsPatch) {
+        if let Some(v) = p.team {
+            self.team = v;
+        }
         if let Some(v) = p.background {
             self.background = v;
         }
