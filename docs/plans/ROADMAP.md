@@ -120,7 +120,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M10-T03 UI hàng "Cần bạn" chung trên thanh tiêu đề (A/D/N)
 - [ ] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
 - [ ] M10-T05 UI bước sống trong thẻ sub-agent
-- [ ] M10-T06 UI ô "Nhóm agent" trong hộp thoại tạo phiên
+- [x] M10-T06 UI ô "Nhóm agent" trong hộp thoại tạo phiên
 - [ ] M10-T07 UI kiểu cuộc họp (phiên chính + sub-agent), dải chip khi màn hình thấp
 - [ ] M10-T08 UI lệnh rủi ro không duyệt nhanh được
 - [x] M10-T09 Spike S1: ghi lại MCP HTTP của Claude/Codex
