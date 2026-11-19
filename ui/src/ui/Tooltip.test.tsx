@@ -6,6 +6,27 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
+test.each([null, ""])("empty content (%s) hides an open tooltip and preserves focus and descriptions", content => {
+  const { rerender } = render(<Tooltip content="Copy path"><button aria-describedby="help">Copy</button></Tooltip>);
+  const trigger = screen.getByRole("button");
+  act(() => trigger.focus());
+  expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  rerender(<Tooltip content={content}><button aria-describedby="help">Copy</button></Tooltip>);
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-describedby", "help");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.pointerEnter(trigger);
+  advance(500);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => trigger.blur());
+  act(() => trigger.focus());
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  rerender(<Tooltip content="Copy path"><button aria-describedby="help">Copy</button></Tooltip>);
+  fireEvent.pointerEnter(trigger);
+  advance(500);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Copy path");
+});
+
 test("hover waits 500ms, links the trigger to a portal tooltip, and leave closes it", () => {
   const { container } = render(<Tooltip content="Copy path"><button aria-label="Copy path">Copy</button></Tooltip>);
   const trigger = screen.getByRole("button");

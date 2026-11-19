@@ -376,11 +376,11 @@ i18n vi/en.
   `create.teamHint` "Phiên này có thể chia việc cho worker và sub-agent. Cả nhóm cùng dạng Chat hoặc Terminal."
 - Hidden for Blank Terminal. Sends `team: true` in `sessionCreate`. Not persisted as a default (YAGNI).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-1` `team_checkbox_sends_team_true`;
   - `team_hidden_for_blank`;
   - `team_off_sends_no_team` (U7).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
 
 ### Task M10-T07 (U): Meeting view (phase 1: lead + sub-agent tiles)
 
