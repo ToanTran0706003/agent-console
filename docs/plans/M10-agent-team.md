@@ -896,8 +896,40 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
 4. A wrong token gets 401.
 5. Repeat with a Codex lead.
 
-- [ ] **Verify:** `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_team -- --ignored --nocapture`.
+- [x] **Verify:** `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_team -- --ignored --nocapture`.
   Paste the cost and the pass lines into the task.
+
+  Run of 19/11/2026 (23:39, 4 live tests passed in 78 s): `claude 2.1.328` (haiku) and `codex-cli 0.166.0` (gpt-6-luna), the
+  user's normal config and login, an explicit mode (Ask) for every lead. Every Codex process went through a batch file
+  that adds `-c windows.sandbox="unelevated"` (the chat runtime gives a chat session no launch arguments from Settings, so
+  the program it starts is the only place the flag can go); the wrapper is proved first, without Codex, by
+  `the_codex_wrapper_adds_the_unelevated_flag_and_keeps_every_other_argument`. Case 5 is a Codex lead that creates a
+  Claude worker, so that both pairings ran. The Codex adapter does not map MCP tool calls, so a Codex lead's calls are
+  not in its transcript: for it the proof is the worker it made, the endpoint's own answer to `team_wait`, and its last line.
+  The two `suspicion_*` tests report, they do not assert.
+
+  ```text
+live_team: cases 1-4 (4) PASS: a wrong token, no token and a token of the wrong shape get 401 with an empty body; the lead's own token gets 200
+live_team: cases 1-4 observed: the lead's tool calls ["mcp__ac_team__team_create_worker:Some(true):{\"agent\":\"codex\",\"edit\":false,\"task\":\"Reply with the single word done and nothing else. Do not use any tool.\",\"title\":\"Say done\"}", "mcp__ac_team__team_wait:Some(true):{\"timeout_s\":50,\"worker\":\"w1\"}"]; its last words "RESULT state=done message=done"
+live_team: cases 1-4 (1) PASS: Claude lead You lead a small (haiku, mode Ask) created Codex worker w1 = nautilus-w1 on branch team/nautilus/1-say-done through the endpoint; no worker can be made another way
+live_team: cases 1-4 (2) PASS: team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"} ; the lead answered "RESULT state=done message=done" (reports state=done: true); its calls ["mcp__ac_team__team_create_worker:Some(true)", "mcp__ac_team__team_wait:Some(true)"]
+live_team: cases 1-4 (3) PASS: worker nautilus-w1 stored mode Ask (= worker_mode table for lead mode Ask, edit false), not bypass; Codex worker: started as `app-server` + the unelevated flag, no team args; its mode ask/untrusted travels in thread/start (stored; the adapter does not report it back, so not confirmed from the CLI side); the lead's own mode stayed Ask
+live_team: cost You lead a small (Claude, haiku): 1 turn(s), tokens in 6 out 288, cost_usd 0.0059
+live_team: cost nautilus-w1 (Codex, gpt-6-luna): 1 turn(s), tokens in 23790 out 5, cost_usd 0.0000
+live_team: permission answers []
+live_team: case 5 (4) PASS: a wrong token, no token and a token of the wrong shape get 401 with an empty body; the lead's own token gets 200
+live_team: case 5 observed: the lead's tool calls []; its last words "RESULT state=done message=done"
+live_team: case 5 (1) PASS: Codex lead You lead a small (gpt-6-luna, mode Ask) created Claude worker w1 = cuttlefish-w1 on branch team/cuttlefish/1-say-done through the endpoint; no worker can be made another way
+live_team: case 5 (2) PASS: team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"} ; the lead answered "RESULT state=done message=done" (reports state=done: true); its calls []
+live_team: case 5 (3) PASS: worker cuttlefish-w1 stored mode Plan (= worker_mode table for lead mode Ask, edit false), not bypass; Claude worker: the app passed --permission-mode, and the CLI's own init report agreed with the stored mode (no notice.mode.*); had the flag been missing the CLI would have reported the user's default, bypass; the lead's own mode stayed Ask
+live_team: cost You lead a small (Codex, gpt-6-luna): 1 turn(s), tokens in 100902 out 157, cost_usd 0.0000
+live_team: cost cuttlefish-w1 (Claude, haiku): 1 turn(s), tokens in 2 out 3, cost_usd 0.0893
+live_team: permission answers []
+live_team: suspicion (a) PROVED: `.mcp.json` above the lead's worktree with an ac_team entry (dead port, 0 connection(s)) and a second server ancestor_probe (8 connection(s)); the lead's team_create_worker reached our endpoint (1 request(s) arrived: ["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); its call Some("Some(false) denied by the user"); its last words "RESULT unavailable (the team_create_worker call was denied by the user, so I did not retry it)"
+live_team: cost cuttlefish (Claude, haiku): 1 turn(s), tokens in 6 out 644, cost_usd 0.0062
+live_team: suspicion (b): name check for a Codex lead: NONE (lead_launch calls check_mcp_name only `if lead.agent == AgentKind::Claude`); PROVED: our `-c` override wins (the project's ac_team was never connected to; the lead's call reached our endpoint); project_probe 3 connection(s), project ac_team 0 connection(s), 1 request(s) reached our endpoint (["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); the lead's last words "RESULT {\"content\":[{\"type\":\"text\",\"text\":\"denied by the user\"}],\"isError\":true}"
+live_team: cost nautilus (Codex, gpt-6-luna): 1 turn(s), tokens in 75399 out 122, cost_usd 0.0000
+  ```
 
 ---
 
