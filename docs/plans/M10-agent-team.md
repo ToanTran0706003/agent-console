@@ -816,10 +816,10 @@ Event `team-changed: TeamView`. TS:
   `teamWorkerRetry(workerId, agent | null)`;
 - `"team-changed": TeamView` in the events map.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `fake.team.test.ts`: `spawn_answer_moves_request_to_worker`, `stop_all_counts`, `retry_with_other_agent_replaces_worker`;
   - Rust `retry_switches_agent`.
-- [ ] **Verify:** `npm --prefix ui test -- src/ipc/fake.team.test.ts`; `cargo test -p ac-core --all-features retry_switches_agent`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/ipc/fake.team.test.ts`; `cargo test -p ac-core --all-features retry_switches_agent`; `npm run check`.
 
 ### Task M10-T17 (U): Meeting view with workers (chat form)
 

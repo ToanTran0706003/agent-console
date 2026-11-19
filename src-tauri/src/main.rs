@@ -219,7 +219,12 @@ fn main() {
             commands::sessions::session_compact,
             commands::files::files_list,
             commands::files::files_read,
-            commands::files::files_find
+            commands::files::files_find,
+            commands::team::team_view,
+            commands::team::team_requests,
+            commands::team::team_spawn_answer,
+            commands::team::team_stop_all,
+            commands::team::team_worker_retry
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

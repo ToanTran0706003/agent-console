@@ -5,7 +5,45 @@ use ts_rs::TS;
 
 pub mod info;
 pub mod local;
+pub mod pdh;
 pub mod remote;
+pub mod service;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HostSnapshot {
+    pub host_id: String,
+    pub state: HostState,
+    pub sample: Option<Sample>,
+    pub per_core: Vec<f32>,
+    pub disks: Vec<DiskUsage>,
+    #[ts(type = "number | null")]
+    pub net_rx_bps: Option<u64>,
+    #[ts(type = "number | null")]
+    pub net_tx_bps: Option<u64>,
+    #[ts(type = "number | null")]
+    pub uptime_s: Option<u64>,
+    pub alerts: Vec<Alert>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HostState {
+    Running,
+    Stopped,
+    Unreachable,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Alert {
+    HighCpu,
+    LowRam,
+    LowDisk,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]

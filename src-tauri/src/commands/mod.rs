@@ -13,6 +13,7 @@ pub mod projects;
 pub mod pty;
 pub mod sessions;
 pub mod system;
+pub mod team;
 pub mod usage;
 
 /// Runs a core call that touches git or the disk off the async workers.

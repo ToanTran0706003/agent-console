@@ -2227,6 +2227,8 @@ fn a_replaced_lead_agent_loses_its_waiting_requests_and_queue() {
 fn the_user_reads_and_the_worker_gets_text_without_control_or_bidi_characters() {
     let f = Fixture::new();
     f.limits(1, 8);
+    // only this test's own tick starts the queued worker: the background tick may not pick it first
+    f.core.team.set_tick_every(Duration::from_secs(3600));
     let lead = f.lead();
     let first = f.create_in_thread(&lead, worker_args("First", "One.", false));
     let request = f.wait_for_request();
@@ -3163,4 +3165,615 @@ fn the_idle_tick_of_the_sessions_does_not_free_a_worker_stopped_on_purpose() {
     // what the app ended for lack of work may be started by a message; this was stopped on purpose
     assert_stopped_on_purpose(&f, &lead, "w1");
     assert!(!f.core.chat.is_running(&broken.id));
+}
+
+// M10-T16: the user's "Chạy lại" / "Đổi sang Claude/Codex" on a worker (`TeamService::retry`), and the two things the
+// commands read (`view`) and write (`sleep_session`) for it.
+
+/// The Codex of this core is the fake agent replaying a recorded app-server turn: it starts, takes the task, asks
+/// for a permission and waits for the answer, so its process lives until the app ends it.
+fn codex_agents(core: &Core) {
+    core.chat.set_test_program(
+        AgentKind::Codex,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/protocol/codex-app-server-turn.jsonl")
+                .to_string_lossy()
+                .into_owned(),
+        )],
+    );
+}
+
+/// What the CLI reports when a worker runs out of quota.
+fn fail(f: &Fixture, id: &str) {
+    f.core
+        .sessions
+        .append_event(
+            id,
+            AgentEvent::Error {
+                message: "Usage limit reached".into(),
+            },
+        )
+        .unwrap();
+}
+
+/// The lines of the user in a session's transcript, oldest first: the task, then what was said to the worker since.
+fn user_lines(f: &Fixture, id: &str) -> Vec<String> {
+    f.transcript(id)
+        .into_iter()
+        .filter_map(|e| match e {
+            AgentEvent::UserMessage { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many times the UI was told about the lead's team.
+fn team_changes(f: &Fixture, lead: &Session) -> usize {
+    f.sink
+        .events()
+        .iter()
+        .filter(|e| matches!(e, CoreEvent::TeamChanged(v) if v.lead_id == lead.id))
+        .count()
+}
+
+// S-TEAM-11
+#[test]
+fn retry_switches_agent() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    codex_agents(&f.core);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", true),
+        )
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    assert_eq!(old.agent, AgentKind::Claude);
+    f.finish_turn(&old.id, 3, 4);
+    fail(&f, &old.id);
+    assert_eq!(
+        f.core.sessions.get(&old.id).unwrap().state,
+        SessionState::Error
+    );
+    let told = team_changes(&f, &lead);
+
+    let new = f
+        .core
+        .team
+        .retry(&old.id, Some(AgentKind::Codex))
+        .expect("the worker is replaced");
+
+    // the old worker stays a sleeping worker of the lead, with its history and its error
+    let old_now = f.core.sessions.get(&old.id).unwrap();
+    assert_eq!(old_now.state, SessionState::Sleeping);
+    assert!(!f.core.chat.is_running(&old.id));
+    assert_eq!(old_now.team, old.team);
+    assert!(f
+        .transcript(&old.id)
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Error { message } if message == "Usage limit reached")));
+    // the returned session is the new one: the other agent, the same lead, the next handle, the same title and task
+    assert_ne!(new.id, old.id);
+    assert_eq!(f.core.sessions.get(&new.id).unwrap().id, new.id);
+    assert_eq!(new.agent, AgentKind::Codex);
+    assert_eq!(
+        new.team,
+        Some(TeamRole::Worker {
+            lead_id: lead.id.clone()
+        })
+    );
+    assert_eq!(new.title, format!("{}-w2", lead.creature));
+    let tree = new.worktree.as_ref().unwrap();
+    assert_eq!(tree.branch, format!("team/{}/2-fix-login", lead.creature));
+    assert_eq!(tree.base_ref, lead.worktree.as_ref().unwrap().branch);
+    assert_eq!(f.workers().len(), 2);
+    assert_eq!(
+        user_lines(&f, &new.id),
+        ["Fix the login bug."],
+        "the task, once"
+    );
+    assert!(f.core.chat.is_running(&new.id));
+    // the rules of every worker: never above the lead (an editing worker of an Ask lead asks), never bypass
+    assert_eq!(new.permission_mode, PermissionMode::Ask);
+    // the lead finds it under the title it gave, and the old one stopped
+    let status = f.core.team.status(&lead.id).unwrap();
+    let rows = status["workers"].as_array().unwrap();
+    let row = |handle: &str| rows.iter().find(|r| r["worker"] == handle).unwrap();
+    assert_eq!(row("w2")["title"], "Fix login");
+    assert_eq!(row("w2")["agent"], "codex");
+    assert_eq!(row("w1")["state"], "stopped");
+    // the UI was told, and the view it was given counts the replacement alone
+    assert!(team_changes(&f, &lead) > told);
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 1);
+}
+
+// S-TEAM-11
+#[test]
+fn retry_none_wakes_and_continues() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write the docs.", false))
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    fail(&f, &worker.id);
+    f.core.sleep_session(&worker.id).unwrap();
+    assert!(!f.core.chat.is_running(&worker.id));
+    let told = team_changes(&f, &lead);
+
+    let back = f
+        .core
+        .team
+        .retry(&worker.id, None)
+        .expect("the worker wakes");
+
+    assert_eq!(back.id, worker.id);
+    assert!(f.core.chat.is_running(&worker.id));
+    assert_ne!(
+        f.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert_eq!(
+        user_lines(&f, &worker.id),
+        ["Write the docs.", "Continue the task where you stopped."]
+    );
+    assert_eq!(f.workers().len(), 1, "no other worker");
+    assert!(team_changes(&f, &lead) > told);
+}
+
+// S-TEAM-11
+#[test]
+fn retry_none_queues_behind_a_running_turn() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write the docs.", false))
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    // the worker is at work: the line waits for the end of its turn, as every message does
+    assert_eq!(
+        f.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Working
+    );
+    let back = f.core.team.retry(&worker.id, None).unwrap();
+    assert_eq!(back.id, worker.id);
+    let waiting = f.core.chat.queued(&worker.id).unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].text, "Continue the task where you stopped.");
+    assert_eq!(user_lines(&f, &worker.id), ["Write the docs."]);
+}
+
+// S-TEAM-10
+#[test]
+fn retry_works_after_restart() {
+    let mut f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", true),
+        )
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    f.restart();
+    codex_agents(&f.core);
+    // what the run before remembered is gone: the worker was cut off by the closing app, and so was its lead
+    assert!(!f.core.chat.is_running(&lead.id));
+    assert_eq!(
+        f.core.sessions.get(&old.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert_eq!(f.notices(&old.id), ["notice.team_app_closed"]);
+
+    // "Đổi sang Codex": the task is read from the worker's stored transcript
+    let new = f
+        .core
+        .team
+        .retry(&old.id, Some(AgentKind::Codex))
+        .expect("a worker of the run before can be switched");
+    assert_eq!(new.agent, AgentKind::Codex);
+    assert_eq!(
+        new.team,
+        Some(TeamRole::Worker {
+            lead_id: lead.id.clone()
+        })
+    );
+    assert_eq!(new.title, format!("{}-w2", lead.creature), "a new number");
+    assert_eq!(
+        new.worktree.as_ref().unwrap().branch,
+        format!("team/{}/2-fix-login", lead.creature),
+        "the title lives on in the branch of the worker it replaces"
+    );
+    assert_eq!(user_lines(&f, &new.id), ["Fix the login bug."]);
+    assert_eq!(
+        f.core.sessions.get(&old.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!f.core.chat.is_running(&old.id));
+
+    // "Chạy tiếp" on the worker that stayed: it wakes with no question to the limits and goes on
+    let back = f.core.team.retry(&old.id, None).unwrap();
+    assert_eq!(back.id, old.id);
+    assert!(f.core.chat.is_running(&old.id));
+    assert_eq!(
+        user_lines(&f, &old.id),
+        ["Fix the login bug.", "Continue the task where you stopped."]
+    );
+}
+
+// S-TEAM-11
+#[test]
+fn retry_refuses_non_worker() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    let plain = f.create(false, AgentKind::Claude);
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write the docs.", false))
+        .unwrap();
+    // the control: a worker is retried, or a retry that refused everything would pass the rest of this test
+    let docs = f.worker(&lead, "w1");
+    f.core
+        .team
+        .retry(&docs.id, None)
+        .expect("a team worker is retried");
+    let before = f.core.sessions.list().unwrap();
+    for id in [lead.id.as_str(), plain.id.as_str(), "no-such-session"] {
+        for agent in [None, Some(AgentKind::Claude), Some(AgentKind::Codex)] {
+            assert!(
+                f.core.team.retry(id, agent).is_err(),
+                "{id} {agent:?} is not a team worker"
+            );
+        }
+    }
+    // nothing was started, stopped or woken
+    assert_eq!(f.core.sessions.list().unwrap(), before);
+    assert!(f.core.chat.is_running(&lead.id) && f.core.chat.is_running(&plain.id));
+    assert!(user_lines(&f, &lead.id).is_empty());
+    // a worker whose lead was deleted is an ordinary session again
+    f.core.chat.sleep(&lead.id).unwrap();
+    f.core.sessions.delete(&lead.id, false).unwrap();
+    assert!(f.core.sessions.get(&docs.id).unwrap().team.is_none());
+    assert!(f.core.team.retry(&docs.id, None).is_err());
+    assert!(f
+        .core
+        .team
+        .retry(&docs.id, Some(AgentKind::Claude))
+        .is_err());
+}
+
+// S-TEAM-11
+#[test]
+fn retry_refuses_while_paused() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.budget(1000);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", true),
+        )
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    fail(&f, &worker.id);
+    f.finish_turn(&worker.id, 600, 600);
+    assert!(f.core.team.view(&lead.id).unwrap().paused);
+    let error = f
+        .core
+        .team
+        .retry(&worker.id, Some(AgentKind::Codex))
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "team paused: budget reached"),
+        "{error:?}"
+    );
+    // refused before anything was touched: the failed worker is as it was, and nothing new exists
+    assert_eq!(f.workers().len(), 1);
+    assert!(f.core.chat.is_running(&worker.id));
+    assert_eq!(
+        f.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Error
+    );
+}
+
+// S-TEAM-11
+#[test]
+fn retry_none_while_paused_keeps_worker_running() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    f.budget(1000);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Mine", "Work.", false))
+        .unwrap();
+    let mine = f.worker(&lead, "w1");
+    f.finish_turn(&mine.id, 600, 600);
+    // the team pauses: the worker sleeps
+    f.core.team.tick().unwrap();
+    assert!(!f.core.chat.is_running(&mine.id));
+    // the user's own "Chạy tiếp" is not the app's start: the pause leaves the worker running
+    f.core.team.retry(&mine.id, None).unwrap();
+    for _ in 0..3 {
+        f.core.team.tick().unwrap();
+    }
+    assert!(
+        f.core.chat.is_running(&mine.id),
+        "the pause put to sleep a worker its user woke"
+    );
+    assert_eq!(f.notices(&lead.id), ["notice.team_budget_paused"]);
+}
+
+// S-TEAM-11
+#[test]
+fn retry_is_refused_when_a_limit_stops_the_new_worker() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let (lead, other) = (f.lead(), f.lead());
+    for lead in [&lead, &other] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args("Job", "Do it.", false))
+            .unwrap();
+    }
+    let mine = f.worker(&lead, "w1");
+    fail(&f, &mine.id);
+    f.core.sleep_session(&mine.id).unwrap();
+    // the other lead's worker holds the app's one place
+    f.limits(4, 1);
+    let error = f
+        .core
+        .team
+        .retry(&mine.id, Some(AgentKind::Claude))
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text.contains("the app already runs as many workers as it may")),
+        "{error:?}"
+    );
+    // it is told now, not queued for later; nothing was created and the number it took is free again
+    assert_eq!(f.workers().len(), 2);
+    assert!(f.core.team.view(&lead.id).unwrap().queued.is_empty());
+    f.limits(4, 8);
+    let new = f
+        .core
+        .team
+        .retry(&mine.id, Some(AgentKind::Claude))
+        .unwrap();
+    assert_eq!(new.title, format!("{}-w2", lead.creature));
+}
+
+// S-TEAM-11
+#[test]
+fn retry_never_gives_a_worker_bypass() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core
+        .settings
+        .set(SettingsPatch {
+            claude_defaults: Some(AgentDefaults {
+                permission_mode: PermissionMode::Bypass,
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    let lead = f.lead();
+    assert_eq!(lead.permission_mode, PermissionMode::Bypass);
+    f.take_args();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Edit", "Change it.", true))
+        .unwrap();
+    f.take_args();
+    let old = f.worker(&lead, "w1");
+    assert_eq!(old.permission_mode, PermissionMode::AcceptEdits);
+    fail(&f, &old.id);
+    // the same agent again is a plain replacement, under the same rules as the first worker
+    let new = f.core.team.retry(&old.id, Some(AgentKind::Claude)).unwrap();
+    assert_eq!(new.agent, AgentKind::Claude);
+    assert_eq!(new.permission_mode, PermissionMode::AcceptEdits);
+    let args = f.take_args();
+    assert_eq!(arg_after(&args, "--permission-mode"), "acceptEdits");
+    assert!(!args.iter().any(
+        |a| a == "--allow-dangerously-skip-permissions" || a.to_lowercase().contains("bypass")
+    ));
+}
+
+// S-TEAM-11
+#[test]
+fn sleep_works_on_errored_worker() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Broken", "Work.", false))
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    fail(&f, &worker.id);
+    assert_eq!(
+        f.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Error
+    );
+    // the CLI reported the error and is still there; "Bỏ qua" puts it to sleep like any session
+    assert!(f.core.chat.is_running(&worker.id));
+    let slept = f.core.sleep_session(&worker.id).unwrap();
+    assert_eq!(slept.state, SessionState::Sleeping);
+    assert_eq!(
+        f.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!f.core.chat.is_running(&worker.id));
+    // asleep already: sleeping it again still succeeds
+    assert_eq!(
+        f.core.sleep_session(&worker.id).unwrap().state,
+        SessionState::Sleeping
+    );
+}
+
+// S-TEAM-9
+#[test]
+fn view_of_idle_lead_is_zeroed() {
+    let f = Fixture::new();
+    // a lead that never asked for anything: its tile still has a header
+    let lead = f.lead();
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert_eq!(view.lead_id, lead.id);
+    assert!(view.queued.is_empty() && view.spawn_requests.is_empty());
+    assert_eq!(
+        (view.running, view.per_session_limit, view.tokens_used),
+        (0, 4, 0)
+    );
+    assert_eq!((view.token_budget, view.paused), (0, false));
+    // and one that sleeps
+    f.core.sleep_session(&lead.id).unwrap();
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 0);
+    // the limit and the budget are the settings'
+    f.limits(2, 8);
+    f.budget(500);
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert_eq!((view.per_session_limit, view.token_budget), (2, 500));
+    // what is not a lead has no team view
+    let plain = f.create(false, AgentKind::Claude);
+    assert!(f.core.team.view(&plain.id).is_err());
+}
+
+// S-TEAM-11
+#[test]
+fn retry_keeps_a_read_only_worker_read_only() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Review", "Read the code.", false))
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    assert_eq!(old.permission_mode, PermissionMode::Plan);
+    fail(&f, &old.id);
+    let new = f.core.team.retry(&old.id, Some(AgentKind::Claude)).unwrap();
+    assert_eq!(new.permission_mode, PermissionMode::Plan);
+    assert_eq!(
+        new.worktree.as_ref().unwrap().branch,
+        format!("team/{}/2-review", lead.creature)
+    );
+}
+
+// S-TEAM-11
+#[test]
+fn a_second_click_on_a_worker_being_switched_is_refused() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(
+            &lead.id,
+            worker_args("Fix login", "Fix the login bug.", false),
+        )
+        .unwrap();
+    let old = f.worker(&lead, "w1");
+    fail(&f, &old.id);
+    // the user clicks again in the gap before the first switch has started its worker
+    let second = Arc::new(std::sync::Mutex::new(None));
+    let (team, old_id, kept) = (Arc::downgrade(&f.core.team), old.id.clone(), second.clone());
+    let clicked = AtomicBool::new(false);
+    f.core.team.set_before_spawn(move || {
+        if !clicked.swap(true, Ordering::SeqCst) {
+            let reply = team
+                .upgrade()
+                .unwrap()
+                .retry(&old_id, Some(AgentKind::Claude));
+            *kept.lock().unwrap() = Some(reply);
+        }
+    });
+    let new = f.core.team.retry(&old.id, Some(AgentKind::Claude)).unwrap();
+    let second = second.lock().unwrap().take().expect("the second click");
+    assert!(
+        matches!(&second, Err(CoreError::Conflict(text)) if text == "this worker is already being retried"),
+        "{second:?}"
+    );
+    assert_eq!(f.workers().len(), 2, "one replacement, not two");
+    assert_eq!(new.title, format!("{}-w2", lead.creature));
+    // the worker is free again when the call ends: the user may switch it once more
+    f.core.team.set_before_spawn(|| {});
+    assert!(f.core.team.retry(&old.id, Some(AgentKind::Claude)).is_ok());
+    assert_eq!(f.workers().len(), 3);
+}
+
+// S-TEAM-10
+#[test]
+fn retry_refuses_while_the_app_closes() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write the docs.", false))
+        .unwrap();
+    let worker = f.worker(&lead, "w1");
+    f.core.sleep_session(&worker.id).unwrap();
+    // the app closes: no agent starts and no session changes any more
+    f.core.team.shutdown();
+    for agent in [None, Some(AgentKind::Claude)] {
+        let error = f.core.team.retry(&worker.id, agent).unwrap_err();
+        assert!(
+            matches!(&error, CoreError::Invalid(text) if text == "the app is closing"),
+            "{error:?}"
+        );
+    }
+    assert!(!f.core.chat.is_running(&worker.id));
+    assert_eq!(f.workers().len(), 1);
+}
+
+// S-TEAM-11
+#[test]
+fn retry_switch_never_uses_continue_as_task() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    // the Codex of this core cannot start: the worker is made, and its task never reaches it
+    let args = CreateWorkerArgs {
+        agent: AgentKind::Codex,
+        ..worker_args("Docs", "Write the docs.", false)
+    };
+    assert!(f.core.team.create_worker(&lead.id, args).is_err());
+    let worker = f.worker(&lead, "w1");
+    assert!(user_lines(&f, &worker.id).is_empty());
+    // "Chạy lại" once Codex starts: the line the worker is given is no task
+    codex_agents(&f.core);
+    f.core.team.retry(&worker.id, None).unwrap();
+    assert_eq!(
+        user_lines(&f, &worker.id),
+        ["Continue the task where you stopped."]
+    );
+    // switching it must not hand that line to a new worker as its task: refused, and nothing is touched
+    let error = f
+        .core
+        .team
+        .retry(&worker.id, Some(AgentKind::Claude))
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "this worker was never given a task"),
+        "{error:?}"
+    );
+    assert!(f.core.chat.is_running(&worker.id));
+    assert_eq!(f.workers().len(), 1);
 }

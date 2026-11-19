@@ -568,8 +568,8 @@ impl SessionService {
         Ok(items)
     }
 
-    /// What the split view shows of a session: its pending permission, last text and last error, from the newest 200
-    /// transcript rows. Does not mark anything read.
+    /// What the split view shows of a session: its pending permission, last text, last error and last notice, from the
+    /// newest 200 transcript rows. Does not mark anything read.
     pub fn peek(&self, id: &str) -> Result<SessionPeek> {
         let session = self.get(id)?;
         Ok(peek::peek_from_items(

@@ -281,10 +281,10 @@ S-VM-5 says what they hold:
 
 **Depends:** T01, D1. **∥M10:** yes.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `pdh_per_core_len_eq_cores` (Windows only);
   - `net_rate_from_counters`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::pdh`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::pdh`; `npm run check`.
 
 **Review:** `SAFETY` comments on the PDH calls and buffers.
 
@@ -305,12 +305,12 @@ S-VM-5 says what they hold:
 - Pure alert rules (S-VM-6): CPU ≥ 90 % averaged over 60 s; free RAM below Team › min free RAM; free disk below Team › min
   free disk (`Settings.team.min_free_ram_mb`, `min_free_disk_gb`).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `ring_keeps_last_hour`;
   - `alerts_cpu_60s_avg`;
   - `alerts_ram_disk_use_team_thresholds`;
   - `zero_threshold_off` (a Team threshold of 0 is off, as in `admit`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::service`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::service`; `npm run check`.
 
 ### Task M11-T05 (R): Per-tree usage (job accounting)
 
