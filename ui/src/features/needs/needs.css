@@ -7,7 +7,7 @@
   font-variant-numeric: tabular-nums;
 }
 .needs-trigger > .i { color: var(--agent-question); }
-.needs-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needs-trigger > :where(span) { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .needs-count { min-width: 2ch; text-align: start; font-variant-numeric: tabular-nums; }
 .needs-popover { width: 360px; }
 .needs-popover .menu-custom { min-width: 0; }
@@ -18,7 +18,7 @@
   border-radius: var(--radius-md);
 }
 .needs-row[aria-current="true"] { background: var(--active-fill); }
-.needs-from, .needs-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needs-from, .needs-detail { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .needs-from { font-size: 13px; line-height: 20px; font-weight: 500; }
 .needs-detail { color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
 .needs-tool { font-family: var(--font-mono); }
