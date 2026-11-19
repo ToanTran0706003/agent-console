@@ -34,6 +34,7 @@ pub struct TeamTerminalTiming {
     pub codex_quiet: Duration,
     pub codex_fallback: Duration,
     pub trust_wait: Duration,
+    pub submit_cap: Duration,
 }
 
 impl Default for TeamTerminalTiming {
@@ -43,6 +44,7 @@ impl Default for TeamTerminalTiming {
             codex_quiet: Duration::from_millis(1500),
             codex_fallback: Duration::from_secs(20),
             trust_wait: Duration::from_secs(8),
+            submit_cap: Duration::from_secs(30),
         }
     }
 }
@@ -57,6 +59,7 @@ struct WorkerStartup {
     task: Option<String>,
     pasted: Option<Instant>,
     delivered: bool,
+    submitted: Option<Instant>,
     timing: TeamTerminalTiming,
     osc: Vec<u8>,
 }
@@ -73,6 +76,7 @@ impl WorkerStartup {
             task: None,
             pasted: None,
             delivered: false,
+            submitted: None,
             timing,
             osc: vec![],
         }
@@ -133,6 +137,7 @@ impl WorkerStartup {
                 write("\r")?;
                 self.pasted = None;
                 self.delivered = true;
+                self.submitted = Some(now);
             }
         } else if self.ready {
             if let Some(task) = self.task.as_ref() {
@@ -373,6 +378,7 @@ impl TerminalRuntime {
             .and_then(|t| t.worker.as_mut())
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
         startup.task = Some(task.into());
+        startup.submitted = None;
         Ok(())
     }
 
@@ -407,9 +413,45 @@ impl TerminalRuntime {
                 team.terminal_delivered(id);
             }
         }
-        if std::mem::take(&mut startup.delivered) {
+        // Claude acknowledges submission only after UserPromptSubmit has applied its state.
+        // ponytail: Codex has no working-state signal here until T25; retain CR delivery for it.
+        let delivered = std::mem::take(&mut startup.delivered);
+        if (delivered && startup.agent != AgentKind::Claude)
+            || startup
+                .submitted
+                .is_some_and(|submitted| submitted.elapsed() >= startup.timing.submit_cap)
+        {
+            startup.submitted = None;
             team.terminal_delivered(id);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_submit_worker(&self, id: &str) {
+        // Exercise the real post-write path without a live CLI or Windows ACL setup.
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(
+            AgentKind::Claude,
+            now,
+            TeamTerminalTiming {
+                paste_gap: Duration::ZERO,
+                ..*self.team_timing.lock().unwrap()
+            },
+        );
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        for _ in 0..2 {
+            startup
+                .advance(now, true, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(writes, ["\x1b[200~work\x1b[201~", "\r"]);
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        tracker.worker = Some(startup);
+        self.advance_worker(id, &mut tracker);
     }
 
     fn reporter(&self) -> Option<Arc<dyn RuntimeReporter>> {

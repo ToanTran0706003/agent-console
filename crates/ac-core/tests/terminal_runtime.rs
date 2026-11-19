@@ -302,7 +302,7 @@ fn round1_real_terminal_stop_revokes_worker_token_and_files() {
 // S-TEAM-12
 #[test]
 fn round1_real_terminal_ready_pastes_then_submits_and_output_preserves_stop() {
-    let (t, _lead, worker, log) = terminal_team(Duration::from_secs(30));
+    let (t, lead, worker, log) = terminal_team(Duration::from_secs(30));
     wait_until(Duration::from_secs(5), || log.exists());
     hook(&t, &worker, "SessionStart");
     assert_eq!(
@@ -326,12 +326,21 @@ fn round1_real_terminal_ready_pastes_then_submits_and_output_preserves_stop() {
             .contains("terminal-task-marker")
     });
     assert!(start.elapsed() >= Duration::from_millis(800));
+    assert_ne!(
+        t.core.team.status(&lead.id).unwrap()["workers"][0]["state"],
+        "done",
+        "CR alone must not report a worker done before UserPromptSubmit"
+    );
     hook(&t, &worker, "UserPromptSubmit");
     assert_eq!(
         t.core.sessions.get(&worker.id).unwrap().state,
         SessionState::Working
     );
     hook(&t, &worker, "Stop");
+    assert_eq!(
+        t.core.team.status(&lead.id).unwrap()["workers"][0]["state"],
+        "done"
+    );
     assert_eq!(
         t.core.sessions.get(&worker.id).unwrap().state,
         SessionState::WaitingInput

@@ -581,6 +581,9 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
             return super::empty_reply(500);
         }
     }
+    if text(&payload, "hook_event_name") == "UserPromptSubmit" {
+        team.terminal_delivered(session_id);
+    }
     super::empty_reply(200)
 }
 
@@ -782,8 +785,41 @@ mod tests {
             .team
             .sleep_if_idle(&worker.id, &ready.updated_at)
             .unwrap());
-        core.team.terminal_delivered(&worker.id);
+        core.terminal.test_submit_worker(&worker.id);
+        assert_ne!(
+            core.team.roster(&lead).unwrap()[0].word(),
+            "done",
+            "CR alone must not report a worker done before UserPromptSubmit"
+        );
+        assert_eq!(
+            on_hook(
+                &core.team,
+                &worker.id,
+                br#"{"hook_event_name":"UserPromptSubmit","prompt":"work"}"#,
+            )
+            .status,
+            200
+        );
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(
+            on_hook(&core.team, &worker.id, br#"{"hook_event_name":"Stop"}"#).status,
+            200
+        );
         assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+
+        // Missing hooks must release the guard at the injectable cap, too.
+        core.terminal
+            .set_team_timing(crate::sessions::terminal::TeamTerminalTiming {
+                submit_cap: Duration::ZERO,
+                ..Default::default()
+            });
+        core.team.lock().delivering.insert(worker.id.clone());
+        core.terminal.test_submit_worker(&worker.id);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+
+        core.team.lock().delivering.insert(worker.id.clone());
+        core.team.terminal_exited(&worker.id);
+        assert!(!core.team.lock().delivering.contains(&worker.id));
     }
 
     #[test]
