@@ -593,14 +593,14 @@ pub fn remove_dir(dir: &Path); pub fn remove_stale(data_dir: &Path)       // del
 ```
 `mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <t>"}}}}`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-6` `worker_mode_table` (all 4×2×2 combinations; never Bypass);
   - `worker_branch_is_app_named` (title `"../../x; rm -rf"` gives `team/coral/2-x-rm-rf`);
   - `two_leads_get_distinct_branches`;
   - `mcp_config_shape`;
   - `codex_args_exact`;
   - `stale_dirs_removed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::launch`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::launch`; `npm run check`.
 
 ### Task M10-T14 (R): `TeamService` core: lead launch (chat), spawn requests, queue, create, stop
 

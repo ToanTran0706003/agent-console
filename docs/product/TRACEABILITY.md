@@ -154,7 +154,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-3 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
 | S-TEAM-4 | ui/src/features/needs/needs.test.ts::queue_gathers_all_projects |
 | S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T10 |
-| S-TEAM-6 | **ACCEPTED GAP**: Accepted gap: planned in M10-T02 |
+| S-TEAM-6 | crates/ac-core/src/team/launch.rs::session_dir_rejects_invalid_ids<br>crates/ac-core/src/team/launch.rs::writing_and_removing_reject_invalid_session_paths<br>crates/ac-core/src/team/launch.rs::worker_mode_table<br>crates/ac-core/src/team/launch.rs::claude_lead_args_allow_team_tools<br>crates/ac-core/src/team/launch.rs::cleanup_does_not_follow_junctions<br>crates/ac-core/src/team/launch.rs::cleanup_through_junction_keeps_outside_files<br>crates/ac-core/src/team/launch.rs::team_files_are_private_to_owner_and_system |
 | S-TEAM-7 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
 | S-TEAM-8 | **ACCEPTED GAP**: Accepted gap: planned in M10-T12 |
 | S-TEAM-9 | **ACCEPTED GAP**: Accepted gap: planned in M10-T15 |
@@ -182,7 +182,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-TEAM-1: Accepted gap: planned in M10-T06
 - S-TEAM-3: Accepted gap: planned in M10-T07
 - S-TEAM-5: Accepted gap: planned in M10-T10
-- S-TEAM-6: Accepted gap: planned in M10-T02
 - S-TEAM-7: Accepted gap: planned in M10-T14
 - S-TEAM-8: Accepted gap: planned in M10-T12
 - S-TEAM-9: Accepted gap: planned in M10-T15
