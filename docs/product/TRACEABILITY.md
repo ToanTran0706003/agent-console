@@ -152,7 +152,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-1 | **ACCEPTED GAP**: Accepted gap: planned in M10-T06 |
 | S-TEAM-2 | **ACCEPTED GAP**: Accepted gap: planned in M10-T01 |
 | S-TEAM-3 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
-| S-TEAM-4 | **ACCEPTED GAP**: Accepted gap: planned in M10-T03 |
+| S-TEAM-4 | ui/src/features/needs/needs.test.ts::queue_gathers_all_projects |
 | S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T10 |
 | S-TEAM-6 | **ACCEPTED GAP**: Accepted gap: planned in M10-T02 |
 | S-TEAM-7 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
@@ -182,7 +182,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-TEAM-1: Accepted gap: planned in M10-T06
 - S-TEAM-2: Accepted gap: planned in M10-T01
 - S-TEAM-3: Accepted gap: planned in M10-T07
-- S-TEAM-4: Accepted gap: planned in M10-T03
 - S-TEAM-5: Accepted gap: planned in M10-T10
 - S-TEAM-6: Accepted gap: planned in M10-T02
 - S-TEAM-7: Accepted gap: planned in M10-T14

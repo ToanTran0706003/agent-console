@@ -60,6 +60,12 @@ export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined>
   const key = ids.join("\n");
   useEffect(() => {
     const now = new Set(ids);
+    for (const id of watched.current) if (!now.has(id)) {
+      clearTimeout(timers.current.get(id));
+      timers.current.delete(id);
+      reads.current.set(id, (reads.current.get(id) ?? 0) + 1);
+    }
+    setPeeks(peeks => Object.fromEntries(Object.entries(peeks).filter(([id]) => now.has(id))));
     for (const id of now) if (!watched.current.has(id)) read(id);
     watched.current = now;
   }, [key, read]);

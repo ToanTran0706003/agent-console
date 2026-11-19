@@ -948,5 +948,5 @@ export const en = {
   "needs.from": "{project} · {session}",
   "needs.kind.question": "Asking you",
   "needs.kind.error": "Error",
-  "needs.keys": "A allow · D deny · N next · O open · Esc close",
+  "needs.close": "Close",
 } as const;

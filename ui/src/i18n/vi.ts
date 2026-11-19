@@ -926,5 +926,5 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "needs.from": "{project} · {session}",
   "needs.kind.question": "Đang hỏi bạn",
   "needs.kind.error": "Lỗi",
-  "needs.keys": "A cho phép · D từ chối · N tiếp · O mở · Esc đóng",
+  "needs.close": "Đóng",
 };
