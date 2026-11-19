@@ -65,6 +65,12 @@
 .tr-sys.ok > span {
   color: var(--status-success);
 }
+.permcard .perm-label { display: grid; }
+.permcard .perm-label > span { grid-area: 1 / 1; white-space: nowrap; }
+.permcard .perm-sizer { visibility: hidden; }
+.permcard .perm-armed { color: var(--destructive-text); border-color: var(--destructive-text); }
+.perm-risk { display: flex; align-items: center; gap: var(--space-1); color: var(--destructive-text); margin: 0 0 var(--space-3); }
+.perm-risk > .i { color: var(--destructive); flex-shrink: 0; }
 .tr-sys.no > span {
   color: var(--destructive-text);
 }

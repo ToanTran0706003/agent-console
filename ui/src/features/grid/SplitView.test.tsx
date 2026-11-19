@@ -68,7 +68,15 @@ afterEach(() => vi.useRealTimers());
  * The split view on the seed (pane order by what needs you: s-perm, s-wait, s-a2, s-run, s-a1, s-start, s-sleep, s-exit;
  * `s-a3` is done, so it has no pane) with the sessions loaded as `App` would have loaded them.
  */
-async function renderGrid(api = new FakeApi()) {
+async function renderGrid(api = new FakeApi(), risky = false) {
+  // Legacy Allow tests explicitly cover the non-risky path; risky tests use the real peek.
+  if (!risky) {
+    const read = api.sessionPeek.bind(api);
+    vi.spyOn(api, "sessionPeek").mockImplementation(async id => {
+      const peek = await read(id);
+      return { ...peek, pending_permission: peek.pending_permission ? { ...peek.pending_permission, risky: false } : null };
+    });
+  }
   const view = renderWithApi(<SplitView />, api);
   await act(async () => {
     await useSessions.getState().load(api);
@@ -79,6 +87,26 @@ const PANE0_SID = "s-perm";
 const panes = () => screen.findAllByRole("group");
 const selected = (list: HTMLElement[]) => list.findIndex(p => p.dataset.selected === "true");
 const paneOf = (list: HTMLElement[], sessionId: string) => list.find(p => p.dataset.sessionId === sessionId)!;
+
+// S-TEAM-4
+test.each(["a", "click"])("risky_tile_opens_instead_of_allowing: %s", async action => {
+  const { api, user } = await renderGrid(new FakeApi(), true);
+  const pane = paneOf(await panes(), "s-perm");
+  await within(pane).findByText("git push");
+  if (action === "a") await user.keyboard("a");
+  else await user.click(within(pane).getByRole("button", { name: "Mở để cho phép" }));
+  expect(api.calls.filter(c => c.name === "sessionPermission")).toHaveLength(0);
+  expect(useUi.getState().currentSessionId).toBe("s-perm");
+  expect(useFlash.getState().text).toBe("Lệnh này cần mở phiên để xác nhận (ghi ngoài worktree, xoá, push, mạng)");
+});
+
+// S-TEAM-4
+test("risky_tile_still_denies_with_one_press", async () => {
+  const { api, user } = await renderGrid(new FakeApi(), true);
+  await screen.findByText("git push");
+  await user.keyboard("d");
+  expect(api.calls.filter(c => c.name === "sessionPermission").map(c => c.args)).toEqual([["s-perm", "req-1", { type: "deny", reason: null }]]);
+});
 
 // S-SV-4
 test("jk_any_case", async () => {

@@ -16,7 +16,8 @@ import { en, setLanguage, vi as viLocale } from "../../i18n";
 let unsubscribe: (() => void) | undefined;
 afterEach(() => { unsubscribe?.(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-async function setup(api = new FakeApi()) {
+async function setup(api = new FakeApi(), risky = false) {
+  if (!risky) nonRiskyPeek(api);
   // Give the permission the oldest timestamp; keep the real seed request and transcript.
   api.sessions.find(s => s.id === "s-perm")!.updated_at = "2020-01-01T00:00:00Z";
   const view = renderWithApi(<NeedsQueue />, api);
@@ -34,9 +35,43 @@ async function openQueue(view: Awaited<ReturnType<typeof setup>>) {
 const current = () => screen.getAllByRole("group").find(row => row.getAttribute("aria-current") === "true")!;
 const answers = (api: FakeApi) => api.calls.filter(c => c.name === "sessionPermission");
 
+/** Keep legacy one-press scenarios explicitly non-risky without changing their summary fixtures. */
+function nonRiskyPeek(api: FakeApi) {
+  if (vi.isMockFunction(api.sessionPeek)) return;
+  const read = api.sessionPeek.bind(api);
+  api.sessionPeek = async id => {
+    const peek = await read(id);
+    return { ...peek, pending_permission: peek.pending_permission ? { ...peek.pending_permission, risky: false } : null };
+  };
+}
+
+// S-TEAM-4
+test.each(["a", "click"])("risky_item_opens_instead_of_allowing: %s", async action => {
+  const view = await setup(new FakeApi(), true);
+  await openQueue(view);
+  const row = current();
+  expect(within(row).getByText("Rủi ro")).toBeInTheDocument();
+  const open = within(row).getByRole("button", { name: "Mở để cho phép" });
+  if (action === "a") await view.user.keyboard("a");
+  else await view.user.click(open);
+  expect(answers(view.api)).toHaveLength(0);
+  expect(useUi.getState().currentSessionId).toBe("s-perm");
+  expect(useFlash.getState().text).toBe("Lệnh này cần mở phiên để xác nhận (ghi ngoài worktree, xoá, push, mạng)");
+});
+
+// S-TEAM-4
+test("risky_item_still_denies_with_one_press", async () => {
+  const view = await setup(new FakeApi(), true);
+  await openQueue(view);
+  await view.user.keyboard("d");
+  expect(answers(view.api).map(c => c.args)).toEqual([["s-perm", "req-1", { type: "deny", reason: null }]]);
+});
+
 // S-TEAM-4
 test("title_bar_and_status_bar_show_the_same_count", async () => {
-  const view = renderWithApi(<><TitleBar /><StatusBar /></>);
+  const api = new FakeApi();
+  nonRiskyPeek(api);
+  const view = renderWithApi(<><TitleBar /><StatusBar /></>, api);
   unsubscribe = subscribeSessions(view.api);
   await act(async () => useSessions.getState().load(view.api));
   const expectCounts = (n: number) => {
@@ -136,7 +171,7 @@ test("rows_render_before_peek_and_repeated_keys_answer_once", async () => {
   expect(screen.getByText("Đang hỏi bạn")).toBeInTheDocument();
   await view.user.keyboard("ad");
   expect(answers(api)).toHaveLength(0);
-  await act(async () => resolve(peek));
+  await act(async () => resolve({ ...peek, pending_permission: { ...peek.pending_permission!, risky: false } }));
   await screen.findByText("Bash · git push");
   const answer = vi.spyOn(api, "sessionPermission").mockImplementation(() => new Promise(() => {}));
   await view.user.keyboard("aa");
@@ -215,7 +250,7 @@ test("tab_to_another_rows_allow_preserves_native_activation", async () => {
   const api = new FakeApi();
   const peek = await api.sessionPeek("s-perm");
   api.sessions.find(s => s.id === "s-a2")!.state = "needs_permission";
-  vi.spyOn(api, "sessionPeek").mockImplementation(async id => ({ ...peek, session_id: id, pending_permission: { ...peek.pending_permission!, request_id: id === "s-perm" ? "req-1" : "req-2" } }));
+  vi.spyOn(api, "sessionPeek").mockImplementation(async id => ({ ...peek, session_id: id, pending_permission: { ...peek.pending_permission!, risky: false, request_id: id === "s-perm" ? "req-1" : "req-2" } }));
   const view = await setup(api);
   await openQueue(view);
   await view.user.tab();
