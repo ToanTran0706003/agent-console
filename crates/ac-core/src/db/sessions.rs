@@ -1,14 +1,14 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::model::{PermissionMode, Session, TranscriptItem, TranscriptPage, Worktree};
+use crate::model::{PermissionMode, Session, TeamRole, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
 const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
     w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
-    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq \
+    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq, s.team_role, s.team_lead_id \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
     LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
@@ -41,6 +41,14 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         None => None,
     };
     Ok(Session {
+        team: match (
+            row.get::<_, Option<String>>(30)?.as_deref(),
+            row.get::<_, Option<String>>(31)?,
+        ) {
+            (Some("lead"), _) => Some(TeamRole::Lead),
+            (Some("worker"), Some(lead_id)) => Some(TeamRole::Worker { lead_id }),
+            _ => None,
+        },
         id: row.get(0)?,
         project_id: row.get(1)?,
         host_id: row.get(2)?,
@@ -109,12 +117,13 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session, base_commit: Option<&st
     tx.execute(
         "INSERT INTO sessions(id, project_id, worktree_id, host_id, account_id, parent_id, \
          title, creature, auto_named, agent, mode, state, work_status, note, pinned, ticket, created_at, updated_at, \
-         permission_mode, model, effort) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+         permission_mode, model, effort, team_role, team_lead_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
         params![s.id, s.project_id, s.worktree.as_ref().map(|w| &w.id), s.host_id,
             s.account_id, s.parent_id, s.title, s.creature, s.auto_named,
             encode(&s.agent)?, encode(&s.mode)?, encode(&s.state)?, encode(&s.work_status)?,
-            s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?, s.model, s.effort],
+            s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?, s.model, s.effort,
+            team_columns(&s.team).0, team_columns(&s.team).1],
     )?;
     if s.auto_named {
         tx.execute(
@@ -159,6 +168,14 @@ pub(crate) fn save(conn: &Connection, s: &Session) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
+    match team {
+        Some(TeamRole::Lead) => (Some("lead"), None),
+        Some(TeamRole::Worker { lead_id }) => (Some("worker"), Some(lead_id)),
+        None => (None, None),
+    }
 }
 
 pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {

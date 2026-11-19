@@ -16,6 +16,190 @@ use ac_core::settings::SettingsService;
 use ac_core::testing::TestRepo;
 use ac_core::{Core, CoreError, Result};
 
+// S-TEAM-10
+#[test]
+fn migration_0017_on_db_at_0015() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.sqlite");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let migration_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/db/migrations");
+    let mut paths: Vec<_> = std::fs::read_dir(migration_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.file_name().unwrap().to_str().unwrap() < "0016")
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 15);
+    let sql: Vec<_> = paths
+        .iter()
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect();
+    rusqlite_migration::Migrations::new(
+        sql.iter()
+            .map(|sql| rusqlite_migration::M::up(sql))
+            .collect(),
+    )
+    .to_latest(&mut conn)
+    .unwrap();
+    conn.execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','legacy','C:/legacy','folder','blue','now');
+        INSERT INTO hosts(id,kind,name) VALUES ('local','local','Local');
+        INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES ('old','p','local','kept','otter','claude','chat','working','now','now');").unwrap();
+    drop(conn);
+    let db = Arc::new(Db::open(&path).unwrap());
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT team_role, team_lead_id FROM sessions WHERE id='old'",
+                [],
+                |row| Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?
+                ))
+            )
+            .unwrap(),
+        (None, None)
+    );
+    let sink = RecordingSink::new();
+    let svc = SessionService::new(
+        db.clone(),
+        sink.clone(),
+        Arc::new(NoopRuntime),
+        Arc::new(SettingsService::new(db.clone(), sink.clone())),
+        Arc::new(ProjectService::new(db, sink)),
+    );
+    let session = svc.get("old").unwrap();
+    assert_eq!(session.title, "kept");
+    assert_eq!(
+        serde_json::to_value(session).unwrap()["team"],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn create_team_lead_round_trips() {
+    let (_dir, svc, sink, p, db) = folder_with(Arc::new(NoopRuntime));
+    for agent in [AgentKind::Claude, AgentKind::Codex] {
+        for mode in [SessionMode::Chat, SessionMode::Terminal] {
+            for flag in [Some(true), Some(false), None] {
+                let mut value = serde_json::to_value(CreateSessionInput {
+                    project_id: p.id.clone(),
+                    agent,
+                    mode,
+                    ..Default::default()
+                })
+                .unwrap();
+                if let Some(flag) = flag {
+                    value["team"] = flag.into();
+                }
+                let s = svc.create(serde_json::from_value(value).unwrap()).unwrap();
+                let expected = if flag == Some(true) {
+                    serde_json::json!({"role":"lead"})
+                } else {
+                    serde_json::Value::Null
+                };
+                assert_eq!(serde_json::to_value(&s).unwrap()["team"], expected);
+                assert_eq!(
+                    serde_json::to_value(svc.get(&s.id).unwrap()).unwrap()["team"],
+                    expected
+                );
+                assert!(svc.list().unwrap().contains(&s));
+                assert!(sink
+                    .events()
+                    .iter()
+                    .any(|event| matches!(event, CoreEvent::SessionChanged(found) if found == &s)));
+            }
+        }
+    }
+    assert_eq!(
+        db.conn()
+            .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn blank_cannot_lead_team() {
+    let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));
+    let mut value = serde_json::to_value(CreateSessionInput {
+        project_id: p.id,
+        agent: AgentKind::Blank,
+        mode: SessionMode::Terminal,
+        ..Default::default()
+    })
+    .unwrap();
+    value["team"] = true.into();
+    let before = sink.events().len();
+    assert!(
+        matches!(svc.create(serde_json::from_value(value).unwrap()), Err(CoreError::Invalid(text)) if text == "a blank terminal cannot lead a team")
+    );
+    assert!(svc.list().unwrap().is_empty());
+    assert_eq!(sink.events().len(), before);
+}
+
+// S-TEAM-10
+#[test]
+fn deleting_lead_orphans_workers_as_plain_sessions() {
+    let (_dir, svc, _, p, db) = folder_with(Arc::new(NoopRuntime));
+    let input = || CreateSessionInput {
+        project_id: p.id.clone(),
+        ..Default::default()
+    };
+    let lead = svc.create(input()).unwrap();
+    let worker = svc.create(input()).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE sessions SET team_role='lead' WHERE id=?1",
+            [&lead.id],
+        )
+        .unwrap();
+    db.conn()
+        .execute(
+            "UPDATE sessions SET team_role='worker', team_lead_id=?2 WHERE id=?1",
+            rusqlite::params![worker.id, lead.id],
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(svc.get(&worker.id).unwrap()).unwrap()["team"],
+        serde_json::json!({"role":"worker", "lead_id":lead.id})
+    );
+    svc.delete(&lead.id, false).unwrap();
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT team_lead_id FROM sessions WHERE id=?1",
+                [&worker.id],
+                |row| row.get::<_, Option<String>>(0)
+            )
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(svc.get(&worker.id).unwrap()).unwrap()["team"],
+        serde_json::Value::Null
+    );
+    assert!(matches!(svc.get(&lead.id), Err(CoreError::NotFound(_))));
+}
+
+// S-TEAM-10
+#[test]
+fn team_role_check_rejects_boss() {
+    let (_dir, svc, _, p, db) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let error = db
+        .conn()
+        .execute("UPDATE sessions SET team_role='boss' WHERE id=?1", [&s.id])
+        .unwrap_err();
+    assert!(
+        matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_CHECK)
+    );
+}
+
 fn services(
     runtime: Arc<dyn SessionRuntime>,
 ) -> (

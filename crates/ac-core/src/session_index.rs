@@ -312,7 +312,7 @@ mod tests {
         // but the regular count index has not been installed yet.
         svc.db
             .conn()
-            .execute_batch("DROP TABLE session_search_rows; PRAGMA user_version=14;")
+            .execute_batch("DROP INDEX sessions_team_lead; ALTER TABLE sessions DROP COLUMN team_lead_id; ALTER TABLE sessions DROP COLUMN team_role; DROP TABLE session_search_rows; PRAGMA user_version=14;")
             .unwrap();
         drop(svc);
         let db = Arc::new(Db::open(&path).unwrap());

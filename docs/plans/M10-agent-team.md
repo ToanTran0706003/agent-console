@@ -259,7 +259,7 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - a worker is never put in the `resume` list;
   - a chat worker in Working/NeedsPermission/Starting → `Sleeping` and appends `AgentEvent::Notice { text: "notice.team_app_closed" }`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tests/sessions.rs`:
     - `// S-TEAM-10` `migration_0017_on_db_at_0015` — copy a DB migrated to 0015, open it, every session has `team == None`;
     - `create_team_lead_round_trips`;
@@ -268,8 +268,8 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - `tests/session_modes.rs`: `// S-TEAM-6` `worker_refuses_bypass`.
   - `tests/recovery.rs`: `// S-TEAM-10` `workers_not_resumed_after_restart_get_notice`.
   - They fail because there is no column, field or rule.
-- [ ] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
+- [x] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
 
 **Review:** migration on a real 0015 DB; the CHECK constraint; `ON DELETE SET NULL`; no IPC path can create a worker.
 
@@ -282,17 +282,19 @@ Uses only existing APIs (`sessionsList` store, `sessionPeek`, `sessionPermission
 
 **Interfaces:**
 ```ts
-export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "spawn"; requestId?: string; risky?: boolean };
+export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "reply" | "spawn"; requestId?: string; risky?: boolean };
 export function needsQueue(sessions: Session[], peeks: Record<string, SessionPeek>): NeedItem[] // oldest first; all projects; excludes done
 export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidden when n = 0) + popover list
 ```
+> Amendment (CEO 19/11 12:25): the queue uses needsYou (sidebar/status.ts) as the one app-wide definition; NeedItem.kind gains "reply" (an unread finished turn).
+
 - **Keys inside the popover** (`useHotkey`, not while typing):
   - `A` allows the current item;
   - `D` denies;
   - `N` goes to the next;
   - `O`/Enter opens the session;
   - Esc closes.
-- A question or error item: `A`/`D` do nothing; `O` opens.
+- A question, error or reply item: `A`/`D` do nothing; `O` opens.
 - Strings:
   - `needs.button` "Cần bạn · {n}" / "Needs you · {n}";
   - `needs.empty`;
@@ -300,7 +302,7 @@ export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidd
   - `needs.from` "{project} · {session}".
 
 - [ ] **Failing tests:**
-  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 2 needing you: count = 2, in order;
+  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 3 needing you (including an unread finished turn): count = 3, in order;
   - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
   - `letters_typed_elsewhere_do_nothing`;
   - `hidden_when_nothing_needs_you`.
@@ -394,6 +396,7 @@ export function buildMembers(lead: Session, sessions: Session[], leadItems: Tran
 // order: lead, then needsYou first, then running, then the rest in start order; subagents from TaskBlocks of leadItems
 export function MeetingView({ leadId }: { leadId: string }): JSX.Element
 ```
+> Amendment (CEO 19/11 12:00): T07 ships buildMembers(lead, sessions, leadItems); T17 adds the 4th parameter view: TeamView | null once T16's binding is on main.
 **Behaviour (prototype `buildStage`/`buildStrip`/`pick`):**
 - The big tile is the selected member: the lead's ChatView by default.
   - A sub-agent selected shows its task card steps read-only, with the `.subnote` line "Sub-agent chạy bên trong phiên
@@ -600,7 +603,7 @@ pub fn worker_name(lead_creature: &str, n: u32) -> String                 // "<l
 pub struct TeamEndpoint { pub port: u16, pub token: String, pub dir: PathBuf } // dir = <data_dir>/team/<session_id>
 pub fn write_files(ep: &TeamEndpoint) -> Result<TeamFiles>               // mcp.json + auth.txt ("Authorization: Bearer <t>")
 pub struct TeamFiles { pub mcp_config: PathBuf, pub auth_header: PathBuf }
-pub fn claude_lead_args(f: &TeamFiles) -> Vec<String>                     // ["--mcp-config", <mcp_config>]  (no --strict-mcp-config)
+pub fn claude_lead_args(f: &TeamFiles) -> Vec<String>                     // ["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]  (no --strict-mcp-config; --allowedTools per T09)
 pub fn codex_lead_args(port: u16) -> Vec<String>                          // -c mcp_servers.ac_team.url="http://127.0.0.1:<port>/mcp"
                                                                           // -c mcp_servers.ac_team.bearer_token_env_var="AC_TEAM_TOKEN"
                                                                           // -c mcp_servers.ac_team.default_tools_approval_mode="approve"
@@ -610,14 +613,14 @@ pub fn remove_dir(dir: &Path); pub fn remove_stale(data_dir: &Path)       // del
 ```
 `mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <t>"}}}}`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-6` `worker_mode_table` (all 4×2×2 combinations; never Bypass);
   - `worker_branch_is_app_named` (title `"../../x; rm -rf"` gives `team/coral/2-x-rm-rf`);
   - `two_leads_get_distinct_branches`;
   - `mcp_config_shape`;
   - `codex_args_exact`;
   - `stale_dirs_removed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::launch`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::launch`; `npm run check`.
 
 ### Task M10-T14 (R): `TeamService` core: lead launch (chat), spawn requests, queue, create, stop
 
@@ -743,6 +746,8 @@ Event `team-changed: TeamView`. TS:
 - [ ] **Verify:** `npm --prefix ui test -- src/ipc/fake.team.test.ts`; `cargo test -p ac-core --all-features retry_switches_agent`; `npm run check`.
 
 ### Task M10-T17 (U): Meeting view with workers (chat form)
+
+> Amendment (CEO 19/11 12:00): add view: TeamView | null to buildMembers here (queued members).
 
 **Files:** `ui/src/features/team/members.ts`, `MeetingView.tsx`, `TeamTile.tsx`, `TeamHeader.tsx` (new), `team.css`,
 `MeetingView.workers.test.tsx` (new), `ui/src/state/team.ts` (new zustand `useTeam`, fed by `team-changed`),

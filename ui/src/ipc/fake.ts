@@ -651,6 +651,7 @@ export class FakeApi implements Api {
    */
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
+    if (input.team && input.agent === "blank") throw new Error("a blank terminal cannot lead a team");
     const project = this.projectById(input.project_id);
     const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
     let creature = "";
@@ -675,6 +676,7 @@ export class FakeApi implements Api {
     }
     const now = new Date().toISOString();
     const session: Session = {
+      team: input.team ? { role: "lead" } : null,
       id: `new-s-${this.nextSessionId++}`,
       project_id: project.id,
       worktree,
@@ -1676,7 +1678,12 @@ export class FakeApi implements Api {
       { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
       { type: "task_started", id, description, agent_type: "Explore", background: true },
       { type: "task_progress", id, description: t("chat.task.demo.searching") },
+      { type: "task_step", task_id: id, id: `${id}-read`, tool: "Read", text: "src/orders.ts", ok: null },
+      { type: "task_step", task_id: id, id: `${id}-read`, tool: null, text: "", ok: true },
+      { type: "task_step", task_id: id, id: `${id}-missing`, tool: "Read", text: "tests/orders.test.ts", ok: null },
+      { type: "task_step", task_id: id, id: `${id}-missing`, tool: null, text: "", ok: false },
       { type: "task_progress", id, description: t("chat.task.demo.reading") },
+      { type: "task_step", task_id: id, id: `${id}-tests`, tool: "Read", text: "src/orders.test.ts", ok: true },
       { type: "task_finished", id, status: "completed", summary },
       { type: "tool_finished", id, ok: true, output_preview: summary },
     ];

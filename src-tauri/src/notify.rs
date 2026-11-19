@@ -290,6 +290,7 @@ mod tests {
 
     fn session(id: &str, state: SessionState, unread: bool) -> Session {
         Session {
+            team: None,
             id: id.into(),
             project_id: "p".into(),
             worktree: None,

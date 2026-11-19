@@ -19,6 +19,7 @@ export type TaskBlock = {
   progress: string | null;
   status: "running" | TaskStatus;
   summary: string | null;
+  steps: { id: string; tool: string | null; text: string; ok: boolean | null }[];
 };
 /** What the transcript shows, in order: one block per bubble, line or card. */
 export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock;
@@ -52,12 +53,18 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   const tasks = new Map<string, TaskBlock>();
+  const closed = new Map<string, TaskBlock>();
   const taskIds = new Set<string>();
+  const lifecycleTaskIds = new Set<string>();
   const taskRun = new Map<TaskBlock, string | null>(); // the launch (session_started.run_id) a task began in
   let launch: string | null = null;
   // A shell can become a background task after its tool row has already appeared.
   for (const { event } of items) {
-    if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") taskIds.add(event.id);
+    if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") {
+      taskIds.add(event.id);
+      lifecycleTaskIds.add(event.id);
+    }
+    else if (event.type === "task_step") taskIds.add(event.task_id);
   }
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
   const changes = new Map<string, TurnDiffBlock["files"][number]>();
@@ -81,9 +88,10 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
     }
     const block: TaskBlock = {
       kind: "task", id, item, latestSeq: item.seq, description: "", agentType: null, background: false,
-      status: "running", progress: null, summary: null,
+      status: "running", progress: null, summary: null, steps: [],
     };
     tasks.set(id, block);
+    closed.delete(id);
     taskRun.set(block, launch);
     push(block);
     return block;
@@ -110,13 +118,14 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "exited": {
         // A late exit of a replaced process names its own run and ends only that run's tasks; no run id ends all.
         const ended = e.run_id ?? null;
-        for (const [id, task] of tasks) {
+        for (const task of tasks.values()) {
           if (ended !== null && taskRun.get(task) !== ended) continue;
           if (task.status === "running") {
             task.status = "stopped";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
-          tasks.delete(id);
+          tasks.delete(task.id);
+          closed.set(task.id, task);
         }
         // fall through to show the process exit as a notice
       }
@@ -149,7 +158,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         const task = tasks.get(e.id);
         if (task || taskIds.has(e.id)) {
           // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
-          if (task && !taskIds.has(e.id)) {
+          if (task && !lifecycleTaskIds.has(e.id)) {
             task.status = e.ok ? "completed" : "failed";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
@@ -170,6 +179,22 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "task_progress":
         taskAt(e.id, item).progress = e.description;
         break;
+      case "task_step": {
+        const task = tasks.get(e.task_id) ?? closed.get(e.task_id) ?? taskAt(e.task_id, item);
+        task.latestSeq = Math.max(task.latestSeq, item.seq);
+        const step = task.steps.find(step => step.id === e.id);
+        if (step) {
+          if (step.tool === null && e.tool !== null) {
+            step.tool = e.tool;
+            step.text = e.text;
+          }
+          if (e.ok !== null) step.ok = e.ok;
+        } else {
+          // Results carry no display text; the call owns the command/file, even if it arrives later.
+          task.steps.push({ id: e.id, tool: e.tool, text: e.ok === null || e.tool !== null ? e.text : "", ok: e.ok });
+        }
+        break;
+      }
       case "task_finished": {
         const task = taskAt(e.id, item);
         task.status = e.status;

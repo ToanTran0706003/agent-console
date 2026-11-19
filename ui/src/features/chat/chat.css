@@ -574,6 +574,46 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+.task-steps {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.task-steps:not(:empty) {
+  margin-top: var(--space-1);
+}
+.task-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--muted-foreground);
+}
+.task-step > .i, .task-step-tool, .task-step-result {
+  flex: none;
+}
+.task-step-tool {
+  font-family: var(--font-mono);
+}
+.task-step-text {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-step.failed {
+  color: var(--destructive-text);
+}
+.task-step-result {
+  display: flex;
+  color: var(--destructive-text);
+}
+.task-read-only {
+  margin: var(--space-1) 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
 .tr-sys {
   display: flex;
   flex-direction: column;

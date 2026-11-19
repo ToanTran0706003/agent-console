@@ -478,6 +478,17 @@ pub struct Session {
     pub context_usage: Option<ContextUsage>,
     // Session total, when the provider reports a cost (S-CX-1).
     pub cost_usd: Option<f64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub team: Option<TeamRole>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "role", rename_all = "snake_case")]
+#[ts(export)]
+pub enum TeamRole {
+    Lead,
+    Worker { lead_id: String },
 }
 
 /// The agent's catalog, never a hard-coded list (S-MD-1).
@@ -508,6 +519,9 @@ pub struct ContextUsage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct CreateSessionInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub team: Option<bool>,
     pub project_id: String,
     pub repo_id: Option<String>,
     pub host_id: Option<String>,
@@ -527,6 +541,7 @@ pub struct CreateSessionInput {
 impl Default for CreateSessionInput {
     fn default() -> Self {
         Self {
+            team: None,
             project_id: String::new(),
             repo_id: None,
             host_id: None,
