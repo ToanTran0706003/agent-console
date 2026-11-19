@@ -292,6 +292,8 @@ impl Running {
 struct Host {
     distro: String,
     debounce: Debounce,
+    /// A `--running` read has been put through the debounce: before that nothing is known about the host.
+    fed: bool,
     probe: Option<Running>,
     /// A probe starts only after more `--running` reads than this: set when one ended or could not start.
     restart_after: u64,
@@ -302,6 +304,7 @@ impl Host {
         Self {
             distro: distro.into(),
             debounce: Debounce::default(),
+            fed: false,
             probe: None,
             restart_after: 0,
         }
@@ -402,9 +405,11 @@ impl RemoteProbes {
             return;
         }
         for (id, distro) in wanted {
-            self.hosts
-                .entry(id.clone())
-                .or_insert_with(|| Host::new(distro));
+            if !self.hosts.contains_key(id) {
+                self.hosts.insert(id.clone(), Host::new(distro));
+                // a host that no read has judged yet: read now, not at the next 10 s mark
+                self.last_read = None;
+            }
         }
         let reads = self.reads;
         for host in self.hosts.values_mut() {
@@ -420,6 +425,7 @@ impl RemoteProbes {
             if let Some(list) = (self.env.running)() {
                 for host in self.hosts.values_mut() {
                     host.debounce.feed(remote::is_running(&list, &host.distro));
+                    host.fed = true;
                 }
                 self.running_now = list;
                 self.last_ok = Some(now);
@@ -438,11 +444,12 @@ impl RemoteProbes {
             ..
         } = self;
         for (id, host) in hosts.iter_mut() {
+            if !host.fed {
+                continue;
+            }
             if !host.debounce.is_running() {
                 host.end_probe(*reads);
-                if *reads > 0 {
-                    lock(state).set_remote_stopped(id);
-                }
+                lock(state).set_remote_stopped(id);
                 continue;
             }
             lock(state).clear_remote_stopped(id);

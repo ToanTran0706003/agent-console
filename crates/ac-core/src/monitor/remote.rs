@@ -1754,6 +1754,31 @@ mod tests {
         reader.join().unwrap();
     }
 
+    // S-VM-7
+    #[cfg(windows)]
+    #[test]
+    fn read_blocks_from_a_real_pipe() {
+        // a real child prints one block through a real pipe: CRLF line ends, then the end of the stream
+        let script = "echo @@begin 7& echo @@stat& echo cpu  1 2 3 4& echo @@meminfo& echo MemTotal: 2048 kB& echo MemAvailable: 1024 kB& echo @@end";
+        let argv: Vec<OsString> = ["/d", "/c", script].map(OsString::from).to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        let stdout = child.take_stdout().expect("a pipe");
+        let mut blocks = Vec::new();
+        read_blocks(std::io::BufReader::new(stdout), |b| blocks.push(b)).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].epoch_s, 7);
+        assert!(blocks[0].cpu.is_some());
+        assert_eq!(
+            blocks[0].mem,
+            Some(MemInfo {
+                ram_used_mb: 1,
+                ram_total_mb: 2,
+                swap_used_mb: 0,
+                swap_total_mb: 0
+            })
+        );
+    }
+
     // S-VM-7: AC_LIVE=1 and a distro that already runs; it never starts one
     #[test]
     #[ignore = "live: needs AC_LIVE=1 and a running WSL distro"]
