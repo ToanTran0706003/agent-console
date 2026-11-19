@@ -861,7 +861,7 @@ impl TeamService {
         // What the app put to sleep for lack of work is stopped now too: a message does not start it again. This comes
         // first: putting the running workers to sleep takes seconds, and a message in that time must not start one.
         self.forget_idle_sleeps(lead_id);
-        let stopped = self.sleep_workers(lead_id);
+        let stopped = self.sleep_workers(lead_id, true);
         self.emit_changed(lead_id);
         stopped
     }
@@ -881,16 +881,25 @@ impl TeamService {
     }
 
     /// Puts every running worker of the lead to sleep; its history stays. How many were running. A worker that cannot be
-    /// put to sleep does not keep the others running: the first failure is returned after every one was tried.
-    fn sleep_workers(&self, lead_id: &str) -> Result<u32> {
+    /// put to sleep does not keep the others running: the first failure is returned after every one was tried. With
+    /// `on_purpose` (the user stops the team) each worker is looked at and put to sleep under its own lock, and one the
+    /// app had put to sleep for lack of work is stopped too: a message does not start it. The pause of the budget leaves
+    /// those alone, so that they start again when the budget is raised.
+    fn sleep_workers(&self, lead_id: &str, on_purpose: bool) -> Result<u32> {
         let mut slept = 0;
         let mut failure = None;
         for worker in self.workers_of(lead_id)? {
-            if self.sessions.is_running(&worker.id) {
-                match self.chat.sleep(&worker.id) {
-                    Ok(_) => slept += 1,
-                    Err(error) => failure = failure.or(Some(error)),
-                }
+            let was_running = if on_purpose {
+                self.chat.stop_for_team(&worker.id)
+            } else if self.sessions.is_running(&worker.id) {
+                self.chat.sleep(&worker.id).map(|_| true)
+            } else {
+                Ok(false)
+            };
+            match was_running {
+                Ok(true) => slept += 1,
+                Ok(false) => {}
+                Err(error) => failure = failure.or(Some(error)),
             }
         }
         match failure {
@@ -955,7 +964,7 @@ impl TeamService {
         };
         // The step to the whole budget is only said, and remembered, once every worker sleeps: a failure is tried again.
         let slept = match rising {
-            Some(2) => self.sleep_workers(lead_id),
+            Some(2) => self.sleep_workers(lead_id, false),
             _ => Ok(0),
         };
         let told = rising.filter(|_| slept.is_ok());
@@ -2227,12 +2236,9 @@ impl TeamOps for TeamService {
         }
         if !dropped {
             let session = self.resolve(lead_id, worker)?;
-            if self.sessions.is_running(&session.id) {
-                self.chat.sleep(&session.id)?;
-            } else {
-                // Put to sleep for lack of work or not, it is stopped on purpose now: a message does not start it.
-                self.chat.clear_idle_sleep(&session.id);
-            }
+            // Running, or put to sleep for lack of work, it is stopped on purpose now: a message does not start it. The
+            // look and the stop are one step under the worker's lock: a message that is starting it just now ends first.
+            self.chat.stop_for_team(&session.id)?;
             self.lock().forget_attempts(lead_id, worker);
         }
         self.emit_changed(lead_id);

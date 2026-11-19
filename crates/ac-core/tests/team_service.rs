@@ -21,7 +21,7 @@ use ac_core::sessions::runtime::SessionRuntime;
 use ac_core::sessions::runtime_chat::Delivery;
 use ac_core::settings_blocks::TeamSettings;
 use ac_core::team::mcp::{CreateWorkerArgs, TeamOps};
-use ac_core::team::SpawnRequest;
+use ac_core::team::{SpawnRequest, TeamService};
 use ac_core::testing::TestRepo;
 use ac_core::{Core, CoreError};
 use serde_json::{json, Value};
@@ -3061,4 +3061,106 @@ fn stop_all_forgets_the_idle_sleeps_before_it_puts_a_running_worker_to_sleep() {
     for w in [&idle, &busy] {
         assert!(!f.core.chat.is_running(&w.id), "{}", w.title);
     }
+}
+
+/// The lead's message to a worker the app put to sleep has passed the limits and is about to start its agent when the
+/// user stops the worker (`stop`); the stop must end the agent that message starts.
+fn stop_while_a_message_starts_a_sleeping_worker(
+    stop: impl FnOnce(&TeamService, &str) -> Result<(), CoreError> + Send + 'static,
+) {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write docs.", false))
+        .unwrap();
+    let docs = f.worker(&lead, "w1");
+    f.finish_turn(&docs.id, 1, 1);
+    idle_out(&f, &[&docs]);
+    let (entered, go, message) = message_in_the_gate(&f, &docs.id, true);
+    finish(&entered, "the message to w1 to be in the gate");
+    // the stop waits for the worker's lock, that is for the message, and ends what it started
+    let stopper = {
+        let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
+        std::thread::spawn(move || stop(&team, &lead_id))
+    };
+    // time for the stop to look at the worker; whatever it saw, the end is the same
+    std::thread::sleep(Duration::from_millis(300));
+    go.send(()).unwrap();
+    assert_eq!(message.join().unwrap().unwrap(), SendOutcome::Sent);
+    stopper.join().unwrap().unwrap();
+    assert!(
+        !f.core.chat.is_running(&docs.id),
+        "the message started the worker after the stop"
+    );
+    assert_stopped_on_purpose(&f, &lead, "w1");
+}
+
+// S-TEAM-9
+#[test]
+fn stopping_a_worker_waits_for_a_message_that_is_starting_it() {
+    stop_while_a_message_starts_a_sleeping_worker(|team, lead_id| {
+        team.stop(lead_id, "w1").map(drop)
+    });
+}
+
+// S-TEAM-9
+#[test]
+fn stopping_the_team_waits_for_a_message_that_is_starting_a_worker() {
+    stop_while_a_message_starts_a_sleeping_worker(|team, lead_id| team.stop_all(lead_id).map(drop));
+}
+
+// S-TEAM-9
+#[test]
+fn the_idle_tick_of_the_sessions_does_not_free_a_worker_stopped_on_purpose() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Broken", "Work.", false))
+        .unwrap();
+    let broken = f.worker(&lead, "w1");
+    f.core
+        .sessions
+        .append_event(
+            &broken.id,
+            AgentEvent::Error {
+                message: "Usage limit reached".into(),
+            },
+        )
+        .unwrap();
+    // the app ends the process of the worker in error, which keeps its state: the session idle sleep looks at it again
+    idle_out(&f, &[&broken]);
+    wait_for("the exit to be stored", || {
+        f.transcript(&broken.id)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Exited { .. }))
+    });
+    // the lead stops it
+    f.core.team.stop(&lead.id, "w1").unwrap();
+    assert_stopped_on_purpose(&f, &lead, "w1");
+    // the session idle sleep (S-SE-5) is on, and the worker has been still for long
+    f.core
+        .settings
+        .set(serde_json::from_value(json!({"worktree":{"idle_sleep_minutes":5}})).unwrap())
+        .unwrap();
+    f.core
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET updated_at=?2 WHERE id=?1",
+            [broken.id.as_str(), "2026-01-01T00:00:00Z"],
+        )
+        .unwrap();
+    assert_eq!(
+        f.core.sessions.tick(chrono::Utc::now()).unwrap(),
+        vec![broken.id.clone()]
+    );
+    // what the app ended for lack of work may be started by a message; this was stopped on purpose
+    assert_stopped_on_purpose(&f, &lead, "w1");
+    assert!(!f.core.chat.is_running(&broken.id));
 }
