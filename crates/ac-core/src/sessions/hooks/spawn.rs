@@ -184,6 +184,16 @@ fn merge_env(env: &mut Vec<(String, String)>, extras: impl IntoIterator<Item = (
     }
 }
 
+/// A team lead's environment (the token a Codex lead reads) joins the child's own environment and goes nowhere else:
+/// not this process' environment, not the command line.
+pub(crate) fn with_team_env(
+    mut opts: SpawnOptions,
+    team_env: Vec<(String, String)>,
+) -> SpawnOptions {
+    merge_env(&mut opts.extra_env, team_env);
+    opts
+}
+
 /// Inherited process env < account env < agent extras < configured proxy env.
 pub(crate) fn launch_env(settings: &Settings, agent: AgentKind) -> Vec<(String, String)> {
     let mut env = Vec::new();
@@ -542,5 +552,48 @@ mod tests {
         command_spec(&settings, AgentKind::Blank, &mut spec).unwrap();
         assert_eq!(spec.program, "custom.exe");
         assert!(launch_env(&Settings::default(), AgentKind::Claude).is_empty());
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_team_leads_token_joins_only_the_childs_own_environment() {
+        let opts = || SpawnOptions {
+            session_id: "lead".into(),
+            cwd: PathBuf::from("C:/work"),
+            account: None,
+            resume_ref: Some("ref".into()),
+            model: None,
+            effort: None,
+            program: Some(PathBuf::from("codex.exe")),
+            extra_env: vec![
+                ("HTTP_PROXY".into(), "http://proxy:8080".into()),
+                // the same variable in another case (Windows names are not case-sensitive): the lead's value wins
+                ("ac_team_token".into(), "left-over".into()),
+            ],
+            permission_mode: crate::model::PermissionMode::Ask,
+        };
+        let env = crate::team::launch::codex_lead_env("lead-token");
+        let merged = with_team_env(opts(), env);
+        assert_eq!(
+            merged.extra_env,
+            [
+                ("HTTP_PROXY".to_owned(), "http://proxy:8080".to_owned()),
+                ("AC_TEAM_TOKEN".to_owned(), "lead-token".to_owned()),
+            ]
+        );
+        // nothing else of the launch changes
+        assert_eq!(merged.session_id, "lead");
+        assert_eq!(merged.cwd, PathBuf::from("C:/work"));
+        assert_eq!(merged.program, Some(PathBuf::from("codex.exe")));
+        assert_eq!(merged.resume_ref.as_deref(), Some("ref"));
+        // the command line the lead gets names the endpoint, never the token, and this process never holds it
+        let args = crate::team::launch::codex_lead_args(4321);
+        assert!(!args.iter().any(|arg| arg.contains("lead-token")), "{args:?}");
+        assert!(std::env::var_os("AC_TEAM_TOKEN").is_none());
+        // a session that is not a team lead adds nothing
+        assert_eq!(
+            with_team_env(opts(), Vec::new()).extra_env,
+            opts().extra_env
+        );
     }
 }

@@ -112,6 +112,8 @@ impl Fixture {
     }
 
     fn skip_confirm(&self) {
+        // The project does not ask. A call that asks anyway fails in seconds, not after the ten minutes of the product.
+        self.core.team.set_confirm_wait(Duration::from_secs(5));
         let mut config = self.project.config.clone();
         config.workflow.team_skip_spawn_confirm = true;
         self.core
@@ -927,26 +929,41 @@ fn client_disconnect_still_starts_the_worker_after_allow() {
 #[test]
 fn project_mcp_json_naming_ac_team_blocks_the_lead() {
     let f = Fixture::new();
+    // the lead does not start, says so with the UI's notice key, and leaves no endpoint behind
+    let blocked = |lead: &Session| {
+        !f.core.chat.is_running(&lead.id)
+            && f.transcript(&lead.id).iter().any(
+                |e| matches!(e, AgentEvent::Error { message } if message == "notice.team_mcp_name_taken"),
+            )
+            && !f.data.join("team").join(&lead.id).exists()
+    };
     // another server of the project does not
     f.repo
         .commit_file(".mcp.json", r#"{"mcpServers":{"docs":{"command":"docs"}}}"#);
     let fine = f.lead();
     assert!(f.core.chat.is_running(&fine.id));
-    // a server of the same name could inherit the allow rule `mcp__ac_team`
+    // a server of the same name could inherit the allow rule `mcp__ac_team`; so could one that Claude names the same
+    for name in ["ac_team", "ac.team", "ac team"] {
+        f.repo.commit_file(
+            ".mcp.json",
+            &json!({"mcpServers": {"docs": {"command": "docs"}, name: {"command": "mine"}}})
+                .to_string(),
+        );
+        let lead = f.lead();
+        assert!(blocked(&lead), "{name}: {:?}", f.transcript(&lead.id));
+    }
+    // a file that cannot be read as a whole is not known to be free: it blocks when it names the server...
     f.repo.commit_file(
         ".mcp.json",
-        r#"{"mcpServers":{"docs":{"command":"docs"},"ac_team":{"command":"mine"}}}"#,
+        r#"{"mcpServers":{"ac_team":{"command":"mine"},"#,
     );
     let lead = f.lead();
-    assert!(!f.core.chat.is_running(&lead.id));
-    assert!(
-        f.transcript(&lead.id).iter().any(
-            |e| matches!(e, AgentEvent::Error { message } if message.contains("ac_team") && message.contains(".mcp.json"))
-        ),
-        "{:?}",
-        f.transcript(&lead.id)
-    );
-    assert!(!f.data.join("team").join(&lead.id).exists());
+    assert!(blocked(&lead), "{:?}", f.transcript(&lead.id));
+    // ...and does not when there is no trace of it
+    f.repo
+        .commit_file(".mcp.json", r#"{"mcpServers":{"docs":{"command":"#);
+    let lead = f.lead();
+    assert!(f.core.chat.is_running(&lead.id));
 }
 
 #[test]
@@ -1077,4 +1094,251 @@ fn shutdown_releases_a_waiting_call_as_denied() {
     assert!(f.core.team.requests().is_empty());
     assert!(!f.core.team.is_listening());
     assert!(f.workers().is_empty());
+}
+
+// S-TEAM-7
+#[test]
+fn ninth_waiting_create_worker_is_refused() {
+    let f = Fixture::new();
+    // A call that is wrongly left waiting ends after this, not after the ten minutes of the product.
+    f.core.team.set_confirm_wait(Duration::from_secs(8));
+    let lead = f.lead();
+    let other = f.lead();
+    let ask = |n: usize| worker_args("Job", &format!("Task {n}."), false);
+    let waiting: Vec<_> = (1..=8).map(|n| f.create_in_thread(&lead, ask(n))).collect();
+    wait_for("eight spawn requests", || f.core.team.requests().len() == 8);
+    // a ninth is refused at once, and the user is not asked about it
+    let ninth = f.core.team.create_worker(&lead.id, ask(9));
+    assert!(
+        matches!(&ninth, Err(CoreError::Invalid(text)) if text == "too many requests waiting"),
+        "{ninth:?}"
+    );
+    assert_eq!(f.core.team.requests().len(), 8);
+    // another lead has its own places
+    let theirs = f.create_in_thread(&other, ask(100));
+    wait_for("the other lead's request", || {
+        f.core.team.requests().len() == 9
+    });
+    // an answer gives its place back
+    let first = f.core.team.requests().remove(0);
+    assert_eq!(first.lead_id, lead.id);
+    f.core.team.answer_spawn(&first.request_id, true).unwrap();
+    let again = f.create_in_thread(&lead, ask(10));
+    wait_for("the freed place to be used", || {
+        f.core
+            .team
+            .requests()
+            .iter()
+            .filter(|r| r.lead_id == lead.id)
+            .count()
+            == 8
+    });
+    f.core.team.shutdown();
+    for call in waiting.iter().chain([&theirs, &again]) {
+        let _ = finish(call, "the end of a waiting call");
+    }
+}
+
+// S-TEAM-7
+#[test]
+fn deny_cooldown_skips_new_prompt() {
+    let f = Fixture::new();
+    f.core.team.set_deny_cooldown(Duration::from_millis(1500));
+    // a prompt that is wrongly shown again ends after this, not after the ten minutes of the product
+    f.core.team.set_confirm_wait(Duration::from_secs(4));
+    let lead = f.lead();
+    let other = f.lead();
+    let first = f.create_in_thread(&lead, worker_args("Job", "First.", false));
+    let request = f.wait_for_request();
+    f.core
+        .team
+        .answer_spawn(&request.request_id, false)
+        .unwrap();
+    assert!(finish(&first, "the denial").is_err());
+    // the user just said no: the same lead asking again is denied without a new question
+    let seen = f.sink.events().len();
+    let again = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Job", "Second.", false));
+    assert!(
+        matches!(&again, Err(CoreError::Invalid(text)) if text == "denied by the user"),
+        "{again:?}"
+    );
+    assert!(
+        !f.sink.events().iter().skip(seen).any(
+            |e| matches!(e, CoreEvent::TeamChanged(v) if !v.spawn_requests.is_empty())
+        ),
+        "the user was asked again"
+    );
+    assert!(f.workers().is_empty());
+    // another lead is asked as usual
+    let theirs = f.create_in_thread(&other, worker_args("Job", "Theirs.", false));
+    let request = f.wait_for_request();
+    assert_eq!(request.lead_id, other.id);
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    finish(&theirs, "the other lead's worker").unwrap();
+    // the pause ends by itself
+    std::thread::sleep(Duration::from_millis(1600));
+    let later = f.create_in_thread(&lead, worker_args("Job", "Third.", false));
+    let request = f.wait_for_request();
+    assert_eq!(request.lead_id, lead.id);
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    assert_eq!(finish(&later, "the worker").unwrap()["status"], "started");
+}
+
+// S-TEAM-8
+#[test]
+fn queue_is_capped_per_lead() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    let lead = f.lead();
+    let ask = |lead: &Session, n: usize| {
+        f.core.team.create_worker(
+            &lead.id,
+            worker_args(&format!("Job {n}"), &format!("Task {n}."), false),
+        )
+    };
+    assert_eq!(ask(&lead, 0).unwrap()["status"], "started");
+    for n in 1..=32 {
+        assert_eq!(ask(&lead, n).unwrap()["status"], "queued", "{n}");
+    }
+    let full = ask(&lead, 33);
+    assert!(
+        matches!(&full, Err(CoreError::Invalid(text)) if text == "team queue is full"),
+        "{full:?}"
+    );
+    assert_eq!(f.core.team.view(&lead.id).unwrap().queued.len(), 32);
+    // another lead's queue is its own
+    let other = f.lead();
+    assert_eq!(ask(&other, 100).unwrap()["status"], "started");
+    assert_eq!(ask(&other, 101).unwrap()["status"], "queued");
+    // a place frees when an entry leaves; the refused call did not use up a number
+    f.core.team.stop(&lead.id, "w2").unwrap();
+    let again = ask(&lead, 34).unwrap();
+    assert_eq!(again["status"], "queued");
+    assert_eq!(again["worker"], "w34");
+}
+
+// S-TEAM-8
+#[test]
+fn queued_reason_refreshes_when_cap_changes() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    // the app holds one worker; the lead alone could hold four
+    f.limits(4, 1);
+    let lead = f.lead();
+    for title in ["First", "Second"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    let reason = || f.core.team.view(&lead.id).unwrap().queued[0].reason;
+    assert_eq!(reason(), QueueReason::GlobalLimit);
+    // the limits change: now the lead's own cap is what holds the worker back, and the next tick says so
+    f.limits(1, 8);
+    f.core.team.tick().unwrap();
+    assert_eq!(reason(), QueueReason::SessionLimit);
+    let last_told = f
+        .sink
+        .events()
+        .into_iter()
+        .rev()
+        .find_map(|e| match e {
+            CoreEvent::TeamChanged(v) if v.lead_id == lead.id => Some(v),
+            _ => None,
+        })
+        .expect("the UI was told");
+    assert_eq!(last_told.queued[0].reason, QueueReason::SessionLimit);
+    // and back
+    f.limits(4, 1);
+    f.core.team.tick().unwrap();
+    assert_eq!(reason(), QueueReason::GlobalLimit);
+    assert_eq!(f.workers().len(), 1, "nothing started");
+}
+
+// S-TEAM-7
+#[test]
+fn a_replaced_lead_agent_loses_its_waiting_requests_and_queue() {
+    let f = Fixture::new();
+    f.limits(1, 8);
+    let lead = f.lead();
+    let old = f.endpoint(&lead);
+    // one worker running, one queued, one request waiting for the user
+    for (task, status) in [("One.", "started"), ("Two.", "queued")] {
+        let call = f.create_in_thread(&lead, worker_args("Job", task, false));
+        let request = f.wait_for_request();
+        f.core.team.answer_spawn(&request.request_id, true).unwrap();
+        assert_eq!(finish(&call, task).unwrap()["status"], status);
+    }
+    let waiting = f.create_in_thread(&lead, worker_args("Job", "Three.", false));
+    f.wait_for_request();
+    assert_eq!(f.core.team.view(&lead.id).unwrap().queued.len(), 1);
+    // a new agent of the same lead starts before the end of the old one was reported
+    f.core.team.lead_launch(&lead).unwrap();
+    let reply = finish(&waiting, "the denial");
+    assert!(
+        matches!(&reply, Err(CoreError::Invalid(text)) if text == "denied by the user"),
+        "{reply:?}"
+    );
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert!(view.spawn_requests.is_empty());
+    assert!(
+        view.queued.is_empty(),
+        "what the old agent asked for is not the new agent's"
+    );
+    // the old agent's token is dead and the new one works
+    let (status, _) = http(old.port, Some(&old.token), &rpc("ping", json!({})));
+    assert_eq!(status, 401);
+    let new = f.endpoint(&lead);
+    assert_ne!(new.token, old.token);
+    let (status, _) = http(new.port, Some(&new.token), &rpc("ping", json!({})));
+    assert_eq!(status, 200);
+    assert_eq!(f.workers().len(), 1, "the worker that runs goes on");
+}
+
+// S-TEAM-7
+#[test]
+fn the_user_reads_and_the_worker_gets_text_without_control_or_bidi_characters() {
+    let f = Fixture::new();
+    f.limits(1, 8);
+    let lead = f.lead();
+    let first = f.create_in_thread(&lead, worker_args("First", "One.", false));
+    let request = f.wait_for_request();
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    finish(&first, "the first worker").unwrap();
+    // text with which a lead could make its request read differently from what it asks
+    let call = f.create_in_thread(
+        &lead,
+        worker_args(
+            "Fix\u{202E}gnp.exe\u{1b}[31m",
+            "Do it.\u{0}\nThen\u{2066}this\u{7}.",
+            false,
+        ),
+    );
+    let request = f.wait_for_request();
+    assert_eq!(request.title, "Fixgnp.exe[31m");
+    assert_eq!(request.task, "Do it.\nThenthis.");
+    f.core.team.answer_spawn(&request.request_id, true).unwrap();
+    assert_eq!(
+        finish(&call, "the queued worker").unwrap()["status"],
+        "queued"
+    );
+    assert_eq!(
+        f.core.team.view(&lead.id).unwrap().queued[0].title,
+        "Fixgnp.exe[31m"
+    );
+    // the worker is given what the user read
+    f.core.team.stop(&lead.id, "w1").unwrap();
+    f.core.team.tick().unwrap();
+    let second = f
+        .workers()
+        .into_iter()
+        .find(|w| w.title.ends_with("-w2"))
+        .expect("the queued worker started");
+    assert!(f.transcript(&second.id).iter().any(
+        |e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Do it.\nThenthis.")
+    ));
 }

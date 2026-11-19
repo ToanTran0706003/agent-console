@@ -845,12 +845,7 @@ impl ChatRuntime {
                 (Some(TeamRole::Lead), Some(team)) => team.lead_launch(session)?,
                 _ => (Vec::new(), Vec::new()),
             };
-            let mut opts = opts;
-            for (name, value) in team_env {
-                opts.extra_env
-                    .retain(|(have, _)| !have.eq_ignore_ascii_case(&name));
-                opts.extra_env.push((name, value));
-            }
+            let opts = super::hooks::spawn::with_team_env(opts, team_env);
             let team_worker = matches!(session.team, Some(TeamRole::Worker { .. }));
             let weak = self.weak_self.clone();
             let id = session.id.clone();

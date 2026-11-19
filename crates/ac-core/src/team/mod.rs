@@ -52,6 +52,8 @@ const TICK_EVERY: Duration = Duration::from_secs(5);
 const ATTACH_GRACE: Duration = Duration::from_secs(60);
 /// The tool error of every refusal to start a worker the lead asked for.
 const DENIED: &str = "denied by the user";
+/// After the user denies a request, the lead's new requests are denied for this long without asking again.
+const DENY_COOLDOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -252,6 +254,7 @@ pub struct TeamService {
     admit_gate: Mutex<()>,
     confirm_wait: Mutex<Duration>,
     tick_every: Mutex<Duration>,
+    deny_cooldown: Mutex<Duration>,
     stopped: AtomicBool,
     weak_self: Weak<TeamService>,
 }
@@ -282,6 +285,7 @@ impl TeamService {
             admit_gate: Mutex::new(()),
             confirm_wait: Mutex::new(CONFIRM_WAIT),
             tick_every: Mutex::new(TICK_EVERY),
+            deny_cooldown: Mutex::new(DENY_COOLDOWN),
             stopped: AtomicBool::new(false),
             weak_self: weak.clone(),
         })
@@ -397,6 +401,15 @@ impl TeamService {
             .tick_every
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = every;
+    }
+
+    /// Testing seam: how long a lead's new requests are denied after the user denied one.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_deny_cooldown(&self, wait: Duration) {
+        *self
+            .deny_cooldown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = wait;
     }
 
     /// The chat runtime calls this before it starts a team lead: starts the endpoint when it is the first lead, issues
@@ -1137,6 +1150,11 @@ impl TeamOps for TeamService {
     }
 }
 
+/// Text of the agent as the user reads it and the worker is given it.
+fn clean(text: &str, _multiline: bool) -> String {
+    text.to_owned()
+}
+
 fn empty_reply(status: u16) -> HttpReply {
     HttpReply {
         status,
@@ -1212,6 +1230,11 @@ fn check_mcp_name(cwd: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::RecordingSink;
+    use crate::model::{AddMode, AddProjectInput};
+    use crate::sessions::runtime::NoopRuntime;
+    use crate::testing::TestRepo;
+    use crate::Core;
 
     #[test]
     fn worker_numbers_come_from_this_leads_branches_and_names_only() {
@@ -1237,10 +1260,266 @@ mod tests {
         write(r#"{"mcpServers":{"docs":{"command":"docs"}}}"#);
         assert!(check_mcp_name(dir.path()).is_ok());
         write(r#"{"mcpServers":{"docs":{},"ac_team":{"command":"x"}}}"#);
+        // the UI's notice key: the lead's transcript shows it translated
         let error = check_mcp_name(dir.path()).unwrap_err().to_string();
+        assert_eq!(error, "notice.team_mcp_name_taken");
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_server_name_that_claude_turns_into_ac_team_is_refused_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = |name: &str| {
+            let text = json!({"mcpServers": {"docs": {}, name: {"command": "x"}}}).to_string();
+            std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
+            check_mcp_name(dir.path()).is_err()
+        };
+        // Claude names the tools of a server after it, every character outside [A-Za-z0-9_-] turned into `_`
+        for name in ["ac_team", "ac.team", "ac team", "ac:team", "ac/team", "AC_TEAM"] {
+            assert!(named(name), "{name} is mcp__ac_team to Claude");
+        }
+        for name in ["ac-team", "ac_teams", "ac__team", "team_ac", "ac", "acteam"] {
+            assert!(!named(name), "{name} is another server");
+        }
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_file_that_cannot_be_read_as_a_whole_is_not_known_to_be_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".mcp.json");
+        let blocked = |bytes: &[u8]| {
+            std::fs::write(&path, bytes).unwrap();
+            check_mcp_name(dir.path()).is_err()
+        };
+        // not JSON, but it names the server (or something Claude would name that way)
+        assert!(blocked(br#"{"mcpServers":{"ac_team":{"command":"#));
+        assert!(blocked(br#"{"mcpServers":{"ac.team":{"command":"#));
+        assert!(blocked(b"\xff\xfe {\"ac_team\": "), "not even UTF-8");
+        // not JSON and no trace of the name
+        assert!(!blocked(b"not json"));
+        assert!(!blocked(br#"{"mcpServers":{"docs":{"command":"#));
+        // too big to be read as a whole: nothing says the name is free
+        let mut big = br#"{"mcpServers":{"docs":{}}}"#.to_vec();
+        big.resize((1 << 20) + 1, b' ');
+        assert!(blocked(&big));
+        // a folder where the file should be cannot be read either
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(check_mcp_name(dir.path()).is_err());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(check_mcp_name(dir.path()).is_ok(), "no file: free");
+    }
+
+    // S-TEAM-7
+    #[test]
+    fn text_from_the_agent_loses_control_characters_and_bidi_overrides() {
+        // a title is one line of plain text
+        assert_eq!(clean("Fix\u{202E}gnp.exe\u{1b}[31m\0", false), "Fixgnp.exe[31m");
+        assert_eq!(clean("a\nb\rc\td", false), "abcd");
+        // a task keeps its line breaks and tabs
+        assert_eq!(
+            clean("a\r\nb\tc\u{7}d\u{2066}e\u{2069}f\u{202A}g\u{85}h", true),
+            "a\r\nb\tcdefgh"
+        );
+        for c in ('\u{202A}'..='\u{202E}').chain('\u{2066}'..='\u{2069}') {
+            assert_eq!(clean(&format!("x{c}y"), true), "xy", "{c:?}");
+        }
+        assert_eq!(clean("Sửa lỗi đăng nhập 😀 — ok", false), "Sửa lỗi đăng nhập 😀 — ok");
+    }
+
+    /// A core in which nothing runs, and a team lead with the endpoint the chat runtime would give it.
+    struct Rig {
+        core: Core,
+        lead: Session,
+        _repo: TestRepo,
+        _data: tempfile::TempDir,
+    }
+
+    fn rig() -> Rig {
+        let repo = TestRepo::new();
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: repo.path.to_string_lossy().into_owned(),
+                mode: AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        core.team.lead_launch(&lead).unwrap();
+        Rig {
+            core,
+            lead,
+            _repo: repo,
+            _data: data,
+        }
+    }
+
+    fn job_of(lead_id: &str, n: u32) -> Queued {
+        Queued {
+            queue_id: new_id(),
+            lead_id: lead_id.into(),
+            n,
+            title: "Job".into(),
+            agent: AgentKind::Claude,
+            edit: false,
+            task: "Work.".into(),
+            reason: QueueReason::SessionLimit,
+            starting: false,
+        }
+    }
+
+    fn args_of(task: &str) -> CreateWorkerArgs {
+        CreateWorkerArgs {
+            title: "Job".into(),
+            agent: AgentKind::Claude,
+            task: task.into(),
+            edit: false,
+        }
+    }
+
+    // S-TEAM-7
+    #[test]
+    fn an_allowed_request_whose_lead_ended_before_the_waiter_woke_is_denied() {
+        let r = rig();
+        let team = r.core.team.clone();
+        let lead_id = r.lead.id.clone();
+        let waiter = {
+            let (team, lead_id) = (team.clone(), lead_id.clone());
+            std::thread::spawn(move || team.confirm(&lead_id, &args_of("Work.")))
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while team.requests().is_empty() {
+            assert!(Instant::now() < deadline, "no spawn request");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        {
+            // The user allows and the lead's agent ends before the waiting call runs again: both happen under one
+            // hold of the lock, so the waiter finds the answer and a lead that is gone.
+            let mut state = team.lock();
+            let request = state.requests.remove(0);
+            state.answers.insert(request.request_id, true);
+            state.live.remove(&lead_id);
+            team.changed.notify_all();
+        }
+        let result = waiter.join().unwrap();
         assert!(
-            error.contains("ac_team") && error.contains(".mcp.json"),
-            "{error}"
+            matches!(&result, Err(CoreError::Invalid(text)) if text == DENIED),
+            "{result:?}"
+        );
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn a_job_for_a_lead_that_ended_starts_nothing_and_gives_its_slot_back() {
+        let r = rig();
+        let team = &r.core.team;
+        let job = job_of(&r.lead.id, 1);
+        let reservation = team.reserve(&r.lead.id);
+        assert_eq!(team.lock().starting.get(&r.lead.id), Some(&1));
+        // the lead ends after the job was picked and before it was started
+        team.lead_exited(&r.lead.id);
+        let result = team.start_job(&job, reservation);
+        assert!(
+            matches!(&result, Err(CoreError::Invalid(text)) if text == "the team lead is not running"),
+            "{result:?}"
+        );
+        assert!(team.lock().starting.is_empty(), "the slot is given back");
+        assert!(
+            r.core
+                .sessions
+                .list()
+                .unwrap()
+                .iter()
+                .all(|s| !matches!(s.team, Some(TeamRole::Worker { .. }))),
+            "no worker was made for a lead that is gone"
+        );
+    }
+
+    // S-TEAM-8
+    #[test]
+    fn a_worker_that_could_not_start_is_reported_by_notice_key() {
+        let r = rig();
+        let job = job_of(&r.lead.id, 3);
+        r.core
+            .team
+            .start_failed(&job, &CoreError::Process("git: boom".into()));
+        let notices: Vec<String> = r
+            .core
+            .sessions
+            .open(&r.lead.id)
+            .unwrap()
+            .into_iter()
+            .filter_map(|item| match item.event {
+                AgentEvent::Notice { text } => Some(text),
+                AgentEvent::Error { message } => Some(message),
+                _ => None,
+            })
+            .collect();
+        // the UI translates the key before `|`; what follows is its {handle}. The cause stays in the log.
+        assert_eq!(notices, ["notice.team_worker_start_failed|w3"]);
+    }
+
+    // S-TEAM-7
+    #[test]
+    fn the_attempts_of_one_lead_are_capped_oldest_ended_first() {
+        let r = rig();
+        let team = &r.core.team;
+        let lead_id = r.lead.id.as_str();
+        // three calls still in flight, the oldest of all
+        for n in 0..3 {
+            assert!(matches!(
+                team.begin(lead_id, &args_of(&format!("in flight {n}"))),
+                Begin::Own(_)
+            ));
+        }
+        for n in 0..70 {
+            let Begin::Own(id) = team.begin(lead_id, &args_of(&format!("task {n}"))) else {
+                panic!("task {n} is a new call");
+            };
+            team.end(id, &Ok(json!({"worker": format!("w{}", n + 1)})));
+            // another lead's calls are its own
+            let Begin::Own(id) = team.begin("someone-else", &args_of(&format!("task {n}"))) else {
+                panic!("task {n} of the other lead is a new call");
+            };
+            team.end(id, &Ok(json!({"worker": "w1"})));
+        }
+        let state = team.lock();
+        let mine: Vec<&Attempt> = state
+            .attempts
+            .iter()
+            .filter(|t| t.lead_id == lead_id)
+            .collect();
+        assert_eq!(mine.len(), 64);
+        assert_eq!(
+            mine.iter().filter(|t| t.outcome.is_none()).count(),
+            3,
+            "a call still in flight is never forgotten"
+        );
+        assert_eq!(mine.last().unwrap().task, "task 69");
+        assert!(
+            !mine.iter().any(|t| t.task == "task 0"),
+            "the oldest ended call went first"
+        );
+        assert_eq!(
+            state
+                .attempts
+                .iter()
+                .filter(|t| t.lead_id == "someone-else")
+                .count(),
+            64,
+            "each lead has its own 64"
         );
     }
 
