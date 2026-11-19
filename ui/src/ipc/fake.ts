@@ -651,6 +651,7 @@ export class FakeApi implements Api {
    */
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
+    if (input.team && input.agent === "blank") throw new Error("a blank terminal cannot lead a team");
     const project = this.projectById(input.project_id);
     const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
     let creature = "";
@@ -675,6 +676,7 @@ export class FakeApi implements Api {
     }
     const now = new Date().toISOString();
     const session: Session = {
+      team: input.team ? { role: "lead" } : null,
       id: `new-s-${this.nextSessionId++}`,
       project_id: project.id,
       worktree,

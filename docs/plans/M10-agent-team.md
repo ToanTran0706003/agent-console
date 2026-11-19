@@ -259,7 +259,7 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - a worker is never put in the `resume` list;
   - a chat worker in Working/NeedsPermission/Starting → `Sleeping` and appends `AgentEvent::Notice { text: "notice.team_app_closed" }`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tests/sessions.rs`:
     - `// S-TEAM-10` `migration_0017_on_db_at_0015` — copy a DB migrated to 0015, open it, every session has `team == None`;
     - `create_team_lead_round_trips`;
@@ -268,8 +268,8 @@ pub enum TeamRole { Lead, Worker { lead_id: String } }
   - `tests/session_modes.rs`: `// S-TEAM-6` `worker_refuses_bypass`.
   - `tests/recovery.rs`: `// S-TEAM-10` `workers_not_resumed_after_restart_get_notice`.
   - They fail because there is no column, field or rule.
-- [ ] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
+- [x] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
 
 **Review:** migration on a real 0015 DB; the CHECK constraint; `ON DELETE SET NULL`; no IPC path can create a worker.
 
@@ -282,17 +282,19 @@ Uses only existing APIs (`sessionsList` store, `sessionPeek`, `sessionPermission
 
 **Interfaces:**
 ```ts
-export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "spawn"; requestId?: string; risky?: boolean };
+export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "reply" | "spawn"; requestId?: string; risky?: boolean };
 export function needsQueue(sessions: Session[], peeks: Record<string, SessionPeek>): NeedItem[] // oldest first; all projects; excludes done
 export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidden when n = 0) + popover list
 ```
+> Amendment (CEO 19/11 12:25): the queue uses needsYou (sidebar/status.ts) as the one app-wide definition; NeedItem.kind gains "reply" (an unread finished turn).
+
 - **Keys inside the popover** (`useHotkey`, not while typing):
   - `A` allows the current item;
   - `D` denies;
   - `N` goes to the next;
   - `O`/Enter opens the session;
   - Esc closes.
-- A question or error item: `A`/`D` do nothing; `O` opens.
+- A question, error or reply item: `A`/`D` do nothing; `O` opens.
 - Strings:
   - `needs.button` "Cần bạn · {n}" / "Needs you · {n}";
   - `needs.empty`;
@@ -300,7 +302,7 @@ export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidd
   - `needs.from` "{project} · {session}".
 
 - [ ] **Failing tests:**
-  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 2 needing you: count = 2, in order;
+  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 3 needing you (including an unread finished turn): count = 3, in order;
   - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
   - `letters_typed_elsewhere_do_nothing`;
   - `hidden_when_nothing_needs_you`.
@@ -451,9 +453,13 @@ Write down:
 6. Claude's tool timeout on a 55 s call;
 7. the tool-name form the agents see (`mcp__ac_team__team_wait`).
 
-- [ ] Fixtures committed; the PROTOCOLS § answers points 1–7. T10/T11 read it.
+- [x] Fixtures committed; the PROTOCOLS § answers points 1–7. T10/T11 read it.
 
 ### Task M10-T10 (R): `team::mcp`, the pure JSON-RPC handler and the tool schemas
+
+> Amended 19/11/2026 after spike T09 (CEO approved): `handle()` echoes the request `id` exactly as sent, string or
+> number (Claude sends string ids, e.g. for `server/discover`). Claude asks protocolVersion 2025-11-25 and accepts the
+> downgrade to one of the listed versions.
 
 **Files:** `crates/ac-core/src/team/mod.rs` (new: `pub mod mcp;` only), `crates/ac-core/src/team/mcp.rs` (new),
 `crates/ac-core/src/lib.rs` (`pub mod team;`).
@@ -503,6 +509,11 @@ pub const SERVER_NAME: &str = "ac_team";
 - [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
+
+> Amended 19/11/2026 after spike T09 (CEO approved): never validate or require `MCP-Protocol-Version`; never issue an
+> `Mcp-Session-Id` (Codex only sends GET/DELETE when one is issued); Claude sends one GET /mcp, which gets 405 and is
+> not retried; tolerate a client closing the connection during a long-poll (no panic, no leaked slot); requests carry
+> Content-Length (no chunked bodies seen).
 
 **Files:** `crates/ac-core/src/team/http.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod http;`),
 `crates/ac-core/Cargo.toml` (uuid `features = ["v7","v4"]`; needs the §1 line from T00).
@@ -571,6 +582,14 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 - [ ] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
 
 ### Task M10-T13 (R): `team::launch`, pure launch rules
+
+> Amended 19/11/2026 after spike T09 (CEO approved): `claude_lead_args` =
+> `["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]` (without it every team call raises a can_use_tool
+> ask on top of the app's spawn confirmation; S-TEAM-7 stays the real gate). `tool_timeout_sec=120` is kept only as a
+> pin (Codex's default did not fail at 55/70/130 s). `auth.txt` is read by neither CLI; only the terminal-form curl
+> hooks use it. Do NOT set `MCP_TOOL_TIMEOUT` (it would change the user's other MCP servers); Claude's MCP tool timeout
+> is 60 s, so `team_wait` stays capped at 50 s. Tool descriptions and the lead's prompt should name the tools (Claude
+> often defers MCP tools behind ToolSearch).
 
 **Files:** `crates/ac-core/src/team/launch.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod launch;`).
 

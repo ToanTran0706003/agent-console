@@ -67,6 +67,96 @@ fn insert(core: &Core, id: &str, mode: &str, state: &str) {
     ).unwrap();
 }
 
+// S-TEAM-10
+#[test]
+fn workers_not_resumed_after_restart_get_notice() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"auto_resume_on_restart":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    insert(&core, "lead", "chat", "working");
+    core.db
+        .conn()
+        .execute("UPDATE sessions SET team_role='lead' WHERE id='lead'", [])
+        .unwrap();
+    for (mode, states) in [
+        (
+            "chat",
+            vec![
+                "working",
+                "needs_permission",
+                "starting",
+                "sleeping",
+                "done",
+            ],
+        ),
+        ("terminal", vec!["working", "waiting_input"]),
+    ] {
+        for state in states {
+            let id = format!("{mode}-{state}");
+            insert(&core, &id, mode, state);
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET team_role='worker', team_lead_id='lead' WHERE id=?1",
+                    [&id],
+                )
+                .unwrap();
+            core.sessions
+                .append_event(
+                    &id,
+                    AgentEvent::Notice {
+                        text: "earlier".into(),
+                    },
+                )
+                .unwrap();
+        }
+    }
+    drop(core);
+    let sink = RecordingSink::new();
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), rt.clone()).unwrap();
+    assert_eq!(*rt.started.lock().unwrap(), ["lead"]);
+    for state in ["working", "needs_permission", "starting"] {
+        let id = format!("chat-{state}");
+        assert_eq!(
+            core.sessions.get(&id).unwrap().state,
+            SessionState::Sleeping
+        );
+        let items = core.sessions.transcript_tail(&id, 100).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].seq, 2);
+        assert!(
+            matches!(&items[1].event, AgentEvent::Notice { text } if text == "notice.team_app_closed")
+        );
+        assert!(sink.events().iter().any(|event| matches!(event, CoreEvent::TranscriptAppended { session_id, item } if session_id == &id && item == &items[1])));
+    }
+    for id in [
+        "chat-sleeping",
+        "chat-done",
+        "terminal-working",
+        "terminal-waiting_input",
+    ] {
+        assert_eq!(core.sessions.transcript_tail(id, 100).unwrap().len(), 1);
+    }
+    assert!(core
+        .sessions
+        .recover_after_restart()
+        .unwrap()
+        .iter()
+        .all(|session| session.id == "lead"));
+    assert_eq!(
+        core.sessions
+            .transcript_tail("chat-working", 100)
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
 // S-NT-2
 #[test]
 fn recover_marks_running_chat_sessions_sleeping() {
@@ -98,6 +188,87 @@ fn recover_marks_running_chat_sessions_sleeping() {
             .count(),
         3
     );
+    assert!(core.sessions.recover_after_restart().unwrap().is_empty());
+}
+
+// S-TEAM-10
+#[test]
+fn worker_recovery_notice_and_state_roll_back_together() {
+    let (core, _dir, sink) = core_with_runtime(FakeRuntime::running(&[], None));
+    insert(&core, "lead", "chat", "sleeping");
+    for id in ["worker-1", "worker-2"] {
+        insert(&core, id, "chat", "working");
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET team_role='worker', team_lead_id='lead' WHERE id=?1",
+                [id],
+            )
+            .unwrap();
+    }
+    core.db.conn().execute_batch("CREATE TRIGGER reject_recovery_state BEFORE UPDATE OF state ON sessions WHEN NEW.id='worker-2' BEGIN SELECT RAISE(ABORT,'reject state'); END;").unwrap();
+    let before = sink.events().len();
+    assert!(core.sessions.recover_after_restart().is_err());
+    for id in ["worker-1", "worker-2"] {
+        assert_eq!(core.sessions.get(id).unwrap().state, SessionState::Working);
+        assert!(core.sessions.transcript_tail(id, 100).unwrap().is_empty());
+    }
+    assert_eq!(sink.events().len(), before);
+}
+
+// S-TEAM-10
+#[test]
+fn worker_recovery_notice_failure_does_not_prevent_open() {
+    let (core, dir, _sink) = core_with_runtime(FakeRuntime::running(&[], None));
+    insert(&core, "lead", "chat", "sleeping");
+    core.db
+        .conn()
+        .execute("UPDATE sessions SET team_role='lead' WHERE id='lead'", [])
+        .unwrap();
+    for id in ["worker-1", "worker-2"] {
+        insert(&core, id, "chat", "working");
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET team_role='worker', team_lead_id='lead' WHERE id=?1",
+                [id],
+            )
+            .unwrap();
+    }
+    // Fail after the transcript INSERT, proving that the savepoint undoes partial appends.
+    core.db.conn().execute_batch("CREATE TRIGGER reject_recovery_notice BEFORE UPDATE OF last_seq ON sessions WHEN NEW.id='worker-2' BEGIN SELECT RAISE(ABORT,'reject notice'); END;").unwrap();
+    drop(core);
+    let sink = RecordingSink::new();
+    let rt = FakeRuntime::running(&[], None);
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), rt.clone()).unwrap();
+    for id in ["worker-1", "worker-2"] {
+        assert_eq!(core.sessions.get(id).unwrap().state, SessionState::Sleeping);
+        assert!(sink.events().iter().any(|event| matches!(event, CoreEvent::SessionChanged(s) if s.id == id && s.state == SessionState::Sleeping)));
+    }
+    assert_eq!(
+        core.sessions
+            .transcript_tail("worker-1", 100)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(core
+        .sessions
+        .transcript_tail("worker-2", 100)
+        .unwrap()
+        .is_empty());
+    let last_seq: i64 = core
+        .db
+        .conn()
+        .query_row(
+            "SELECT last_seq FROM sessions WHERE id='worker-2'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(last_seq, 0);
+    assert!(!sink.events().iter().any(|event| matches!(event, CoreEvent::TranscriptAppended { session_id, .. } if session_id == "worker-2")));
+    assert!(rt.started.lock().unwrap().is_empty());
     assert!(core.sessions.recover_after_restart().unwrap().is_empty());
 }
 

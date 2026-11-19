@@ -950,6 +950,7 @@ export const en = {
   "needs.open": "Open",
   "needs.from": "{project} · {session}",
   "needs.kind.question": "Asking you",
+  "needs.kind.reply": "Turn finished, waiting for you",
   "needs.kind.error": "Error",
   "needs.close": "Close",
 } as const;

@@ -1,0 +1,521 @@
+# MCP over HTTP as spoken by Claude Code 2.1.328 (model haiku), recorded 2026-11-19 on Windows 11 against a scratch loopback
+# server (MCP server "ac_team", one tool team_wait). Spawn: claude -p --input-format stream-json --output-format stream-json
+# --verbose --permission-mode default --allow-dangerously-skip-permissions --permission-prompt-tool stdio
+# --include-partial-messages --model haiku --mcp-config <file> --allowedTools mcp__ac_team__team_wait
+# --no-session-persistence; the file is {"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp",
+# "headers":{"Authorization":"Bearer <token>"}}}}. Run 1 is the one to replay; 2-4 show the long call, the 60 s limit and a
+# server that issues an Mcp-Session-Id.
+# Layout: "===== run N: <label> =====" starts a run; "##### request n" / "##### response n" starts a message
+# (n = arrival order within the run, t = seconds since the scratch server started, in brackets the time until the reply).
+# A message is its head (start line + headers), one blank line, the body as ONE line (none for GET and 202), one blank line. Header names keep
+# the case the client sent. Redactions: bearer token -> <token>, port -> <port>. Content-Length is the recorded one; bodies
+# are untouched (ids and _meta stay as sent). Line ends are stored as LF (the wire has CRLF). The server's replies are the
+# ones docs/architecture/PROTOCOLS.md "Team MCP over HTTP" recommends: JSON for POST, 202 for notifications, 405 + Allow
+# for GET and DELETE, "Connection: close" on every reply (the clients opened a new connection for every request).
+
+===== run 1: main, the tool call is held 2 s =====
+##### request 1  t=+1.826s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-method: server/discover
+mcp-protocol-version: 2026-07-28
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 508
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}
+
+##### response 1  t=+1.826s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 118
+Connection: close
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","error":{"code":-32601,"message":"method not found: server/discover"}}
+
+##### request 2  t=+1.837s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 341
+
+{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}
+
+##### response 2  t=+1.838s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 3  t=+1.861s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 3  t=+1.861s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 4  t=+1.882s
+GET /mcp HTTP/1.1
+Accept: text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+
+
+##### response 4  t=+1.882s  (+0.000s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
+
+
+##### request 5  t=+1.910s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 46
+
+{"method":"tools/list","jsonrpc":"2.0","id":1}
+
+##### response 5  t=+1.910s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 6  t=+12.193s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 202
+
+{"method":"tools/call","params":{"name":"team_wait","arguments":{"worker":"w1","timeout_s":5},"_meta":{"claudecode/toolUseId":"toolu_01RMuyPvF7QAnQ5gyPatJgSF","progressToken":2}},"jsonrpc":"2.0","id":2}
+
+##### response 6  t=+14.206s  (+2.013s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 145
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"worker\":\"w1\",\"status\":\"done\",\"waited_s\":2.0}"}],"isError":false}}
+
+===== run 2: the tool call is held 55 s, default timeouts: the client waits and gets the reply =====
+##### request 1  t=+0.909s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-method: server/discover
+mcp-protocol-version: 2026-07-28
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 508
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}
+
+##### response 1  t=+0.910s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 118
+Connection: close
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","error":{"code":-32601,"message":"method not found: server/discover"}}
+
+##### request 2  t=+0.933s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 341
+
+{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}
+
+##### response 2  t=+0.933s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 3  t=+0.954s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 3  t=+0.954s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 4  t=+0.957s
+GET /mcp HTTP/1.1
+Accept: text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+
+
+##### response 4  t=+0.957s  (+0.000s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
+
+
+##### request 5  t=+0.967s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 46
+
+{"method":"tools/list","jsonrpc":"2.0","id":1}
+
+##### response 5  t=+0.967s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 6  t=+11.964s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 203
+
+{"method":"tools/call","params":{"name":"team_wait","arguments":{"worker":"w1","timeout_s":55},"_meta":{"claudecode/toolUseId":"toolu_018vMzAJyVjvgYotT5VhmrVi","progressToken":2}},"jsonrpc":"2.0","id":2}
+
+##### response 6  t=+66.972s  (+55.008s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 146
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"worker\":\"w1\",\"status\":\"done\",\"waited_s\":55.0}"}],"isError":false}}
+
+===== run 3: the tool call is held 75 s, default timeouts: the client gives up after 60 s =====
+##### request 1  t=+1.139s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-method: server/discover
+mcp-protocol-version: 2026-07-28
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 508
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}
+
+##### response 1  t=+1.140s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 118
+Connection: close
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","error":{"code":-32601,"message":"method not found: server/discover"}}
+
+##### request 2  t=+1.169s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 341
+
+{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}
+
+##### response 2  t=+1.169s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 3  t=+1.192s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 3  t=+1.192s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 4  t=+1.257s
+GET /mcp HTTP/1.1
+Accept: text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+
+
+##### response 4  t=+1.257s  (+0.000s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
+
+
+##### request 5  t=+1.274s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 46
+
+{"method":"tools/list","jsonrpc":"2.0","id":1}
+
+##### response 5  t=+1.275s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 6  t=+11.950s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 203
+
+{"method":"tools/call","params":{"name":"team_wait","arguments":{"worker":"w1","timeout_s":75},"_meta":{"claudecode/toolUseId":"toolu_014AnTjfw3puSJ4mnQbVtDsd","progressToken":2}},"jsonrpc":"2.0","id":2}
+
+##### response 6  none: the client closed the connection after 59.997s, no reply was written
+
+===== run 4: variant: the server answers initialize with an Mcp-Session-Id =====
+##### request 1  t=+1.218s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-method: server/discover
+mcp-protocol-version: 2026-07-28
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 508
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}
+
+##### response 1  t=+1.218s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 118
+Connection: close
+
+{"jsonrpc":"2.0","id":"server-discover-probe-1","error":{"code":-32601,"message":"method not found: server/discover"}}
+
+##### request 2  t=+1.253s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 341
+
+{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.328","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}
+
+##### response 2  t=+1.253s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Mcp-Session-Id: 34aba28e-5e60-43ff-abae-fa5c1bcfb570
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 3  t=+1.277s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+mcp-session-id: 34aba28e-5e60-43ff-abae-fa5c1bcfb570
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 3  t=+1.277s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 4  t=+1.310s
+GET /mcp HTTP/1.1
+Accept: text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+mcp-session-id: 34aba28e-5e60-43ff-abae-fa5c1bcfb570
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+
+
+##### response 4  t=+1.310s  (+0.000s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
+
+
+##### request 5  t=+1.316s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+mcp-session-id: 34aba28e-5e60-43ff-abae-fa5c1bcfb570
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 46
+
+{"method":"tools/list","jsonrpc":"2.0","id":1}
+
+##### response 5  t=+1.316s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 6  t=+10.137s
+POST /mcp HTTP/1.1
+Accept: application/json, text/event-stream
+Accept-Encoding: identity
+Authorization: Bearer <token>
+Content-Type: application/json
+User-Agent: claude-code/2.1.328 (sdk-cli)
+mcp-protocol-version: 2025-06-18
+mcp-session-id: 34aba28e-5e60-43ff-abae-fa5c1bcfb570
+Connection: keep-alive
+Host: 127.0.0.1:<port>
+Content-Length: 202
+
+{"method":"tools/call","params":{"name":"team_wait","arguments":{"worker":"w1","timeout_s":1},"_meta":{"claudecode/toolUseId":"toolu_015MvkBaGK3DV869Ev1wSHu7","progressToken":2}},"jsonrpc":"2.0","id":2}
+
+##### response 6  t=+11.151s  (+1.014s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 145
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"worker\":\"w1\",\"status\":\"done\",\"waited_s\":1.0}"}],"isError":false}}
