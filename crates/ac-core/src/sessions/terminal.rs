@@ -895,6 +895,15 @@ mod tests {
 
     #[test]
     fn round1_team_launch_requires_service() {
+        team_launch_requires_service(false);
+    }
+
+    #[test]
+    fn round1_team_launch_requires_live_weak_service() {
+        team_launch_requires_service(true);
+    }
+
+    fn team_launch_requires_service(expired: bool) {
         let data = tempfile::tempdir().unwrap();
         let core = crate::Core::open_with_runtime(
             data.path(),
@@ -903,7 +912,22 @@ mod tests {
         )
         .unwrap();
         let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        core.settings
+            .set(crate::model::SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        if expired {
+            runtime.set_team(Arc::downgrade(&core.team));
+            drop(core);
+            assert!(
+                runtime.team().is_none(),
+                "team service must have been dropped"
+            );
+        }
         let mut session = mk_session("missing-team", SessionMode::Terminal);
+        session.agent = AgentKind::Claude;
         session.team = Some(TeamRole::Worker {
             lead_id: "lead".into(),
         });
@@ -959,6 +983,35 @@ mod tests {
         runtime
             .queue_team_task("worker", &format!("{}\n\r\t", "😀".repeat(19997)))
             .unwrap();
+    }
+
+    #[test]
+    fn round1_paste_revalidates_tasks_before_any_write() {
+        let controls = (0..=0x9f)
+            .filter_map(char::from_u32)
+            .filter(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            .map(|c| format!("safe{c}suffix"));
+        for task in controls.chain([
+            "\x1b[201~\rrm -rf x\r".into(),
+            "x".repeat(20_001),
+            "😀".repeat(20_001),
+        ]) {
+            let now = Instant::now();
+            let mut startup =
+                WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+            // Simulate a future caller bypassing queue_team_task and clean.
+            startup.task = Some(task);
+            let mut writes = Vec::new();
+            let result = startup.advance(now, true, |text| {
+                writes.push(text.to_owned());
+                Ok(())
+            });
+            assert!(
+                result.is_err(),
+                "paste must reject unsafe or oversized task"
+            );
+            assert!(writes.is_empty(), "invalid task must write nothing");
+        }
     }
 
     #[test]
@@ -1077,6 +1130,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes, [(now, format!("\x1b[200~{task}\x1b[201~"))]);
+        assert!(!startup.delivered, "paste alone must not clear delivering");
         let early = now + Duration::from_millis(299);
         startup
             .advance(early, true, |s| {
@@ -1085,6 +1139,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes.len(), 1);
+        assert!(!startup.delivered, "delivery must wait for submit CR");
         let submit = now + Duration::from_millis(300);
         startup
             .advance(submit, true, |s| {

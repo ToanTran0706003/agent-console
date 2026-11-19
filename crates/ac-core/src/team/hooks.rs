@@ -515,10 +515,12 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
             HookEffect::State(input) => {
                 team.sessions.set_state_input(session_id, input).map(|_| ())
             }
-            HookEffect::Ready => {
-                sessions.entry(session_id.into()).or_default().ready = true;
-                Ok(())
-            }
+            HookEffect::Ready => team
+                .sessions
+                .set_state_input(session_id, StateInput::TerminalReady)
+                .map(|_| {
+                    sessions.entry(session_id.into()).or_default().ready = true;
+                }),
             HookEffect::AwaitDecision {
                 request_id,
                 tool,
@@ -710,6 +712,78 @@ mod tests {
             .unwrap()
             .pending_permission
             .is_none());
+    }
+
+    #[test]
+    fn round2_terminal_ready_and_stop_leave_starting() {
+        use crate::model::SessionState::{Starting, WaitingInput, Working};
+        let (core, _dir, lead) = core_lead();
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, Starting);
+        assert_eq!(
+            on_hook(
+                &core.team,
+                &lead.id,
+                br#"{"hook_event_name":"SessionStart"}"#
+            )
+            .status,
+            200
+        );
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+        on_hook(
+            &core.team,
+            &lead.id,
+            br#"{"hook_event_name":"UserPromptSubmit","prompt":"work"}"#,
+        );
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, Working);
+        on_hook(&core.team, &lead.id, br#"{"hook_event_name":"Stop"}"#);
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+        core.sessions
+            .set_state_input(&lead.id, StateInput::Spawned)
+            .unwrap();
+        on_hook(&core.team, &lead.id, br#"{"hook_event_name":"Stop"}"#);
+        assert_eq!(core.sessions.get(&lead.id).unwrap().state, WaitingInput);
+    }
+
+    #[test]
+    fn round2_ready_worker_is_not_done_until_terminal_delivered() {
+        use crate::model::{PermissionMode, SessionMode, SessionState};
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        {
+            let mut state = core.team.lock();
+            state
+                .teams
+                .entry(lead.id.clone())
+                .or_default()
+                .workers
+                .insert("w1".into(), worker.id.clone());
+            state.delivering.insert(worker.id.clone());
+        }
+        on_hook(
+            &core.team,
+            &worker.id,
+            br#"{"hook_event_name":"SessionStart"}"#,
+        );
+        let ready = core.sessions.get(&worker.id).unwrap();
+        assert_eq!(ready.state, SessionState::WaitingInput);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert!(!core
+            .team
+            .sleep_if_idle(&worker.id, &ready.updated_at)
+            .unwrap());
+        core.team.terminal_delivered(&worker.id);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
     }
 
     #[test]

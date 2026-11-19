@@ -2597,12 +2597,7 @@ impl TeamOps for TeamService {
     }
 }
 
-/// Text of the agent as the user reads it and the worker is given it. Control characters are gone, and so are the
-/// characters that are not drawn but change what the text means or hide it: zero-width and joining marks, direction
-/// marks, bidi overrides and isolates, invisible operators, the byte-order mark, the soft hyphen, the combining grapheme
-/// joiner, the Hangul and Khmer fillers, the braille blank, Mongolian and other variation selectors, interlinear
-/// annotation marks and the whole tag block. A task keeps its line breaks and tabs. A title is one line: a break or a
-/// tab is a space, and the Unicode line and paragraph separators are gone.
+/// Keep the stricter of the worker's stored mode and its lead's current cap.
 fn terminal_worker_mode(
     stored: crate::model::PermissionMode,
     cap: crate::model::PermissionMode,
@@ -2615,6 +2610,12 @@ fn terminal_worker_mode(
     }
 }
 
+/// Text of the agent as the user reads it and the worker is given it. Control characters are gone, and so are the
+/// characters that are not drawn but change what the text means or hide it: zero-width and joining marks, direction
+/// marks, bidi overrides and isolates, invisible operators, the byte-order mark, the soft hyphen, the combining grapheme
+/// joiner, the Hangul and Khmer fillers, the braille blank, Mongolian and other variation selectors, interlinear
+/// annotation marks and the whole tag block. A task keeps its line breaks and tabs. A title is one line: a break or a
+/// tab is a space, and the Unicode line and paragraph separators are gone.
 fn clean(text: &str, multiline: bool) -> String {
     text.chars()
         .filter_map(|c| match c {
@@ -3030,6 +3031,10 @@ mod tests {
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
+        // A routing regression must never invoke an installed, authenticated CLI.
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            core.chat.set_test_program(agent, "cmd.exe".into(), vec![]);
+        }
         let project = core
             .projects
             .add(AddProjectInput {
