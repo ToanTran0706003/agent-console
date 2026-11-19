@@ -5,6 +5,7 @@ use ts_rs::TS;
 
 pub mod info;
 pub mod local;
+pub mod pdh;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]

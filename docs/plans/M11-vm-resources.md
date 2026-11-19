@@ -281,10 +281,10 @@ S-VM-5 says what they hold:
 
 **Depends:** T01, D1. **∥M10:** yes.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `pdh_per_core_len_eq_cores` (Windows only);
   - `net_rate_from_counters`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::pdh`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features monitor::pdh`; `npm run check`.
 
 **Review:** `SAFETY` comments on the PDH calls and buffers.
 
