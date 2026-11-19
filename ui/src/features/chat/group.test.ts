@@ -35,6 +35,33 @@ test.each([true, false])("step-only task keeps tool_finished fallback (ok=%s)", 
 });
 
 // S-TEAM-2
+test("a reused task id creates a new card owned by the new launch", () => {
+  const started = (run_id: string) => at({ type: "session_started", agent_ref: "r", model: null, run_id });
+  const task = () => at({ type: "task_started", id: "reused", description: "Read files", agent_type: null, background: true });
+  const oldStart = started("1");
+  const oldTask = task();
+  const oldExit = at({ type: "exited", code: 0, run_id: "1" });
+  const newStart = started("2");
+  const newTask = task();
+  const step = at({ type: "task_step", task_id: "reused", id: "call", tool: "Read", text: "file.ts", ok: null });
+  const items = [oldStart, oldTask, oldExit, newStart, newTask, step];
+  const cards = (blocks: Block[]) => blocks.filter(block => block.kind === "task");
+  expect(cards(groupTranscript(items))).toEqual([
+    expect.objectContaining({ item: oldTask, status: "stopped", latestSeq: oldExit.seq, steps: [] }),
+    expect.objectContaining({ item: newTask, status: "running", latestSeq: step.seq, steps: [
+      { id: "call", tool: "Read", text: "file.ts", ok: null },
+    ] }),
+  ]);
+  const newExit = at({ type: "exited", code: 0, run_id: "2" });
+  expect(cards(groupTranscript([...items, newExit]))).toEqual([
+    expect.objectContaining({ item: oldTask, status: "stopped", latestSeq: oldExit.seq, steps: [] }),
+    expect.objectContaining({ item: newTask, status: "stopped", latestSeq: newExit.seq, steps: [
+      { id: "call", tool: "Read", text: "file.ts", ok: null },
+    ] }),
+  ]);
+});
+
+// S-TEAM-2
 test.each(["exit", "exit then restart", "restart then late exit"])("late steps keep their original card after %s", order => {
   const started = (run_id: string) => at({ type: "session_started", agent_ref: "r", model: null, run_id });
   const task = (id: string) => at({ type: "task_started", id, description: id, agent_type: null, background: true });

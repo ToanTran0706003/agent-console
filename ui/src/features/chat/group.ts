@@ -53,6 +53,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
   const questions = new Map<string, QuestionBlock>();
   const startedIn = new Map<string, ToolsBlock>();
   const tasks = new Map<string, TaskBlock>();
+  const closed = new Map<string, TaskBlock>();
   const taskIds = new Set<string>();
   const lifecycleTaskIds = new Set<string>();
   const taskRun = new Map<TaskBlock, string | null>(); // the launch (session_started.run_id) a task began in
@@ -90,6 +91,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       status: "running", progress: null, summary: null, steps: [],
     };
     tasks.set(id, block);
+    closed.delete(id);
     taskRun.set(block, launch);
     push(block);
     return block;
@@ -122,7 +124,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
             task.status = "stopped";
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
-          // Retain the card and its launch so late steps merge without reopening it.
+          tasks.delete(task.id);
+          closed.set(task.id, task);
         }
         // fall through to show the process exit as a notice
       }
@@ -177,7 +180,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         taskAt(e.id, item).progress = e.description;
         break;
       case "task_step": {
-        const task = taskAt(e.task_id, item);
+        const task = tasks.get(e.task_id) ?? closed.get(e.task_id) ?? taskAt(e.task_id, item);
+        task.latestSeq = Math.max(task.latestSeq, item.seq);
         const step = task.steps.find(step => step.id === e.id);
         if (step) {
           if (step.tool === null && e.tool !== null) {
