@@ -16,6 +16,11 @@ pub enum StateInput<'a> {
 pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
     use SessionState::*;
     match (current, ev) {
+        (Starting | Working | WaitingInput, StateInput::Agent(AgentEvent::Notice { text }))
+            if text == "notice.team_trust" =>
+        {
+            NeedsPermission
+        }
         (_, StateInput::Spawned) => Starting,
         (_, StateInput::Slept) => Sleeping,
         (_, StateInput::MarkedDone) => Done,

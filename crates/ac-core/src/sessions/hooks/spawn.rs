@@ -225,6 +225,15 @@ pub(crate) fn command_spec(
     agent: AgentKind,
     spec: &mut PtySpec,
 ) -> Result<()> {
+    worker_command_spec(settings, agent, spec, false)
+}
+
+pub(crate) fn worker_command_spec(
+    settings: &Settings,
+    agent: AgentKind,
+    spec: &mut PtySpec,
+    worker: bool,
+) -> Result<()> {
     if agent == AgentKind::Blank {
         let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
         let path = std::env::var_os("PATH");
@@ -235,8 +244,10 @@ pub(crate) fn command_spec(
             program_files.as_deref(),
         )?;
     }
-    spec.args
-        .extend(launch_args(settings, agent, SessionMode::Terminal));
+    if !worker {
+        spec.args
+            .extend(launch_args(settings, agent, SessionMode::Terminal));
+    }
     merge_env(&mut spec.env, launch_env(settings, agent));
     Ok(())
 }
@@ -278,6 +289,34 @@ mod tests {
     use crate::settings_blocks::terminal::ShellChoice;
     use serde_json::json;
     use std::path::{Path, PathBuf};
+
+    // S-TEAM-6
+    #[test]
+    fn worker_terminal_ignores_extra_args() {
+        let mut settings = Settings::default();
+        settings.agents_launch.claude.args = "--dangerously-skip-permissions".into();
+        settings.agents_launch.codex.args = "--dangerously-bypass-approvals-and-sandbox".into();
+        settings.agents_launch.claude.env = vec![("KEPT".into(), "claude".into())];
+        settings.agents_launch.codex.env = vec![("KEPT".into(), "codex".into())];
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            let mut spec = PtySpec {
+                program: "agent".into(),
+                args: vec!["controlled".into()],
+                cwd: PathBuf::new(),
+                env: vec![],
+                cols: 80,
+                rows: 24,
+            };
+            worker_command_spec(&settings, agent, &mut spec, true).unwrap();
+            assert_eq!(spec.env.len(), 1);
+            assert_eq!(spec.env[0].0, "KEPT");
+            assert_eq!(
+                spec.args,
+                ["controlled"],
+                "worker must ignore launch extras"
+            );
+        }
+    }
 
     // S-SE-3
     #[test]

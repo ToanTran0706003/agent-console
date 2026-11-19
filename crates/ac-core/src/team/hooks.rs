@@ -432,7 +432,6 @@ pub fn is_ready(team: &TeamService, session_id: &str) -> bool {
 }
 
 /// End/replacement of a process must discard its readiness and subagent ids.
-// TODO(M10-T24): call hooks::forget when a worker's process ends, sleeps or is replaced
 pub fn forget(team: &TeamService, session_id: &str) {
     let mut sessions = team
         .hook_state
@@ -616,6 +615,114 @@ mod tests {
             })
             .unwrap();
         (core, dir, lead)
+    }
+
+    #[test]
+    fn worker_token_is_its_own_and_revoked_on_exit() {
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        let lead_token = core.team.tokens.issue(&lead.id, true);
+        let token = core.team.tokens.issue(&worker.id, false);
+        assert_ne!(lead_token, token);
+        assert_eq!(
+            core.team.tokens.resolve(Some(&format!("Bearer {token}"))),
+            Some((worker.id.clone(), false))
+        );
+        let dir = super::super::launch::session_dir(&core.team.data_dir, &worker.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("auth.txt"),
+            format!("Authorization: Bearer {token}"),
+        )
+        .unwrap();
+        on_hook(
+            &core.team,
+            &worker.id,
+            br#"{"hook_event_name":"SessionStart"}"#,
+        );
+        assert!(is_ready(&core.team, &worker.id));
+        core.team.terminal_exited(&worker.id);
+        assert!(core
+            .team
+            .tokens
+            .resolve(Some(&format!("Bearer {token}")))
+            .is_none());
+        assert!(core
+            .team
+            .tokens
+            .resolve(Some(&format!("Bearer {lead_token}")))
+            .is_some());
+        assert!(!dir.exists());
+        assert!(!is_ready(&core.team, &worker.id));
+    }
+
+    #[test]
+    fn worker_exit_releases_held_permission_with_empty_reply() {
+        let (core, _dir, lead) = core_lead();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        let team = core.team.clone();
+        let sid = worker.id.clone();
+        let job = std::thread::spawn(move || {
+            on_hook(
+                &team,
+                &sid,
+                br#"{"hook_event_name":"PermissionRequest","tool_name":"Read","tool_input":{}}"#,
+            )
+        });
+        let end = Instant::now() + Duration::from_secs(2);
+        while core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none()
+        {
+            assert!(Instant::now() < end);
+            std::thread::yield_now();
+        }
+        core.team.terminal_exited(&worker.id);
+        let reply = job.join().unwrap();
+        assert_eq!(reply.status, 200);
+        assert!(reply.body.is_empty());
+        assert!(core
+            .sessions
+            .peek(&worker.id)
+            .unwrap()
+            .pending_permission
+            .is_none());
+    }
+
+    #[test]
+    fn terminal_trust_notice_sets_needs_permission() {
+        let (core, _dir, lead) = core_lead();
+        core.team.terminal_trust_wait(&lead.id);
+        assert_eq!(
+            core.sessions.get(&lead.id).unwrap().state,
+            crate::model::SessionState::NeedsPermission
+        );
+        assert!(
+            matches!(&core.sessions.transcript_tail(&lead.id, 1).unwrap()[0].event, AgentEvent::Notice { text } if text == "notice.team_trust")
+        );
     }
 
     #[test]

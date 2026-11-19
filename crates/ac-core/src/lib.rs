@@ -249,6 +249,8 @@ impl Core {
         );
         // Before any session starts: an agent resumed at restart may be a team lead.
         chat.set_team(Arc::downgrade(&team));
+        terminal.set_team(Arc::downgrade(&team));
+        team.set_terminal(Arc::downgrade(&terminal));
         let login = Arc::new(LoginService::new(
             pty.clone(),
             settings.clone(),
