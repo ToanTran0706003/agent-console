@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, BufReader};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -262,6 +263,8 @@ struct Env {
     /// The probe process of one distro. Called only for a distro that the latest `--running` read lists.
     spawn: SpawnProbe,
     now_ms: fn() -> u64,
+    /// The monotonic clock of the readers (how far apart two blocks arrived).
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
 impl Env {
@@ -270,6 +273,7 @@ impl Env {
             running: Box::new(remote::read_wsl_running),
             spawn: Box::new(remote::spawn_wsl_probe),
             now_ms,
+            clock: Arc::new(Instant::now),
         }
     }
 }
@@ -278,14 +282,22 @@ impl Env {
 struct Running {
     reader: JoinHandle<()>,
     child: ProbeChild,
+    /// Set when the probe is ended: a reader that could not be joined in time (and so outlives it) publishes nothing
+    /// after that.
+    ended: Arc<AtomicBool>,
 }
 
 impl Running {
     /// Ends the process (and what it started) and waits for the reader to see the end of its pipe.
-    fn stop(self) {
-        let Self { reader, child } = self;
+    fn stop(self, limit: Duration) {
+        let Self {
+            reader,
+            child,
+            ended,
+        } = self;
+        ended.store(true, Ordering::SeqCst);
         drop(child);
-        remote::join_within(reader, JOIN_LIMIT);
+        remote::join_within(reader, limit);
     }
 }
 
@@ -310,9 +322,9 @@ impl Host {
         }
     }
 
-    fn end_probe(&mut self, reads: u64) {
+    fn end_probe(&mut self, reads: u64, limit: Duration) {
         if let Some(running) = self.probe.take() {
-            running.stop();
+            running.stop(limit);
         }
         self.restart_after = reads;
     }
@@ -332,20 +344,26 @@ fn start_probe(
         .take_stdout()
         .ok_or_else(|| io::Error::other("the probe has no stdout"))?;
     let (shared, id, now_ms) = (Arc::clone(state), host_id.to_string(), env.now_ms);
+    let ended = Arc::new(AtomicBool::new(false));
+    let (flag, clock) = (Arc::clone(&ended), Arc::clone(&env.clock));
     let reader = thread::Builder::new()
         .name(format!("ac-probe-{distro}"))
         .spawn(move || {
-            let mut prev: Option<remote::ProbeBlock> = None;
-            let _ = remote::read_blocks(BufReader::new(stdout), |block| {
-                let reading = match &prev {
-                    Some(prev) => remote::reading(prev, &block, now_ms()),
-                    None => remote::first_reading(&block),
-                };
-                prev = Some(block);
-                lock(&shared).publish_remote(&id, reading);
-            });
+            remote::read_probe(
+                stdout,
+                || clock(),
+                now_ms,
+                |reading| {
+                    lock(&shared).publish_remote(&id, reading);
+                },
+            );
+            let _ = &flag;
         })?;
-    Ok(Running { reader, child })
+    Ok(Running {
+        reader,
+        child,
+        ended,
+    })
 }
 
 /// The probe processes of the watched WSL hosts: one per host, started and ended by [`RemoteProbes::pass`], which
@@ -360,6 +378,8 @@ struct RemoteProbes {
     last_ok: Option<Instant>,
     /// Successful reads since something was last watched.
     reads: u64,
+    /// How long ending a probe waits for its reader.
+    join_limit: Duration,
 }
 
 impl RemoteProbes {
@@ -372,6 +392,7 @@ impl RemoteProbes {
             last_read: None,
             last_ok: None,
             reads: 0,
+            join_limit: JOIN_LIMIT,
         }
     }
 
@@ -412,9 +433,10 @@ impl RemoteProbes {
             }
         }
         let reads = self.reads;
+        let join_limit = self.join_limit;
         for host in self.hosts.values_mut() {
             if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
-                host.end_probe(reads);
+                host.end_probe(reads, join_limit);
             }
         }
         if self
@@ -441,6 +463,7 @@ impl RemoteProbes {
             hosts,
             running_now,
             reads,
+            join_limit,
             ..
         } = self;
         for (id, host) in hosts.iter_mut() {
@@ -448,7 +471,7 @@ impl RemoteProbes {
                 continue;
             }
             if !host.debounce.is_running() {
-                host.end_probe(*reads);
+                host.end_probe(*reads, *join_limit);
                 lock(state).set_remote_stopped(id);
                 continue;
             }
@@ -473,7 +496,7 @@ impl RemoteProbes {
     fn forget(&mut self, host_id: &str) {
         if let Some(mut host) = self.hosts.remove(host_id) {
             if let Some(running) = host.probe.take() {
-                running.stop();
+                running.stop(self.join_limit);
             }
         }
         lock(&self.state).clear_remote(host_id);
@@ -913,7 +936,7 @@ mod tests {
     // --- the probe processes of watched WSL hosts, against a pretend host: no process and no WSL in these tests
 
     use std::io::Read;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
 
     /// The pretend host: what `--running` says and the pipes of the probe processes it was asked to start.
     #[derive(Default)]
@@ -925,6 +948,8 @@ mod tests {
         pipes: Mutex<Vec<Option<mpsc::Sender<Vec<u8>>>>>,
         /// Pipes that a reader thread still holds.
         readers: AtomicUsize,
+        /// A process that does not end when it is told to: its pipe stays open.
+        stubborn: AtomicBool,
     }
 
     impl Fake {
@@ -1009,11 +1034,20 @@ mod tests {
                         pending: Vec::new(),
                         fake: Arc::clone(&for_spawn),
                     }),
-                    // killing the process closes its pipe
-                    Box::new(move || killer.end(n)),
+                    // killing the process closes its pipe, unless it is a stubborn one
+                    Box::new(move || {
+                        if !killer.stubborn.load(SeqCst) {
+                            killer.end(n);
+                        }
+                    }),
                 ))
             }),
             now_ms: || 1_800_000_000_000,
+            // every look at the clock is 10 s after the one before: blocks are never too close together
+            clock: {
+                let (base, ticks) = (Instant::now(), AtomicU64::new(0));
+                Arc::new(move || base + Duration::from_secs(10 * ticks.fetch_add(1, SeqCst)))
+            },
         }
     }
 
@@ -1268,6 +1302,68 @@ mod tests {
             HostState::Stopped
         );
         assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+    }
+
+    // S-VM-2
+    #[test]
+    fn forced_read_judges_only_new_hosts() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let both = ["wsl:Ubuntu", "wsl:Debian"];
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // Debian is watched 3 s later, and Ubuntu is not in the read that this forces: that read judges Debian only
+        fake.set_running(Some(&["Debian"]));
+        pass_at(&state, &mut probes, t0, 3, &both);
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+        // the scheduled reads, 10 s apart, are the ones that count a miss: Ubuntu has had one at 13 s and one at 23 s
+        pass_at(&state, &mut probes, t0, 13, &both);
+        pass_at(&state, &mut probes, t0, 23, &both);
+        assert!(
+            remote(&state, "wsl:Ubuntu").is_none(),
+            "Ubuntu stays Running: two misses are not an answer"
+        );
+        assert!(
+            fake.pipes.lock().unwrap()[0].is_some(),
+            "its probe lives on"
+        );
+        // the third scheduled read says Stopped
+        pass_at(&state, &mut probes, t0, 33, &both);
+        assert_eq!(
+            remote(&state, "wsl:Ubuntu").unwrap().state,
+            HostState::Stopped
+        );
+        assert!(fake.pipes.lock().unwrap()[0].is_none());
+        assert!(fake.pipes.lock().unwrap()[1].is_some(), "Debian runs on");
+    }
+
+    // S-VM-7
+    #[test]
+    fn detached_reader_does_not_publish_after_forget() {
+        let fake = Fake::new(&["Ubuntu"]);
+        // a process that does not end when it is told to: its pipe stays open and its reader cannot be joined
+        fake.stubborn.store(true, SeqCst);
+        let (state, mut probes) = new_probes(&fake);
+        probes.join_limit = Duration::from_millis(50);
+        let t0 = Instant::now();
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        fake.print(0, &block(1));
+        wait_for("the first snapshot", || remote(&state, "wsl:Ubuntu"));
+        // the lease ends: the probe is forgotten and its numbers dropped, the reader is left behind
+        pass_at(&state, &mut probes, t0, 31, &[]);
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        assert_eq!(fake.readers.load(SeqCst), 1, "the reader is still there");
+        // it reads one more block, which would give a sample: nothing may be published any more
+        fake.print(0, &block(2));
+        thread::sleep(Duration::from_millis(150));
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        assert!(lock(&state).remote["wsl:Ubuntu"].ring.to_vec().is_empty());
+        // let the pretend process end, and the reader with it
+        fake.end(0);
+        wait_for("the reader to end", || {
+            (fake.readers.load(SeqCst) == 0).then_some(())
+        });
     }
 
     // S-VM-2

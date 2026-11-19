@@ -6,7 +6,7 @@
 //! here through `proc::cmd`. M11-T15 replaces the builders with `host_argv`.
 
 use std::ffi::OsString;
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::process::Stdio;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -581,6 +581,29 @@ pub fn first_reading(block: &ProbeBlock) -> RemoteReading {
     }
 }
 
+/// The reader of one probe: the blocks of `stdout` become readings, `publish` gets each one. The first block gives
+/// [`first_reading`]; every later one is compared with the last block that was accepted and stamped `now_ms()` (OUR
+/// clock).
+///
+/// RED STATE: every block is accepted, however fast they come.
+pub(crate) fn read_probe(
+    stdout: impl Read,
+    mut clock: impl FnMut() -> Instant,
+    now_ms: fn() -> u64,
+    mut publish: impl FnMut(RemoteReading),
+) {
+    let mut prev: Option<ProbeBlock> = None;
+    let _ = read_blocks(BufReader::new(stdout), |block| {
+        let _ = clock();
+        let reading = match &prev {
+            Some(prev) => reading(prev, &block, now_ms()),
+            None => first_reading(&block),
+        };
+        prev = Some(block);
+        publish(reading);
+    });
+}
+
 /// The seconds between two blocks of a probe process.
 pub(crate) const PROBE_INTERVAL_S: u32 = 10;
 
@@ -645,6 +668,12 @@ pub(crate) fn spawn_wsl_probe(distro: &str) -> io::Result<ProbeChild> {
     let argv = probe_argv_wsl(distro, PROBE_INTERVAL_S)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a usable distro name"))?;
     spawn_probe("wsl.exe", &argv)
+}
+
+/// The names that an answer of `wsl.exe -l -q --running` holds. RED STATE: a failed command is believed.
+#[allow(dead_code)]
+pub(crate) fn running_from(_success: bool, stdout: &str) -> Vec<String> {
+    crate::hosts::parse_wsl_list(stdout.as_bytes())
 }
 
 /// The distros of `wsl.exe -l -q --running`: this starts nothing. `None` when the command did not run, did not
@@ -1755,6 +1784,98 @@ mod tests {
     }
 
     // S-VM-7
+    #[test]
+    fn blocks_faster_than_1s_are_dropped() {
+        let text = fixture_text("probe-block.txt");
+        // six valid blocks, the host's epoch 1 s apart and its uptime one more each; the received bytes grow by 1000
+        // per block, except that block 4 jumps to 110000
+        let block = |i: u64| {
+            let rx = if i < 4 {
+                100_000 + 1_000 * i
+            } else {
+                110_000 + 1_000 * (i - 4)
+            };
+            let t = with_line(&text, "@@begin", &format!("@@begin {}", 1_795_091_203 + i));
+            let t = with_line(&t, "1726.12", &format!("{}.12 20493.10", 1_726 + i));
+            with_line(
+                &t,
+                "  eth0:",
+                &format!("  eth0:  {rx}     517    0    0    0     0          0        27   100626     531    0    0    0     0       0          0"),
+            )
+        };
+        let stream: String = (0..6).map(block).collect();
+        // our clock when each one arrived: 0, 0.3, 0.6, 0.9, 1.0 and 1.9 s
+        let base = Instant::now();
+        let at = [0u64, 300, 600, 900, 1_000, 1_900];
+        let mut n = 0;
+        let mut readings = Vec::new();
+        read_probe(
+            std::io::Cursor::new(stream.clone()),
+            || {
+                n += 1;
+                base + Duration::from_millis(at[n - 1])
+            },
+            || 1_800_000_000_000,
+            |r| readings.push(r),
+        );
+        // block 0 starts the series; 1 to 3 come less than a second after it and are dropped; block 4 comes exactly
+        // a second after block 0 and is compared with block 0 (the dropped ones never became the one to compare with);
+        // block 5 comes 0.9 s after block 4
+        assert_eq!(readings.len(), 2, "{readings:?}");
+        assert!(readings[0].sample.is_none());
+        assert_eq!(readings[1].uptime_s, Some(1_730));
+        assert_eq!(
+            readings[1].net_rx_bps,
+            Some(2_500),
+            "10000 bytes in the 4 s between block 0 and block 4"
+        );
+        // a clock that stands still: one block, however many arrive
+        let now = Instant::now();
+        let mut still = 0;
+        read_probe(
+            std::io::Cursor::new(stream),
+            || now,
+            || 1_800_000_000_000,
+            |_| still += 1,
+        );
+        assert_eq!(still, 1);
+    }
+
+    #[test]
+    fn failed_running_read_is_an_empty_list() {
+        // a failed `wsl.exe -l -q --running` (believed to be the answer when no distro runs) is no distro running:
+        // that fails closed, nothing is started; its text is not trusted
+        assert!(running_from(false, "Ubuntu\r\n").is_empty());
+        assert!(running_from(false, "").is_empty());
+        assert_eq!(
+            running_from(true, "Ubuntu\r\nDebian\r\n"),
+            ["Ubuntu", "Debian"]
+        );
+        assert!(running_from(true, "").is_empty());
+        assert_eq!(
+            running_from(true, "docker-desktop\r\nUbuntu\r\n"),
+            ["Ubuntu"]
+        );
+    }
+
+    // S-VM-3
+    #[test]
+    fn df_mount_is_cut_at_256_chars() {
+        let long = "x".repeat(1_000);
+        let disks = super::parse_df(&format!("/dev/sdb1 1000 100 900 10% /mnt/{long}\n"));
+        assert_eq!(disks.len(), 1);
+        assert_eq!(disks[0].mount.chars().count(), 256);
+        assert!(disks[0].mount.starts_with("/mnt/xxx"));
+        // multibyte characters are cut between characters, never inside one
+        let wide = "é".repeat(300);
+        let disks = super::parse_df(&format!("/dev/sdb1 1000 100 900 10% /{wide}\n"));
+        assert_eq!(disks[0].mount.chars().count(), 256);
+        // a short mount is left alone
+        let disks = super::parse_df("/dev/sdb1 1000 100 900 10% /mnt/data\n");
+        assert_eq!(disks[0].mount, "/mnt/data");
+    }
+
+    // S-VM-7
     #[cfg(windows)]
     #[test]
     fn read_blocks_from_a_real_pipe() {
@@ -1788,7 +1909,8 @@ mod tests {
             return;
         }
         // `-l -q --running` starts nothing; when no distro runs there is nothing to test
-        let Some(distro) = read_wsl_running().and_then(|l| l.into_iter().find(|d| valid_target(d)))
+        let Some(distro) =
+            read_wsl_running().and_then(|l| l.iter().find(|d| may_probe(d, &l)).cloned())
         else {
             eprintln!("live_probe_argv_roundtrip_wsl: skipped, no WSL distro is running");
             return;
