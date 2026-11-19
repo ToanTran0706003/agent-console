@@ -148,6 +148,9 @@ impl SettingsService {
             }
             patch.worktree_root = Some((!trimmed.is_empty()).then(|| trimmed.to_owned()));
         }
+        if let Some(block) = &patch.team {
+            self.validate_block("team", block.validate())?;
+        }
         if let Some(block) = &patch.background {
             self.validate_block("background", block.validate())?;
         }
@@ -390,6 +393,48 @@ mod tests {
     use super::*;
     use crate::events::RecordingSink;
     use crate::model::{Language, Theme};
+
+    // S-TEAM-8
+    #[test]
+    fn team_settings_defaults_and_bounds() {
+        let defaults = serde_json::json!({"max_workers_per_session":4,"max_workers_global":8,"min_free_ram_mb":1536,"min_free_disk_gb":5,"token_budget":0});
+        assert_eq!(
+            serde_json::to_value(Settings::default()).unwrap()["team"],
+            defaults
+        );
+        let (svc, _, _) = service();
+        for block in [
+            serde_json::json!({"max_workers_per_session":0}),
+            serde_json::json!({"max_workers_per_session":9}),
+            serde_json::json!({"max_workers_global":0}),
+            serde_json::json!({"max_workers_global":33}),
+            serde_json::json!({"min_free_ram_mb":65537}),
+            serde_json::json!({"min_free_disk_gb":1025}),
+        ] {
+            let patch = serde_json::from_value(serde_json::json!({"team":block})).unwrap();
+            assert!(svc.set(patch).is_err(), "accepted {block}");
+        }
+        for block in [
+            serde_json::json!({}),
+            serde_json::json!({"max_workers_per_session":1,"max_workers_global":1,"min_free_ram_mb":0,"min_free_disk_gb":0}),
+            serde_json::json!({"max_workers_per_session":8,"max_workers_global":32,"min_free_ram_mb":65536,"min_free_disk_gb":1024,"token_budget":u64::MAX}),
+        ] {
+            let patch = serde_json::from_value(serde_json::json!({"team":block})).unwrap();
+            let saved = svc.set(patch).unwrap();
+            let actual = serde_json::to_value(saved).unwrap()["team"].clone();
+            for (key, value) in block.as_object().unwrap() {
+                assert_eq!(&actual[key], value);
+            }
+            assert_eq!(
+                serde_json::to_value(svc.get().unwrap()).unwrap()["team"],
+                actual
+            );
+        }
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("team");
+        let decoded: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap()["team"], defaults);
+    }
 
     // S-BG-1, S-BG-3, S-BG-5
     #[test]
@@ -698,7 +743,8 @@ mod tests {
         }
     }
 
-    const BLOCKS: [&str; 15] = [
+    const BLOCKS: [&str; 16] = [
+        "team",
         "background",
         "terminal",
         "network",

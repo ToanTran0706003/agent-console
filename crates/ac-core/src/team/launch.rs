@@ -20,10 +20,16 @@ pub struct TeamFiles {
     pub auth_header: PathBuf,
 }
 
-/// Plan and Ask are the strict tier, below AcceptEdits, below Bypass.
-/// Plan maps to Ask on Codex; workers never receive Bypass. Read-only requests
-/// use the agent's strict mode regardless of the lead's mode.
-pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode {
+/// Workers never ask less than their lead and never receive Bypass.
+/// Codex AcceptEdits runs sandboxed commands without asking, so it requires
+/// a Codex AcceptEdits lead or a Bypass lead. Read-only requests use the agent's
+/// strict mode regardless of the lead's mode.
+pub fn worker_mode(
+    lead: PermissionMode,
+    lead_agent: AgentKind,
+    agent: AgentKind,
+    edit: bool,
+) -> PermissionMode {
     use PermissionMode::*;
     if agent == AgentKind::Blank {
         return Ask;
@@ -37,6 +43,7 @@ pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> Permis
     }
     match lead {
         Bypass => AcceptEdits,
+        AcceptEdits if agent == AgentKind::Codex && lead_agent != AgentKind::Codex => Ask,
         Plan if agent == AgentKind::Codex => Ask,
         mode => mode,
     }
@@ -305,20 +312,39 @@ mod tests {
     #[test]
     fn worker_mode_table() {
         use PermissionMode::*;
-        for (lead, claude, codex) in [
-            (Ask, Ask, Ask),
-            (AcceptEdits, AcceptEdits, AcceptEdits),
-            (Plan, Plan, Ask),
-            (Bypass, AcceptEdits, AcceptEdits),
+        let mut results = Vec::new();
+        for (lead, lead_agent, claude, codex) in [
+            (Ask, AgentKind::Claude, Ask, Ask),
+            (Ask, AgentKind::Codex, Ask, Ask),
+            (AcceptEdits, AgentKind::Claude, AcceptEdits, Ask),
+            (AcceptEdits, AgentKind::Codex, AcceptEdits, AcceptEdits),
+            (Plan, AgentKind::Claude, Plan, Ask),
+            (Plan, AgentKind::Codex, Plan, Ask),
+            (Bypass, AgentKind::Claude, AcceptEdits, AcceptEdits),
+            (Bypass, AgentKind::Codex, AcceptEdits, AcceptEdits),
         ] {
             for (agent, editable, readonly) in [
                 (AgentKind::Claude, claude, Plan),
                 (AgentKind::Codex, codex, Ask),
             ] {
                 for (edit, expected) in [(false, readonly), (true, editable)] {
-                    let actual = worker_mode(lead, agent, edit);
-                    assert_eq!(actual, expected, "{lead:?} {agent:?} edit={edit}");
-                    assert_ne!(actual, Bypass);
+                    let actual = worker_mode(lead, lead_agent, agent, edit);
+                    assert_eq!(
+                        actual, expected,
+                        "{lead:?} lead={lead_agent:?} worker={agent:?} edit={edit}"
+                    );
+                    results.push(actual);
+                }
+            }
+        }
+        assert_eq!(results.len(), 32);
+        for result in results {
+            assert_ne!(result, Bypass);
+        }
+        for lead in [Ask, AcceptEdits, Plan, Bypass] {
+            for lead_agent in [AgentKind::Claude, AgentKind::Codex, AgentKind::Blank] {
+                for edit in [false, true] {
+                    assert_eq!(worker_mode(lead, lead_agent, AgentKind::Blank, edit), Ask);
                 }
             }
         }

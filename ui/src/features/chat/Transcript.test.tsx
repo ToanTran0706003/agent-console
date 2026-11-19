@@ -175,6 +175,13 @@ test("the language of a notice follows the interface language", () => {
   expect(screen.getByText("Chen vào lượt đang chạy, không ngắt agent")).toBeInTheDocument();
 });
 
+test("team app closed notice renders Vietnamese text", () => {
+  setLanguage("vi");
+  show([item({ type: "notice", text: "notice.team_app_closed" })]);
+  expect(screen.getByText("Đã dừng vì app tắt")).toBeInTheDocument();
+  expect(screen.queryByText("notice.team_app_closed")).toBeNull();
+});
+
 test("markdown: a code block has a Copy button that copies its text, a table is a table, a link only copies and never leaves the app", async () => {
   const { user } = show([textItem("m:0", "Run:\n\n```sh\nnpm test\nnpm run build\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee [the docs](https://example.com/x?y=1).")]);
   const write = vi.spyOn(navigator.clipboard, "writeText");

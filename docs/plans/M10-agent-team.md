@@ -342,13 +342,13 @@ pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::P
 
 `peek_from_items` fills `risky` with the session's cwd (`SessionService::peek` passes it).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-4` `permission_risk_table` — 12 rows: push, rm, `Remove-Item`, curl, WebFetch, a write outside the
     worktree, a write with `..`, a write inside → false, `ls` → false, `git status` → false, `npm test` → false, a
     `C:\W\` vs `c:\w\` case → inside;
   - `team_settings_defaults_and_bounds`;
   - `project_workflow_team_confirm_defaults_to_ask`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
 
 ### Task M10-T05 (U): Live sub-agent steps inside the task card
 
@@ -376,11 +376,11 @@ i18n vi/en.
   `create.teamHint` "Phiên này có thể chia việc cho worker và sub-agent. Cả nhóm cùng dạng Chat hoặc Terminal."
 - Hidden for Blank Terminal. Sends `team: true` in `sessionCreate`. Not persisted as a default (YAGNI).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-1` `team_checkbox_sends_team_true`;
   - `team_hidden_for_blank`;
   - `team_off_sends_no_team` (U7).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
 
 ### Task M10-T07 (U): Meeting view (phase 1: lead + sub-agent tiles)
 
@@ -499,14 +499,14 @@ pub const SERVER_NAME: &str = "ac_team";
   - turns an op error into `isError:true` with the message.
 - Descriptions are plain English and never mention "Orca".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-5` `initialize_list_call_round_trip` (from the T09 fixture requests);
   - `discover_is_method_not_found`;
   - `notification_has_no_body`;
   - `oversize_task_rejected`;
   - `unknown_agent_rejected`;
   - `op_error_is_tool_error`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
 
 ### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
 
@@ -586,6 +586,8 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 
 ### Task M10-T13 (R): `team::launch`, pure launch rules
 
+> Amended 19/11/2026 (CEO): a worker never asks less than its lead; a Codex may-edit worker gets Accept edits only under a Codex Accept-edits lead or a Bypass lead, else Ask.
+
 > Amended 19/11/2026 after spike T09 (CEO approved): `claude_lead_args` =
 > `["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]` (without it every team call raises a can_use_tool
 > ask on top of the app's spawn confirmation; S-TEAM-7 stays the real gate). `tool_timeout_sec=120` is kept only as a
@@ -598,9 +600,18 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
 
 **Interfaces:**
 ```rust
-pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode
+pub fn worker_mode(lead: PermissionMode, lead_agent: AgentKind, agent: AgentKind, edit: bool) -> PermissionMode
 //   edit=false: Claude -> Plan, Codex -> Ask
-//   edit=true : Ask->Ask, AcceptEdits->AcceptEdits, Plan->Plan (Codex: Ask), Bypass->AcceptEdits  (CEO decision D1, 19/11/2026: a Bypass lead gives Accept edits)
+//   edit=true (lead mode, lead agent -> Claude worker, Codex worker):
+//     Ask,         Claude -> Ask,         Ask
+//     Ask,         Codex  -> Ask,         Ask
+//     AcceptEdits, Claude -> AcceptEdits, Ask
+//     AcceptEdits, Codex  -> AcceptEdits, AcceptEdits
+//     Plan,        Claude -> Plan,        Ask
+//     Plan,        Codex  -> Plan,        Ask
+//     Bypass,      Claude -> AcceptEdits, AcceptEdits
+//     Bypass,      Codex  -> AcceptEdits, AcceptEdits
+//   Blank worker -> Ask; never returns Bypass (CEO decision D1).
 pub fn worker_branch(lead_creature: &str, n: u32, title: &str) -> String // "team/<slugify(lead_creature)>/<n>-<slugify(title) or "worker">", slug ≤ 40
 pub fn worker_name(lead_creature: &str, n: u32) -> String                 // "<lead_creature>-w<n>" (worktree folder via SessionService)
 pub struct TeamEndpoint { pub port: u16, pub token: String, pub dir: PathBuf } // dir = <data_dir>/team/<session_id>
@@ -617,7 +628,7 @@ pub fn remove_dir(dir: &Path); pub fn remove_stale(data_dir: &Path)       // del
 `mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <t>"}}}}`.
 
 - [x] **Failing tests:**
-  - `// S-TEAM-6` `worker_mode_table` (all 4×2×2 combinations; never Bypass);
+  - `// S-TEAM-6` `worker_mode_table` (all 4 lead modes × 2 lead agents × 2 worker agents × 2 edit values = 32 combinations; never Bypass; Blank worker -> Ask);
   - `worker_branch_is_app_named` (title `"../../x; rm -rf"` gives `team/coral/2-x-rm-rf`);
   - `two_leads_get_distinct_branches`;
   - `mcp_config_shape`;

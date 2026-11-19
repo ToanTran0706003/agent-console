@@ -18,12 +18,13 @@ import type { ShortcutsSettings } from "./ShortcutsSettings";
 import type { SidebarPrefs } from "./SidebarPrefs";
 import type { SourceControlSettings } from "./SourceControlSettings";
 import type { StatusbarSettings } from "./StatusbarSettings";
+import type { TeamSettings } from "./TeamSettings";
 import type { TerminalSettings } from "./TerminalSettings";
 import type { Theme } from "./Theme";
 import type { UsageSettings } from "./UsageSettings";
 import type { WorktreeSettings } from "./WorktreeSettings";
 
-export type Settings = { background: BackgroundSettings, terminal: TerminalSettings, network: NetworkSettings, agents_launch: AgentsLaunchSettings, chat: ChatSettings, appearance: AppearanceSettings, statusbar: StatusbarSettings, notifications: NotificationsSettings, general: GeneralSettings, quick_commands: QuickCommandsSettings, source_control: SourceControlSettings, worktree: WorktreeSettings, cleanup: CleanupSettings, usage: UsageSettings, shortcuts: ShortcutsSettings, default_branch_prefix: BranchPrefix, language: Language, theme: Theme, ui_scale: number, keep_awake: KeepAwake, permission_timeout_secs: number, default_agent: AgentKind, default_mode: SessionMode, notify_permission: boolean, notify_turn_done: boolean, claude_path: string | null, codex_path: string | null, worktree_root: string | null, sidebar: SidebarPrefs, 
+export type Settings = { team: TeamSettings, background: BackgroundSettings, terminal: TerminalSettings, network: NetworkSettings, agents_launch: AgentsLaunchSettings, chat: ChatSettings, appearance: AppearanceSettings, statusbar: StatusbarSettings, notifications: NotificationsSettings, general: GeneralSettings, quick_commands: QuickCommandsSettings, source_control: SourceControlSettings, worktree: WorktreeSettings, cleanup: CleanupSettings, usage: UsageSettings, shortcuts: ShortcutsSettings, default_branch_prefix: BranchPrefix, language: Language, theme: Theme, ui_scale: number, keep_awake: KeepAwake, permission_timeout_secs: number, default_agent: AgentKind, default_mode: SessionMode, notify_permission: boolean, notify_turn_done: boolean, claude_path: string | null, codex_path: string | null, worktree_root: string | null, sidebar: SidebarPrefs, 
 /**
  * The welcome flow (sign in to the agents) has been finished or skipped (S-OB-1).
  */

@@ -552,7 +552,12 @@ impl SessionService {
     /// What the split view shows of a session: its pending permission, last text and last error, from the newest 200
     /// transcript rows. Does not mark anything read.
     pub fn peek(&self, id: &str) -> Result<SessionPeek> {
-        Ok(peek::peek_from_items(id, &self.transcript_tail(id, 200)?))
+        let session = self.get(id)?;
+        Ok(peek::peek_from_items(
+            id,
+            Path::new(&session.cwd),
+            &self.transcript_tail(id, 200)?,
+        ))
     }
 
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
