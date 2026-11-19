@@ -360,7 +360,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - Its lifetime follows the 30 s watch leases of T04 (S-VM-7): started on the first lease, stopped 30 s after the last one.
   - **SSH is not in this task.** M11-T15 adds SSH probing and replaces this builder with `host_argv`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `parse_proc_stat`, `parse_proc_meminfo`, `parse_df`, `parse_net_dev`, `parse_uptime`, `parse_ss` (one test per parser);
   - `probe_block_reading`, `probe_block_incomplete_is_none` (`parse_block`, `reading`);
   - `wsl_lv_states_utf16`;
@@ -380,7 +380,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - fix round 1: `read_blocks_from_a_real_pipe` (Windows), `host_watched_later_is_judged_by_a_fresh_read`,
     `forced_read_judges_only_new_hosts`, `detached_reader_does_not_publish_after_forget`,
     `blocks_faster_than_1s_are_dropped`, `failed_running_read_is_an_empty_list`, `df_mount_is_cut_at_256_chars`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
 **Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.
 
