@@ -150,7 +150,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-DB-8 | **ACCEPTED GAP**: project binding is package DB-U3, after DB-R3. |
 | S-DB-9 | **ACCEPTED GAP**: agent activity list and tool card are package DB-U3, after DB-R3. |
 | S-TEAM-1 | **ACCEPTED GAP**: Accepted gap: planned in M10-T06 |
-| S-TEAM-2 | **ACCEPTED GAP**: Accepted gap: planned in M10-T01 |
+| S-TEAM-2 | crates/ac-core/src/agents/claude.rs::subagent_frames_become_task_steps<br>crates/ac-core/src/agents/claude.rs::subagent_steps_summarize_inputs_and_cap_results<br>crates/ac-core/src/agents/claude.rs::subagent_text_keeps_block_ids_across_frames_and_drops_thinking<br>crates/ac-core/src/agents/event.rs::task_step_round_trips_with_tag_and_snake_case_fields<br>crates/ac-core/tests/chat_runtime.rs::claude_subagent_events_are_stored_and_broadcast_during_the_turn |
 | S-TEAM-3 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
 | S-TEAM-4 | **ACCEPTED GAP**: Accepted gap: planned in M10-T03 |
 | S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T10 |
@@ -180,7 +180,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SE-14: Usage analytics and session search are covered, except these items: the Rust side is on main, the UI is not built yet. session-history.4 `session_search_status` returns `SessionSearchStatus` (`enabled`, `searchable_sessions`, `backfill_complete`; `crates/ac-core/src/session_index.rs`), with no message count; the Api method exists, but the pane in `ui/src/features/settings/panes/session-search/` does not call it. stats.3 and stats.4c the extra cards from `UsageStats.providers` (`sessions`, `turns`, `zero_cache_turns`, `projects`, `errors`), and stats.1 the persisted lifetime counter (`sessions_created`, `tracking_since`), in `crates/ac-core/src/usage_analytics.rs`; the pane in `ui/src/features/settings/panes/stats/` reads only `days`.
 - S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`. Looked at in the M9-T05 smoke test of the installed app (17/11): the window was moved to 140,90 at 1100x720, the app quit, and every later start with that state saved came back at the same rectangle (5 of 5); a start with no state is a normal 1296x809 window. Two earlier starts came up maximized and were not reproduced.
 - S-TEAM-1: Accepted gap: planned in M10-T06
-- S-TEAM-2: Accepted gap: planned in M10-T01
 - S-TEAM-3: Accepted gap: planned in M10-T07
 - S-TEAM-4: Accepted gap: planned in M10-T03
 - S-TEAM-5: Accepted gap: planned in M10-T10
