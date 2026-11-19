@@ -1,0 +1,599 @@
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+use crate::model::{AgentKind, PermissionMode};
+use crate::Result;
+
+// Kept private here: the public MCP SERVER_NAME belongs to team::mcp (T10).
+const SERVER_NAME: &str = "ac_team";
+const CODEX_TOOL_TIMEOUT_SEC: u16 = 120;
+
+pub struct TeamEndpoint {
+    pub port: u16,
+    pub token: String,
+    pub dir: PathBuf,
+}
+
+pub struct TeamFiles {
+    pub mcp_config: PathBuf,
+    pub auth_header: PathBuf,
+}
+
+/// Plan and Ask are the strict tier, below AcceptEdits, below Bypass.
+/// Plan maps to Ask on Codex; workers never receive Bypass. Read-only requests
+/// use the agent's strict mode regardless of the lead's mode.
+pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode {
+    use PermissionMode::*;
+    if agent == AgentKind::Blank {
+        return Ask;
+    }
+    if !edit {
+        return if agent == AgentKind::Claude {
+            Plan
+        } else {
+            Ask
+        };
+    }
+    match lead {
+        Bypass => AcceptEdits,
+        Plan if agent == AgentKind::Codex => Ask,
+        mode => mode,
+    }
+}
+
+pub fn worker_branch(lead_creature: &str, n: u32, title: &str) -> String {
+    let lead = crate::names::slugify(lead_creature);
+    let title = crate::names::slugify(title);
+    let title = if title.is_empty() { "worker" } else { &title };
+    format!("team/{lead}/{n}-{title}")
+}
+
+/// `lead_creature` is the app-owned creature name, never agent-supplied text.
+pub fn worker_name(lead_creature: &str, n: u32) -> String {
+    format!("{lead_creature}-w{n}")
+}
+
+pub fn session_dir(data_dir: &Path, session_id: &str) -> Result<PathBuf> {
+    if session_id.is_empty()
+        || session_id.len() > 64
+        || !session_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(crate::CoreError::Invalid("invalid team session id".into()));
+    }
+    Ok(data_dir.join("team").join(session_id))
+}
+
+fn checked_session_dir(dir: &Path) -> Result<PathBuf> {
+    if dir
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return Err(io::Error::other("invalid team directory").into());
+    }
+    let root = dir
+        .parent()
+        .ok_or_else(|| io::Error::other("missing team parent"))?;
+    if root.file_name() != Some(std::ffi::OsStr::new("team")) {
+        return Err(io::Error::other("directory outside team refused").into());
+    }
+    let data_dir = root
+        .parent()
+        .ok_or_else(|| io::Error::other("missing team data directory"))?;
+    let id = dir
+        .file_name()
+        .and_then(|id| id.to_str())
+        .ok_or_else(|| io::Error::other("invalid team session id"))?;
+    session_dir(data_dir, id)
+}
+
+fn create_team_dir(root: &Path) -> Result<()> {
+    fs::create_dir_all(root)?;
+    check_root(root)?;
+    #[cfg(windows)]
+    {
+        let system_root =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+        let system_root = if system_root.is_absolute() {
+            system_root
+        } else {
+            PathBuf::from(r"C:\Windows")
+        };
+        let output = crate::proc::cmd(system_root.join("System32").join("icacls.exe"))
+            .arg(root)
+            .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-3-4:(OI)(CI)F"])
+            .output()
+            .map_err(|error| io::Error::other(format!("icacls failed to restrict team directory; token files were not written: {error}")))?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "icacls failed to restrict team directory; token files were not written ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+            .into());
+        }
+    }
+    Ok(())
+}
+
+pub fn write_files(ep: &TeamEndpoint) -> Result<TeamFiles> {
+    let dir = checked_session_dir(&ep.dir)?;
+    let root = dir.parent().expect("validated team session parent");
+    create_team_dir(root)?;
+    if fs::symlink_metadata(&dir).is_ok_and(|meta| is_link(&meta)) {
+        return Err(io::Error::other("linked team session refused").into());
+    }
+    fs::create_dir_all(&dir)?;
+    let files = TeamFiles {
+        mcp_config: dir.join("mcp.json"),
+        auth_header: dir.join("auth.txt"),
+    };
+    let config = serde_json::json!({"mcpServers": {(SERVER_NAME): {
+        "type": "http",
+        "url": format!("http://127.0.0.1:{}/mcp", ep.port),
+        "headers": {"Authorization": format!("Bearer {}", ep.token)}
+    }}});
+    fs::write(&files.mcp_config, config.to_string())?;
+    // curl -H @file accepts a final header at EOF; no trailing newline is needed.
+    fs::write(
+        &files.auth_header,
+        format!("Authorization: Bearer {}", ep.token),
+    )?;
+    Ok(files)
+}
+
+pub fn claude_lead_args(f: &TeamFiles) -> Vec<String> {
+    vec![
+        "--mcp-config".into(),
+        f.mcp_config.to_string_lossy().into_owned(),
+        "--allowedTools".into(),
+        format!("mcp__{SERVER_NAME}"),
+    ]
+}
+
+pub fn codex_lead_args(port: u16) -> Vec<String> {
+    [
+        format!("mcp_servers.{SERVER_NAME}.url=\"http://127.0.0.1:{port}/mcp\""),
+        format!("mcp_servers.{SERVER_NAME}.bearer_token_env_var=\"AC_TEAM_TOKEN\""),
+        format!("mcp_servers.{SERVER_NAME}.default_tools_approval_mode=\"approve\""),
+        format!("mcp_servers.{SERVER_NAME}.tool_timeout_sec={CODEX_TOOL_TIMEOUT_SEC}"),
+    ]
+    .into_iter()
+    .flat_map(|setting| ["-c".into(), setting])
+    .collect()
+}
+
+pub fn codex_lead_env(token: &str) -> Vec<(String, String)> {
+    vec![("AC_TEAM_TOKEN".into(), token.into())]
+}
+
+/// Remove only a direct child of an app-derived `<data_dir>/team` directory.
+/// Reject traversal and a linked team root before deletion; data ancestors may be links.
+/// Rust's remove_dir_all
+/// removes nested symlinks/junctions themselves without traversing their targets.
+pub fn remove_dir(dir: &Path) {
+    let result = (|| -> io::Result<()> {
+        let dir = std::path::absolute(checked_session_dir(dir).map_err(io::Error::other)?)?;
+        let root = dir
+            .parent()
+            .ok_or_else(|| io::Error::other("missing team parent"))?;
+        check_root(root)?;
+        match fs::symlink_metadata(&dir) {
+            Ok(meta)
+                if meta.is_dir() || meta.file_type().is_symlink() && is_directory_link(&meta) =>
+            {
+                fs::remove_dir_all(&dir)
+            }
+            Ok(_) => fs::remove_file(&dir),
+            Err(error) => Err(error),
+        }
+    })();
+    log_cleanup_error(result);
+}
+
+pub fn remove_stale(data_dir: &Path) {
+    let result = (|| -> io::Result<()> {
+        if data_dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err(io::Error::other("invalid team data directory"));
+        }
+        let root = std::path::absolute(data_dir)?.join("team");
+        check_root(&root)?;
+        for entry in fs::read_dir(root)? {
+            match entry {
+                Ok(entry) => remove_dir(&entry.path()),
+                Err(error) => log_cleanup_error(Err(error)),
+            }
+        }
+        Ok(())
+    })();
+    log_cleanup_error(result);
+}
+
+fn check_root(root: &Path) -> io::Result<()> {
+    if root.file_name() != Some(std::ffi::OsStr::new("team")) {
+        return Err(io::Error::other("cleanup outside team directory refused"));
+    }
+    match fs::symlink_metadata(root) {
+        Ok(meta) if is_link(&meta) => return Err(io::Error::other("linked team root refused")),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT also catches junctions and other reparse tags.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+fn is_directory_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x10 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+fn log_cleanup_error(result: io::Result<()>) {
+    if let Err(error) = result {
+        if error.kind() != io::ErrorKind::NotFound {
+            tracing::warn!("could not clean up team directory: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+    use tempfile::TempDir;
+
+    // S-TEAM-6
+    #[test]
+    fn session_dir_rejects_invalid_ids() {
+        let data = Path::new("app-data");
+        for id in ["..", "a/b", "", "a\\b", "a_b", "é", &"a".repeat(65)] {
+            assert!(
+                session_dir(data, id).is_err(),
+                "accepted invalid id: {id:?}"
+            );
+        }
+        for id in ["a", "AZ-az-09", &"a".repeat(64)] {
+            assert_eq!(session_dir(data, id).unwrap(), data.join("team").join(id));
+        }
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn writing_and_removing_reject_invalid_session_paths() {
+        let data = TempDir::new().unwrap();
+        let invalid = data.path().join("team").join("bad_id");
+        let ep = TeamEndpoint {
+            port: 43210,
+            token: "secret".into(),
+            dir: invalid.clone(),
+        };
+        assert!(write_files(&ep).is_err());
+        assert!(!invalid.exists());
+        fs::create_dir_all(&invalid).unwrap();
+        fs::write(invalid.join("keep"), b"keep").unwrap();
+        remove_dir(&invalid);
+        assert!(invalid.join("keep").exists());
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn worker_mode_table() {
+        use PermissionMode::*;
+        for (lead, claude, codex) in [
+            (Ask, Ask, Ask),
+            (AcceptEdits, AcceptEdits, AcceptEdits),
+            (Plan, Plan, Ask),
+            (Bypass, AcceptEdits, AcceptEdits),
+        ] {
+            for (agent, editable, readonly) in [
+                (AgentKind::Claude, claude, Plan),
+                (AgentKind::Codex, codex, Ask),
+            ] {
+                for (edit, expected) in [(false, readonly), (true, editable)] {
+                    let actual = worker_mode(lead, agent, edit);
+                    assert_eq!(actual, expected, "{lead:?} {agent:?} edit={edit}");
+                    assert_ne!(actual, Bypass);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn worker_branch_is_app_named() {
+        assert_eq!(
+            worker_branch("coral", 2, "../../x; rm -rf"),
+            "team/coral/2-x-rm-rf"
+        );
+        for title in ["", "!@#$%^&*()", "\0\r\n / .."] {
+            assert_eq!(worker_branch("coral", 2, title), "team/coral/2-worker");
+        }
+        assert_eq!(
+            worker_branch("coral", 2, "Sửa lỗi Đơn hàng"),
+            "team/coral/2-sua-loi-don-hang"
+        );
+        assert_eq!(
+            worker_branch("../Cỏ Rál\n", 0, "--a/b..c"),
+            "team/co-ral/0-a-b-c"
+        );
+        let branch = worker_branch("coral", u32::MAX, &"ab ".repeat(40));
+        let slug = branch.rsplit_once('-').unwrap();
+        assert!(!slug.1.is_empty());
+        let title = branch.strip_prefix("team/coral/4294967295-").unwrap();
+        assert!(title.len() <= 40 && !title.ends_with('-'));
+        assert_eq!(worker_name("coral", 2), "coral-w2");
+    }
+
+    #[test]
+    fn two_leads_get_distinct_branches() {
+        assert_ne!(
+            worker_branch("coral", 1, "fix"),
+            worker_branch("manta", 1, "fix")
+        );
+        assert_ne!(
+            worker_branch("coral", 1, "fix"),
+            worker_branch("coral", 2, "fix")
+        );
+    }
+
+    #[test]
+    fn mcp_config_shape() {
+        let data = TempDir::new().unwrap();
+        let ep = TeamEndpoint {
+            port: 43210,
+            token: "quote\"backslash\\token".into(),
+            dir: data.path().join("team").join("sid"),
+        };
+        let files = write_files(&ep).unwrap();
+        assert_eq!(files.mcp_config, ep.dir.join("mcp.json"));
+        assert_eq!(files.auth_header, ep.dir.join("auth.txt"));
+        let config: serde_json::Value =
+            serde_json::from_slice(&fs::read(&files.mcp_config).unwrap()).unwrap();
+        assert_eq!(
+            config,
+            json!({"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:43210/mcp","headers":{"Authorization":format!("Bearer {}", ep.token)}}}})
+        );
+        assert_eq!(
+            fs::read_to_string(&files.auth_header).unwrap(),
+            format!("Authorization: Bearer {}", ep.token)
+        );
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn claude_lead_args_allow_team_tools() {
+        let dir = Path::new("app-data").join("team").join("sid");
+        let files = TeamFiles {
+            mcp_config: dir.join("mcp.json"),
+            auth_header: dir.join("auth.txt"),
+        };
+        assert_eq!(
+            claude_lead_args(&files),
+            vec![
+                "--mcp-config".to_owned(),
+                files.mcp_config.to_string_lossy().into_owned(),
+                "--allowedTools".to_owned(),
+                "mcp__ac_team".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn codex_args_exact() {
+        assert_eq!(
+            codex_lead_args(54321),
+            vec![
+                "-c",
+                "mcp_servers.ac_team.url=\"http://127.0.0.1:54321/mcp\"",
+                "-c",
+                "mcp_servers.ac_team.bearer_token_env_var=\"AC_TEAM_TOKEN\"",
+                "-c",
+                "mcp_servers.ac_team.default_tools_approval_mode=\"approve\"",
+                "-c",
+                "mcp_servers.ac_team.tool_timeout_sec=120",
+            ]
+        );
+        assert_eq!(
+            codex_lead_env("secret-token"),
+            vec![("AC_TEAM_TOKEN".into(), "secret-token".into())]
+        );
+        assert!(!codex_lead_args(0)
+            .iter()
+            .any(|arg| arg.contains("secret-token")));
+    }
+
+    #[test]
+    fn stale_dirs_removed() {
+        let data = TempDir::new().unwrap();
+        let root = data.path().join("team");
+        let a = root.join("a");
+        let b = root.join("b");
+        let outside = data.path().join("outside");
+        for path in [&a, &b, &outside] {
+            fs::create_dir_all(path.join("nested")).unwrap();
+            fs::write(path.join("nested").join("keep"), b"secret").unwrap();
+        }
+        remove_dir(&outside);
+        remove_dir(&root);
+        remove_dir(&root.join("a").join("..").join("..").join("outside"));
+        assert!(outside.join("nested").join("keep").exists());
+        assert!(a.exists());
+        remove_dir(&a);
+        remove_dir(&a);
+        assert!(!a.exists());
+        remove_stale(data.path());
+        remove_stale(data.path());
+        assert!(!b.exists());
+        assert!(outside.join("nested").join("keep").exists());
+        remove_stale(&data.path().join("missing"));
+    }
+
+    #[cfg(windows)]
+    // S-TEAM-6
+    #[test]
+    fn cleanup_does_not_follow_junctions() {
+        // Exercise a real Windows junction without requiring symlink privileges.
+        use std::os::windows::process::CommandExt;
+        let data = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        fs::write(outside.path().join("keep"), b"must survive").unwrap();
+        let root = data.path().join("team");
+        let session = root.join("sid");
+        fs::create_dir_all(&session).unwrap();
+        let junction = session.join("escape");
+        let result = std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&junction)
+            .arg(outside.path())
+            .creation_flags(0x08000000)
+            .output();
+        let output = result.expect("mklink must start");
+        assert!(output.status.success(), "mklink failed: {output:?}");
+        remove_dir(&session);
+        assert!(!session.exists());
+        assert_eq!(
+            fs::read(outside.path().join("keep")).unwrap(),
+            b"must survive"
+        );
+
+        // A linked team root must never be enumerated, even though its name is correct.
+        fs::remove_dir(&root).unwrap();
+        let status = std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&root)
+            .arg(outside.path())
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        fs::create_dir(outside.path().join("sid")).unwrap();
+        fs::write(outside.path().join("sid").join("keep"), b"must survive").unwrap();
+        remove_dir(&root.join("sid"));
+        remove_stale(data.path());
+        assert!(outside.path().join("sid").join("keep").exists());
+        fs::remove_dir(&root).unwrap();
+    }
+
+    #[cfg(windows)]
+    // S-TEAM-6
+    #[test]
+    fn cleanup_through_junction_keeps_outside_files() {
+        let temp = TempDir::new().unwrap();
+        let real = temp.path().join("real");
+        let link = temp.path().join("link");
+        let outside = temp.path().join("outside");
+        fs::create_dir(&real).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"must survive").unwrap();
+        let output = crate::proc::cmd(r"C:\Windows\System32\cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "mklink failed: {output:?}");
+        let session = link.join("team").join("sid");
+        fs::create_dir_all(&session).unwrap();
+        let auth_header = session.join("auth.txt");
+        let mcp_config = session.join("mcp.json");
+        fs::write(&auth_header, b"Authorization: Bearer secret").unwrap();
+        fs::write(&mcp_config, b"secret config").unwrap();
+        let output = crate::proc::cmd(r"C:\Windows\System32\cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(session.join("escape"))
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "mklink failed: {output:?}");
+        remove_stale(&link);
+        assert!(
+            !session.exists(),
+            "session reached through junction must be removed"
+        );
+        assert!(!auth_header.exists());
+        assert!(!mcp_config.exists());
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"must survive");
+        // The single-session cleanup must also accept the linked data directory.
+        fs::create_dir_all(&session).unwrap();
+        fs::write(&auth_header, b"secret").unwrap();
+        remove_dir(&session);
+        assert!(!session.exists());
+        fs::remove_dir(link).unwrap();
+    }
+
+    #[cfg(windows)]
+    // S-TEAM-6
+    #[test]
+    fn team_files_are_private_to_owner_and_system() {
+        let data = TempDir::new().unwrap();
+        let icacls =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
+                .join("System32")
+                .join("icacls.exe");
+        let ep = TeamEndpoint {
+            port: 43210,
+            token: "secret".into(),
+            dir: data.path().join("team").join("sid"),
+        };
+        let files = write_files(&ep);
+        if files.is_err() {
+            assert!(!ep.dir.join("auth.txt").exists());
+            assert!(!ep.dir.join("mcp.json").exists());
+        }
+        let output = crate::proc::cmd(&icacls)
+            .arg(data.path().join("team"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "icacls query failed: {output:?}");
+        let acl = String::from_utf8_lossy(&output.stdout);
+        println!("team ACL:\n{acl}");
+        let files = files.unwrap();
+        for forbidden in [
+            "codexsandboxusers",
+            "\\users:",
+            "authenticated users:",
+            "everyone:",
+            "S-1-1-0:",
+            "S-1-5-11:",
+            "S-1-5-32-545:",
+        ] {
+            assert!(
+                !acl.to_ascii_lowercase()
+                    .contains(&forbidden.to_ascii_lowercase()),
+                "unexpected readable ACL: {forbidden}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(files.auth_header).unwrap(),
+            "Authorization: Bearer secret"
+        );
+        assert!(fs::read_to_string(files.mcp_config)
+            .unwrap()
+            .contains("Bearer secret"));
+    }
+}

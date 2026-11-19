@@ -9,6 +9,7 @@ import { useFlash } from "../../ui/flash";
 import { NeedsQueue } from "./NeedsQueue";
 import css from "./needs.css?raw";
 import { TitleBar } from "../../app/TitleBar";
+import { StatusBar } from "../statusbar/StatusBar";
 import type { SessionPeek } from "../../bindings/SessionPeek";
 import { en, setLanguage, vi as viLocale } from "../../i18n";
 
@@ -27,17 +28,58 @@ async function setup(api = new FakeApi()) {
   return view;
 }
 async function openQueue(view: Awaited<ReturnType<typeof setup>>) {
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 2" }));
+  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
   await screen.findAllByText("Bash · git push");
 }
 const current = () => screen.getAllByRole("group").find(row => row.getAttribute("aria-current") === "true")!;
 const answers = (api: FakeApi) => api.calls.filter(c => c.name === "sessionPermission");
 
+// S-TEAM-4
+test("title_bar_and_status_bar_show_the_same_count", async () => {
+  const view = renderWithApi(<><TitleBar /><StatusBar /></>);
+  unsubscribe = subscribeSessions(view.api);
+  await act(async () => useSessions.getState().load(view.api));
+  const expectCounts = (n: number) => {
+    const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
+    const label = status.querySelector(".sbi.static")!.getAttribute("aria-label")!;
+    const count = Number(label.match(/(\d+) cần bạn/)![1]);
+    expect(count).toBe(n);
+    expect(screen.getByRole("button", { name: `Cần bạn · ${count}` })).toBeInTheDocument();
+  };
+  expectCounts(3);
+  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  await view.user.click(await screen.findByRole("button", { name: "Cho phép" }));
+  expectCounts(2);
+  const reply = screen.getAllByRole("group").find(row => row.getAttribute("data-session-id") === "s-wait")!;
+  await view.user.click(within(reply).getByRole("button", { name: "Mở" }));
+  await waitFor(() => expectCounts(1));
+});
+
+test.each(["o", "{Enter}"])("reply_has_only_open_and_leaves_queue_when_read: %s", async key => {
+  const view = await setup();
+  await openQueue(view);
+  await view.user.keyboard("nn");
+  const row = current();
+  expect(row).toHaveAttribute("data-session-id", "s-wait");
+  expect(row).toHaveAccessibleDescription("Xong lượt, chờ bạn đọc");
+  expect(within(row).getAllByRole("button")).toHaveLength(1);
+  expect(within(row).getByRole("button", { name: "Mở" })).toHaveFocus();
+  await view.user.keyboard("ad");
+  expect(answers(view.api)).toHaveLength(0);
+  expect(useUi.getState().currentSessionId).toBeNull();
+  await view.user.keyboard(key);
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cần bạn · 2" })).toBeInTheDocument());
+  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 2" }));
+  expect(screen.queryByText("Xong lượt, chờ bạn đọc")).toBeNull();
+  expect(screen.getAllByRole("group")).toHaveLength(2);
+});
+
 test("row_groups_label_describe_and_mark_current", async () => {
   const view = await setup();
   await openQueue(view);
   const rows = screen.queryAllByRole("group");
-  expect(rows).toHaveLength(2);
+  expect(rows).toHaveLength(3);
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.queryByRole("option")).toBeNull();
   for (const row of rows) {
@@ -64,6 +106,10 @@ test("a_allows_d_denies_n_next", async () => {
   expect(current()).toHaveAttribute("data-session-id", "s-a2");
   await view.user.keyboard("ad");
   expect(answers(view.api)).toHaveLength(0);
+  await view.user.keyboard("n");
+  expect(current()).toHaveAttribute("data-session-id", "s-wait");
+  await view.user.keyboard("ad");
+  expect(answers(view.api)).toHaveLength(0);
   await view.user.keyboard("na");
   expect(answers(view.api).map(c => c.args)).toEqual([["s-perm", "req-1", { type: "allow" }]]);
   expect(current()).toHaveAttribute("data-session-id", "s-a2");
@@ -85,8 +131,8 @@ test("rows_render_before_peek_and_repeated_keys_answer_once", async () => {
   vi.spyOn(api, "sessionPeek").mockImplementation(id => id === "s-perm" ? new Promise(done => { resolve = done; }) : read(id));
   const view = await setup(api);
   act(() => useUi.getState().setHostFilter("another-host"));
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 2" }));
-  expect(screen.getAllByRole("group")).toHaveLength(2);
+  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  expect(screen.getAllByRole("group")).toHaveLength(3);
   expect(screen.getByText("Đang hỏi bạn")).toBeInTheDocument();
   await view.user.keyboard("ad");
   expect(answers(api)).toHaveLength(0);
@@ -95,7 +141,7 @@ test("rows_render_before_peek_and_repeated_keys_answer_once", async () => {
   const answer = vi.spyOn(api, "sessionPermission").mockImplementation(() => new Promise(() => {}));
   await view.user.keyboard("aa");
   expect(answer).toHaveBeenCalledTimes(1);
-  expect(screen.getAllByRole("group")).toHaveLength(2);
+  expect(screen.getAllByRole("group")).toHaveLength(3);
 });
 
 test("answered_permission_is_hidden_even_before_session_moves_on", async () => {
@@ -117,7 +163,7 @@ test.each([true, false])("new_permission_spell_waits_for_fresh_peek: answered_he
   const read = view.api.sessionPeek.bind(view.api);
   vi.spyOn(view.api, "sessionPeek").mockImplementation(id => id === "s-perm" ? new Promise(done => { resolve = done; }) : read(id));
   act(() => useSessions.getState().upsert({ ...view.api.sessions.find(s => s.id === "s-perm")!, state: "needs_permission", updated_at: "2020-01-01T00:00:00Z" }));
-  if (current().getAttribute("data-session-id") !== "s-perm") await view.user.keyboard("n");
+  for (let step = 0; step < 2 && current().getAttribute("data-session-id") !== "s-perm"; step++) await view.user.keyboard("n");
   expect(current()).toHaveAttribute("data-session-id", "s-perm");
   expect(screen.queryByRole("button", { name: "Cho phép" })).toBeNull();
   const before = answers(view.api).length;
@@ -132,12 +178,12 @@ test.each([true, false])("new_permission_spell_waits_for_fresh_peek: answered_he
 test("selecting_last_row_then_removing_it_keeps_current_in_range", async () => {
   const view = await setup();
   await openQueue(view);
-  await view.user.keyboard("n");
-  act(() => useSessions.getState().remove("s-a2"));
-  expect(current()).toHaveAttribute("data-session-id", "s-perm");
+  await view.user.keyboard("nn");
+  act(() => useSessions.getState().remove("s-wait"));
+  expect(current()).toHaveAttribute("data-session-id", "s-a2");
   expect(within(current()).getByRole("button", { name: "Mở" })).toHaveFocus();
   await view.user.keyboard("o");
-  expect(useUi.getState().currentSessionId).toBe("s-perm");
+  expect(useUi.getState().currentSessionId).toBe("s-a2");
 });
 
 test.each(["{Enter}", " "])("focus_follows_current_and_native_open: %s", async key => {
@@ -152,7 +198,7 @@ test.each(["{Enter}", " "])("focus_follows_current_and_native_open: %s", async k
   await view.user.keyboard(key);
   expect(useUi.getState().currentSessionId).toBe("s-a2");
   expect(answers(view.api)).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Cần bạn · 2" })).not.toHaveFocus();
+  expect(screen.getByRole("button", { name: "Cần bạn · 3" })).not.toHaveFocus();
 });
 
 test("tab_to_deny_enter_answers_once_without_opening", async () => {
@@ -185,7 +231,7 @@ test.each(["toggle", "escape", "outside", "tab"])("close_focus_policy: %s", asyn
   const outside = document.createElement("button");
   outside.textContent = "Outside";
   view.container.append(outside);
-  const trigger = screen.getByRole("button", { name: "Cần bạn · 2" });
+  const trigger = screen.getByRole("button", { name: "Cần bạn · 3" });
   await openQueue(view);
   if (way === "toggle") await view.user.click(trigger);
   else if (way === "escape") await view.user.keyboard("{Escape}");
@@ -202,9 +248,10 @@ test.each(["toggle", "escape", "outside", "tab"])("close_focus_policy: %s", asyn
 test("english_labels_and_row_open_button", async () => {
   const view = await setup();
   act(() => setLanguage("en"));
-  await view.user.click(screen.getByRole("button", { name: "Needs you · 2" }));
+  await view.user.click(screen.getByRole("button", { name: "Needs you · 3" }));
   const rows = screen.getAllByRole("group");
   expect(within(rows[1]!).getByText("Error · API Error: Connection error.")).toBeInTheDocument();
+  expect(within(rows[2]!).getByText("Turn finished, waiting for you")).toBeInTheDocument();
   await view.user.click(within(rows[1]!).getByRole("button", { name: "Open" }));
   expect(useUi.getState().currentSessionId).toBe("s-a2");
   expect(screen.queryByRole("menu")).toBeNull();
@@ -227,6 +274,7 @@ test.each(["input", "textarea", "editable"])("letters_typed_elsewhere_do_nothing
 test("hidden_when_nothing_needs_you", async () => {
   const api = new FakeApi();
   api.sessions.forEach(s => { if (s.state === "needs_permission" || s.state === "error") s.state = "done"; });
+  api.sessions.forEach(s => { s.unread = false; });
   await setup(api);
   expect(screen.queryByRole("button")).toBeNull();
 });
@@ -236,7 +284,7 @@ test("question_item_ignores_a_and_d", async () => {
   const read = api.sessionPeek.bind(api);
   vi.spyOn(api, "sessionPeek").mockImplementation(async id => ({ ...await read(id), pending_permission: null }));
   const view = await setup(api);
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 2" }));
+  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
   await screen.findByText("Đang hỏi bạn");
   await view.user.keyboard("ad");
   expect(answers(api)).toHaveLength(0);
@@ -254,7 +302,7 @@ test.each(["o", "{Enter}"])("o_opens_the_session: %s", async key => {
 test("peeks_only_while_open_and_count_does_not_wait_for_peek", async () => {
   const view = await setup();
   expect(view.api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(0);
-  const button = screen.getByRole("button", { name: "Cần bạn · 2" });
+  const button = screen.getByRole("button", { name: "Cần bạn · 3" });
   await openQueue(view);
   expect(view.api.calls.filter(c => c.name === "sessionPeek").map(c => c.args[0]).sort()).toEqual(["s-a2", "s-perm"]);
   await view.user.keyboard("{Escape}");
@@ -291,7 +339,7 @@ test("failed_answer_flashes_and_can_be_retried", async () => {
   view.api.failNext("sessionPermission", "permission failed");
   await view.user.keyboard("a");
   await waitFor(() => expect(useFlash.getState().text).toBe("permission failed"));
-  expect(screen.getAllByRole("group")).toHaveLength(2);
+  expect(screen.getAllByRole("group")).toHaveLength(3);
   await view.user.keyboard("a");
   expect(answers(view.api)).toHaveLength(2);
 });
@@ -299,6 +347,7 @@ test("failed_answer_flashes_and_can_be_retried", async () => {
 test("last_answer_keeps_empty_popover_until_escape", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-a2")!.state = "done";
+  api.sessions.find(s => s.id === "s-wait")!.unread = false;
   const view = await setup(api);
   await view.user.click(screen.getByRole("button", { name: "Cần bạn · 1" }));
   await screen.findByText("Bash · git push");
@@ -317,7 +366,7 @@ test("last_answer_keeps_empty_popover_until_escape", async () => {
 test.each(["vi", "en"] as const)("footer_has_one_pair_per_shortcut: %s", async language => {
   const view = await setup();
   act(() => setLanguage(language));
-  await view.user.click(screen.getByRole("button", { name: language === "vi" ? "Cần bạn · 2" : "Needs you · 2" }));
+  await view.user.click(screen.getByRole("button", { name: language === "vi" ? "Cần bạn · 3" : "Needs you · 3" }));
   const footer = screen.getByRole("contentinfo");
   const pairs = [...footer.querySelectorAll("kbd")].map(kbd => kbd.parentElement!.textContent);
   expect(pairs).toEqual(language === "vi" ? ["A Cho phép", "D Từ chối", "N Tiếp", "O Mở", "Esc Đóng"] : ["A Allow", "D Deny", "N Next", "O Open", "Esc Close"]);
@@ -349,7 +398,7 @@ test("count_span_structure_stays_the_same_from_9_to_10", async () => {
 
 test("trigger_primitive_and_full_row_title", async () => {
   const view = await setup();
-  const button = screen.getByRole("button", { name: "Cần bạn · 2" });
+  const button = screen.getByRole("button", { name: "Cần bạn · 3" });
   expect(button).toHaveClass("btn", "btn-ghost", "btn-sm", "needs-trigger");
   expect(css).toContain("font-variant-numeric: tabular-nums");
   expect(css).toContain("height: var(--h-field-compact)");

@@ -12,13 +12,21 @@ test("queue_gathers_all_projects", async () => {
   const sessions = [
     { ...permission, project_id: "b", updated_at: "2026-11-16T10:01:00Z" },
     { ...error, project_id: "a", updated_at: "2026-11-16T10:00:00Z" },
-    { ...done, project_id: "c" }, { ...unread, project_id: "c" },
+    { ...done, project_id: "c" }, { ...unread, project_id: "c", updated_at: "2026-11-16T10:02:00Z" },
   ];
   const peek = await api.sessionPeek(permission.id);
   expect(needsQueue(sessions, { [permission.id]: peek })).toEqual([
     { sessionId: error.id, projectId: "a", kind: "error" },
     { sessionId: permission.id, projectId: "b", kind: "permission", requestId: "req-1" },
+    { sessionId: unread.id, projectId: "c", kind: "reply" },
   ]);
+});
+
+test("unread_finished_turn_is_a_reply_item", () => {
+  const session = new FakeApi().sessions.find(s => s.id === "s-wait")!;
+  expect(needsQueue([session], {})).toEqual([{ sessionId: session.id, projectId: session.project_id, kind: "reply" }]);
+  expect(needsQueue([{ ...session, unread: false }], {})).toEqual([]);
+  expect(needsQueue([{ ...session, state: "done" }], {})).toEqual([]);
 });
 
 test("question_without_pending_permission", () => {

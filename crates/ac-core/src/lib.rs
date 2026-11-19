@@ -30,6 +30,7 @@ pub mod session_index;
 pub mod sessions;
 pub mod settings;
 pub mod settings_blocks;
+pub mod team;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod usage;

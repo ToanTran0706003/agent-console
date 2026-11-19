@@ -29,15 +29,26 @@ test("a Claude subagent demo streams task events and keeps the session working",
   expect(seen.map(e => e.type)).toEqual(["user_message", "tool_started", "task_started"]);
   expect(stateOf(api, id)).toBe("working");
   await vi.advanceTimersByTimeAsync(600);
-  expect(seen.slice(-2).map(e => e.type)).toEqual(["task_progress", "task_progress"]);
+  expect(seen.slice(-2).map(e => e.type)).toEqual(["task_progress", "task_step"]);
   expect(stateOf(api, id)).toBe("working");
   await vi.runAllTimersAsync();
-  expect(seen.slice(5).map(e => e.type)).toEqual(["task_finished", "tool_finished", "assistant_text", "turn_completed"]);
+  const lifecycle = seen.filter(e => e.type !== "task_step");
+  expect(lifecycle.slice(5).map(e => e.type)).toEqual(["task_finished", "tool_finished", "assistant_text", "turn_completed"]);
   const tool = seen[1];
   expect(tool).toMatchObject({ type: "tool_started", name: "Agent" });
   if (tool?.type !== "tool_started") throw new Error("Expected an Agent tool");
-  expect(seen.slice(2, 7)).toEqual(Array.from({ length: 5 }, () => expect.objectContaining({ id: tool.id })));
-  expect(seen[5]).toMatchObject({ status: "completed", summary: expect.any(String) });
+  expect(lifecycle.slice(2, 7)).toEqual(Array.from({ length: 5 }, () => expect.objectContaining({ id: tool.id })));
+  expect(lifecycle[5]).toMatchObject({ status: "completed", summary: expect.any(String) });
+  const steps = seen.filter(e => e.type === "task_step");
+  expect(steps).toHaveLength(5);
+  expect(steps.every(e => e.task_id === tool.id)).toBe(true);
+  expect(steps).toMatchObject([
+    { id: `${tool.id}-read`, tool: "Read", ok: null },
+    { id: `${tool.id}-read`, tool: null, ok: true },
+    { id: `${tool.id}-missing`, tool: "Read", ok: null },
+    { id: `${tool.id}-missing`, tool: null, ok: false },
+    { id: `${tool.id}-tests`, tool: "Read", ok: true },
+  ]);
   expect(stateOf(api, id)).toBe("waiting_input");
 });
 
@@ -53,7 +64,7 @@ test.each([
   await api.sessionSend("s-wait", "Demo subagent", [], false);
   setLanguage(nextLang);
   await vi.runAllTimersAsync();
-  expect(seen.slice(1, 8)).toMatchObject([
+  expect(seen.filter(e => e.type !== "task_step").slice(1, 8)).toMatchObject([
     { type: "tool_started", input: { description, prompt: description } },
     { type: "task_started", description },
     { type: "task_progress", description: searching },

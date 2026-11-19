@@ -306,6 +306,9 @@ export const en = {
   "chat.task.stopped": "Stopped",
   "chat.task.show": "Show result",
   "chat.task.hide": "Hide result",
+  "task.steps": "{n} steps",
+  "task.readOnly": "Runs inside the main session · view only",
+  "task.stepFailed": "failed",
   "chat.task.demo.description": "Find where the orders query is called",
   "chat.task.demo.searching": "Looking for query files",
   "chat.task.demo.reading": "Reading the order tests",
@@ -947,6 +950,7 @@ export const en = {
   "needs.open": "Open",
   "needs.from": "{project} · {session}",
   "needs.kind.question": "Asking you",
+  "needs.kind.reply": "Turn finished, waiting for you",
   "needs.kind.error": "Error",
   "needs.close": "Close",
 } as const;
