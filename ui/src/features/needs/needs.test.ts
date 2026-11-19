@@ -17,7 +17,7 @@ test("queue_gathers_all_projects", async () => {
   const peek = await api.sessionPeek(permission.id);
   expect(needsQueue(sessions, { [permission.id]: peek })).toEqual([
     { sessionId: error.id, projectId: "a", kind: "error" },
-    { sessionId: permission.id, projectId: "b", kind: "permission", requestId: "req-1" },
+    { sessionId: permission.id, projectId: "b", kind: "permission", requestId: "req-1", risky: true },
     { sessionId: unread.id, projectId: "c", kind: "reply" },
   ]);
 });

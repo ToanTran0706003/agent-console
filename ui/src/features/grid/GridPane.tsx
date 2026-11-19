@@ -107,7 +107,7 @@ export function GridPane(props: {
         {pending ? (
           <div className="gp-btns">
             <button type="button" className="btn btn-default btn-xs gp-btn ok" onClick={() => onAnswer({ type: "allow" })}>
-              {t("perm.allow")}
+              {t(pending.risky ? "needs.openToAllow" : "perm.allow")}
             </button>
             <button type="button" className="btn btn-outline btn-xs gp-btn no" onClick={() => onAnswer({ type: "deny", reason: null })}>
               {t("perm.deny")}

@@ -73,6 +73,11 @@ function NeedsPopover({ byId, anchor, onClose }: { byId: Record<string, Session>
   };
   const answer = (item: NeedItem, type: "allow" | "deny") => {
     if (item.kind !== "permission" || !item.requestId) return;
+    if (type === "allow" && item.risky) {
+      openSession(item);
+      flash(t("needs.riskyOpen"));
+      return;
+    }
     const key = JSON.stringify([item.sessionId, item.requestId]);
     if (answering.current.has(key)) return;
     answering.current.add(key);
@@ -84,7 +89,7 @@ function NeedsPopover({ byId, anchor, onClose }: { byId: Record<string, Session>
     });
   };
   const keys = { enabled: true, allowWithOverlay: true };
-  useHotkey("a", () => current && answer(current, "allow"), keys);
+  useHotkey("a", e => { if (!e.repeat && current) answer(current, "allow"); }, keys);
   useHotkey("d", () => current && answer(current, "deny"), keys);
   useHotkey("n", () => { if (items.length) { select((index + 1) % items.length); setFocusStep(step => step + 1); } }, keys);
   useHotkey("o", () => current && openSession(current), keys);
@@ -100,10 +105,10 @@ function NeedsPopover({ byId, anchor, onClose }: { byId: Record<string, Session>
           const detail = item.kind === "permission" && pending ? `${pending.tool} · ${pending.input_summary}` : item.kind === "error" ? `${t("needs.kind.error")}${peeks[item.sessionId]?.last_error ? ` · ${peeks[item.sessionId]!.last_error}` : ""}` : item.kind === "reply" ? t("needs.kind.reply") : t("needs.kind.question");
           return <div key={item.sessionId} role="group" aria-labelledby={`${rowId}-${i}-from`} aria-describedby={`${rowId}-${i}-detail`} aria-current={i === index ? "true" : undefined} data-session-id={item.sessionId} className="needs-row" onFocusCapture={() => { if (currentId !== item.sessionId) focusFromRow.current = true; select(i); }}>
             <div id={`${rowId}-${i}-from`} className="needs-from" title={from}>{from}</div>
-            <div id={`${rowId}-${i}-detail`} className={`needs-detail${item.kind === "permission" ? " needs-tool" : ""}`} title={detail}>{detail}</div>
+            <div id={`${rowId}-${i}-detail`} className={`needs-detail${item.kind === "permission" ? " needs-tool" : ""}`} title={detail}><span className="needs-summary">{detail}</span>{item.risky && <span className="needs-risk"><Icon name="alert" size={12} /> {t("needs.risky")}</span>}</div>
             <div className="needs-actions">
               {item.kind === "permission" && <>
-                <button type="button" className="btn btn-default btn-xs" onClick={() => answer(item, "allow")}>{t("needs.allow")}</button>
+                <button type="button" className="btn btn-default btn-xs" onClick={() => answer(item, "allow")}>{t(item.risky ? "needs.openToAllow" : "needs.allow")}</button>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => answer(item, "deny")}>{t("needs.deny")}</button>
               </>}
               <button ref={button => { if (button) openButtons.current.set(item.sessionId, button); else openButtons.current.delete(item.sessionId); }} type="button" className="btn btn-ghost btn-xs" onClick={() => openSession(item)}>{t("needs.open")}</button>

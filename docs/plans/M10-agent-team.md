@@ -426,8 +426,8 @@ export function MeetingView({ leadId }: { leadId: string }): JSX.Element
 - In the session, the existing PermissionCard Allow takes two presses when `risky` is true.
   - Add that to `PermissionCard.tsx`, with a test `// S-TEAM-4` `risky_allow_takes_two_presses`.
 
-- [ ] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
+- [x] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
 
 ---
 
@@ -877,7 +877,7 @@ Run with the user's normal CLI config, exactly like the existing `live_agents` t
 7. The user answering in the terminal while the hook waits: what happens to the hook process, and does PostToolUse arrive?
 8. Idle RAM per worker process (claude, codex), to sanity-check 1.5 GB and 8.
 
-- [ ] PROTOCOLS § answers 1–8; fixtures committed. If 1 fails, T22 uses the fallback written there.
+- [x] PROTOCOLS § answers 1–8; fixtures committed. If 1 fails, T22 uses the fallback written there.
 
 ### Task M10-T22 (R): `team::hooks`, Claude settings file and hook events
 
