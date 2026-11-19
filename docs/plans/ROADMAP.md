@@ -128,7 +128,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [x] M10-T11 `team::http` cổng loopback + token (review bảo mật)
 - [x] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
 - [x] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
-- [ ] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
+- [x] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
 - [ ] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
 - [ ] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
 - [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức

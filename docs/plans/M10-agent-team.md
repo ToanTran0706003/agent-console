@@ -683,7 +683,25 @@ impl TeamOps for TeamService { /* create_worker, stop here; send/wait/status in 
 
 Workers get no team args. A non-team session never calls `lead_launch`.
 
-- [ ] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
+**Review round 1 (security and code review of T14):** per lead at most 8 calls waiting, 32 queued workers and 64
+remembered calls; after the user denies a request the lead is denied without a question for 30 s; `QueuedWorker.reason`
+is refreshed for every entry on every tick; the title and task lose control and bidi-override characters before the user
+reads them and the worker gets them; the project's `.mcp.json` check names like Claude does and fails closed. New
+notice keys (the UI lead writes the strings): `notice.team_worker_start_failed|<handle>` (a Notice in the lead's
+transcript; the part after `|` is the `{handle}` parameter) and `notice.team_mcp_name_taken` (the lead's start Error).
+
+**Review round 2:** a project's `.mcp.json` that is there but cannot be read, is too big or is not JSON refuses the lead
+too (new notice key `notice.team_mcp_unreadable`, the lead's start Error; the UI lead writes the string), and so does a
+server whose name Claude turns into `ac_team` or `ac_team_<anything>` (`notice.team_mcp_name_taken`). A `.mcp.json` that
+is there but is not a regular file (a folder, a pipe, a device) is refused as unreadable before it is opened. A lead whose
+queue is full is refused before the user is asked. The title and task also lose zero-width, direction, joining and
+invisible-operator marks, the byte-order mark, tags and variation selectors; a title turns a break or tab into a space.
+They lose the rest of the default-ignorable characters too: the soft hyphen, the combining grapheme joiner, the Hangul,
+Khmer and braille fillers and blanks, the Mongolian variation selectors, the interlinear annotation marks, and the whole
+tag block U+E0000 to U+E0FFF. Of the 64 remembered calls a failed one is forgotten first, then the one that ended
+earliest.
+
+- [x] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
   - `// S-TEAM-13` `non_team_session_starts_no_listener`;
   - `non_team_spawn_args_unchanged`;
   - `// S-TEAM-7` `create_worker_asks_first_by_default`;
@@ -693,7 +711,7 @@ Workers get no team args. A non-team session never calls `lead_launch`.
   - `queued_worker_starts_when_slot_frees`;
   - `// S-TEAM-10` `stale_team_dirs_removed_at_start`;
   - `lead_exit_revokes_token`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
 
 **Review:** security (token↔lead binding), process lifetime, no IPC-created worker.
 

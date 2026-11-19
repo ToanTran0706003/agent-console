@@ -48,6 +48,8 @@ pub enum CoreEvent {
         session_id: String,
         models: Vec<AgentModel>,
     },
+    /// A team's queue, spawn requests or worker count changed (S-TEAM-8): the lead's whole view.
+    TeamChanged(crate::team::TeamView),
 }
 
 impl CoreEvent {
@@ -67,6 +69,7 @@ impl CoreEvent {
             CoreEvent::CommandsChanged { .. } => "commands-changed",
             CoreEvent::LoginEnded { .. } => "login-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
+            CoreEvent::TeamChanged(_) => "team-changed",
         }
     }
 
@@ -103,6 +106,7 @@ impl CoreEvent {
             CoreEvent::ModelsChanged { session_id, models } => {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
+            CoreEvent::TeamChanged(view) => to_json(view),
         }
     }
 }
@@ -189,6 +193,41 @@ mod tests {
             serde_json::json!({ "session_id": "s", "commands": [
                 { "name": "compact", "description": "Free up context", "argument_hint": "<instructions>", "aliases": [] }
             ] })
+        );
+    }
+
+    // S-TEAM-8
+    #[test]
+    fn team_changed_has_the_name_and_the_whole_view_as_payload() {
+        let event = CoreEvent::TeamChanged(crate::team::TeamView {
+            lead_id: "lead".into(),
+            queued: vec![crate::team::QueuedWorker {
+                queue_id: "q".into(),
+                lead_id: "lead".into(),
+                handle: "w2".into(),
+                title: "Second".into(),
+                agent: crate::model::AgentKind::Codex,
+                edit: true,
+                position: 1,
+                reason: crate::admit::QueueReason::SessionLimit,
+            }],
+            spawn_requests: vec![],
+            running: 1,
+            per_session_limit: 4,
+            tokens_used: 0,
+            token_budget: 0,
+            paused: false,
+        });
+        assert_eq!(event.name(), "team-changed");
+        assert_eq!(
+            event.payload(),
+            serde_json::json!({
+                "lead_id": "lead",
+                "queued": [{ "queue_id": "q", "lead_id": "lead", "handle": "w2", "title": "Second",
+                    "agent": "codex", "edit": true, "position": 1, "reason": "session_limit" }],
+                "spawn_requests": [], "running": 1, "per_session_limit": 4,
+                "tokens_used": 0, "token_budget": 0, "paused": false
+            })
         );
     }
 }
