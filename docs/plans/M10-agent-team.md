@@ -952,12 +952,12 @@ pub fn map_hook(payload: &serde_json::Value) -> Vec<HookEffect> // pure
 
 Effects are appended to the session transcript via `append_event` (terminal sessions get transcript rows for the tiles).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `hook_payloads_map_to_events` (fixture from T21);
   - `subagent_tools_go_to_task_steps`;
   - `settings_file_has_no_permission_hook_for_lead`;
   - `curl_path_is_absolute_system32`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
 
 ### Task M10-T23 (R): Answer a Claude terminal permission from outside
 

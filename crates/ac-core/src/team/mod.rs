@@ -17,6 +17,7 @@
 //!
 //! Lock order: `ChatRuntime` holds an agent's `state` lock while it reports that agent's exit (`lead_exited`), so no
 //! method here may call into the runtimes (`is_running`, `send`, `sleep`, ...) while holding `State`.
+pub mod hooks;
 pub mod http;
 pub mod launch;
 pub mod mcp;
@@ -481,6 +482,7 @@ pub struct TeamService {
     sink: Arc<dyn EventSink>,
     rt: tokio::runtime::Handle,
     tokens: Arc<Tokens>,
+    hook_state: hooks::HookState,
     /// Started by the first team lead; a session without a team never starts it (S-TEAM-13).
     server: Mutex<Option<LoopbackServer>>,
     ticker: Mutex<Option<JoinHandle<()>>>,
@@ -519,6 +521,7 @@ impl TeamService {
             sink,
             rt,
             tokens: Arc::new(Tokens::default()),
+            hook_state: hooks::HookState::default(),
             server: Mutex::new(None),
             ticker: Mutex::new(None),
             state: Mutex::new(State::default()),
@@ -577,8 +580,9 @@ impl TeamService {
                     Some(body) => HttpReply { status: 200, body },
                     None => empty_reply(202),
                 },
-                // The terminal form's hooks and notifications are M10-T22 and T25.
-                Route::Hook | Route::Notify => empty_reply(404),
+                Route::Hook => hooks::on_hook(&team, lead_id, &body),
+                // Terminal notifications are M10-T25.
+                Route::Notify => empty_reply(404),
             }
         });
         let started = LoopbackServer::start(&self.rt, self.tokens.clone(), handler)?;
@@ -728,6 +732,7 @@ impl TeamService {
         }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
         let token = self.tokens.issue(&lead.id, true);
+        hooks::forget(self, &lead.id);
         let files = match launch::write_files(&TeamEndpoint {
             port,
             token: token.clone(),
@@ -758,6 +763,7 @@ impl TeamService {
             return;
         }
         self.tokens.revoke(lead_id);
+        hooks::forget(self, lead_id);
         {
             let mut state = self.lock();
             state.live.remove(lead_id);
