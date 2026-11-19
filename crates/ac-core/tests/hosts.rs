@@ -11,6 +11,13 @@ fn parse_wsl_list_utf16() {
     assert_eq!(parse_wsl_list(&bytes), vec!["Ubuntu", "Ubuntu-22.04"]);
     assert_eq!(parse_wsl_list(b"Debian\nDebian\n"), vec!["Debian"]);
     assert!(parse_wsl_list(b"").is_empty());
+    // Docker Desktop's own distros are never a host (any case; only a name that starts with it)
+    assert_eq!(
+        parse_wsl_list(&utf16le(
+            "docker-desktop\r\nUbuntu\r\nDocker-Desktop-Data\r\ndocker-desktop-data\r\nmy-docker-desktop\r\nDOCKER-DESKTOP\r\n"
+        )),
+        ["Ubuntu", "my-docker-desktop"]
+    );
 }
 
 // S-SB-2
