@@ -153,7 +153,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-TEAM-2 | crates/ac-core/src/agents/claude.rs::subagent_frames_become_task_steps<br>crates/ac-core/src/agents/claude.rs::subagent_steps_summarize_inputs_and_cap_results<br>crates/ac-core/src/agents/claude.rs::subagent_text_keeps_block_ids_across_frames_and_drops_thinking<br>crates/ac-core/src/agents/event.rs::task_step_round_trips_with_tag_and_snake_case_fields<br>crates/ac-core/tests/chat_runtime.rs::claude_subagent_events_are_stored_and_broadcast_during_the_turn |
 | S-TEAM-3 | **ACCEPTED GAP**: Accepted gap: planned in M10-T07 |
 | S-TEAM-4 | ui/src/features/needs/needs.test.ts::queue_gathers_all_projects |
-| S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T10 |
+| S-TEAM-5 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
 | S-TEAM-6 | **ACCEPTED GAP**: Accepted gap: planned in M10-T02 |
 | S-TEAM-7 | **ACCEPTED GAP**: Accepted gap: planned in M10-T14 |
 | S-TEAM-8 | **ACCEPTED GAP**: Accepted gap: planned in M10-T12 |
@@ -181,7 +181,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SH-3: restoring a real OS window cannot be driven from a unit test. `tauri-plugin-window-state` is registered in `src-tauri/src/main.rs` and granted in `src-tauri/capabilities/default.json`. Looked at in the M9-T05 smoke test of the installed app (17/11): the window was moved to 140,90 at 1100x720, the app quit, and every later start with that state saved came back at the same rectangle (5 of 5); a start with no state is a normal 1296x809 window. Two earlier starts came up maximized and were not reproduced.
 - S-TEAM-1: Accepted gap: planned in M10-T06
 - S-TEAM-3: Accepted gap: planned in M10-T07
-- S-TEAM-5: Accepted gap: planned in M10-T10
+- S-TEAM-5: Accepted gap: planned in M10-T14
 - S-TEAM-6: Accepted gap: planned in M10-T02
 - S-TEAM-7: Accepted gap: planned in M10-T14
 - S-TEAM-8: Accepted gap: planned in M10-T12

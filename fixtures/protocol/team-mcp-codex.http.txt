@@ -1,0 +1,395 @@
+# MCP over HTTP as spoken by codex-cli 0.166.0 (model gpt-6-luna), recorded 2026-11-19 on Windows 11 against a scratch loopback
+# server (MCP server "ac_team", one tool team_wait). Spawn: codex app-server -c mcp_servers.ac_team.url="http://127.0.0.1:<port>/mcp"
+# -c mcp_servers.ac_team.bearer_token_env_var="AC_TEAM_TOKEN" -c mcp_servers.ac_team.default_tools_approval_mode="approve"
+# with AC_TEAM_TOKEN in the environment, then initialize, initialized, thread/start {approvalPolicy: untrusted, sandbox:
+# read-only, model: gpt-6-luna, ephemeral: true} and turn/start. Run 1 is the one to replay; 2-4 show the long call, tool_timeout_sec
+# and a server that issues an Mcp-Session-Id (that run asks mcpServerStatus/list instead of running a model turn).
+# Layout: "===== run N: <label> =====" starts a run; "##### request n" / "##### response n" starts a message
+# (n = arrival order within the run, t = seconds since the scratch server started, in brackets the time until the reply).
+# A message is its head (start line + headers), one blank line, the body as ONE line (none for GET and 202), one blank line. Header names keep
+# the case the client sent. Redactions: bearer token -> <token>, port -> <port>. Content-Length is the recorded one; bodies
+# are untouched (ids and _meta stay as sent). Line ends are stored as LF (the wire has CRLF). The server's replies are the
+# ones docs/architecture/PROTOCOLS.md "Team MCP over HTTP" recommends: JSON for POST, 202 for notifications, 405 + Allow
+# for GET and DELETE, "Connection: close" on every reply (the clients opened a new connection for every request).
+
+===== run 1: main, the tool call is held 2 s =====
+##### request 1  t=+0.612s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 217
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"codex-mcp-client","title":"Codex","version":"0.166.0"}}}
+
+##### response 1  t=+0.613s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 2  t=+0.614s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 2  t=+0.614s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 3  t=+0.615s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 85
+
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":0}}}
+
+##### response 3  t=+0.616s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 4  t=+13.042s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 858
+
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"callId":"exec-325f3e61-bf6e-4eb7-8153-083678d55ac6","x-codex-turn-metadata":{"session_id":"01a1f224-6b84-76e1-bad5-563e67fc9526","thread_id":"01a1f224-6b84-76e1-bad5-563e67fc9526","reasoning_effort":"low","turn_id":"01a1f224-6c69-7393-9ea7-a716045b875a","model":"gpt-6-luna","sandbox":"windows_elevated","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":false,"node_repl_disabled":false,"turn_started_at_unix_ms":1795063835779,"codex_version":"0.166.0"},"threadId":"01a1f224-6b84-76e1-bad5-563e67fc9526","sessionId":"01a1f224-6b84-76e1-bad5-563e67fc9526","windowId":"01a1f224-6b84-76e1-bad5-563e67fc9526:0","itemId":"ctc_099f22c676b98491016afe802bea8887d09a5a6f7fe3d2de18","progressToken":1},"name":"team_wait","arguments":{"worker":"w1","timeout_s":5}}}
+
+##### response 4  t=+15.054s  (+2.012s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 145
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"worker\":\"w1\",\"status\":\"done\",\"waited_s\":2.0}"}],"isError":false}}
+
+===== run 2: the tool call is held 55 s, default timeouts: the client waits and gets the reply =====
+##### request 1  t=+0.407s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 217
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"codex-mcp-client","title":"Codex","version":"0.166.0"}}}
+
+##### response 1  t=+0.408s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 2  t=+0.408s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 2  t=+0.409s  (+0.001s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 3  t=+0.410s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 85
+
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":0}}}
+
+##### response 3  t=+0.410s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 4  t=+9.250s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 859
+
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"callId":"exec-d633f28b-7789-4305-9915-e4bf47040574","x-codex-turn-metadata":{"session_id":"01a1f224-f8cf-79c3-8752-d4da1c988857","thread_id":"01a1f224-f8cf-79c3-8752-d4da1c988857","reasoning_effort":"low","turn_id":"01a1f224-f97a-7050-9a4d-865aa9cbb47e","model":"gpt-6-luna","sandbox":"windows_elevated","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":false,"node_repl_disabled":false,"turn_started_at_unix_ms":1795063871884,"codex_version":"0.166.0"},"threadId":"01a1f224-f8cf-79c3-8752-d4da1c988857","sessionId":"01a1f224-f8cf-79c3-8752-d4da1c988857","windowId":"01a1f224-f8cf-79c3-8752-d4da1c988857:0","itemId":"ctc_0824e631b8e461ac016afe804d0c8487d0890a5e8dedec0641","progressToken":1},"name":"team_wait","arguments":{"worker":"w1","timeout_s":55}}}
+
+##### response 4  t=+64.257s  (+55.007s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 146
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"worker\":\"w1\",\"status\":\"done\",\"waited_s\":55.0}"}],"isError":false}}
+
+===== run 3: -c mcp_servers.ac_team.tool_timeout_sec=5 and the tool call is held 12 s: the client gives up after 5 s and cancels =====
+##### request 1  t=+1.999s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 217
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"codex-mcp-client","title":"Codex","version":"0.166.0"}}}
+
+##### response 1  t=+2.000s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 2  t=+2.001s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 2  t=+2.001s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 3  t=+2.002s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 85
+
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":0}}}
+
+##### response 3  t=+2.003s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 4  t=+15.482s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 859
+
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"callId":"exec-b6bf2949-25d2-4b80-b56d-ab83f68f882d","x-codex-turn-metadata":{"session_id":"01a1f227-f53d-77e2-95ee-9cfe81fad1e7","thread_id":"01a1f227-f53d-77e2-95ee-9cfe81fad1e7","reasoning_effort":"low","turn_id":"01a1f227-f9db-72a2-a006-ee06e9a7e1c7","model":"gpt-6-luna","sandbox":"windows_elevated","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":false,"node_repl_disabled":false,"turn_started_at_unix_ms":1795064068609,"codex_version":"0.166.0"},"threadId":"01a1f227-f53d-77e2-95ee-9cfe81fad1e7","sessionId":"01a1f227-f53d-77e2-95ee-9cfe81fad1e7","windowId":"01a1f227-f53d-77e2-95ee-9cfe81fad1e7:0","itemId":"ctc_08e3cef16957c0a4016afe81153d0887d0b2e8d331c1acf234","progressToken":1},"name":"team_wait","arguments":{"worker":"w1","timeout_s":12}}}
+
+##### response 4  none: the client closed the connection after 5.009s, no reply was written
+
+##### request 5  t=+20.499s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 116
+
+{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"MCP response future dropped"}}
+
+##### response 5  t=+20.499s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+===== run 4: variant: the server answers initialize with an Mcp-Session-Id; mcpServerStatus/list, no model turn =====
+##### request 1  t=+0.342s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+content-length: 217
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"codex-mcp-client","title":"Codex","version":"0.166.0"}}}
+
+##### response 1  t=+0.343s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Mcp-Session-Id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+Content-Length: 150
+Connection: close
+
+{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ac_team","version":"0.0.0-spike"}}}
+
+##### request 2  t=+0.344s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+host: 127.0.0.1:<port>
+content-length: 54
+
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+
+##### response 2  t=+0.344s  (+0.000s)
+HTTP/1.1 202 Accepted
+Content-Length: 0
+Connection: close
+
+
+##### request 3  t=+0.345s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+host: 127.0.0.1:<port>
+content-length: 85
+
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":0}}}
+
+##### response 3  t=+0.346s  (+0.001s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 420
+Connection: close
+
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"team_wait","description":"Wait until a worker finishes or the timeout passes. Spike tool of the M10-T09 recording.","inputSchema":{"type":"object","properties":{"worker":{"type":"string","description":"worker handle such as w1, or any"},"timeout_s":{"type":"integer","description":"seconds to wait"}},"required":["worker","timeout_s"],"additionalProperties":false}}]}}
+
+##### request 4  t=+0.346s
+GET /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+authorization: Bearer <token>
+host: 127.0.0.1:<port>
+
+
+##### response 4  t=+0.347s  (+0.001s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
+
+
+##### request 5  t=+0.355s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+host: 127.0.0.1:<port>
+content-length: 89
+
+{"jsonrpc":"2.0","id":2,"method":"resources/list","params":{"_meta":{"progressToken":1}}}
+
+##### response 5  t=+0.355s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 93
+Connection: close
+
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"method not found: resources/list"}}
+
+##### request 6  t=+0.356s
+POST /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+accept: text/event-stream, application/json
+content-type: application/json
+authorization: Bearer <token>
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+host: 127.0.0.1:<port>
+content-length: 99
+
+{"jsonrpc":"2.0","id":3,"method":"resources/templates/list","params":{"_meta":{"progressToken":2}}}
+
+##### response 6  t=+0.356s  (+0.000s)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 103
+Connection: close
+
+{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"method not found: resources/templates/list"}}
+
+##### request 7  t=+0.368s
+DELETE /mcp HTTP/1.1
+user-agent: codex-mcp-client/0.166.0
+mcp-protocol-version: 2025-06-18
+authorization: Bearer <token>
+mcp-session-id: 96e5237a-e5bc-4b59-80a3-5ba5a79e8e6d
+accept: */*
+host: 127.0.0.1:<port>
+
+
+##### response 7  t=+0.368s  (+0.000s)
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+Content-Length: 0
+Connection: close
