@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -24,7 +24,15 @@ afterEach(() => {
 });
 
 /** The chat view of `sessionId` with the stores `App` would have loaded and its transcript opened. */
-async function renderChat(sessionId: string, { api = new FakeApi(), wired = false } = {}) {
+async function renderChat(sessionId: string, { api = new FakeApi(), wired = false, risky = false } = {}) {
+  // Existing one-press tests exercise a non-risky peek; risk-specific tests use the real classifier.
+  if (!risky) {
+    const read = api.sessionPeek.bind(api);
+    vi.spyOn(api, "sessionPeek").mockImplementation(async id => {
+      const peek = await read(id);
+      return { ...peek, pending_permission: peek.pending_permission ? { ...peek.pending_permission, risky: false } : null };
+    });
+  }
   const view = renderWithApi(<ChatView sessionId={sessionId} />, api);
   await act(async () => {
     await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
@@ -42,6 +50,175 @@ test("formatCountdown", () => {
   expect(formatCountdown(0)).toBe("0:00");
   expect(formatCountdown(61_000)).toBe("1:01");
   expect(formatCountdown(59_001)).toBe("1:00"); // a started second still counts
+});
+
+// S-TEAM-4
+test("holding_a_does_not_confirm", async () => {
+  const { api } = await renderChat("s-perm", { risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  fireEvent.keyDown(document.body, { key: "a" });
+  fireEvent.keyDown(document.body, { key: "a", repeat: true });
+  expect(answer).not.toHaveBeenCalled();
+  fireEvent.keyUp(document.body, { key: "a" });
+  fireEvent.keyDown(document.body, { key: "a" });
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "allow" });
+});
+
+// S-TEAM-4
+test.each(["Enter", " "])("holding_enter_on_allow_does_not_confirm: %s", async key => {
+  const { api, user } = await renderChat("s-perm", { risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  const button = screen.getByRole("button", { name: /^Cho phép/ });
+  button.focus();
+  await user.keyboard(key === "Enter" ? "{Enter}" : " ");
+  // jsdom has no native button activation: emulate the browser default only if keydown was not cancelled.
+  if (fireEvent.keyDown(button, { key, repeat: true })) fireEvent.click(button);
+  expect(answer).not.toHaveBeenCalled();
+  fireEvent.keyUp(button, { key });
+  await user.keyboard(key === "Enter" ? "{Enter}" : " ");
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "allow" });
+});
+
+// S-TEAM-4
+test("non_risky_request_never_shows_risk_banner", async () => {
+  const api = new FakeApi();
+  const peek = await api.sessionPeek("s-perm");
+  let resolve!: (value: typeof peek) => void;
+  vi.spyOn(api, "sessionPeek").mockImplementation(() => new Promise(done => { resolve = done; }));
+  const { container } = await renderChat("s-perm", { api, risky: true });
+  expect(container.querySelector(".perm-risk")).toBeNull();
+  await act(async () => resolve({ ...peek, pending_permission: { ...peek.pending_permission!, risky: false } }));
+  expect(container.querySelector(".perm-risk")).toBeNull();
+});
+
+// S-TEAM-4
+test("stale_peek_retries_and_normal_request_allows_once", async () => {
+  const api = new FakeApi();
+  const peek = await api.sessionPeek("s-perm");
+  const read = vi.spyOn(api, "sessionPeek")
+    .mockResolvedValueOnce({ ...peek, pending_permission: { ...peek.pending_permission!, request_id: "another", risky: false } })
+    .mockResolvedValue({ ...peek, pending_permission: { ...peek.pending_permission!, risky: false } });
+  vi.useFakeTimers();
+  await renderChat("s-perm", { api, risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  fireEvent.keyDown(document.body, { key: "a" });
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "allow" });
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+// S-TEAM-4
+test("stale_peek_retries_are_bounded_and_cancelled_on_unmount", async () => {
+  const api = new FakeApi();
+  const peek = await api.sessionPeek("s-perm");
+  const read = vi.spyOn(api, "sessionPeek").mockResolvedValue({ ...peek, pending_permission: null });
+  vi.useFakeTimers();
+  const view = await renderChat("s-perm", { api, risky: true });
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(read).toHaveBeenCalledTimes(3);
+  view.unmount();
+  read.mockClear();
+  const next = await renderChat("s-perm", { api, risky: true });
+  next.unmount();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+// S-TEAM-4
+test.each(["click-click", "a-a", "a-click", "click-a"])("risky_allow_takes_two_presses: %s", async path => {
+  const { api, user } = await renderChat("s-perm", { risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  const press = async (kind: string) => kind === "a" ? user.keyboard("a") : user.click(screen.getByRole("button", { name: /cho phép/i }));
+  const [first, second] = path.split("-");
+  await press(first!);
+  expect(answer).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: /Bấm lần nữa để cho phép/ })).toBeInTheDocument();
+  await press(second!);
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "allow" });
+});
+
+// S-TEAM-4
+test("unknown_peek_takes_two_presses", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "sessionPeek").mockImplementation(() => new Promise(() => {}));
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  const { user } = await renderChat("s-perm", { api, risky: true });
+  await user.keyboard("a");
+  expect(answer).not.toHaveBeenCalled();
+  await user.keyboard("a");
+  expect(answer).toHaveBeenCalledTimes(1);
+});
+
+// S-TEAM-4
+test("risky_confirmation_expires_after_five_seconds", async () => {
+  const { api } = await renderChat("s-perm", { risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  vi.useFakeTimers();
+  act(() => screen.getByRole("button", { name: /^Cho phép/ }).click());
+  expect(answer).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByRole("button", { name: /^Cho phép/ })).toBeInTheDocument();
+  act(() => screen.getByRole("button", { name: /^Cho phép/ }).click());
+  expect(answer).not.toHaveBeenCalled();
+});
+
+// S-TEAM-4
+test.each(["blur", "button-blur", "window-blur", "deny"])("risky_confirmation_disarms_on_%s", async action => {
+  const { api, user } = await renderChat("s-perm", { risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await user.click(screen.getByRole("button", { name: /^Cho phép/ }));
+  if (action === "blur") await user.click(screen.getByRole("textbox", { name: /nhắn/i }));
+  else if (action === "button-blur") await user.click(screen.getByRole("textbox", { name: /lý do/i }));
+  else if (action === "window-blur") act(() => window.dispatchEvent(new Event("blur")));
+  else await user.click(screen.getByRole("button", { name: /^Từ chối/ }));
+  expect(screen.getByRole("button", { name: /^Cho phép/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^Cho phép/ }));
+  expect(answer.mock.calls.filter(([, , d]) => d.type !== "deny")).toHaveLength(0);
+  if (action === "deny") expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "deny", reason: null });
+});
+
+// S-TEAM-4
+test.each(["allow_always", "allow_for_session", "allow_with_execpolicy"] as const)("risky_choice_takes_two_presses: %s", async type => {
+  const api = new FakeApi();
+  const request = api.seed.transcripts["s-perm"]!.at(-1)!;
+  if (request.event.type !== "permission_requested") throw new Error("Expected permission fixture");
+  request.event.choices = [{ type }];
+  const { user } = await renderChat("s-perm", { api, risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  const label = { allow_always: "Luôn cho phép", allow_for_session: "Cho phép cả phiên", allow_with_execpolicy: "Cho phép kèm quy tắc" }[type];
+  await user.click(screen.getByRole("button", { name: label }));
+  expect(answer).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Bấm lần nữa để cho phép" }));
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type });
+});
+
+// S-TEAM-4
+test("non_risky_allow_is_one_press", async () => {
+  const api = new FakeApi();
+  const event = api.seed.transcripts["s-perm"]!.at(-1)!.event;
+  if (event.type !== "permission_requested") throw new Error("Expected permission fixture");
+  event.input = { command: "git status" };
+  const { user } = await renderChat("s-perm", { api, risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await user.keyboard("a");
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-perm", "req-1", { type: "allow" });
+});
+
+// S-TEAM-4
+test("mismatched_peek_cannot_allow_with_one_press", async () => {
+  const api = new FakeApi();
+  const read = api.sessionPeek.bind(api);
+  vi.spyOn(api, "sessionPeek").mockImplementation(async id => {
+    const peek = await read(id);
+    return { ...peek, pending_permission: { ...peek.pending_permission!, request_id: "another", risky: false } };
+  });
+  const { user } = await renderChat("s-perm", { api, risky: true });
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await user.keyboard("a");
+  expect(answer).not.toHaveBeenCalled();
+  await user.keyboard("a");
+  expect(answer).toHaveBeenCalledTimes(1);
 });
 
 // S-CH-7
@@ -168,7 +345,7 @@ test("the keys answer the latest request nobody has answered, and nothing once n
   await user.keyboard("a");
   expect(api.calls.at(-1)?.args.slice(0, 2)).toEqual(["s-perm", "second"]);
   act(() => useTranscript.getState().append("s-perm", answered(5, "second")));
-  await user.keyboard("a");
+  await user.keyboard("aa"); // the peek still names the newer request: the older request is conservatively risky
   expect(api.calls.at(-1)?.args.slice(0, 2)).toEqual(["s-perm", "first"]);
   act(() => useTranscript.getState().append("s-perm", answered(6, "first")));
   const before = api.calls.length;

@@ -22,6 +22,10 @@
 .needs-from { font-size: 13px; line-height: 20px; font-weight: 500; }
 .needs-detail { color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
 .needs-tool { font-family: var(--font-mono); }
+.needs-detail { display: flex; gap: var(--space-1); }
+.needs-summary { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.needs-risk { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; font-family: var(--font-sans); color: var(--destructive-text); }
+.needs-risk > .i { color: var(--destructive); }
 .needs-actions { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
 .needs-empty { margin: var(--space-2) 0; color: var(--muted-foreground); }
 .needs-keys { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }

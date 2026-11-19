@@ -65,7 +65,7 @@ test("the keys do not answer a request from behind a diff; they do again once th
   await user.keyboard("d");
   expect(answers(api)).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
-  await user.keyboard("a");
+  await user.keyboard("aa"); // risky permission still needs confirmation after returning from the viewer
   await waitFor(() => expect(answers(api)).toHaveLength(1));
   expect(answers(api)[0]!.args).toEqual(["s-perm", "req-1", { type: "allow" }]);
 });
@@ -104,6 +104,6 @@ test("a file open in the viewer hides the chat the same way: the keys do not ans
   await user.keyboard("d");
   expect(answers(api)).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
-  await user.keyboard("a");
+  await user.keyboard("aa");
   await waitFor(() => expect(answers(api)).toHaveLength(1));
 });
