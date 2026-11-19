@@ -426,8 +426,8 @@ export function MeetingView({ leadId }: { leadId: string }): JSX.Element
 - In the session, the existing PermissionCard Allow takes two presses when `risky` is true.
   - Add that to `PermissionCard.tsx`, with a test `// S-TEAM-4` `risky_allow_takes_two_presses`.
 
-- [ ] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
+- [x] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
 
 ---
 
