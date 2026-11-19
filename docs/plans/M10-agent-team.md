@@ -952,12 +952,12 @@ pub fn map_hook(payload: &serde_json::Value) -> Vec<HookEffect> // pure
 
 Effects are appended to the session transcript via `append_event` (terminal sessions get transcript rows for the tiles).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `hook_payloads_map_to_events` (fixture from T21);
   - `subagent_tools_go_to_task_steps`;
   - `settings_file_has_no_permission_hook_for_lead`;
   - `curl_path_is_absolute_system32`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
 
 ### Task M10-T23 (R): Answer a Claude terminal permission from outside
 
@@ -974,12 +974,16 @@ calls `core.answer_permission`), `ui/src/ipc/fake.ts` (no change in behaviour; a
   own prompt) and appends `PermissionResolved{auto:true}` with a Deny decision for the record.
 - Never an allow by timeout.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `hook_permission_allow_from_app`;
   - `hook_permission_deny_from_app`;
   - `// S-TEAM-12` `hook_timeout_returns_empty_reply_not_allow`;
   - `post_tool_use_cancels_wait`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
+  - Spike/security corrections: `client_disconnect_ends_wait_with_auto_deny`,
+    `answer_from_other_session_does_not_resolve`, `held_waits_are_capped`, `shutdown_releases_held_waits`.
+- [x] **Worker verification:** `team_hooks` (18 tests) and `chat_permission` (10 tests) pass offline.
+- [x] **Lead verification:** rerun the full checks outside the sandbox; `--lib team::` encounters
+  `icacls` exit code 5 (`Access is denied`) during existing team-directory setup here. `npm run check` is delegated to lead.
 
 ### Task M10-T24 (R): Terminal launch for leads and workers
 

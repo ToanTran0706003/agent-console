@@ -93,6 +93,21 @@ pub struct Core {
 }
 
 impl Core {
+    /// Answers a held terminal hook first, then an existing chat request.
+    pub fn answer_permission(
+        &self,
+        session_id: &str,
+        request_id: &str,
+        decision: agents::event::PermissionDecision,
+    ) -> Result<()> {
+        if team::hooks::answer(&self.team, session_id, request_id, decision.clone())? {
+            Ok(())
+        } else {
+            self.chat
+                .answer_permission(session_id, request_id, decision)
+        }
+    }
+
     /// Which git, Claude and Codex the app finds (`fresh`: probe again, as Settings' checks do; otherwise the last probe
     /// for the configured CLI paths, see `HealthCache`).
     pub fn health(&self, fresh: bool) -> Result<health::HealthReport> {

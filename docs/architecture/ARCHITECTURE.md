@@ -597,7 +597,7 @@ Queue and spawn requests live in memory only; they are lost on exit by design (U
 | Claude worker | existing adapter, `--permission-mode` from `worker_mode` | `--settings` (with PermissionRequest) `--permission-mode …`; `agents_launch.claude.args` ignored |
 | Codex worker | `approvalPolicy`/sandbox from `worker_mode` | `-a/-s` from `codex_policy(worker_mode)` + notify; `agents_launch.codex.args` ignored |
 
-- The hook and notify transport is `%SystemRoot%\System32\curl.exe` by absolute path, with `-H @auth.txt`.
+- The hook and notify transport is the expanded absolute `<SystemRoot value>\System32\curl.exe` path resolved in Rust (`PathBuf`), quoted for Git Bash, with `-H @<auth file>`; never literal `%SystemRoot%`.
 - A task is the first chat message, or a bracketed paste after the ready signal (Claude `SessionStart`, Codex first OSC `idle`).
 
 ### 12.5 IPC
