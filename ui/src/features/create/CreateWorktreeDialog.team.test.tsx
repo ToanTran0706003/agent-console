@@ -24,6 +24,32 @@ const teamCheckbox = () => screen.getByRole("checkbox", { name: "Nhóm agent" })
 const lastCreate = (api: ReturnType<typeof renderWithApi>["api"]) =>
   api.calls.filter(c => c.name === "sessionCreate").at(-1)!.args[0] as CreateSessionInput;
 
+test("team_hint_shows_only_when_checked", async () => {
+  const { user } = await openDialog();
+  const checkbox = teamCheckbox();
+  const hintText = "Phiên này có thể chia việc cho worker và sub-agent. Cả nhóm cùng dạng Chat hoặc Terminal.";
+  const hintId = checkbox.getAttribute("aria-describedby")!;
+  const hint = document.getElementById(hintId)!;
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription(hintText);
+  // jsdom has no layout: verify the existing visually hidden utility instead of toBeVisible().
+  expect(hint).toHaveClass("sr-only");
+  expect(hint).not.toHaveClass("cw-help");
+  await user.hover(checkbox.closest("label")!);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(hintText);
+  await user.unhover(checkbox.closest("label")!);
+  await user.click(checkbox);
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAttribute("aria-describedby", hintId);
+  expect(checkbox).toHaveAccessibleDescription(hintText);
+  expect(document.getElementById(hintId)).toHaveClass("cw-help");
+  expect(document.getElementById(hintId)).not.toHaveClass("sr-only");
+  expect(document.getElementById(hintId)).toBeVisible();
+  await user.click(checkbox);
+  expect(document.getElementById(hintId)).toHaveClass("sr-only");
+  expect(checkbox).toHaveAccessibleDescription(hintText);
+});
+
 // S-TEAM-1
 test.each(["claude", "codex"] as const)("team_checkbox_sends_team_true (%s)", async agent => {
   const { api, user } = await openDialog();

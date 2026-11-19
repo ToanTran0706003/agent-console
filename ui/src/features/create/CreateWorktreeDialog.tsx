@@ -494,11 +494,11 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
             {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
             {!blank ? (
               <div className="cw-field">
-                <label className="cw-def cw-setdef">
+                <Tooltip content={t("create.teamHint")}><label className="cw-def cw-setdef">
                   <input type="checkbox" className="checkbox" checked={team} onChange={e => setTeam(e.target.checked)} aria-describedby={`${uid}-team-hint`} />
                   {t("create.team")}
-                </label>
-                <div className="cw-help" id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
+                </label></Tooltip>
+                <div className={team ? "cw-help" : "sr-only"} id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
               </div>
             ) : null}
           </div>
