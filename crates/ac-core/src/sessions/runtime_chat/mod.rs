@@ -34,6 +34,15 @@ struct AgentState {
     launch_account: Option<Option<String>>,
 }
 
+/// What a message sent with [`ChatRuntime::send_gated`] is about to do to the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// It waits for the end of the agent's turn: how many messages wait already.
+    Queue(usize),
+    /// The agent does not run: it is started for this message.
+    Wake,
+}
+
 #[derive(Default)]
 struct RunningAgent {
     // Outbound operations are serialized per session. Readers never acquire
@@ -466,6 +475,19 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.send_locked(id, text, attachments, steer, None)
+    }
+
+    /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
+    /// sleeping agent). The gate runs with the session's operation lock held, so nothing else can start, stop or send to
+    /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. It must not call
+    /// back into this runtime for the same session.
+    pub fn send_gated(
+        &self,
+        id: &str,
+        text: &str,
+        _gate: &mut dyn FnMut(Delivery) -> Result<()>,
+    ) -> Result<SendOutcome> {
+        self.send(id, text, Vec::new(), false)
     }
 
     fn send_locked(

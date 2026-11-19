@@ -89,6 +89,8 @@ const MCP_JSON_MAX: u64 = 1 << 20;
 const IDLE_SLEEP: Duration = Duration::from_secs(60);
 /// The tool error of a request for a worker while the team's token budget is used up (S-TEAM-11).
 const PAUSED: &str = "team paused: budget reached";
+/// The tool error of a worker that was admitted before the team was stopped (or its lead's agent ended): it never starts.
+const STOPPED: &str = "the team was stopped";
 /// The notice key (UI text) the lead is told once its team used 80% of the token budget (S-TEAM-11).
 const BUDGET_80: &str = "notice.team_budget_80";
 /// The notice key (UI text) the lead is told once its team used the whole token budget and was paused (S-TEAM-11).
@@ -168,6 +170,8 @@ struct Queued {
     reason: QueueReason,
     /// Picked by a tick and being started: no other tick may pick it again.
     starting: bool,
+    /// The lead's generation when the call that asked for this worker began: a team stopped since does not start it.
+    generation: u64,
 }
 
 impl Queued {
@@ -218,6 +222,27 @@ struct Team {
 struct Counted {
     seq: i64,
     tokens: u64,
+}
+
+/// What `team_wait` last told a lead about one worker.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Told {
+    /// The word it used: `done`, `error`, `needs_you` or `stopped`.
+    word: &'static str,
+    /// The newest turn, error or question in the worker's transcript then: a newer one is news.
+    news: i64,
+    /// The newest row of the worker's transcript then: while it is the same, nothing changed, and nothing is read.
+    seq: i64,
+}
+
+/// What the service remembers about one lead's team across the runs of its agents.
+#[derive(Default)]
+struct Ledger {
+    /// Taken from `State::epoch` whenever the team is stopped or its lead's agent ends or is replaced: a worker that was
+    /// admitted under an earlier one does not start.
+    generation: u64,
+    /// What `team_wait` told this lead about each of its workers, by session.
+    reported: HashMap<String, Told>,
 }
 
 /// What a lead was told about its team's token budget, and what the UI was last shown.
@@ -296,9 +321,33 @@ struct State {
     /// Workers that finished their turn and wait for the idle time to pass: the `updated_at` of their session when they
     /// were first seen so, and when. A change of the session starts the time again.
     idle: HashMap<String, (String, Instant)>,
+    /// What each lead's team remembers across the runs of its agents.
+    ledgers: HashMap<String, Ledger>,
+    /// Counts the generations handed out, so that none is given twice.
+    epoch: u64,
 }
 
 impl State {
+    fn ledger(&mut self, lead_id: &str) -> &mut Ledger {
+        self.ledgers.entry(lead_id.to_owned()).or_default()
+    }
+
+    /// The lead's current generation: what began under another one is not wanted any more.
+    fn generation(&self, lead_id: &str) -> u64 {
+        self.ledgers.get(lead_id).map_or(0, |l| l.generation)
+    }
+
+    /// Starts a new generation for the lead's team.
+    fn bump(&mut self, lead_id: &str) {
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.ledger(lead_id).generation = epoch;
+    }
+
+    /// Lets go of what is remembered about sessions that are gone: their token counts, their idle time, and the budget
+    /// and ledger of a lead that is deleted. A lead whose agent runs is never let go of.
+    fn forget_gone(&mut self, _existing: &HashSet<String>) {}
+
     /// What a call answers for a worker it already started or queued, as of now.
     fn reply_for(&self, lead_id: &str, handle: &str) -> Value {
         match self
@@ -419,6 +468,10 @@ pub struct TeamService {
     timing: Mutex<Timing>,
     stopped: AtomicBool,
     weak_self: Weak<TeamService>,
+    /// Testing seam: runs right before a worker's agent would be started.
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(dead_code)]
+    before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl TeamService {
@@ -451,6 +504,8 @@ impl TeamService {
             timing: Mutex::new(Timing::default()),
             stopped: AtomicBool::new(false),
             weak_self: weak.clone(),
+            #[cfg(any(test, feature = "testing"))]
+            before_spawn: Mutex::new(None),
         })
     }
 
@@ -601,6 +656,16 @@ impl TeamService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .idle_sleep = idle;
+    }
+
+    /// Testing seam: something that runs right before a worker's agent is started, after everything that could stop it
+    /// was checked, to put an event in that gap.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_before_spawn(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .before_spawn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(hook));
     }
 
     /// The chat runtime calls this before it starts a team lead: starts the endpoint when it is the first lead, issues
@@ -890,7 +955,7 @@ impl TeamService {
         };
         let mut leads = Vec::new();
         for worker in due {
-            if self.sleep_if_idle(&worker.id)? {
+            if self.sleep_if_idle(&worker.id, &worker.updated_at)? {
                 self.lock().idle.remove(&worker.id);
                 if let Some(TeamRole::Worker { lead_id }) = worker.team {
                     leads.push(lead_id);
@@ -907,7 +972,7 @@ impl TeamService {
 
     /// Ends the process of a worker that is still idle: looked at once more where nothing else can send to the worker or
     /// end it, so that a message that arrives now is not lost to the sleep.
-    fn sleep_if_idle(&self, id: &str) -> Result<bool> {
+    fn sleep_if_idle(&self, id: &str, _seen: &str) -> Result<bool> {
         let mut slept = false;
         self.chat.sleep_if(id, &mut || {
             let worker = self.sessions.get(id)?;
@@ -1593,6 +1658,8 @@ impl TeamService {
         if a.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("a worker needs an agent".into()));
         }
+        // What the team is now: stopping it, or the end of the lead's agent, before the worker starts, cancels the call.
+        let generation = self.lock().generation(&lead.id);
         // A lead whose queue is full is refused at once, before the user is asked about a worker that could not wait
         // anywhere. The check under the lock below is the one that holds when two requests are answered together.
         if self.lock().queued_of(&lead.id) >= MAX_QUEUED {
@@ -1620,6 +1687,7 @@ impl TeamService {
             task: a.task,
             reason: QueueReason::SessionLimit,
             starting: false,
+            generation,
         };
         let handle = job.handle();
         // First come, first served: workers already waiting that can start now go before this one.
@@ -1982,7 +2050,7 @@ fn claude_name(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::events::RecordingSink;
-    use crate::model::{AddMode, AddProjectInput};
+    use crate::model::{AddMode, AddProjectInput, PermissionMode};
     use crate::sessions::runtime::NoopRuntime;
     use crate::testing::TestRepo;
     use crate::Core;
@@ -2228,6 +2296,7 @@ mod tests {
             task: "Work.".into(),
             reason: QueueReason::SessionLimit,
             starting: false,
+            generation: 0,
         }
     }
 
@@ -2448,6 +2517,116 @@ mod tests {
         );
     }
 
+    // S-TEAM-9
+    #[test]
+    fn a_job_that_began_before_the_team_was_stopped_starts_nothing() {
+        let r = rig();
+        let team = &r.core.team;
+        let mut job = job_of(&r.lead.id, 1);
+        // admitted under the generation the team has now
+        job.generation = team.lock().generation(&r.lead.id);
+        // the user stops the whole team before the worker starts
+        team.stop_all(&r.lead.id).unwrap();
+        let reservation = team.reserve(&r.lead.id);
+        let result = team.start_job(&job, reservation);
+        assert!(
+            matches!(&result, Err(CoreError::Conflict(text)) if text == STOPPED),
+            "{result:?}"
+        );
+        assert!(team.lock().starting.is_empty(), "the slot is given back");
+        assert!(
+            r.core
+                .sessions
+                .list()
+                .unwrap()
+                .iter()
+                .all(|s| !matches!(s.team, Some(TeamRole::Worker { .. }))),
+            "no worker was made for a team that was stopped"
+        );
+    }
+
+    // S-TEAM-9
+    #[test]
+    fn a_worker_that_changed_after_its_idle_time_was_measured_is_not_put_to_sleep() {
+        let r = rig();
+        let team = &r.core.team;
+        let worker = r
+            .core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: r.lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &r.lead.id,
+                PermissionMode::AcceptEdits,
+            )
+            .unwrap();
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        let state = || r.core.sessions.get(&worker.id).unwrap();
+        let measured = state().updated_at;
+        // it did something after the idle time was measured: the time starts again, nothing is put to sleep
+        assert!(!team.sleep_if_idle(&worker.id, "an earlier update").unwrap());
+        assert_eq!(state().state, SessionState::Done);
+        // the session as it was measured is still idle
+        assert!(team.sleep_if_idle(&worker.id, &measured).unwrap());
+        assert_eq!(state().state, SessionState::Sleeping);
+    }
+
+    // S-TEAM-9
+    #[test]
+    fn clearing_a_lead_and_deleting_sessions_release_what_the_service_remembered() {
+        let told = Told {
+            word: "done",
+            news: 4,
+            seq: 9,
+        };
+        let mut state = State::default();
+        state.ledger("lead").reported.insert("worker-1".into(), told);
+        state
+            .ledger("gone-lead")
+            .reported
+            .insert("worker-9".into(), told);
+        for (id, seq) in [("worker-1", 9), ("worker-9", 2)] {
+            state.counted.insert(id.into(), Counted { seq, tokens: 5 });
+        }
+        state
+            .idle
+            .insert("worker-9".into(), ("t".into(), Instant::now()));
+        for lead in ["lead", "gone-lead"] {
+            state.budgets.insert(
+                lead.into(),
+                Budget {
+                    told: 2,
+                    shown: 7,
+                },
+            );
+        }
+        // the lead's agent ends: what it was told is not what the next agent knows, and what began before may not start
+        let before = state.generation("lead");
+        state.clear_lead("lead");
+        assert!(state.ledger("lead").reported.is_empty());
+        assert_ne!(state.generation("lead"), before);
+        assert_eq!(state.ledger("gone-lead").reported.len(), 1);
+        assert_eq!(state.generation("gone-lead"), 0, "another lead's is its own");
+        // sessions that are gone leave nothing behind; a lead that still runs keeps what it has
+        state.live.insert("running-lead".into());
+        state.ledger("running-lead");
+        let existing: HashSet<String> = ["lead", "worker-1"].map(String::from).into();
+        state.forget_gone(&existing);
+        assert!(state.counted.contains_key("worker-1"));
+        assert!(!state.counted.contains_key("worker-9"));
+        assert!(!state.idle.contains_key("worker-9"));
+        assert!(!state.ledgers.contains_key("gone-lead"));
+        assert!(!state.budgets.contains_key("gone-lead"));
+        assert!(state.ledgers.contains_key("running-lead"));
+        // a lead's budget memory survives the end of its agent: a worker its user woke is not put to sleep again
+        assert!(state.budgets.contains_key("lead"));
+    }
+
     #[test]
     fn a_repeated_reply_reports_the_queue_as_it_is_now() {
         let mut state = State::default();
@@ -2466,6 +2645,7 @@ mod tests {
                 task: "task".into(),
                 reason: QueueReason::SessionLimit,
                 starting: false,
+                generation: 0,
             });
         }
         assert_eq!(

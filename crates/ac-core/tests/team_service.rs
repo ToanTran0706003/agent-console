@@ -4,6 +4,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,9 +14,10 @@ use ac_core::agents::event::AgentEvent;
 use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::{
     AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PermissionMode,
-    Project, ProjectPatch, Session, SessionState, SettingsPatch, TeamRole,
+    Project, ProjectPatch, SendOutcome, Session, SessionState, SettingsPatch, TeamRole,
 };
 use ac_core::sessions::runtime::SessionRuntime;
+use ac_core::sessions::runtime_chat::Delivery;
 use ac_core::settings_blocks::TeamSettings;
 use ac_core::team::mcp::{CreateWorkerArgs, TeamOps};
 use ac_core::team::SpawnRequest;
@@ -1351,12 +1353,18 @@ fn wait_reports_done_needs_you_and_stopped() {
         )
         .unwrap();
     f.finish_turn(&one.id, 3, 4);
+    // `any` is the first worker that has something new to say, and it says it once
+    let news = state("any");
+    assert_eq!(
+        (news["worker"].as_str(), news["state"].as_str()),
+        (Some("w1"), Some("done"))
+    );
+    assert_eq!(state("any")["state"], "running", "w1 was told already");
+    // asked for by name, a worker answers every time
     assert_eq!(
         state("w1"),
         json!({"worker":"w1","state":"done","last_message":"Fixed it.","error":null})
     );
-    // `any` is the first worker that has something to say
-    assert_eq!(state("any")["worker"], "w1");
     // a permission nobody answered: the worker needs the user, not the lead
     f.core
         .sessions
@@ -1372,14 +1380,21 @@ fn wait_reports_done_needs_you_and_stopped() {
             },
         )
         .unwrap();
-    let asked = state("w2");
+    let asked = state("any");
     assert_eq!(
         (asked["worker"].as_str(), asked["state"].as_str()),
         (Some("w2"), Some("needs_you"))
     );
+    assert_eq!(state("w2")["state"], "needs_you");
     // stopped on purpose: the history stays and the lead is told so
     f.core.team.stop(&lead.id, "w3").unwrap();
+    let stopped = state("any");
+    assert_eq!(
+        (stopped["worker"].as_str(), stopped["state"].as_str()),
+        (Some("w3"), Some("stopped"))
+    );
     assert_eq!(state("w3")["state"], "stopped");
+    assert_eq!(state("any")["state"], "running", "all three were told");
 }
 
 #[test]
@@ -1392,10 +1407,10 @@ fn wait_returns_within_cap() {
         .create_worker(&lead.id, worker_args("Slow", "Take your time.", false))
         .unwrap();
     // The product's cap is 50 s. The test's is shorter; the rule is the same: a lead that asks for more than the cap
-    // gets "running" back at the cap, and one that asks for less gets it back when it asked.
-    f.core
-        .team
-        .set_wait(Duration::from_secs(3), Duration::from_millis(50));
+    // gets "running" back at the cap, and one that asks for less gets it back when it asked. The lower bounds are
+    // exact (the clock cannot run backwards); the upper ones are generous, so a slow machine does not fail them.
+    let cap = Duration::from_secs(4);
+    f.core.team.set_wait(cap, Duration::from_millis(50));
     let took = |seconds: u64| {
         let at = Instant::now();
         let reply = f.core.team.wait(&lead.id, "w1", seconds).unwrap();
@@ -1404,12 +1419,13 @@ fn wait_returns_within_cap() {
     };
     let past = took(51);
     assert!(
-        past >= Duration::from_secs(3) && past < Duration::from_secs(8),
-        "asked for 51 s, the cap is 3 s: {past:?}"
+        past >= cap && past < cap * 3,
+        "asked for 51 s, the cap is {cap:?}: {past:?}"
     );
+    // it came back when it asked, well before the cap: that is what tells the two answers apart
     let short = took(1);
     assert!(
-        short >= Duration::from_secs(1) && short < Duration::from_millis(2500),
+        short >= Duration::from_secs(1) && short < cap,
         "asked for 1 s: {short:?}"
     );
 }
@@ -2248,4 +2264,709 @@ fn the_user_reads_and_the_worker_gets_text_without_control_or_bidi_characters() 
         .transcript(&second.id)
         .iter()
         .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Do it.\nThenthis.")));
+}
+
+// M10-T15, review round 1. The rules the CEO ruled: a message to a worker that the app put to sleep wakes it, through
+// the limits and the budget (R1); `wait` for any worker tells each piece of news once (R2); a worker in error ends its
+// process like a finished one (R3); a worker the user woke while the team is paused stays awake (R4); a worker the app
+// put to sleep still reads "done" (R5).
+
+/// What the app does with workers that ended their turn and were left alone (S-TEAM-9): after the idle time it ends
+/// their processes. The tests' idle time is short, and only their own ticks look at the workers.
+fn idle_out(f: &Fixture, workers: &[&Session]) {
+    f.core.team.set_idle_sleep(Duration::from_millis(200));
+    f.core.team.tick().unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    f.core.team.tick().unwrap();
+    for w in workers {
+        assert!(
+            !f.core.chat.is_running(&w.id),
+            "{} did not go to sleep",
+            w.title
+        );
+    }
+}
+
+// S-TEAM-9
+#[test]
+fn send_wakes_a_worker_the_app_put_to_sleep() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write docs.", false))
+        .unwrap();
+    let docs = f.worker(&lead, "w1");
+    f.finish_turn(&docs.id, 1, 1);
+    idle_out(&f, &[&docs]);
+    // the lead asks for more: the worker runs again, and this message is what it is woken with
+    let reply = f
+        .core
+        .team
+        .send(&lead.id, "w1", "Now the changelog.")
+        .unwrap();
+    assert_eq!(reply, json!({"status":"sent"}));
+    assert!(f.core.chat.is_running(&docs.id));
+    assert!(f.transcript(&docs.id).iter().any(
+        |e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Now the changelog.")
+    ));
+    // it takes a place among the limits again, and the lead's tile says so
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 1);
+}
+
+// S-TEAM-11
+#[test]
+fn a_worker_the_app_put_to_sleep_still_reads_done_and_is_not_news() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    f.core
+        .team
+        .set_wait(Duration::from_secs(20), Duration::from_millis(50));
+    let lead = f.lead();
+    for title in ["Docs", "Slow"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    let (docs, slow) = (f.worker(&lead, "w1"), f.worker(&lead, "w2"));
+    f.core
+        .sessions
+        .append_event(
+            &docs.id,
+            AgentEvent::AssistantText {
+                id: "m1".into(),
+                text: "Docs are written.".into(),
+            },
+        )
+        .unwrap();
+    f.finish_turn(&docs.id, 1, 1);
+    // the lead hears of it once, while the worker is still alive
+    assert_eq!(f.core.team.wait(&lead.id, "any", 5).unwrap()["worker"], "w1");
+    idle_out(&f, &[&docs]);
+    assert_eq!(
+        f.core.sessions.get(&docs.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    // asleep for lack of work is not "stopped": the lead reads that it is done, with its last words
+    assert_eq!(
+        f.core.team.wait(&lead.id, "w1", 0).unwrap(),
+        json!({"worker":"w1","state":"done","last_message":"Docs are written.","error":null})
+    );
+    let status = f.core.team.status(&lead.id).unwrap();
+    assert_eq!(status["workers"][0]["state"], "done");
+    // and going to sleep is not a change: a wait for any worker goes on waiting for the one that is still at work
+    let waiting = {
+        let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
+        std::thread::spawn(move || {
+            let at = Instant::now();
+            (team.wait(&lead_id, "any", 30), at.elapsed())
+        })
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    f.finish_turn(&slow.id, 1, 1);
+    let (reply, took) = waiting.join().unwrap();
+    assert_eq!(reply.unwrap()["worker"], "w2");
+    assert!(took < Duration::from_secs(15), "{took:?}");
+}
+
+// S-TEAM-8
+#[test]
+fn a_message_does_not_wake_a_sleeping_worker_past_the_leads_cap() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("First", "One.", false))
+        .unwrap();
+    let first = f.worker(&lead, "w1");
+    f.finish_turn(&first.id, 1, 1);
+    idle_out(&f, &[&first]);
+    // its place went to another worker: the lead is at its cap of one
+    let second = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Second", "Two.", false))
+        .unwrap();
+    assert_eq!(second["status"], "started");
+    let error = f
+        .core
+        .team
+        .send(&lead.id, "w1", "Back to work.")
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "worker w1 is stopped and cannot start now: this team already runs as many workers as it may"),
+        "{error:?}"
+    );
+    let heard = |id: &str| {
+        f.transcript(id)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Back to work."))
+    };
+    assert!(!f.core.chat.is_running(&first.id));
+    assert!(!heard(&first.id), "a refused message reaches no one");
+    // a place frees: the same message wakes it
+    f.core.team.stop(&lead.id, "w2").unwrap();
+    assert_eq!(
+        f.core.team.send(&lead.id, "w1", "Back to work.").unwrap(),
+        json!({"status":"sent"})
+    );
+    assert!(f.core.chat.is_running(&first.id));
+    assert!(heard(&first.id));
+}
+
+// S-TEAM-8
+#[test]
+fn a_message_does_not_wake_a_sleeping_worker_past_the_apps_cap() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(4, 1);
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let (a, b) = (f.lead(), f.lead());
+    f.core
+        .team
+        .create_worker(&a.id, worker_args("Mine", "One.", false))
+        .unwrap();
+    let mine = f.worker(&a, "w1");
+    f.finish_turn(&mine.id, 1, 1);
+    idle_out(&f, &[&mine]);
+    // the app's one place is taken by a worker of another lead
+    let theirs = f
+        .core
+        .team
+        .create_worker(&b.id, worker_args("Theirs", "Two.", false))
+        .unwrap();
+    assert_eq!(theirs["status"], "started");
+    let error = f.core.team.send(&a.id, "w1", "Back to work.").unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "worker w1 is stopped and cannot start now: the app already runs as many workers as it may"),
+        "{error:?}"
+    );
+    assert!(!f.core.chat.is_running(&mine.id));
+    f.core.team.stop(&b.id, "w1").unwrap();
+    assert_eq!(
+        f.core.team.send(&a.id, "w1", "Back to work.").unwrap(),
+        json!({"status":"sent"})
+    );
+    assert!(f.core.chat.is_running(&mine.id));
+}
+
+// S-TEAM-11
+#[test]
+fn a_message_does_not_wake_a_sleeping_worker_while_the_team_is_paused() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    f.budget(1000);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Docs", "Write docs.", false))
+        .unwrap();
+    let docs = f.worker(&lead, "w1");
+    f.finish_turn(&docs.id, 1, 1);
+    idle_out(&f, &[&docs]);
+    // the team used all of its budget
+    f.finish_turn(&lead.id, 600, 600);
+    assert!(f.core.team.view(&lead.id).unwrap().paused);
+    let error = f.core.team.send(&lead.id, "w1", "More docs.").unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "team paused: budget reached"),
+        "{error:?}"
+    );
+    assert!(!f.core.chat.is_running(&docs.id));
+    // the user raises the budget: the message wakes the worker
+    f.budget(100_000);
+    assert_eq!(
+        f.core.team.send(&lead.id, "w1", "More docs.").unwrap(),
+        json!({"status":"sent"})
+    );
+    assert!(f.core.chat.is_running(&docs.id));
+}
+
+// S-TEAM-11
+#[test]
+fn a_paused_team_sends_nothing_even_to_a_running_worker() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.budget(1000);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Busy", "Work.", false))
+        .unwrap();
+    let busy = f.worker(&lead, "w1");
+    f.finish_turn(&lead.id, 600, 600);
+    assert!(f.core.team.view(&lead.id).unwrap().paused);
+    let error = f.core.team.send(&lead.id, "w1", "More.").unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "team paused: budget reached"),
+        "{error:?}"
+    );
+    assert!(f.core.queue.list(&busy.id).unwrap().is_empty());
+    assert!(!f
+        .transcript(&busy.id)
+        .iter()
+        .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "More.")));
+}
+
+// S-TEAM-9
+#[test]
+fn a_worker_stopped_on_purpose_is_not_woken_by_a_message() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    for title in ["User", "Lead", "Team"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    let workers: Vec<Session> = ["w1", "w2", "w3"]
+        .iter()
+        .map(|handle| f.worker(&lead, handle))
+        .collect();
+    for w in &workers {
+        f.finish_turn(&w.id, 1, 1);
+    }
+    idle_out(&f, &workers.iter().collect::<Vec<_>>());
+    let refused = |handle: &str| {
+        let error = f
+            .core
+            .team
+            .send(&lead.id, handle, "Back to work.")
+            .unwrap_err();
+        assert!(
+            matches!(&error, CoreError::Invalid(text) if *text == format!("worker {handle} is stopped")),
+            "{handle}: {error:?}"
+        );
+    };
+    // w1: its user wakes it by hand and stops it again
+    f.core.wake_session(&workers[0].id).unwrap();
+    assert!(f.core.chat.is_running(&workers[0].id));
+    f.core.sleep_session(&workers[0].id).unwrap();
+    refused("w1");
+    // w2: the lead stops it
+    f.core.team.stop(&lead.id, "w2").unwrap();
+    refused("w2");
+    // w3: the user stops the whole team
+    f.core.team.stop_all(&lead.id).unwrap();
+    refused("w3");
+    for w in &workers {
+        assert!(!f.core.chat.is_running(&w.id), "{}", w.title);
+    }
+}
+
+// S-TEAM-11
+#[test]
+fn wait_for_any_worker_never_reports_the_same_news_twice() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    for title in ["One", "Two", "Three"] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args(title, "Work.", false))
+            .unwrap();
+    }
+    let (one, two) = (f.worker(&lead, "w1"), f.worker(&lead, "w2"));
+    let any = |seconds: u64| f.core.team.wait(&lead.id, "any", seconds).unwrap();
+    f.core
+        .team
+        .set_wait(Duration::from_secs(2), Duration::from_millis(50));
+    // w1 finishes: the lead is told, once
+    f.finish_turn(&one.id, 1, 1);
+    let first = any(10);
+    assert_eq!(
+        (first["worker"].as_str(), first["state"].as_str()),
+        (Some("w1"), Some("done"))
+    );
+    // nothing new: the next wait blocks until its cap, it does not tell w1 again
+    let at = Instant::now();
+    let again = any(10);
+    assert_eq!(again["state"], "running", "{again}");
+    assert!(
+        at.elapsed() >= Duration::from_secs(2),
+        "it did not wait: {:?}",
+        at.elapsed()
+    );
+    assert_eq!(
+        again["workers"],
+        json!([
+            {"worker":"w1","state":"done"},
+            {"worker":"w2","state":"running"},
+            {"worker":"w3","state":"running"}
+        ])
+    );
+    // a wait that is blocked wakes for the next worker that finishes
+    f.core
+        .team
+        .set_wait(Duration::from_secs(20), Duration::from_millis(50));
+    let blocked = {
+        let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
+        std::thread::spawn(move || team.wait(&lead_id, "any", 30))
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    f.finish_turn(&two.id, 1, 1);
+    assert_eq!(blocked.join().unwrap().unwrap()["worker"], "w2");
+    // asked for by name a worker answers every time, and still it is not news again
+    f.core
+        .team
+        .set_wait(Duration::from_secs(1), Duration::from_millis(50));
+    assert_eq!(
+        f.core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+        "done"
+    );
+    assert_eq!(any(5)["state"], "running");
+    // a new turn is news again, though the word is the same
+    assert_eq!(
+        f.core.team.send(&lead.id, "w1", "One more thing.").unwrap(),
+        json!({"status":"sent"})
+    );
+    f.finish_turn(&one.id, 1, 1);
+    assert_eq!(any(5)["worker"], "w1");
+}
+
+// S-TEAM-11
+#[test]
+fn a_new_lead_agent_is_told_again_what_the_old_one_was_told() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core
+        .team
+        .set_wait(Duration::from_secs(1), Duration::from_millis(50));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Done", "Work.", false))
+        .unwrap();
+    f.finish_turn(&f.worker(&lead, "w1").id, 1, 1);
+    let any = || f.core.team.wait(&lead.id, "any", 5).unwrap();
+    assert_eq!(any()["worker"], "w1");
+    assert_eq!(any()["state"], "running", "told already");
+    // the lead's agent is replaced by a new one, which knows nothing of it
+    f.core.team.lead_launch(&lead).unwrap();
+    assert_eq!(any()["worker"], "w1");
+}
+
+// S-TEAM-9
+#[test]
+fn an_error_worker_ends_its_process_and_keeps_its_card_and_its_error() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Broken", "Work.", false))
+        .unwrap();
+    let broken = f.worker(&lead, "w1");
+    for event in [
+        AgentEvent::AssistantText {
+            id: "m1".into(),
+            text: "Tried twice.".into(),
+        },
+        AgentEvent::Error {
+            message: "Usage limit reached".into(),
+        },
+    ] {
+        f.core.sessions.append_event(&broken.id, event).unwrap();
+    }
+    // the CLI reported the error and is still there
+    assert_eq!(
+        f.core.sessions.get(&broken.id).unwrap().state,
+        SessionState::Error
+    );
+    assert!(f.core.chat.is_running(&broken.id));
+    idle_out(&f, &[&broken]);
+    wait_for("the exit to be stored", || {
+        f.transcript(&broken.id)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Exited { .. }))
+    });
+    // the process is gone, and with it the place it held; the card and the error stay
+    assert_eq!(
+        f.core.sessions.get(&broken.id).unwrap().state,
+        SessionState::Error
+    );
+    assert_eq!(
+        f.core.team.wait(&lead.id, "w1", 0).unwrap(),
+        json!({"worker":"w1","state":"error","last_message":"Tried twice.","error":"Usage limit reached"})
+    );
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 0);
+    let next = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Next", "More.", false))
+        .unwrap();
+    assert_eq!(next["status"], "started", "the lead's one place is free");
+}
+
+// S-TEAM-11
+#[test]
+fn a_worker_the_user_woke_while_the_team_is_paused_is_left_running() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    f.budget(1000);
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Mine", "Work.", false))
+        .unwrap();
+    let mine = f.worker(&lead, "w1");
+    f.finish_turn(&mine.id, 600, 600);
+    // the team pauses: the worker sleeps and the lead is told
+    f.core.team.tick().unwrap();
+    assert!(!f.core.chat.is_running(&mine.id));
+    assert_eq!(f.notices(&lead.id), ["notice.team_budget_paused"]);
+    // the user wakes it by hand: the pause keeps the app from starting workers, not the user
+    f.core.wake_session(&mine.id).unwrap();
+    for _ in 0..3 {
+        f.core.team.tick().unwrap();
+    }
+    assert!(
+        f.core.chat.is_running(&mine.id),
+        "the pause put to sleep a worker its user woke"
+    );
+    assert_eq!(f.notices(&lead.id).len(), 1);
+    // the app itself starts nothing while the team is paused
+    let refused = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Another", "More.", false));
+    assert!(
+        matches!(&refused, Err(CoreError::Invalid(text)) if text == "team paused: budget reached"),
+        "{refused:?}"
+    );
+}
+
+// S-TEAM-5
+#[test]
+fn a_lead_has_at_most_four_waits_at_a_time() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.core
+        .team
+        .set_wait(Duration::from_secs(4), Duration::from_millis(50));
+    let (lead, other) = (f.lead(), f.lead());
+    for lead in [&lead, &other] {
+        f.core
+            .team
+            .create_worker(&lead.id, worker_args("Slow", "Take your time.", false))
+            .unwrap();
+    }
+    let calls: Vec<_> = (0..4)
+        .map(|_| {
+            let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
+            std::thread::spawn(move || team.wait(&lead_id, "w1", 30))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_secs(1));
+    // a fifth is refused at once; it does not hold a thread of the app for its wait
+    let at = Instant::now();
+    let fifth = f.core.team.wait(&lead.id, "w1", 30);
+    assert!(
+        matches!(&fifth, Err(CoreError::Invalid(text)) if text == "too many team_wait calls at once"),
+        "{fifth:?}"
+    );
+    assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+    // another lead has its own four places
+    assert_eq!(
+        f.core.team.wait(&other.id, "w1", 0).unwrap()["state"],
+        "running"
+    );
+    // the places come back when the calls end
+    for call in calls {
+        assert_eq!(call.join().unwrap().unwrap()["state"], "running");
+    }
+    assert_eq!(
+        f.core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+        "running"
+    );
+}
+
+// S-TEAM-5
+#[test]
+fn a_worker_has_at_most_twenty_messages_waiting() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Busy", "Work.", false))
+        .unwrap();
+    let busy = f.worker(&lead, "w1");
+    // the worker is in its turn: every message waits for the end of it
+    for n in 1..=20 {
+        let reply = f
+            .core
+            .team
+            .send(&lead.id, "w1", &format!("Message {n}."))
+            .unwrap();
+        assert_eq!(reply, json!({"status":"queued"}), "{n}");
+    }
+    let error = f
+        .core
+        .team
+        .send(&lead.id, "w1", "Message 21.")
+        .unwrap_err();
+    assert!(
+        matches!(&error, CoreError::Invalid(text) if text == "worker w1 already has 20 messages waiting"),
+        "{error:?}"
+    );
+    assert_eq!(f.core.queue.list(&busy.id).unwrap().len(), 20);
+}
+
+/// Runs `stop_all` of the lead once, right before a worker of the team would start.
+fn stop_all_before_the_next_spawn(f: &Fixture, lead: &Session) -> Arc<AtomicBool> {
+    let team = Arc::downgrade(&f.core.team);
+    let (lead_id, fired) = (lead.id.clone(), Arc::new(AtomicBool::new(false)));
+    let hook_fired = fired.clone();
+    f.core.team.set_before_spawn(move || {
+        // the user presses "stop the whole team" in the gap
+        if !hook_fired.swap(true, Ordering::SeqCst) {
+            team.upgrade().unwrap().stop_all(&lead_id).unwrap();
+        }
+    });
+    fired
+}
+
+// S-TEAM-9
+#[test]
+fn stop_all_between_the_allow_and_the_spawn_starts_nothing() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    let lead = f.lead();
+    // the lead's own start is the only one so far
+    f.take_args();
+    let fired = stop_all_before_the_next_spawn(&f, &lead);
+    let reply = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Late", "Too late.", false));
+    assert!(
+        matches!(&reply, Err(CoreError::Conflict(text)) if text == "the team was stopped"),
+        "{reply:?}"
+    );
+    assert!(fired.load(Ordering::SeqCst));
+    // no agent was started for it, and nobody was handed its task
+    assert!(!f.args.exists(), "an agent was started");
+    for w in f.workers() {
+        assert!(!f.core.chat.is_running(&w.id), "{}", w.title);
+        assert!(!f
+            .transcript(&w.id)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::UserMessage { .. })));
+    }
+    assert_eq!(f.core.team.view(&lead.id).unwrap().running, 0);
+    // the place it held is free again: with a limit of one, the next worker starts at once
+    let next = f
+        .core
+        .team
+        .create_worker(&lead.id, worker_args("Next", "On time.", false))
+        .unwrap();
+    assert_eq!(next["status"], "started");
+}
+
+// S-TEAM-9
+#[test]
+fn stop_all_after_a_queued_worker_was_picked_and_before_it_spawns_starts_nothing() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    f.limits(1, 8);
+    f.core.team.set_tick_every(Duration::from_secs(3600));
+    let lead = f.lead();
+    for (title, task, status) in [("First", "One.", "started"), ("Second", "Two.", "queued")] {
+        let reply = f
+            .core
+            .team
+            .create_worker(&lead.id, worker_args(title, task, false))
+            .unwrap();
+        assert_eq!(reply["status"], status);
+    }
+    // the place frees and the second worker is next; the user stops the team as the tick starts it
+    f.core.team.stop(&lead.id, "w1").unwrap();
+    let fired = stop_all_before_the_next_spawn(&f, &lead);
+    f.core.team.tick().unwrap();
+    assert!(fired.load(Ordering::SeqCst));
+    for w in f.workers() {
+        assert!(!f.core.chat.is_running(&w.id), "{}", w.title);
+        assert!(!f
+            .transcript(&w.id)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Two.")));
+    }
+    let view = f.core.team.view(&lead.id).unwrap();
+    assert_eq!((view.running, view.queued.len()), (0, 0));
+    // the user stopped it: nobody is told that a worker failed to start
+    assert!(f.notices(&lead.id).is_empty(), "{:?}", f.notices(&lead.id));
+}
+
+// S-TEAM-9
+#[test]
+fn a_message_whose_gate_refuses_never_starts_a_sleeping_agent() {
+    let f = Fixture::new();
+    f.skip_confirm();
+    let lead = f.lead();
+    f.core
+        .team
+        .create_worker(&lead.id, worker_args("Mine", "Work.", false))
+        .unwrap();
+    let mine = f.worker(&lead, "w1");
+    f.core.sleep_session(&mine.id).unwrap();
+    assert!(!f.core.chat.is_running(&mine.id));
+    let wakes = |id: &str| {
+        f.transcript(id)
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::UserMessage { text, .. } if text == "Wake up."))
+            .count()
+    };
+    let refused = f
+        .core
+        .chat
+        .send_gated(&mine.id, "Wake up.", &mut |delivery| {
+            assert_eq!(delivery, Delivery::Wake);
+            Err(CoreError::Invalid("not now".into()))
+        });
+    assert!(
+        matches!(&refused, Err(CoreError::Invalid(text)) if text == "not now"),
+        "{refused:?}"
+    );
+    assert!(!f.core.chat.is_running(&mine.id));
+    assert_eq!(wakes(&mine.id), 0);
+    assert_eq!(
+        f.core.sessions.get(&mine.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    // a gate that lets it start: the agent runs and the message is in
+    let sent = f
+        .core
+        .chat
+        .send_gated(&mine.id, "Wake up.", &mut |_| Ok(()))
+        .unwrap();
+    assert_eq!(sent, SendOutcome::Sent);
+    assert!(f.core.chat.is_running(&mine.id));
+    assert_eq!(wakes(&mine.id), 1);
+    // while the agent is in its turn the gate hears how many messages wait already
+    let mut heard = Vec::new();
+    let queued = f
+        .core
+        .chat
+        .send_gated(&mine.id, "Later.", &mut |delivery| {
+            heard.push(delivery);
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(queued, SendOutcome::Queued { .. }), "{queued:?}");
+    assert_eq!(heard, [Delivery::Queue(0)]);
 }
