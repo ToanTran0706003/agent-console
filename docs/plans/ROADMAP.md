@@ -15,6 +15,8 @@ Anh review rồi merge vào `main`.
 
 Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song được, trên các nhánh khác nhau, sau khi milestone phụ thuộc đã xong.
 
+Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong plan (không chung file).
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -28,7 +30,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 | M8 | Sổ ticket tự động (chức năng riêng) | M4, M6, M7 | – | [M8-ticket-ledger.md](M8-ticket-ledger.md) |
 | M9 | Cài đặt, đóng gói, hoàn thiện | M7, M8 | – | [M9-settings-release.md](M9-settings-release.md) |
 | M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
-| M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (B, T05, T23); A song song M10 | A | [M11-vm-resources.md](M11-vm-resources.md) |
+| M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (B, T05, T23); A song song M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
 
 ## TODO theo task
 
@@ -147,7 +149,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 ### M11 — Máy ảo & tài nguyên
 
-Song song với M10 (không chung file): T01–T04, T06, T08, T09, T12. T01 sửa một dòng `lib.rs`, gộp sau M10-T14. Cột "∥M10" đầy đủ nằm trong plan.
+Song song với M10 (∥M10, không chung file và không chờ task M10 nào): T01–T04, T06, T12. T01 sửa một dòng `lib.rs`, gộp sau M10-T14. Cột "∥M10" đầy đủ nằm trong plan.
 
 - [x] M11-T00 Docs: SPEC §19 S-VM, ARCHITECTURE §13, plan, accepted gaps
 - [ ] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
@@ -177,7 +179,7 @@ Song song với M10 (không chung file): T01–T04, T06, T08, T09, T12. T01 sử
 
 ## Sau v1 (chưa lập plan)
 
-- Chạy phiên trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn).
+- Chạy phiên Chat trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.
 - Push / tạo PR (`gh pr create`), AI viết commit message.
 - Nhiều tab và chia khung trong một phiên, tab trình duyệt.
 - Nhóm dự án, kéo thả sắp xếp, chọn nhiều phiên.

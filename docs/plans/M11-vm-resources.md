@@ -27,7 +27,8 @@ SSH host and of every session, with the VM facts that explain them; then Termina
   - a 5 s sampler thread for this computer, a 720-point ring (one hour), watch leases of 30 s;
   - a remote host is probed every 10 s only while its row or panel is on screen and the window is visible, through one
     long-lived process per host, stopped 30 s after it is no longer watched.
-- **Remote exec** goes through `host_argv` (`crates/ac-core/src/hosts/exec.rs`), never through a spliced script.
+- **Remote exec** goes through `host_argv` (`crates/ac-core/src/hosts/exec.rs`), never through a spliced script. One exception
+  until T15: the T06 probe process builds its WSL and Docker argv with a minimal private builder.
 - **The UI pulls**, every 5 s and only while visible (`window-visible` + `document.hidden`). There is no new event.
 - **Remote Terminal sessions** run inside tmux (`ac-<id8>`) on the host; the remote tmux is kept alive on purpose.
 - Local history has a gap while the app is closed; temperatures are not shown (they need admin; deliberately dropped).
@@ -73,10 +74,12 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 - **Each UI task owns its i18n fragment** `ui/src/i18n/settings/vm<nn>.{vi,en}.ts` (glob-merged), so no M11 task edits M10's
   `ui/src/i18n/vi.ts` or `en.ts`.
 - **Types live in `crates/ac-core/src/monitor/mod.rs`, not `model.rs`** (ARCHITECTURE §13.2), except T14 (`HostKind`, `Host`).
-- **Every child process** starts through `proc::cmd`, runs through `run_capture` with a timeout and sits in a `JobGuard`.
-  A stopped WSL distro and a stopped Docker engine are never started by the app.
+- **Every child process** starts through `proc::cmd` and sits in a `JobGuard`; a one-shot command also runs through
+  `run_capture` with a timeout (the long-lived probe process of T06 streams instead). A stopped WSL distro and a stopped
+  Docker engine are never started by the app.
 - **Remote exec** (ARCHITECTURE §13.4):
-  - everything through `host_argv`;
+  - everything through `host_argv`; the one exception is T06's minimal private builder for the WSL and Docker probe, which
+    T15 replaces with `host_argv`;
   - the probe script is a constant, and user or agent text is never spliced into a script;
   - SSH never prompts (`BatchMode=yes`) and no credential file is read.
 - Traceability (`npm run check` runs `scripts/traceability.mjs --check`):
@@ -85,7 +88,8 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 - **Lanes:**
   - **R** = Rust worker, **U** = UI worker, **L** = lead/CEO (docs, spikes, live runs).
   - The UI lane is serial: one U task at a time.
-  - "∥M10" in the table below = the task touches no file of an open M10 task (T14–T28).
+  - "∥M10" in the table below = **yes** only if the task touches no file of an open M10 task (T14–T28) **and** does not
+    wait for a task that waits for one; otherwise **no**. ROADMAP marks M11 with the letter D for this.
   - The `pub mod monitor;` line in `crates/ac-core/src/lib.rs` merges after M10-T14.
 
 ## Edge cases
@@ -93,7 +97,7 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 - A **Stopped WSL distro is never probed**: `wsl.exe -d` would boot the VM. The state comes from `wsl -l -v`.
 - `docker-desktop*` distros are hidden.
 - WSL2 distros share one VM: the label is "VM WSL dùng chung".
-- Docker engine off → "không chạy", never auto-started.
+- A stopped Docker engine or container → "đã dừng" (the same label as a stopped WSL distro), never auto-started.
 - An SSH host that needs a password → `BatchMode=yes`, an error only, never a prompt.
 - With VBS on, CPUID says "Microsoft Hv" even on bare metal: classify by the BIOS manufacturer and product.
 - Remote probes pause while the window is hidden.
@@ -116,9 +120,12 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
    - Remote probes pause while the window is hidden; a lease ends 30 s after the last `monitor_watch`.
    - Tests: T04 `ring_keeps_last_hour`; T07 `watch_lease_expires`; T08 (hidden → no poll); T24 measurement.
 2. **Injection (security).**
-   - Every remote command goes through `host_argv`; a target matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
-   - Tests: T14 `target_rejects_dash_space_meta`; T15 `sh_quote_injection_table`, `wsl_uses_exec_no_shell`,
-     `ssh_batchmode_and_double_dash`, `docker_exec_no_shell`; T18 `remote_terminal_argv_tmux`; T20 `vscode_remote_uri_table`.
+   - Every remote command goes through `host_argv` (until T15, T06's private WSL and Docker probe builder, with the same
+     target regex and no shell); a target matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
+   - Tests: T06 `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex`; T14
+     `target_rejects_dash_space_meta`; T15 `sh_quote_injection_table`, `wsl_uses_exec_no_shell`,
+     `ssh_batchmode_and_double_dash`, `docker_exec_no_shell`, `probe_uses_host_argv`; T18 `remote_terminal_argv_tmux`;
+     T20 `vscode_remote_uri_table`.
 3. **No process leaks.**
    - Remote probes and forwards live inside `JobGuard`; a restart never re-attaches a remote session by itself.
    - Tests: T19 `forward_in_job`; T18 `restart_never_reattaches`.
@@ -135,22 +142,22 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 | T03 | R | PDH per-core CPU, network rates | T01, D1 | yes |
 | T04 | R | `MonitorService`: 5 s thread, 720 ring, pure alerts | T01 | yes |
 | T05 | R | Per-tree usage (job accounting) | T04, M10-T15 + T24 merged | no |
-| T06 | R | `monitor::remote` parsers + probe script + `wsl -l -v` + docker stats | T04 | yes |
+| T06 | R | `monitor::remote` parsers + probe script + `wsl -l -v` + docker stats + the long-lived WSL / Docker probe process (private argv builder) | T04 | yes |
 | T07 | R | Monitor IPC + Core + setting | T02–T04, T06; after M10-T16/T23 | no (ipc) |
-| T08 | U | Status bar chips + sparkline popover | T07 | yes |
-| T09 | U | Hosts row numbers + HostPanel | T08 | yes |
-| T10 | U | Per-session usage in Details | T05, T07 | yes |
+| T08 | U | Status bar chips + sparkline popover | T07 | no |
+| T09 | U | Hosts row numbers + HostPanel | T08 | no |
+| T10 | U | Per-session usage in Details | T05, T07 | no |
 | T11 | U | Low-resource warning in the create dialog, two presses | T07, after M10-T19 | no |
 | T12 | L | Spike S3: WSL/SSH/Docker in ConPTY, tmux, login check, VS Code URI, WSL localhost forward, `ssh -L` | T00 | yes |
 | T13 | – | (empty slot) | – | – |
 | T14 | R | Migration (next free number, NOT 0018): kind ssh/docker, `target`, `work_root`, `project_hosts`; add/update host; ssh config aliases (Host lines only, no wildcards) | T12; after M10-T23 | no · SEC |
-| T15 | R | `hosts/exec.rs`: `host_argv`, `sh_quote` | T14 | SEC |
+| T15 | R | `hosts/exec.rs`: `host_argv`, `sh_quote`; SSH probing; T06's probe builder replaced by `host_argv` | T14, T06 | no · SEC |
 | T16 | R | Preflight | T15 | no |
 | T17 | R | Git + worktree on a host (`git::Runner {Local, Host}`) | T15 | no · data |
 | T18 | R | Remote terminal session + tmux + reconnect | T16, T17, M10-T24 | no · SEC |
-| T19 | R | Ports + forward | T15 | SEC |
-| T20 | R | Open in VS Code Remote + quick terminal | T15 | SEC |
-| T21 | U | Settings › Hosts: add/enable/work folder/preflight | T14, T16 | yes |
+| T19 | R | Ports + forward | T15 | no · SEC |
+| T20 | R | Open in VS Code Remote + quick terminal | T15 | no · SEC |
+| T21 | U | Settings › Hosts: add/enable/work folder/preflight | T14, T16 | no |
 | T22 | U | Host picker in create, host chip, Kết nối lại, ports + VS Code in panel | T18–T21 | no |
 | T23 | R | Workers on the lead's host; admission uses that host's load | M10-T28, T18 | no |
 | T24 | L | Live (AC_LIVE) on WSL Ubuntu + Docker, CPU budget, close milestone | all | – |
@@ -164,7 +171,7 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 - **W3** (after M10 T15, T19, T24): T05 → T10 → T11; in parallel T14 → T15 → (T16 ∥ T19 ∥ T20) → T17 → T18 → T21 → T22.
 - **W4:** T23 → T24.
 
-**Parallel with M10 (no shared files):** T01–T04, T06, T08, T09, T12.
+**Parallel with M10 (no shared files, waiting for no M10 task):** T01–T04, T06, T12.
 
 **Verification:** R tasks `cargo test -p ac-core --all-features <module>`; U tasks `npm --prefix ui test -- <file>`; always
 `npm run check`; the T24 CPU budget is measured by the lead.
@@ -188,14 +195,18 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 
 ### Task M11-T00 (L): Docs. SPEC §19, ARCHITECTURE §13, ROADMAP, accepted gaps
 
-**Files:** `docs/product/SPEC.md` (amend §0 line 13 and S-SB-2; add §19), `docs/architecture/ARCHITECTURE.md` (§1 Windows API
-row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this file), `docs/product/TRACEABILITY.md`.
+**Files:** `docs/product/SPEC.md` (amend §0 line 13, S-SB-2 and S-SE-1; add §19), `docs/architecture/ARCHITECTURE.md` (§1 Windows
+API row, §2 hosts line, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this file),
+`docs/product/TRACEABILITY.md`.
 
 - [x] Paste the SPEC, ARCHITECTURE and ROADMAP text from the planner report. The windows-sys line in §1 gets
   `Win32_System_Performance` only (D1); `Win32_System_ProcessStatus` is not added (D2 is conditional, see T05).
 - [x] Add one "Accepted gap: planned in M11-Tnn" line per S-VM id under "Accepted gaps" in `docs/product/TRACEABILITY.md`:
   S-VM-1→T08, S-VM-2→T09, S-VM-3→T09, S-VM-4→T05, S-VM-5→T02, S-VM-6→T11, S-VM-7→T07, S-VM-8→T21, S-VM-9→T16,
   S-VM-10→T17, S-VM-11→T18, S-VM-12→T19, S-VM-13→T20, S-VM-14→T23.
+- [x] Fix round 1 (19/11/2026): the owner of the probe process (T06, T15), the type lists and return types (ARCHITECTURE
+  §13.2, §13.3), complete file lists, one label ("đã dừng"), a consistent ∥M10 column, the stale text (SPEC S-SE-1, ROADMAP
+  "Sau v1", ARCHITECTURE §2) and the ROADMAP letter D.
 - [x] **Failing tests:** none (docs). `node scripts/traceability.mjs --check` is the red test: with §19 in the SPEC and no gap
   lines it fails with "Requirements without a test: S-VM-1 … S-VM-14".
 - [x] **Verify:** `node scripts/traceability.mjs` (regenerates the table), then `node scripts/traceability.mjs --check` exits 0.
@@ -213,7 +224,7 @@ row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this 
 **Depends:** T00. **∥M10:** yes.
 
 **Probes** (ARCHITECTURE §13.1): `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetLogicalDrives` + `GetDiskFreeSpaceExW`,
-`GetTickCount64`. The types of §13.2 (`Sample`, `DiskUsage`, …) live in `monitor/mod.rs`.
+`GetTickCount64`. The types of §13.2 live in `monitor/mod.rs`; T01 adds `Sample` and `DiskUsage`.
 
 - [ ] **Failing tests:** (`monitor/local.rs`)
   - `cpu_percent_from_deltas` (a table; a zero tick delta gives `None`);
@@ -225,14 +236,23 @@ row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this 
 
 ### Task M11-T02 (R): Local host info, WSL version, .wslconfig, docker info
 
-**Files:** `crates/ac-core/src/monitor/info.rs` (new), `crates/ac-core/src/hosts.rs` (`decode_wsl_output`, `pub(crate)`).
+**Files:**
+- `crates/ac-core/src/monitor/info.rs` (new);
+- `crates/ac-core/src/monitor/mod.rs` (`pub mod info;` and the types below);
+- `crates/ac-core/src/hosts.rs`: the UTF-16LE decode is inline in `parse_wsl_list` (no `decode_wsl_output` exists at
+  363dc33); extract it into a `pub(crate)` helper named `decode_wsl_output`, and `parse_wsl_list` keeps its signature and tests.
 
 **Depends:** T01. **∥M10:** yes.
 
-> NOTE (T00, read at 363dc33): `hosts.rs` has no `decode_wsl_output`. The UTF-16LE decode is inline in `parse_wsl_list`
-> (with the private `looks_like_utf16le`). The dev decides how to expose it as `pub(crate) decode_wsl_output`.
-
-**Interfaces:** `HostInfo` (ARCHITECTURE §13.2) and its `Virt`, `WslConfig`, `DockerInfo`. S-VM-5 says what they hold:
+**Interfaces:** `HostInfo` (ARCHITECTURE §13.2) and its `Virt`, `WslConfig` and `DockerInfo` (planner-level fields: the dev may
+refine them in this block before the red tests):
+```rust
+pub enum Virt { BareMetal, HyperV, Vmware, VirtualBox, KvmQemu, Wsl2, Container, Unknown }   // snake_case
+pub struct WslConfig { pub memory_mb: Option<u64>, pub processors: Option<u32>, pub swap_mb: Option<u64>, pub networking_mode: Option<String> }
+pub struct DockerContainer { pub name: String, pub cpu_limit: Option<f32>, pub mem_limit_mb: Option<u64> }
+pub struct DockerInfo { pub engine_cpus: Option<u32>, pub engine_mem_mb: Option<u64>, pub containers: Vec<DockerContainer> }
+```
+S-VM-5 says what they hold:
 - OS name / version / build, kernel (WSL / SSH / Docker), CPU model, logical cores, RAM total, uptime, primary IP
   (stdlib `UdpSocket::connect`, no packet);
 - virtualization: "Máy thật", "Hyper-V", "VMware", "VirtualBox", "KVM/QEMU", "WSL2", "Container", from `core::arch` cpuid and
@@ -250,8 +270,8 @@ row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this 
 
 ### Task M11-T03 (R): PDH per-core CPU and network rates
 
-**Files:** `crates/ac-core/src/monitor/pdh.rs` (new), `crates/ac-core/Cargo.toml` (windows-sys features: add
-`Win32_System_Performance`, D1).
+**Files:** `crates/ac-core/src/monitor/pdh.rs` (new), `crates/ac-core/src/monitor/mod.rs` (`pub mod pdh;`),
+`crates/ac-core/Cargo.toml` (windows-sys features: add `Win32_System_Performance`, D1).
 
 **Depends:** T01, D1. **∥M10:** yes.
 
@@ -264,13 +284,18 @@ row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this 
 
 ### Task M11-T04 (R): `MonitorService`: 5 s sampler, 720-point ring, pure alerts
 
-**Files:** `crates/ac-core/src/monitor/service.rs` (new).
+**Files:** `crates/ac-core/src/monitor/service.rs` (new), `crates/ac-core/src/monitor/mod.rs` (`pub mod service;`, `HostSnapshot`,
+`HostState`, `Alert`).
 
 **Depends:** T01. **∥M10:** yes.
 
 **Interfaces:**
 - `MonitorService`: a 5 s sampler thread, a 720-point ring (one hour), watch leases.
-- `HostSnapshot` and `Alert { HighCpu, LowRam, LowDisk }` (ARCHITECTURE §13.2).
+- `HostSnapshot` and `Alert { HighCpu, LowRam, LowDisk }` (ARCHITECTURE §13.2), and `HostState` (planner-level, the dev may
+  refine it in this block before the red tests):
+  ```rust
+  pub enum HostState { Running, Stopped, Unreachable, Unknown }   // snake_case
+  ```
 - Pure alert rules (S-VM-6): CPU ≥ 90 % averaged over 60 s; free RAM below Team › min free RAM; free disk below Team › min
   free disk (`Settings.team.min_free_ram_mb`, `min_free_disk_gb`).
 
@@ -284,7 +309,8 @@ row, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-resources.md` (this 
 ### Task M11-T05 (R): Per-tree usage (job accounting)
 
 **Files:** `crates/ac-core/src/proc.rs` (`JobGuard::usage`), `crates/ac-core/src/pty.rs` (`usage_all`),
-`crates/ac-core/src/agents/process.rs`, `crates/ac-core/src/sessions/runtime_chat/mod.rs` (accessor).
+`crates/ac-core/src/agents/process.rs`, `crates/ac-core/src/sessions/runtime_chat/mod.rs` (accessor),
+`crates/ac-core/src/monitor/mod.rs` (`SessionUsage`).
 
 **Depends:** T04, M10-T15 + M10-T24 merged. **∥M10:** no.
 
@@ -305,25 +331,38 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 
 **Review:** `SAFETY` comments on the job-object calls and structs; no new process leaks.
 
-### Task M11-T06 (R): `monitor::remote` parsers, probe script, `wsl -l -v`, docker stats
+### Task M11-T06 (R): `monitor::remote`: parsers, probe script, the WSL / Docker probe process, `wsl -l -v`, docker stats
 
-**Files:** `crates/ac-core/src/monitor/remote.rs` (new), `crates/ac-core/src/hosts.rs` (hide `docker-desktop*`).
+**Files:**
+- `crates/ac-core/src/monitor/remote.rs` (new);
+- `crates/ac-core/src/monitor/mod.rs` (`pub mod remote;`);
+- `crates/ac-core/src/monitor/service.rs` (the lease hook: start and stop the probe process of a host, see below);
+- `crates/ac-core/src/hosts.rs` (hide `docker-desktop*`).
 
 **Depends:** T04. **∥M10:** yes.
 
-> NOTE (T00, read at 363dc33): the report names no task that starts the long-lived per-host probe process (S-VM-7). T06 holds
-> the constant script and the parsers, T15 creates `host_argv`, and T04, T06 and T07 come before T15.
-
-**Interfaces:** a constant probe script and pure parsers for `/proc`, `df`, `ss` and docker output (ARCHITECTURE §13.1);
-the state of a WSL distro from `wsl -l -v` (UTF-16). A Stopped distro is never probed, and `docker-desktop*` distros are
-hidden.
+**Interfaces:**
+- A constant probe script and pure parsers for `/proc`, `df`, `ss` and docker output (ARCHITECTURE §13.1).
+- The state of a WSL distro from `wsl -l -v` (UTF-16). A Stopped distro is never probed, and `docker-desktop*` distros are hidden.
+- **The long-lived probe process of a host (S-VM-7) is owned by this task, for WSL and Docker only.**
+  - It builds its argv with a minimal private builder in `monitor/remote.rs`:
+    `wsl.exe -d <distro> --exec <argv>` for WSL and `docker exec <name> <argv>` for Docker. No shell; the target must match
+    `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (ARCHITECTURE §13.4); the script is the constant script above.
+  - It starts through `proc::cmd` inside a `JobGuard` and streams its output to the parsers (a streaming process, so it does not
+    go through `run_capture`).
+  - Its lifetime follows the 30 s watch leases of T04 (S-VM-7): started on the first lease, stopped 30 s after the last one.
+  - **SSH is not in this task.** M11-T15 adds SSH probing and replaces this builder with `host_argv`.
 
 - [ ] **Failing tests:**
   - `parse_proc_stat/meminfo/df/net_dev/uptime/ss` (one test per parser);
   - `wsl_lv_states_utf16`;
   - `stopped_distro_never_probed`;
-  - `docker_stats_json`.
+  - `docker_stats_json`;
+  - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex` (names proposed by T00; the dev may rename
+    them in this block before the red tests).
 - [ ] **Verify:** `cargo test -p ac-core --all-features monitor::remote hosts`; `npm run check`.
+
+**Review:** no shell in the probe argv; a target that fails the regex never reaches a process.
 
 ### Task M11-T07 (R): Monitor IPC, `Core.monitor`, status bar setting
 
@@ -355,7 +394,7 @@ hidden.
 **Files:** `ui/src/features/statusbar/StatusBar.tsx`, `ui/src/features/statusbar/MonitorChips.tsx` (new),
 `ui/src/state/monitor.ts` (new), `ui/src/ui/Sparkline.tsx` (new, hand-written SVG), `ui/src/i18n/settings/vm08.{vi,en}.ts` (new).
 
-**Depends:** T07. **∥M10:** yes.
+**Depends:** T07. **∥M10:** no (waits for T07, which waits for M10-T16/T23).
 
 **Behaviour (S-VM-1):**
 - Status bar, right: "CPU n% · RAM used/total GB · Đĩa n GB trống" for this computer (disk = the drive of the worktree root).
@@ -373,7 +412,7 @@ hidden.
 **Files:** `ui/src/features/sidebar/HostsSection.tsx`, `ui/src/features/hosts/HostPanel.tsx` (new),
 `ui/src/i18n/settings/vm09.{vi,en}.ts` (new).
 
-**Depends:** T08. **∥M10:** yes.
+**Depends:** T08. **∥M10:** no (waits for T08).
 
 **Behaviour:**
 - S-VM-2: each Hosts row shows live CPU % and RAM %; a stopped WSL distro or stopped Docker shows "đã dừng" and is never
@@ -393,7 +432,7 @@ hidden.
 
 **Files:** `ui/src/features/details/DetailsPane.tsx`, `ui/src/i18n/settings/vm10.{vi,en}.ts` (new).
 
-**Depends:** T05, T07. **∥M10:** yes.
+**Depends:** T05, T07. **∥M10:** no (waits for T05 and T07).
 
 **Behaviour (S-VM-4):** the session's CPU % and RAM over its whole process tree, in Details (and in the host panel). A remote
 session shows "—".
@@ -443,19 +482,28 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 **Files:**
 - `crates/ac-core/src/db/migrations/00NN_hosts_remote.sql` (new; **NN = the next free number when T14 runs: 0019 or later,
   never 0018**);
+- `crates/ac-core/src/db/mod.rs` (registers the migration: `M::up(include_str!("migrations/…"))`);
 - `crates/ac-core/src/hosts.rs` → `crates/ac-core/src/hosts/mod.rs`;
 - `crates/ac-core/src/model.rs` (`HostKind`, `Host`);
 - `src-tauri/src/commands/hosts.rs`, `src-tauri/src/main.rs`;
-- `ui/src/ipc/{api,tauri,fake,seed}.ts`.
+- `ui/src/ipc/{api,tauri,fake,seed}.ts`;
+- the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T12; after M10-T23. **∥M10:** no. **Flags:** security review, migration / DB.
 
-> NOTE (T00, read at 363dc33): migrations are registered in `crates/ac-core/src/db/mod.rs`
-> (`M::up(include_str!("migrations/…"))`), which the report's file list omits. The highest migration on `main` is 0017.
+> NOTE (T00, read at 363dc33): the highest migration on `main` is 0017.
 
 **Interfaces:**
 - The migration adds: host kind ssh / docker, `target`, `work_root`, and `project_hosts`.
-- IPC (ARCHITECTURE §13.3): `hosts_add_ssh(alias)`, `hosts_add_docker(container)`, `host_update(id, patch)`, `ssh_aliases()`.
+- `HostKind` gains `Ssh` and `Docker`, and `Host` gains `target` and `work_root` (planner-level: the dev may refine them in
+  this block before the red tests; `Host` is `{ id, kind, name, distro, enabled }` at 363dc33):
+  ```rust
+  pub enum HostKind { Local, Wsl, Ssh, Docker }   // snake_case
+  pub struct Host { pub id: String, pub kind: HostKind, pub name: String, pub distro: Option<String>, pub enabled: bool,
+                    pub target: Option<String>, pub work_root: Option<String> }
+  ```
+- IPC (ARCHITECTURE §13.3): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`,
+  `ssh_aliases() -> Vec<String>`.
 - `ssh_aliases()` reads `Host` lines of `~/.ssh/config` only, with no wildcards.
 - A `target` (SSH alias, container name) matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`. An alias that starts with `-` would
   become `-oProxyCommand`.
@@ -469,11 +517,14 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 
 **Review:** security (alias / container name); migration on a database that has rows.
 
-### Task M11-T15 (R): `hosts/exec.rs`, `host_argv` and `sh_quote`
+### Task M11-T15 (R): `hosts/exec.rs`, `host_argv` and `sh_quote`, SSH probing
 
-**Files:** `crates/ac-core/src/hosts/exec.rs` (new).
+**Files:**
+- `crates/ac-core/src/hosts/exec.rs` (new);
+- `crates/ac-core/src/hosts/mod.rs` (`pub mod exec;`);
+- `crates/ac-core/src/monitor/remote.rs` (SSH probing; T06's private argv builder is replaced by `host_argv`).
 
-**Depends:** T14. **∥M10:** not stated (the table says `SEC` only). **Flags:** security review.
+**Depends:** T14, T06. **∥M10:** no. **Flags:** security review.
 
 **Interfaces** (ARCHITECTURE §13.4): `host_argv`, `sh_quote`.
 - WSL: `wsl.exe -d D --cd C --exec …`; Docker: `docker exec -w C name …` (no shell).
@@ -481,27 +532,45 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - The target matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`; the probe script is a constant; user and agent text is never
   spliced into a script.
 
+**Probe step (after `host_argv` is green):**
+- SSH probing: the long-lived probe process of T06 also starts for an SSH host, with its argv from `host_argv` and the same
+  constant script (S-VM-7: BatchMode, no prompt, no credential file read).
+- Replace T06's private WSL / Docker argv builder with `host_argv`, so that one builder is left. T06's `probe_argv_wsl_no_shell`,
+  `probe_argv_docker_no_shell` and `probe_target_regex` go with the builder: `wsl_uses_exec_no_shell`, `docker_exec_no_shell`
+  and T14's `target_rejects_dash_space_meta` cover the same rules.
+
 - [ ] **Failing tests:**
   - `sh_quote_injection_table`;
   - `wsl_uses_exec_no_shell`;
   - `ssh_batchmode_and_double_dash`;
-  - `docker_exec_no_shell`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features hosts::exec`; `npm run check`.
+  - `docker_exec_no_shell`;
+  - `probe_uses_host_argv` (the probe argv of a WSL, a Docker and an SSH host equal the output of `host_argv`; no other
+    builder is left in `monitor/remote.rs`).
+- [ ] **Verify:** `cargo test -p ac-core --all-features hosts::exec probe_uses_host_argv`; `npm run check`.
 
-**Review:** security (remote argv).
+**Review:** security (remote argv); a grep shows `host_argv` is the only builder of a remote argv.
 
 ### Task M11-T16 (R): Preflight
 
-**Files:** `crates/ac-core/src/hosts/preflight.rs` (new).
+**Files:**
+- `crates/ac-core/src/hosts/preflight.rs` (new);
+- `crates/ac-core/src/hosts/mod.rs` (`pub mod preflight;`);
+- `crates/ac-core/src/monitor/mod.rs` (`Preflight`, `SignedIn`);
+- `src-tauri/src/commands/hosts.rs` (`host_preflight`), `src-tauri/src/main.rs`;
+- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_preflight`);
+- the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T15. **∥M10:** no.
 
-> NOTE (T00): the report lists no file for the `host_preflight` command. AGENTS.md: every new command gets its FakeApi in
-> the same task (`ui/src/ipc/{api,tauri,fake,seed}.ts`, `src-tauri/src/commands/hosts.rs`, `main.rs`).
-
 **Interfaces:** `host_preflight(id) -> Preflight` (ARCHITECTURE §13.3). S-VM-9, per host: reachable, git, claude, codex
 (versions), signed in, tmux, free disk of the work folder. A session cannot be created on a host whose preflight fails,
-and the reason is shown. A timeout fails closed.
+and the reason is shown. A timeout fails closed. The fields are planner-level: the dev may refine them in this block before
+the red tests.
+```rust
+pub struct SignedIn { pub claude: Option<bool>, pub codex: Option<bool> }
+pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String>, pub claude: Option<String>, pub codex: Option<String>,
+                       pub signed_in: SignedIn, pub tmux: Option<String>, pub free_disk_gb: Option<f32>, pub reason: Option<String> }
+```
 
 - [ ] **Failing tests:** (`// S-VM-9`)
   - `parse_preflight_output` (the T12 fixture);
@@ -531,14 +600,12 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 ### Task M11-T18 (R): Remote Terminal session, tmux and reconnect
 
 **Files:** `crates/ac-core/src/sessions/terminal.rs`, `crates/ac-core/src/sessions/hooks/lifecycle.rs`,
-`src-tauri/src/commands/sessions.rs` (`session_reconnect`).
+`src-tauri/src/commands/sessions.rs` (`session_reconnect`), `src-tauri/src/main.rs`,
+`ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `session_reconnect`).
 
 **Depends:** T16, T17, M10-T24. **∥M10:** no. **Flags:** security review.
 
-> NOTE (T00): the report lists no `ui/src/ipc/*` files for the new `session_reconnect(id)` command. AGENTS.md: its FakeApi
-> belongs to this task.
-
-**Interfaces:** `session_reconnect(id)`. S-VM-11:
+**Interfaces:** `session_reconnect(id) -> ()` (ARCHITECTURE §13.3). S-VM-11:
 - a remote Terminal session runs inside tmux named `ac-<id8>`;
 - a dropped connection shows "Mất kết nối" with "Kết nối lại", which re-attaches;
 - after the app restarts, such a session offers "Kết nối lại" and is never re-attached by itself;
@@ -555,14 +622,22 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 
 ### Task M11-T19 (R): Listening ports and port forward
 
-**Files:** `crates/ac-core/src/hosts/ports.rs` (new), `src-tauri/src/commands/hosts.rs`.
+**Files:**
+- `crates/ac-core/src/hosts/ports.rs` (new);
+- `crates/ac-core/src/hosts/mod.rs` (`pub mod ports;`);
+- `crates/ac-core/src/monitor/mod.rs` (`ListeningPort`);
+- `src-tauri/src/commands/hosts.rs`, `src-tauri/src/main.rs`;
+- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_ports`, `port_forward`, `port_forward_stop`);
+- the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
-**Depends:** T15. **∥M10:** not stated (the table says `SEC` only). **Flags:** security review.
-
-> NOTE (T00): the report lists no `ui/src/ipc/*` files for the new commands. AGENTS.md: their FakeApi belongs to this task.
+**Depends:** T15. **∥M10:** no. **Flags:** security review.
 
 **Interfaces** (ARCHITECTURE §13.3): `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`,
-`port_forward_stop(id, port)`. S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhost:<port>`:
+`port_forward_stop(id, port) -> ()`. `ListeningPort` is planner-level: the dev may refine it in this block before the red tests.
+```rust
+pub struct ListeningPort { pub port: u16, pub address: String, pub process: Option<String> }
+```
+S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhost:<port>`:
 - WSL: directly;
 - SSH: through a forward bound to 127.0.0.1 that ends with the app;
 - Docker: published ports only.
@@ -579,7 +654,7 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 
 **Files:** `crates/ac-core/src/open.rs`.
 
-**Depends:** T15. **∥M10:** not stated (the table says `SEC` only). **Flags:** security review.
+**Depends:** T15. **∥M10:** no. **Flags:** security review.
 
 **Interfaces:** S-VM-13: "Mở trong VS Code" opens the worktree with VS Code Remote (WSL / SSH / attached container); "Terminal
 nhanh" opens a Blank Terminal session on the host. The accessor names are the planner's proposals; the dev reads `open.rs`
@@ -594,7 +669,7 @@ first.
 
 **Files:** `ui/src/features/settings/panes/hosts/index.tsx`, `ui/src/i18n/settings/vm21.{vi,en}.ts` (new).
 
-**Depends:** T14, T16. **∥M10:** yes.
+**Depends:** T14, T16. **∥M10:** no (waits for T14, which waits for M10-T23).
 
 **Behaviour (S-VM-8):** enable a detected WSL distro; add an SSH host by its alias from `~/.ssh/config`; add a running Docker
 container; each has a work folder on the host; remove only deletes the row. A host shows its preflight result (S-VM-9).
@@ -608,9 +683,6 @@ container; each has a work folder on the host; remove only deletes the row. A ho
 `ui/src/features/chat/ChatHeader.tsx`, `ui/src/i18n/settings/vm22.{vi,en}.ts` (new).
 
 **Depends:** T18–T21. **∥M10:** no.
-
-> NOTE (T00, read at 363dc33): the report says `SessionHeader*`. No such file exists; the session header is
-> `ui/src/features/chat/ChatHeader.tsx`.
 
 **Behaviour:**
 - the create dialog picks the host (only enabled hosts, S-CW-2);

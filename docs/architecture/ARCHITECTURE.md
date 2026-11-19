@@ -61,7 +61,8 @@ agent-console/
     src/git/worktree.rs       add/remove/list worktrees, branch naming
     src/git/status.rs         porcelain v2 parser
     src/git/diff.rs           diff text per file
-    src/hosts.rs              Host detection (local, WSL distros), command wrapping
+    src/hosts/mod.rs          Host detection (local, WSL distros; M11: ssh, docker), command wrapping
+    src/hosts/exec.rs         host_argv, sh_quote (M11)
     src/projects.rs           ProjectService (add/scan/group/clone/create/remove)
     src/names.rs              creature names, slugify, branch names
     src/sessions/mod.rs       SessionService (create/delete/list/update, state machine)
@@ -646,7 +647,16 @@ pub struct HostSnapshot { pub host_id: String, pub state: HostState /* running|s
 pub enum Alert { HighCpu, LowRam, LowDisk }   // snake_case
 pub struct SessionUsage { pub session_id: String, pub cpu_pct: f32, pub ram_mb: u64, pub processes: u32 }
 pub struct HostInfo { pub os: String, pub kernel: Option<String>, pub cpu_model: Option<String>, pub cores: u32, pub ram_total_mb: u64, pub ip: Option<String>, pub virt: Virt, pub wsl_version: Option<String>, pub wslconfig: Option<WslConfig>, pub docker: Option<DockerInfo> }
+pub enum HostState { Running, Stopped, Unreachable, Unknown }   // snake_case
+pub enum Virt { BareMetal, HyperV, Vmware, VirtualBox, KvmQemu, Wsl2, Container, Unknown }   // snake_case
+pub struct WslConfig { pub memory_mb: Option<u64>, pub processors: Option<u32>, pub swap_mb: Option<u64>, pub networking_mode: Option<String> }
+pub struct DockerContainer { pub name: String, pub cpu_limit: Option<f32>, pub mem_limit_mb: Option<u64> }
+pub struct DockerInfo { pub engine_cpus: Option<u32>, pub engine_mem_mb: Option<u64>, pub containers: Vec<DockerContainer> }
+pub struct SignedIn { pub claude: Option<bool>, pub codex: Option<bool> }
+pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String>, pub claude: Option<String>, pub codex: Option<String>, pub signed_in: SignedIn, pub tmux: Option<String>, pub free_disk_gb: Option<f32>, pub reason: Option<String> }
+pub struct ListeningPort { pub port: u16, pub address: String, pub process: Option<String> }
 ```
+The fields of `HostState`, `Virt`, `WslConfig`, `DockerInfo` (with `DockerContainer`), `Preflight` (with `SignedIn`) and `ListeningPort` are planner-level: the task that adds each may refine them in its Interfaces block before its red tests. The `Virt` values are those of S-VM-5.
 
 ### 13.3 IPC
 - `monitor_snapshot() -> Vec<HostSnapshot>`;
@@ -655,12 +665,14 @@ pub struct HostInfo { pub os: String, pub kernel: Option<String>, pub cpu_model:
 - `host_info(host_id) -> HostInfo`;
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
-Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias)`, `hosts_add_docker(container)`, `host_update(id, patch)`, `ssh_aliases()`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port)`, `session_reconnect(id)`.
+Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `session_reconnect(id) -> ()`.
+
+`Host` (`model.rs`) gains kinds `ssh` and `docker`, and the fields `target` and `work_root` (M11-T14).
 
 No new event: the UI pulls every 5 s, only while visible (`window-visible` + `document.hidden`).
 
 ### 13.4 Remote exec rules
-- Everything goes through `host_argv`.
+- Everything goes through `host_argv`. One exception until M11-T15: the long-lived probe process (M11-T06) builds its WSL (`wsl.exe -d <distro> --exec <argv>`) and Docker (`docker exec <name> <argv>`) argv with a minimal private builder (no shell, same target regex); M11-T15 adds SSH probing and replaces that builder with `host_argv`.
 - WSL: `wsl.exe -d D --cd C --exec …`; Docker: `docker exec -w C name …` (no shell).
 - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- alias <each arg single-quoted>`.
 - A host target (SSH alias, container name) must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
