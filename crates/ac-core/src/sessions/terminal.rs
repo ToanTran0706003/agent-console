@@ -686,6 +686,7 @@ mod tests {
             effort: None,
             context_usage: None,
             cost_usd: None,
+            team: None,
         }
     }
 

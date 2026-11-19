@@ -20,6 +20,111 @@ const permRes = (request_id: string, decision: "allow" | "deny") =>
   at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false });
 const tools = (b: Block | undefined) => b as Extract<Block, { kind: "tools" }>;
 
+// S-TEAM-2
+test.each([true, false])("step-only task keeps tool_finished fallback (ok=%s)", ok => {
+  const started = tool("agent", "Agent");
+  const step = at({ type: "task_step", task_id: "agent", id: "step", tool: "Read", text: "file.ts", ok: null });
+  const finished = done("agent", ok);
+  const blocks = groupTranscript([
+    started,
+    step,
+    finished,
+  ]);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]).toMatchObject({ kind: "task", status: ok ? "completed" : "failed", latestSeq: finished.seq });
+});
+
+// S-TEAM-2
+test("a reused task id creates a new card owned by the new launch", () => {
+  const started = (run_id: string) => at({ type: "session_started", agent_ref: "r", model: null, run_id });
+  const task = () => at({ type: "task_started", id: "reused", description: "Read files", agent_type: null, background: true });
+  const oldStart = started("1");
+  const oldTask = task();
+  const oldExit = at({ type: "exited", code: 0, run_id: "1" });
+  const newStart = started("2");
+  const newTask = task();
+  const step = at({ type: "task_step", task_id: "reused", id: "call", tool: "Read", text: "file.ts", ok: null });
+  const items = [oldStart, oldTask, oldExit, newStart, newTask, step];
+  const cards = (blocks: Block[]) => blocks.filter(block => block.kind === "task");
+  expect(cards(groupTranscript(items))).toEqual([
+    expect.objectContaining({ item: oldTask, status: "stopped", latestSeq: oldExit.seq, steps: [] }),
+    expect.objectContaining({ item: newTask, status: "running", latestSeq: step.seq, steps: [
+      { id: "call", tool: "Read", text: "file.ts", ok: null },
+    ] }),
+  ]);
+  const newExit = at({ type: "exited", code: 0, run_id: "2" });
+  expect(cards(groupTranscript([...items, newExit]))).toEqual([
+    expect.objectContaining({ item: oldTask, status: "stopped", latestSeq: oldExit.seq, steps: [] }),
+    expect.objectContaining({ item: newTask, status: "stopped", latestSeq: newExit.seq, steps: [
+      { id: "call", tool: "Read", text: "file.ts", ok: null },
+    ] }),
+  ]);
+});
+
+// S-TEAM-2
+test.each(["exit", "exit then restart", "restart then late exit"])("late steps keep their original card after %s", order => {
+  const started = (run_id: string) => at({ type: "session_started", agent_ref: "r", model: null, run_id });
+  const task = (id: string) => at({ type: "task_started", id, description: id, agent_type: null, background: true });
+  const step = (id: string, ok: boolean | null) => at({ type: "task_step", task_id: "old", id, tool: ok === null ? "Read" : null, text: ok === null ? "file.ts" : "result", ok });
+  const items = [started("1"), task("old"), step("call", null)];
+  if (order === "restart then late exit") items.push(started("2"), task("new"));
+  items.push(at({ type: "exited", code: 0, run_id: "1" }));
+  if (order === "exit then restart") items.push(started("2"), task("new"));
+  items.push(step("call", true), step("late", null));
+  const latestSeq = items[items.length - 1]!.seq;
+  const grouped = groupTranscript(items);
+  expect(grouped.filter(block => block.kind === "task" && block.id === "old")).toEqual([
+    expect.objectContaining({ status: "stopped", latestSeq, steps: [
+      { id: "call", tool: "Read", text: "file.ts", ok: true },
+      { id: "late", tool: "Read", text: "file.ts", ok: null },
+    ] }),
+  ]);
+  items.push(at({ type: "exited", code: 0, run_id: "2" }));
+  expect(groupTranscript(items).filter(block => block.kind === "task" && block.id === "old"))
+    .toEqual([expect.objectContaining({ status: "stopped", latestSeq })]);
+});
+
+// S-TEAM-2
+test("task_steps_stay_inside_their_card", () => {
+  const task_id = "toolu_019uNLTzhE7DrZhsZgQxouHY";
+  const id = "toolu_01Wkp5GvJcVGFrfmGPEb34HV";
+  const before = tool("lead-before", "Read"), after = tool("lead-after", "Read");
+  const blocks = groupTranscript([
+    before,
+    at({ type: "task_started", id: task_id, description: "List files", agent_type: "general-purpose", background: false }),
+    at({ type: "task_step", task_id, id, tool: "Bash", text: "ls -la", ok: null }),
+    at({ type: "task_step", task_id, id, tool: null, text: "total 77", ok: true }),
+    after,
+  ]);
+  expect(blocks).toMatchObject([
+    { kind: "tools", items: [before] },
+    { kind: "task", id: task_id, steps: [{ id, tool: "Bash", text: "ls -la", ok: true }] },
+    { kind: "tools", items: [after] },
+  ]);
+  expect(blocks).toHaveLength(3);
+  expect(blocks.filter(b => b.kind === "tools").flatMap(b => b.items).some(i => i.event.type === "task_step")).toBe(false);
+});
+
+// S-TEAM-2
+test("steps arriving first create their card and preserve first appearance and call text", () => {
+  const step = (id: string, tool: string | null, text: string, ok: boolean | null) =>
+    at({ type: "task_step", task_id: "early", id, tool, text, ok });
+  const blocks = groupTranscript([
+    tool("early", "PowerShell"),
+    step("call", null, "result first", false),
+    step("text", null, "Considering files", null),
+    step("call", "Read", "orders.ts", null),
+    step("call", "Write", "ignored duplicate", null),
+    step("call", null, "result", true),
+  ]);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]).toMatchObject({ kind: "task", steps: [
+    { id: "call", tool: "Read", text: "orders.ts", ok: true },
+    { id: "text", tool: null, text: "Considering files", ok: null },
+  ] });
+  expect(groupTranscript([at({ type: "task_progress", id: "empty", description: "Waiting" })])[0]).toMatchObject({ steps: [] });
+});
+
 test("groups consecutive tools with counts", () => {
   const b = groupTranscript([user("hi"), tool("t1", "Bash"), done("t1", true), tool("t2", "Write"), done("t2", false), fileChanged("t3", "a.ts"), assistant("m:0", "ok"), turnDone()]);
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant"]);

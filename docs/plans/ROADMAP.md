@@ -116,7 +116,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 ### M10 — Nhóm agent
 - [x] M10-T00 Docs: SPEC §18 S-TEAM, ARCHITECTURE §12, plan, accepted gaps
 - [x] M10-T01 `AgentEvent::TaskStep`: giữ từng bước của sub-agent (Claude Chat)
-- [ ] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
+- [x] M10-T02 Migration 0017 `team_role`/`team_lead_id`, cờ nhóm khi tạo, chặn bypass cho worker, khôi phục không tự chạy lại worker
 - [ ] M10-T03 UI hàng "Cần bạn" chung trên thanh tiêu đề (A/D/N)
 - [ ] M10-T04 Cài đặt nhóm, "hỏi trước khi tạo worker" theo dự án, `PendingPermission.risky`
 - [ ] M10-T05 UI bước sống trong thẻ sub-agent
@@ -127,7 +127,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M10-T10 `team::mcp` JSON-RPC thuần + 5 công cụ
 - [ ] M10-T11 `team::http` cổng loopback + token (review bảo mật)
 - [ ] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
-- [ ] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
+- [x] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
 - [ ] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
 - [ ] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
 - [ ] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi

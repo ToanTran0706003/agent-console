@@ -12,6 +12,7 @@ use ac_core::settings::SettingsService;
 use ac_core::CoreError;
 
 struct World {
+    db: Arc<Db>,
     svc: Arc<SessionService>,
     settings: Arc<SettingsService>,
     sink: Arc<RecordingSink>,
@@ -27,7 +28,7 @@ fn world() -> World {
     let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
     HostService::new(db.clone()).ensure_local().unwrap();
     let svc = SessionService::new(
-        db,
+        db.clone(),
         sink.clone(),
         Arc::new(NoopRuntime),
         settings.clone(),
@@ -41,12 +42,52 @@ fn world() -> World {
         .unwrap()
         .remove(0);
     World {
+        db,
         svc,
         settings,
         sink,
         project,
         _dir: dir,
     }
+}
+
+// S-TEAM-6
+#[test]
+fn worker_refuses_bypass() {
+    let w = world();
+    let lead = create(&w, AgentKind::Claude, SessionMode::Chat);
+    for agent in [AgentKind::Claude, AgentKind::Codex] {
+        let worker = create(&w, agent, SessionMode::Chat);
+        w.db.conn()
+            .execute(
+                "UPDATE sessions SET team_role='worker', team_lead_id=?2 WHERE id=?1",
+                rusqlite::params![worker.id, lead.id],
+            )
+            .unwrap();
+        let before = w.sink.events().len();
+        assert!(
+            matches!(w.svc.set_permission_mode(&worker.id, PermissionMode::Bypass), Err(CoreError::Invalid(text)) if text == "a team worker never runs in bypass")
+        );
+        assert_eq!(
+            w.svc.get(&worker.id).unwrap().permission_mode,
+            PermissionMode::Ask
+        );
+        assert_eq!(w.sink.events().len(), before);
+        assert_eq!(
+            w.svc
+                .set_permission_mode(&worker.id, PermissionMode::AcceptEdits)
+                .unwrap()
+                .permission_mode,
+            PermissionMode::AcceptEdits
+        );
+    }
+    assert_eq!(
+        w.svc
+            .set_permission_mode(&lead.id, PermissionMode::Bypass)
+            .unwrap()
+            .permission_mode,
+        PermissionMode::Bypass
+    );
 }
 
 fn create(w: &World, agent: AgentKind, mode: SessionMode) -> Session {
