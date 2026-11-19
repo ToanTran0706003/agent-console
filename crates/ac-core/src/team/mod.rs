@@ -729,8 +729,7 @@ impl TeamService {
                     None => empty_reply(202),
                 },
                 Route::Hook => hooks::on_hook(&team, lead_id, &body),
-                // Terminal notifications are M10-T25.
-                Route::Notify => empty_reply(404),
+                Route::Notify => team.on_notify(lead_id, &body),
             }
         });
         let started = LoopbackServer::start(&self.rt, self.tokens.clone(), handler)?;
@@ -739,6 +738,35 @@ impl TeamService {
         drop(server);
         self.start_ticker();
         Ok(port)
+    }
+
+    fn on_notify(&self, session_id: &str, body: &[u8]) -> HttpReply {
+        if body.len() > 1024 * 1024 {
+            return empty_reply(413);
+        }
+        let payload: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value @ serde_json::Value::Object(_)) => value,
+            _ => return empty_reply(400),
+        };
+        if self.is_stopped() {
+            return empty_reply(503);
+        }
+        if self.sessions.get(session_id).is_err() {
+            return empty_reply(404);
+        }
+        let Some(message) = payload["last-assistant-message"].as_str() else {
+            return empty_reply(200);
+        };
+        if payload.get("type").is_some_and(|kind| kind.as_str() != Some("agent-turn-complete")) {
+            return empty_reply(200);
+        }
+        // ponytail: these field names and the title-thread filter need T27's live check.
+        match self.sessions.append_event(session_id, AgentEvent::AssistantText {
+            id: crate::ids::new_id(), text: message.into(),
+        }) {
+            Ok(_) => empty_reply(200),
+            Err(_) => empty_reply(500),
+        }
     }
 
     fn start_ticker(&self) {

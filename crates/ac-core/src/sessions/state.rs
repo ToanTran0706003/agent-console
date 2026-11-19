@@ -3,6 +3,7 @@ use crate::model::SessionState;
 
 #[derive(Debug)]
 pub enum StateInput<'a> {
+    Codex(super::terminal::CodexOsc),
     Spawned,
     TerminalReady,
     Agent(&'a AgentEvent),
@@ -17,6 +18,13 @@ pub enum StateInput<'a> {
 pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
     use SessionState::*;
     match (current, ev) {
+        (Starting | Working | WaitingInput | NeedsPermission | Done | Error, StateInput::Codex(state)) => {
+            match state {
+                super::terminal::CodexOsc::Working => Working,
+                super::terminal::CodexOsc::Blocked => NeedsPermission,
+                super::terminal::CodexOsc::Done | super::terminal::CodexOsc::Idle => WaitingInput,
+            }
+        }
         (Starting | Working | WaitingInput, StateInput::Agent(AgentEvent::Notice { text }))
             if text == "notice.team_trust" =>
         {

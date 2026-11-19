@@ -622,6 +622,36 @@ mod tests {
         (core, dir, lead)
     }
 
+    // S-TEAM-12
+    #[test]
+    fn codex_worker_working_osc_ends_delivering() {
+        use crate::model::{AgentKind, PermissionMode, SessionMode, SessionState};
+        let (core, _dir, lead) = core_lead();
+        let worker = core.sessions.create_worker(CreateSessionInput {
+            project_id: lead.project_id.clone(), agent: AgentKind::Codex,
+            mode: SessionMode::Terminal, ..Default::default()
+        }, &lead.id, PermissionMode::Ask).unwrap();
+        {
+            let mut state = core.team.lock();
+            state.teams.entry(lead.id.clone()).or_default().workers.insert("w1".into(), worker.id.clone());
+            state.delivering.insert(worker.id.clone());
+        }
+        core.terminal.test_codex_worker_bytes(&worker.id, b"\x1b]7501;state=idle:app=codex\x1b\\");
+        assert!(core.team.lock().delivering.contains(&worker.id), "CR/idle must retain delivering");
+        for byte in b"\x1b]7501;state=working:app=codex\x1b\\" {
+            core.terminal.test_codex_worker_bytes(&worker.id, &[*byte]);
+        }
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+        assert_eq!(core.sessions.get(&worker.id).unwrap().state, SessionState::Working);
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        for (signal, expected) in [("blocked:app=codex:kind=permission", SessionState::NeedsPermission),
+            ("working:app=codex", SessionState::Working), ("done:app=codex", SessionState::WaitingInput)] {
+            core.terminal.test_codex_worker_bytes(&worker.id, format!("\x1b]7501;state={signal}\x1b\\").as_bytes());
+            assert_eq!(core.sessions.get(&worker.id).unwrap().state, expected);
+        }
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+    }
+
     #[test]
     fn worker_token_is_its_own_and_revoked_on_exit() {
         let (core, _dir, lead) = core_lead();
@@ -887,10 +917,14 @@ mod tests {
     }
 
     async fn exchange(port: u16, token: &str, sid: &str, body: &str) -> Vec<u8> {
+        exchange_route(port, token, "hook", sid, body).await
+    }
+
+    async fn exchange_route(port: u16, token: &str, route: &str, sid: &str, body: &str) -> Vec<u8> {
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .unwrap();
-        let request = format!("POST /hook/{sid} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let request = format!("POST /{route}/{sid} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut reply = vec![];
         tokio::time::timeout(
@@ -901,6 +935,44 @@ mod tests {
         .unwrap()
         .unwrap();
         reply
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_sets_last_message() {
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        for body in [r#"{"type":"agent-turn-complete","last-assistant-message":"first"}"#,
+            r#"{"last-assistant-message":"last"}"#,
+            r#"{"type":"title","last-assistant-message":"ignore title"}"#,
+            r#"{"type":"agent-turn-complete"}"#,
+            r#"{"last-assistant-message":42}"#] {
+            assert!(exchange_route(port, &token, "notify", &lead.id, body).await.starts_with(b"HTTP/1.1 200 "));
+        }
+        let rows = core.sessions.transcript_tail(&lead.id, 100).unwrap();
+        let messages: Vec<_> = rows.iter().filter_map(|row| match &row.event {
+            AgentEvent::AssistantText { text, .. } => Some(text.as_str()), _ => None,
+        }).collect();
+        assert_eq!(messages.last(), Some(&"last"));
+        assert!(!messages.contains(&"ignore title"));
+        for body in ["{", "[]", "null"] {
+            assert!(exchange_route(port, &token, "notify", &lead.id, body).await.starts_with(b"HTTP/1.1 400 "));
+        }
+        assert_eq!(core.team.on_notify(&lead.id, &vec![b' '; 1024 * 1024 + 1]).status, 413);
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_rejects_wrong_session_token() {
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        let body = r#"{"last-assistant-message":"message"}"#;
+        // A valid request must reach the notify handler as well as wrong-sid requests being rejected.
+        assert!(exchange_route(port, &token, "notify", &lead.id, body).await.starts_with(b"HTTP/1.1 200 "));
+        assert!(exchange_route(port, &token, "notify", "other-session", body).await.starts_with(b"HTTP/1.1 403 "));
+        assert!(exchange_route(port, "invalid", "notify", &lead.id, body).await.starts_with(b"HTTP/1.1 401 "));
     }
 
     #[tokio::test]
