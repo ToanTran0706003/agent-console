@@ -171,7 +171,7 @@ impl SessionService {
         } else {
             None
         };
-        self.create_inner(input, team, None)
+        self.create_inner(input, team, None, &|| true)
     }
 
     // Consumed by TeamService in M10-T14; deliberately unavailable over IPC.
@@ -181,6 +181,19 @@ impl SessionService {
         input: CreateSessionInput,
         lead_id: &str,
         mode: PermissionMode,
+    ) -> Result<Session> {
+        self.create_worker_if(input, lead_id, mode, &|| true)
+    }
+
+    /// `create_worker`, except that its agent starts only if `may_start` still says so in the last moment before the
+    /// spawn (M10-T15 review round 1: the user's "stop the whole team" may come after the app decided to start the
+    /// worker). When it says no, the session is created and left asleep, and nothing runs.
+    pub(crate) fn create_worker_if(
+        &self,
+        input: CreateSessionInput,
+        lead_id: &str,
+        mode: PermissionMode,
+        may_start: &dyn Fn() -> bool,
     ) -> Result<Session> {
         if mode == PermissionMode::Bypass {
             return Err(CoreError::Invalid(
@@ -193,6 +206,7 @@ impl SessionService {
                 lead_id: lead_id.into(),
             }),
             Some(mode),
+            may_start,
         )
     }
 
@@ -201,6 +215,7 @@ impl SessionService {
         input: CreateSessionInput,
         team: Option<TeamRole>,
         worker_mode: Option<PermissionMode>,
+        may_start: &dyn Fn() -> bool,
     ) -> Result<Session> {
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
@@ -400,6 +415,10 @@ impl SessionService {
                 )?;
                 return Err(error);
             }
+        }
+        // The last look before a process exists: nothing that takes time is left between it and the spawn.
+        if !may_start() {
+            return self.set_state_input(&session.id, StateInput::Slept);
         }
         if let Err(error) = self.runtime.start(&session) {
             // ChatRuntime reports its own translated spawn error. Terminal and

@@ -132,7 +132,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [x] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
 - [x] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
 - [x] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
-- [ ] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
+- [x] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
 - [ ] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
 - [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
 - [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính

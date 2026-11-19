@@ -739,14 +739,58 @@ earliest.
   - `token_budget == 0` → off.
 - **Restart:** workers already became Sleeping with `notice.team_app_closed` (T02). `status` reports them `"stopped"`.
 
-- [ ] **Failing tests:**
+**Review round 1 (CEO rulings R1-R5, then the reviewer's list):**
+- **R1** `team_send` to a worker the app put to sleep for lack of work (`ChatRuntime::idle_slept`, set by
+  `SessionRuntime::sleep_if`) wakes it through the same admission as a new worker (its lead's cap, the app's cap, memory,
+  disk, the budget); a refusal is a tool error with the reason ("worker w1 is stopped and cannot start now: …"). A worker
+  its user stopped, the lead stopped (`team_stop`), the budget pause slept or "stop the whole team" stopped stays
+  stopped ("worker w1 is stopped"). The decision is taken inside `ChatRuntime::send_gated`, under the session's
+  operation lock, so a stop cannot fall between the check and the start; the place is held until the agent runs.
+  A task handed to a new worker uses the same gate and never starts an agent.
+- **R2** `team_wait` for `any` tells each piece of news once per lead: a worker is news when its word changed or it has a
+  newer turn, error or question than the last one told (`Told`); when nothing is new the call blocks until news or the
+  cap, and then answers `{"state":"running","workers":[…]}` (every worker with its word, even when all are done). By name
+  it answers every time. What was told is forgotten when the lead's agent ends or is replaced (`State::clear_lead`) and
+  when the session is deleted (`State::forget_gone`, run by the tick).
+- **R3** a worker in error ends its process after the idle time like a finished one, and keeps its state and its error.
+- **R4** the budget pause puts the running workers to sleep once, at the step to 100% (told and remembered only after
+  every worker slept; a failure is tried again at the next tick, one team's failure does not skip the others). A worker
+  its user wakes while the team is paused keeps running; the app itself starts and wakes nothing, and sends nothing
+  (`team_send` refuses with "team paused: budget reached").
+- **R5** a worker the app put to sleep for lack of work reads `done` (not `stopped`) in `team_wait` and `team_status`, and
+  going to sleep is not news.
+- **Limits:** 4 `team_wait` calls of a lead block at once ("too many team_wait calls at once", held until the thread that
+  serves the call ends, separate from the 8 waiting requests); a worker has at most 20 messages waiting ("worker w1
+  already has 20 messages waiting").
+- **Stop vs. start:** "stop the whole team" and the end or replacement of the lead's agent start a new generation of the
+  team (`Ledger::generation`); a worker admitted under an earlier one never starts (`Conflict "the team was stopped"`, no
+  notice), checked again by `SessionService::create_worker_if` in the last moment before the agent starts.
+- **Idle sleep** looks at the session again under the runtime's lock (`updated_at` as measured, state, no message waiting);
+  one worker or one team that fails does not keep the others from it.
+- **tokens_used** reads one row of each session's transcript and the session list per call (measured, debug build, 9
+  sessions of 1000 rows: 2.2 ms per call, 0.2 ms per session; `view` 3.3 ms; the first count of 8 000 rows 65 ms): no cache.
+
+- [x] **Failing tests:**
   - `// S-TEAM-11` `wait_reports_worker_error`;
   - `wait_returns_within_cap` (51 s request → returns by 50 s with "running");
   - `send_to_unknown_handle_errors`;
   - `// S-TEAM-9` `finished_worker_process_ends`;
   - `// S-TEAM-11` `budget_pauses_team_at_100`;
   - `// S-TEAM-10` `status_after_restart_reports_stopped`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+  - Review round 1: `send_wakes_a_worker_the_app_put_to_sleep`,
+    `a_worker_the_app_put_to_sleep_still_reads_done_and_is_not_news`,
+    `a_message_does_not_wake_a_sleeping_worker_past_the_leads_cap` (`…_past_the_apps_cap`, `…_while_the_team_is_paused`),
+    `a_paused_team_sends_nothing_even_to_a_running_worker`, `a_worker_stopped_on_purpose_is_not_woken_by_a_message`,
+    `wait_for_any_worker_never_reports_the_same_news_twice`, `a_new_lead_agent_is_told_again_what_the_old_one_was_told`,
+    `an_error_worker_ends_its_process_and_keeps_its_card_and_its_error`,
+    `a_worker_the_user_woke_while_the_team_is_paused_is_left_running`, `a_lead_has_at_most_four_waits_at_a_time`,
+    `a_worker_has_at_most_twenty_messages_waiting`, `stop_all_between_the_allow_and_the_spawn_starts_nothing`,
+    `stop_all_after_a_queued_worker_was_picked_and_before_it_spawns_starts_nothing`,
+    `a_message_whose_gate_refuses_never_starts_a_sleeping_agent`; unit: `a_job_that_began_before_the_team_was_stopped_starts_nothing`,
+    `a_worker_that_changed_after_its_idle_time_was_measured_is_not_put_to_sleep`,
+    `clearing_a_lead_and_deleting_sessions_release_what_the_service_remembered`,
+    `the_tick_lets_go_of_what_it_remembered_about_a_deleted_session`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
 
 ### Task M10-T16 (R + ipc): Team commands, event, FakeApi
 
