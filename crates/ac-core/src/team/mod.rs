@@ -44,6 +44,7 @@ use crate::model::{
     TeamRole,
 };
 use crate::projects::ProjectService;
+use crate::sessions::runtime::SessionRuntime;
 use crate::sessions::runtime_chat::{ChatRuntime, Delivery};
 use crate::sessions::state::StateInput;
 use crate::sessions::SessionService;
@@ -1053,7 +1054,7 @@ impl TeamService {
     /// state and its error: only its process ends.
     fn sleep_if_idle(&self, id: &str, seen: &str) -> Result<bool> {
         let mut slept = false;
-        self.chat.sleep_idle_if(id, &mut || {
+        self.chat.sleep_if(id, &mut || {
             let worker = self.sessions.get(id)?;
             slept = worker.updated_at == seen
                 && matches!(
@@ -1267,18 +1268,28 @@ impl TeamService {
         if only_news && before.is_some_and(|told| told.word == word && told.seq == newest) {
             return Ok(None);
         }
-        let (news, seq) = self.news_of(&session.id)?;
-        let fresh = before.is_none_or(|told| told.word != word || news > told.news);
+        let (found, seq) = self.news_of(&session.id)?;
+        let fresh = before.is_none_or(|told| told.word != word || found > told.news);
+        let news = found.max(before.map_or(0, |told| told.news));
+        let told = Told { word, news, seq };
         if only_news && !fresh {
-            let news = before.map_or(news, |told| told.news);
-            self.remember(lead_id, generation, &session.id, Told { word, news, seq });
+            self.remember(lead_id, generation, &session.id, Some(before), told);
             return Ok(None);
         }
         let peek = self.sessions.peek(&session.id)?;
         let Some(mut result) = wait::wait_result(session, &peek) else {
             return Ok(None);
         };
-        self.remember(lead_id, generation, &session.id, Told { word, news, seq });
+        // Another call of this lead may have told it since `before` was read: of two calls only one tells each news.
+        if !self.remember(
+            lead_id,
+            generation,
+            &session.id,
+            only_news.then_some(before),
+            told,
+        ) {
+            return Ok(None);
+        }
         result["worker"] = json!(member.handle);
         Ok(Some(result))
     }
@@ -1305,13 +1316,26 @@ impl TeamService {
     }
 
     /// Keeps what the lead was told of a worker, unless the lead's agent was replaced (or its team stopped) since the call
-    /// began: then the next agent is told again, which is better than never.
-    fn remember(&self, lead_id: &str, generation: u64, worker_id: &str, told: Told) {
+    /// began: then the next agent is told again, which is better than never. With `expected` (what the ledger held when
+    /// the call looked at the worker) nothing is kept, and `false` is returned, if another call of the lead wrote it since.
+    fn remember(
+        &self,
+        lead_id: &str,
+        generation: u64,
+        worker_id: &str,
+        expected: Option<Option<Told>>,
+        told: Told,
+    ) -> bool {
         let mut state = self.lock();
         let ledger = state.ledger(lead_id);
-        if ledger.generation == generation {
-            ledger.reported.insert(worker_id.to_owned(), told);
+        if ledger.generation != generation {
+            return true;
         }
+        if expected.is_some_and(|expected| ledger.reported.get(worker_id).copied() != expected) {
+            return false;
+        }
+        ledger.reported.insert(worker_id.to_owned(), told);
+        true
     }
 
     /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
@@ -2937,6 +2961,88 @@ mod tests {
         assert!(state.ledgers.contains_key("running-lead"));
         // a lead's budget memory survives the end of its agent: a worker its user woke is not put to sleep again
         assert!(state.budgets.contains_key("lead"));
+    }
+
+    // S-TEAM-11
+    #[test]
+    fn of_two_waits_of_one_lead_only_one_tells_each_piece_of_news() {
+        let r = rig();
+        let team = &r.core.team;
+        let lead_id = r.lead.id.as_str();
+        let generation = team.lock().generation(lead_id);
+        let told = Told {
+            word: "done",
+            news: 3,
+            seq: 3,
+        };
+        let kept = || team.lock().ledger(lead_id).reported.get("worker").copied();
+        // two calls looked at the worker before either wrote what it told: the first one tells, the second does not
+        assert!(team.remember(lead_id, generation, "worker", Some(None), told));
+        assert!(!team.remember(
+            lead_id,
+            generation,
+            "worker",
+            Some(None),
+            Told { seq: 4, ..told }
+        ));
+        assert_eq!(kept(), Some(told));
+        // a call for the worker by name answers whatever was told before, and keeps what it told
+        let by_name = Told { seq: 5, ..told };
+        assert!(team.remember(lead_id, generation, "worker", None, by_name));
+        assert_eq!(kept(), Some(by_name));
+        // a call of an agent that was replaced since may still answer (its client is gone), but keeps nothing: the
+        // agent that took its place is told again
+        team.lock().bump(lead_id);
+        assert!(team.remember(lead_id, generation, "other", Some(None), told));
+        assert!(!team.lock().ledger(lead_id).reported.contains_key("other"));
+    }
+
+    // S-TEAM-9
+    #[test]
+    fn the_tick_lets_go_of_what_it_remembered_about_a_deleted_session() {
+        let r = rig();
+        let team = &r.core.team;
+        let worker = r
+            .core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: r.lead.project_id.clone(),
+                    ..Default::default()
+                },
+                &r.lead.id,
+                PermissionMode::AcceptEdits,
+            )
+            .unwrap();
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::TurnCompleted {
+                    duration_ms: Some(1),
+                    input_tokens: Some(3),
+                    output_tokens: Some(4),
+                    cost_usd: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(team.tokens_used(&r.lead.id).unwrap(), 7);
+        let told = Told {
+            word: "done",
+            news: 2,
+            seq: 2,
+        };
+        team.lock()
+            .ledger(&r.lead.id)
+            .reported
+            .insert(worker.id.clone(), told);
+        assert!(team.lock().counted.contains_key(&worker.id));
+        // the user deletes the worker: the next tick forgets what was counted and told of it
+        r.core.sessions.delete(&worker.id, false).unwrap();
+        team.tick().unwrap();
+        let mut state = team.lock();
+        assert!(!state.counted.contains_key(&worker.id));
+        assert!(!state.ledger(&r.lead.id).reported.contains_key(&worker.id));
     }
 
     #[test]

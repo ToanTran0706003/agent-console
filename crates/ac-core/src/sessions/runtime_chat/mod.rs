@@ -29,9 +29,9 @@ use asks::PendingAsk;
 struct AgentState {
     generation: String,
     active: bool,
-    /// The app ended this agent for lack of work (a team worker that finished its turn, `sleep_idle_if`), and nothing
-    /// has started or stopped it since: a team lead's message may start it again. Every start and every other sleep
-    /// clears it.
+    /// The app ended this agent for lack of work (`SessionRuntime::sleep_if`: a session left idle, a team worker that
+    /// finished its turn), and nothing has started or stopped it since: a team lead's message may start it again. Every
+    /// start and every other sleep clears it.
     idle_slept: bool,
     usage_account: Option<String>,
     // Outer None means never bound; Some(None) means the CLI's System default.
@@ -484,9 +484,11 @@ impl ChatRuntime {
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
     /// sleeping agent). The gate runs with the session's operation lock held, so nothing else can start, stop or send to
     /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. The gate may
-    /// look at other sessions and at the app's limits, but it must not call back into this runtime for this session.
-    /// (A session named after its first message is named even when the gate refuses; a team worker is named by the
-    /// app.)
+    /// look at other sessions and at the app's limits. It must not call a method of this runtime that takes the
+    /// session's operation lock (`send`, `sleep`, `wake`, `clear_idle_sleep`, ...), and for `Delivery::Queue`, which is
+    /// asked with the agent's state lock held too, none at all that touches this session. `Delivery::Wake` may read
+    /// `idle_slept`. (A session named after its first message is named even when the gate refuses; a team worker is
+    /// named by the app.)
     pub fn send_gated(
         &self,
         id: &str,
@@ -1019,36 +1021,8 @@ impl ChatRuntime {
         self.sleep_locked(id)
     }
 
-    /// The app ends the agent of a team worker that has nothing to do (S-TEAM-9), after `prepare` looked once more where
-    /// nothing else can send to the agent or stop it, and remembers that it was the app: a message of the team lead may
-    /// start the agent again (`idle_slept`). Any start, and any other sleep, forgets it. Otherwise as `sleep_if`.
-    pub fn sleep_idle_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
-        self.sleep_if_marking(id, prepare, true)
-    }
-
-    fn sleep_if_marking(
-        &self,
-        id: &str,
-        prepare: &mut dyn FnMut() -> Result<bool>,
-        idle: bool,
-    ) -> Result<()> {
-        let agent = self.agent(id);
-        let _operation = agent
-            .operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        {
-            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if !prepare()? {
-                return Ok(());
-            }
-            state.active = false;
-            state.idle_slept = idle;
-        }
-        self.stop_locked(id)
-    }
-
-    /// Whether the app ended this agent for lack of work (`sleep_idle_if`) and nothing has started or stopped it since.
+    /// Whether the app ended this agent for lack of work (`SessionRuntime::sleep_if`) and nothing has started or stopped
+    /// it since: a message of the team lead may start it again.
     pub fn idle_slept(&self, id: &str) -> bool {
         self.existing_agent(id).is_some_and(|agent| {
             agent
@@ -1088,7 +1062,7 @@ impl ChatRuntime {
         change()
     }
 
-    /// Puts the agent to sleep, as a stop on purpose: a lead's message no longer wakes it (see `sleep_idle_if`).
+    /// Puts the agent to sleep, as a stop on purpose: a lead's message no longer wakes it (see `idle_slept`).
     fn sleep_locked(&self, id: &str) -> Result<Session> {
         let agent = self.agent(id);
         let sessions = self.sessions()?;
@@ -1251,8 +1225,24 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    /// The app's own sleep, for lack of work (the idle sleep of S-SE-5, and of a team worker, S-TEAM-9): it is remembered
+    /// as the app's, so that a message of the team lead may start the agent again (`idle_slept`). Any start, and any other
+    /// sleep, forgets it.
     fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
-        self.sleep_if_marking(session_id, prepare, false)
+        let agent = self.agent(session_id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !prepare()? {
+                return Ok(());
+            }
+            state.active = false;
+            state.idle_slept = true;
+        }
+        self.stop_locked(session_id)
     }
 
     fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
