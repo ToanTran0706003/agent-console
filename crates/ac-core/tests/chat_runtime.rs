@@ -108,6 +108,7 @@ fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
 }
 
 // S-CH-12
+// S-TEAM-2
 #[tokio::test]
 async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
     use serde_json::json;
@@ -156,7 +157,13 @@ async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
         .collect();
     assert_eq!(
         task_kinds,
-        ["task_started", "task_progress", "task_finished"]
+        [
+            "task_started",
+            "task_progress",
+            "task_step",
+            "task_step",
+            "task_finished"
+        ]
     );
     let mut state = t.session.state;
     let mut broadcast = Vec::new();

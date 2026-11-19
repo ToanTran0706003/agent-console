@@ -915,4 +915,16 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "terminal.inputLabel": "Terminal. Nhấn Ctrl+Tab để rời khỏi terminal.",
   "terminal.tooMuchOutput": "Quá nhiều nội dung để đọc to. Di chuyển qua từng dòng để đọc.",
   "announce.session": "{title}: {state}",
+  // M10-T03: app-wide Needs you queue
+  "needs.button": "Cần bạn · {n}",
+  "needs.title": "Cần bạn",
+  "needs.empty": "Không có gì cần bạn",
+  "needs.allow": "Cho phép",
+  "needs.deny": "Từ chối",
+  "needs.next": "Tiếp",
+  "needs.open": "Mở",
+  "needs.from": "{project} · {session}",
+  "needs.kind.question": "Đang hỏi bạn",
+  "needs.kind.error": "Lỗi",
+  "needs.close": "Đóng",
 };

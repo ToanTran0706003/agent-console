@@ -1,0 +1,973 @@
+# M10 — Agent team Implementation Plan
+
+A main session (the lead) that hands work to workers and shows them like a team call: the lead in the big tile, workers and
+Claude sub-agents as small tiles, one app-wide "Cần bạn" queue.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans.
+> Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:**
+- A session created with **Agent team** can split work: Claude sub-agents show their live steps; the lead can start
+  workers (each its own session, worktree and branch, named by the app), message them, wait for them and stop them.
+- The user watches it all in one meeting view and answers every question of every project from one queue.
+- A session without a team costs nothing extra (U7).
+
+**Architecture:**
+- **Pure decisions**, tested without processes:
+  - `permission_risk`, `admit`, `worker_mode`, `worker_branch`, `mcp::handle`, `hooks::map_hook`, `parse_osc7501` (Rust);
+  - `buildMembers`, `needsQueue` (TS).
+- **One core service, `TeamService`** (`crates/ac-core/src/team/`):
+  - owns the loopback HTTP endpoint, started lazily on the first team lead's spawn;
+  - holds the per-session tokens, the spawn requests and the admission queue;
+  - creates workers through the existing `SessionService::create` and starts them through the existing runtimes
+    (`ChatRuntime` / `TerminalRuntime`). Process lifetime is the existing `JobGuard`.
+- **Workers are sessions:** `Session.team = Some(TeamRole::Worker { lead_id })` (migration 0017).
+  - The UI gets them from `useSessions`. Only the queue and the spawn requests need `team_view`.
+- **Team form = lead form:** a chat lead has chat workers, a terminal lead has terminal workers. No per-worker choice.
+
+**Tech stack:** Rust (ac-core, tokio `TcpListener`, hand-written HTTP/1.1 and JSON-RPC, no new crate), Tauri 2, React 19 + TS,
+Vitest. Windows `curl.exe` (System32) is the hook transport in terminal form.
+
+**Spec:** `docs/product/SPEC.md` §18 S-TEAM-1..14 (added by T00). Reused: S-CH-7, S-CH-12, S-PM-1..2, S-SV-1..4, S-NT-1, S-SE-13.
+
+**Design sources (approved by the user 19/11):**
+- `agent-console-wt/demo-team/docs/design/prototype-workers-NOTES.md`: §3 design, §5 proven spike results;
+- `prototype-workers.html`: functions `buildStage`, `buildStrip`, `pick`, `R.tile`, `R.needs`, `R.lim`, `R.stopbtn`;
+  classes `.tile`, `.strip`, `.ph`, `.t-ask`, `.needs`, `.needc`, `.subnote`.
+- The `demo-team` worktree's uncommitted `fake.ts` (`playTerminalTeam`) is optional prior art, not main.
+
+## Global Constraints
+
+- AGENTS.md applies in full:
+  - test first;
+  - exact names;
+  - ts-rs for every IPC type;
+  - FakeApi for every new command in the same task;
+  - `t()` with vi + en keys;
+  - `ac-core` without tauri;
+  - `CREATE_NO_WINDOW`;
+  - `PathBuf` only.
+- **No new crate.** T00 adds two §1 lines, approved by the CEO on 19/11/2026 (decision D2; the user approved M10 in full):
+  - uuid feature `v4`, for tokens; getrandom is already pulled in by `v7`;
+  - windows-sys features `Win32_System_SystemInformation` (GlobalMemoryStatusEx) and `Win32_Storage_FileSystem`
+    (GetDiskFreeSpaceExW).
+- **The agent never names a path, branch, mode or program.** The app derives every worktree path, branch name, temp file
+  path and permission mode from its own ids. Agent-supplied text (title, task, message):
+  - is length-capped;
+  - is slugified before it touches a branch name;
+  - is never put on a process command line. Terminal tasks go in by bracketed paste.
+- **Workers always get an explicit permission mode** (Claude `--permission-mode`; Codex `approvalPolicy`/sandbox in chat,
+  `-a`/`-s` in terminal):
+  - never higher than the lead;
+  - never `bypass`;
+  - terminal workers ignore `agents_launch.*.args` (env is kept).
+- **Loopback only:** bind `127.0.0.1:0`. Every request needs `Authorization: Bearer <token>`; the token maps to exactly one
+  lead session. Reject a wrong `Host`, any `Origin`, oversize headers or bodies, and non-POST requests.
+- No browser `alert`/`confirm`/`prompt` (S-GL-5).
+  - Write-capable or bypass choices are red and take two presses (S-PM-2 pattern).
+  - Risky permissions (`PendingPermission.risky`) are never answered from a small tile or the queue's `A`: they open the
+    session.
+- The word "Orca" never appears in UI strings, MCP server names or tool descriptions. The MCP server name is `ac_team`.
+- Out of scope, do not build: push/PR/CI, a resource manager, ports, listing existing worktrees, depth-2 teams, Codex hooks.
+- Traceability (`npm run check` runs `scripts/traceability.mjs --check`):
+  - T00 adds every S-TEAM id with an "Accepted gap: planned in M10-Tnn" line;
+  - the task whose test names the id deletes its gap line and regenerates `docs/product/TRACEABILITY.md`.
+- **Lanes:**
+  - **R** = Rust worker, **U** = UI worker, **L** = lead/CEO (spikes, live runs, docs).
+  - The UI lane is serial: one U task at a time, because `vi.ts`/`en.ts` are shared.
+  - R and U tasks of the same wave run in parallel; they are file-disjoint by construction.
+  - Two R tasks run in parallel only where the table says so.
+
+## Shared-file owners per wave
+
+| File | W1 | W2 | W3 | W4 | W5 | W6 | W7 |
+|---|---|---|---|---|---|---|---|
+| `crates/ac-core/src/model.rs` | T02 | T04 | – | – | T16 | – | T23 |
+| `crates/ac-core/src/agents/event.rs` | T01 | – | – | – | – | – | – |
+| `crates/ac-core/src/lib.rs` | – | T10, T12 (different lines) | – | T14 | – | – | – |
+| `ui/src/ipc/{api,tauri,fake,seed}.ts` | T02 (seed, fake fields only) | T04 (seed settings) | – | – | T16 | – | T23 (fake risky) |
+| `ui/src/i18n/{vi,en}.ts` | T03 | T05 | T06, then T07, then T08 (serial) | T07/T08 | – | T17, then T18, then T19 | T26 |
+| `docs/product/SPEC.md`, `TRACEABILITY.md` | T00 adds; every task removes its own gap line (merge.sh 3-way, regenerate) | | | | | | |
+
+## Waves
+
+| Wave | Rust lane | UI lane | Lead |
+|---|---|---|---|
+| W0 | – | – | T00 docs |
+| W1 | T01 ‖ T02 | T03 | T09 spike S1 ‖ T21 spike S2 (no repo code, can start now) |
+| W2 | T04 (after T02) ‖ T10 (after T09) ‖ T12 | T05 (after T01) | – |
+| W3 | T11 (after T10), then T13 | T06 (after T02), T07 (after T05, T06), T08 (after T04, T03) | – |
+| W4 | T14 (after T11, T12, T13) | (finish T07/T08) | – |
+| W5 | T15 (after T14) ‖ T16 (after T14) | – (ipc owned by T16) | – |
+| W6 | T20 live (after T15, T16) · T22 (after T21, T14), then T23 | T17, T18, T19 (after T16) | – |
+| W7 | T24 (after T22, T13), then T25 · T27 live | T26 (after T17, T23, T24) | T28 closeout |
+
+## Consumed from earlier milestones
+
+| Name | Where | Used for |
+|---|---|---|
+| `SessionService::create(CreateSessionInput)`, `get`, `list`, `peek`, `append_event`, `set_state_input`, `set_permission_mode`, `check_permission_mode` | `sessions/mod.rs` | workers are sessions |
+| `ChatRuntime::send(id, text, attachments, steer)`, `sleep`, `wake`, `answer_permission` (`runtime_chat/asks.rs`) | `sessions/runtime_chat/` | send the task, stop, retry |
+| `hooks::spawn::chat_agent(settings, agent, opts, on_inbound)`, `launch_env`, `command_spec` | `sessions/hooks/spawn.rs` | lead/worker args |
+| `ClaudeHandle::spawn_with_args`, `CodexHandle::spawn_with_args` (extra args appended after `app-server`) | `agents/` | team args |
+| `terminal_command`, `ActivityTracker::on_bytes`, `TerminalRuntime::start` | `sessions/terminal.rs` | terminal form |
+| `recover_after_restart` | `sessions/hooks/lifecycle.rs` | U4 |
+| `JobGuard` (kill-on-close job) | `proc.rs`, `agents/process.rs`, `pty.rs` | no orphans (proven, NOTES §5 #9) |
+| `TaskStarted/TaskProgress/TaskFinished`, `groupTranscript`, `TaskCard` | `event.rs`, `ui/src/features/chat/group.ts`, `TaskCard.tsx` | S-CH-12 cards |
+| `PendingPermission`, `SessionPeek`, `peek_from_items` | `model.rs`, `sessions/peek.rs` | queue, tiles |
+| `needsYou`, `statusVisual` | `ui/src/features/sidebar/status.ts` | queue, ordering |
+| `useHotkey`, `Modal`, `Menu`, `flash`, `renderWithApi`, `FakeApi.emit/calls` | `ui/src/ui/*`, tests | everywhere |
+| `names::slugify`, `TerminalSettings.max_terminals` | core | branches, limits |
+
+If code differs from these names, stop and write `> BLOCKED:` (AGENTS.md rule 5).
+
+## Review Focus
+
+1. **Loopback endpoint (security).**
+   - Bind address, token entropy (≥ 244 random bits) and constant-time compare.
+   - One token = one lead: lead A cannot touch lead B's workers.
+   - `Host`/`Origin` checks; size caps; a 401 without a body.
+   - Tokens are revoked and temp files deleted on exit and at app start.
+   - Tests: T11 `rejects_bad_token_with_401`, `rejects_foreign_host_and_origin`, `binds_loopback_only`;
+     T14 `lead_cannot_address_other_leads_worker`.
+2. **Permission modes (security).**
+   - Workers are never bypass, never higher than the lead.
+   - Terminal workers ignore the user's launch args.
+   - A worker's mode chip cannot pick bypass.
+   - Tests: T13 `worker_mode_table`; T02 `worker_refuses_bypass`; T24 `worker_terminal_ignores_extra_args`.
+3. **Agent-controlled text.**
+   - It never reaches a command line or a path.
+   - Branch names are `team/<lead creature>/<n>-<slug>`.
+   - Tests: T13 `worker_branch_is_app_named`; T24 `task_is_pasted_not_passed_as_argument`.
+4. **Process lifetime.**
+   - Worker processes sit in the existing job.
+   - After a restart, workers are not auto-resumed.
+   - A worker that finished its task ends its process.
+   - Tests: T15 `workers_not_resumed_after_restart`, `finished_worker_process_ends`.
+5. **Migration 0017 (DB).**
+   - The CHECK constraint is consistent; an old DB migrates; deleting the lead leaves its workers as normal sessions.
+   - Tests: T02 `migration_0017_on_db_at_0015`, `deleting_lead_orphans_workers_as_plain_sessions`.
+6. **U7 zero overhead.** A non-team session gets no listener, no extra args, no strip and no team polling.
+   Tests: T14 `non_team_session_starts_no_listener`; T07 `no_strip_without_team`.
+7. **No auto-allow, ever.** Timeouts deny (chat, S-CH-7) or give the prompt back to the terminal (hooks).
+   Test: T23 `hook_timeout_returns_empty_reply_not_allow`.
+
+## User cases → acceptance tests
+
+| Case | Tests |
+|---|---|
+| U1: one project, one team | T14 `create_worker_asks_first_by_default`; T12 `per_session_cap_queues_fifth`; T17 `limit_line_and_stop_all_two_step` |
+| U2: one project, several teams | T13 `two_leads_get_distinct_branches`; T12 `fair_queue_skips_capped_lead`; T19 `second_team_in_project_warns` |
+| U3: many projects | T12 `global_cap_fifo_across_projects`; T03 `queue_gathers_all_projects`; T19 `worker_rows_collapse_over_three` |
+| U4: away, app closed, sleep | T15 `workers_not_resumed_after_restart`, `wait_returns_within_cap`; T14 `stale_team_dirs_removed_at_start`; T17 `stopped_by_app_close_tile_offers_resume` |
+| U5: weak laptop, 1366×768 | T12 `low_memory_queues`, `low_disk_queues`; T07 `short_window_uses_chip_strip`; T26 `terminal_tiles_fit_768` |
+| U6: quota exhausted | T15 `wait_reports_worker_error`; T17 `failed_worker_card_retry_switch_skip`; T15 `budget_pauses_team_at_100` |
+| U7: no team | T14 `non_team_session_starts_no_listener`, `non_team_spawn_args_unchanged`; T07 `no_strip_without_team`; T24 `non_team_terminal_command_unchanged` |
+
+---
+
+### Task M10-T00 (L): Docs. SPEC §18, ARCHITECTURE §12, ROADMAP, accepted gaps
+
+**Files:** `docs/product/SPEC.md` (amend §0 line 13; add §18), `docs/architecture/ARCHITECTURE.md` (§1 two lines, new §12),
+`docs/plans/ROADMAP.md`, `docs/plans/M10-agent-team.md` (this file), `docs/product/TRACEABILITY.md`.
+
+- [x] Paste the SPEC, ARCHITECTURE and ROADMAP text from the planner report.
+- [x] Add one "Accepted gap: planned in M10-Tnn" line per S-TEAM id under "Accepted gaps".
+- [x] `node scripts/traceability.mjs` then `npm run check` green. Commit `docs(M10-T00): agent team spec, architecture, plan`.
+
+---
+
+## Phase 1: chat form (proven data)
+
+### Task M10-T01 (R): Keep sub-agent steps (`AgentEvent::TaskStep`)
+
+**Files:** `crates/ac-core/src/agents/event.rs`, `crates/ac-core/src/agents/claude.rs` (the
+`"assistant" | "user" if parent_tool_use_id` arm at ~line 196 and its tests), generated `ui/src/bindings/AgentEvent.ts`.
+
+**Interfaces (Produces):**
+```rust
+/// One step inside a running sub-agent (S-TEAM-2). `task_id` is the parent Agent tool-use id (= TaskStarted.id).
+TaskStep { task_id: String, id: String, tool: Option<String>, text: String, ok: Option<bool> },
+```
+Mapping of frames with a non-empty `parent_tool_use_id` (= `task_id`):
+
+| Frame | Event |
+|---|---|
+| assistant `tool_use` | `TaskStep { id: tool_use.id, tool: Some(name), text: summary(input), ok: None }`; `summary` = `input.command`, else `input.file_path`, else compact JSON, truncated to 200 chars (the rule of `peek_from_items`) |
+| assistant `text` | `TaskStep { id: "<msg id>:<n>", tool: None, text, ok: None }` |
+| user `tool_result` | `TaskStep { id: tool_use_id, tool: None, text: first 200 chars of content, ok: Some(!is_error) }` |
+| user plain text (the sub-agent's prompt, fixture line 9) | dropped |
+
+Inner `thinking` stays dropped. Nothing else changes: no `ToolStarted` for inner tools.
+
+- [x] **Step 1, failing test** in `claude.rs`:
+  ```rust
+  // S-TEAM-2
+  #[test]
+  fn subagent_frames_become_task_steps()
+  ```
+  - Replay `fixtures/protocol/claude-subagent.jsonl`.
+  - Expect exactly `[TaskStep{task_id:"toolu_019uNLTzhE7DrZhsZgQxouHY", id:"toolu_01Wkp5GvJcVGFrfmGPEb34HV", tool:Some("Bash"), text:"ls -la", ok:None}, TaskStep{… id:"toolu_01Wkp5…", tool:None, ok:Some(true), text starts "total 77"}]`.
+  - Expect no `UserMessage` for line 9.
+  - It fails because the arm drops these frames.
+- [x] **Step 2:** a serde round-trip case for `task_step` in `event.rs` tests.
+- [x] **Step 3:** implement; `cargo test -p ac-core --all-features export_bindings`.
+- [x] **Verify:** `cargo test -p ac-core --all-features subagent_frames_become_task_steps`; `npm run check`.
+
+**Review:** no inner frame leaks into the lead's top-level groups; the 200-char cap holds.
+
+### Task M10-T02 (R): Team role column (migration 0017), team flag on create, worker mode guard, recovery
+
+**Files:**
+- `crates/ac-core/src/db/migrations/0017_team.sql` (new);
+- `crates/ac-core/src/db/mod.rs`, `crates/ac-core/src/db/sessions.rs`;
+- `crates/ac-core/src/model.rs` (`TeamRole`, `Session.team`, `CreateSessionInput.team`);
+- `crates/ac-core/src/sessions/mod.rs` (create, `check_permission_mode`);
+- `crates/ac-core/src/sessions/hooks/lifecycle.rs`;
+- `ui/src/ipc/seed.ts`, `ui/src/ipc/fake.ts` (pass `team` through `sessionCreate`);
+- **mechanical**: every Rust `Session { … }` literal gains `team: None`. At c1d944a these are found by `grep "cost_usd: None,"`:
+  `agents/codex.rs, cleanup.rs, db/sessions.rs, model.rs, pgclient/run.rs, sessions/{mod,state,terminal}.rs,
+  tests/{agent_controls,session_modes,sessions,terminal_runtime}.rs`. Name them in the commit message.
+
+**Interfaces (Produces):**
+```sql
+-- S-TEAM-1/10: a team lead, or a worker of one; NULL for every other session.
+ALTER TABLE sessions ADD COLUMN team_role TEXT CHECK (team_role IN ('lead','worker'));
+ALTER TABLE sessions ADD COLUMN team_lead_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;
+CREATE INDEX sessions_team_lead ON sessions(team_lead_id) WHERE team_lead_id IS NOT NULL;
+```
+```rust
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "role", rename_all = "snake_case")] #[ts(export)]
+pub enum TeamRole { Lead, Worker { lead_id: String } }
+// Session:
+#[serde(default)] #[ts(optional = nullable)] pub team: Option<TeamRole>,
+// CreateSessionInput:
+#[serde(default)] #[ts(optional)] pub team: Option<bool>,
+```
+- **Read:**
+  - `('lead', _)` → `Lead`;
+  - `('worker', Some(id))` → `Worker{lead_id}`;
+  - `('worker', NULL)` (lead deleted) → `None`;
+  - NULL → `None`.
+- **Create:** `team == Some(true)` with `agent == Blank` → `CoreError::Invalid("a blank terminal cannot lead a team")`.
+  Workers are never created through IPC: `TeamRole::Worker` is set only by `TeamService` (T14), through
+  `pub(crate) fn SessionService::create_worker(&self, input: CreateSessionInput, lead_id: &str, mode: PermissionMode) -> Result<Session>`.
+  Add that fn here; it is `create` plus the role and the mode in one transaction.
+- **`check_permission_mode`:** a worker asked for `Bypass` → `CoreError::Invalid("a team worker never runs in bypass")`.
+- **`recover_after_restart`:**
+  - a worker is never put in the `resume` list;
+  - a chat worker in Working/NeedsPermission/Starting → `Sleeping` and appends `AgentEvent::Notice { text: "notice.team_app_closed" }`.
+
+- [ ] **Failing tests:**
+  - `tests/sessions.rs`:
+    - `// S-TEAM-10` `migration_0017_on_db_at_0015` — copy a DB migrated to 0015, open it, every session has `team == None`;
+    - `create_team_lead_round_trips`;
+    - `blank_cannot_lead_team`;
+    - `deleting_lead_orphans_workers_as_plain_sessions`.
+  - `tests/session_modes.rs`: `// S-TEAM-6` `worker_refuses_bypass`.
+  - `tests/recovery.rs`: `// S-TEAM-10` `workers_not_resumed_after_restart_get_notice`.
+  - They fail because there is no column, field or rule.
+- [ ] Implement; regenerate the bindings; `npm --prefix ui run typecheck`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions --test session_modes --test recovery`; `npm run check`.
+
+**Review:** migration on a real 0015 DB; the CHECK constraint; `ON DELETE SET NULL`; no IPC path can create a worker.
+
+### Task M10-T03 (U): App-wide "Cần bạn" queue on the title bar
+
+Uses only existing APIs (`sessionsList` store, `sessionPeek`, `sessionPermission`).
+
+**Files:** `ui/src/features/needs/needs.ts`, `NeedsQueue.tsx`, `needs.css`, `needs.test.ts`, `NeedsQueue.test.tsx` (new),
+`ui/src/app/TitleBar.tsx`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`.
+
+**Interfaces:**
+```ts
+export type NeedItem = { sessionId: string; projectId: string; kind: "permission" | "question" | "error" | "spawn"; requestId?: string; risky?: boolean };
+export function needsQueue(sessions: Session[], peeks: Record<string, SessionPeek>): NeedItem[] // oldest first; all projects; excludes done
+export function NeedsQueue(): JSX.Element // button "✋ Cần bạn · n" (hidden when n = 0) + popover list
+```
+- **Keys inside the popover** (`useHotkey`, not while typing):
+  - `A` allows the current item;
+  - `D` denies;
+  - `N` goes to the next;
+  - `O`/Enter opens the session;
+  - Esc closes.
+- A question or error item: `A`/`D` do nothing; `O` opens.
+- Strings:
+  - `needs.button` "Cần bạn · {n}" / "Needs you · {n}";
+  - `needs.empty`;
+  - `needs.allow`, `needs.deny`, `needs.next`, `needs.open`;
+  - `needs.from` "{project} · {session}".
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-4` `queue_gathers_all_projects` — seed sessions in 3 projects, 2 needing you: count = 2, in order;
+  - `a_allows_d_denies_n_next` — `api.calls` shows `sessionPermission('s-perm','req-1',{type:'allow'})`;
+  - `letters_typed_elsewhere_do_nothing`;
+  - `hidden_when_nothing_needs_you`.
+  - They fail because the component does not exist.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/needs`; `npm run check`.
+
+### Task M10-T04 (R): Team settings, project "ask before worker", `PendingPermission.risky`
+
+**Files:** `crates/ac-core/src/settings_blocks/team.rs` (new), `settings_blocks/mod.rs`, `settings_blocks/project.rs`,
+`crates/ac-core/src/model.rs` (`Settings.team`, `SettingsPatch.team`, `PendingPermission.risky`),
+`crates/ac-core/src/sessions/peek.rs`, `crates/ac-core/src/diagnostics.rs` (only if its key-list test requires it),
+`ui/src/ipc/seed.ts` (settings default).
+
+**Interfaces:**
+```rust
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)] #[serde(default)] #[ts(export)]
+pub struct TeamSettings {
+  pub max_workers_per_session: u8, // 4, valid 1..=8
+  pub max_workers_global: u8,      // 8, valid 1..=32
+  pub min_free_ram_mb: u32,        // 1536, valid 0..=65536
+  pub min_free_disk_gb: u32,       // 5, valid 0..=1024
+  #[ts(type = "number")] pub token_budget: u64, // 0 = off
+}
+impl TeamSettings { pub fn validate(&self) -> crate::Result<()> }
+// ProjectWorkflow:
+pub team_skip_spawn_confirm: bool, // false = ask before each worker (S-TEAM-7)
+// PendingPermission:
+pub risky: bool,
+pub fn permission_risk(tool: &str, input: &serde_json::Value, cwd: &std::path::Path) -> bool
+```
+`permission_risk` is true when:
+- `tool` is `WebFetch` or `WebSearch`; or
+- the shell command (`input.command`, a string or an array joined by spaces), case-insensitive, matches
+  `\bgit\s+push\b|\b(rm|rmdir|del|erase|rd)\b|Remove-Item|\b(curl|wget|iwr|irm|scp|ssh)\b|Invoke-(WebRequest|RestMethod)|npm\s+publish`; or
+- a `Write`/`Edit`/`MultiEdit`/`NotebookEdit` `file_path` is not lexically inside `cwd`: compare components
+  case-insensitively, and treat any `..` as outside.
+
+`peek_from_items` fills `risky` with the session's cwd (`SessionService::peek` passes it).
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-4` `permission_risk_table` — 12 rows: push, rm, `Remove-Item`, curl, WebFetch, a write outside the
+    worktree, a write with `..`, a write inside → false, `ls` → false, `git status` → false, `npm test` → false, a
+    `C:\W\` vs `c:\w\` case → inside;
+  - `team_settings_defaults_and_bounds`;
+  - `project_workflow_team_confirm_defaults_to_ask`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features permission_risk_table team_settings`; `npm run check`.
+
+### Task M10-T05 (U): Live sub-agent steps inside the task card
+
+**Files:** `ui/src/features/chat/group.ts`, `group.test.ts`, `TaskCard.tsx`, `TaskCard.test.tsx`, `chat.css`, i18n vi/en.
+
+**Interfaces:** `TaskBlock` gains `steps: { id: string; tool: string | null; text: string; ok: boolean | null }[]`.
+- A step merges by `id`: a later `ok` updates the same row.
+- `task_step` items never form top-level blocks.
+- A running card shows the last 3 steps; an expanded card shows all.
+- `aria-live="polite"` on the newest step line.
+- Strings: `task.steps` "{n} bước", `task.readOnly` "Chạy bên trong phiên chính · chỉ xem".
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-2` `task_steps_stay_inside_their_card` (group.test.ts, from the fixture events);
+  - `running_card_shows_last_three_steps`;
+  - `failed_step_marked`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+
+### Task M10-T06 (U): "Agent team" in the create dialog
+
+**Files:** `ui/src/features/create/CreateWorktreeDialog.tsx`, `CreateWorktreeDialog.team.test.tsx` (new), `create.css`,
+i18n vi/en.
+
+- Under the Agent row: a checkbox **"Nhóm agent"** / **"Agent team"** with the hint
+  `create.teamHint` "Phiên này có thể chia việc cho worker và sub-agent. Cả nhóm cùng dạng Chat hoặc Terminal."
+- Hidden for Blank Terminal. Sends `team: true` in `sessionCreate`. Not persisted as a default (YAGNI).
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-1` `team_checkbox_sends_team_true`;
+  - `team_hidden_for_blank`;
+  - `team_off_sends_no_team` (U7).
+- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+
+### Task M10-T07 (U): Meeting view (phase 1: lead + sub-agent tiles)
+
+**Files:** `ui/src/features/team/members.ts`, `members.test.ts`, `MeetingView.tsx`, `TeamStrip.tsx`, `TeamTile.tsx`,
+`MeetingView.test.tsx`, `team.css` (new), `ui/src/app/App.tsx` (render `MeetingView` around the chat when the current
+session has `team?.role === "lead"`, or is a worker), i18n vi/en.
+
+**Interfaces:**
+```ts
+export type Member = { key: string; kind: "lead" | "subagent" | "worker" | "queued"; label: string; title: string;
+  sessionId?: string; taskId?: string; needsYou: boolean; status: "running" | "waiting" | "needs" | "done" | "failed" | "stopped" | "queued" };
+export function buildMembers(lead: Session, sessions: Session[], leadItems: TranscriptItem[], view: TeamView | null): Member[]
+// order: lead, then needsYou first, then running, then the rest in start order; subagents from TaskBlocks of leadItems
+export function MeetingView({ leadId }: { leadId: string }): JSX.Element
+```
+**Behaviour (prototype `buildStage`/`buildStrip`/`pick`):**
+- The big tile is the selected member: the lead's ChatView by default.
+  - A sub-agent selected shows its task card steps read-only, with the `.subnote` line "Sub-agent chạy bên trong phiên
+    chính: chỉ xem, không nhắn riêng được."
+- The strip holds every other member as a small tile: header, badge, last 3 feed lines, time.
+  - Click, or keys `1`–`9`, brings a tile up.
+  - "‹ Về phiên chính" button, Esc (not in an input) or the lead's tile go back.
+- A window under 800 px high turns the strip into chips (number + status dot). Use `matchMedia("(max-height: 799px)")`
+  and a CSS rule in `team.css`.
+- Empty strip text: `team.empty` "Chưa có worker. Phiên chính sẽ tạo worker và sub-agent khi chia việc."
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-3` `click_tile_brings_it_up_and_back`;
+  - `keys_1_to_9_and_esc`;
+  - `needs_you_tile_comes_first`;
+  - `// S-TEAM-3` `short_window_uses_chip_strip` (mock `matchMedia`);
+  - `// S-TEAM-13` `no_strip_without_team`;
+  - `members.test.ts` `build_members_order`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+
+### Task M10-T08 (U): The queue respects `risky`
+
+**Files:** `ui/src/features/needs/needs.ts`, `NeedsQueue.tsx`, `NeedsQueue.test.tsx`, i18n vi/en.
+
+- `A` on a risky item opens the session and flashes `needs.riskyOpen`
+  "Lệnh này cần mở phiên để xác nhận (ghi ngoài worktree, xoá, push, mạng)".
+- In the session, the existing PermissionCard Allow takes two presses when `risky` is true.
+  - Add that to `PermissionCard.tsx`, with a test `// S-TEAM-4` `risky_allow_takes_two_presses`.
+
+- [ ] **Failing tests:** `// S-TEAM-4` `risky_item_opens_instead_of_allowing`; `risky_allow_takes_two_presses`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/chat/PermissionCard.test.tsx`; `npm run check`.
+
+---
+
+## Phase 2: team endpoint, workers, queue, limits
+
+### Task M10-T09 (L, live, ~cents): Spike S1, record the MCP HTTP exchange
+
+**Files:** `fixtures/protocol/team-mcp-claude.http.txt`, `fixtures/protocol/team-mcp-codex.http.txt`,
+`docs/architecture/PROTOCOLS.md` (new § "Team MCP over HTTP"). The scratch logging server stays out of the repo.
+
+Runs with the user's normal CLI config and an explicit permission mode (CEO decision D5).
+
+Record, from a logging loopback server answering like the NOTES §5 #3 spike:
+- **Claude** `-p` in stream-json chat form with `--mcp-config`;
+- **Codex** `app-server` with the three `-c mcp_servers.ac_team.*` keys.
+
+Write down:
+1. every method/path/header, including `Accept`, `Mcp-Session-Id`, `MCP-Protocol-Version`;
+2. whether either client sends GET (SSE) or DELETE, and what 405 does to it;
+3. the protocolVersion asked for;
+4. the exact Codex argument position (after `app-server` or before it);
+5. Codex `tool_timeout_sec` default behaviour on a 55 s call;
+6. Claude's tool timeout on a 55 s call;
+7. the tool-name form the agents see (`mcp__ac_team__team_wait`).
+
+- [ ] Fixtures committed; the PROTOCOLS § answers points 1–7. T10/T11 read it.
+
+### Task M10-T10 (R): `team::mcp`, the pure JSON-RPC handler and the tool schemas
+
+**Files:** `crates/ac-core/src/team/mod.rs` (new: `pub mod mcp;` only), `crates/ac-core/src/team/mcp.rs` (new),
+`crates/ac-core/src/lib.rs` (`pub mod team;`).
+
+**Interfaces:**
+```rust
+pub trait TeamOps: Send + Sync {            // implemented by TeamService (T14); sync, run on spawn_blocking
+    fn create_worker(&self, lead_id: &str, a: CreateWorkerArgs) -> Result<serde_json::Value>;
+    fn send(&self, lead_id: &str, worker: &str, text: &str) -> Result<serde_json::Value>;
+    fn wait(&self, lead_id: &str, worker: &str /* "w<n>" | "any" */, timeout_s: u64) -> Result<serde_json::Value>;
+    fn status(&self, lead_id: &str) -> Result<serde_json::Value>;
+    fn stop(&self, lead_id: &str, worker: &str) -> Result<serde_json::Value>;
+}
+pub struct CreateWorkerArgs { pub title: String, pub agent: AgentKind, pub task: String, pub edit: bool }
+/// `None` = notification (HTTP 202, empty body).
+pub fn handle(ops: &dyn TeamOps, lead_id: &str, body: &[u8]) -> Option<Vec<u8>>
+pub const SERVER_NAME: &str = "ac_team";
+```
+**Rules:**
+- `initialize` echoes the client's protocolVersion when it is in `["2025-06-18","2025-03-26","2024-11-05"]`, else the
+  first; `capabilities:{tools:{}}`; `serverInfo:{name:"ac_team",version:<crate version>}`.
+- `notifications/*` → `None`.
+- `ping` → `{}`.
+- `server/discover` and anything unknown → error -32601.
+- A batch array → -32600.
+- Bad JSON → -32700.
+- `tools/list` gives the 5 tools with JSON schemas:
+  - `title` ≤ 60 chars;
+  - `task` ≤ 20000;
+  - `text` ≤ 20000;
+  - `agent` enum `claude|codex`;
+  - `timeout_s` integer 1..=50, default 50.
+- `tools/call`:
+  - validates and caps;
+  - calls `ops`;
+  - returns `{content:[{type:"text",text:<compact json>}],isError:false}`;
+  - turns an op error into `isError:true` with the message.
+- Descriptions are plain English and never mention "Orca".
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-5` `initialize_list_call_round_trip` (from the T09 fixture requests);
+  - `discover_is_method_not_found`;
+  - `notification_has_no_body`;
+  - `oversize_task_rejected`;
+  - `unknown_agent_rejected`;
+  - `op_error_is_tool_error`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features team::mcp`; `npm run check`.
+
+### Task M10-T11 (R): `team::http`, the loopback endpoint and tokens (security)
+
+**Files:** `crates/ac-core/src/team/http.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod http;`),
+`crates/ac-core/Cargo.toml` (uuid `features = ["v7","v4"]`; needs the §1 line from T00).
+
+**Interfaces:**
+```rust
+pub enum Route { Mcp, Hook, Notify }
+pub type Handler = Arc<dyn Fn(Route, &str /*lead or worker session id*/, Vec<u8>) -> HttpReply + Send + Sync>;
+pub struct HttpReply { pub status: u16, pub body: Vec<u8> }
+pub struct Tokens { /* token -> session id */ }
+impl Tokens { pub fn issue(&self, session_id: &str) -> String /* 64 hex: two uuid v4 simple */; pub fn revoke(&self, session_id: &str); pub fn resolve(&self, header: Option<&str>) -> Option<String> /* constant-time */ }
+pub struct LoopbackServer { pub port: u16 }
+impl LoopbackServer { pub fn start(rt: &tokio::runtime::Handle, tokens: Arc<Tokens>, handler: Handler) -> Result<LoopbackServer> }
+```
+**HTTP contract:**
+- Bind `127.0.0.1:0`. Each connection handles one request, then `Connection: close`.
+- Header block ≤ 16 KiB (431); body ≤ 1 MiB (413); 10 s read timeout for head and body.
+- At most 64 open connections (503).
+- `Host` must be `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` header is refused (403).
+- Bad or missing bearer → 401 with an empty body.
+- POST `/mcp` | `/hook` | `/notify` → handler, run in `spawn_blocking` with no timeout after the body (long-poll up to 600 s).
+  Other methods on these paths → 405 with `Allow: POST`; other paths → 404.
+- MCP replies use `Content-Type: application/json`; `None` → 202.
+- Errors never echo the request or the token.
+
+- [ ] **Failing tests** (tokio, real socket):
+  - `// S-TEAM-5` `rejects_bad_token_with_401`;
+  - `binds_loopback_only` (`local_addr().ip().is_loopback()`);
+  - `rejects_foreign_host_and_origin`;
+  - `body_over_limit_413`;
+  - `get_is_405`;
+  - `token_is_64_hex_and_unique` (1000 issues, no duplicate);
+  - `revoked_token_401`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features team::http`; `npm run check`.
+
+**Security review required before merge.**
+
+### Task M10-T12 (R): Admission and machine probes
+
+**Files:** `crates/ac-core/src/admit.rs` (new), `crates/ac-core/src/lib.rs` (`pub mod admit;`),
+`crates/ac-core/Cargo.toml` (windows-sys features `Win32_System_SystemInformation`, `Win32_Storage_FileSystem`; needs the
+§1 line from T00).
+
+**Interfaces:**
+```rust
+pub struct Load { pub running_global: u32, pub running_for_lead: u32, pub terminals_open: u32, pub free_ram_mb: Option<u64>, pub free_disk_gb: Option<u64> }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)] #[serde(rename_all = "snake_case")] #[ts(export)]
+pub enum QueueReason { SessionLimit, GlobalLimit, TerminalLimit, LowMemory, LowDisk }
+pub enum Admission { Start, Queue(QueueReason) }
+pub fn admit(load: &Load, s: &TeamSettings, max_terminals: u16, terminal: bool) -> Admission
+/// FIFO, but an entry whose lead is at its cap does not block later entries of other leads.
+pub fn next_admissible<'a, T>(queue: &'a [T], lead_of: impl Fn(&T) -> &str, running_for: impl Fn(&str) -> u32, cap: u32) -> Option<usize>
+pub fn free_ram_mb() -> Option<u64>          // GlobalMemoryStatusEx; None off Windows
+pub fn free_disk_gb(path: &Path) -> Option<u64> // GetDiskFreeSpaceExW
+```
+`None` probes never block. A threshold of 0 = off.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-8` `per_session_cap_queues_fifth`;
+  - `global_cap_fifo_across_projects`;
+  - `fair_queue_skips_capped_lead`;
+  - `low_memory_queues`;
+  - `low_disk_queues`;
+  - `terminal_counts_toward_max_terminals`;
+  - `probes_return_some_on_windows` (`#[cfg(windows)]`).
+- [ ] **Verify:** `cargo test -p ac-core --all-features admit`; `npm run check`.
+
+### Task M10-T13 (R): `team::launch`, pure launch rules
+
+**Files:** `crates/ac-core/src/team/launch.rs` (new), `crates/ac-core/src/team/mod.rs` (`pub mod launch;`).
+
+**Interfaces:**
+```rust
+pub fn worker_mode(lead: PermissionMode, agent: AgentKind, edit: bool) -> PermissionMode
+//   edit=false: Claude -> Plan, Codex -> Ask
+//   edit=true : Ask->Ask, AcceptEdits->AcceptEdits, Plan->Plan (Codex: Ask), Bypass->AcceptEdits  (CEO decision D1, 19/11/2026: a Bypass lead gives Accept edits)
+pub fn worker_branch(lead_creature: &str, n: u32, title: &str) -> String // "team/<slugify(lead_creature)>/<n>-<slugify(title) or "worker">", slug ≤ 40
+pub fn worker_name(lead_creature: &str, n: u32) -> String                 // "<lead_creature>-w<n>" (worktree folder via SessionService)
+pub struct TeamEndpoint { pub port: u16, pub token: String, pub dir: PathBuf } // dir = <data_dir>/team/<session_id>
+pub fn write_files(ep: &TeamEndpoint) -> Result<TeamFiles>               // mcp.json + auth.txt ("Authorization: Bearer <t>")
+pub struct TeamFiles { pub mcp_config: PathBuf, pub auth_header: PathBuf }
+pub fn claude_lead_args(f: &TeamFiles) -> Vec<String>                     // ["--mcp-config", <mcp_config>]  (no --strict-mcp-config)
+pub fn codex_lead_args(port: u16) -> Vec<String>                          // -c mcp_servers.ac_team.url="http://127.0.0.1:<port>/mcp"
+                                                                          // -c mcp_servers.ac_team.bearer_token_env_var="AC_TEAM_TOKEN"
+                                                                          // -c mcp_servers.ac_team.default_tools_approval_mode="approve"
+                                                                          // -c mcp_servers.ac_team.tool_timeout_sec=120  (per T09)
+pub fn codex_lead_env(token: &str) -> Vec<(String, String)>               // [("AC_TEAM_TOKEN", token)]
+pub fn remove_dir(dir: &Path); pub fn remove_stale(data_dir: &Path)       // delete <data_dir>/team/* at start
+```
+`mcp.json` = `{"mcpServers":{"ac_team":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <t>"}}}}`.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-6` `worker_mode_table` (all 4×2×2 combinations; never Bypass);
+  - `worker_branch_is_app_named` (title `"../../x; rm -rf"` gives `team/coral/2-x-rm-rf`);
+  - `two_leads_get_distinct_branches`;
+  - `mcp_config_shape`;
+  - `codex_args_exact`;
+  - `stale_dirs_removed`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features team::launch`; `npm run check`.
+
+### Task M10-T14 (R): `TeamService` core: lead launch (chat), spawn requests, queue, create, stop
+
+**Files:**
+- `crates/ac-core/src/team/mod.rs` (the service);
+- `crates/ac-core/src/lib.rs` (`Core.team: Arc<TeamService>`, wiring, `remove_stale` at open);
+- `crates/ac-core/src/events.rs` (`CoreEvent::TeamChanged(TeamView)`);
+- `crates/ac-core/src/sessions/runtime_chat/mod.rs` (lead launch before `chat_agent`; `OnceLock<Weak<TeamService>>` setter);
+- `crates/ac-core/src/sessions/hooks/spawn.rs` (`chat_agent` gains `team_args: Vec<String>`);
+- `src-tauri/src/bridge.rs` (emit `team-changed`; also add an arm to `src-tauri/src/notify.rs`'s `emit` match if it is
+  exhaustive: verify);
+- `crates/ac-core/tests/team_service.rs` (new).
+
+**Interfaces:**
+```rust
+#[derive(TS)] pub struct QueuedWorker { pub queue_id: String, pub lead_id: String, pub handle: String /* "w3" */, pub title: String, pub agent: AgentKind, pub edit: bool, pub position: u32, pub reason: QueueReason }
+#[derive(TS)] pub struct SpawnRequest { pub request_id: String, pub lead_id: String, pub title: String, pub agent: AgentKind, pub edit: bool, pub task: String }
+#[derive(TS)] pub struct TeamView { pub lead_id: String, pub queued: Vec<QueuedWorker>, pub spawn_requests: Vec<SpawnRequest>, pub running: u32, pub per_session_limit: u32, #[ts(type="number")] pub tokens_used: u64, #[ts(type="number")] pub token_budget: u64, pub paused: bool }
+impl TeamService {
+  pub fn is_listening(&self) -> bool;
+  pub fn lead_launch(&self, lead: &Session) -> Result<(Vec<String>, Vec<(String, String)>)>; // starts the server lazily, issues the token, writes files
+  pub fn lead_exited(&self, lead_id: &str);                       // revoke, remove_dir, deny pending requests
+  pub fn view(&self, lead_id: &str) -> Result<TeamView>;
+  pub fn requests(&self) -> Vec<SpawnRequest>;
+  pub fn answer_spawn(&self, request_id: &str, allow: bool) -> Result<()>;
+  pub fn stop_all(&self, lead_id: &str) -> Result<u32>;
+  pub fn tick(&self) -> Result<()>;                              // drain the queue; called every 5 s from the core runtime while any team exists
+}
+impl TeamOps for TeamService { /* create_worker, stop here; send/wait/status in T15 (return "not yet" errors until then) */ }
+```
+**Flow of `create_worker`:**
+1. **Confirm.** Unless `project.config.workflow.team_skip_spawn_confirm`, add a `SpawnRequest`, emit `TeamChanged`, and block
+   the MCP call (≤ 10 min, then deny) until `answer_spawn`. Deny → tool error "denied by the user".
+2. **Admit** (T12). `Queue` → a `QueuedWorker`, reply `{"worker":"w<n>","status":"queued","position":p}`.
+3. **Start:**
+   - `SessionService::create_worker` with:
+     - the lead's project and repo;
+     - `base_ref` = the lead's branch;
+     - `branch: worker_branch(..)`;
+     - `name: worker_name(..)`;
+     - `agent`, `mode: lead.mode`;
+     - mode = `worker_mode(..)`.
+   - A chat worker: `ChatRuntime::send(id, task, vec![], false)`. Terminal form: T24.
+   - Reply `{"worker":"w<n>","status":"started"}`.
+   - Handles `w<n>` are per lead; they resolve only among that lead's workers.
+
+Workers get no team args. A non-team session never calls `lead_launch`.
+
+- [ ] **Failing tests** (`tests/team_service.rs`, fake agents via `test_programs`):
+  - `// S-TEAM-13` `non_team_session_starts_no_listener`;
+  - `non_team_spawn_args_unchanged`;
+  - `// S-TEAM-7` `create_worker_asks_first_by_default`;
+  - `skip_confirm_starts_directly`;
+  - `// S-TEAM-5` `lead_cannot_address_other_leads_worker`;
+  - `worker_gets_explicit_mode_and_no_team_args`;
+  - `queued_worker_starts_when_slot_frees`;
+  - `// S-TEAM-10` `stale_team_dirs_removed_at_start`;
+  - `lead_exit_revokes_token`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+
+**Review:** security (token↔lead binding), process lifetime, no IPC-created worker.
+
+### Task M10-T15 (R): `team_send` / `team_wait` / `team_status` / `team_stop`, budget, restart, finished worker
+
+**Files:** `crates/ac-core/src/team/mod.rs`, `crates/ac-core/src/team/wait.rs` (new, pure: `fn wait_result(session: &Session, peek: &SessionPeek) -> Option<serde_json::Value>`),
+`crates/ac-core/tests/team_service.rs`.
+
+**Rules:**
+- **`wait`** polls the workers' `Session.state` every 500 ms, up to `min(timeout_s, 50)`. It returns the first worker in
+  `waiting_input|done|error|needs_permission|sleeping` as
+  `{"worker","state":"done"|"error"|"needs_you"|"stopped","last_message","error"}`, else
+  `{"state":"running","workers":[…]}`.
+  - Ponytail: polling has a 50 s ceiling; switch to a notify when many leads wait.
+- **`send`** → `ChatRuntime::send`, which may queue: `{"status":"sent"|"queued"}`.
+- **`status`** → every worker: handle, title, agent, state, last line; plus the queued ones.
+- **`stop`** → sleep the worker.
+- **A worker that finished a turn** after delivering its task, and has no queued message, goes to sleep after 60 s idle.
+  The process ends; the history stays; the tile is dimmed.
+- **Budget:** `tokens_used` = the sum of `TurnCompleted.input_tokens + output_tokens` of the lead and its workers since team
+  start.
+  - At ≥ 80%: a lead Notice `notice.team_budget_80`.
+  - At ≥ 100%: `paused = true`, sleep every worker, Notice `notice.team_budget_paused`.
+  - `create_worker` fails "team paused: budget reached" until the user raises the budget.
+  - `token_budget == 0` → off.
+- **Restart:** workers already became Sleeping with `notice.team_app_closed` (T02). `status` reports them `"stopped"`.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-11` `wait_reports_worker_error`;
+  - `wait_returns_within_cap` (51 s request → returns by 50 s with "running");
+  - `send_to_unknown_handle_errors`;
+  - `// S-TEAM-9` `finished_worker_process_ends`;
+  - `// S-TEAM-11` `budget_pauses_team_at_100`;
+  - `// S-TEAM-10` `status_after_restart_reports_stopped`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_service`; `npm run check`.
+
+### Task M10-T16 (R + ipc): Team commands, event, FakeApi
+
+**Files:** `src-tauri/src/commands/team.rs` (new), `src-tauri/src/commands/mod.rs`, `src-tauri/src/main.rs`,
+`ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/ipc/seed.ts` (one team lead with 2 workers,
+1 queued, 1 spawn request), `ui/src/ipc/fake.team.test.ts` (new), `crates/ac-core/src/team/mod.rs` (`retry`).
+
+**Interfaces:**
+
+| Command | Args | Returns |
+|---|---|---|
+| `team_view` | `lead_id` | `TeamView` |
+| `team_requests` | – | `Vec<SpawnRequest>` |
+| `team_spawn_answer` | `request_id, allow: bool` | `()` |
+| `team_stop_all` | `lead_id` | `u32` |
+| `team_worker_retry` | `worker_id, agent: Option<AgentKind>` | `Session` |
+
+- `None` agent = wake the worker and send "Continue the task where you stopped.".
+- `Some(other)` = sleep it and create a replacement worker with the same task and the other agent.
+
+Event `team-changed: TeamView`. TS:
+- `teamView(leadId)`, `teamRequests()`, `teamSpawnAnswer(requestId, allow)`, `teamStopAll(leadId)`,
+  `teamWorkerRetry(workerId, agent | null)`;
+- `"team-changed": TeamView` in the events map.
+
+- [ ] **Failing tests:**
+  - `fake.team.test.ts`: `spawn_answer_moves_request_to_worker`, `stop_all_counts`, `retry_with_other_agent_replaces_worker`;
+  - Rust `retry_switches_agent`.
+- [ ] **Verify:** `npm --prefix ui test -- src/ipc/fake.team.test.ts`; `cargo test -p ac-core --all-features retry_switches_agent`; `npm run check`.
+
+### Task M10-T17 (U): Meeting view with workers (chat form)
+
+**Files:** `ui/src/features/team/members.ts`, `MeetingView.tsx`, `TeamTile.tsx`, `TeamHeader.tsx` (new), `team.css`,
+`MeetingView.workers.test.tsx` (new), `ui/src/state/team.ts` (new zustand `useTeam`, fed by `team-changed`),
+`ui/src/state/wire.ts` (one `api.on("team-changed")` line), i18n vi/en.
+
+- **Header on the lead's big tile:**
+  - `team.limit` "{running}/{limit} worker · token {pct}%" (no pct when the budget is off);
+  - **"Dừng cả nhóm"** red, two presses (`team.stopArm` "Bấm lần nữa để dừng"), then `teamStopAll`.
+- **Worker selected:** its own ChatView with composer placeholder "Nhắn riêng cho Worker n…", and "‹ Về phiên chính".
+- **Tiles:**
+  - Queued: "Đang xếp hàng (thứ {n})", plus a reason line per `QueueReason`.
+  - Failed: decision card with **Chạy lại** (`teamWorkerRetry(id,null)`), **Đổi sang Claude/Codex**
+    (`teamWorkerRetry(id, other)`) and **Bỏ qua** (sleep the worker, hide the card).
+  - Sleeping with a last notice `notice.team_app_closed`: "Đã dừng vì app tắt" + **Chạy tiếp**.
+  - Done: dimmed.
+- **Permission on a worker tile:** Allow/Deny inline only when `!risky`; otherwise "Mở để xác nhận".
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-9` `limit_line_and_stop_all_two_step`;
+  - `// S-TEAM-11` `failed_worker_card_retry_switch_skip`;
+  - `// S-TEAM-10` `stopped_by_app_close_tile_offers_resume`;
+  - `queued_tile_shows_position`;
+  - `risky_tile_has_no_allow`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+
+### Task M10-T18 (U): Spawn requests in the queue; stopping the lead
+
+**Files:** `ui/src/features/needs/needs.ts`, `NeedsQueue.tsx`, `NeedsQueue.test.tsx`, `ui/src/features/team/StopLeadDialog.tsx` (new),
+`ui/src/features/sidebar/SessionMenu.tsx` (route Sleep/Stop of a lead with running workers through the dialog),
+`ui/src/features/chat/ChatHeader.tsx` (same for its stop control), i18n vi/en.
+
+- **Spawn item:** "Tạo {title} ({agent}, {edit ? "được sửa, worktree mới" : "chỉ đọc"})?" with **Cho phép / Từ chối**.
+  - An edit worker's Allow is red and takes two presses.
+  - `A` on an edit item does what the first press does (arms it).
+- **StopLeadDialog** (`Modal`): "Dừng luôn {n} worker?", default **Có** (stops all, then the lead), **Không** (lead only),
+  Esc cancels.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-7` `spawn_request_in_queue_edit_two_press`;
+  - `// S-TEAM-9` `stopping_lead_asks_to_stop_workers_default_yes`;
+  - `no_dialog_when_no_running_workers`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
+
+### Task M10-T19 (U): Sidebar, Split view, second-team warning
+
+**Files:** `ui/src/features/sidebar/Sidebar.tsx`, `SessionCard.tsx`, `Sidebar.team.test.tsx` (new),
+`ui/src/features/grid/GridPane.tsx`, `ui/src/features/create/CreateWorktreeDialog.tsx`, i18n vi/en.
+
+- The lead card shows "{n} worker · {m} cần bạn".
+- Worker cards sit indented under their lead and fold into "+{k} worker" past 3, or when the project is collapsed.
+- A Split view pane of a lead shows the same counts.
+- Create dialog, team on, the project already has a running team: `create.otherTeam` "Dự án này đang có 1 nhóm khác chạy".
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-14` `lead_card_counts`;
+  - `worker_rows_collapse_over_three`;
+  - `split_pane_counts`;
+  - `second_team_in_project_warns`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/sidebar src/features/grid src/features/create`; `npm run check`.
+
+### Task M10-T20 (L/R, live, costs tokens): Live chat team
+
+**Files:** `crates/ac-core/tests/live_team.rs` (new, `#[ignore]`, runs with `AC_LIVE=1`).
+
+Runs with the user's normal CLI config and an explicit permission mode (CEO decision D5).
+
+1. A Claude lead (haiku) with skip-confirm creates a Codex worker with a trivial task.
+2. `team_wait` returns `done` with a last message.
+3. The worker's spawn args carry an explicit mode.
+4. A wrong token gets 401.
+5. Repeat with a Codex lead.
+
+- [ ] **Verify:** `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_team -- --ignored --nocapture`.
+  Paste the cost and the pass lines into the task.
+
+---
+
+## Phase 3: terminal form
+
+### Task M10-T21 (L, live): Spike S2, terminal facts
+
+**Files:** `fixtures/protocol/claude-hooks.jsonl` (hook payloads), `fixtures/protocol/codex-osc7501.bin`,
+`docs/architecture/PROTOCOLS.md` (§ "Terminal team").
+
+Run with the user's normal CLI config, exactly like the existing `live_agents` tests (CEO decision D5): a temp config dir has no login. Never copy or open credential/auth files, never edit `~/.claude*` or `~/.codex/*`, and always pass an explicit `--permission-mode`. Prove or refute:
+1. A hook command `"<SystemRoot>\System32\curl.exe" -s --max-time 610 -H @"<dir>\auth.txt" --data-binary @- "http://127.0.0.1:<port>/hook/<sid>"`
+   runs in the ConPTY TUI, under whichever shell Claude uses for hooks. Its stdout reply decides PermissionRequest.
+2. MCP HTTP works in the Claude TUI.
+3. `--permission-mode manual` (the chat mapping of Ask) is accepted by the TUI, or the terminal must use `default`.
+4. Trusting a parent folder in the temp config exempts a child worktree from the trust dialog. Not tested (D5: needs a temp config). The 8 s trust timer of T24 stays.
+5. Bracketed paste + `\r` written after `SessionStart` (Claude), or after the first `OSC 7501;state=idle` (Codex),
+   submits a multi-line task.
+6. Codex `-c notify=["<curl>","-s","-H","@<auth file>","http://127.0.0.1:<port>/notify/<sid>","--data-binary"]` delivers
+   the JSON as the last argument.
+7. The user answering in the terminal while the hook waits: what happens to the hook process, and does PostToolUse arrive?
+8. Idle RAM per worker process (claude, codex), to sanity-check 1.5 GB and 8.
+
+- [ ] PROTOCOLS § answers 1–8; fixtures committed. If 1 fails, T22 uses the fallback written there.
+
+### Task M10-T22 (R): `team::hooks`, Claude settings file and hook events
+
+**Files:** `crates/ac-core/src/team/hooks.rs` (new), `crates/ac-core/src/team/mod.rs` (`/hook` route →
+`hooks::on_hook`), `crates/ac-core/tests/team_hooks.rs` (new).
+
+**Interfaces:**
+```rust
+pub fn write_settings(dir: &Path, port: u16, session_id: &str, auth: &Path, curl: &Path, worker: bool) -> Result<PathBuf>
+// hooks: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, SubagentStart, SubagentStop, Notification, Stop;
+// + PermissionRequest only when worker (blocking, timeout 610)
+pub enum HookEffect { Events(Vec<AgentEvent>), State(StateInput<'static>), Ready, AwaitDecision { request_id: String, tool: String, input: serde_json::Value } }
+pub fn map_hook(payload: &serde_json::Value) -> Vec<HookEffect> // pure
+```
+**Mapping:**
+
+| Hook | Effect |
+|---|---|
+| `SessionStart` | `Ready` |
+| `UserPromptSubmit` | `UserMessage` + Working |
+| `PreToolUse` without `agent_id` | `ToolStarted` |
+| `PreToolUse` with `agent_id` | `TaskStep{task_id: agent_id}` |
+| `PostToolUse` | `ToolFinished` / `TaskStep{ok}` |
+| `SubagentStart` | `TaskStarted{id: agent_id, agent_type}` |
+| `SubagentStop` | `TaskFinished{Completed}` |
+| `Notification(idle_prompt)` | WaitingInput |
+| `Stop` | `AssistantText{last_assistant_message}` + WaitingInput |
+
+Effects are appended to the session transcript via `append_event` (terminal sessions get transcript rows for the tiles).
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-12` `hook_payloads_map_to_events` (fixture from T21);
+  - `subagent_tools_go_to_task_steps`;
+  - `settings_file_has_no_permission_hook_for_lead`;
+  - `curl_path_is_absolute_system32`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
+
+### Task M10-T23 (R): Answer a Claude terminal permission from outside
+
+**Files:** `crates/ac-core/src/team/hooks.rs`, `crates/ac-core/src/team/mod.rs`, `crates/ac-core/src/lib.rs`
+(`Core::answer_permission`: the team hook first, then chat), `src-tauri/src/commands/sessions.rs` (`session_permission`
+calls `core.answer_permission`), `ui/src/ipc/fake.ts` (no change in behaviour; adjust if it reads the call),
+`crates/ac-core/tests/team_hooks.rs`.
+
+**Rules:**
+- `AwaitDecision` appends `PermissionRequested` (deadline = now + 600 s), sets NeedsPermission and holds the HTTP reply.
+- Allow → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`.
+- Deny → `…"behavior":"deny","message":"Denied by the user in Agent Console"`.
+- A `PostToolUse`/`Stop` for the same session, or 600 s, ends the wait with an **empty** 200 body (the terminal keeps its
+  own prompt) and appends `PermissionResolved{auto:true}` with a Deny decision for the record.
+- Never an allow by timeout.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-12` `hook_permission_allow_from_app`;
+  - `hook_permission_deny_from_app`;
+  - `// S-TEAM-12` `hook_timeout_returns_empty_reply_not_allow`;
+  - `post_tool_use_cancels_wait`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test team_hooks`; `npm run check`.
+
+### Task M10-T24 (R): Terminal launch for leads and workers
+
+**Files:** `crates/ac-core/src/sessions/terminal.rs` (`terminal_command` gains `team: Option<&TerminalTeamArgs>`; `start`
+asks `TeamService`), `crates/ac-core/src/sessions/hooks/spawn.rs` (`command_spec` skips extras args for a worker),
+`crates/ac-core/src/team/launch.rs` (`terminal_args`), `crates/ac-core/src/team/mod.rs` (task paste on `Ready`, trust
+timer), `crates/ac-core/tests/terminal_runtime.rs`, `crates/ac-core/tests/team_service.rs`.
+
+**Interfaces:**
+```rust
+pub struct TerminalTeamArgs { pub args: Vec<String>, pub env: Vec<(String, String)> }
+pub fn terminal_args(agent: AgentKind, worker_mode: Option<PermissionMode>, files: &TeamFiles, settings_file: Option<&Path>, port: u16, sid: &str, curl: &Path) -> TerminalTeamArgs
+```
+**Arguments:**
+
+| Session | Arguments |
+|---|---|
+| Claude lead | `--settings <file> --mcp-config <mcp.json>` (no mode flag: the user's own session) |
+| Claude worker | `--settings <file> --permission-mode <per T21 #3>` (no MCP) |
+| Codex lead | `codex_lead_args` + env + `-c notify=[…]` |
+| Codex worker | `-a <approval> -s <sandbox>` from the same table as `codex.rs::thread_policy` (extract a `pub(crate) fn codex_policy(mode) -> (&str, &str)` there; touching `codex.rs` is allowed, give the reason) + `-c notify=[…]` |
+
+- **Task delivery:** on `Ready` (Claude) or the first `idle` OSC (Codex), write `"\x1b[200~" + task + "\x1b[201~\r"`.
+- **Trust:** no `SessionStart` within 8 s for a Claude terminal worker → NeedsPermission with Notice `notice.team_trust`
+  ("Cần bạn: mở để xác nhận thư mục").
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-6` `worker_terminal_ignores_extra_args`;
+  - `// S-TEAM-13` `non_team_terminal_command_unchanged`;
+  - `// S-TEAM-12` `task_is_pasted_not_passed_as_argument`;
+  - `trust_wait_8s_needs_you`;
+  - `codex_worker_policy_matches_chat_table`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime --test team_service`; `npm run check`.
+
+### Task M10-T25 (R): Codex `OSC 7501` and `notify`
+
+**Files:** `crates/ac-core/src/sessions/terminal.rs` (`ActivityTracker` keeps the payload of OSC strings that start with
+`7501;`), `crates/ac-core/src/team/mod.rs` (`/notify` route), `crates/ac-core/tests/terminal_runtime.rs`.
+
+**Interfaces:**
+```rust
+pub enum CodexOsc { Working, Blocked, Done, Idle }
+pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> // "state=working" | "state=blocked:app=codex:kind=permission" | "state=done" | "state=idle"
+// Activity gains: Activity::Codex(CodexOsc)
+```
+- **States:** Working → Working; Blocked → NeedsPermission; Done/Idle → WaitingInput. Applies to every Codex terminal:
+  more accurate state, with no cost beyond the existing byte scan.
+- **`/notify`** body = Codex's JSON → `AssistantText{last-assistant-message}` on the worker's transcript.
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-12` `osc7501_states` (from `codex-osc7501.bin`, split at every byte as `tracker_reads_cut_anywhere…` does);
+  - `notify_sets_last_message`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`; `npm run check`.
+
+### Task M10-T26 (U): Meeting view, terminal form
+
+**Files:** `ui/src/features/team/MeetingView.tsx`, `TeamTile.tsx`, `team.css`, `MeetingView.terminal.test.tsx` (new), i18n vi/en.
+
+- The big tile is the selected member's `TerminalView`; there is no composer.
+- Small tiles show the feed from the transcript (T22/T25 events).
+- **Claude terminal worker tiles:** inline Allow/Deny when `!risky`.
+- **Codex terminal tiles:** "Cần bạn · mở ô lớn để trả lời"; the trust notice shows "Mở để xác nhận thư mục".
+- The strip stays ≤ 96 px tall at 768 px window height (CSS rule test, like `windows.test.ts`).
+
+- [ ] **Failing tests:**
+  - `// S-TEAM-12` `codex_tile_says_open_big`;
+  - `claude_tile_allows_low_risk`;
+  - `// S-TEAM-3` `terminal_tiles_fit_768`;
+  - `trust_tile_text`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+
+### Task M10-T27 (L/R, live): Live terminal team
+
+**Files:** `crates/ac-core/tests/live_team.rs` (`terminal_*` cases).
+
+Runs with the user's normal CLI config and an explicit permission mode (CEO decision D5).
+
+1. A Claude terminal lead creates a Claude terminal worker.
+2. Hooks arrive.
+3. Allow from the app creates a file; deny does not.
+4. A Codex terminal worker reports OSC done, and notify delivers its last message.
+
+- [ ] **Verify:** `AC_LIVE=1` command as in T20.
+
+### Task M10-T28 (L): Closeout
+
+- [ ] Every S-TEAM gap line removed; `node scripts/traceability.mjs --check` green.
+- [ ] PROGRESS.md and ROADMAP ticked.
+- [ ] CEO re-runs `npm run check`.
