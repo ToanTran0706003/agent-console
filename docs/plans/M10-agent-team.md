@@ -583,7 +583,7 @@ pub fn worker_name(lead_creature: &str, n: u32) -> String                 // "<l
 pub struct TeamEndpoint { pub port: u16, pub token: String, pub dir: PathBuf } // dir = <data_dir>/team/<session_id>
 pub fn write_files(ep: &TeamEndpoint) -> Result<TeamFiles>               // mcp.json + auth.txt ("Authorization: Bearer <t>")
 pub struct TeamFiles { pub mcp_config: PathBuf, pub auth_header: PathBuf }
-pub fn claude_lead_args(f: &TeamFiles) -> Vec<String>                     // ["--mcp-config", <mcp_config>]  (no --strict-mcp-config)
+pub fn claude_lead_args(f: &TeamFiles) -> Vec<String>                     // ["--mcp-config", <mcp_config>, "--allowedTools", "mcp__ac_team"]  (no --strict-mcp-config; --allowedTools per T09)
 pub fn codex_lead_args(port: u16) -> Vec<String>                          // -c mcp_servers.ac_team.url="http://127.0.0.1:<port>/mcp"
                                                                           // -c mcp_servers.ac_team.bearer_token_env_var="AC_TEAM_TOKEN"
                                                                           // -c mcp_servers.ac_team.default_tools_approval_mode="approve"
