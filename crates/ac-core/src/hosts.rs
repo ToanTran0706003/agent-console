@@ -6,10 +6,9 @@ use crate::db::Db;
 use crate::model::{Host, HostKind};
 use crate::{proc, CoreError, Result};
 
-/// The distro names in the output of `wsl.exe -l -q`. That output is UTF-16LE (a Unix `wsl` and the
-/// test fixtures may print UTF-8); a leading BOM, NULs, `\r` and blank lines are dropped and a name that
-/// appears twice is kept once.
-pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
+/// WSL output is UTF-16LE (a Unix `wsl` and test fixtures may print UTF-8).
+/// Drop the leading BOM and NULs, preserving line boundaries for each parser.
+pub(crate) fn decode_wsl_output(bytes: &[u8]) -> String {
     let text = if looks_like_utf16le(bytes) {
         let units: Vec<u16> = bytes
             .chunks_exact(2)
@@ -19,10 +18,14 @@ pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
     } else {
         String::from_utf8_lossy(bytes).into_owned()
     };
-    let text = text
-        .strip_prefix('\u{feff}')
+    text.strip_prefix('\u{feff}')
         .unwrap_or(&text)
-        .replace('\0', "");
+        .replace('\0', "")
+}
+
+/// Distro names, with CRs and blank lines removed and duplicate names kept once.
+pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
+    let text = decode_wsl_output(bytes);
     let mut names: Vec<String> = Vec::new();
     for line in text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
         if !names.iter().any(|n| n == line) {
