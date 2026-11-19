@@ -135,3 +135,39 @@ fn peek_looks_at_the_newest_200_rows_only_and_an_unknown_session_is_an_error() {
     assert!(service.peek(&s.id).unwrap().pending_permission.is_none());
     assert!(service.peek("nope").is_err());
 }
+
+// S-TEAM-4
+#[test]
+fn pending_permission_risk_uses_session_cwd() {
+    let (dir, service, s) = session();
+    for (tool, input, risky) in [
+        ("Bash", json!({"command":"git push"}), true),
+        (
+            "Write",
+            json!({"file_path":dir.path().join("inside.txt")}),
+            false,
+        ),
+        (
+            "Write",
+            json!({"file_path":dir.path().parent().unwrap().join("outside.txt")}),
+            true,
+        ),
+        ("Write", json!({"file_path":"inside.txt"}), false),
+    ] {
+        service
+            .append_event(
+                &s.id,
+                AgentEvent::PermissionRequested {
+                    request_id: "r".into(),
+                    tool: tool.into(),
+                    input,
+                    reason: None,
+                    choices: None,
+                    deadline: "2026-11-17T10:10:00Z".into(),
+                },
+            )
+            .unwrap();
+        let pending = service.peek(&s.id).unwrap().pending_permission.unwrap();
+        assert_eq!(serde_json::to_value(pending).unwrap()["risky"], risky);
+    }
+}

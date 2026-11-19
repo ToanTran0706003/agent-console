@@ -30,6 +30,7 @@ pub struct ProjectWorkflow {
     pub archive_script: String,
     pub linked_paths: Vec<String>,
     pub trust_workspace: Option<bool>,
+    pub team_skip_spawn_confirm: bool,
 }
 
 impl ProjectWorkflow {
@@ -137,6 +138,23 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // S-TEAM-7
+    #[test]
+    fn project_workflow_team_confirm_defaults_to_ask() {
+        let old: ProjectWorkflow =
+            serde_json::from_value(json!({"setup_script":"echo ok"})).unwrap();
+        assert_eq!(
+            serde_json::to_value(&old).unwrap()["team_skip_spawn_confirm"],
+            false
+        );
+        let skip: ProjectWorkflow =
+            serde_json::from_value(json!({"team_skip_spawn_confirm":true})).unwrap();
+        assert_eq!(
+            serde_json::to_value(skip).unwrap()["team_skip_spawn_confirm"],
+            true
+        );
+    }
+
     // S-SE-5
     #[cfg(windows)]
     #[test]
@@ -204,11 +222,11 @@ mod tests {
             json!({
             "icon":null,"base_ref":null,"worktree_root":null,"setup_script":"",
             "setup_policy":"run_by_default","wait_for_setup":false,"archive_script":"",
-            "linked_paths":[],"trust_workspace":null})
+            "linked_paths":[],"trust_workspace":null,"team_skip_spawn_confirm":false})
         );
         let value = json!({"icon":"Folder","base_ref":"develop","worktree_root":"C:/wt",
             "setup_script":"echo ok","setup_policy":"ask","wait_for_setup":true,
-            "archive_script":"echo bye","linked_paths":[".env","node_modules"],"trust_workspace":false});
+            "archive_script":"echo bye","linked_paths":[".env","node_modules"],"trust_workspace":false,"team_skip_spawn_confirm":false});
         let block: ProjectWorkflow = serde_json::from_value(value.clone()).unwrap();
         block.validate().unwrap();
         assert_eq!(serde_json::to_value(block).unwrap(), value);

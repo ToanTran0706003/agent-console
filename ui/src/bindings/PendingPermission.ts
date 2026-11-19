@@ -3,7 +3,7 @@
 /**
  * A permission request nobody has answered, as the split view shows it.
  */
-export type PendingPermission = { request_id: string, tool: string, 
+export type PendingPermission = { risky: boolean, request_id: string, tool: string, 
 /**
  * What the tool was asked to do on one line: the command, else the file, else the input as JSON (at most 200 characters).
  */
