@@ -154,7 +154,6 @@ impl Core {
                 "host info is only available for this computer for now".into(),
             ));
         }
-        self.monitor()?;
         Ok(monitor::info::local_host_info())
     }
 
@@ -574,6 +573,8 @@ mod monitor_tests {
             core.host_info("wsl:Ubuntu").unwrap_err().to_string(),
             "host info is only available for this computer for now"
         );
+        assert!(core.monitor.get().is_none());
+        core.host_info("local").unwrap();
         assert!(core.monitor.get().is_none());
         core.monitor_watch("local").unwrap();
         let service = core.monitor().unwrap();
