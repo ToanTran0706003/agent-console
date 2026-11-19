@@ -937,4 +937,16 @@ export const en = {
   "terminal.inputLabel": "Terminal. Press Ctrl+Tab to leave the terminal.",
   "terminal.tooMuchOutput": "Too much output to read aloud. Move through the lines to read it.",
   "announce.session": "{title}: {state}",
+  // M10-T03: app-wide Needs you queue
+  "needs.button": "Needs you · {n}",
+  "needs.title": "Needs you",
+  "needs.empty": "Nothing needs you",
+  "needs.allow": "Allow",
+  "needs.deny": "Deny",
+  "needs.next": "Next",
+  "needs.open": "Open",
+  "needs.from": "{project} · {session}",
+  "needs.kind.question": "Asking you",
+  "needs.kind.error": "Error",
+  "needs.keys": "A allow · D deny · N next · O open · Esc close",
 } as const;

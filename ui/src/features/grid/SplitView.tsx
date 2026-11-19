@@ -22,7 +22,7 @@ const PEEK_DELAY_MS = 300;
  * What every pane shows: `sessionPeek` of each session in view, read when it comes into view and again 300 ms after the
  * last `transcript-appended` or `session-changed` of that session (the bursts of a running turn make one read).
  */
-function usePeeks(ids: string[]): Record<string, SessionPeek | undefined> {
+export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined> {
   const api = useApi();
   const [peeks, setPeeks] = useState<Record<string, SessionPeek>>({});
   const watched = useRef(new Set<string>());
