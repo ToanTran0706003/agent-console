@@ -123,7 +123,7 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 - [ ] M10-T06 UI ô "Nhóm agent" trong hộp thoại tạo phiên
 - [ ] M10-T07 UI kiểu cuộc họp (phiên chính + sub-agent), dải chip khi màn hình thấp
 - [ ] M10-T08 UI lệnh rủi ro không duyệt nhanh được
-- [ ] M10-T09 Spike S1: ghi lại MCP HTTP của Claude/Codex
+- [x] M10-T09 Spike S1: ghi lại MCP HTTP của Claude/Codex
 - [ ] M10-T10 `team::mcp` JSON-RPC thuần + 5 công cụ
 - [ ] M10-T11 `team::http` cổng loopback + token (review bảo mật)
 - [ ] M10-T12 Hàng chờ/giới hạn + đo RAM, ổ đĩa
