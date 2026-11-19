@@ -606,7 +606,7 @@
 }
 .task-step-result {
   display: flex;
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 .task-read-only {
   margin: var(--space-1) 0 0;
