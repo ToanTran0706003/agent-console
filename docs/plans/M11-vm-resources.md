@@ -108,7 +108,7 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 
 | Flag | Where |
 |---|---|
-| Security review | T15 (remote argv); T14 (SSH alias / container name: an alias that starts with `-` becomes `-oProxyCommand`); T19 (a port forward binds 127.0.0.1 only); T18 (remote spawn, tmux name); T20 (VS Code Remote URI) |
+| Security review | T15 (remote argv); T06 (remote argv: the private WSL / Docker probe builder, until T15); T14 (SSH alias / container name: an alias that starts with `-` becomes `-oProxyCommand`); T19 (a port forward binds 127.0.0.1 only); T18 (remote spawn, tmux name); T20 (VS Code Remote URI) |
 | Migration / DB | T14 |
 | Data loss | T17: a remote worktree is deleted only under the host's `work_root` |
 | Process leaks | remote probes and forwards sit inside `JobGuard` (T19 `forward_in_job`); the remote tmux is kept alive on purpose |
@@ -122,6 +122,7 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 2. **Injection (security).**
    - Every remote command goes through `host_argv` (until T15, T06's private WSL and Docker probe builder, with the same
      target regex and no shell); a target matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
+   - Security review: T06, T14, T15, T18, T19, T20 (Risk flags).
    - Tests: T06 `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex`; T14
      `target_rejects_dash_space_meta`; T15 `sh_quote_injection_table`, `wsl_uses_exec_no_shell`,
      `ssh_batchmode_and_double_dash`, `docker_exec_no_shell`, `probe_uses_host_argv`; T18 `remote_terminal_argv_tmux`;
@@ -142,7 +143,7 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 | T03 | R | PDH per-core CPU, network rates | T01, D1 | yes |
 | T04 | R | `MonitorService`: 5 s thread, 720 ring, pure alerts | T01 | yes |
 | T05 | R | Per-tree usage (job accounting) | T04, M10-T15 + T24 merged | no |
-| T06 | R | `monitor::remote` parsers + probe script + `wsl -l -v` + docker stats + the long-lived WSL / Docker probe process (private argv builder) | T04 | yes |
+| T06 | R | `monitor::remote` parsers + probe script + `wsl -l -v` + docker stats + the long-lived WSL / Docker probe process (private argv builder) | T04 | yes · SEC |
 | T07 | R | Monitor IPC + Core + setting | T02–T04, T06; after M10-T16/T23 | no (ipc) |
 | T08 | U | Status bar chips + sparkline popover | T07 | no |
 | T09 | U | Hosts row numbers + HostPanel | T08 | no |
@@ -174,7 +175,8 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 **Parallel with M10 (no shared files, waiting for no M10 task):** T01–T04, T06, T12.
 
 **Verification:** R tasks `cargo test -p ac-core --all-features <module>`; U tasks `npm --prefix ui test -- <file>`; always
-`npm run check`; the T24 CPU budget is measured by the lead.
+`npm run check`; the T24 CPU budget is measured by the lead. Cargo takes one positional test filter: several filters go after
+`--` (`cargo test -p ac-core --all-features -- a b c`).
 
 ## Rejected
 
@@ -207,6 +209,8 @@ API row, §2 hosts line, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-
 - [x] Fix round 1 (19/11/2026): the owner of the probe process (T06, T15), the type lists and return types (ARCHITECTURE
   §13.2, §13.3), complete file lists, one label ("đã dừng"), a consistent ∥M10 column, the stale text (SPEC S-SE-1, ROADMAP
   "Sau v1", ARCHITECTURE §2) and the ROADMAP letter D.
+- [x] Fix round 2 (19/11/2026): the security-review flag on T06, `--` before several cargo test filters in every Verify line,
+  the ROADMAP dependency cell, and one named FakeApi test each for T14, T16, T18 and T19.
 - [x] **Failing tests:** none (docs). `node scripts/traceability.mjs --check` is the red test: with §19 in the SPEC and no gap
   lines it fails with "Requirements without a test: S-VM-1 … S-VM-14".
 - [x] **Verify:** `node scripts/traceability.mjs` (regenerates the table), then `node scripts/traceability.mjs --check` exits 0.
@@ -327,7 +331,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - [ ] **Failing tests:**
   - `// S-VM-4` `proc::tests::job_usage_counts_descendants` (`tree_fixture`; a real Windows test);
   - `usage_none_when_unassigned`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
 
 **Review:** `SAFETY` comments on the job-object calls and structs; no new process leaks.
 
@@ -339,7 +343,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - `crates/ac-core/src/monitor/service.rs` (the lease hook: start and stop the probe process of a host, see below);
 - `crates/ac-core/src/hosts.rs` (hide `docker-desktop*`).
 
-**Depends:** T04. **∥M10:** yes.
+**Depends:** T04. **∥M10:** yes. **Flags:** security review.
 
 **Interfaces:**
 - A constant probe script and pure parsers for `/proc`, `df`, `ss` and docker output (ARCHITECTURE §13.1).
@@ -360,9 +364,9 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - `docker_stats_json`;
   - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex` (names proposed by T00; the dev may rename
     them in this block before the red tests).
-- [ ] **Verify:** `cargo test -p ac-core --all-features monitor::remote hosts`; `npm run check`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
-**Review:** no shell in the probe argv; a target that fails the regex never reaches a process.
+**Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.
 
 ### Task M11-T07 (R): Monitor IPC, `Core.monitor`, status bar setting
 
@@ -386,7 +390,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - `fake_monitor_snapshot_shape`;
   - `statusbar_defaults_include_show_monitor`;
   - `// S-VM-7` `watch_lease_expires`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features statusbar_defaults_include_show_monitor watch_lease_expires`;
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- statusbar_defaults_include_show_monitor watch_lease_expires`;
   `npm --prefix ui test -- src/ipc`; `npm run check`.
 
 ### Task M11-T08 (U): Status bar chips and the sparkline popover
@@ -486,7 +490,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - `crates/ac-core/src/hosts.rs` → `crates/ac-core/src/hosts/mod.rs`;
 - `crates/ac-core/src/model.rs` (`HostKind`, `Host`);
 - `src-tauri/src/commands/hosts.rs`, `src-tauri/src/main.rs`;
-- `ui/src/ipc/{api,tauri,fake,seed}.ts`;
+- `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.hosts.test.ts` (the FakeApi test; the file exists);
 - the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T12; after M10-T23. **∥M10:** no. **Flags:** security review, migration / DB.
@@ -511,9 +515,11 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - [ ] **Failing tests:**
   - `target_rejects_dash_space_meta`;
   - `ssh_config_aliases_only`;
-  - `migration_keeps_rows`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
-  `npm run check`.
+  - `migration_keeps_rows`;
+  - `fake_hosts_add_ssh_and_docker` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `hosts_add_ssh` and `hosts_add_docker`
+    each add a host of the right kind and return it).
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
+  `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 **Review:** security (alias / container name); migration on a database that has rows.
 
@@ -546,7 +552,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
   - `docker_exec_no_shell`;
   - `probe_uses_host_argv` (the probe argv of a WSL, a Docker and an SSH host equal the output of `host_argv`; no other
     builder is left in `monitor/remote.rs`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features hosts::exec probe_uses_host_argv`; `npm run check`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::exec probe_uses_host_argv`; `npm run check`.
 
 **Review:** security (remote argv); a grep shows `host_argv` is the only builder of a remote argv.
 
@@ -557,7 +563,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - `crates/ac-core/src/hosts/mod.rs` (`pub mod preflight;`);
 - `crates/ac-core/src/monitor/mod.rs` (`Preflight`, `SignedIn`);
 - `src-tauri/src/commands/hosts.rs` (`host_preflight`), `src-tauri/src/main.rs`;
-- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_preflight`);
+- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_preflight`), `ui/src/ipc/fake.hosts.test.ts` (the FakeApi test);
 - the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T15. **∥M10:** no.
@@ -574,8 +580,11 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
 
 - [ ] **Failing tests:** (`// S-VM-9`)
   - `parse_preflight_output` (the T12 fixture);
-  - `fails_closed_on_timeout`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features parse_preflight_output fails_closed_on_timeout`; `npm run check`.
+  - `fails_closed_on_timeout`;
+  - `fake_host_preflight_shape` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `host_preflight` returns a `Preflight` with every
+    field of §13.2).
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- parse_preflight_output fails_closed_on_timeout`;
+  `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 ### Task M11-T17 (R): Git and worktree on a host
 
@@ -592,7 +601,7 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
   - `runner_local_unchanged`;
   - `remote_worktree_under_work_root_only`;
   - `remote_delete_outside_root_refused`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features runner_local_unchanged remote_worktree_under_work_root_only remote_delete_outside_root_refused`;
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- runner_local_unchanged remote_worktree_under_work_root_only remote_delete_outside_root_refused`;
   `npm run check`.
 
 **Review:** data loss: a delete outside `work_root` is refused.
@@ -601,7 +610,8 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 
 **Files:** `crates/ac-core/src/sessions/terminal.rs`, `crates/ac-core/src/sessions/hooks/lifecycle.rs`,
 `src-tauri/src/commands/sessions.rs` (`session_reconnect`), `src-tauri/src/main.rs`,
-`ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `session_reconnect`).
+`ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `session_reconnect`), `ui/src/ipc/fake.reconnect.test.ts` (new: the FakeApi
+test; named after the command, as `fake.send.test.ts`, `fake.sleep.test.ts` and `fake.permission.test.ts` are).
 
 **Depends:** T16, T17, M10-T24. **∥M10:** no. **Flags:** security review.
 
@@ -614,9 +624,10 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 - [ ] **Failing tests:** (`// S-VM-11`)
   - `remote_terminal_argv_tmux`;
   - `ssh_255_is_disconnected`;
-  - `restart_never_reattaches`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features remote_terminal_argv_tmux ssh_255_is_disconnected restart_never_reattaches`;
-  `npm run check`.
+  - `restart_never_reattaches`;
+  - `fake_session_reconnect` (`ui/src/ipc/fake.reconnect.test.ts`: the FakeApi `session_reconnect(id)` resolves).
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- remote_terminal_argv_tmux ssh_255_is_disconnected restart_never_reattaches`;
+  `npm --prefix ui test -- src/ipc/fake.reconnect.test.ts`; `npm run check`.
 
 **Review:** security (remote spawn, tmux name).
 
@@ -627,7 +638,8 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 - `crates/ac-core/src/hosts/mod.rs` (`pub mod ports;`);
 - `crates/ac-core/src/monitor/mod.rs` (`ListeningPort`);
 - `src-tauri/src/commands/hosts.rs`, `src-tauri/src/main.rs`;
-- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_ports`, `port_forward`, `port_forward_stop`);
+- `ui/src/ipc/{api,tauri,fake,seed}.ts` (the FakeApi of `host_ports`, `port_forward`, `port_forward_stop`),
+  `ui/src/ipc/fake.hosts.test.ts` (the FakeApi test);
 - the generated `ui/src/bindings/` (`cargo test -p ac-core --all-features export_bindings`).
 
 **Depends:** T15. **∥M10:** no. **Flags:** security review.
@@ -645,8 +657,11 @@ S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhos
 - [ ] **Failing tests:** (`// S-VM-12`)
   - `parse_ss_ltn`;
   - `forward_binds_loopback_only`;
-  - `forward_in_job`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features parse_ss_ltn forward_binds_loopback_only forward_in_job`; `npm run check`.
+  - `forward_in_job`;
+  - `fake_port_forward_loopback` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `port_forward` returns a local port number for
+    127.0.0.1, and `port_forward_stop` resolves).
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- parse_ss_ltn forward_binds_loopback_only forward_in_job`;
+  `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 **Review:** security (the forward binds 127.0.0.1 only); the forward process sits inside `JobGuard`.
 
@@ -711,7 +726,7 @@ RAM and disk. Workers on a different host than the lead's are out (Rejected; M12
 - [ ] **Failing tests:** (`// S-VM-14`)
   - `worker_inherits_lead_host`;
   - `admit_uses_host_load`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features worker_inherits_lead_host admit_uses_host_load`; `npm run check`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- worker_inherits_lead_host admit_uses_host_load`; `npm run check`.
 
 ### Task M11-T24 (L, live): Live runs, CPU budget, closeout
 
