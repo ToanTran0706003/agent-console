@@ -19,8 +19,9 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
-    SessionMode, SessionPatch, SessionPeek, SessionState, TranscriptItem, WorkStatus, Worktree,
+    AgentKind, BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
+    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, WorkStatus,
+    Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -120,6 +121,11 @@ impl RuntimeReporter for SessionService {
 
 /// A chat session can be put in the modes its agent has; a terminal has no such control (S-PM-1).
 pub(crate) fn check_permission_mode(session: &Session, mode: PermissionMode) -> Result<()> {
+    if matches!(session.team, Some(TeamRole::Worker { .. })) && mode == PermissionMode::Bypass {
+        return Err(CoreError::Invalid(
+            "a team worker never runs in bypass".into(),
+        ));
+    }
     if session.mode == SessionMode::Chat && mode.supported_by(session.agent) {
         Ok(())
     } else {
@@ -155,6 +161,47 @@ impl SessionService {
     }
 
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
+        let team = if input.team == Some(true) {
+            if input.agent == AgentKind::Blank {
+                return Err(CoreError::Invalid(
+                    "a blank terminal cannot lead a team".into(),
+                ));
+            }
+            Some(TeamRole::Lead)
+        } else {
+            None
+        };
+        self.create_inner(input, team, None)
+    }
+
+    // Consumed by TeamService in M10-T14; deliberately unavailable over IPC.
+    #[allow(dead_code)]
+    pub(crate) fn create_worker(
+        &self,
+        input: CreateSessionInput,
+        lead_id: &str,
+        mode: PermissionMode,
+    ) -> Result<Session> {
+        if mode == PermissionMode::Bypass {
+            return Err(CoreError::Invalid(
+                "a team worker never runs in bypass".into(),
+            ));
+        }
+        self.create_inner(
+            input,
+            Some(TeamRole::Worker {
+                lead_id: lead_id.into(),
+            }),
+            Some(mode),
+        )
+    }
+
+    fn create_inner(
+        &self,
+        input: CreateSessionInput,
+        team: Option<TeamRole>,
+        worker_mode: Option<PermissionMode>,
+    ) -> Result<Session> {
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;
@@ -178,6 +225,16 @@ impl SessionService {
                     if !exists {
                         return Err(CoreError::NotFound(format!("{table} {id}")));
                     }
+                }
+            }
+            if let Some(TeamRole::Worker { lead_id }) = &team {
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND team_role = 'lead')",
+                    [lead_id],
+                    |r| r.get(0),
+                )?;
+                if !exists {
+                    return Err(CoreError::Invalid("team lead not found".into()));
                 }
             }
         }
@@ -289,6 +346,7 @@ impl SessionService {
             });
         let now = now_rfc3339();
         let session = Session {
+            team,
             id: new_id(),
             project_id: project.id.clone(),
             worktree,
@@ -315,15 +373,10 @@ impl SessionService {
             context_usage: None,
             cost_usd: None,
             // only a chat session has an agent to ask less of
-            permission_mode: match input.mode {
-                SessionMode::Chat => {
-                    self.settings
-                        .get()?
-                        .defaults_for(input.agent)
-                        .permission_mode
-                }
+            permission_mode: worker_mode.unwrap_or_else(|| match input.mode {
+                SessionMode::Chat => settings.defaults_for(input.agent).permission_mode,
                 SessionMode::Terminal => PermissionMode::Ask,
-            },
+            }),
         };
         queries::insert(&mut self.db.conn(), &session, base_commit.as_deref())?;
         drop(reservation);
@@ -676,6 +729,7 @@ impl SessionService {
             check(&session)?;
         }
         let mut branch_deleted = false;
+        let mut orphaned_workers = Vec::new();
         self.runtime.stop_then(id, &mut || {
             let fresh = self.get(id)?;
             if check.is_some() && fresh != session {
@@ -713,7 +767,15 @@ impl SessionService {
             }
             {
                 let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
-                queries::delete(&mut self.db.conn(), &session)?;
+                let mut conn = self.db.conn();
+                let worker_ids = conn
+                    .prepare("SELECT id FROM sessions WHERE team_lead_id = ?1")?
+                    .query_map([id], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                queries::delete(&mut conn, &session)?;
+                for worker_id in worker_ids {
+                    orphaned_workers.push(queries::get(&conn, &worker_id)?);
+                }
                 if focused.as_deref() == Some(id) {
                     *focused = None;
                 }
@@ -721,6 +783,9 @@ impl SessionService {
             Ok(())
         })?;
         drop(reservation);
+        for worker in orphaned_workers {
+            self.sink.emit(CoreEvent::SessionChanged(worker));
+        }
         self.forget_removed(id)?;
         Ok(branch_deleted)
     }
@@ -911,5 +976,247 @@ impl SessionService {
             id,
             text,
         )
+    }
+}
+
+#[cfg(test)]
+mod team_tests {
+    use super::*;
+    use crate::events::RecordingSink;
+    use crate::hosts::HostService;
+    use crate::model::{AddMode, AddProjectInput, AgentDefaults, SettingsPatch, TeamRole};
+    use crate::sessions::runtime::NoopRuntime;
+
+    fn team_service() -> (
+        Arc<SessionService>,
+        Arc<Db>,
+        Arc<RecordingSink>,
+        tempfile::TempDir,
+        String,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        HostService::new(db.clone()).ensure_local().unwrap();
+        let sink = RecordingSink::new();
+        let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
+        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        let project = projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let service = SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(NoopRuntime),
+            settings,
+            projects,
+        );
+        (service, db, sink, dir, project.id)
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn worker_requires_a_team_lead() {
+        let (svc, _db, sink, _dir, project_id) = team_service();
+        let input = || CreateSessionInput {
+            project_id: project_id.clone(),
+            ..Default::default()
+        };
+        let ordinary = svc.create(input()).unwrap();
+        let lead = svc
+            .create(CreateSessionInput {
+                team: Some(true),
+                ..input()
+            })
+            .unwrap();
+        let worker = svc
+            .create_worker(input(), &lead.id, PermissionMode::AcceptEdits)
+            .unwrap();
+        let count = svc.list().unwrap().len();
+        let events = sink.events().len();
+        for id in [&ordinary.id, &worker.id, &"missing".to_string()] {
+            assert!(
+                matches!(svc.create_worker(input(), id, PermissionMode::AcceptEdits), Err(CoreError::Invalid(text)) if text == "team lead not found")
+            );
+        }
+        assert_eq!(svc.list().unwrap().len(), count);
+        assert_eq!(sink.events().len(), events);
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn stale_worker_append_and_save_after_lead_deleted() {
+        let (svc, db, _sink, _dir, project_id) = team_service();
+        let lead = svc
+            .create(CreateSessionInput {
+                project_id: project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut worker = svc
+            .create_worker(
+                CreateSessionInput {
+                    project_id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::AcceptEdits,
+            )
+            .unwrap();
+        svc.delete(&lead.id, false).unwrap();
+        let item = TranscriptItem {
+            seq: 1,
+            at: worker.updated_at.clone(),
+            event: AgentEvent::Notice {
+                text: "after deletion".into(),
+            },
+        };
+        let mut conn = db.conn();
+        let tx = conn.transaction().unwrap();
+        queries::append(&tx, &worker, &item, false).unwrap();
+        worker.note = "saved stale object".into();
+        queries::save(&tx, &worker).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(queries::get(&conn, &worker.id).unwrap().team, None);
+        assert_eq!(queries::get(&conn, &worker.id).unwrap().note, worker.note);
+        assert_eq!(queries::transcript(&conn, &worker.id).unwrap(), [item]);
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn deleting_lead_emits_orphaned_worker_changes() {
+        let (svc, _db, sink, _dir, project_id) = team_service();
+        let input = || CreateSessionInput {
+            project_id: project_id.clone(),
+            ..Default::default()
+        };
+        let lead = svc
+            .create(CreateSessionInput {
+                team: Some(true),
+                ..input()
+            })
+            .unwrap();
+        let workers = (0..2)
+            .map(|_| {
+                svc.create_worker(input(), &lead.id, PermissionMode::AcceptEdits)
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let before = sink.events().len();
+        svc.delete(&lead.id, false).unwrap();
+        let events = sink.events();
+        for worker in workers {
+            assert_eq!(svc.get(&worker.id).unwrap().team, None);
+            assert_eq!(events[before..].iter().filter(|event| matches!(event, CoreEvent::SessionChanged(s) if s.id == worker.id && s.team.is_none())).count(), 1);
+        }
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn create_worker_stores_role_and_explicit_mode_before_start() {
+        struct WorkerRuntime(Mutex<Vec<Session>>);
+        impl SessionRuntime for WorkerRuntime {
+            fn start(&self, session: &Session) -> Result<()> {
+                assert!(matches!(&session.team, Some(TeamRole::Worker { .. })));
+                assert_eq!(session.permission_mode, PermissionMode::AcceptEdits);
+                self.0.lock().unwrap().push(session.clone());
+                Ok(())
+            }
+            fn stop(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                false
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        HostService::new(db.clone()).ensure_local().unwrap();
+        let sink = RecordingSink::new();
+        let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
+        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        settings
+            .set(SettingsPatch {
+                claude_defaults: Some(AgentDefaults {
+                    permission_mode: PermissionMode::Bypass,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead_svc = SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(NoopRuntime),
+            settings.clone(),
+            Arc::clone(&projects),
+        );
+        let input = || CreateSessionInput {
+            project_id: project.id.clone(),
+            team: Some(true),
+            ..Default::default()
+        };
+        let lead = lead_svc.create(input()).unwrap();
+        let runtime = Arc::new(WorkerRuntime(Mutex::new(vec![])));
+        let svc = SessionService::new(
+            db.clone(),
+            sink.clone(),
+            runtime.clone(),
+            settings,
+            projects,
+        );
+        for form in [SessionMode::Chat, SessionMode::Terminal] {
+            let worker = svc
+                .create_worker(
+                    CreateSessionInput {
+                        mode: form,
+                        ..input()
+                    },
+                    &lead.id,
+                    PermissionMode::AcceptEdits,
+                )
+                .unwrap();
+            assert_eq!(
+                worker.team,
+                Some(TeamRole::Worker {
+                    lead_id: lead.id.clone()
+                })
+            );
+            assert_eq!(worker.permission_mode, PermissionMode::AcceptEdits);
+            assert_eq!(svc.get(&worker.id).unwrap(), worker);
+            assert!(runtime.0.lock().unwrap().contains(&worker));
+            assert!(sink
+                .events()
+                .iter()
+                .any(|event| matches!(event, CoreEvent::SessionChanged(s) if s == &worker)));
+        }
+        let count = svc.list().unwrap().len();
+        let events = sink.events().len();
+        assert!(
+            matches!(svc.create_worker(input(), &lead.id, PermissionMode::Bypass), Err(CoreError::Invalid(text)) if text == "a team worker never runs in bypass")
+        );
+        assert!(svc
+            .create_worker(input(), "missing-lead", PermissionMode::AcceptEdits)
+            .is_err());
+        assert_eq!(svc.list().unwrap().len(), count);
+        assert_eq!(sink.events().len(), events);
+        assert_eq!(runtime.0.lock().unwrap().len(), 2);
+        db.conn().execute_batch("CREATE TRIGGER reject_worker BEFORE INSERT ON sessions WHEN NEW.team_role='worker' BEGIN SELECT RAISE(ABORT,'reject worker'); END;").unwrap();
+        assert!(svc
+            .create_worker(input(), &lead.id, PermissionMode::AcceptEdits)
+            .is_err());
+        assert_eq!(svc.list().unwrap().len(), count);
+        assert_eq!(runtime.0.lock().unwrap().len(), 2);
+        assert_eq!(sink.events().len(), events);
     }
 }

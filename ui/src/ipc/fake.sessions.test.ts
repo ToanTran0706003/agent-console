@@ -3,6 +3,30 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import { FakeApi } from "./fake";
 import { defaultProjectWorkflow, defaultSeed } from "./seed";
 
+// S-TEAM-1
+test("create rejects a blank team lead without adding a session or emitting events", async () => {
+  const api = new FakeApi();
+  const before = structuredClone(api.sessions);
+  const seen = vi.fn();
+  api.on("session-changed", seen);
+  api.on("transcript-appended", seen);
+  await expect(api.sessionCreate({ project_id: "a", agent: "blank", mode: "terminal", team: true } as CreateSessionInput)).rejects.toThrow("a blank terminal cannot lead a team");
+  expect(api.sessions).toEqual(before);
+  expect(seen).not.toHaveBeenCalled();
+  const session = await api.sessionCreate({ project_id: "a", agent: "claude", mode: "chat" } as CreateSessionInput);
+  expect(session.id).toBe("new-s-1");
+});
+
+// S-TEAM-1
+test("create passes the team flag through as a lead only", async () => {
+  const api = new FakeApi();
+  for (const team of [true, false, undefined]) {
+    const session = await api.sessionCreate({ project_id: "a", agent: "claude", mode: "chat", team } as CreateSessionInput);
+    expect(session).toMatchObject({ team: team ? { role: "lead" } : null });
+    expect(await api.sessionsList()).toContainEqual(session);
+  }
+});
+
 test("FakeApi create → list → delete round trip and failNext", async () => {
   const api = new FakeApi(defaultSeed());
   const before = (await api.sessionsList()).length;

@@ -62,5 +62,6 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0013_search_backfill.sql")),
         M::up(include_str!("migrations/0014_lifetime_counters.sql")),
         M::up(include_str!("migrations/0015_search_status.sql")),
+        M::up(include_str!("migrations/0017_team.sql")),
     ])
 }
