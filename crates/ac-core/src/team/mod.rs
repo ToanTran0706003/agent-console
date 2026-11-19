@@ -16,6 +16,7 @@
 pub mod http;
 pub mod launch;
 pub mod mcp;
+pub mod wait;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -75,6 +76,28 @@ const QUEUE_FULL: &str = "team queue is full";
 const WORKER_START_FAILED: &str = "notice.team_worker_start_failed";
 /// The largest `.mcp.json` that is read. A bigger one cannot be checked.
 const MCP_JSON_MAX: u64 = 1 << 20;
+/// A worker that finished its turn and has nothing waiting ends its process after this long idle (S-TEAM-9).
+const IDLE_SLEEP: Duration = Duration::from_secs(60);
+
+/// How long the team service waits for things; what the tests shorten.
+#[derive(Clone, Copy)]
+struct Timing {
+    /// The most one `team_wait` blocks, whatever the lead asks for.
+    wait_cap: Duration,
+    /// How often a waiting call looks at its workers.
+    wait_every: Duration,
+    idle_sleep: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            wait_cap: wait::WAIT_CAP,
+            wait_every: wait::WAIT_EVERY,
+            idle_sleep: IDLE_SLEEP,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -309,6 +332,7 @@ pub struct TeamService {
     confirm_wait: Mutex<Duration>,
     tick_every: Mutex<Duration>,
     deny_cooldown: Mutex<Duration>,
+    timing: Mutex<Timing>,
     stopped: AtomicBool,
     weak_self: Weak<TeamService>,
 }
@@ -340,6 +364,7 @@ impl TeamService {
             confirm_wait: Mutex::new(CONFIRM_WAIT),
             tick_every: Mutex::new(TICK_EVERY),
             deny_cooldown: Mutex::new(DENY_COOLDOWN),
+            timing: Mutex::new(Timing::default()),
             stopped: AtomicBool::new(false),
             weak_self: weak.clone(),
         })
@@ -471,6 +496,27 @@ impl TeamService {
             .deny_cooldown
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = wait;
+    }
+
+    fn timing(&self) -> Timing {
+        *self.timing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Testing seam: the most one `team_wait` blocks (the product's is 50 s), and how often it looks (500 ms).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_wait(&self, cap: Duration, every: Duration) {
+        let mut timing = self.timing.lock().unwrap_or_else(PoisonError::into_inner);
+        timing.wait_cap = cap;
+        timing.wait_every = every;
+    }
+
+    /// Testing seam: how long a finished worker is idle before its process ends (the product's is 60 s).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_idle_sleep(&self, idle: Duration) {
+        self.timing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .idle_sleep = idle;
     }
 
     /// The chat runtime calls this before it starts a team lead: starts the endpoint when it is the first lead, issues
