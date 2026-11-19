@@ -474,8 +474,8 @@ Measure and record:
 5. the WSL localhost forward;
 6. `ssh -L`.
 
-- [ ] **Failing tests:** none (a spike): measured and recorded.
-- [ ] **Verify:** PROTOCOLS § "Remote hosts" answers 1–6; fixtures committed. T14–T20 read it.
+- [x] **Failing tests:** none (a spike): measured and recorded.
+- [x] **Verify:** PROTOCOLS § "Remote hosts" answers 1–6; fixtures committed. T14–T20 read it.
 
 ### Task M11-T13: (empty slot)
 
