@@ -200,7 +200,7 @@ Mapping of frames with a non-empty `parent_tool_use_id` (= `task_id`):
 
 Inner `thinking` stays dropped. Nothing else changes: no `ToolStarted` for inner tools.
 
-- [ ] **Step 1, failing test** in `claude.rs`:
+- [x] **Step 1, failing test** in `claude.rs`:
   ```rust
   // S-TEAM-2
   #[test]
@@ -210,9 +210,9 @@ Inner `thinking` stays dropped. Nothing else changes: no `ToolStarted` for inner
   - Expect exactly `[TaskStep{task_id:"toolu_019uNLTzhE7DrZhsZgQxouHY", id:"toolu_01Wkp5GvJcVGFrfmGPEb34HV", tool:Some("Bash"), text:"ls -la", ok:None}, TaskStep{… id:"toolu_01Wkp5…", tool:None, ok:Some(true), text starts "total 77"}]`.
   - Expect no `UserMessage` for line 9.
   - It fails because the arm drops these frames.
-- [ ] **Step 2:** a serde round-trip case for `task_step` in `event.rs` tests.
-- [ ] **Step 3:** implement; `cargo test -p ac-core --all-features export_bindings`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features subagent_frames_become_task_steps`; `npm run check`.
+- [x] **Step 2:** a serde round-trip case for `task_step` in `event.rs` tests.
+- [x] **Step 3:** implement; `cargo test -p ac-core --all-features export_bindings`.
+- [x] **Verify:** `cargo test -p ac-core --all-features subagent_frames_become_task_steps`; `npm run check`.
 
 **Review:** no inner frame leaks into the lead's top-level groups; the 200-char cap holds.
 
