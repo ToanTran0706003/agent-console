@@ -669,6 +669,8 @@ pub struct SessionPeek {
     pub last_agent_text: Option<String>,
     /// The newest error, unless the user has written since.
     pub last_error: Option<String>,
+    /// The text of the newest notice of the transcript (a notice key such as `notice.team_app_closed`), if any.
+    pub last_notice: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
