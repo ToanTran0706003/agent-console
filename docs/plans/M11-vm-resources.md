@@ -239,6 +239,7 @@ API row, §2 hosts line, new §13), `docs/plans/ROADMAP.md`, `docs/plans/M11-vm-
 **Review:** `SAFETY` comments on every windows-sys call and field.
 
 ### Task M11-T02 (R): Local host info, WSL version, .wslconfig, docker info
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (UTF-16LE no BOM; no .wslconfig or Docker fixture; T19: also read localhostForwarding).
 
 **Files:**
 - `crates/ac-core/src/monitor/info.rs` (new);
@@ -336,6 +337,7 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 **Review:** `SAFETY` comments on the job-object calls and structs; no new process leaks.
 
 ### Task M11-T06 (R): `monitor::remote`: parsers, probe script, the WSL / Docker probe process, `wsl -l -v`, docker stats
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (-d boots distro not VM; probe per VM; sh -c argv; debounce).
 
 **Files:**
 - `crates/ac-core/src/monitor/remote.rs` (new);
@@ -475,13 +477,14 @@ Measure and record:
 6. `ssh -L`.
 
 - [x] **Failing tests:** none (a spike): measured and recorded.
-- [x] **Verify:** PROTOCOLS § "Remote hosts" answers 1–6; fixtures committed. T14–T20 read it.
+- [x] **Verify:** PROTOCOLS § "Remote hosts" answers 1–6; fixtures committed. T02, T06 and T14–T24 read it.
 
 ### Task M11-T13: (empty slot)
 
 No task. The id stays unused so that the numbers keep their meaning (CEO ruling, 19/11/2026).
 
 ### Task M11-T14 (R): Migration, remote host kinds, work folder, SSH aliases
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (ssh_aliases is [] without config; read no other .ssh file; parse_wsl_list fixture).
 
 **Files:**
 - `crates/ac-core/src/db/migrations/00NN_hosts_remote.sql` (new; **NN = the next free number when T14 runs: 0019 or later,
@@ -524,6 +527,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 **Review:** security (alias / container name); migration on a database that has rows.
 
 ### Task M11-T15 (R): `hosts/exec.rs`, `host_argv` and `sh_quote`, SSH probing
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (--cd missing folder is no error: needs guard; sh_quote table; exit codes).
 
 **Files:**
 - `crates/ac-core/src/hosts/exec.rs` (new);
@@ -557,6 +561,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 **Review:** security (remote argv); a grep shows `host_argv` is the only builder of a remote argv.
 
 ### Task M11-T16 (R): Preflight
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (df is virtual: min with Windows drive; skip /mnt/ hits; user-action preflight).
 
 **Files:**
 - `crates/ac-core/src/hosts/preflight.rs` (new);
@@ -587,6 +592,7 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
   `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 ### Task M11-T17 (R): Git and worktree on a host
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (no git version gate; Files path starts stopped distro; use T15 guard).
 
 **Files:** `crates/ac-core/src/git/mod.rs`, `crates/ac-core/src/git/status.rs`, `crates/ac-core/src/git/diff.rs`,
 `crates/ac-core/src/git/worktree.rs`, `crates/ac-core/src/sessions/hooks/worktree.rs`, `src-tauri/src/commands/git.rs`.
@@ -607,6 +613,7 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 **Review:** data loss: a delete outside `work_root` is refused.
 
 ### Task M11-T18 (R): Remote Terminal session, tmux and reconnect
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (wsl exit 0 ended, 1 terminated; has-session reconnect, never new-session -A; remain-on-exit).
 
 **Files:** `crates/ac-core/src/sessions/terminal.rs`, `crates/ac-core/src/sessions/hooks/lifecycle.rs`,
 `src-tauri/src/commands/sessions.rs` (`session_reconnect`), `src-tauri/src/main.rs`,
@@ -632,6 +639,7 @@ test; named after the command, as `fake.send.test.ts`, `fake.sleep.test.ts` and 
 **Review:** security (remote spawn, tmux name).
 
 ### Task M11-T19 (R): Listening ports and port forward
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (ss -ltnH formats; Mở via localhost, default config only; ssh -L unmeasured).
 
 **Files:**
 - `crates/ac-core/src/hosts/ports.rs` (new);
@@ -666,6 +674,7 @@ S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhos
 **Review:** security (the forward binds 127.0.0.1 only); the forward process sits inside `JobGuard`.
 
 ### Task M11-T20 (R): Open in VS Code Remote and quick terminal
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (absolute paths only; attached-container spelling open, best effort; forms only believed).
 
 **Files:** `crates/ac-core/src/open.rs`.
 
@@ -681,6 +690,7 @@ first.
 **Review:** security (the VS Code Remote URI).
 
 ### Task M11-T21 (U): Settings › Hosts: add, enable, work folder, preflight
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (T16: user-action preflight only; T14: ssh_aliases is [] without config).
 
 **Files:** `ui/src/features/settings/panes/hosts/index.tsx`, `ui/src/i18n/settings/vm21.{vi,en}.ts` (new).
 
@@ -693,6 +703,7 @@ container; each has a work folder on the host; remove only deletes the row. A ho
 - [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts`; `npm run check`.
 
 ### Task M11-T22 (U): Host picker, host chip, reconnect, ports and VS Code in the panel
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (T18 reconnect, T19 Mở, T20 VS Code items apply).
 
 **Files:** `ui/src/features/create/CreateWorktreeDialog.tsx`, `ui/src/features/hosts/HostPanel.tsx`,
 `ui/src/features/chat/ChatHeader.tsx`, `ui/src/i18n/settings/vm22.{vi,en}.ts` (new).
@@ -715,6 +726,7 @@ container; each has a work folder on the host; remove only deletes the row. A ho
 ## Phase 3: teams on a host, live runs, closeout
 
 ### Task M11-T23 (R): Workers on the lead's host; admission uses that host's load
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (free disk: min with Windows drive (T16); RAM is VM-wide (T06)).
 
 **Files:** `crates/ac-core/src/team/` (the files where `admit` is called).
 
@@ -729,6 +741,7 @@ RAM and disk. Workers on a different host than the lead's are out (Rejected; M12
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- worker_inherits_lead_host admit_uses_host_load`; `npm run check`.
 
 ### Task M11-T24 (L, live): Live runs, CPU budget, closeout
+> NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (needs user-installed claude, codex; no Docker or SSH here; never wsl --shutdown).
 
 **Files:** `crates/ac-core/tests/live_remote.rs` (new, `#[ignore]`, runs with `AC_LIVE=1`), docs.
 
