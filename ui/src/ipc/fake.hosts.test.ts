@@ -153,3 +153,75 @@ test("fake_ssh_aliases", async () => {
   expect(await api.sshAliases()).toEqual([]);
   expect(api.calls.filter(c => c.name === "sshAliases")).toHaveLength(4);
 });
+
+// S-VM-12
+// The listening ports of a remote host: the shape of ARCHITECTURE §13.2, sorted by port with one row each, and the core's answers
+// that need no process (an unknown host and this computer are errors).
+test("fake_host_ports_shape", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  const ports = await api.hostPorts("ssh:box");
+  expect(ports.length).toBeGreaterThan(0);
+  for (const p of ports) {
+    expect(Object.keys(p).sort()).toEqual(["address", "port", "process"]);
+    expect(Number.isInteger(p.port) && p.port >= 1 && p.port <= 65535).toBe(true);
+    expect(typeof p.address).toBe("string");
+    expect(p.process).toBeNull();
+  }
+  const numbers = ports.map(p => p.port);
+  expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => a - b));
+  await expect(api.hostPorts("ssh:nope")).rejects.toThrow(/not found/);
+  await expect(api.hostPorts("local")).rejects.toThrow(/remote/);
+  // a copy: changing the answer does not change the next one
+  ports.pop();
+  expect(await api.hostPorts("ssh:box")).toHaveLength(numbers.length);
+  expect(api.calls.filter(c => c.name === "hostPorts")).toHaveLength(4);
+});
+
+// S-VM-12
+// "Mở" opens http://localhost:<port>. For SSH that is a local port on 127.0.0.1, the same one for the same remote port until the
+// forward is stopped; for WSL the port itself; for Docker a published port only.
+test("fake_port_forward_loopback", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  await api.hostsAddDocker("web.1");
+  const isPort = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+
+  // SSH: a local port, the same one for the same remote port, another one for another remote port
+  const a = await api.portForward("ssh:box", 8080);
+  expect(isPort(a)).toBe(true);
+  expect(await api.portForward("ssh:box", 8080)).toBe(a);
+  const b = await api.portForward("ssh:box", 3000);
+  expect(isPort(b)).toBe(true);
+  expect(b).not.toBe(a);
+  // stop resolves, also for a forward that is not there and for a host that is not there; the next forward is a new one
+  await expect(api.portForwardStop("ssh:box", 8080)).resolves.toBeUndefined();
+  await expect(api.portForwardStop("ssh:box", 8080)).resolves.toBeUndefined();
+  await expect(api.portForwardStop("ssh:nope", 1)).resolves.toBeUndefined();
+  expect(await api.portForward("ssh:box", 8080)).not.toBe(a);
+  expect(await api.portForward("ssh:box", 3000)).toBe(b);
+
+  // WSL: directly, the same number (the seed distro is switched off, like one that was only detected: switch it on first).
+  // Docker: only a port that the container publishes
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true });
+  expect(await api.portForward("wsl:Ubuntu", 5173)).toBe(5173);
+  const published = (await api.hostPorts("docker:web.1"))[0]?.port ?? 0;
+  expect(published).toBeGreaterThan(0);
+  expect(await api.portForward("docker:web.1", published)).toBe(published);
+  await expect(api.portForward("docker:web.1", 1)).rejects.toThrow(/publish/);
+
+  // unknown host, this computer, and what is no port
+  await expect(api.portForward("ssh:nope", 80)).rejects.toThrow(/not found/);
+  await expect(api.portForward("local", 80)).rejects.toThrow(/remote/);
+  for (const bad of [0, -1, 65536, 1.5, Number.NaN]) {
+    await expect(api.portForward("ssh:box", bad), String(bad)).rejects.toThrow(/port/);
+  }
+
+  // a host that is switched off is refused, and switching it off ends its forwards: the next forward is a new one
+  await api.hostUpdate("ssh:box", { enabled: false });
+  await expect(api.portForward("ssh:box", 3000)).rejects.toThrow(/switched off/);
+  await expect(api.hostPorts("ssh:box")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("ssh:box", { enabled: true });
+  expect(await api.portForward("ssh:box", 3000)).not.toBe(b);
+  expect(api.calls.filter(c => c.name === "portForwardStop")).toHaveLength(3);
+});

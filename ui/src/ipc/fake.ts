@@ -21,6 +21,7 @@ import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
+import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
@@ -707,6 +708,8 @@ export class FakeApi implements Api {
     if (host.kind === "local" && typeof folder === "string") throw new Error("this computer has no work folder");
     if (host.kind === "local" && patch.enabled === false) throw new Error("this computer is always on");
     if (patch.enabled !== undefined) host.enabled = patch.enabled;
+    // a host that is switched off loses its port forwards (the core's `HostService::update`)
+    if (patch.enabled === false) this.forwards.delete(id);
     if (folder !== undefined) host.work_root = folder;
     return structuredClone(host);
   }
@@ -723,6 +726,59 @@ export class FakeApi implements Api {
     if (host.kind === "local") return preflightFailed("local_host");
     if (host.work_root === null) return preflightFailed("no_work_root");
     return structuredClone(this.seed.hostPreflight);
+  }
+
+  /**
+   * The core's `HostService::ports` for the cases that need no process: an unknown host, a host that is switched off and this
+   * computer are errors; any other host lists `seed.hostPorts` (a test changes the seed to see another list).
+   */
+  async hostPorts(id: string): Promise<ListeningPort[]> {
+    this.log("hostPorts", id);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (!host.enabled) throw new Error("the host is switched off");
+    if (host.kind === "local") throw new Error("not run on this host: this computer is not a remote host");
+    return structuredClone(this.seed.hostPorts);
+  }
+
+  /**
+   * The forwards `portForward` handed out: host id, then remote port, to the local port each one listens on (the core's
+   * `Forwards`). `hostUpdate` drops the ones of a host that it switches off.
+   */
+  private readonly forwards = new Map<string, Map<number, number>>();
+  private nextForwardPort = 49_152;
+
+  /**
+   * The core's `HostService::port_forward`, with the same checks in the same order: an unknown host, a port that is not 1 to 65535,
+   * a host that is switched off, this computer. WSL answers the port itself; Docker the port itself if `seed.hostPorts` lists it;
+   * SSH a local port, the same one for the same remote port until `portForwardStop`. Nothing is listening: the number is all
+   * there is.
+   */
+  async portForward(id: string, port: number): Promise<number> {
+    this.log("portForward", id, port);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("a port is 1 to 65535");
+    if (!host.enabled) throw new Error("the host is switched off");
+    if (host.kind === "local") throw new Error("this computer is not a remote host");
+    if (host.kind === "wsl") return port;
+    if (host.kind === "docker") {
+      if (!this.seed.hostPorts.some(p => p.port === port)) throw new Error("the container does not publish that port");
+      return port;
+    }
+    const open = this.forwards.get(id) ?? new Map<number, number>();
+    const known = open.get(port);
+    if (known !== undefined) return known;
+    const local = this.nextForwardPort++;
+    open.set(port, local);
+    this.forwards.set(id, open);
+    return local;
+  }
+
+  /** Ends the forward; one that is not there, or a host that is not there, is fine (the core's `port_forward_stop`). */
+  async portForwardStop(id: string, port: number): Promise<void> {
+    this.log("portForwardStop", id, port);
+    this.forwards.get(id)?.delete(port);
   }
 
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */

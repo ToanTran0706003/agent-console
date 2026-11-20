@@ -10,6 +10,9 @@
 //!   <command>`. ssh hands what follows the alias to the remote shell as one string, so `<command>` is every word
 //!   through [`sh_quote`], joined by spaces. The login shell of the host must be a POSIX one (sh, bash, dash, zsh): a
 //!   word with a backslash is refused.
+//!
+//! Two more builders serve the ports of a host (M11-T19, S-VM-12) and check a row the same way: [`ssh_forward_argv`] (an
+//! `ssh -L` that binds 127.0.0.1 only) and [`docker_port_argv`] (`docker port NAME`). Neither has a shell word.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -147,6 +150,80 @@ pub fn host_argv(
         }
     };
     Ok((PathBuf::from(exe), argv))
+}
+
+/// The program and arguments of the ssh process that carries port `remote` of an SSH host to port `local` of this
+/// computer (S-VM-12): `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
+/// -o ExitOnForwardFailure=yes -o ControlMaster=no -o ControlPath=none -N -L 127.0.0.1:<local>:127.0.0.1:<remote> --
+/// ALIAS`. Nothing is started here (like [`host_argv`]); the caller starts it through `proc::cmd`, inside a job.
+///
+/// The forward is for this computer ONLY:
+/// - both ends are the literal `127.0.0.1`: an explicit bind address wins over the user's `GatewayPorts` (ssh(1), `-L`), so
+///   no other machine can reach the port. Never `-g`, never `GatewayPorts`, never `0.0.0.0`, `*` or `localhost` (a name that
+///   a hosts file or a resolver can send elsewhere);
+/// - a port is 1 to 65535: `0` asks ssh to pick one and prints it, which nobody here reads;
+/// - the first four options are those of [`host_argv`] (BatchMode: never a prompt; a link silent for 30 s ends ssh), then
+///   `ExitOnForwardFailure=yes` (ssh ends when the local port is taken instead of running with no forward) and `-N` (no
+///   remote command);
+/// - `ControlMaster=no` and `ControlPath=none` make this ssh a connection of its own. With a `ControlMaster` or
+///   `ControlPersist` in the user's config it would be a client of a master, the forward would live in that master, and
+///   ending this process (the job, the end of the app) would not end the forward. Never `ClearAllForwardings`: it clears
+///   the `-L` of the command line too;
+/// - the row is checked again like in [`host_argv`]: only an SSH host, its `target` (never the id) through [`plain_name`],
+///   and `--` stands right before the alias.
+///
+/// ponytail: the remote end is `127.0.0.1`, so a service that listens on `[::1]` only is not reached; add a `[::1]` remote
+/// end only if someone has such a service. NOT PROVED: no `ssh -L` was run (PROTOCOLS "Remote hosts" answer 7).
+pub fn ssh_forward_argv(host: &Host, local: u16, remote: u16) -> Result<(PathBuf, Vec<OsString>)> {
+    if host.kind != HostKind::Ssh {
+        return Err(refuse("only an ssh host is forwarded"));
+    }
+    if local == 0 || remote == 0 {
+        return Err(refuse("a port is 1 to 65535"));
+    }
+    let alias = plain_name(host.target.as_deref())?;
+    let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
+    let argv = [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-N",
+        "-L",
+        &spec,
+        "--",
+        alias,
+    ];
+    let argv = argv.into_iter().map(OsString::from).collect();
+    Ok((PathBuf::from("ssh.exe"), argv))
+}
+
+/// The program and arguments that list the published ports of a Docker container (S-VM-12): `docker port NAME`. The name
+/// is checked again like the one of `docker exec` in [`host_argv`] (only a Docker host, its `target`, [`plain_name`] and no
+/// `@`), so it cannot be a docker option. NOT PROVED: Docker is not installed on the machine of the spike (PROTOCOLS "Remote
+/// hosts" answer 6); the form is the documented one.
+pub fn docker_port_argv(host: &Host) -> Result<(PathBuf, Vec<OsString>)> {
+    if host.kind != HostKind::Docker {
+        return Err(refuse("only a container has published ports"));
+    }
+    let name = plain_name(host.target.as_deref())?;
+    if name.contains('@') {
+        return Err(refuse("a container name has no '@'"));
+    }
+    Ok((
+        PathBuf::from("docker"),
+        ["port", name].into_iter().map(OsString::from).collect(),
+    ))
 }
 
 /// Host rows of every remote kind, in the shape `HostService` stores them, and the table of awkward arguments (for
@@ -699,6 +776,128 @@ mod tests {
             );
             // a leading dash is fine for an argument, an empty one too
             host_argv(host, None, "true", &["-x", "", "--"]).unwrap();
+        }
+    }
+
+    // S-VM-12
+    // The forward of an SSH host binds the loopback of both ends and nothing else: no `-g`, no wildcard, no `GatewayPorts`,
+    // no `localhost` (a name that a hosts file or a resolver can point elsewhere), and one `-L` only. The options before
+    // it are those of `host_argv`, so that BatchMode and the keepalives cannot drift apart. `ControlMaster=no` and
+    // `ControlPath=none` keep a user's ControlMaster from making this ssh a client of a master that outlives the job. No
+    // process is started.
+    #[test]
+    fn forward_binds_loopback_only() {
+        let (_, plain) = host_argv(&ssh("box"), None, "true", &[]).unwrap();
+        let common = &plain[..8];
+        assert_eq!(common[1], "BatchMode=yes");
+        assert_eq!(plain[8], "--");
+
+        // an alias and a `user@host`; the ends of the range, and a usual pair
+        for alias in ["box", "user@build-box.lan"] {
+            for (local, remote) in [(1, 65535), (8080, 80), (65535, 1)] {
+                let what = format!("{alias} {local}:{remote}");
+                let (program, argv) = ssh_forward_argv(&ssh(alias), local, remote).unwrap();
+                assert_eq!(program, Path::new("ssh.exe"), "{what}");
+                let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
+                let mut want = common.to_vec();
+                want.extend(os(&[
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-o",
+                    "ControlMaster=no",
+                    "-o",
+                    "ControlPath=none",
+                    "-N",
+                    "-L",
+                    &spec,
+                    "--",
+                    alias,
+                ]));
+                assert_eq!(argv, want, "{what}");
+                assert_eq!(
+                    through_cmd(&program, &argv),
+                    (program.clone(), argv.clone()),
+                    "{what}"
+                );
+
+                // the exact list says it all; these are the words that must never get in, and the one that must be there
+                assert!(argv.iter().any(|a| a == "ControlPath=none"), "{what}");
+                for word in &argv {
+                    let word = word.to_str().unwrap().to_ascii_lowercase();
+                    for banned in ["0.0.0.0", "*", "localhost", "gatewayports"] {
+                        assert!(!word.contains(banned), "{what}: {banned} in {word}");
+                    }
+                    assert_ne!(word, "-g", "{what}");
+                }
+            }
+        }
+
+        // a port is 1 to 65535: 0 is no port, on either end
+        for (local, remote) in [(0, 80), (80, 0), (0, 0)] {
+            assert_refused(ssh_forward_argv(&ssh("box"), local, remote), "port 0", "");
+        }
+        // an alias that ssh would read as an option never gets near a command line (the rows of `host_argv`, and more)
+        for bad in ["-oProxyCommand=x", "a@-x", ""] {
+            let mut host = ssh("box");
+            host.target = Some(bad.into());
+            assert_refused(ssh_forward_argv(&host, 8080, 80), "forward target", bad);
+        }
+        let mut host = ssh("box");
+        host.target = Some("a".repeat(65));
+        assert_refused(ssh_forward_argv(&host, 8080, 80), "65 characters", "aaaa");
+        // the alias is the target, never the id, and it must be there
+        let mut host = ssh("box");
+        host.target = None;
+        assert_refused(ssh_forward_argv(&host, 8080, 80), "no target", "");
+        host.id = "ssh:evil".into();
+        host.target = Some("good".into());
+        let (_, argv) = ssh_forward_argv(&host, 8080, 80).unwrap();
+        assert_eq!(argv.last().unwrap(), "good");
+        assert!(!argv.iter().any(|a| a.to_string_lossy().contains("evil")));
+        // only an SSH host is forwarded: a distro, a container and this computer are not
+        let mut local = ssh("box");
+        local.kind = HostKind::Local;
+        for other in [wsl("Ubuntu"), docker("ctr"), local] {
+            assert_refused(ssh_forward_argv(&other, 8080, 80), "not ssh", "");
+        }
+    }
+
+    // S-VM-12
+    // `docker port NAME`: the container is the only word of ours. NOT PROVED against a real Docker (none on this machine,
+    // PROTOCOLS "Remote hosts" answer 6): the form is the documented one.
+    #[test]
+    fn docker_port_argv() {
+        for name in ["web.1", "a", "my_ctr-2", "0", "a".repeat(64).as_str()] {
+            let (program, argv) = super::docker_port_argv(&docker(name)).unwrap();
+            assert_eq!(program, Path::new("docker"), "{name}");
+            assert_eq!(argv, os(&["port", name]), "{name}");
+            assert_eq!(
+                through_cmd(&program, &argv),
+                (program.clone(), argv.clone()),
+                "{name}"
+            );
+        }
+        // a container name that starts with a dash (a docker option), holds an `@` or is no name at all
+        for bad in ["-oProxyCommand=x", "a@-x", ""] {
+            let mut host = docker("ctr");
+            host.target = Some(bad.into());
+            assert_refused(super::docker_port_argv(&host), "docker target", bad);
+        }
+        // the same rule as `docker exec`: what `host_argv` refuses for a container, this refuses too
+        let mut host = docker("ctr");
+        host.target = Some("a".repeat(65));
+        assert_refused(super::docker_port_argv(&host), "65 characters", "aaaa");
+        host.target = None;
+        assert_refused(super::docker_port_argv(&host), "no target", "");
+        host.id = "docker:evil".into();
+        host.target = Some("good".into());
+        let (_, argv) = super::docker_port_argv(&host).unwrap();
+        assert_eq!(argv, os(&["port", "good"]), "the id is never used");
+        // only a container is asked
+        let mut local = docker("ctr");
+        local.kind = HostKind::Local;
+        for other in [wsl("Ubuntu"), ssh("box"), local] {
+            assert_refused(super::docker_port_argv(&other), "not docker", "");
         }
     }
 }

@@ -92,6 +92,8 @@ export type Seed = {
   localHostInfo: import("../bindings/HostInfo").HostInfo;
   /** What `hostPreflight` returns for a remote host that has a work folder (S-VM-9): git and tmux there, Claude there, Codex not. */
   hostPreflight: import("../bindings/Preflight").Preflight;
+  /** What `hostPorts` returns for a remote host (S-VM-12): sorted by port, one row per port, no process name. */
+  hostPorts: import("../bindings/ListeningPort").ListeningPort[];
   teamQueued?: QueuedWorker[];
   teamRequests?: SpawnRequest[];
   dbConnections: DbConnection[];
@@ -393,6 +395,11 @@ export function defaultSeed(): Seed {
       ok: true, reachable: true, git: "git version 2.34.1", claude: "2.1.326 (Claude Code)", codex: null,
       signed_in: { claude: null, codex: null }, tmux: "tmux 3.2a", free_disk_gb: 25.2, reason: null,
     },
+    hostPorts: [
+      { port: 3000, address: "127.0.0.1", process: null },
+      { port: 5173, address: "0.0.0.0", process: null },
+      { port: 8080, address: "::", process: null },
+    ],
     settings: {
       default_branch_prefix: "git_username",
       language: "vi",

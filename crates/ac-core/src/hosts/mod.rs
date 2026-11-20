@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod ports;
 pub mod preflight;
 
 use std::io::Read;
@@ -216,11 +217,16 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
+    /// The ssh forwards that this app has open (M11-T19, S-VM-12): in memory only, none is ever made again at start.
+    forwards: ports::Forwards,
 }
 
 impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
-        HostService { db }
+        HostService {
+            db,
+            forwards: ports::Forwards::default(),
+        }
     }
 
     /// Makes sure the `local` row exists and carries this computer's current name (`COMPUTERNAME`).
@@ -317,7 +323,8 @@ impl HostService {
     /// Enables or disables a host and sets (`Some(Some(path))`) or clears (`Some(None)`) its work folder; a field the
     /// patch leaves out stays. The folder must be an absolute POSIX path (`valid_work_root`). This computer has no work
     /// folder and is always on, so a patch that gives it one or switches it off is refused. All of the patch or none of
-    /// it: it is checked before anything is written, and written by one statement.
+    /// it: it is checked before anything is written, and written by one statement. Switching a host off also ends its
+    /// port forwards (M11-T19).
     pub fn update(&self, id: &str, patch: HostPatch) -> Result<Host> {
         let HostPatch { enabled, work_root } = patch;
         if let Some(Some(folder)) = &work_root {
@@ -344,6 +351,10 @@ impl HostService {
              work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1",
             params![id, enabled, work_root.is_some(), work_root.flatten()],
         )?;
+        if enabled == Some(false) {
+            // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
+            self.forwards.stop_host(id);
+        }
         self.get(id)
     }
 
