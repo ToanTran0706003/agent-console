@@ -230,6 +230,37 @@ mod tests {
         }
     }
 
+    // S-SE-3 (SEC): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe looks in the current
+    // folder first: the checkout of the session. The variable stops that; the user's launch settings do not take it back
+    // (Windows names are not case-sensitive).
+    #[test]
+    fn ledger_draft_spawn_has_no_cwd_search() {
+        let dir = tempfile::tempdir().unwrap();
+        for user_value in [None, Some("0")] {
+            let mut settings = crate::model::Settings {
+                claude_path: Some(
+                    std::env::current_exe()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                ..Default::default()
+            };
+            if let Some(value) = user_value {
+                settings.agents_launch.claude.env =
+                    vec![("nodefaultcurrentdirectoryinexepath".into(), value.into())];
+            }
+            let command = draft_command(None, &settings, dir.path()).unwrap();
+            let set: Vec<_> = command
+                .as_std()
+                .get_envs()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
+                .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+                .collect();
+            assert_eq!(set, [Some("1".to_owned())], "user value {user_value:?}");
+        }
+    }
+
     fn item(seq: i64, event: AgentEvent) -> TranscriptItem {
         TranscriptItem {
             seq,

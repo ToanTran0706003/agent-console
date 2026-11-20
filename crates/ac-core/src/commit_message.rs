@@ -48,6 +48,36 @@ pub fn build_commit_prompt(template: &str, branch: &str, files: &str, patch: &st
     )
 }
 
+/// The Claude CLI of a recipe, ready to start in `cwd`: the file the core's own lookup finds, the recipe's arguments, the
+/// user's and the account's environment. Nothing starts here.
+fn recipe_command(
+    recipe: &Recipe,
+    settings: &Settings,
+    account: Option<&Account>,
+    cwd: &Path,
+) -> Result<tokio::process::Command> {
+    let program = crate::proc::find_cli(settings.claude_path.as_deref().unwrap_or("claude"))?;
+    let mut command = tokio::process::Command::from(crate::proc::cmd(program));
+    command
+        .args(crate::sessions::hooks::spawn::split_windows_args(
+            &recipe.args,
+        ))
+        .args(["-p", "--output-format", "json"])
+        .current_dir(cwd)
+        .envs(crate::sessions::hooks::spawn::launch_env(
+            settings,
+            AgentKind::Claude,
+        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(account) = account {
+        command.envs(account_env(account));
+    }
+    Ok(command)
+}
+
 /// Custom commands are stored only; no shell is ever used to execute a recipe.
 pub(crate) async fn run_recipe(
     recipe: &Recipe,
@@ -73,25 +103,7 @@ pub(crate) async fn run_recipe(
         }
         RecipeAgent::Claude => {}
     }
-    let program = crate::proc::find_cli(settings.claude_path.as_deref().unwrap_or("claude"))?;
-    let mut command = tokio::process::Command::from(crate::proc::cmd(program));
-    command
-        .args(crate::sessions::hooks::spawn::split_windows_args(
-            &recipe.args,
-        ))
-        .args(["-p", "--output-format", "json"])
-        .current_dir(cwd)
-        .envs(crate::sessions::hooks::spawn::launch_env(
-            settings,
-            AgentKind::Claude,
-        ))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(account) = account {
-        command.envs(account_env(account));
-    }
+    let mut command = recipe_command(recipe, settings, account, cwd)?;
     let mut child = command.spawn()?;
     #[cfg(windows)]
     let mut job = child.raw_handle().map(|handle| {
@@ -252,6 +264,41 @@ mod tests {
     thread_local! {
         pub(super) static FAIL_JOB_ASSIGNMENT: Cell<bool> = const { Cell::new(false) };
         pub(super) static SPAWNED_PROCESS: RefCell<Option<OwnedHandle>> = const { RefCell::new(None) };
+    }
+
+    // S-SE-12 (SEC): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe looks in the
+    // current folder first: the checkout of the session (the recipe also names a branch from a first prompt). The variable
+    // stops that; the user's launch settings do not take it back (Windows names are not case-sensitive).
+    #[test]
+    fn commit_message_spawn_has_no_cwd_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let recipe = Recipe {
+            agent: RecipeAgent::Claude,
+            ..Default::default()
+        };
+        for user_value in [None, Some("0")] {
+            let mut settings = Settings {
+                claude_path: Some(
+                    std::env::current_exe()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                ..Default::default()
+            };
+            if let Some(value) = user_value {
+                settings.agents_launch.claude.env =
+                    vec![("nodefaultcurrentdirectoryinexepath".into(), value.into())];
+            }
+            let command = recipe_command(&recipe, &settings, None, dir.path()).unwrap();
+            let set: Vec<_> = command
+                .as_std()
+                .get_envs()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
+                .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+                .collect();
+            assert_eq!(set, [Some("1".to_owned())], "user value {user_value:?}");
+        }
     }
 
     // S-SE-12: containment failure must reject the recipe and reap the spawned parent.

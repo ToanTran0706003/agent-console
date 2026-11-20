@@ -348,6 +348,59 @@ mod tests {
         }
     }
 
+    // S-AC-7 (SEC): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe looks in the current
+    // folder first. The variable stops that, in the hidden sign-in and in the terminal one (also behind the cmd.exe that
+    // starts a shim); the user's launch settings do not take it back (Windows names are not case-sensitive).
+    #[test]
+    fn login_spawn_has_no_cwd_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("agent.cmd");
+        std::fs::write(&shim, "").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        for program in [exe, shim] {
+            for provider in [Provider::Claude, Provider::Codex] {
+                for user_value in [None, Some("0")] {
+                    let path = program.to_string_lossy().into_owned();
+                    let mut settings = crate::model::Settings {
+                        claude_path: Some(path.clone()),
+                        codex_path: Some(path),
+                        ..Default::default()
+                    };
+                    if let Some(value) = user_value {
+                        let extras = match provider {
+                            Provider::Claude => &mut settings.agents_launch.claude,
+                            Provider::Codex => &mut settings.agents_launch.codex,
+                        };
+                        extras.env =
+                            vec![("nodefaultcurrentdirectoryinexepath".into(), value.into())];
+                    }
+                    let config_dir = dir.path().to_str();
+                    let hidden =
+                        hidden_login_command(&settings, provider, config_dir, dir.path()).unwrap();
+                    let hidden: Vec<_> = hidden
+                        .get_envs()
+                        .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
+                        .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+                        .collect();
+                    let pty = pty_login_spec(&settings, provider, config_dir, dir.path(), 80, 24)
+                        .unwrap();
+                    let pty: Vec<_> = pty
+                        .env
+                        .into_iter()
+                        .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
+                        .map(|(_, value)| Some(value))
+                        .collect();
+                    let case = format!(
+                        "{provider:?}, a .{} program, user value {user_value:?}",
+                        program.extension().unwrap_or_default().to_string_lossy()
+                    );
+                    assert_eq!(hidden, [Some("1".to_owned())], "hidden, {case}");
+                    assert_eq!(pty, [Some("1".to_owned())], "terminal, {case}");
+                }
+            }
+        }
+    }
+
     // S-AC-7
     #[test]
     fn hidden_login_cancel_closes_unterminated_url_callbacks() {
