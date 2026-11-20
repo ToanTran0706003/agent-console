@@ -614,6 +614,15 @@ test.each(["stays", "moved"])("stage_card_refocuses_only_while_the_focus_is_on_t
   else expect(screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" })).toHaveFocus();
 });
 
+// T17-31: CSS-only evidence; a decision button never loses its label (it took "Chạy …", "Bỏ q…" in a 220 px tile).
+test("tile_action_row_wraps_and_its_buttons_never_shrink_or_ellipsize", () => {
+  expect(rule(css, ".team-tile-actions")).toMatch(/flex-wrap:\s*wrap/);
+  const button = rule(css, ".team-tile-actions .btn");
+  expect(button).toMatch(/flex:\s*none/);
+  expect(button).toMatch(/white-space:\s*nowrap/);
+  expect(css.split("\n").filter(line => line.includes(".team-tile-actions") && /text-overflow|overflow-x:\s*clip/.test(line))).toEqual([]);
+});
+
 // T17-28, G31: English queued position copy uses the binding ruling.
 test("english_labels", async () => {
   const { api, user, setView } = await teamApp({ workers: [
