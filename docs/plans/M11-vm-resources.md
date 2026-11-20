@@ -424,11 +424,11 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - Amber / red per S-VM-6; a click opens the host panel of this computer.
 - The UI polls every 5 s only while visible (`window-visible` + `document.hidden`).
 
-- [ ] **Failing tests:** `StatusBar.monitor.test.tsx` (new, beside `StatusBar.tsx`; `// S-VM-1`):
+- [x] **Failing tests:** `StatusBar.monitor.test.tsx` (new, beside `StatusBar.tsx`; `// S-VM-1`):
   - hidden → no poll;
   - amber / red;
   - off in Settings → the chip is absent.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/statusbar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/statusbar`; `npm run check`.
 
 ### Task M11-T09 (U): Hosts row numbers and the host panel
 

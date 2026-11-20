@@ -1,0 +1,16 @@
+export default {
+  "settings.vm08.monitor": "Tài nguyên máy",
+  "settings.vm08.monitorDescription": "Hiện CPU, RAM và dung lượng đĩa trống trên thanh trạng thái.",
+  "monitor.cpu": "CPU {value}%",
+  "monitor.ram": "RAM {used}/{total} GB",
+  "monitor.disk": "Đĩa {value} GB trống",
+  "monitor.reason.high_cpu": "CPU trung bình trong 60 giây từ 90% trở lên",
+  "monitor.reason.low_ram": "RAM trống dưới ngưỡng tối thiểu trong cài đặt Nhóm",
+  "monitor.reason.low_disk": "Đĩa trống dưới ngưỡng tối thiểu trong cài đặt Nhóm",
+  "monitor.history": "Tài nguyên máy trong 1 giờ qua",
+  "monitor.cpuHistory": "Mức dùng CPU (%)",
+  "monitor.ramHistory": "Mức dùng RAM (%)",
+  "monitor.loading": "Đang tải lịch sử…",
+  "monitor.empty": "Chưa có lịch sử tài nguyên.",
+  "monitor.failed": "Không tải được lịch sử tài nguyên.",
+};
