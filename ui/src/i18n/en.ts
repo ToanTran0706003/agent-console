@@ -1020,4 +1020,7 @@ export const en = {
   "team.foldLess": "Show fewer workers",
   "create.otherTeam": "This project has {n} other teams running",
   "create.otherTeam.one": "This project has {n} other team running",
+  // M10-T26: terminal form tiles (a terminal worker is answered in its terminal)
+  "team.codexOpenBig": "Needs you · open the big tile to answer",
+  "team.trustOpen": "Open to confirm the folder",
 } as const;

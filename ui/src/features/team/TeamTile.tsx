@@ -13,26 +13,39 @@ import type { Member } from "./members";
 
 const icons: Record<Member["status"], IconName> = { running: "activity", waiting: "clock", needs: "hand", done: "check", failed: "alert", stopped: "stop", queued: "clock" };
 
-export type ActionKind = "failed" | "resume" | "permission";
+export type ActionKind = "failed" | "resume" | "permission" | "codex" | "trust";
+
+/** The line a terminal worker's tile shows instead of buttons: it is answered in its terminal, which the tile's own button opens. */
+const notes: Partial<Record<ActionKind, string>> = { codex: "team.codexOpenBig", trust: "team.trustOpen" };
 
 /**
  * What a worker's tile offers besides being opened: a failed worker is retried, switched or skipped, one the app closed
  * resumes, and a permission it asks is answered. Everything else (running, done, stopped by you) has no buttons.
+ * A terminal worker that needs you is answered in its terminal, so its tile says to open it (`notes`) instead: `trust` for
+ * the folder trust notice of either agent, which comes first; `codex` for every ask of a worker that is not Claude, and for
+ * any worker whose newest notice says the core could not tell it was ready (`notice.team_open_terminal`: the app sends no
+ * key to a terminal). Only a Claude terminal worker's request is still answered inline. A notice stays in the transcript
+ * for good: both hold only while the worker needs you.
  */
 export function actionKind(session: Session | undefined, peek: SessionPeek | undefined): ActionKind | null {
   if (session?.team?.role !== "worker") return null;
   if (session.state === "error") return "failed";
   if (session.state === "sleeping" && peek?.last_notice === "notice.team_app_closed") return "resume";
-  return session.state === "needs_permission" ? "permission" : null;
+  if (session.state !== "needs_permission") return null;
+  if (session.mode !== "terminal") return "permission";
+  if (peek?.last_notice === "notice.team_trust") return "trust";
+  return peek?.last_notice === "notice.team_open_terminal" || session.agent !== "claude" ? "codex" : "permission";
 }
 
 /**
  * The buttons of a worker that needs a decision: the row under its tile or, for the worker in the big tile, the card above
- * its chat (`stage`, failed and resumable only: a permission is answered in the chat there). One call at a time; a failure
- * is flashed and leaves the buttons usable. They are `aria-disabled`, not `disabled`, so the focus stays where it is.
+ * its chat (`stage`, failed and resumable only: a permission is answered in the chat there, a terminal ask in the terminal).
+ * One call at a time; a failure is flashed and leaves the buttons usable. They are `aria-disabled`, not `disabled`, so the
+ * focus stays where it is. A terminal worker's tile has no buttons, only the line that says to open it (`noteId` names that
+ * line for the tile's select button).
  */
-export function WorkerActions({ member, session, peek, stage, onOpen, onDone }: {
-  member: Member; session: Session | undefined; peek: SessionPeek | undefined; stage?: boolean; onOpen?(): void; onDone?(): void;
+export function WorkerActions({ member, session, peek, stage, noteId, onOpen, onDone }: {
+  member: Member; session: Session | undefined; peek: SessionPeek | undefined; stage?: boolean; noteId?: string; onOpen?(): void; onDone?(): void;
 }) {
   const t = useT();
   const api = useApi();
@@ -41,7 +54,9 @@ export function WorkerActions({ member, session, peek, stage, onOpen, onDone }: 
   const calling = useRef(false);
   const box = useRef<HTMLDivElement>(null); // the row under the tile, or the card above the chat
   const kind = actionKind(session, peek);
-  if (!session || !kind || (stage && kind === "permission")) return null;
+  if (!session || !kind || (stage && kind !== "failed" && kind !== "resume")) return null;
+  const note = notes[kind];
+  if (note) return <div className="team-tile-actions"><p id={noteId} className="team-tile-ask">{t(note)}</p></div>;
   const pending = kind === "permission" ? peek?.pending_permission ?? null : null;
   const locked = busy || (pending !== null && pending.request_id === sent);
   const call = (run: () => Promise<unknown>, failed?: () => void) => {
@@ -98,6 +113,7 @@ export function TeamTile({ member, index, peek, task, session, updatedAt, onSele
   const language = useUi(s => s.language);
   const select = useRef<HTMLButtonElement>(null);
   const reason = useId();
+  const noteId = useId();
   const queued = member.queued;
   const kind = actionKind(session, peek);
   const label = member.kind === "lead" ? t("team.lead") : member.kind === "subagent" && member.label === "team.subagent" ? t("team.subagent") : member.label;
@@ -114,7 +130,7 @@ export function TeamTile({ member, index, peek, task, session, updatedAt, onSele
     className={`team-tile${member.needsYou ? " needs-you" : ""}${kind ? " has-actions" : ""}`}>
     <button ref={select} type="button" className="team-tile-select" data-member-key={member.key}
       aria-label={`${label} ${member.title} ${position ?? status}`} aria-disabled={queued ? "true" : undefined}
-      aria-describedby={queued ? reason : undefined} onClick={queued ? undefined : onSelect}>
+      aria-describedby={queued ? reason : kind && notes[kind] ? noteId : undefined} onClick={queued ? undefined : onSelect}>
       <span className="team-chip-number" aria-hidden="true">{index + 1}</span>
       <span className="team-tile-head">
         <span className="team-avatar"><Icon name={member.kind === "subagent" ? "bot" : member.kind === "lead" ? "users" : "terminal"} size={20} /></span>
@@ -129,6 +145,6 @@ export function TeamTile({ member, index, peek, task, session, updatedAt, onSele
       </span>
       <span className="team-tile-foot">{time ? <time dateTime={updatedAt}>{time}</time> : null}</span>
     </button>
-    <WorkerActions member={member} session={session} peek={peek} onOpen={onSelect} onDone={() => select.current?.focus()} />
+    <WorkerActions member={member} session={session} peek={peek} noteId={noteId} onOpen={onSelect} onDone={() => select.current?.focus()} />
   </div>;
 }

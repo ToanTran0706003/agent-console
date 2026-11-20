@@ -992,4 +992,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "team.foldMore": "+{n} worker",
   "team.foldLess": "Ẩn bớt worker",
   "create.otherTeam": "Dự án này đang có {n} nhóm khác chạy",
+  // M10-T26: terminal form tiles (a terminal worker is answered in its terminal)
+  "team.codexOpenBig": "Cần bạn · mở ô lớn để trả lời",
+  "team.trustOpen": "Mở để xác nhận thư mục",
 };

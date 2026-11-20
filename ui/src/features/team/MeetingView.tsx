@@ -99,7 +99,8 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const task = selected?.taskId ? tasks.find(b => b.id === selected.taskId) : undefined;
   const worker = selected?.kind === "worker" ? selected : undefined;
   const workerId = worker?.sessionId;
-  return <section className="meeting-view" aria-label={t("team.meeting")}>
+  // The form is the lead's: a terminal lead's meeting shows each member's terminal in the big tile (ChatView) and no composer.
+  return <section className={`meeting-view${lead?.mode === "terminal" ? " terminal" : ""}`} aria-label={t("team.meeting")}>
     <div ref={stage} className="team-stage">
       {selected?.kind === "lead" && view ? <TeamHeader view={view} /> : null}
       {selected?.kind !== "lead" ? <div className="team-stage-back"><button type="button" className="btn btn-ghost btn-sm" onClick={back}>
@@ -110,7 +111,9 @@ export function MeetingView({ leadId }: { leadId: string }) {
         : <>
           {/* the worker in the big tile keeps the buttons its tile had: they sit above its chat */}
           {worker && workerId ? <WorkerActions key={worker.key} stage member={worker} session={sessions[workerId]} peek={peeks[workerId]}
-            onDone={() => stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()} /> : null}
+            // the focus goes home: the message box, or in the terminal form (no message box) the terminal's own input
+            onDone={() => (stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")
+              ?? stage.current?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea"))?.focus()} /> : null}
           <ChatView sessionId={selected?.sessionId ?? leadId}
             composerLabel={worker ? t("team.workerPlaceholder", { n: worker.ordinal ?? 0 }) : undefined} />
         </>}
