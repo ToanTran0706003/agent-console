@@ -30,6 +30,26 @@ Cập nhật 17/11/2026. Trạng thái: **62/62 task của M0–M9 đã xong**, 
 - `npm run check` trên main: exit 0, UI 885 test, Rust 517. Test live: Claude pass; Codex pass 4/7 lần, 3 lần fail do sandbox Windows của Codex CLI (`orchestrator_helper_exit_nonzero` khi chạy lệnh), không phải lỗi app.
 - Chưa kiểm bằng CLI thật: đổi model/effort qua UI giữa phiên, "Nén ngay", "Luôn cho phép" của Codex.
 
+## M10 Nhóm agent (20/11/2026)
+
+- **Dạng Chat (T01–T20):** phiên chính tạo, nhắn, chờ và dừng worker qua cổng MCP loopback có token. Mỗi worker là một phiên có worktree và nhánh riêng do app đặt tên (migration 0017). Có hàng chờ, giới hạn RAM/ổ đĩa, ngân sách token, và bước sống của sub-agent (`AgentEvent::TaskStep`).
+- **Dạng Terminal (T21–T27):** Claude qua hooks (`curl.exe` + file `--settings`) và duyệt quyền từ app; Codex qua OSC 7501 + notify. App dán task, nhận ra hộp thoại trust, tắt process khi worker xong.
+- **UI (T03, T05–T08, T17–T19, T26):** hàng "Cần bạn" chung trên thanh tiêu đề, bước sống trong thẻ sub-agent, ô "Nhóm agent" khi tạo phiên, kiểu cuộc họp (cả dạng Terminal), lệnh rủi ro không duyệt nhanh, xin tạo worker, "Dừng cả nhóm", thanh bên và Xem song song.
+- **Kiểm chứng:** cổng của T27 trên `main` bdfc64d: 57 suite cargo ok, UI 197 file / 2587 test. `traceability --check`: 171 mục đều có test hoặc được chấp nhận; khoảng trống cuối của S-TEAM (S-TEAM-12, test live) đã gỡ ở T28.
+- **Test live:** T20 5/5 (Chat). T27 case 1–4 (Terminal): claude 2.1.329 với haiku, codex-cli 0.171.0 với gpt-6-luna.
+
+### Còn mở (đã biết, chưa làm)
+
+1. Gửi tin / thử lại cho worker dạng terminal chưa hỗ trợ ("terminal worker: not supported yet").
+2. Ba chỗ khởi chạy agent chưa đặt `NoDefaultCurrentDirectoryInExePath` (`commit_message.rs`, `ledger/draft.rs`, `login.rs`): cần vá trước khi phát hành cho người mở repo lạ (shim npm có thể chạy `node` nằm trong thư mục dự án).
+3. Codex 0.171: Enter đầu sau khi dán task dài bị mất. App gửi thêm đúng một Enter khi trạng thái OSC cuối là idle. Nguyên nhân chưa rõ.
+4. Chưa đo được Codex có báo idle khi đang hiện bảng cập nhật/hooks hay không.
+5. notify của Codex đến sau mốc 3 s thì `team_wait any` không coi là tin mới. notify đến trước OSC done thì worker hiện "xong" sau 3 s.
+6. Câu trả lời của worker đúng dạng `{"title": …}` bị coi là luồng đặt tiêu đề và bị bỏ.
+7. Việc phát hiện server `ac_team` trong config Codex là quét chữ, không parse TOML.
+8. Người dùng đặt `windows.sandbox = "elevated"` mà tài khoản sandbox của Codex bị tắt (như máy này): worker Codex gặp hộp thoại thiết lập của Codex.
+9. Một chương trình chạy trong terminal Codex có thể in OSC 7501 giả. Ảnh hưởng chỉ ở worker đó và nhóm của nó (`team_wait` báo xong, tự ngủ sau 60 s).
+
 ## Ghi chú vận hành
 
 - Các `> DEVIATION` / `> NOTE` dưới từng task trong `docs/plans/M*.md` là nguồn sự thật về chỗ code khác plan.
