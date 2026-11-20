@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import * as seeds from "./seed";
 import { mkSession } from "../test/factories";
+import type { AgentEvent } from "../bindings/AgentEvent";
 import type { Session } from "../bindings/Session";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -140,6 +141,39 @@ test("peek_last_notice", async () => {
   ];
   expect(await api.sessionPeek("s-wait")).toMatchObject({ last_notice: "notice.team_app_closed" });
   expect(await api.sessionPeek("s-start")).toMatchObject({ last_notice: null });
+});
+
+// The core's rule (sessions/peek.rs, peek_drops_trust_notice_after_newer_request): a notice that the worker waits for the user
+// (trust, open terminal) is stale once a permission request or a message of the user comes after it, and an older notice
+// then shows as it would without it.
+test("peek_drops_a_stale_trust_notice", async () => {
+  const api = new FakeApi();
+  const notice = (text: string): AgentEvent => ({ type: "notice", text });
+  const user: AgentEvent = { type: "user_message", text: "the task", attachments: [], steered: false };
+  const ask: AgentEvent = { type: "permission_requested", request_id: "r", tool: "Bash", input: { command: "ls" }, reason: null, deadline: "2026-11-17T10:00:00Z" };
+  const resolved: AgentEvent = { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false };
+  const words: AgentEvent[] = [{ type: "assistant_text", id: "m", text: "hi" }, { type: "error", message: "boom" }];
+  const last = async (...events: AgentEvent[]) => {
+    api.seed.transcripts["s-start"] = events.map((event, index) => ({ seq: index + 1, at: "t", event }));
+    return (await api.sessionPeek("s-start")).last_notice;
+  };
+  for (const key of ["notice.team_trust", "notice.team_open_terminal"]) {
+    expect(await last(notice(key), ask), `${key}: a newer open request`).toBeNull();
+    expect(await last(notice(key), ask, resolved), `${key}: a newer request that was answered`).toBeNull();
+    expect(await last(notice(key), user), `${key}: a newer message of the user`).toBeNull();
+    expect(await last(ask, notice(key)), `${key}: the request came first`).toBe(key);
+    expect(await last(user, notice(key)), `${key}: the message came first`).toBe(key);
+    expect(await last(notice(key), ...words), `${key}: only text and an error after it`).toBe(key);
+  }
+  for (const other of ["notice.team_codex_own_server", "notice.team_app_closed", "notice.team_worker_start_failed|w3"]) {
+    expect(await last(notice(other), ask), `${other}: a request follows`).toBe(other);
+    expect(await last(notice(other), user), `${other}: a message follows`).toBe(other);
+  }
+  // a stale one is skipped, not replaced by nothing: an older notice of another kind shows
+  expect(await last(notice("notice.team_codex_own_server"), notice("notice.team_trust"), user)).toBe("notice.team_codex_own_server");
+  // the request itself is still reported
+  await last(notice("notice.team_trust"), ask);
+  expect((await api.sessionPeek("s-start")).pending_permission?.request_id).toBe("r");
 });
 
 test("team_seed_is_opt_in", async () => {

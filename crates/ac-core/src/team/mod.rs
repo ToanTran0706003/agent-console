@@ -43,8 +43,8 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::worktree;
 use crate::ids::new_id;
 use crate::model::{
-    AgentKind, CreateSessionInput, Project, Repo, SendOutcome, Session, SessionMode, SessionState,
-    Settings, TeamRole,
+    AgentKind, CreateSessionInput, Project, Provider, Repo, SendOutcome, Session, SessionMode,
+    SessionState, Settings, TeamRole,
 };
 use crate::projects::ProjectService;
 use crate::sessions::runtime::SessionRuntime;
@@ -645,6 +645,17 @@ impl TeamService {
         );
     }
 
+    /// A Codex terminal that has not said idle by now shows something that needs the user (its trust prompt, an update, a
+    /// panel): nothing is typed at it, the session says so and the task waits for Codex's own idle.
+    pub(crate) fn terminal_open_terminal(&self, id: &str) {
+        let _ = self.sessions.append_event(
+            id,
+            AgentEvent::Notice {
+                text: "notice.team_open_terminal".into(),
+            },
+        );
+    }
+
     pub(crate) fn terminal_delivered(&self, id: &str) {
         self.lock().delivering.remove(id);
     }
@@ -760,14 +771,16 @@ impl TeamService {
         // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string (or an empty or blank
         // one), or a `type` other than `agent-turn-complete`, is ignored; of two that qualify the later one is the last
         // words, as every consumer (`SessionService::peek`) reads the newest `AssistantText`.
-        // ponytail: the field names and this filter are Codex's documented JSON, not a recorded payload; T27 checks
-        // them live. If the title thread turns out to arrive last, tell the two apart by `thread-id`.
+        // T27 (codex-cli 0.171.0, live): the title thread's POST has the task's own `type` and keys and arrives before
+        // or after it (the order changed between runs), so its message is told apart by its shape: `{"title": "..."}`.
+        // ponytail: a worker that answers with exactly such an object is ignored too; tell them apart by `thread-id` if
+        // that ever matters.
         let turn_ends = payload
             .get("type")
             .is_none_or(|kind| kind == "agent-turn-complete");
         let Some(text) = payload["last-assistant-message"]
             .as_str()
-            .filter(|text| turn_ends && !text.trim().is_empty())
+            .filter(|text| turn_ends && !text.trim().is_empty() && !is_title_reply(text))
         else {
             return empty_reply(200);
         };
@@ -943,6 +956,21 @@ impl TeamService {
             }
         };
         self.lock().live.insert(lead.id.clone());
+        // At most once per session: a lead that starts again (a wake, a restart) was told already.
+        if lead.agent == AgentKind::Codex
+            && codex_config_names_ac_team(Path::new(&lead.cwd), self.codex_user_dir().as_deref())
+            && !self
+                .sessions
+                .has_notice(&lead.id, CODEX_OWN_SERVER)
+                .unwrap_or(false)
+        {
+            let _ = self.sessions.append_event(
+                &lead.id,
+                AgentEvent::Notice {
+                    text: CODEX_OWN_SERVER.into(),
+                },
+            );
+        }
         Ok(match lead.agent {
             AgentKind::Codex => (
                 launch::codex_lead_args(port),
@@ -950,6 +978,34 @@ impl TeamService {
             ),
             _ => (launch::claude_lead_args(&files), Vec::new()),
         })
+    }
+
+    /// The folder of the user's own Codex config for the next launch, in the order the launch's environment is built: the
+    /// launch settings' extra environment, the default account's login folder, this process' `CODEX_HOME`, else `~/.codex`.
+    fn codex_user_dir(&self) -> Option<PathBuf> {
+        let set = |dir: &String| !dir.is_empty();
+        self.settings
+            .get()
+            .ok()
+            .and_then(|settings| {
+                settings
+                    .agents_launch
+                    .codex
+                    .env
+                    .into_iter()
+                    .rev()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("CODEX_HOME"))
+                    .map(|(_, dir)| dir)
+            })
+            .filter(set)
+            .or_else(|| self.chat.default_config_dir(Provider::Codex).filter(set))
+            .or_else(|| std::env::var("CODEX_HOME").ok().filter(set))
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .or_else(|| std::env::var_os("HOME"))
+                    .map(|home| PathBuf::from(home).join(".codex"))
+            })
     }
 
     /// The chat runtime calls this when the lead's agent ends (also when its start failed). The token goes first, so
@@ -1727,8 +1783,13 @@ impl TeamService {
                 .or_else(|| title_number(&session.title, &lead.creature));
             let Some(n) = n else { continue };
             let handle = format!("w{n}");
+            // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
+            // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
+            // lead must hear of too.
             if delivering.contains(&session.id) {
-                session.state = SessionState::Starting;
+                if session.state != SessionState::NeedsPermission {
+                    session.state = SessionState::Starting;
+                }
             } else if session.state == SessionState::Sleeping && self.chat.idle_slept(&session.id) {
                 // The app ended its process for lack of work: to the lead it is done, not stopped, and a message
                 // starts it again.
@@ -2699,6 +2760,15 @@ fn empty_reply(status: u16) -> HttpReply {
     }
 }
 
+/// Codex's title thread answers with a JSON object whose only key is a text `title` (T27, live).
+fn is_title_reply(text: &str) -> bool {
+    serde_json::from_str::<Value>(text).is_ok_and(|reply| {
+        reply
+            .as_object()
+            .is_some_and(|keys| keys.len() == 1 && keys.get("title").is_some_and(Value::is_string))
+    })
+}
+
 /// What the lead reads of the limit that keeps a worker from starting now.
 fn limit_text(reason: QueueReason) -> &'static str {
     match reason {
@@ -2799,6 +2869,117 @@ fn check_mcp_name(cwd: &Path) -> Result<()> {
         return Err(CoreError::Invalid(MCP_NAME_TAKEN.into()));
     }
     Ok(())
+}
+
+/// The notice key (UI text) a Codex lead's transcript gets when a Codex config has a server named `ac_team` of its own.
+/// The app forces that server's connection and `enabled` over it (`launch::codex_lead_args`), but what else it sets (a
+/// `command`, `disabled_tools`, `required`) is merged in key by key and may still get in the way.
+const CODEX_OWN_SERVER: &str = "notice.team_codex_own_server";
+
+/// One line of a TOML file as the scan below reads it: no comment, no whitespace and no quotes outside of what the
+/// quotes hold, so that `[ mcp_servers . "ac_team" ]` and `[mcp_servers.ac_team]` are the same text.
+fn toml_line(line: &str) -> String {
+    let (mut out, mut quote) = (String::new(), None);
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => out.push(c),
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '#') => break,
+            (None, c) if c.is_whitespace() => {}
+            (None, c) => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether a Codex `config.toml` has a server named `ac_team`: a table `[mcp_servers.ac_team]` (or one below it), a dotted
+/// key `mcp_servers.ac_team...` in the root table, a key `ac_team` in `[mcp_servers]`, or an inline `mcp_servers = { ac_team
+/// = ... }`.
+// ponytail: a text scan, as ac-core has no TOML parser and takes no new dependency. It reads a line at a time, so a
+// multi-line string that holds such a line fools it; it only decides whether a notice is shown.
+fn toml_names_ac_team(text: &str) -> bool {
+    let own = |rest: &str| {
+        rest.strip_prefix(mcp::SERVER_NAME)
+            .is_some_and(|after| after.is_empty() || after.starts_with(['.', '=']))
+    };
+    let mut table = String::new();
+    for line in text.lines().map(toml_line) {
+        if let Some(header) = line.strip_prefix('[') {
+            // `[[x]]` leaves `[x` behind, which is never one of the tables below
+            table = header.trim_end_matches(']').to_owned();
+            if table.strip_prefix("mcp_servers.").is_some_and(own) {
+                return true;
+            }
+        } else if table.is_empty() {
+            let dotted = line.strip_prefix("mcp_servers.").is_some_and(own);
+            let inline = line
+                .strip_prefix("mcp_servers=")
+                .is_some_and(|rest| rest.split(['{', ',']).any(own));
+            if dotted || inline {
+                return true;
+            }
+        } else if table == "mcp_servers" && own(&line) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a file or a folder is a reparse point on Windows (a symlink, a junction, a cloud placeholder: it may lead anywhere).
+fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// A folder that is read from: a real one, not a symlink or any other reparse point (a junction needs no right to be made).
+fn is_plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.file_type().is_dir() && !is_reparse_point(&meta))
+}
+
+/// A file that is read whole, as text, or not at all: a regular file, not a folder, a pipe or a device (opening a pipe can
+/// block), not a symlink or any other reparse point (it may lead anywhere: to a pipe, or to a file of another folder), and
+/// not bigger than [`MCP_JSON_MAX`].
+fn read_small(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || is_reparse_point(&meta) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MCP_JSON_MAX + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MCP_JSON_MAX).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Whether the Codex config of the project (`.codex/config.toml` of the lead's folder, and of every folder up to the root of
+/// its checkout; a folder that is no checkout has its own only; a `.codex` that is a link is not looked into) or of the user
+/// (`config.toml` in `user_dir`, the Codex home) has a server named `ac_team`. A file that cannot be read says nothing: this
+/// is a hint, not a gate.
+fn codex_config_names_ac_team(cwd: &Path, user_dir: Option<&Path>) -> bool {
+    let mut dirs: Vec<&Path> = cwd.ancestors().collect();
+    match dirs.iter().position(|dir| dir.join(".git").exists()) {
+        Some(root) => dirs.truncate(root + 1),
+        None => dirs.truncate(1),
+    }
+    dirs.iter()
+        .map(|dir| dir.join(".codex"))
+        .filter(|codex| is_plain_dir(codex))
+        .map(|codex| codex.join("config.toml"))
+        .chain(user_dir.map(|dir| dir.join("config.toml")))
+        .any(|file| read_small(&file).is_some_and(|text| toml_names_ac_team(&text)))
 }
 
 /// How Claude writes a server's name into the names of its tools: every character outside `[A-Za-z0-9_-]` is `_`.
@@ -3034,6 +3215,247 @@ mod tests {
             clean("Fix #12: ñ é ư ợ 漢字 👍", false),
             "Fix #12: ñ é ư ợ 漢字 👍"
         );
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_codex_config_table_for_ac_team_is_seen_in_every_toml_spelling() {
+        for text in [
+            "[mcp_servers.ac_team]\nenabled = false\n",
+            "  [mcp_servers.ac_team]  # mine\r\nenabled = false\r\n",
+            "[mcp_servers.ac_team.env]\nX = \"1\"\n",
+            "[mcp_servers.\"ac_team\"]\nurl = \"http://x\"\n",
+            "[ mcp_servers . 'ac_team' ]\n",
+            "model = \"gpt-6\"\nmcp_servers.ac_team.enabled = false\n",
+            "mcp_servers.\"ac_team\" = { url = \"http://x\" }\n",
+            "[mcp_servers]\ndocs = { command = \"d\" }\nac_team = { enabled = false }\n",
+            "[mcp_servers]\n\"ac_team\".url = \"http://x\"\n",
+            "mcp_servers = { docs = { command = \"d\" }, ac_team = { enabled = false } }\n",
+            "mcp_servers = {ac_team.enabled = false}\n",
+        ] {
+            assert!(toml_names_ac_team(text), "not seen: {text:?}");
+        }
+        for text in [
+            "",
+            "model = \"gpt-6\"\n[projects.'c:\\work']\ntrust_level = \"trusted\"\n",
+            "[mcp_servers.ac_team_x]\nenabled = false\n",
+            "[mcp_servers.my_ac_team]\nenabled = false\n",
+            "[mcp_servers.docs]\ncommand = \"ac_team\"\nac_team = 1\n",
+            "[other]\nac_team = 1\n",
+            "[other.mcp_servers.ac_team]\n",
+            "# [mcp_servers.ac_team]\n# mcp_servers.ac_team.enabled = false\n",
+            "[mcp_servers]\ndocs = {}\n",
+            "[mcp_servers]\nac_team_x = {}\n",
+            "note = \"mcp_servers.ac_team\"\n",
+        ] {
+            assert!(!toml_names_ac_team(text), "seen by mistake: {text:?}");
+        }
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_codex_config_of_the_project_or_the_user_is_looked_at_up_to_the_checkouts_root() {
+        let write = |dir: &Path, text: &str| {
+            std::fs::create_dir_all(dir.join(".codex")).unwrap();
+            std::fs::write(dir.join(".codex").join("config.toml"), text).unwrap();
+        };
+        let own = "[mcp_servers.ac_team]\nenabled = false\n";
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, sub) = (tmp.path().join("repo"), tmp.path().join("repo").join("sub"));
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let user = tmp.path().join("home");
+        std::fs::create_dir_all(&user).unwrap();
+        assert!(
+            !codex_config_names_ac_team(&sub, Some(&user)),
+            "nothing yet"
+        );
+        // the project's file, in the lead's folder or at the checkout's root
+        write(&repo, own);
+        assert!(codex_config_names_ac_team(&repo, None));
+        assert!(codex_config_names_ac_team(&sub, None));
+        // not above the checkout's root (a Codex does not read that as the project's)
+        std::fs::remove_dir_all(repo.join(".codex")).unwrap();
+        write(tmp.path(), own);
+        assert!(!codex_config_names_ac_team(&sub, None));
+        // a folder that is no checkout: its own file only
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert!(!codex_config_names_ac_team(&plain, None));
+        write(&plain, own);
+        assert!(codex_config_names_ac_team(&plain, None));
+        // the user's `config.toml` is directly in the Codex home
+        std::fs::write(user.join("config.toml"), own).unwrap();
+        assert!(codex_config_names_ac_team(&sub, Some(&user)));
+        // what is not a file or is too big to read is not looked into, and nothing hangs or fails on it
+        std::fs::remove_file(user.join("config.toml")).unwrap();
+        std::fs::create_dir(user.join("config.toml")).unwrap();
+        assert!(!codex_config_names_ac_team(&sub, Some(&user)));
+        std::fs::remove_dir(user.join("config.toml")).unwrap();
+        let big = format!("{}{own}", "#".repeat(MCP_JSON_MAX as usize));
+        std::fs::write(user.join("config.toml"), big).unwrap();
+        assert!(!codex_config_names_ac_team(&sub, Some(&user)));
+    }
+
+    // S-TEAM-6
+    #[test]
+    fn a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own() {
+        let data = tempfile::tempdir().unwrap();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        // The Codex home of this test is a folder of its own, through the launch settings (the first place `codex_user_dir`
+        // looks at): never this machine's CODEX_HOME or ~/.codex.
+        let home = data.path().join("codex-home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut launch = core.settings.get().unwrap().agents_launch;
+        launch.codex.env = vec![("CODEX_HOME".into(), home.to_string_lossy().into_owned())];
+        core.settings
+            .set(crate::model::SettingsPatch {
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = |agent| {
+            core.sessions
+                .create(CreateSessionInput {
+                    project_id: project.id.clone(),
+                    team: Some(true),
+                    agent,
+                    ..Default::default()
+                })
+                .unwrap()
+        };
+        let told = |lead: &Session| {
+            core.sessions
+                .transcript_tail(&lead.id, 100)
+                .unwrap()
+                .iter()
+                .filter(|row| matches!(&row.event, AgentEvent::Notice { text } if text == CODEX_OWN_SERVER))
+                .count()
+        };
+        std::fs::create_dir_all(data.path().join(".codex")).unwrap();
+        std::fs::write(
+            data.path().join(".codex").join("config.toml"),
+            "[mcp_servers.ac_team]\nenabled = false\n",
+        )
+        .unwrap();
+        // a Codex lead starts, and its transcript says what is in the way (the connection is the app's: see launch.rs)
+        let codex = lead(AgentKind::Codex);
+        let (args, _) = core.team.lead_launch(&codex).unwrap();
+        assert!(args
+            .iter()
+            .any(|arg| arg == "mcp_servers.ac_team.enabled=true"));
+        assert_eq!(told(&codex), 1);
+        // a Claude lead reads no Codex config
+        let claude = lead(AgentKind::Claude);
+        core.team.lead_launch(&claude).unwrap();
+        assert_eq!(told(&claude), 0);
+        // once per session: the same lead started again (a wake, a restart) is not told again
+        core.team.lead_launch(&codex).unwrap();
+        core.team.lead_exited(&codex.id);
+        core.team.lead_launch(&codex).unwrap();
+        assert_eq!(told(&codex), 1, "one notice for two more launches");
+        // another session is told for itself
+        let second = lead(AgentKind::Codex);
+        core.team.lead_launch(&second).unwrap();
+        assert_eq!(told(&second), 1);
+        // the user's own config, in the Codex home of the settings, is looked at too: in a folder with none of its own
+        std::fs::remove_dir_all(data.path().join(".codex")).unwrap();
+        let third = lead(AgentKind::Codex);
+        core.team.lead_launch(&third).unwrap();
+        assert_eq!(
+            told(&third),
+            0,
+            "nothing in the project, nothing in the home"
+        );
+        std::fs::write(
+            home.join("config.toml"),
+            "[mcp_servers.ac_team]
+enabled = false
+",
+        )
+        .unwrap();
+        let fourth = lead(AgentKind::Codex);
+        core.team.lead_launch(&fourth).unwrap();
+        assert_eq!(told(&fourth), 1);
+    }
+
+    // S-TEAM-6 (M10-T27 review, S6): a config that is a link is not read: it may lead anywhere, to a pipe that blocks or to a
+    // file of another folder
+    #[test]
+    fn a_codex_config_that_is_a_link_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = "[mcp_servers.ac_team]
+enabled = false
+";
+        let real = tmp.path().join("real.toml");
+        std::fs::write(&real, own).unwrap();
+        assert_eq!(
+            read_small(&real).as_deref(),
+            Some(own),
+            "a regular file is read"
+        );
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(project.join(".codex")).unwrap();
+        let link = project.join(".codex").join("config.toml");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&real, &link);
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&real, &link);
+        match made {
+            Ok(()) => {
+                assert!(read_small(&link).is_none(), "a symlink is not read");
+                assert!(!codex_config_names_ac_team(&project, None));
+            }
+            // creating a link needs a right this account may not have: the regular file above is what is proved then
+            Err(error) => eprintln!("S6 link case skipped, no link could be made: {error}"),
+        }
+        std::fs::write(project.join(".codex").join("config2.toml"), own).unwrap();
+        assert!(read_small(&project.join(".codex").join("config2.toml")).is_some());
+    }
+
+    // S-TEAM-6 (M10-T27 review round 2, S6): the folder `.codex` that is a link leads anywhere too, and a junction (unlike a
+    // symlink) is made by any account: what is in it is not read
+    #[cfg(windows)]
+    #[test]
+    fn a_codex_folder_that_is_a_link_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = "[mcp_servers.ac_team]\nenabled = false\n";
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("config.toml"), own).unwrap();
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let link = project.join(".codex");
+        let made = crate::proc::cmd("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "no junction: {made:?}");
+        assert!(
+            read_small(&link.join("config.toml")).is_some(),
+            "the file is there, behind the link"
+        );
+        assert!(
+            !codex_config_names_ac_team(&project, None),
+            "a link as the folder"
+        );
+        // the same file in a real folder is read
+        std::fs::remove_dir(&link).unwrap();
+        std::fs::create_dir_all(&link).unwrap();
+        std::fs::write(link.join("config.toml"), own).unwrap();
+        assert!(codex_config_names_ac_team(&project, None));
     }
 
     /// A core in which nothing runs, and a team lead with the endpoint the chat runtime would give it.

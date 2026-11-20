@@ -842,6 +842,45 @@ mod tests {
         assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
     }
 
+    // S-TEAM-12
+    #[test]
+    fn a_codex_worker_that_never_says_idle_shows_the_lead_that_it_needs_you() {
+        use crate::model::{AgentKind, SessionState};
+        use crate::sessions::terminal::TeamTerminalTiming;
+        use crate::team::mcp::TeamOps;
+        let (core, _dir, lead) = core_lead();
+        // the notice is due at the first look of the tick (20 s without an idle, in the app)
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            codex_notice_after: Duration::ZERO,
+            ..Default::default()
+        });
+        core.team.lock().live.insert(lead.id.clone());
+        let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        core.terminal
+            .test_starting_worker(&worker.id, AgentKind::Codex);
+        let word = || core.team.roster(&lead).unwrap()[0].word();
+        assert_eq!(word(), "running", "a worker that waits for its task");
+
+        core.terminal.test_tick(&worker.id);
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::NeedsPermission
+        );
+        assert!(
+            core.team.lock().delivering.contains(&worker.id),
+            "the task still waits for Codex's own idle"
+        );
+        assert_eq!(
+            word(),
+            "needs_you",
+            "the guard does not hide the user's turn"
+        );
+        assert_eq!(
+            core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+            "needs_you"
+        );
+    }
+
     #[test]
     fn worker_token_is_its_own_and_revoked_on_exit() {
         let (core, _dir, lead) = core_lead();
@@ -1174,8 +1213,8 @@ mod tests {
             assert_eq!(last_words().as_deref(), Some("Wrote hello.txt"), "{body}");
         }
 
-        // Two POSTs that qualify (the title thread's is the first): the later one is the last words. The
-        // transcript only grows, so the earlier one stays above it.
+        // Two POSTs that qualify: the later one is the last words. The transcript only grows, so the earlier one stays
+        // above it. (Codex's title thread is told apart by the shape of its message: the next test.)
         assert!(notify(r#"{"last-assistant-message":"second"}"#.into())
             .await
             .starts_with(b"HTTP/1.1 200 "));
@@ -1212,6 +1251,49 @@ mod tests {
             503
         );
         assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_ignores_the_title_threads_message_in_either_order() {
+        // Recorded live (T27, codex-cli 0.171.0): Codex POSTs twice per task, both `agent-turn-complete` with the same
+        // seven keys; the second thread's message is the JSON object `{"title":"..."}`, and its POST came before the
+        // task's in one run and after it in another. The task's last words must not become the title.
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        let post = |thread: &str, message: &str| {
+            let body =
+                json!({"type": "agent-turn-complete", "client": "codex-tui", "thread-id": thread,
+                "turn-id": thread, "cwd": "C:/work", "input-messages": ["Reply done"],
+                "last-assistant-message": message})
+                .to_string();
+            let (token, id) = (token.clone(), lead.id.clone());
+            async move { exchange_route(port, &token, "notify", &id, &body).await }
+        };
+        let title = r#"{"title":"Reply done"}"#;
+        let last_words = || core.sessions.peek(&lead.id).unwrap().last_agent_text;
+
+        // the title first, then the task's turn
+        assert!(post("t2", title).await.starts_with(b"HTTP/1.1 200 "));
+        assert!(texts(&core, &lead.id).is_empty());
+        assert!(post("t1", "done").await.starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("done"));
+        // the task's turn first, then the title
+        assert!(post("t4", title).await.starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("done"));
+        assert_eq!(texts(&core, &lead.id), ["done"]);
+
+        // Only that shape is the title's: an object with more keys, a title in prose, or a title that is not text is a reply
+        for reply in [
+            r#"{"title":"Reply done","body":"x"}"#,
+            r#"The title is {"title":"Reply done"}"#,
+            r#"{"title":42}"#,
+            r#"["title"]"#,
+        ] {
+            assert!(post("t5", reply).await.starts_with(b"HTTP/1.1 200 "));
+            assert_eq!(last_words().as_deref(), Some(reply), "{reply}");
+        }
     }
 
     // S-TEAM-12

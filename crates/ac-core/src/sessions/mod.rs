@@ -538,6 +538,24 @@ impl SessionService {
         queries::get(&self.db.conn(), id)
     }
 
+    /// Whether the transcript holds the notice `text` already: for a notice that is raised once per session.
+    pub fn has_notice(&self, id: &str, text: &str) -> Result<bool> {
+        let conn = self.db.conn();
+        // the LIKE only narrows the rows (`_` in a key matches any one character); each one is read to be sure
+        let mut stmt = conn.prepare(
+            "SELECT event_json FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, String>(0))?;
+        for json in rows {
+            if let Ok(AgentEvent::Notice { text: found }) = serde_json::from_str(&json?) {
+                if found == text {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Read only the newest items in chronological order, without marking the session read.
     pub fn transcript_tail(&self, id: &str, limit: usize) -> Result<Vec<TranscriptItem>> {
         let conn = self.db.conn();

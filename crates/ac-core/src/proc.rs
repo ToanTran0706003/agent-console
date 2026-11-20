@@ -276,6 +276,12 @@ pub fn cmd(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
+/// Set to `1` in the environment of an agent that runs in a worktree: cmd.exe and the program search of Windows then leave
+/// the current folder (the checkout) out of the search for a bare program name. The npm shim of an agent is a `.cmd` that
+/// runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own environment, which
+/// does not take it back, and the agent's child processes inherit it.
+pub(crate) const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
+
 /// Finds a file on PATH, including npm's `.cmd` shims on Windows. Explicit paths are never searched on PATH.
 pub fn resolve_program(program: &str) -> Option<PathBuf> {
     resolve_in(
@@ -336,7 +342,9 @@ fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> 
     let extensions = _pathext
         .unwrap_or_else(|| OsStr::new(".COM;.EXE;.BAT;.CMD"))
         .to_string_lossy();
-    for dir in std::env::split_paths(path?) {
+    // An empty or relative entry of PATH is the current folder of the process (a checkout, for a worker), not a place a CLI
+    // is installed (the same rule as `app_command_check`).
+    for dir in std::env::split_paths(path?).filter(|dir| dir.is_absolute()) {
         let candidate = dir.join(program);
         if (!cfg!(windows) || Path::new(program).extension().is_some()) && candidate.is_file() {
             return Some(candidate);
@@ -821,6 +829,38 @@ pub(crate) mod tests {
                 Some(first.path().join("fakecli.CMD"))
             );
         }
+    }
+
+    // S-AC-6 (M10-T27 review, S5): an empty or relative entry of PATH is the folder of the process, a checkout's, not a
+    // place a CLI is installed: skipped, as `app_command_check` always did
+    #[test]
+    fn resolve_in_skips_empty_and_relative_path_entries() {
+        // `cargo test` runs in the package's folder: this file is there, and `.`, `""` and `src/..` would "find" it
+        let file = "Cargo.toml";
+        assert!(
+            Path::new(file).is_file(),
+            "the test runs in the package folder"
+        );
+        let elsewhere = tempfile::tempdir().unwrap();
+        let relative = std::env::join_paths([
+            PathBuf::from(""),
+            PathBuf::from("."),
+            PathBuf::from("src").join(".."),
+        ])
+        .unwrap();
+        assert_eq!(resolve_in(file, Some(&relative), None), None);
+        // the absolute entries after them still count, in their order
+        std::fs::write(elsewhere.path().join(file), "").unwrap();
+        let mixed = std::env::join_paths([
+            PathBuf::from(""),
+            PathBuf::from("."),
+            elsewhere.path().to_path_buf(),
+        ])
+        .unwrap();
+        assert_eq!(
+            resolve_in(file, Some(&mixed), None),
+            Some(elsewhere.path().join(file))
+        );
     }
 
     // S-AC-6

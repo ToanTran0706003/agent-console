@@ -64,7 +64,7 @@ pub fn terminal_args(
         }
         AgentKind::Codex => {
             if let Some(mode) = worker_mode {
-                let (approval, sandbox) = crate::agents::codex::codex_policy(mode);
+                let (approval, sandbox) = codex_terminal_policy(mode);
                 args.extend(["-a".into(), approval.into(), "-s".into(), sandbox.into()]);
             } else {
                 args.extend(codex_lead_args(port));
@@ -84,6 +84,17 @@ pub fn terminal_args(
     TerminalTeamArgs { args, env: vec![] }
 }
 
+/// The `-a`/`-s` values the Codex TUI accepts (M10-T27, live on `codex-cli 0.166.0`): its `-a` takes only `on-request` and
+/// `never` ("`untrusted` is no longer supported"); `untrusted` still works in the app-server's `thread/start`, so the chat table
+/// ([`crate::agents::codex::codex_policy`]) keeps it. Ask and Plan become Codex's own "Read Only" preset: reading is free,
+/// every edit and command outside the read-only sandbox needs the user's approval.
+fn codex_terminal_policy(mode: PermissionMode) -> (&'static str, &'static str) {
+    match crate::agents::codex::codex_policy(mode) {
+        ("untrusted", _) => ("on-request", "read-only"),
+        policy => policy,
+    }
+}
+
 pub fn curl_path(system_root: &Path) -> PathBuf {
     // Do not canonicalize: hooks run under Git Bash, where //?/ is not a usable drive path.
     let root = system_root.to_string_lossy();
@@ -91,7 +102,12 @@ pub fn curl_path(system_root: &Path) -> PathBuf {
     PathBuf::from(root).join("System32").join("curl.exe")
 }
 
-/// Workers never ask less than their lead and never receive Bypass.
+/// Workers never receive Bypass, and a worker never gets more room to change things than its lead's mode gives.
+/// That is not the same as asking as often: Ask is each agent's own idea of asking. A Codex terminal worker in Ask runs
+/// `-a on-request -s read-only` (M10-T27, [`codex_terminal_policy`]), so it reads and runs read-only commands without
+/// asking, which a Claude lead in Ask would have asked about; a write, an edit or a command the read-only sandbox refuses
+/// is refused or has to ask the user (live, M10-T27 review S4: told to run `echo x > f.txt`, Codex declined it and no
+/// file was written).
 /// Codex AcceptEdits runs sandboxed commands without asking, so it requires
 /// a Codex AcceptEdits lead or a Bypass lead. Read-only requests use the agent's
 /// strict mode regardless of the lead's mode.
@@ -234,6 +250,9 @@ pub fn claude_lead_args(f: &TeamFiles) -> Vec<String> {
 pub fn codex_lead_args(port: u16) -> Vec<String> {
     [
         format!("mcp_servers.{SERVER_NAME}.url=\"http://127.0.0.1:{port}/mcp\""),
+        // `-c` merges key by key over the project's and the user's config (T27, live): their `ac_team` with
+        // `enabled = false` would stay off and the lead would have no team tool. The name is the app's.
+        format!("mcp_servers.{SERVER_NAME}.enabled=true"),
         format!("mcp_servers.{SERVER_NAME}.bearer_token_env_var=\"AC_TEAM_TOKEN\""),
         format!("mcp_servers.{SERVER_NAME}.default_tools_approval_mode=\"approve\""),
         format!("mcp_servers.{SERVER_NAME}.tool_timeout_sec={CODEX_TOOL_TIMEOUT_SEC}"),
@@ -383,23 +402,25 @@ mod tests {
     }
 
     #[test]
-    fn codex_worker_policy_matches_chat_table() {
+    fn codex_worker_policy_is_what_the_codex_tui_accepts() {
         // Terminal workers intentionally downgrade Bypass to Ask in terminal_args;
         // the chat policy table itself still supports Bypass for user sessions.
-        for (mode, approval) in [
-            (PermissionMode::Ask, "untrusted"),
-            (PermissionMode::Plan, "untrusted"),
-            (PermissionMode::AcceptEdits, "on-request"),
-            (PermissionMode::Bypass, "untrusted"),
+        // `codex-cli 0.166.0` refuses `-a untrusted` ("possible values: on-request, never"), so Ask and Plan are its
+        // "Read Only" preset (`on-request` + `read-only`: edits and commands need approval), never `untrusted`.
+        for (mode, approval, sandbox) in [
+            (PermissionMode::Ask, "on-request", "read-only"),
+            (PermissionMode::Plan, "on-request", "read-only"),
+            (PermissionMode::AcceptEdits, "on-request", "workspace-write"),
+            (PermissionMode::Bypass, "on-request", "read-only"),
         ] {
             let args = terminal(Some(mode), AgentKind::Codex).args;
             assert_eq!(
                 args.get(..4),
-                Some(
-                    ["-a", approval, "-s", "workspace-write"]
-                        .map(String::from)
-                        .as_slice()
-                )
+                Some(["-a", approval, "-s", sandbox].map(String::from).as_slice())
+            );
+            assert!(
+                !args.iter().any(|arg| arg == "untrusted" || arg == "never"),
+                "a terminal worker never gets a policy the CLI refuses or one that never asks: {args:?}"
             );
             let notify = args.last().unwrap().strip_prefix("notify=").unwrap();
             let notify: Vec<String> = serde_json::from_str(notify).unwrap();
@@ -582,6 +603,10 @@ mod tests {
             vec![
                 "-c",
                 "mcp_servers.ac_team.url=\"http://127.0.0.1:54321/mcp\"",
+                // T27, live: `-c` merges key by key over the project's and the user's config, so a `ac_team` they define
+                // with `enabled = false` stayed off and the lead had no team tool: the name is the app's, forced on
+                "-c",
+                "mcp_servers.ac_team.enabled=true",
                 "-c",
                 "mcp_servers.ac_team.bearer_token_env_var=\"AC_TEAM_TOKEN\"",
                 "-c",

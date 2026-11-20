@@ -35,7 +35,7 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
             StateInput::Codex(CodexOsc::Done | CodexOsc::Idle),
         ) => WaitingInput,
         (Starting | Working | WaitingInput, StateInput::Agent(AgentEvent::Notice { text }))
-            if text == "notice.team_trust" =>
+            if text == "notice.team_trust" || text == "notice.team_open_terminal" =>
         {
             NeedsPermission
         }
