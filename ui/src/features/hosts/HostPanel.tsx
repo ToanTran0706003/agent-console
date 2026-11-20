@@ -4,9 +4,11 @@ import type { HostInfo } from "../../bindings/HostInfo";
 import type { Sample } from "../../bindings/Sample";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
+import { formatRam, useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
+import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
 import { Sparkline } from "../../ui/Sparkline";
+import { Tooltip } from "../../ui/Tooltip";
 import "./host-panel.css";
 
 export const monitorHostId = (host: Host): string => host.kind === "local" ? "local" : `wsl:${host.distro ?? host.name}`;
@@ -15,11 +17,14 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const t = useT();
   const api = useApi();
   const snapshot = useMonitor(s => s.snapshots[hostId]);
+  const usage = useMonitor(s => s.sessions);
+  const sessions = useSessions(s => s.byId);
+  const topSessions = Object.values(usage).filter(s => sessions[s.session_id]?.host_id === hostId).sort((a, b) => b.ram_mb - a.ram_mb).slice(0, 5);
   const [history, setHistory] = useState<Sample[] | null>(null);
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [failed, setFailed] = useState(false);
   const [infoFailed, setInfoFailed] = useState(false);
-  useMonitorPolling();
+  useMonitorPolling({ sessions: hostId === "local" });
   useMonitorWatch(hostId);
   useEffect(() => {
     let live = true;
@@ -49,6 +54,14 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
         <dt>{t("vm09.uptime")}</dt><dd>{uptime == null ? t("vm09.unknown") : t("vm09.duration", { d: Math.floor(uptime / 86400), h: Math.floor(uptime / 3600) % 24, m: Math.floor(uptime / 60) % 60 })}</dd>
       </dl>
       <section><h3>{t("vm09.disks")}</h3>{snapshot.disks.map(disk => <p key={disk.mount}>{t("vm09.disk", { mount: disk.mount, free: Math.round(disk.free_gb * 10) / 10, total: Math.round(disk.total_gb * 10) / 10 })}</p>)}</section>
+      {hostId === "local" && <section><h3>{t("vm10.topSessions")}</h3>
+        {topSessions.length === 0 ? <p className="host-sessions-empty">{t("vm10.empty")}</p> : <ul className="host-sessions" aria-label={t("vm10.topSessions")}>
+          {topSessions.map(s => <li key={s.session_id}>
+            <Tooltip content={sessions[s.session_id]!.title}><span className="host-session-title">{sessions[s.session_id]!.title}</span></Tooltip>
+            <span>{t("vm10.sessionUsage", { cpu: Math.round(s.cpu_pct), ram: formatRam(t, s.ram_mb) })}</span>
+          </li>)}
+        </ul>}
+      </section>}
       <section><h3>{t("monitor.history")}</h3>{failed ? <p role="alert">{t("monitor.failed")}</p> : history === null ? <p>{t("monitor.loading")}</p> : history.length === 0 ? <p>{t("monitor.empty")}</p> : <>
         <span>{t("monitor.cpuHistory")}</span><Sparkline values={history.map(s => s.cpu_pct)} max={100} aria-label={t("monitor.cpuHistory")} />
         <span>{t("monitor.ramHistory")}</span><Sparkline values={history.map(s => s.ram_total_mb > 0 ? s.ram_used_mb / s.ram_total_mb * 100 : 0)} max={100} aria-label={t("monitor.ramHistory")} />
