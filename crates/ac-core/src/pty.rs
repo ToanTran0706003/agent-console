@@ -509,9 +509,28 @@ impl PtyManager {
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
 
-    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    /// What each live terminal's whole process tree uses now, by terminal key (S-VM-4). A terminal that ended, or
+    /// whose program is in no job, is not listed. The registry lock is held to copy the list only, never across a
+    /// reading of a job.
     pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
-        Vec::new()
+        let live: Vec<_> = {
+            let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            entries
+                .iter()
+                .filter_map(|(key, slot)| Some((key.clone(), slot.entry()?.clone())))
+                .collect()
+        };
+        live.into_iter()
+            .filter(|(_, entry)| entry.alive.load(Ordering::Acquire))
+            .filter_map(|(key, entry)| {
+                let usage = entry
+                    .job
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .usage()?;
+                Some((key, usage))
+            })
+            .collect()
     }
 
     pub fn kill_all(&self) {

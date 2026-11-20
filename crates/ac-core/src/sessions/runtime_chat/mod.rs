@@ -416,9 +416,29 @@ impl ChatRuntime {
             .cloned()
     }
 
-    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    /// What each running agent's whole process tree uses now, by session id (S-VM-4). An agent that does not run, or
+    /// whose process is in no job, is not listed. The registry lock is held to copy the list only. An agent whose handle
+    /// is busy is skipped for this reading, never waited for: a send holds the handle for up to 30 s while a Codex
+    /// thread starts, and one slow session must not stall the reading of all the others.
     pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
-        Vec::new()
+        let agents: Vec<_> = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, agent)| (id.clone(), agent.clone()))
+            .collect();
+        agents
+            .into_iter()
+            .filter_map(|(id, agent)| {
+                let handle = match agent.handle.try_lock() {
+                    Ok(handle) => handle,
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => return None,
+                };
+                Some((id, handle.as_ref()?.usage()?))
+            })
+            .collect()
     }
 
     pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
@@ -1381,6 +1401,25 @@ mod lifecycle_tests {
                 usage.processes >= 1 && usage.ram_bytes > 0,
                 "{kind:?}: {usage:?}"
             );
+
+            // A send can hold the handle for up to 30 s (it waits for a Codex thread): the reading skips that agent, it
+            // does not wait for it.
+            let busy = core.chat.agent(&session.id);
+            let held = busy.handle.lock().unwrap();
+            let (done, listed) = std::sync::mpsc::channel();
+            let chat = core.chat.clone();
+            std::thread::spawn(move || {
+                let _ = done.send(chat.usage_all());
+            });
+            let while_busy = listed
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{kind:?}: the reading waited for a busy agent"));
+            assert!(
+                while_busy.iter().all(|(id, _)| *id != session.id),
+                "{kind:?}: {while_busy:?}"
+            );
+            drop(held);
+
             core.chat.sleep(&session.id).unwrap();
             assert!(
                 core.chat.usage_all().is_empty(),

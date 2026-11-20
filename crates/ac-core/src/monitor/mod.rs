@@ -62,23 +62,78 @@ pub struct SessionUsage {
     pub processes: u32,
 }
 
+const MIB: u64 = 1024 * 1024;
+
 /// Each job's CPU total (100 ns ticks) and when it was read: what the next reading is measured against.
 pub(crate) type CpuMarks = HashMap<String, (u64, Instant)>;
 
-/// RED STUB (M11-T05): the real arithmetic replaces this body in the green commit.
+/// One [`SessionUsage`] per reading of `raw`, in its order (S-VM-4). The key of a reading is its terminal key or its
+/// session id; [`by_session`] turns keys into sessions.
+///
+/// CPU is the share of the WHOLE computer, like `Sample::cpu_pct` (Task Manager style): the CPU time the tree used since
+/// its mark, over the wall time since then times the logical `cores`, clamped to 0..=100. A key with no mark (first
+/// sight), a clock that did not move, and a total that went backwards (a new job under the same key) read 0.0. `marks`
+/// ends holding exactly the keys of `raw` at `now`, so what is gone is forgotten.
 pub(crate) fn session_usage(
     marks: &mut CpuMarks,
     now: Instant,
     cores: u32,
     raw: Vec<(String, JobUsage)>,
 ) -> Vec<SessionUsage> {
-    let _ = (marks, now, cores, raw);
-    Vec::new()
+    let cores = f64::from(cores.max(1));
+    let mut next = CpuMarks::with_capacity(raw.len());
+    let rows = raw
+        .into_iter()
+        .map(|(session_id, job)| {
+            let cpu_pct = marks.get(&session_id).map_or(0.0, |&(cpu, at)| {
+                let wall_ticks = now.saturating_duration_since(at).as_nanos() as f64 / 100.0;
+                let used_ticks = job.cpu_100ns.saturating_sub(cpu) as f64;
+                if wall_ticks > 0.0 {
+                    (used_ticks * 100.0 / (wall_ticks * cores)).clamp(0.0, 100.0) as f32
+                } else {
+                    0.0
+                }
+            });
+            next.insert(session_id.clone(), (job.cpu_100ns, now));
+            SessionUsage {
+                session_id,
+                cpu_pct,
+                ram_mb: job.ram_bytes / MIB,
+                processes: job.processes,
+            }
+        })
+        .collect();
+    *marks = next;
+    rows
 }
 
-/// RED STUB (M11-T05): the real folding replaces this body in the green commit.
+/// One row per session, sorted by id (S-VM-4). A chat session's shell terminal (`<id>:shell`, see
+/// `sessions::terminal::terminal_key`) counts for the session; any other key with a colon (a sign-in terminal,
+/// `login:<id>`) belongs to no session and is dropped.
 pub(crate) fn by_session(rows: Vec<SessionUsage>) -> Vec<SessionUsage> {
-    rows
+    let mut sessions: std::collections::BTreeMap<String, SessionUsage> = Default::default();
+    for row in rows {
+        let id = row
+            .session_id
+            .strip_suffix(":shell")
+            .unwrap_or(&row.session_id);
+        if id.contains(':') {
+            continue;
+        }
+        let whole = sessions
+            .entry(id.to_owned())
+            .or_insert_with(|| SessionUsage {
+                session_id: id.to_owned(),
+                cpu_pct: 0.0,
+                ram_mb: 0,
+                processes: 0,
+            });
+        // the share of one computer: a sum of jobs never reads above 100
+        whole.cpu_pct = (whole.cpu_pct + row.cpu_pct).min(100.0);
+        whole.ram_mb = whole.ram_mb.saturating_add(row.ram_mb);
+        whole.processes = whole.processes.saturating_add(row.processes);
+    }
+    sessions.into_values().collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

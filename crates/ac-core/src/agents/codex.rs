@@ -779,6 +779,10 @@ impl AgentHandle for CodexHandle {
         )
     }
 
+    fn usage(&self) -> Option<crate::proc::JobUsage> {
+        self.process.lock().ok()?.as_ref()?.usage()
+    }
+
     fn shutdown(&mut self) {
         self.process
             .lock()

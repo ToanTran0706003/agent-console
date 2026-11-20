@@ -257,9 +257,9 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.monitorHistory[hostId] ?? []);
   }
 
-  // RED STUB (M11-T05): the seeded usage replaces this body in the green commit.
   async monitorSessions(): Promise<SessionUsage[]> {
-    return [];
+    this.log("monitorSessions");
+    return structuredClone(this.seed.monitorSessions);
   }
 
   async hostInfo(hostId: string): Promise<HostInfo> {

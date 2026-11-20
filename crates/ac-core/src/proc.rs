@@ -74,9 +74,16 @@ impl JobGuard {
         self.handle.is_some()
     }
 
-    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    /// What the job's processes use now (S-VM-4). `None` when no job is assigned, when nothing in it runs any more, when
+    /// Windows refuses the query, and off Windows. Read-only: nothing is started or stopped.
     pub(crate) fn usage(&self) -> Option<JobUsage> {
-        Some(JobUsage::default())
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            job_query::usage(self.handle.as_ref()?.as_raw_handle())
+        }
+        #[cfg(not(windows))]
+        None
     }
 }
 
@@ -94,6 +101,159 @@ pub struct JobUsage {
 impl Drop for JobGuard {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// The job queries of [`JobGuard::usage`]. windows-sys 0.61 has no `JOBOBJECT_MEMORY_USAGE_INFORMATION`, so the RAM is
+/// the sum of the working sets of the processes the job lists (`K32GetProcessMemoryInfo`, feature
+/// `Win32_System_ProcessStatus`, ARCHITECTURE §1).
+#[cfg(windows)]
+mod job_query {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_MORE_DATA};
+    use windows_sys::Win32::System::JobObjects::{
+        JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+        QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    };
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    use super::JobUsage;
+
+    /// Ids the first query makes room for: more than most trees hold.
+    const FIRST_IDS: usize = 64;
+    /// The most any query may ask room for, so a wrong answer cannot make an endless allocation.
+    const MOST_IDS: usize = 16 * 1024;
+
+    /// The accounting of `job` and the working set of each process it holds; `None` when the query fails or nothing in
+    /// the job runs.
+    pub(super) fn usage(job: RawHandle) -> Option<JobUsage> {
+        let mut basic = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: `job` is the live handle of a job its caller owns; the buffer is a writable
+        // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION and the length passed is its size, as this information class needs.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectBasicAccountingInformation,
+                std::ptr::from_mut(&mut basic).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        // SAFETY: field reads only, no union: plain integers of a struct that the call above filled in.
+        let (user, kernel, processes) = (
+            basic.TotalUserTime,
+            basic.TotalKernelTime,
+            basic.ActiveProcesses,
+        );
+        if ok == 0 || processes == 0 {
+            return None;
+        }
+        let ticks = |time: i64| u64::try_from(time).unwrap_or(0);
+        Some(JobUsage {
+            cpu_100ns: ticks(user).saturating_add(ticks(kernel)),
+            ram_bytes: process_ids(job, FIRST_IDS)
+                .into_iter()
+                .filter_map(working_set)
+                .fold(0, u64::saturating_add),
+            processes,
+        })
+    }
+
+    /// The ids of the processes in `job` now. A job that holds more than the room made says how many (the answer
+    /// `ERROR_MORE_DATA`): the query is made again with room for them. Empty when the query fails.
+    pub(super) fn process_ids(job: RawHandle, first_room: usize) -> Vec<u32> {
+        let mut room = first_room;
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            let Some((listed, held)) = ids_in(job, room) else {
+                return Vec::new();
+            };
+            ids = listed;
+            if held <= room || room >= MOST_IDS {
+                break;
+            }
+            room = held.saturating_add(16).min(MOST_IDS);
+        }
+        ids
+    }
+
+    /// One try at the list of `job` with room for `room` ids: the ids that fit and how many processes the job holds.
+    /// `None` when the query fails; `ERROR_MORE_DATA` is no failure, it is how a room too small answers.
+    pub(super) fn ids_in(job: RawHandle, room: usize) -> Option<(Vec<u32>, usize)> {
+        const FIRST_ID_AT: usize =
+            std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+        // u64 words: the list is two u32 counts and then pointer-sized ids, so 8-byte alignment suits all of it.
+        let mut buffer =
+            vec![0u64; (FIRST_ID_AT + room * std::mem::size_of::<usize>()).div_ceil(8)];
+        let list = buffer
+            .as_mut_ptr()
+            .cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+        // SAFETY: `job` is a live job handle; `list` points to `buffer.len() * 8` writable, 8-aligned bytes, and that
+        // is the length passed.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectBasicProcessIdList,
+                list.cast(),
+                (buffer.len() * 8) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        // SAFETY: a plain call, made before anything else can change the last error of this thread.
+        let too_small = ok == 0 && unsafe { GetLastError() } == ERROR_MORE_DATA;
+        if ok == 0 && !too_small {
+            return None;
+        }
+        // SAFETY: the call wrote both counts at the start of the buffer (also when it answered ERROR_MORE_DATA); plain
+        // u32 fields, no union.
+        let (held, listed) = unsafe {
+            (
+                (*list).NumberOfAssignedProcesses as usize,
+                (*list).NumberOfProcessIdsInList as usize,
+            )
+        };
+        // SAFETY: the ids start at the field's offset inside the buffer; the call wrote `listed` of them there, and
+        // the room made for `room` bounds that, so no read leaves the buffer.
+        let ids = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*list).ProcessIdList).cast::<usize>(),
+                listed.min(room),
+            )
+        };
+        Some((
+            ids.iter()
+                .filter_map(|&id| u32::try_from(id).ok())
+                .collect(),
+            held,
+        ))
+    }
+
+    /// The working set of process `pid` in bytes; `None` when it cannot be opened (it ended, or it is not ours to
+    /// read): such a process is skipped.
+    // ponytail: a page shared by two processes counts in both; a pid that a new process took between the list and this
+    // open would be read as ours (microseconds apart). Count exactly with IsProcessInJob if either ever shows.
+    fn working_set(pid: u32) -> Option<u64> {
+        // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        // SAFETY: `process` is a live handle that nothing else owns; OwnedHandle closes it once.
+        let process = unsafe { OwnedHandle::from_raw_handle(process) };
+        let mut counters = PROCESS_MEMORY_COUNTERS {
+            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the handle is live; `counters` is a writable PROCESS_MEMORY_COUNTERS and `cb` is its size.
+        let ok =
+            unsafe { K32GetProcessMemoryInfo(process.as_raw_handle(), &mut counters, counters.cb) };
+        // SAFETY: field read only, no union: a usize that the successful call filled in.
+        (ok != 0).then_some(counters.WorkingSetSize as u64)
     }
 }
 
@@ -457,6 +617,39 @@ pub(crate) mod tests {
         std::fs::write(dir.join("go"), "").unwrap();
     }
 
+    /// A root and its child in one job, both alive until the job closes (`AC_TREE_HOLD`): the folder of the fixture, the
+    /// root, the job and the pid of the child.
+    #[cfg(windows)]
+    fn held_tree() -> (tempfile::TempDir, std::process::Child, JobGuard, u32) {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let mut root = tree_command(dir.path());
+        root.env("AC_TREE_HOLD", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let root = root.spawn().unwrap();
+        let job = JobGuard::new(&root);
+        assert!(
+            job.is_assigned(),
+            "no job could be made, so nothing can be measured"
+        );
+        // The root waits for `go`: its child is born inside the job.
+        release_tree(dir.path());
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let child = loop {
+            let text = std::fs::read_to_string(dir.path().join("pid")).unwrap_or_default();
+            if let Ok(pid) = text.trim().parse() {
+                break pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the root did not start its child"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        (dir, root, job, child)
+    }
+
     // S-VM-4: a job reads the usage of its whole tree: the root and what the root started after the job was made.
     #[cfg(windows)]
     #[test]
@@ -469,31 +662,7 @@ pub(crate) mod tests {
             GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
         };
 
-        let dir = tempfile::tempdir().unwrap();
-        let mut root = tree_command(dir.path());
-        root.env("AC_TREE_HOLD", "1")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut root = root.spawn().unwrap();
-        let mut job = JobGuard::new(&root);
-        assert!(
-            job.is_assigned(),
-            "no job could be made, so nothing can be measured"
-        );
-        // The root waits for `go`: its child is born inside the job.
-        release_tree(dir.path());
-        let deadline = Instant::now() + Duration::from_secs(15);
-        let child: u32 = loop {
-            let text = std::fs::read_to_string(dir.path().join("pid")).unwrap_or_default();
-            if let Ok(pid) = text.trim().parse() {
-                break pid;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the root did not start its child"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        let (_dir, mut root, mut job, child) = held_tree();
         // SAFETY: plain call; the handle is checked and closed below.
         let child_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, child) };
         assert!(!child_handle.is_null(), "the child is not running");
@@ -507,7 +676,8 @@ pub(crate) mod tests {
             )
         };
         assert!(asked != 0 && in_job != 0, "the child is not in the job");
-        // The job also holds the root (and maybe a console host each): at least these two.
+        // The job also holds a console host for each of the two: at least the root and the child.
+        let deadline = Instant::now() + Duration::from_secs(15);
         let usage = loop {
             let usage = job.usage();
             if let Some(usage) = usage.filter(|u| u.processes >= 2) {
@@ -543,6 +713,25 @@ pub(crate) mod tests {
         }
         assert!(!child_left, "the child {child} survived the job");
         assert!(!root_left, "the root survived the job");
+    }
+
+    // S-VM-4: a job that holds more processes than the room made for their ids still lists all of them.
+    #[cfg(windows)]
+    #[test]
+    fn job_process_list_grows_when_the_room_is_too_small() {
+        use std::os::windows::io::AsRawHandle;
+        let (_dir, mut root, job, _child) = held_tree();
+        let raw = job.handle.as_ref().unwrap().as_raw_handle();
+        // Room for one id: the answer is "more data", with the ids that fit and how many the job holds.
+        let (first, held) = job_query::ids_in(raw, 1).expect("a room too small is an answer");
+        assert_eq!(first.len(), 1);
+        assert!(held >= 2, "the job holds the root and its child: {held}");
+        // The same room, and the query asks again with the room the job named.
+        let all = job_query::process_ids(raw, 1);
+        assert!(all.len() >= 2, "{all:?}");
+        assert!(all.contains(&root.id()), "the root is in the list: {all:?}");
+        drop(job);
+        let _ = root.wait();
     }
 
     // S-VM-4: a process that sits in no job has no usage to show.

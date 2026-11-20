@@ -69,6 +69,8 @@ use usage::UsageTracker;
 /// and other services can hold clones of the ones they need.
 pub struct Core {
     monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
+    /// The CPU total of each job at the last `monitor_sessions` call.
+    session_cpu: Mutex<monitor::CpuMarks>,
     pub db: Arc<Db>,
     pub accounts: Arc<AccountService>,
     pub settings: Arc<SettingsService>,
@@ -147,9 +149,25 @@ impl Core {
         Ok(())
     }
 
-    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    /// What each session's whole process tree uses now (S-VM-4): every terminal and every chat agent whose process sits
+    /// in a job; a session without one is not listed. Computed on the call, there is no sampler thread: the UI asks every
+    /// 5 s while it is visible. The registries are read first, and the CPU marks are locked only for the arithmetic, so no
+    /// terminal, agent or Core lock is held across a job query.
     pub fn monitor_sessions(&self) -> Vec<monitor::SessionUsage> {
-        Vec::new()
+        let now = std::time::Instant::now();
+        let mut raw = self.pty.usage_all();
+        raw.extend(self.chat.usage_all());
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+        let rows = monitor::session_usage(
+            &mut self
+                .session_cpu
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            now,
+            cores,
+            raw,
+        );
+        monitor::by_session(rows)
     }
 
     /// Blocking: callers must keep the local OS probes off async workers.
@@ -352,6 +370,7 @@ impl Core {
         );
         let core = Core {
             monitor: OnceLock::new(),
+            session_cpu: Mutex::new(Default::default()),
             cleanup,
             db,
             accounts,
