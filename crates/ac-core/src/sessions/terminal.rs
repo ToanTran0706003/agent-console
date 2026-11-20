@@ -28,16 +28,11 @@ fn validate_team_task(task: &str) -> Result<()> {
     Ok(())
 }
 
-/// A task is pasted into a worker's terminal as if the user had typed it. A first character `!` makes the TUI of Claude
-/// and of Codex run the rest as a shell command, outside the worker's approval mode, and `/` makes it a slash command:
-/// such a task is pasted as `Task: ...` (it is not refused).
-fn shield_task(task: &str) -> std::borrow::Cow<'_, str> {
-    if task.trim_start().starts_with(['!', '/']) {
-        format!("Task: {task}").into()
-    } else {
-        task.into()
-    }
-}
+/// What is pasted into a worker's terminal for a task, as if the user had typed it. A first character `!` makes the TUI of
+/// Claude and of Codex run the rest as a shell command, outside the worker's approval mode, and `/` makes it a slash
+/// command; which other leading characters a TUI skips or reads as an operator (a byte order mark, a zero-width space,
+/// `&`, `#`, `@`) is not ours to guess. So every task, for both agents, is pasted behind this label; none is refused.
+const TASK_LABEL: &str = "Task: ";
 
 #[derive(Clone, Copy)]
 pub struct TeamTerminalTiming {
@@ -170,7 +165,7 @@ impl WorkerStartup {
         } else if self.ready {
             if let Some(task) = self.task.as_ref() {
                 validate_team_task(task)?;
-                write(&format!("\x1b[200~{}\x1b[201~", shield_task(task)))?;
+                write(&format!("\x1b[200~{TASK_LABEL}{task}\x1b[201~"))?;
                 self.task = None;
                 self.pasted = Some(now);
             }
@@ -638,7 +633,7 @@ impl TerminalRuntime {
                 })
                 .unwrap();
         }
-        assert_eq!(writes, ["\x1b[200~work\x1b[201~", "\r"]);
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~", "\r"]);
         let mut tracker = ActivityTracker::new(IDLE_AFTER);
         tracker.worker = Some(startup);
         self.advance_worker(id, &mut tracker);
@@ -1116,19 +1111,25 @@ fn on_path(program: &str) -> bool {
     crate::proc::resolve_program(program).is_some()
 }
 
-/// The program a PTY starts for an agent that has no path in the settings. portable-pty looks a bare name up on PATH by
-/// that exact name, so on Windows `codex` finds npm's extensionless shell shim (a text file that CreateProcess cannot
-/// start: os error 193) before `codex.cmd`; the core's own lookup knows PATHEXT. Found by the live team check (M10-T27).
-/// A name that is not found stays as it is, and the PTY says so itself.
+/// The program a PTY starts for an agent: the file the core's own lookup finds, as a full path, or the error of a missing CLI.
+/// portable-pty looks a name up by itself: by the exact name, so on Windows `codex` finds npm's extensionless shell shim (a
+/// text file that CreateProcess cannot start: os error 193) before `codex.cmd`, which the core's lookup knows by PATHEXT
+/// (found by the live team check, M10-T27); then with each extension of PATHEXT, in every entry of PATH, a relative one too
+/// (the folder of the app), and a relative path in the folders of PATH. A program found that way is one the checks of
+/// [`refuse_batch_args`] never saw, so the PTY is never given a bare name, an extensionless one or a relative path (M10-T27
+/// review round 2, S3). A shell is the PTY's to look up.
 fn pty_program(
     agent: AgentKind,
     program: String,
     resolve: impl Fn(&str) -> Option<PathBuf>,
-) -> String {
+) -> Result<String> {
     if agent == AgentKind::Blank {
-        return program;
+        return Ok(program);
     }
-    resolve(&program).map_or(program, |found| found.to_string_lossy().into_owned())
+    resolve(&program)
+        .and_then(|found| std::path::absolute(found).ok())
+        .map(|found| found.to_string_lossy().into_owned())
+        .ok_or_else(|| CoreError::Invalid(CLI_MISSING.into()))
 }
 
 /// What `start` gives the PTY of a session (a seam: the spec is built without starting anything).
@@ -1148,7 +1149,7 @@ fn pty_spec(
     };
     // A path of the settings is not searched for; a bare name there is, like the default name (M10-T27 review, S5).
     let mut spec = PtySpec {
-        program: pty_program(session.agent, override_path.unwrap_or(program), resolve),
+        program: pty_program(session.agent, override_path.unwrap_or(program), resolve)?,
         args,
         cwd: PathBuf::from(&session.cwd),
         env: terminal_env(session.agent, account),
@@ -1165,8 +1166,9 @@ fn pty_spec(
         // The npm shim of an agent is a `.cmd` that runs `node` through cmd.exe, which looks in the current folder first:
         // for a worker, its checkout. The user's launch settings do not take this back.
         spec.env
-            .retain(|(name, _)| !name.eq_ignore_ascii_case(NO_CWD_SEARCH));
-        spec.env.push((NO_CWD_SEARCH.into(), "1".into()));
+            .retain(|(name, _)| !name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH));
+        spec.env
+            .push((crate::proc::NO_CWD_SEARCH.into(), "1".into()));
         refuse_batch_args(&spec)?;
     }
     if let Some(team) = team {
@@ -1175,25 +1177,22 @@ fn pty_spec(
     Ok(spec)
 }
 
-/// Makes cmd.exe and the program search of Windows leave the current folder out of a bare program name's search.
-const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
-
 /// The error text (a notice key) of a start that was refused for its arguments: see [`refuse_batch_args`].
 const LAUNCH_ARG_REFUSED: &str = "notice.launch_arg_refused";
 
-/// cmd.exe reads the command line of a `.cmd` or `.bat` again (BatBadBut), so an argument with one of its operators could
-/// start a command of its own. Such a program is not started with such an argument: the user changes the folder or the
-/// option that holds it, or points the agent's path at an executable.
+/// The error text (a notice key) of an agent that is not found as a file: the one the chat shows too.
+const CLI_MISSING: &str = "notice.cli_missing";
+
+/// cmd.exe reads the command line of a `.cmd` or `.bat` again (BatBadBut), so a program path or an argument with one of its
+/// operators (or a line break, which ends a command) could start a command of its own. Such a program is not started with
+/// such a path or argument: the user changes the folder or the option that holds it, or points the agent's path at an
+/// executable. Windows drops the dots and the spaces that end a name, so `codex.cmd.` is the batch file `codex.cmd`.
 fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
-    let batch = Path::new(&spec.program)
+    let batch = Path::new(spec.program.trim_end_matches(['.', ' ']))
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
-    if batch
-        && spec
-            .args
-            .iter()
-            .any(|arg| arg.contains(['&', '|', '<', '>', '^', '%', '!']))
-    {
+    let operators = |text: &String| text.contains(['&', '|', '<', '>', '^', '%', '!', '\n', '\r']);
+    if batch && (operators(&spec.program) || spec.args.iter().any(operators)) {
         return Err(CoreError::Invalid(LAUNCH_ARG_REFUSED.into()));
     }
     Ok(())
@@ -1687,7 +1686,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(writes, [(now, format!("\x1b[200~{task}\x1b[201~"))]);
+        assert_eq!(writes, [(now, format!("\x1b[200~Task: {task}\x1b[201~"))]);
         assert!(
             startup.submitted.is_none(),
             "paste alone must not clear delivering"
@@ -1760,7 +1759,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~"]);
     }
 
     // S-TEAM-12
@@ -1792,7 +1791,7 @@ mod tests {
         let mut writes = Vec::new();
         step(&mut startup, now, &mut writes);
         step(&mut startup, now + ms(300), &mut writes);
-        assert_eq!(writes, ["\x1b[200~a long task\x1b[201~", "\r"]);
+        assert_eq!(writes, ["\x1b[200~Task: a long task\x1b[201~", "\r"]);
         step(&mut startup, now + ms(3_299), &mut writes);
         assert_eq!(writes.len(), 2, "not yet: 3 s after the CR");
         step(&mut startup, now + ms(3_300), &mut writes);
@@ -1806,7 +1805,7 @@ mod tests {
         startup.task = Some("another long task".into());
         step(&mut startup, now + ms(30_000), &mut writes);
         step(&mut startup, now + ms(30_300), &mut writes);
-        assert_eq!(writes[3], "\x1b[200~another long task\x1b[201~");
+        assert_eq!(writes[3], "\x1b[200~Task: another long task\x1b[201~");
         assert_eq!(writes[4], "\r");
         step(&mut startup, now + ms(33_299), &mut writes);
         assert_eq!(writes.len(), 5, "not yet, for the second task");
@@ -1870,12 +1869,13 @@ mod tests {
         assert_eq!(writes.len(), 2, "{writes:?}");
     }
 
-    // S-TEAM-12
+    // S-TEAM-12 (M10-T27 review round 2, S1)
     #[test]
-    fn a_task_that_starts_like_a_command_is_pasted_with_a_label_for_both_agents() {
+    fn every_task_is_pasted_behind_a_label_for_both_agents() {
         // A task is pasted as if the user typed it. A first character `!` is shell mode (the command runs outside the
-        // worker's approval mode) and `/` a slash command, in Claude and in Codex: such a task is pasted as `Task: ...`,
-        // never refused.
+        // worker's approval mode) and `/` a slash command, in Claude and in Codex; which leading characters a TUI skips
+        // first (a byte order mark and a zero-width space, which Node strips; `trim_start` does not) or reads as an
+        // operator (`&`, `#`, `@`) is not ours to guess: every task is pasted as `Task: ...`, none is refused.
         for agent in [AgentKind::Claude, AgentKind::Codex] {
             for (task, pasted) in [
                 ("!del x", "Task: !del x"),
@@ -1883,10 +1883,14 @@ mod tests {
                 ("  !ls", "Task:   !ls"),
                 ("\n/model", "Task: \n/model"),
                 ("\t!x\nmore", "Task: \t!x\nmore"),
-                ("Do !x", "Do !x"),
-                ("see /tmp", "see /tmp"),
-                ("a/b", "a/b"),
-                ("Task: !x", "Task: !x"),
+                ("\u{feff}!x", "Task: \u{feff}!x"),
+                ("\u{200b}/x", "Task: \u{200b}/x"),
+                ("&calc", "Task: &calc"),
+                ("#note", "Task: #note"),
+                ("@file", "Task: @file"),
+                ("Do !x", "Task: Do !x"),
+                ("write the tests", "Task: write the tests"),
+                ("Task: !x", "Task: Task: !x"),
             ] {
                 let now = Instant::now();
                 let mut startup = WorkerStartup::new(agent, now, TeamTerminalTiming::default());
@@ -2021,7 +2025,7 @@ mod tests {
         assert!(!step(&mut startup, now + ms(62_499), &mut writes));
         assert!(writes.is_empty(), "not quiet yet");
         assert!(!step(&mut startup, now + ms(62_500), &mut writes));
-        assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~"]);
 
         // Claude has its own 8 s notice and no 20 s one
         let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
@@ -2257,17 +2261,19 @@ mod tests {
     fn a_bare_agent_name_is_resolved_before_the_pty_searches_for_it() {
         let found = |name: &str| (name == "codex").then(|| PathBuf::from(r"C:\npm\codex.cmd"));
         assert_eq!(
-            pty_program(AgentKind::Codex, "codex".into(), found),
+            pty_program(AgentKind::Codex, "codex".into(), found).unwrap(),
             r"C:\npm\codex.cmd"
         );
-        // not found: the PTY reports it, as before
+        // not found: the agent is not started (round 2, S3: see the test of that name below)
         assert_eq!(
-            pty_program(AgentKind::Claude, "claude".into(), found),
-            "claude"
+            pty_program(AgentKind::Claude, "claude".into(), found)
+                .unwrap_err()
+                .to_string(),
+            "notice.cli_missing"
         );
         // a shell is never looked up here
         assert_eq!(
-            pty_program(AgentKind::Blank, "codex".into(), found),
+            pty_program(AgentKind::Blank, "codex".into(), found).unwrap(),
             "codex"
         );
     }
@@ -2278,6 +2284,11 @@ mod tests {
             codex_path: Some(path.into()),
             ..Default::default()
         }
+    }
+
+    /// What the core's lookup says of a path of the settings that is a file (and of nothing else): the path itself.
+    fn is_file(name: &str) -> Option<PathBuf> {
+        name.contains(['\\', '/']).then(|| PathBuf::from(name))
     }
 
     fn spec_of(
@@ -2315,12 +2326,48 @@ mod tests {
         // a bare name in the settings is looked up too (S5)
         settings.codex_path = Some("codex.cmd".into());
         assert_eq!(program(AgentKind::Codex, &settings), r"C:\npm\agent.cmd");
-        // a path of the settings stays as it is, found or not
+        // a path of the settings that is a file stays as it is
         settings.codex_path = Some(r"D:\tools\codex.exe".into());
-        assert_eq!(program(AgentKind::Codex, &settings), r"D:\tools\codex.exe");
-        // a name nobody finds stays as it is: the PTY says so itself
-        settings.codex_path = Some("nothing-like-it".into());
-        assert_eq!(program(AgentKind::Codex, &settings), "nothing-like-it");
+        assert_eq!(
+            spec_of(AgentKind::Codex, &settings, &[], is_file)
+                .unwrap()
+                .program,
+            r"D:\tools\codex.exe"
+        );
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): portable-pty looks a name up itself, by the exact name and with every
+    // extension of PATHEXT, in every entry of PATH, a relative one too (a `.cmd` the checks of the core never saw), and a
+    // relative path in the folders of PATH. So it is never given a bare name, an extensionless one or a relative path: an agent
+    // that is not found as a file is not started, with the error of a missing CLI, and one that is found is a full path.
+    #[test]
+    fn an_agent_that_is_not_found_as_a_file_is_not_started() {
+        let none = |_: &str| None::<PathBuf>;
+        for (agent, settings) in [
+            (AgentKind::Claude, crate::model::Settings::default()),
+            (AgentKind::Codex, crate::model::Settings::default()),
+            (AgentKind::Codex, codex_at("codex.cmd")),
+            (AgentKind::Codex, codex_at("nothing-like-it")),
+            (AgentKind::Codex, codex_at(r"D:\tools\codex.exe")),
+        ] {
+            let refused = spec_of(agent, &settings, &[], none).map(|spec| spec.program);
+            assert_eq!(
+                refused.unwrap_err().to_string(),
+                "notice.cli_missing",
+                "{agent:?} {:?}",
+                settings.codex_path
+            );
+        }
+        // a shell is not an agent: its program is the PTY's to look up, as before
+        let shell = spec_of(AgentKind::Blank, &Default::default(), &[], none).unwrap();
+        assert!(!shell.program.is_empty());
+        // what is found is given as a full path, however the lookup wrote it
+        let relative = |_: &str| Some(PathBuf::from(r"tools\codex.exe"));
+        let program = spec_of(AgentKind::Codex, &codex_at("x"), &[], relative)
+            .unwrap()
+            .program;
+        assert!(Path::new(&program).is_absolute(), "{program}");
+        assert!(program.ends_with(r"\tools\codex.exe"), "{program}");
     }
 
     // S-TEAM-12 (M10-T27 review, S3): cmd.exe reads the command line of a `.cmd`/`.bat` again (BatBadBut), so an argument
@@ -2328,12 +2375,16 @@ mod tests {
     // extension and wherever the program came from
     #[test]
     fn a_batch_program_is_not_started_with_an_argument_cmd_would_read_as_a_command() {
-        let none = |_: &str| None::<PathBuf>;
-        for program in ["codex.cmd", "CODEX.CMD", r"C:\tools\wrapper.bat", "x.Bat"] {
+        for program in [
+            r"C:\tools\codex.cmd",
+            r"C:\TOOLS\CODEX.CMD",
+            r"C:\tools\wrapper.bat",
+            r"C:\tools\x.Bat",
+        ] {
             let settings = codex_at(program);
             for bad in ["&", "|", "<", ">", "^", "%", "!"] {
                 let arg = format!("notify=[\"a{bad}b\"]");
-                let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], none);
+                let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], is_file);
                 assert_eq!(
                     refused.map(|spec| spec.args).unwrap_err().to_string(),
                     "notice.launch_arg_refused",
@@ -2346,7 +2397,7 @@ mod tests {
                 AgentKind::Codex,
                 &settings,
                 &["-a", "on-request", "-c", fine],
-                none,
+                is_file,
             )
             .unwrap();
             assert_eq!(spec.args.last().map(String::as_str), Some(fine));
@@ -2356,25 +2407,105 @@ mod tests {
         let settings = crate::model::Settings::default();
         assert!(spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b"], found).is_err());
         // an executable is started by CreateProcess, which does not read the line again
-        for program in [r"C:\tools\codex.exe", "codex", "codex.cmd.exe", "cmdish"] {
+        for program in [
+            r"C:\tools\codex.exe",
+            r"C:\tools\codex",
+            r"C:\tools\codex.cmd.exe",
+            r"C:\tools\cmdish",
+        ] {
             let settings = codex_at(program);
             assert!(
-                spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b%c!d"], none).is_ok(),
+                spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b%c!d"], is_file).is_ok(),
                 "{program}"
             );
         }
         // the lead's own launch arguments count (a worker's are ignored): refused for a lead, as set
-        let mut settings = codex_at("codex.cmd");
+        let mut settings = codex_at(r"C:\tools\codex.cmd");
         settings.agents_launch.codex.args = "--flag=a&b".into();
         let mut lead = mk_session("l", SessionMode::Terminal);
         lead.agent = AgentKind::Codex;
         lead.team = Some(TeamRole::Lead);
-        let refused = pty_spec(&lead, &settings, None, None, None, none).map(|spec| spec.args);
+        let refused = pty_spec(&lead, &settings, None, None, None, is_file).map(|spec| spec.args);
         assert_eq!(
             refused.unwrap_err().to_string(),
             "notice.launch_arg_refused"
         );
-        assert!(spec_of(AgentKind::Codex, &settings, &[], none).is_ok());
+        assert!(spec_of(AgentKind::Codex, &settings, &[], is_file).is_ok());
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): the program is held to the rule of its arguments: cmd.exe reads its path again
+    // too (a folder named `a&b` is a command for it), and a line break ends a command
+    #[test]
+    fn a_batch_program_with_an_operator_in_its_own_path_is_not_started() {
+        for program in [
+            r"C:\a&b\codex.cmd",
+            r"C:\100%\codex.cmd",
+            r"C:\a^b\x.bat",
+            r"C:\a!b\x.cmd",
+        ] {
+            let refused = spec_of(AgentKind::Codex, &codex_at(program), &[], is_file);
+            assert_eq!(
+                refused.map(|spec| spec.program).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{program}"
+            );
+        }
+        // an executable's path may hold them: CreateProcess does not read it again
+        for program in [r"C:\a&b\codex.exe", r"C:\100%\codex"] {
+            assert!(
+                spec_of(AgentKind::Codex, &codex_at(program), &[], is_file).is_ok(),
+                "{program}"
+            );
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): Windows drops the dots and the spaces that end a name, so `codex.cmd.` is the
+    // batch file `codex.cmd` for CreateProcess; the check reads the extension the same way
+    #[test]
+    fn a_dot_or_a_space_after_the_extension_does_not_hide_a_batch_file() {
+        let spec = |program: &str| PtySpec {
+            program: program.into(),
+            args: vec!["-c".into(), "x=a&b".into()],
+            cwd: PathBuf::from("."),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        for program in [
+            r"C:\npm\codex.cmd.",
+            r"C:\npm\codex.cmd ",
+            r"C:\npm\codex.bat. .",
+            r"C:\npm\CODEX.CMD..",
+        ] {
+            assert_eq!(
+                refuse_batch_args(&spec(program)).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{program:?}"
+            );
+        }
+        // an executable whose name only holds the letters, with or without those characters at its end, is not one
+        for program in [
+            r"C:\npm\codex.cmd.exe",
+            r"C:\npm\codex.cmd.exe.",
+            r"C:\npm\mycmd ",
+        ] {
+            assert!(refuse_batch_args(&spec(program)).is_ok(), "{program:?}");
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3)
+    #[test]
+    fn a_line_break_in_an_argument_of_a_batch_program_is_refused() {
+        let settings = codex_at(r"C:\tools\codex.cmd");
+        for bad in ["\n", "\r", "\r\n"] {
+            let arg = format!("x=a{bad}b");
+            let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], is_file);
+            assert_eq!(
+                refused.map(|spec| spec.args).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{bad:?}"
+            );
+        }
     }
 
     // S-TEAM-12 (M10-T27 review, S3): the npm shim of an agent runs `node` through cmd.exe, which looks in the current
@@ -2382,13 +2513,13 @@ mod tests {
     #[test]
     fn an_agent_terminal_never_looks_in_its_own_folder_for_programs() {
         const NAME: &str = "NoDefaultCurrentDirectoryInExePath";
-        let none = |_: &str| None::<PathBuf>;
+        let found = |_: &str| Some(PathBuf::from(r"C:\npm\agent.exe"));
         let mut settings = crate::model::Settings::default();
         // the user's own launch settings do not take it back
         settings.agents_launch.claude.env =
             vec![("nodefaultcurrentdirectoryinexepath".into(), "0".into())];
         for agent in [AgentKind::Claude, AgentKind::Codex] {
-            let spec = spec_of(agent, &settings, &[], none).unwrap();
+            let spec = spec_of(agent, &settings, &[], found).unwrap();
             let values: Vec<_> = spec
                 .env
                 .iter()
@@ -2400,7 +2531,7 @@ mod tests {
                 "the team's own is kept"
             );
         }
-        let shell = spec_of(AgentKind::Blank, &settings, &[], none).unwrap();
+        let shell = spec_of(AgentKind::Blank, &settings, &[], found).unwrap();
         assert!(
             shell
                 .env

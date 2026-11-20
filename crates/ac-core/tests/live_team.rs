@@ -2714,6 +2714,103 @@ fn terminal_s4_an_ask_codex_worker_asks_before_it_writes_a_file() {
     );
 }
 
+/// M10-T27 review round 2 (S4, deterministic: no model and no token). What Codex's own sandbox does with the write that an
+/// Ask terminal worker (`-a on-request -s read-only`) is told to do. `codex sandbox` (0.171.0) runs one command under a named
+/// permissions profile, and `:read-only` is the profile of a read-only policy. The command is `cmd /c "echo x > f.txt"`, in a
+/// folder of the test's own: `f.txt` must not exist afterwards. Two controls say what that is worth: `cmd /c echo hello`
+/// under the same profile must print (the sandbox runs a command at all, unelevated), and the same redirection under
+/// `:workspace` writes its file (it is the policy that denies, not a launch that failed). The flags are in front of the
+/// command, not the wrapper's (everything after `--` is the command's, and the wrapper appends its flags): `-c
+/// windows.sandbox="unelevated"`, the update prompt off, and the folders trusted by a `projects` override, so that Codex has
+/// no reason to write into the user's config, whose modification times (never its content) are the same before and after.
+/// NOT MEASURED when the sandbox cannot run a command.
+#[test]
+#[ignore = "needs AC_LIVE=1 and a codex CLI; no model call: `codex sandbox` runs one command"]
+fn terminal_s4_codex_read_only_sandbox_denies_a_shell_redirection() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    let Some(real) = ac_core::proc::resolve_program("codex") else {
+        println!("live_team: S4 sandbox NOT MEASURED: codex is not on PATH");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (read_only, workspace) = (dir.path().join("read-only"), dir.path().join("workspace"));
+    std::fs::create_dir_all(&read_only).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let before = codex_config_mtimes();
+    let sandbox = |profile: &str, folder: &Path, command: &[&str]| {
+        let mut run = ac_core::proc::cmd(&real);
+        run.args(["sandbox", "-c", r#"windows.sandbox="unelevated""#])
+            .args(["-c", "check_for_update_on_startup=false"])
+            .args(["-c", "features.in_app_updates=false"])
+            .args([
+                "-c",
+                &format!(
+                    r#"projects={{ "{}" = {{ trust_level = "trusted" }} }}"#,
+                    toml_path(folder)
+                ),
+            ])
+            .args(["-P", profile, "-C"])
+            .arg(folder)
+            .arg("--")
+            .args(command)
+            .current_dir(folder);
+        ac_core::proc::run_capture(run, Duration::from_secs(120))
+    };
+    let said = |ran: &Option<ac_core::proc::Captured>| match ran {
+        Some(ran) => format!(
+            "ended {}; stdout {:?}; stderr {:?}",
+            if ran.success { "ok" } else { "with an error" },
+            ran.stdout.trim(),
+            ran.stderr.trim()
+        ),
+        None => "did not start or did not end in 120 s".to_owned(),
+    };
+    let hello = sandbox(":read-only", &read_only, &["cmd", "/c", "echo", "hello"]);
+    println!(
+        "live_team: S4 sandbox control 1, read-only `echo hello`: {}",
+        said(&hello)
+    );
+    let runs = hello
+        .as_ref()
+        .is_some_and(|ran| ran.stdout.contains("hello"));
+    let redirected = sandbox(":read-only", &read_only, &["cmd", "/c", "echo x > f.txt"]);
+    println!(
+        "live_team: S4 sandbox read-only `echo x > f.txt`: {}",
+        said(&redirected)
+    );
+    let written = read_only.join("f.txt").exists();
+    println!("live_team: S4 sandbox f.txt exists after the read-only run: {written}");
+    let control = sandbox(":workspace", &workspace, &["cmd", "/c", "echo x > g.txt"]);
+    println!(
+        "live_team: S4 sandbox control 2, workspace `echo x > g.txt`: {}",
+        said(&control)
+    );
+    println!(
+        "live_team: S4 sandbox control 2, g.txt exists: {}",
+        workspace.join("g.txt").exists()
+    );
+    let after = codex_config_mtimes();
+    println!("live_team: S4 sandbox mtime of the Codex config BEFORE {before:?}");
+    println!("live_team: S4 sandbox mtime of the Codex config AFTER  {after:?}");
+    assert!(
+        !written,
+        "S4: f.txt WAS WRITTEN under Codex's read-only sandbox: STOP and report (CEO decision)"
+    );
+    assert_eq!(
+        before, after,
+        "S4: the user's Codex config was modified during the run"
+    );
+    if runs {
+        println!("live_team: S4 sandbox MEASURED: a read-only Codex sandbox runs a command and the redirected write left no file");
+    } else {
+        println!("live_team: S4 sandbox NOT MEASURED: the sandbox did not run even `echo hello`");
+    }
+}
+
 /// Whether the user's Codex config has a trust decision for a folder of this run (the name of its temp folder appears in
 /// `config.toml`). A yes or a no, never a word of the file.
 fn codex_remembers(folder_name: &str) -> Option<bool> {

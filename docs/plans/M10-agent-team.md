@@ -1204,6 +1204,51 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
     the lib tests `team::` and `sessions::`, `terminal_runtime`, `team_hooks`, `team_service`, the UI typecheck and i18n tests, and
     `node scripts/traceability.mjs --check`: see the report of the round.
 
+  Review round 2 of 20/11/2026 (the last round: code APPROVE, security CHANGES; the lead's items A-H). One commit; each
+  behaviour change has its offline test written and seen red first (red lines below):
+  - A (S1): every task is pasted as `Task: ...` for both agents (`TASK_LABEL`; the conditional `shield_task` is gone: Rust's
+    `trim_start` keeps U+FEFF and U+200B, which a Node TUI may strip, and `&`, `#`, `@` were uncovered). Red:
+    `every_task_is_pasted_behind_a_label_for_both_agents` (Claude, `"\u{feff}!x"`: left `["ESC[200~\u{feff}!xESC[201~"]`, right
+    `["ESC[200~Task: \u{feff}!xESC[201~"]`); the other assertions on pasted text in `terminal.rs` now expect the label.
+  - B (S3), all in `sessions/terminal.rs`: (i) the program's own path is held to the rule of the arguments. Red:
+    `a_batch_program_with_an_operator_in_its_own_path_is_not_started` (`unwrap_err()` on an `Ok` value: `"C:\\a&b\\codex.cmd"`).
+    (ii) the extension is read after the dots and spaces that end a name are dropped. Red:
+    `a_dot_or_a_space_after_the_extension_does_not_hide_a_batch_file` (`unwrap_err()` on an `Ok` value: `()`, for `codex.cmd.`;
+    the test calls `refuse_batch_args` itself, because `std::path::absolute` in `pty_program` already drops the dot).
+    (iii) `\n` and `\r` join the operators. Red: `a_line_break_in_an_argument_of_a_batch_program_is_refused` (`unwrap_err()` on an `Ok`
+    value: `["-c", "x=a\nb"]`). (iv) `pty_program` returns the file the core's lookup found, as a full path, or the error
+    `notice.cli_missing` (the chat's key; the PTY is never given a bare, extensionless or relative name, which portable-pty 0.9
+    searches itself: exact name, each PATHEXT extension, every PATH entry, relative ones, relative paths in the PATH folders).
+    Red: `an_agent_that_is_not_found_as_a_file_is_not_started` (`unwrap_err()` on an `Ok` value: `"claude"`). The tests of the
+    three older S3 cases pass explicit full paths and a lookup that says they are files; `terminal_runtime::missing_program_reports_error`
+    now expects `notice.cli_missing` (it looked for the program's name in the PTY's own error).
+  - C: `LineProcess::spawn` (the chat agent's spawn, `agents/process.rs`) sets `NoDefaultCurrentDirectoryInExePath=1` after the
+    user's environment; the name is one constant, `proc::NO_CWD_SEARCH`, shared with the terminal. Red:
+    `a_chat_agent_never_looks_in_its_own_folder_for_programs` (a child of the test binary, the user's value `0` in lower case:
+    `no-cwd-search=0` came back). Not covered: the other places that start an agent in a project folder (`commit_message.rs`,
+    `ledger/draft.rs`, `login.rs`).
+  - D (S4, no model, no token): PROVED with Codex's own sandbox, see PROTOCOLS ("S4, Codex's own sandbox"):
+    `codex sandbox -P :read-only` with `cmd /c "echo x > f.txt"` in a temp folder: `Access is denied.`, `f.txt` absent; the
+    controls (`echo hello` printed; the same write under `:workspace` made its file) say the denial is the policy's. Always
+    `-c windows.sandbox="unelevated"` and the update keys off. Modification time of the Codex config (never its content) before and
+    after: `~/.codex/config.toml` 2026-11-20T01:19:49.037789400Z and 2026-11-20T01:19:49.037789400Z, `$CODEX_HOME/config.toml`
+    2026-11-20T06:05:42.641095300Z and 2026-11-20T06:05:42.641095300Z: equal. Test:
+    `live_team::terminal_s4_codex_read_only_sandbox_denies_a_shell_redirection` (`AC_LIVE=1`, ignored otherwise).
+  - E (S6): `codex_config_names_ac_team` looks into a project's `.codex` only when it is a real folder (`is_plain_dir`:
+    `symlink_metadata`, no reparse point; `read_small` shares `is_reparse_point`). Red: `a_codex_folder_that_is_a_link_is_not_read`
+    (a real junction made with `mklink /J`, which needs no right: `a link as the folder`, the file behind it was read).
+  - F: `FakeApi.sessionPeek` applies the stale `notice.team_trust` / `notice.team_open_terminal` rule of `peek.rs` (and looks for the
+    notice in the same newest 200 items as the rest). Red: `peek_drops_a_stale_trust_notice` in `fake.team.test.ts`
+    (`notice.team_trust: a newer open request: expected 'notice.team_trust' to be null`).
+  - G: `lead_launch` runs the cheap config scan before `has_notice`. No test (no behaviour change). H: PROTOCOLS says the variable is
+    inherited by the agent's child processes (a bare-name program in the working folder is no longer found by cmd.exe).
+  - Extra files: `proc.rs` (the constant), `ui/src/ipc/fake.ts`, `ui/src/i18n/{en,vi}.ts` (the refusal text now names the
+    program's path and a line break), `crates/ac-core/tests/terminal_runtime.rs`, `crates/ac-core/tests/live_team.rs`.
+  - Checks, all green: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+    lib `team::` `sessions::` `proc::` `agents::` 284 passed (the whole lib 851 passed, 1 ignored); `team_hooks` 22,
+    `team_service` 82, `terminal_runtime` 28; UI typecheck; vitest `fake.team`, `fake.peek`, i18n, `group.notice`, `needs` (7 files,
+    119 tests); `node scripts/traceability.mjs --check`.
+
   ```text
 live_team: case 1 PASS: Claude terminal lead nautilus (haiku, mode Ask, --permission-mode manual) created Claude terminal worker w1 = nautilus-w1 on branch team/nautilus/1-allow-file through the endpoint (call ended ok: Some(true)); its last words "RESULT state=done message=done"
 live_team: case 2 PASS: SessionStart (state Starting -> WaitingInput), UserPromptSubmit (the task is the transcript's UserMessage; state Working), Stop (AssistantText "done"; state WaitingInput): Starting@13.7s -> WaitingInput@15.8s -> Working@17.7s -> WaitingInput@22.6s

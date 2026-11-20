@@ -94,6 +94,12 @@ pub fn cmd(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
+/// Set to `1` in the environment of an agent that runs in a worktree: cmd.exe and the program search of Windows then leave
+/// the current folder (the checkout) out of the search for a bare program name. The npm shim of an agent is a `.cmd` that
+/// runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own environment, which
+/// does not take it back, and the agent's child processes inherit it.
+pub(crate) const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
+
 /// Finds a file on PATH, including npm's `.cmd` shims on Windows. Explicit paths are never searched on PATH.
 pub fn resolve_program(program: &str) -> Option<PathBuf> {
     resolve_in(

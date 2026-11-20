@@ -328,7 +328,7 @@ export const en = {
   "notice.team_open_terminal": "Needs you: open the terminal to answer",
   "notice.team_codex_own_server": "Agent team may not work: your Codex config has its own server named ac_team",
   "notice.cli_missing": "Agent CLI not found. Install it, then set its path in Settings › Agents.",
-  "notice.launch_arg_refused": "Not started: an argument has one of & | < > ^ % !, which a .cmd launcher would misread. Change the folder or option that holds it, or set an .exe path in Settings › Agents.",
+  "notice.launch_arg_refused": "Not started: the program's path or an argument has one of & | < > ^ % ! or a line break, which a .cmd launcher would misread. Change the folder or option that holds it, or set an .exe path in Settings › Agents.",
   "notice.codex_permissions_unsupported": "Codex asked for a permission profile, which this version does not support. The request was refused.",
   "composer.placeholder": "Message {agent}…",
   "composer.send": "Send",

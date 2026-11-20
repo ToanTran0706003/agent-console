@@ -314,7 +314,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "notice.team_open_terminal": "Cần bạn: mở terminal để trả lời",
   "notice.team_codex_own_server": "Nhóm agent có thể không chạy đúng: cấu hình Codex của bạn có server tên ac_team",
   "notice.cli_missing": "Không tìm thấy CLI của agent. Cài đặt rồi chọn đường dẫn trong Cài đặt › Agent.",
-  "notice.launch_arg_refused": "Không khởi động: một đối số có ký tự & | < > ^ % ! mà trình khởi chạy .cmd sẽ hiểu sai. Đổi thư mục hoặc tùy chọn chứa nó, hoặc chọn đường dẫn .exe trong Cài đặt › Agent.",
+  "notice.launch_arg_refused": "Không khởi động: đường dẫn chương trình hoặc một đối số có ký tự & | < > ^ % ! hay có xuống dòng, mà trình khởi chạy .cmd sẽ hiểu sai. Đổi thư mục hoặc tùy chọn chứa nó, hoặc chọn đường dẫn .exe trong Cài đặt › Agent.",
   "notice.codex_permissions_unsupported": "Codex xin một hồ sơ quyền mà bản này chưa hỗ trợ. Yêu cầu đã bị từ chối.",
   "composer.placeholder": "Nhắn cho {agent}…",
   "composer.send": "Gửi",

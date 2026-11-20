@@ -1969,9 +1969,8 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     const answered = new Set<string>();
     const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null };
-    const notice = [...(this.seed.transcripts[id] ?? [])].reverse().find(item => item.event.type === "notice")?.event;
-    if (notice?.type === "notice") peek.last_notice = notice.text;
     let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
+    let turnAfter = false; // a request for a permission or a message of the user is newer than what is looked at
     for (const { event: e } of (this.seed.transcripts[id] ?? []).slice(-200).reverse()) {
       if (e.type === "permission_resolved") answered.add(e.request_id);
       else if (e.type === "permission_requested" && peek.pending_permission === null && !answered.has(e.request_id)) {
@@ -2010,7 +2009,10 @@ export class FakeApi implements Api {
         peek.pending_permission = { request_id: e.request_id, tool: e.tool, input_summary: Array.from(String(line)).slice(0, 200).join(""), deadline: e.deadline, risky };
       } else if (e.type === "assistant_text" && peek.last_agent_text === null) peek.last_agent_text = e.text;
       else if (e.type === "error" && peek.last_error === null && !userSpoke) peek.last_error = e.message;
+      // the core's rule: a notice that the worker waited for the user is stale once a request or a message of the user follows
+      else if (e.type === "notice" && peek.last_notice === null && !(turnAfter && (e.text === "notice.team_trust" || e.text === "notice.team_open_terminal"))) peek.last_notice = e.text;
       else if (e.type === "user_message") userSpoke = true;
+      turnAfter ||= e.type === "permission_requested" || e.type === "user_message";
     }
     return peek;
   }

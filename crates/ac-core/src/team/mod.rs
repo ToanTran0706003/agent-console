@@ -958,11 +958,11 @@ impl TeamService {
         self.lock().live.insert(lead.id.clone());
         // At most once per session: a lead that starts again (a wake, a restart) was told already.
         if lead.agent == AgentKind::Codex
+            && codex_config_names_ac_team(Path::new(&lead.cwd), self.codex_user_dir().as_deref())
             && !self
                 .sessions
                 .has_notice(&lead.id, CODEX_OWN_SERVER)
                 .unwrap_or(false)
-            && codex_config_names_ac_team(Path::new(&lead.cwd), self.codex_user_dir().as_deref())
         {
             let _ = self.sessions.append_event(
                 &lead.id,
@@ -2926,20 +2926,33 @@ fn toml_names_ac_team(text: &str) -> bool {
     false
 }
 
+/// Whether a file or a folder is a reparse point on Windows (a symlink, a junction, a cloud placeholder: it may lead anywhere).
+fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// A folder that is read from: a real one, not a symlink or any other reparse point (a junction needs no right to be made).
+fn is_plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.file_type().is_dir() && !is_reparse_point(&meta))
+}
+
 /// A file that is read whole, as text, or not at all: a regular file, not a folder, a pipe or a device (opening a pipe can
 /// block), not a symlink or any other reparse point (it may lead anywhere: to a pipe, or to a file of another folder), and
 /// not bigger than [`MCP_JSON_MAX`].
 fn read_small(path: &Path) -> Option<String> {
     let meta = std::fs::symlink_metadata(path).ok()?;
-    #[cfg(windows)]
-    let reparse = {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    };
-    #[cfg(not(windows))]
-    let reparse = false;
-    if !meta.file_type().is_file() || reparse {
+    if !meta.file_type().is_file() || is_reparse_point(&meta) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -2952,8 +2965,9 @@ fn read_small(path: &Path) -> Option<String> {
 }
 
 /// Whether the Codex config of the project (`.codex/config.toml` of the lead's folder, and of every folder up to the root of
-/// its checkout; a folder that is no checkout has its own only) or of the user (`config.toml` in `user_dir`, the Codex
-/// home) has a server named `ac_team`. A file that cannot be read says nothing: this is a hint, not a gate.
+/// its checkout; a folder that is no checkout has its own only; a `.codex` that is a link is not looked into) or of the user
+/// (`config.toml` in `user_dir`, the Codex home) has a server named `ac_team`. A file that cannot be read says nothing: this
+/// is a hint, not a gate.
 fn codex_config_names_ac_team(cwd: &Path, user_dir: Option<&Path>) -> bool {
     let mut dirs: Vec<&Path> = cwd.ancestors().collect();
     match dirs.iter().position(|dir| dir.join(".git").exists()) {
@@ -2961,7 +2975,9 @@ fn codex_config_names_ac_team(cwd: &Path, user_dir: Option<&Path>) -> bool {
         None => dirs.truncate(1),
     }
     dirs.iter()
-        .map(|dir| dir.join(".codex").join("config.toml"))
+        .map(|dir| dir.join(".codex"))
+        .filter(|codex| is_plain_dir(codex))
+        .map(|codex| codex.join("config.toml"))
         .chain(user_dir.map(|dir| dir.join("config.toml")))
         .any(|file| read_small(&file).is_some_and(|text| toml_names_ac_team(&text)))
 }
@@ -3405,6 +3421,41 @@ enabled = false
         }
         std::fs::write(project.join(".codex").join("config2.toml"), own).unwrap();
         assert!(read_small(&project.join(".codex").join("config2.toml")).is_some());
+    }
+
+    // S-TEAM-6 (M10-T27 review round 2, S6): the folder `.codex` that is a link leads anywhere too, and a junction (unlike a
+    // symlink) is made by any account: what is in it is not read
+    #[cfg(windows)]
+    #[test]
+    fn a_codex_folder_that_is_a_link_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = "[mcp_servers.ac_team]\nenabled = false\n";
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("config.toml"), own).unwrap();
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let link = project.join(".codex");
+        let made = crate::proc::cmd("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "no junction: {made:?}");
+        assert!(
+            read_small(&link.join("config.toml")).is_some(),
+            "the file is there, behind the link"
+        );
+        assert!(
+            !codex_config_names_ac_team(&project, None),
+            "a link as the folder"
+        );
+        // the same file in a real folder is read
+        std::fs::remove_dir(&link).unwrap();
+        std::fs::create_dir_all(&link).unwrap();
+        std::fs::write(link.join("config.toml"), own).unwrap();
+        assert!(codex_config_names_ac_team(&project, None));
     }
 
     /// A core in which nothing runs, and a team lead with the endpoint the chat runtime would give it.
