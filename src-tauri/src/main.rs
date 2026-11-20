@@ -155,6 +155,10 @@ fn main() {
             commands::projects::branch_name_preview,
             commands::hosts::hosts_list,
             commands::hosts::hosts_detect,
+            commands::monitor::monitor_snapshot,
+            commands::monitor::monitor_history,
+            commands::monitor::host_info,
+            commands::monitor::monitor_watch,
             commands::sessions::sessions_list,
             commands::sessions::session_create,
             commands::sessions::session_update,
@@ -219,7 +223,12 @@ fn main() {
             commands::sessions::session_compact,
             commands::files::files_list,
             commands::files::files_read,
-            commands::files::files_find
+            commands::files::files_find,
+            commands::team::team_view,
+            commands::team::team_requests,
+            commands::team::team_spawn_answer,
+            commands::team::team_stop_all,
+            commands::team::team_worker_retry
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

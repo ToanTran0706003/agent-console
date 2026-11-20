@@ -5,15 +5,151 @@ use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
 use crate::agents::event::AgentEvent;
-use crate::model::{Account, AgentKind, Provider, Session, SessionMode};
+use crate::model::{Account, AgentKind, Provider, Session, SessionMode, TeamRole};
 use crate::pty::{PtyHooks, PtyManager, PtySpec};
 use crate::settings::SettingsService;
+use crate::team::{launch::TerminalTeamArgs, TeamService};
 use crate::{CoreError, Result};
 
 use super::runtime::{RuntimeReporter, SessionRuntime};
 use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
+
+fn validate_team_task(task: &str) -> Result<()> {
+    // Same Unicode-character limit as team_create_worker's MCP task schema.
+    if task.chars().count() > 20_000
+        || task
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(CoreError::Invalid("invalid terminal worker task".into()));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub struct TeamTerminalTiming {
+    pub paste_gap: Duration,
+    pub codex_quiet: Duration,
+    pub codex_fallback: Duration,
+    pub trust_wait: Duration,
+    pub submit_cap: Duration,
+}
+
+impl Default for TeamTerminalTiming {
+    fn default() -> Self {
+        Self {
+            paste_gap: Duration::from_millis(300),
+            codex_quiet: Duration::from_millis(1500),
+            codex_fallback: Duration::from_secs(20),
+            trust_wait: Duration::from_secs(8),
+            submit_cap: Duration::from_secs(30),
+        }
+    }
+}
+
+struct WorkerStartup {
+    agent: AgentKind,
+    started: Instant,
+    last_output: Instant,
+    idle: bool,
+    ready: bool,
+    warned: bool,
+    task: Option<String>,
+    pasted: Option<Instant>,
+    delivered: bool,
+    submitted: Option<Instant>,
+    timing: TeamTerminalTiming,
+    osc: Vec<u8>,
+}
+
+impl WorkerStartup {
+    fn new(agent: AgentKind, now: Instant, timing: TeamTerminalTiming) -> Self {
+        Self {
+            agent,
+            started: now,
+            last_output: now,
+            idle: false,
+            ready: false,
+            warned: false,
+            task: None,
+            pasted: None,
+            delivered: false,
+            submitted: None,
+            timing,
+            osc: vec![],
+        }
+    }
+
+    fn output(&mut self, now: Instant, bytes: &[u8]) {
+        if bytes.is_empty() || self.ready {
+            return;
+        }
+        self.last_output = now;
+        if self.agent != AgentKind::Codex || self.idle {
+            return;
+        }
+        for byte in bytes {
+            if self.osc.len() == 64 {
+                self.osc.remove(0);
+            }
+            self.osc.push(*byte);
+            for end in [b"\x07".as_slice(), b"\x1b\\".as_slice()] {
+                for payload in [
+                    b"\x1b]7501;state=idle".as_slice(),
+                    b"\x1b]7501;state=idle:app=codex".as_slice(),
+                ] {
+                    if self.osc.ends_with(end)
+                        && self.osc[..self.osc.len() - end.len()].ends_with(payload)
+                    {
+                        self.idle = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn advance(
+        &mut self,
+        now: Instant,
+        ready: bool,
+        mut write: impl FnMut(&str) -> Result<()>,
+    ) -> Result<bool> {
+        // ponytail: Codex readiness is a quiet-after-idle / startup-deadline heuristic, not a CLI
+        // handshake. T27 checks it live. The first idle alone must never submit the task.
+        self.ready |= match self.agent {
+            AgentKind::Claude => ready,
+            AgentKind::Codex => {
+                (self.idle
+                    && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet)
+                    || now.saturating_duration_since(self.started) >= self.timing.codex_fallback
+            }
+            AgentKind::Blank => false,
+        };
+        let warn = self.agent == AgentKind::Claude
+            && !self.ready
+            && !self.warned
+            && now.saturating_duration_since(self.started) >= self.timing.trust_wait;
+        self.warned |= warn;
+        if let Some(pasted) = self.pasted {
+            if now.saturating_duration_since(pasted) >= self.timing.paste_gap {
+                write("\r")?;
+                self.pasted = None;
+                self.delivered = true;
+                self.submitted = Some(now);
+            }
+        } else if self.ready {
+            if let Some(task) = self.task.as_ref() {
+                validate_team_task(task)?;
+                write(&format!("\x1b[200~{task}\x1b[201~"))?;
+                self.task = None;
+                self.pasted = Some(now);
+            }
+        }
+        Ok(warn)
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Activity {
@@ -59,22 +195,26 @@ impl Escape {
 }
 
 pub struct ActivityTracker {
+    run: Arc<()>,
     idle_after: Duration,
     last_bytes: Option<Instant>,
     busy: bool,
     escape: Escape,
     /// The last byte was C2, the first of a C1 control in UTF-8.
     c2: bool,
+    worker: Option<WorkerStartup>,
 }
 
 impl ActivityTracker {
     pub fn new(idle_after: Duration) -> Self {
         Self {
+            run: Arc::new(()),
             idle_after,
             last_bytes: None,
             busy: false,
             escape: Escape::Text,
             c2: false,
+            worker: None,
         }
     }
 
@@ -83,7 +223,8 @@ impl ActivityTracker {
             return Vec::new();
         }
         let mut activities = Vec::new();
-        if !self.busy {
+        // Team worker state is hook-driven; Codex workers get OSC state in T25.
+        if !self.busy && self.worker.is_none() {
             activities.push(Activity::Busy);
             self.busy = true;
         }
@@ -127,9 +268,10 @@ impl ActivityTracker {
 pub fn terminal_command(
     agent: AgentKind,
     resume_ref: Option<&str>,
+    team: Option<&TerminalTeamArgs>,
     which: impl Fn(&str) -> bool,
 ) -> (String, Vec<String>) {
-    match agent {
+    let (program, mut args) = match agent {
         AgentKind::Claude => (
             "claude".into(),
             resume_ref
@@ -138,7 +280,11 @@ pub fn terminal_command(
         ),
         AgentKind::Codex => ("codex".into(), vec![]),
         AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
+    };
+    if let Some(team) = team {
+        args.extend(team.args.clone());
     }
+    (program, args)
 }
 
 pub fn terminal_key(session: &Session) -> String {
@@ -159,6 +305,8 @@ pub struct TerminalRuntime {
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
     accounts: OnceLock<Arc<AccountService>>,
+    team: OnceLock<Weak<TeamService>>,
+    team_timing: Mutex<TeamTerminalTiming>,
     // SessionService owns the router and this runtime. A weak back-reference
     // avoids keeping that entire cycle (and its PTYs) alive after Core is dropped.
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
@@ -174,6 +322,8 @@ impl TerminalRuntime {
             pty,
             settings,
             accounts: OnceLock::new(),
+            team: OnceLock::new(),
+            team_timing: Mutex::new(TeamTerminalTiming::default()),
             reporter: OnceLock::new(),
             trackers: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
@@ -187,8 +337,11 @@ impl TerminalRuntime {
             let mut trackers = runtime.trackers.lock().unwrap();
             for (id, tracker) in trackers.iter_mut() {
                 if runtime.pty.is_alive(id) {
+                    runtime.advance_worker(id, tracker);
                     if let Some(activity) = tracker.tick(Instant::now()) {
-                        runtime.report_activity(id, activity);
+                        if tracker.worker.is_none() {
+                            runtime.report_activity(id, activity);
+                        }
                     }
                 }
             }
@@ -204,8 +357,125 @@ impl TerminalRuntime {
         let _ = self.accounts.set(a);
     }
 
+    pub(crate) fn set_team(&self, team: Weak<TeamService>) {
+        let _ = self.team.set(team);
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_team_timing(&self, timing: TeamTerminalTiming) {
+        *self.team_timing.lock().unwrap() = timing;
+    }
+
+    fn team(&self) -> Option<Arc<TeamService>> {
+        self.team.get().and_then(Weak::upgrade)
+    }
+
+    pub(crate) fn queue_team_task(&self, id: &str, task: &str) -> Result<()> {
+        validate_team_task(task)?;
+        let mut trackers = self.trackers.lock().unwrap();
+        let startup = trackers
+            .get_mut(id)
+            .and_then(|t| t.worker.as_mut())
+            .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
+        startup.task = Some(task.into());
+        startup.submitted = None;
+        Ok(())
+    }
+
+    fn advance_worker(&self, id: &str, tracker: &mut ActivityTracker) {
+        let Some(startup) = tracker.worker.as_mut() else {
+            return;
+        };
+        let Some(team) = self.team() else {
+            return;
+        };
+        let ready = crate::team::hooks::is_ready(&team, id);
+        if ready && !startup.ready && startup.warned {
+            if let Some(reporter) = self.reporter() {
+                reporter.report(id, StateInput::UserStopped);
+            }
+        }
+        match startup.advance(Instant::now(), ready, |text| self.pty.write(id, text)) {
+            Ok(true) => team.terminal_trust_wait(id),
+            Ok(false) => {}
+            Err(_) => {
+                startup.task = None;
+                startup.pasted = None;
+                if let Some(reporter) = self.reporter() {
+                    reporter.report(
+                        id,
+                        StateInput::Agent(&AgentEvent::Error {
+                            message: "terminal task delivery failed".into(),
+                        }),
+                    );
+                }
+                let _ = self.pty.kill(id);
+                team.terminal_delivered(id);
+            }
+        }
+        // Claude acknowledges submission only after UserPromptSubmit has applied its state.
+        // ponytail: Codex has no working-state signal here until T25; retain CR delivery for it.
+        let delivered = std::mem::take(&mut startup.delivered);
+        if (delivered && startup.agent != AgentKind::Claude)
+            || startup
+                .submitted
+                .is_some_and(|submitted| submitted.elapsed() >= startup.timing.submit_cap)
+        {
+            startup.submitted = None;
+            team.terminal_delivered(id);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_submit_worker(&self, id: &str) {
+        // Exercise the real post-write path without a live CLI or Windows ACL setup.
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(
+            AgentKind::Claude,
+            now,
+            TeamTerminalTiming {
+                paste_gap: Duration::ZERO,
+                ..*self.team_timing.lock().unwrap()
+            },
+        );
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        for _ in 0..2 {
+            startup
+                .advance(now, true, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(writes, ["\x1b[200~work\x1b[201~", "\r"]);
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        tracker.worker = Some(startup);
+        self.advance_worker(id, &mut tracker);
+    }
+
     fn reporter(&self) -> Option<Arc<dyn RuntimeReporter>> {
         self.reporter.get().and_then(Weak::upgrade)
+    }
+
+    fn process_exited(&self, id: &str, run: &Arc<()>, team_session: bool, code: Option<i32>) {
+        let mut trackers = self.trackers.lock().unwrap();
+        if !trackers
+            .get(id)
+            .is_some_and(|tracker| Arc::ptr_eq(&tracker.run, run))
+        {
+            return;
+        }
+        trackers.remove(id);
+        if team_session {
+            if let Some(team) = self.team() {
+                team.terminal_exited(id);
+            }
+        }
+        if let Some(r) = self.reporter() {
+            r.exited(id, code);
+        }
+        self.exited.notify_all();
     }
 
     fn operation(&self, id: &str) -> Arc<Mutex<()>> {
@@ -246,7 +516,7 @@ impl TerminalRuntime {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         let settings = self.settings.get()?;
-        let (program, args) = terminal_command(AgentKind::Blank, None, on_path);
+        let (program, args) = terminal_command(AgentKind::Blank, None, None, on_path);
         let mut spec = PtySpec {
             program,
             args,
@@ -323,6 +593,14 @@ impl TerminalRuntime {
                 continue;
             }
             if self.trackers.lock().unwrap().contains_key(&entry.id) {
+                if let Some(tracker) = self.trackers.lock().unwrap().get_mut(&entry.id) {
+                    tracker.worker = None;
+                }
+                if let Some(team) = self.team() {
+                    if team.terminal_registered(&entry.id) {
+                        team.terminal_exited(&entry.id);
+                    }
+                }
                 if let Some(reporter) = self.reporter() {
                     reporter.report(&entry.id, StateInput::Slept);
                 }
@@ -346,6 +624,14 @@ impl TerminalRuntime {
     }
 
     fn stop_locked(&self, session_id: &str) -> Result<()> {
+        if let Some(tracker) = self.trackers.lock().unwrap().get_mut(session_id) {
+            tracker.worker = None;
+        }
+        if let Some(team) = self.team() {
+            if team.terminal_registered(session_id) {
+                team.terminal_exited(session_id);
+            }
+        }
         if self.pty.is_alive(session_id) {
             self.pty.kill(session_id)
         } else {
@@ -364,9 +650,23 @@ impl TerminalRuntime {
 }
 
 impl SessionRuntime for TerminalRuntime {
+    fn sleep_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        let operation = self.operation(id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if prepare()? {
+            self.stop_locked(id)?;
+        }
+        Ok(())
+    }
+
     fn forget(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(team) = self.team() {
+            if team.terminal_registered(session_id) {
+                team.terminal_exited(session_id);
+            }
+        }
         self.pty.forget(session_id)?;
         self.pty.forget(&format!("{session_id}:shell"))
     }
@@ -374,8 +674,8 @@ impl SessionRuntime for TerminalRuntime {
     fn start(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        // Serialize start, bytes, ticker and exit so an immediate exit cannot be
-        // overwritten by Spawned/Idle, and a previous run cannot end a restart.
+        // The per-session operation serializes starts/stops. Wait for the preceding
+        // exit before preparing launch files, without holding the global tracker lock.
         let mut trackers = self.trackers.lock().unwrap();
         if self.pty.is_alive(&session.id) {
             return Err(CoreError::Conflict(format!(
@@ -394,6 +694,7 @@ impl SessionRuntime for TerminalRuntime {
                 )));
             }
         }
+        drop(trackers);
         let reporter = self.reporter();
         if let Some(r) = &reporter {
             r.report(&session.id, StateInput::Spawned);
@@ -416,8 +717,15 @@ impl SessionRuntime for TerminalRuntime {
                 .map(|r| r.agent_ref(&session.id))
                 .transpose()?
                 .flatten();
+            let team = if session.team.is_some() {
+                self.team()
+                    .ok_or_else(|| CoreError::Process("team service is unavailable".into()))?
+                    .terminal_launch(session)?
+            } else {
+                None
+            };
             let (mut program, args) =
-                terminal_command(session.agent, resume_ref.as_deref(), on_path);
+                terminal_command(session.agent, resume_ref.as_deref(), team.as_ref(), on_path);
             let override_path = match session.agent {
                 AgentKind::Claude => settings.claude_path.clone(),
                 AgentKind::Codex => settings.codex_path.clone(),
@@ -434,12 +742,34 @@ impl SessionRuntime for TerminalRuntime {
                 cols: 80,
                 rows: 24,
             };
-            super::hooks::spawn::command_spec(&settings, session.agent, &mut spec)?;
-            trackers.insert(session.id.clone(), ActivityTracker::new(IDLE_AFTER));
+            super::hooks::spawn::worker_command_spec(
+                &settings,
+                session.agent,
+                &mut spec,
+                matches!(session.team, Some(TeamRole::Worker { .. })),
+            )?;
+            if let Some(team) = team {
+                spec.env.extend(team.env);
+            }
+            let mut tracker = ActivityTracker::new(IDLE_AFTER);
+            if matches!(session.team, Some(TeamRole::Worker { .. })) {
+                tracker.worker = Some(WorkerStartup::new(
+                    session.agent,
+                    Instant::now(),
+                    *self.team_timing.lock().unwrap(),
+                ));
+            }
+            let run = tracker.run.clone();
+            let bytes_run = run.clone();
+            // Serialize registration/spawn with bytes and exit, but never slow
+            // ensure_server/icacls/settings writes above with every PTY's lock.
+            let mut trackers = self.trackers.lock().unwrap();
+            trackers.insert(session.id.clone(), tracker);
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
             let bytes_id = session.id.clone();
             let exit_id = session.id.clone();
+            let team_session = session.team.is_some();
             self.pty.open(
                 &session.id,
                 spec,
@@ -450,6 +780,12 @@ impl SessionRuntime for TerminalRuntime {
                         };
                         let mut trackers = runtime.trackers.lock().unwrap();
                         if let Some(tracker) = trackers.get_mut(&bytes_id) {
+                            if !Arc::ptr_eq(&tracker.run, &bytes_run) {
+                                return;
+                            }
+                            if let Some(startup) = tracker.worker.as_mut() {
+                                startup.output(Instant::now(), bytes);
+                            }
                             for activity in tracker.on_bytes(Instant::now(), bytes) {
                                 runtime.report_activity(&bytes_id, activity);
                             }
@@ -459,18 +795,18 @@ impl SessionRuntime for TerminalRuntime {
                         let Some(runtime) = exit_runtime.upgrade() else {
                             return;
                         };
-                        let mut trackers = runtime.trackers.lock().unwrap();
-                        trackers.remove(&exit_id);
-                        if let Some(r) = runtime.reporter() {
-                            r.exited(&exit_id, code);
-                        }
-                        runtime.exited.notify_all();
+                        runtime.process_exited(&exit_id, &run, team_session, code);
                     }),
                 },
             )
         })();
         if result.is_err() {
-            trackers.remove(&session.id);
+            if session.team.is_some() {
+                if let Some(team) = self.team() {
+                    team.terminal_exited(&session.id);
+                }
+            }
+            self.trackers.lock().unwrap().remove(&session.id);
             if let Some(r) = reporter {
                 r.exited(&session.id, None);
             }
@@ -509,6 +845,428 @@ fn on_path(program: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    #[test]
+    fn round1_launch_preparation_does_not_lock_other_trackers() {
+        struct Probe {
+            runtime: Weak<TerminalRuntime>,
+            unlocked: Mutex<bool>,
+        }
+        impl RuntimeReporter for Probe {
+            fn bind_account(&self, _: &str, _: Option<&str>) -> Result<()> {
+                *self.unlocked.lock().unwrap() =
+                    self.runtime.upgrade().unwrap().trackers.try_lock().is_ok();
+                Err(CoreError::Process("stop after preparation probe".into()))
+            }
+            fn report(&self, _: &str, _: StateInput<'_>) {}
+            fn bell(&self, _: &str) {}
+            fn exited(&self, _: &str, _: Option<i32>) {}
+        }
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        let probe = Arc::new(Probe {
+            runtime: Arc::downgrade(&runtime),
+            unlocked: Mutex::new(false),
+        });
+        runtime.set_reporter(probe.clone());
+        assert!(runtime
+            .start(&mk_session("probe", SessionMode::Terminal))
+            .is_err());
+        assert!(
+            *probe.unlocked.lock().unwrap(),
+            "launch preparation must not lock other trackers"
+        );
+    }
+
+    #[test]
+    fn round1_late_exit_preserves_new_run() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let old = ActivityTracker::new(IDLE_AFTER);
+        let new = ActivityTracker::new(IDLE_AFTER);
+        let new_run = new.run.clone();
+        let dir = data.path().join("team").join("worker");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("auth.txt"), "replacement auth").unwrap();
+        std::fs::write(dir.join("settings.json"), "replacement settings").unwrap();
+        core.terminal
+            .trackers
+            .lock()
+            .unwrap()
+            .insert("worker".into(), new);
+        core.terminal
+            .process_exited("worker", &old.run, true, Some(0));
+        assert!(
+            dir.join("auth.txt").exists(),
+            "late exit must preserve replacement auth"
+        );
+        assert!(
+            dir.join("settings.json").exists(),
+            "late exit must preserve replacement settings"
+        );
+        assert!(
+            core.terminal
+                .trackers
+                .lock()
+                .unwrap()
+                .get("worker")
+                .is_some_and(|t| Arc::ptr_eq(&t.run, &new_run)),
+            "late exit must preserve the replacement tracker"
+        );
+        core.terminal
+            .process_exited("worker", &new_run, true, Some(0));
+        assert!(!dir.exists());
+        assert!(!core
+            .terminal
+            .trackers
+            .lock()
+            .unwrap()
+            .contains_key("worker"));
+    }
+
+    #[test]
+    fn round1_team_launch_requires_service() {
+        team_launch_requires_service(false);
+    }
+
+    #[test]
+    fn round1_team_launch_requires_live_weak_service() {
+        team_launch_requires_service(true);
+    }
+
+    fn team_launch_requires_service(expired: bool) {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        core.settings
+            .set(crate::model::SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        if expired {
+            runtime.set_team(Arc::downgrade(&core.team));
+            drop(core);
+            assert!(
+                runtime.team().is_none(),
+                "team service must have been dropped"
+            );
+        }
+        let mut session = mk_session("missing-team", SessionMode::Terminal);
+        session.agent = AgentKind::Claude;
+        session.team = Some(TeamRole::Worker {
+            lead_id: "lead".into(),
+        });
+        let result = runtime.start(&session);
+        let alive = runtime.is_running(&session.id);
+        let _ = runtime.stop(&session.id);
+        assert!(
+            matches!(result, Err(CoreError::Process(_))),
+            "team session must fail closed"
+        );
+        assert!(!alive);
+    }
+
+    #[test]
+    fn round1_queue_rejects_unsafe_and_oversize_tasks() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = &core.terminal;
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        tracker.worker = Some(WorkerStartup::new(
+            AgentKind::Claude,
+            Instant::now(),
+            TeamTerminalTiming::default(),
+        ));
+        runtime
+            .trackers
+            .lock()
+            .unwrap()
+            .insert("worker".into(), tracker);
+        for task in [
+            "\x1b[201~\rrm -rf x\r".into(),
+            "\u{009b}bad".into(),
+            "a\0b".into(),
+            "x".repeat(20001),
+            "😀".repeat(20001),
+        ] {
+            assert!(
+                runtime.queue_team_task("worker", &task).is_err(),
+                "unsafe task must be rejected"
+            );
+            assert!(runtime.trackers.lock().unwrap()["worker"]
+                .worker
+                .as_ref()
+                .unwrap()
+                .task
+                .is_none());
+        }
+        runtime
+            .queue_team_task("worker", &format!("{}\n\r\t", "😀".repeat(19997)))
+            .unwrap();
+    }
+
+    #[test]
+    fn round1_paste_revalidates_tasks_before_any_write() {
+        let controls = (0..=0x9f)
+            .filter_map(char::from_u32)
+            .filter(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            .map(|c| format!("safe{c}suffix"));
+        for task in controls.chain([
+            "\x1b[201~\rrm -rf x\r".into(),
+            "x".repeat(20_001),
+            "😀".repeat(20_001),
+        ]) {
+            let now = Instant::now();
+            let mut startup =
+                WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+            // Simulate a future caller bypassing queue_team_task and clean.
+            startup.task = Some(task);
+            let mut writes = Vec::new();
+            let result = startup.advance(now, true, |text| {
+                writes.push(text.to_owned());
+                Ok(())
+            });
+            assert!(
+                result.is_err(),
+                "paste must reject unsafe or oversized task"
+            );
+            assert!(writes.is_empty(), "invalid task must write nothing");
+        }
+    }
+
+    #[test]
+    fn round1_worker_output_does_not_report_busy() {
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        tracker.worker = Some(WorkerStartup::new(
+            AgentKind::Claude,
+            Instant::now(),
+            TeamTerminalTiming::default(),
+        ));
+        assert!(
+            !tracker
+                .on_bytes(Instant::now(), b"redraw")
+                .contains(&Activity::Busy),
+            "worker state must stay hook-driven after Stop"
+        );
+    }
+
+    #[test]
+    fn round1_trust_timeout_then_late_ready_restores_waiting_input() {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        tracker.worker = Some(WorkerStartup::new(
+            AgentKind::Claude,
+            Instant::now(),
+            TeamTerminalTiming {
+                trust_wait: Duration::ZERO,
+                ..Default::default()
+            },
+        ));
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::NeedsPermission
+        );
+        crate::team::hooks::on_hook(
+            &core.team,
+            &worker.id,
+            br#"{"hook_event_name":"SessionStart"}"#,
+        );
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::WaitingInput
+        );
+        crate::team::hooks::on_hook(&core.team, &worker.id, br#"{"hook_event_name":"Stop"}"#);
+        for activity in tracker.on_bytes(Instant::now(), b"redraw") {
+            core.terminal.report_activity(&worker.id, activity);
+        }
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::WaitingInput
+        );
+        assert_eq!(core.sessions.transcript_tail(&worker.id, 100).unwrap().iter().filter(|row| matches!(&row.event, AgentEvent::Notice { text } if text == "notice.team_trust")).count(), 1);
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn task_is_pasted_not_passed_as_argument() {
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        let task = "first line\nsecond line";
+        let team = TerminalTeamArgs {
+            args: vec!["--settings".into(), "settings.json".into()],
+            env: vec![],
+        };
+        let (_, args) = terminal_command(AgentKind::Claude, None, Some(&team), |_| true);
+        assert!(!args.iter().any(|arg| arg.contains(task)));
+        startup.task = Some(task.into());
+        let mut writes = Vec::new();
+        // Ready can precede registration of the initial task: it is not a delivered task yet.
+        let mut empty = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        empty
+            .advance(now, true, |_| panic!("there is no task"))
+            .unwrap();
+        assert!(!empty.delivered);
+        startup
+            .advance(now, true, |s| {
+                writes.push((now, s.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes, [(now, format!("\x1b[200~{task}\x1b[201~"))]);
+        assert!(!startup.delivered, "paste alone must not clear delivering");
+        let early = now + Duration::from_millis(299);
+        startup
+            .advance(early, true, |s| {
+                writes.push((early, s.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes.len(), 1);
+        assert!(!startup.delivered, "delivery must wait for submit CR");
+        let submit = now + Duration::from_millis(300);
+        startup
+            .advance(submit, true, |s| {
+                writes.push((submit, s.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes[1], (submit, "\r".into()));
+        assert!(startup.delivered);
+        assert!(writes[1].0.duration_since(writes[0].0) >= Duration::from_millis(300));
+        startup
+            .advance(submit, true, |_| panic!("task delivered twice"))
+            .unwrap();
+    }
+
+    #[test]
+    fn trust_wait_8s_needs_you() {
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        assert!(!startup
+            .advance(now + Duration::from_millis(7999), false, |_| panic!(
+                "not ready"
+            ))
+            .unwrap());
+        assert!(startup
+            .advance(now + Duration::from_secs(8), false, |_| panic!("not ready"))
+            .unwrap());
+        assert!(!startup
+            .advance(now + Duration::from_secs(9), false, |_| panic!("not ready"))
+            .unwrap());
+    }
+
+    #[test]
+    fn codex_ready_waits_for_quiet_after_idle() {
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.task = Some("work".into());
+        for byte in b"\x1b]7501;state=idle\x07" {
+            startup.output(now, &[*byte]);
+        }
+        startup
+            .advance(now, false, |_| panic!("first idle is not ready"))
+            .unwrap();
+        startup.output(now + Duration::from_secs(1), b"redraw");
+        startup
+            .advance(now + Duration::from_millis(2499), false, |_| {
+                panic!("not quiet yet")
+            })
+            .unwrap();
+        let mut writes = Vec::new();
+        startup
+            .advance(now + Duration::from_millis(2500), false, |s| {
+                writes.push(s.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
+        let mut fallback = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        fallback.task = Some("fallback".into());
+        fallback
+            .advance(now + Duration::from_millis(19999), false, |_| {
+                panic!("too early")
+            })
+            .unwrap();
+        fallback
+            .advance(now + Duration::from_secs(20), false, |s| {
+                writes.push(s.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes.len(), 2);
+    }
+
+    // S-TEAM-13
+    #[test]
+    fn non_team_terminal_command_unchanged() {
+        assert_eq!(
+            terminal_command(AgentKind::Claude, Some("resume"), None, |_| true),
+            ("claude".into(), vec!["--resume".into(), "resume".into()])
+        );
+        assert_eq!(
+            terminal_command(AgentKind::Codex, None, None, |_| true),
+            ("codex".into(), vec![])
+        );
+    }
 
     // S-SE-3: a snapshot can outlive a sign-in PTY or an exited shell.
     #[cfg(windows)]
@@ -693,23 +1451,23 @@ mod tests {
     #[test]
     fn terminal_command_per_agent() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, None, |_| true),
+            terminal_command(AgentKind::Claude, None, None, |_| true),
             ("claude".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("abc"), |_| true),
+            terminal_command(AgentKind::Claude, Some("abc"), None, |_| true),
             ("claude".into(), vec!["--resume".into(), "abc".into()])
         );
         assert_eq!(
-            terminal_command(AgentKind::Codex, Some("abc"), |_| true),
+            terminal_command(AgentKind::Codex, Some("abc"), None, |_| true),
             ("codex".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, |p| p == "pwsh.exe").0,
+            terminal_command(AgentKind::Blank, None, None, |p| p == "pwsh.exe").0,
             "pwsh.exe"
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, |_| false).0,
+            terminal_command(AgentKind::Blank, None, None, |_| false).0,
             "powershell.exe"
         );
     }

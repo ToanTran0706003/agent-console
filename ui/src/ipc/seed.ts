@@ -15,9 +15,11 @@ import type { Project } from "../bindings/Project";
 import type { ProjectWorkflow } from "../bindings/ProjectWorkflow";
 import type { Provider } from "../bindings/Provider";
 import type { ProjectKind } from "../bindings/ProjectKind";
+import type { QueuedWorker } from "../bindings/QueuedWorker";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
 import type { Settings } from "../bindings/Settings";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
@@ -43,7 +45,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
     enter_queues: true, scroll_on_send: true, mark_new: true,
   },
   appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300, minimize_to_tray_on_close: false },
-  statusbar: { usage_display: "used", show_claude: true, show_codex: true },
+  statusbar: { usage_display: "used", show_claude: true, show_codex: true, show_monitor: true },
   notifications: { enabled: true, suppress_when_focused: true, session_error: true, session_exited: true },
   general: { confirm_close_running: true, confirm_delete_worktree: true, open_in: [], open_in_default: null },
   quick_commands: { items: [] },
@@ -83,6 +85,11 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
+  monitorHistory: Record<string, import("../bindings/Sample").Sample[]>;
+  localHostInfo: import("../bindings/HostInfo").HostInfo;
+  teamQueued?: QueuedWorker[];
+  teamRequests?: SpawnRequest[];
   dbConnections: DbConnection[];
   dbCatalog: Map<string, Map<string, Map<string, FakeDbObject[]>>>;
   modelsBySession?: Record<string, AgentModel[]>;
@@ -335,6 +342,11 @@ function seedSessions(projects: Project[]): Session[] {
 
 /** `settings` equals the Rust `Settings::default()`. */
 export function defaultSeed(): Seed {
+  const now = Date.now();
+  const history = Array.from({ length: 720 }, (_, i) => ({
+    at_ms: now - (719 - i) * 5000, cpu_pct: 18 + 7 * Math.sin(i / 20),
+    ram_used_mb: 12_288, ram_total_mb: 32_768, swap_used_mb: 512, swap_total_mb: 8192,
+  }));
   const projects = [
     project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
@@ -347,6 +359,24 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    monitorSnapshots: [
+      {
+        host_id: "local", state: "running", sample: history[719]!,
+        per_core: Array.from({ length: 12 }, (_, i) => 12 + i),
+        disks: [{ mount: "C:", free_gb: 180, total_gb: 512 }, { mount: "D:", free_gb: 650, total_gb: 1024 }],
+        net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
+      },
+      {
+        host_id: "wsl:Ubuntu-22.04", state: "stopped", sample: null, per_core: [], disks: [],
+        net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
+      },
+    ],
+    monitorHistory: { local: history },
+    localHostInfo: {
+      os: "Windows 11 Pro (build 26200)", kernel: null, cpu_model: "12-core desktop CPU", cores: 12,
+      ram_total_mb: 32_768, ip: "192.0.2.10", virt: "bare_metal", wsl_version: "2.7.8.0",
+      wslconfig: null, docker: null,
+    },
     settings: {
       default_branch_prefix: "git_username",
       language: "vi",
@@ -529,4 +559,31 @@ export function defaultSeed(): Seed {
       { account_id: "system:codex", provider: "codex", window: "seven_day", used_percent: 16, resets_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString() },
     ],
   };
+}
+
+/** Opt-in meeting preview; defaultSeed stays free of team sessions. */
+export function teamSeed(seed: Seed = defaultSeed()): Seed {
+  const result = structuredClone(seed);
+  const base = result.sessions.find(s => s.mode === "chat" && s.agent === "claude");
+  if (!base) throw new Error("team seed needs a Claude chat session");
+  const lead: Session = { ...structuredClone(base), id: "team-lead", title: "Agent team", state: "working", team: { role: "lead" }, parent_id: null, auto_named: false, pinned: false };
+  result.sessions.push(lead);
+  result.transcripts[lead.id] = [];
+  const states = ["needs_permission", "needs_permission", "error", "sleeping", "done"] as const;
+  for (const [index, state] of states.entries()) {
+    const id = `team-w${index + 1}`;
+    result.sessions.push({ ...structuredClone(lead), id, title: `Worker ${index + 1}`, parent_id: null, team: { role: "worker", lead_id: lead.id }, state, created_at: new Date(Date.parse(lead.created_at) + (index + 1) * 1000).toISOString() });
+    result.transcripts[id] = [item(1, 0, { type: "user_message", text: `Task ${index + 1}`, attachments: [], steered: false })];
+    if (index < 2) result.transcripts[id]!.push(item(2, 1, {
+      type: "permission_requested", request_id: `team-perm-${index + 1}`, tool: "Bash",
+      input: { command: index === 0 ? "npm test" : "git push" }, reason: null,
+      deadline: new Date(Date.now() + 600_000).toISOString(),
+    }));
+    if (index === 2) result.transcripts[id]!.push(item(2, 1, { type: "error", message: "Worker could not start" }));
+    if (index === 3) result.transcripts[id]!.push(item(2, 1, { type: "notice", text: "notice.team_app_closed" }));
+  }
+  result.teamQueued = [{ queue_id: "team-q1", lead_id: lead.id, handle: "w6", title: "Queued worker", agent: "codex", edit: false, position: 1, reason: "session_limit" }];
+  result.teamRequests = [true, false].map((edit, index) => ({ request_id: `team-r${index + 1}`, lead_id: lead.id, title: edit ? "Edit API" : "Review API", agent: "claude", edit, task: edit ? "Fix the API" : "Review the API" }));
+  result.settings.team = { ...result.settings.team, token_budget: 100_000 };
+  return result;
 }

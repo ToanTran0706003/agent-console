@@ -10,11 +10,11 @@ it("honours provider visibility live and closes an open chip when it is hidden",
   const { api, user } = renderWithApi(<StatusBar />);
   await user.click(await screen.findByRole("button", { name: /Claude/ }));
   await screen.findByRole("menu");
-  act(() => useSettings.getState().set({ ...api.seed.settings, statusbar: { usage_display: "used", show_claude: false, show_codex: true } }));
+  act(() => useSettings.getState().set({ ...api.seed.settings, statusbar: { ...api.seed.settings.statusbar, usage_display: "used", show_claude: false, show_codex: true } }));
   expect(screen.queryByRole("button", { name: /Claude/ })).toBeNull();
   expect(screen.queryByRole("menu")).toBeNull();
   expect(screen.getByRole("button", { name: /Codex/ })).toBeInTheDocument();
-  act(() => useSettings.getState().set({ ...api.seed.settings, statusbar: { usage_display: "used", show_claude: true, show_codex: false } }));
+  act(() => useSettings.getState().set({ ...api.seed.settings, statusbar: { ...api.seed.settings.statusbar, usage_display: "used", show_claude: true, show_codex: false } }));
   expect(screen.getByRole("button", { name: /Claude/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Codex/ })).toBeNull();
 });

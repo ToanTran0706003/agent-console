@@ -251,6 +251,11 @@ mod os {
 
 pub use os::{cpu_times, uptime_s};
 
+/// Total physical RAM in MiB, read independently of CPU sampling.
+pub fn ram_total_mb() -> Option<u64> {
+    Some(os::memory()?.total_phys / MIB)
+}
+
 /// One reading of this computer: CPU since `prev` (a [`cpu_times`] reading or the baseline an earlier call
 /// returned), memory now. Returns the sample and the baseline for the next call.
 ///

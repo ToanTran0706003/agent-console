@@ -209,7 +209,7 @@ pub async fn session_permission(
     decision: PermissionDecision,
 ) -> Result<(), String> {
     let core = state::core(&app)?;
-    blocking(move || core.chat.answer_permission(&id, &request_id, decision)).await
+    blocking(move || core.answer_permission(&id, &request_id, decision)).await
 }
 
 /// What a split view pane shows of a session: its pending permission, last text and last error. Does not mark it read.

@@ -1,4 +1,7 @@
 import type { Session } from "../bindings/Session";
+import type { TeamView } from "../bindings/TeamView";
+import type { QueuedWorker } from "../bindings/QueuedWorker";
+import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { Worktree } from "../bindings/Worktree";
 
 /** A worktree with sane defaults; a test names only the fields it cares about. */
@@ -37,4 +40,16 @@ export function mkSession(partial: Partial<Session> = {}): Session {
     cost_usd: null,
     ...partial,
   };
+}
+
+export function mkView(o: Partial<TeamView> = {}): TeamView {
+  return { lead_id: "s-wait", running: 2, per_session_limit: 4, tokens_used: 0, token_budget: 0, paused: false, queued: [], spawn_requests: [], ...o };
+}
+
+export function mkQueued(o: Partial<QueuedWorker> = {}): QueuedWorker {
+  return { queue_id: "q1", lead_id: "s-wait", handle: "w3", title: "Queued worker", agent: "claude", edit: false, position: 1, reason: "session_limit", ...o };
+}
+
+export function mkSpawn(o: Partial<SpawnRequest> = {}): SpawnRequest {
+  return { request_id: "r1", lead_id: "s-wait", title: "Worker", agent: "claude", edit: false, task: "Review the changes", ...o };
 }
