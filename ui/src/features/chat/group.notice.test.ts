@@ -16,6 +16,16 @@ test("notice and agent errors split only the first pipe", () => {
   }
 });
 
+test("team terminal notices translate in both languages", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLanguage(lang);
+    for (const key of ["notice.team_trust", "notice.team_open_terminal", "notice.team_codex_own_server"]) {
+      expect(noticeText(key, t)).toBe(t(key));
+      expect(t(key)).not.toBe(key);
+    }
+  }
+});
+
 test("team MCP agent errors translate in both languages", () => {
   for (const lang of ["vi", "en"] as const) {
     setLanguage(lang);
@@ -23,5 +33,14 @@ test("team MCP agent errors translate in both languages", () => {
       expect(agentError(key, t)).toEqual({ title: t(key), detail: null });
       expect(t(key)).not.toBe(key);
     }
+  }
+});
+
+// M10-T27 review (S3): a terminal start that is refused for the characters of its arguments says so in the transcript
+test("a refused launch translates in both languages", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLanguage(lang);
+    expect(agentError("notice.launch_arg_refused", t)).toEqual({ title: t("notice.launch_arg_refused"), detail: null });
+    expect(t("notice.launch_arg_refused")).not.toBe("notice.launch_arg_refused");
   }
 });

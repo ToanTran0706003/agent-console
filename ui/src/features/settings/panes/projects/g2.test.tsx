@@ -52,7 +52,7 @@ it("focuses the model select after keyboard Retry settles", async () => {
   await user.keyboard("{Enter}");
   const model = screen.getByRole("combobox", { name: "Claude Code default model" });
   await waitFor(() => expect(model).toBeEnabled());
-  expect(model).toHaveFocus();
+  await waitFor(() => expect(model).toHaveFocus()); // the focus is a passive effect of the commit that enables the select
 });
 
 // S-SE-4 S-SE-5: defaults use agent catalogs without a live session; cache lasts for this pane.
@@ -64,9 +64,10 @@ it("loads each agent catalog offline once and saves catalog model and effort def
   const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
   const model = await screen.findByRole("combobox", { name: "Claude Code default model" });
   await within(model).findByRole("option", { name: "claude catalog" });
-  expect(within(screen.getByRole("combobox", { name: "Codex default model" })).getByRole("option", { name: "codex catalog" })).toBeInTheDocument();
+  expect(await within(screen.getByRole("combobox", { name: "Codex default model" })).findByRole("option", { name: "codex catalog" })).toBeInTheDocument();
+  await waitFor(() => expect(model).toBeEnabled()); // enabled one commit after its options land; user-event ignores a disabled select
   await user.selectOptions(model, "claude-model");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Claude Code default effort" }), "high");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Claude Code default effort" }), "high");
   await waitFor(() => expect(api.seed.settings.worktree.default_effort.claude).toBe("high"));
   expect(api.seed.settings.worktree.default_model.claude).toBe("claude-model");
   expect(catalog.mock.calls).toEqual([["claude"], ["codex"]]);
@@ -120,7 +121,9 @@ it("falls back to agent default with an empty catalog without writing settings o
   expect(codex).toHaveValue("");
   expect(within(codex).getAllByRole("option")).toHaveLength(1);
   expect(writes(api)).toHaveLength(0);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Claude Code default model" }), "");
+  const claude = screen.getByRole("combobox", { name: "Claude Code default model" });
+  await waitFor(() => expect(claude).toBeEnabled()); // disabled until its own catalog settles; user-event ignores a disabled select
+  await user.selectOptions(claude, "");
   await waitFor(() => expect(api.seed.settings.worktree.default_model.claude).toBeNull());
 });
 
@@ -188,9 +191,10 @@ describe("S-SE-5 worktree and project settings", () => {
     api.seed.modelsBySession = Object.fromEntries(api.seed.sessions.map(s => [s.id, [{ value: "test-model", display_name: "Catalog model", is_default: true, supported_efforts: ["low", "high"], default_effort: "low" }]]));
     const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
     const model = await screen.findByRole("combobox", { name: "Claude Code default model" });
-    expect(within(model).getByRole("option", { name: "Catalog model" })).toBeInTheDocument();
+    expect(await within(model).findByRole("option", { name: "Catalog model" })).toBeInTheDocument();
+    await waitFor(() => expect(model).toBeEnabled()); // enabled one commit after its options land; user-event ignores a disabled select
     await user.selectOptions(model, "test-model");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Claude Code default effort" }), "high");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Claude Code default effort" }), "high");
     await waitFor(() => expect(api.seed.settings.worktree.default_effort.claude).toBe("high"));
     expect(api.seed.settings.worktree.default_model.claude).toBe("test-model");
     await user.click(screen.getByRole("switch", { name: "Resume running sessions after restart" }));

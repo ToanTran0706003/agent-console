@@ -144,8 +144,8 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [x] M10-T24 Khởi động dạng Terminal cho phiên chính/worker, dán task, phát hiện hộp thoại trust
 - [x] M10-T25 Codex OSC 7501 + notify
 - [x] M10-T26 UI kiểu cuộc họp dạng Terminal
-- [ ] M10-T27 Test chạy thật nhóm dạng Terminal (AC_LIVE)
-- [ ] M10-T28 Đóng milestone
+- [x] M10-T27 Test chạy thật nhóm dạng Terminal (AC_LIVE)
+- [x] M10-T28 Đóng milestone
 
 ### M11 — Máy ảo & tài nguyên
 

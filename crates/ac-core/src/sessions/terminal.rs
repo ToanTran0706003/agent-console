@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -28,13 +28,22 @@ fn validate_team_task(task: &str) -> Result<()> {
     Ok(())
 }
 
+/// What is pasted into a worker's terminal for a task, as if the user had typed it. A first character `!` makes the TUI of
+/// Claude and of Codex run the rest as a shell command, outside the worker's approval mode, and `/` makes it a slash
+/// command; which other leading characters a TUI skips or reads as an operator (a byte order mark, a zero-width space,
+/// `&`, `#`, `@`) is not ours to guess. So every task, for both agents, is pasted behind this label; none is refused.
+const TASK_LABEL: &str = "Task: ";
+
 #[derive(Clone, Copy)]
 pub struct TeamTerminalTiming {
     pub paste_gap: Duration,
     pub codex_quiet: Duration,
-    pub codex_fallback: Duration,
+    /// How long a Codex worker may go without its own idle before the session says it needs the user (nothing is typed).
+    pub codex_notice_after: Duration,
     pub trust_wait: Duration,
     pub submit_cap: Duration,
+    /// How long after the task's CR a Codex worker may go without its `working` before one more CR is sent (once per task).
+    pub submit_retry: Duration,
     /// How long a Codex worker's `done`/`idle` waits for the `notify` that brings its last words, before the worker
     /// counts as done without them.
     pub notify_wait: Duration,
@@ -45,9 +54,10 @@ impl Default for TeamTerminalTiming {
         Self {
             paste_gap: Duration::from_millis(300),
             codex_quiet: Duration::from_millis(1500),
-            codex_fallback: Duration::from_secs(20),
+            codex_notice_after: Duration::from_secs(20),
             trust_wait: Duration::from_secs(8),
             submit_cap: Duration::from_secs(30),
+            submit_retry: Duration::from_secs(3),
             notify_wait: Duration::from_secs(3),
         }
     }
@@ -57,13 +67,18 @@ struct WorkerStartup {
     agent: AgentKind,
     started: Instant,
     last_output: Instant,
-    idle: bool,
+    /// The last state a Codex terminal said in its `OSC 7501` strings, as the tracker parsed it (`codex_state`): Codex is
+    /// ready for its task while this is `idle` (and quiet), so a later `working` or `blocked` takes the readiness back.
+    state: Option<CodexOsc>,
     ready: bool,
     warned: bool,
     task: Option<String>,
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
+    /// No more CR for this task: the one more CR of a Codex task that was not taken up has gone out (once per task,
+    /// `advance`), or Codex said something since the CR that an Enter could answer (`codex_state`). Reset by the CR.
+    retried: bool,
     /// The agent took the task up: Codex's first `working` after the CR (or, failing that, the cap). Its next `done` or
     /// `idle` ends the turn.
     taken: bool,
@@ -71,7 +86,6 @@ struct WorkerStartup {
     /// `notify`, before it is reported.
     ended: Option<(Instant, CodexOsc)>,
     timing: TeamTerminalTiming,
-    osc: Vec<u8>,
 }
 
 impl WorkerStartup {
@@ -80,44 +94,36 @@ impl WorkerStartup {
             agent,
             started: now,
             last_output: now,
-            idle: false,
+            state: None,
             ready: false,
             warned: false,
             task: None,
             pasted: None,
             submitted: None,
+            retried: false,
             taken: false,
             ended: None,
             timing,
-            osc: vec![],
         }
     }
 
+    /// What the `OSC 7501` states of one read of a Codex terminal said, as the tracker parsed them (`process_codex`):
+    /// `state` is the last of them (the one that counts for readiness: a `working` or `blocked` after an `idle` takes it
+    /// back), `worked` and `blocked` whether a `working` or a `blocked` came among them.
+    ///
+    /// An Enter that was not asked for answers whatever Codex asks, so once Codex has said anything but `idle` since the
+    /// task's CR (`blocked`, `done`, ...) the one more CR of `advance` is not sent for that task.
+    fn codex_state(&mut self, state: CodexOsc, worked: bool, blocked: bool) {
+        self.state = Some(state);
+        if self.submitted.is_some() && (worked || blocked || state != CodexOsc::Idle) {
+            self.retried = true;
+        }
+    }
+
+    /// Bytes of the terminal's output: whatever it prints counts as Codex still drawing.
     fn output(&mut self, now: Instant, bytes: &[u8]) {
-        if bytes.is_empty() || self.ready {
-            return;
-        }
-        self.last_output = now;
-        if self.agent != AgentKind::Codex || self.idle {
-            return;
-        }
-        for byte in bytes {
-            if self.osc.len() == 64 {
-                self.osc.remove(0);
-            }
-            self.osc.push(*byte);
-            for end in [b"\x07".as_slice(), b"\x1b\\".as_slice()] {
-                for payload in [
-                    b"\x1b]7501;state=idle".as_slice(),
-                    b"\x1b]7501;state=idle:app=codex".as_slice(),
-                ] {
-                    if self.osc.ends_with(end)
-                        && self.osc[..self.osc.len() - end.len()].ends_with(payload)
-                    {
-                        self.idle = true;
-                    }
-                }
-            }
+        if !bytes.is_empty() && !self.ready {
+            self.last_output = now;
         }
     }
 
@@ -127,34 +133,57 @@ impl WorkerStartup {
         ready: bool,
         mut write: impl FnMut(&str) -> Result<()>,
     ) -> Result<bool> {
-        // ponytail: Codex readiness is a quiet-after-idle / startup-deadline heuristic, not a CLI
-        // handshake. T27 checks it live. The first idle alone must never submit the task.
+        // Codex is ready when its latest state is idle and it has been quiet for a while (T27 measured it: 10.4 to 11.9 s
+        // after the start). There is no deadline that types anyway: Codex's trust prompt, its update prompt and its hooks
+        // panel take whatever is typed (T27, live), so a terminal that never says idle is left to the user (the notice below).
         self.ready |= match self.agent {
             AgentKind::Claude => ready,
             AgentKind::Codex => {
-                (self.idle
-                    && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet)
-                    || now.saturating_duration_since(self.started) >= self.timing.codex_fallback
+                self.state == Some(CodexOsc::Idle)
+                    && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet
             }
             AgentKind::Blank => false,
         };
-        let warn = self.agent == AgentKind::Claude
-            && !self.ready
+        // One notice per start: Claude's trust dialog after 8 s, a Codex that has not said idle after 20 s.
+        let notice_after = match self.agent {
+            AgentKind::Claude => Some(self.timing.trust_wait),
+            AgentKind::Codex => Some(self.timing.codex_notice_after),
+            AgentKind::Blank => None,
+        };
+        let warn = !self.ready
             && !self.warned
-            && now.saturating_duration_since(self.started) >= self.timing.trust_wait;
+            && notice_after
+                .is_some_and(|after| now.saturating_duration_since(self.started) >= after);
         self.warned |= warn;
         if let Some(pasted) = self.pasted {
             if now.saturating_duration_since(pasted) >= self.timing.paste_gap {
                 write("\r")?;
                 self.pasted = None;
                 self.submitted = Some(now);
+                self.retried = false;
             }
         } else if self.ready {
             if let Some(task) = self.task.as_ref() {
                 validate_team_task(task)?;
-                write(&format!("\x1b[200~{task}\x1b[201~"))?;
+                write(&format!("\x1b[200~{TASK_LABEL}{task}\x1b[201~"))?;
                 self.task = None;
                 self.pasted = Some(now);
+            }
+        }
+        // Codex 0.171.0 left a task of 461 characters in its composer after that CR (T27, live: 2 of 2 runs; an Enter a few
+        // seconds later submitted it). A Codex that has not said `working` (`process_codex` clears `submitted`) by
+        // `submit_retry` after the CR gets one more CR, once per task, while its latest state is still idle (an Enter on an
+        // empty composer does nothing; an Enter on a question of Codex answers it: `codex_state`).
+        if self.agent == AgentKind::Codex
+            && !self.retried
+            && self.pasted.is_none()
+            && self.state == Some(CodexOsc::Idle)
+        {
+            if let Some(submitted) = self.submitted {
+                if now.saturating_duration_since(submitted) >= self.timing.submit_retry {
+                    write("\r")?;
+                    self.retried = true;
+                }
             }
         }
         Ok(warn)
@@ -542,6 +571,8 @@ impl TerminalRuntime {
             }
         }
         match startup.advance(Instant::now(), ready, |text| self.pty.write(id, text)) {
+            // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
+            Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
             Ok(false) => {}
             Err(_) => {
@@ -602,7 +633,7 @@ impl TerminalRuntime {
                 })
                 .unwrap();
         }
-        assert_eq!(writes, ["\x1b[200~work\x1b[201~", "\r"]);
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~", "\r"]);
         let mut tracker = ActivityTracker::new(IDLE_AFTER);
         tracker.worker = Some(startup);
         self.advance_worker(id, &mut tracker);
@@ -620,17 +651,21 @@ impl TerminalRuntime {
         let activities = tracker.on_bytes(Instant::now(), bytes);
         // A read can hold hundreds of `OSC 7501` states (8 KB of them is about 420), and each report is a database read
         // and write made while the reader holds the trackers lock: of the states of a read the last is what the terminal
-        // says now, and that one is reported (`process_codex`), with whether a `working` came among them.
+        // says now, and that one is reported (`process_codex`), with whether a `working` and whether a `blocked` came
+        // among them.
         let last = activities
             .iter()
             .rposition(|activity| matches!(activity, Activity::Codex(_)));
-        let worked = activities
-            .iter()
-            .any(|activity| matches!(activity, Activity::Codex(CodexOsc::Working)));
+        let among = |wanted: CodexOsc| {
+            activities
+                .iter()
+                .any(|activity| matches!(activity, Activity::Codex(state) if *state == wanted))
+        };
+        let (worked, blocked) = (among(CodexOsc::Working), among(CodexOsc::Blocked));
         for (at, activity) in activities.into_iter().enumerate() {
             match activity {
                 Activity::Codex(state) if Some(at) == last => {
-                    self.process_codex(id, tracker, state, worked)
+                    self.process_codex(id, tracker, state, worked, blocked)
                 }
                 Activity::Codex(_) => {}
                 activity => self.report_activity(id, activity),
@@ -638,15 +673,16 @@ impl TerminalRuntime {
         }
     }
 
-    /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` whether one of them was
-    /// `working`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they say nothing
-    /// there.
+    /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` and `blocked` whether one of them
+    /// was `working` or `blocked`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they
+    /// say nothing there.
     fn process_codex(
         &self,
         id: &str,
         tracker: &mut ActivityTracker,
         state: CodexOsc,
         worked: bool,
+        blocked: bool,
     ) {
         if !tracker.codex {
             return;
@@ -654,6 +690,7 @@ impl TerminalRuntime {
         let mut report = Some(state);
         let mut took_up = false;
         if let Some(worker) = tracker.worker.as_mut() {
+            worker.codex_state(state, worked, blocked);
             // Codex's first `working` after the task's CR is it taking the task up, as UserPromptSubmit is for Claude.
             // An earlier `working` (its start-up) or any `idle` is not: T24's cap stays the fallback.
             took_up = worked && worker.submitted.take().is_some();
@@ -687,6 +724,15 @@ impl TerminalRuntime {
         let mut worker = WorkerStartup::new(agent, now, *self.team_timing.lock().unwrap());
         worker.ready = true;
         worker.submitted = cr_sent.then_some(now);
+        let tracker = ActivityTracker::for_session(agent, Some(worker));
+        self.trackers.lock().unwrap().insert(id.into(), tracker);
+    }
+
+    /// Test seam: the tracker of a terminal worker of `agent` the way `start` makes it, a moment after the start: not ready,
+    /// no task, nothing said yet.
+    #[cfg(test)]
+    pub(crate) fn test_starting_worker(&self, id: &str, agent: AgentKind) {
+        let worker = WorkerStartup::new(agent, Instant::now(), *self.team_timing.lock().unwrap());
         let tracker = ActivityTracker::for_session(agent, Some(worker));
         self.trackers.lock().unwrap().insert(id.into(), tracker);
     }
@@ -972,33 +1018,14 @@ impl SessionRuntime for TerminalRuntime {
             } else {
                 None
             };
-            let (mut program, args) =
-                terminal_command(session.agent, resume_ref.as_deref(), team.as_ref(), on_path);
-            let override_path = match session.agent {
-                AgentKind::Claude => settings.claude_path.clone(),
-                AgentKind::Codex => settings.codex_path.clone(),
-                AgentKind::Blank => None,
-            };
-            if let Some(path) = override_path {
-                program = path;
-            }
-            let mut spec = PtySpec {
-                program,
-                args,
-                cwd: PathBuf::from(&session.cwd),
-                env: terminal_env(session.agent, account.as_ref()),
-                cols: 80,
-                rows: 24,
-            };
-            super::hooks::spawn::worker_command_spec(
+            let spec = pty_spec(
+                session,
                 &settings,
-                session.agent,
-                &mut spec,
-                matches!(session.team, Some(TeamRole::Worker { .. })),
+                account.as_ref(),
+                resume_ref.as_deref(),
+                team.as_ref(),
+                crate::proc::resolve_program,
             )?;
-            if let Some(team) = team {
-                spec.env.extend(team.env);
-            }
             let worker = matches!(session.team, Some(TeamRole::Worker { .. })).then(|| {
                 WorkerStartup::new(
                     session.agent,
@@ -1082,6 +1109,93 @@ impl SessionRuntime for TerminalRuntime {
 
 fn on_path(program: &str) -> bool {
     crate::proc::resolve_program(program).is_some()
+}
+
+/// The program a PTY starts for an agent: the file the core's own lookup finds, as a full path, or the error of a missing CLI.
+/// portable-pty looks a name up by itself: by the exact name, so on Windows `codex` finds npm's extensionless shell shim (a
+/// text file that CreateProcess cannot start: os error 193) before `codex.cmd`, which the core's lookup knows by PATHEXT
+/// (found by the live team check, M10-T27); then with each extension of PATHEXT, in every entry of PATH, a relative one too
+/// (the folder of the app), and a relative path in the folders of PATH. A program found that way is one the checks of
+/// [`refuse_batch_args`] never saw, so the PTY is never given a bare name, an extensionless one or a relative path (M10-T27
+/// review round 2, S3). A shell is the PTY's to look up.
+fn pty_program(
+    agent: AgentKind,
+    program: String,
+    resolve: impl Fn(&str) -> Option<PathBuf>,
+) -> Result<String> {
+    if agent == AgentKind::Blank {
+        return Ok(program);
+    }
+    resolve(&program)
+        .and_then(|found| std::path::absolute(found).ok())
+        .map(|found| found.to_string_lossy().into_owned())
+        .ok_or_else(|| CoreError::Invalid(CLI_MISSING.into()))
+}
+
+/// What `start` gives the PTY of a session (a seam: the spec is built without starting anything).
+fn pty_spec(
+    session: &Session,
+    settings: &crate::model::Settings,
+    account: Option<&Account>,
+    resume_ref: Option<&str>,
+    team: Option<&TerminalTeamArgs>,
+    resolve: impl Fn(&str) -> Option<PathBuf>,
+) -> Result<PtySpec> {
+    let (program, args) = terminal_command(session.agent, resume_ref, team, on_path);
+    let override_path = match session.agent {
+        AgentKind::Claude => settings.claude_path.clone(),
+        AgentKind::Codex => settings.codex_path.clone(),
+        AgentKind::Blank => None,
+    };
+    // A path of the settings is not searched for; a bare name there is, like the default name (M10-T27 review, S5).
+    let mut spec = PtySpec {
+        program: pty_program(session.agent, override_path.unwrap_or(program), resolve)?,
+        args,
+        cwd: PathBuf::from(&session.cwd),
+        env: terminal_env(session.agent, account),
+        cols: 80,
+        rows: 24,
+    };
+    super::hooks::spawn::worker_command_spec(
+        settings,
+        session.agent,
+        &mut spec,
+        matches!(session.team, Some(TeamRole::Worker { .. })),
+    )?;
+    if session.agent != AgentKind::Blank {
+        // The npm shim of an agent is a `.cmd` that runs `node` through cmd.exe, which looks in the current folder first:
+        // for a worker, its checkout. The user's launch settings do not take this back.
+        spec.env
+            .retain(|(name, _)| !name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH));
+        spec.env
+            .push((crate::proc::NO_CWD_SEARCH.into(), "1".into()));
+        refuse_batch_args(&spec)?;
+    }
+    if let Some(team) = team {
+        spec.env.extend(team.env.iter().cloned());
+    }
+    Ok(spec)
+}
+
+/// The error text (a notice key) of a start that was refused for its arguments: see [`refuse_batch_args`].
+const LAUNCH_ARG_REFUSED: &str = "notice.launch_arg_refused";
+
+/// The error text (a notice key) of an agent that is not found as a file: the one the chat shows too.
+const CLI_MISSING: &str = "notice.cli_missing";
+
+/// cmd.exe reads the command line of a `.cmd` or `.bat` again (BatBadBut), so a program path or an argument with one of its
+/// operators (or a line break, which ends a command) could start a command of its own. Such a program is not started with
+/// such a path or argument: the user changes the folder or the option that holds it, or points the agent's path at an
+/// executable. Windows drops the dots and the spaces that end a name, so `codex.cmd.` is the batch file `codex.cmd`.
+fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
+    let batch = Path::new(spec.program.trim_end_matches(['.', ' ']))
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    let operators = |text: &String| text.contains(['&', '|', '<', '>', '^', '%', '!', '\n', '\r']);
+    if batch && (operators(&spec.program) || spec.args.iter().any(operators)) {
+        return Err(CoreError::Invalid(LAUNCH_ARG_REFUSED.into()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1472,6 +1586,82 @@ mod tests {
 
     // S-TEAM-12
     #[test]
+    fn codex_worker_without_an_idle_gets_one_open_the_terminal_notice() {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    agent: AgentKind::Codex,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let notices = |key: &str| {
+            core.sessions
+                .transcript_tail(&worker.id, 100)
+                .unwrap()
+                .iter()
+                .filter(|row| matches!(&row.event, AgentEvent::Notice { text } if text == key))
+                .count()
+        };
+        let state = || core.sessions.get(&worker.id).unwrap().state;
+        let mut tracker = ActivityTracker::for_session(
+            AgentKind::Codex,
+            Some(WorkerStartup::new(
+                AgentKind::Codex,
+                Instant::now(),
+                TeamTerminalTiming {
+                    codex_notice_after: Duration::ZERO,
+                    ..Default::default()
+                },
+            )),
+        );
+        // No idle OSC and the 20 s are up (the seam): the session needs the user, once, and no trust notice besides it
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        assert_eq!(state(), SessionState::NeedsPermission);
+        assert_eq!(notices("notice.team_open_terminal"), 1);
+        assert_eq!(notices("notice.team_trust"), 0, "one notice, not two");
+        // The user answers the prompt in the terminal; Codex says idle
+        core.terminal.on_output(
+            &worker.id,
+            &mut tracker,
+            b"\x1b]7501;state=idle:app=codex\x1b\\",
+        );
+        assert_eq!(state(), SessionState::WaitingInput);
+        assert_eq!(notices("notice.team_open_terminal"), 1);
+    }
+
+    // S-TEAM-12
+    #[test]
     fn task_is_pasted_not_passed_as_argument() {
         let now = Instant::now();
         let mut startup = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
@@ -1496,7 +1686,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(writes, [(now, format!("\x1b[200~{task}\x1b[201~"))]);
+        assert_eq!(writes, [(now, format!("\x1b[200~Task: {task}\x1b[201~"))]);
         assert!(
             startup.submitted.is_none(),
             "paste alone must not clear delivering"
@@ -1550,9 +1740,9 @@ mod tests {
         let now = Instant::now();
         let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
         startup.task = Some("work".into());
-        for byte in b"\x1b]7501;state=idle\x07" {
-            startup.output(now, &[*byte]);
-        }
+        // the idle state the tracker parsed, and the bytes that carried it
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now, b"\x1b]7501;state=idle\x07");
         startup
             .advance(now, false, |_| panic!("first idle is not ready"))
             .unwrap();
@@ -1569,21 +1759,283 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
-        let mut fallback = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
-        fallback.task = Some("fallback".into());
-        fallback
-            .advance(now + Duration::from_millis(19999), false, |_| {
-                panic!("too early")
-            })
-            .unwrap();
-        fallback
-            .advance(now + Duration::from_secs(20), false, |s| {
-                writes.push(s.to_owned());
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(writes.len(), 2);
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~"]);
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn a_codex_task_that_is_not_taken_up_gets_one_more_enter() {
+        // T27, live: Codex 0.171.0 did not submit a task of 461 characters with the CR 300 ms after the paste (the text
+        // stayed in its composer, 2 of 2 runs), and an Enter some seconds later did. A Codex that has not said `working`
+        // 3 s after the CR gets one more CR, once per task.
+        fn step(startup: &mut WorkerStartup, at: Instant, writes: &mut Vec<String>) {
+            startup
+                .advance(at, true, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        // a Codex that has said idle and is ready for its task
+        let idle_worker = |task: &str| {
+            let mut worker =
+                WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+            worker.ready = true;
+            worker.codex_state(CodexOsc::Idle, false, false);
+            worker.task = Some(task.into());
+            worker
+        };
+        let mut startup = idle_worker("a long task");
+        let mut writes = Vec::new();
+        step(&mut startup, now, &mut writes);
+        step(&mut startup, now + ms(300), &mut writes);
+        assert_eq!(writes, ["\x1b[200~Task: a long task\x1b[201~", "\r"]);
+        step(&mut startup, now + ms(3_299), &mut writes);
+        assert_eq!(writes.len(), 2, "not yet: 3 s after the CR");
+        step(&mut startup, now + ms(3_300), &mut writes);
+        assert_eq!(writes[2], "\r", "one more Enter");
+        for later in [3_400, 10_000, 29_000] {
+            step(&mut startup, now + ms(later), &mut writes);
+        }
+        assert_eq!(writes.len(), 3, "once per task: {writes:?}");
+
+        // A second task of the same worker gets its own one more Enter (the flag is the task's, not the worker's)
+        startup.task = Some("another long task".into());
+        step(&mut startup, now + ms(30_000), &mut writes);
+        step(&mut startup, now + ms(30_300), &mut writes);
+        assert_eq!(writes[3], "\x1b[200~Task: another long task\x1b[201~");
+        assert_eq!(writes[4], "\r");
+        step(&mut startup, now + ms(33_299), &mut writes);
+        assert_eq!(writes.len(), 5, "not yet, for the second task");
+        step(&mut startup, now + ms(33_300), &mut writes);
+        assert_eq!(
+            writes.len(),
+            6,
+            "one more Enter for the second task: {writes:?}"
+        );
+        assert_eq!(writes[5], "\r");
+
+        // A working OSC within the 3 s is the task taken up (`submitted` is cleared): no more Enter
+        let mut taken = idle_worker("task");
+        let mut writes = Vec::new();
+        step(&mut taken, now, &mut writes);
+        step(&mut taken, now + ms(300), &mut writes);
+        taken.submitted = None;
+        taken.taken = true;
+        step(&mut taken, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "taken up: {writes:?}");
+
+        // An Enter on a question of Codex answers it: after the CR, a blocked OSC (alone or with an idle after it in the
+        // same read), or any state but idle, means no second Enter, whatever comes later
+        for (name, state, worked, blocked) in [
+            ("blocked", CodexOsc::Blocked, false, true),
+            (
+                "blocked, then idle in one read",
+                CodexOsc::Idle,
+                false,
+                true,
+            ),
+            ("done", CodexOsc::Done, false, false),
+        ] {
+            let mut asked = idle_worker("task");
+            let mut writes = Vec::new();
+            step(&mut asked, now, &mut writes);
+            step(&mut asked, now + ms(300), &mut writes);
+            asked.codex_state(state, worked, blocked);
+            step(&mut asked, now + ms(9_000), &mut writes);
+            // the user answers it and Codex is idle again: still no second Enter
+            asked.codex_state(CodexOsc::Idle, false, false);
+            step(&mut asked, now + ms(12_000), &mut writes);
+            assert_eq!(writes.len(), 2, "{name}: {writes:?}");
+        }
+        // the state is the latest one: a Codex whose last word is not idle is not sent it either
+        let mut busy = idle_worker("task");
+        let mut writes = Vec::new();
+        step(&mut busy, now, &mut writes);
+        step(&mut busy, now + ms(300), &mut writes);
+        busy.state = Some(CodexOsc::Blocked);
+        step(&mut busy, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "blocked now: {writes:?}");
+
+        // Claude says UserPromptSubmit through its hook: it is not sent a second Enter
+        let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        claude.task = Some("task".into());
+        let mut writes = Vec::new();
+        step(&mut claude, now, &mut writes);
+        step(&mut claude, now + ms(300), &mut writes);
+        step(&mut claude, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "{writes:?}");
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S1)
+    #[test]
+    fn every_task_is_pasted_behind_a_label_for_both_agents() {
+        // A task is pasted as if the user typed it. A first character `!` is shell mode (the command runs outside the
+        // worker's approval mode) and `/` a slash command, in Claude and in Codex; which leading characters a TUI skips
+        // first (a byte order mark and a zero-width space, which Node strips; `trim_start` does not) or reads as an
+        // operator (`&`, `#`, `@`) is not ours to guess: every task is pasted as `Task: ...`, none is refused.
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            for (task, pasted) in [
+                ("!del x", "Task: !del x"),
+                ("/clear", "Task: /clear"),
+                ("  !ls", "Task:   !ls"),
+                ("\n/model", "Task: \n/model"),
+                ("\t!x\nmore", "Task: \t!x\nmore"),
+                ("\u{feff}!x", "Task: \u{feff}!x"),
+                ("\u{200b}/x", "Task: \u{200b}/x"),
+                ("&calc", "Task: &calc"),
+                ("#note", "Task: #note"),
+                ("@file", "Task: @file"),
+                ("Do !x", "Task: Do !x"),
+                ("write the tests", "Task: write the tests"),
+                ("Task: !x", "Task: Task: !x"),
+            ] {
+                let now = Instant::now();
+                let mut startup = WorkerStartup::new(agent, now, TeamTerminalTiming::default());
+                startup.ready = true;
+                startup.task = Some(task.into());
+                let mut writes = Vec::new();
+                startup
+                    .advance(now, true, |text| {
+                        writes.push(text.to_owned());
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(
+                    writes,
+                    [format!("\x1b[200~{pasted}\x1b[201~")],
+                    "{agent:?} {task:?}"
+                );
+            }
+        }
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn codex_readiness_is_the_latest_state_the_tracker_parsed() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        let worker = WorkerStartup::new(
+            AgentKind::Codex,
+            Instant::now(),
+            TeamTerminalTiming::default(),
+        );
+        runtime.trackers.lock().unwrap().insert(
+            "codex".into(),
+            ActivityTracker::for_session(AgentKind::Codex, Some(worker)),
+        );
+        let state = || {
+            runtime.trackers.lock().unwrap()["codex"]
+                .worker
+                .as_ref()
+                .unwrap()
+                .state
+        };
+        // an idle that carries more than the two payloads the old byte match knew, ended by BEL
+        runtime.test_output("codex", b"\x1b]7501;state=idle:app=codex:note=1\x07");
+        assert_eq!(state(), Some(CodexOsc::Idle));
+        // a later working or blocked takes the idle back: the latch does not stick
+        runtime.test_output("codex", b"\x1b]7501;state=working:app=codex\x1b\\");
+        assert_eq!(state(), Some(CodexOsc::Working));
+        runtime.test_output("codex", b"\x1b]7501;state=idle\x07");
+        runtime.test_output(
+            "codex",
+            b"\x1b]7501;state=blocked:app=codex:kind=permission\x07",
+        );
+        assert_eq!(state(), Some(CodexOsc::Blocked));
+        // of several states in one read the last is the state
+        runtime.test_output(
+            "codex",
+            b"\x1b]7501;state=working\x07\x1b]7501;state=idle\x07",
+        );
+        assert_eq!(state(), Some(CodexOsc::Idle));
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn a_working_or_blocked_state_after_an_idle_takes_the_readiness_back() {
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        let mut step = |startup: &mut WorkerStartup, at: Instant| {
+            startup
+                .advance(at, false, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+            writes.len()
+        };
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now, b"redraw");
+        // Codex goes to work again, or asks something, before the quiet is over: quiet alone is not readiness
+        startup.codex_state(CodexOsc::Working, true, false);
+        assert_eq!(step(&mut startup, now + ms(5_000)), 0, "working");
+        startup.codex_state(CodexOsc::Blocked, false, true);
+        assert_eq!(step(&mut startup, now + ms(6_000)), 0, "blocked");
+        // idle again, then the quiet counts from its output
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now + ms(7_000), b"redraw");
+        assert_eq!(step(&mut startup, now + ms(8_499)), 0, "not quiet yet");
+        assert_eq!(step(&mut startup, now + ms(8_500)), 1, "idle and quiet");
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn codex_without_an_idle_is_never_typed_at() {
+        // T27, live: Codex's trust prompt, its update prompt and its hooks panel take whatever is typed, so the blind
+        // keystroke of the 20 s mark is gone: the app says the terminal needs the user (once) and types nothing until
+        // the terminal itself reports idle and has been quiet.
+        fn step(startup: &mut WorkerStartup, at: Instant, writes: &mut Vec<String>) -> bool {
+            startup
+                .advance(at, false, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap()
+        }
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        assert!(!step(&mut startup, now + ms(19_999), &mut writes));
+        assert!(
+            step(&mut startup, now + ms(20_000), &mut writes),
+            "the notice is due at the 20 s mark"
+        );
+        assert!(!step(&mut startup, now + ms(20_500), &mut writes), "once");
+        assert!(!step(&mut startup, now + ms(60_000), &mut writes));
+        assert!(writes.is_empty(), "no keystroke at all: {writes:?}");
+        assert!(startup.task.is_some(), "the task waits");
+
+        // the user answers the prompt; Codex says idle and goes quiet: now the task is pasted
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now + ms(61_000), b"\x1b]7501;state=idle:app=codex\x1b\\");
+        assert!(!step(&mut startup, now + ms(62_499), &mut writes));
+        assert!(writes.is_empty(), "not quiet yet");
+        assert!(!step(&mut startup, now + ms(62_500), &mut writes));
+        assert_eq!(writes, ["\x1b[200~Task: work\x1b[201~"]);
+
+        // Claude has its own 8 s notice and no 20 s one
+        let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        let mut none = Vec::new();
+        assert!(!step(&mut claude, now + ms(7_999), &mut none));
+        assert!(step(&mut claude, now + ms(8_000), &mut none));
+        assert!(
+            !step(&mut claude, now + ms(20_000), &mut none),
+            "one notice"
+        );
     }
 
     // S-TEAM-13
@@ -1800,6 +2252,293 @@ mod tests {
         assert_eq!(
             terminal_command(AgentKind::Blank, None, None, |_| false).0,
             "powershell.exe"
+        );
+    }
+
+    // S-TEAM-12 (M10-T27, live): `codex` on this machine is `codex.cmd` plus an extensionless shim; the PTY must be given
+    // the path the core's PATHEXT-aware lookup finds, never the bare name it would search for by its exact name.
+    #[test]
+    fn a_bare_agent_name_is_resolved_before_the_pty_searches_for_it() {
+        let found = |name: &str| (name == "codex").then(|| PathBuf::from(r"C:\npm\codex.cmd"));
+        assert_eq!(
+            pty_program(AgentKind::Codex, "codex".into(), found).unwrap(),
+            r"C:\npm\codex.cmd"
+        );
+        // not found: the agent is not started (round 2, S3: see the test of that name below)
+        assert_eq!(
+            pty_program(AgentKind::Claude, "claude".into(), found)
+                .unwrap_err()
+                .to_string(),
+            "notice.cli_missing"
+        );
+        // a shell is never looked up here
+        assert_eq!(
+            pty_program(AgentKind::Blank, "codex".into(), found).unwrap(),
+            "codex"
+        );
+    }
+
+    /// Settings whose Codex is the program at `path`.
+    fn codex_at(path: &str) -> crate::model::Settings {
+        crate::model::Settings {
+            codex_path: Some(path.into()),
+            ..Default::default()
+        }
+    }
+
+    /// What the core's lookup says of a path of the settings that is a file (and of nothing else): the path itself.
+    fn is_file(name: &str) -> Option<PathBuf> {
+        name.contains(['\\', '/']).then(|| PathBuf::from(name))
+    }
+
+    fn spec_of(
+        agent: AgentKind,
+        settings: &crate::model::Settings,
+        args: &[&str],
+        resolve: impl Fn(&str) -> Option<PathBuf>,
+    ) -> Result<PtySpec> {
+        let mut session = mk_session("s", SessionMode::Terminal);
+        session.agent = agent;
+        session.team = Some(TeamRole::Worker {
+            lead_id: "lead".into(),
+        });
+        let team = TerminalTeamArgs {
+            args: args.iter().map(|arg| (*arg).into()).collect(),
+            env: vec![("TEAM".into(), "1".into())],
+        };
+        pty_spec(&session, settings, None, None, Some(&team), resolve)
+    }
+
+    // S-TEAM-12 (M10-T27 review, C6 and S5): the PTY is given the program the core resolves, for the default name and for
+    // a bare name in the settings alike; if this fails, `portable-pty` searches PATH by the exact name (os error 193).
+    #[test]
+    fn the_pty_is_given_the_program_the_core_resolves() {
+        let found = |name: &str| {
+            matches!(name, "codex" | "codex.cmd" | "claude")
+                .then(|| PathBuf::from(r"C:\npm\agent.cmd"))
+        };
+        let mut settings = crate::model::Settings::default();
+        let program = |agent, settings: &crate::model::Settings| {
+            spec_of(agent, settings, &[], found).unwrap().program
+        };
+        assert_eq!(program(AgentKind::Codex, &settings), r"C:\npm\agent.cmd");
+        assert_eq!(program(AgentKind::Claude, &settings), r"C:\npm\agent.cmd");
+        // a bare name in the settings is looked up too (S5)
+        settings.codex_path = Some("codex.cmd".into());
+        assert_eq!(program(AgentKind::Codex, &settings), r"C:\npm\agent.cmd");
+        // a path of the settings that is a file stays as it is
+        settings.codex_path = Some(r"D:\tools\codex.exe".into());
+        assert_eq!(
+            spec_of(AgentKind::Codex, &settings, &[], is_file)
+                .unwrap()
+                .program,
+            r"D:\tools\codex.exe"
+        );
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): portable-pty looks a name up itself, by the exact name and with every
+    // extension of PATHEXT, in every entry of PATH, a relative one too (a `.cmd` the checks of the core never saw), and a
+    // relative path in the folders of PATH. So it is never given a bare name, an extensionless one or a relative path: an agent
+    // that is not found as a file is not started, with the error of a missing CLI, and one that is found is a full path.
+    #[test]
+    fn an_agent_that_is_not_found_as_a_file_is_not_started() {
+        let none = |_: &str| None::<PathBuf>;
+        for (agent, settings) in [
+            (AgentKind::Claude, crate::model::Settings::default()),
+            (AgentKind::Codex, crate::model::Settings::default()),
+            (AgentKind::Codex, codex_at("codex.cmd")),
+            (AgentKind::Codex, codex_at("nothing-like-it")),
+            (AgentKind::Codex, codex_at(r"D:\tools\codex.exe")),
+        ] {
+            let refused = spec_of(agent, &settings, &[], none).map(|spec| spec.program);
+            assert_eq!(
+                refused.unwrap_err().to_string(),
+                "notice.cli_missing",
+                "{agent:?} {:?}",
+                settings.codex_path
+            );
+        }
+        // a shell is not an agent: its program is the PTY's to look up, as before
+        let shell = spec_of(AgentKind::Blank, &Default::default(), &[], none).unwrap();
+        assert!(!shell.program.is_empty());
+        // what is found is given as a full path, however the lookup wrote it
+        let relative = |_: &str| Some(PathBuf::from(r"tools\codex.exe"));
+        let program = spec_of(AgentKind::Codex, &codex_at("x"), &[], relative)
+            .unwrap()
+            .program;
+        assert!(Path::new(&program).is_absolute(), "{program}");
+        assert!(program.ends_with(r"\tools\codex.exe"), "{program}");
+    }
+
+    // S-TEAM-12 (M10-T27 review, S3): cmd.exe reads the command line of a `.cmd`/`.bat` again (BatBadBut), so an argument
+    // with one of its operators could start a command of its own: such a start is refused, whatever the case of the
+    // extension and wherever the program came from
+    #[test]
+    fn a_batch_program_is_not_started_with_an_argument_cmd_would_read_as_a_command() {
+        for program in [
+            r"C:\tools\codex.cmd",
+            r"C:\TOOLS\CODEX.CMD",
+            r"C:\tools\wrapper.bat",
+            r"C:\tools\x.Bat",
+        ] {
+            let settings = codex_at(program);
+            for bad in ["&", "|", "<", ">", "^", "%", "!"] {
+                let arg = format!("notify=[\"a{bad}b\"]");
+                let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], is_file);
+                assert_eq!(
+                    refused.map(|spec| spec.args).unwrap_err().to_string(),
+                    "notice.launch_arg_refused",
+                    "{program} with {bad}"
+                );
+            }
+            // what the app passes itself, quotes, brackets, commas, colons, slashes, backslashes and `@`, is fine
+            let fine = r#"notify=["C:\\Windows\\System32\\curl.exe","-s","@C:\\data\\a b\\auth","http://127.0.0.1:1/n/s"]"#;
+            let spec = spec_of(
+                AgentKind::Codex,
+                &settings,
+                &["-a", "on-request", "-c", fine],
+                is_file,
+            )
+            .unwrap();
+            assert_eq!(spec.args.last().map(String::as_str), Some(fine));
+        }
+        // the program that is found, not only the one that is set
+        let found = |name: &str| (name == "codex").then(|| PathBuf::from(r"C:\npm\codex.cmd"));
+        let settings = crate::model::Settings::default();
+        assert!(spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b"], found).is_err());
+        // an executable is started by CreateProcess, which does not read the line again
+        for program in [
+            r"C:\tools\codex.exe",
+            r"C:\tools\codex",
+            r"C:\tools\codex.cmd.exe",
+            r"C:\tools\cmdish",
+        ] {
+            let settings = codex_at(program);
+            assert!(
+                spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b%c!d"], is_file).is_ok(),
+                "{program}"
+            );
+        }
+        // the lead's own launch arguments count (a worker's are ignored): refused for a lead, as set
+        let mut settings = codex_at(r"C:\tools\codex.cmd");
+        settings.agents_launch.codex.args = "--flag=a&b".into();
+        let mut lead = mk_session("l", SessionMode::Terminal);
+        lead.agent = AgentKind::Codex;
+        lead.team = Some(TeamRole::Lead);
+        let refused = pty_spec(&lead, &settings, None, None, None, is_file).map(|spec| spec.args);
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "notice.launch_arg_refused"
+        );
+        assert!(spec_of(AgentKind::Codex, &settings, &[], is_file).is_ok());
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): the program is held to the rule of its arguments: cmd.exe reads its path again
+    // too (a folder named `a&b` is a command for it), and a line break ends a command
+    #[test]
+    fn a_batch_program_with_an_operator_in_its_own_path_is_not_started() {
+        for program in [
+            r"C:\a&b\codex.cmd",
+            r"C:\100%\codex.cmd",
+            r"C:\a^b\x.bat",
+            r"C:\a!b\x.cmd",
+        ] {
+            let refused = spec_of(AgentKind::Codex, &codex_at(program), &[], is_file);
+            assert_eq!(
+                refused.map(|spec| spec.program).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{program}"
+            );
+        }
+        // an executable's path may hold them: CreateProcess does not read it again
+        for program in [r"C:\a&b\codex.exe", r"C:\100%\codex"] {
+            assert!(
+                spec_of(AgentKind::Codex, &codex_at(program), &[], is_file).is_ok(),
+                "{program}"
+            );
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3): Windows drops the dots and the spaces that end a name, so `codex.cmd.` is the
+    // batch file `codex.cmd` for CreateProcess; the check reads the extension the same way
+    #[test]
+    fn a_dot_or_a_space_after_the_extension_does_not_hide_a_batch_file() {
+        let spec = |program: &str| PtySpec {
+            program: program.into(),
+            args: vec!["-c".into(), "x=a&b".into()],
+            cwd: PathBuf::from("."),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        for program in [
+            r"C:\npm\codex.cmd.",
+            r"C:\npm\codex.cmd ",
+            r"C:\npm\codex.bat. .",
+            r"C:\npm\CODEX.CMD..",
+        ] {
+            assert_eq!(
+                refuse_batch_args(&spec(program)).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{program:?}"
+            );
+        }
+        // an executable whose name only holds the letters, with or without those characters at its end, is not one
+        for program in [
+            r"C:\npm\codex.cmd.exe",
+            r"C:\npm\codex.cmd.exe.",
+            r"C:\npm\mycmd ",
+        ] {
+            assert!(refuse_batch_args(&spec(program)).is_ok(), "{program:?}");
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, S3)
+    #[test]
+    fn a_line_break_in_an_argument_of_a_batch_program_is_refused() {
+        let settings = codex_at(r"C:\tools\codex.cmd");
+        for bad in ["\n", "\r", "\r\n"] {
+            let arg = format!("x=a{bad}b");
+            let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], is_file);
+            assert_eq!(
+                refused.map(|spec| spec.args).unwrap_err().to_string(),
+                "notice.launch_arg_refused",
+                "{bad:?}"
+            );
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review, S3): the npm shim of an agent runs `node` through cmd.exe, which looks in the current
+    // folder first, the worker's checkout; this variable stops that. A shell is not an agent: it keeps its own rules.
+    #[test]
+    fn an_agent_terminal_never_looks_in_its_own_folder_for_programs() {
+        const NAME: &str = "NoDefaultCurrentDirectoryInExePath";
+        let found = |_: &str| Some(PathBuf::from(r"C:\npm\agent.exe"));
+        let mut settings = crate::model::Settings::default();
+        // the user's own launch settings do not take it back
+        settings.agents_launch.claude.env =
+            vec![("nodefaultcurrentdirectoryinexepath".into(), "0".into())];
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            let spec = spec_of(agent, &settings, &[], found).unwrap();
+            let values: Vec<_> = spec
+                .env
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(NAME))
+                .collect();
+            assert_eq!(values, [&(NAME.to_owned(), "1".to_owned())], "{agent:?}");
+            assert!(
+                spec.env.contains(&("TEAM".into(), "1".into())),
+                "the team's own is kept"
+            );
+        }
+        let shell = spec_of(AgentKind::Blank, &settings, &[], found).unwrap();
+        assert!(
+            shell
+                .env
+                .iter()
+                .all(|(name, _)| !name.eq_ignore_ascii_case(NAME)),
+            "{:?}",
+            shell.env
         );
     }
 

@@ -660,7 +660,11 @@ fn missing_program_reports_error() {
     assert!(items
         .iter()
         .any(|i| matches!(i.event, AgentEvent::Exited { code: None, .. })));
-    assert!(items.iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("definitely-not-a-program-xyz.exe"))));
+    // an agent that is not found as a file is not started (M10-T27 review round 2, S3): the PTY is never given its name
+    // to search for, so the error is the one of a missing CLI
+    assert!(items.iter().any(
+        |i| matches!(&i.event, AgentEvent::Error { message } if message == "notice.cli_missing")
+    ));
 }
 
 #[test]

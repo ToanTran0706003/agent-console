@@ -1158,8 +1158,12 @@ fn codex_lead_gets_endpoint_args_and_env_only_for_its_child() {
         .and_then(|rest| rest.strip_suffix("/mcp\""))
         .unwrap_or_else(|| panic!("{args:?}"));
     let port: u16 = url.parse().unwrap();
-    assert_eq!(args.len(), 8);
+    // five `-c` pairs: url, enabled (M10-T27 P3), token variable, approval mode, timeout
+    assert_eq!(args.len(), 10);
     assert_eq!(args[0], "-c");
+    assert!(args
+        .iter()
+        .any(|arg| arg == "mcp_servers.ac_team.enabled=true"));
     assert_eq!(env.len(), 1);
     assert_eq!(env[0].0, "AC_TEAM_TOKEN");
     assert_eq!(env[0].1.len(), 64);
