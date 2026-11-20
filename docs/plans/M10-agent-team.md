@@ -1272,6 +1272,6 @@ live_team: check (c) PASS: one notice that the project's Codex config has an ac_
 
 ### Task M10-T28 (L): Closeout
 
-- [ ] Every S-TEAM gap line removed; `node scripts/traceability.mjs --check` green.
-- [ ] PROGRESS.md and ROADMAP ticked.
-- [ ] CEO re-runs `npm run check`.
+- [x] Every S-TEAM gap line removed; `node scripts/traceability.mjs --check` green.
+- [x] PROGRESS.md and ROADMAP ticked.
+- [ ] CEO re-runs `npm run check` (merge gate of T28 runs it; CEO ticks).
