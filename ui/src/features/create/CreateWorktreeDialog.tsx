@@ -18,6 +18,8 @@ import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
 import { Tooltip } from "../../ui/Tooltip";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
+import { CAN_SLEEP, runningWorkers } from "../sidebar/SessionMenu";
+import { BUSY } from "../sidebar/SleepConfirm";
 import { defaultBase, resolveSmart } from "./smart";
 import { composing } from "../../ui/hotkeys";
 import "./create.css";
@@ -107,6 +109,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const cliBlocked = missingCli && mode === "chat";
   const siblings = Object.values(sessions).filter(s => s.project_id === project?.id);
   const parentId = siblings.some(s => s.id === parentPick) ? parentPick : "";
+  // S-TEAM-14: a team runs while its lead can sleep and either works or has a worker that can sleep. Read from the sessions: no team call
+  const otherTeams = !blank && team ? siblings.filter(s => s.team?.role === "lead" && CAN_SLEEP.includes(s.state) && (BUSY.includes(s.state) || runningWorkers(sessions, s.id).length > 0)).length : 0;
 
   // the branches of the repo, for the Branch from chip and the suggestions
   const [loaded, setLoaded] = useState<{ repoId: string; list: string[] } | null>(null);
@@ -505,6 +509,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 <div className={team ? "cw-help" : "sr-only"} id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
               </div>
             ) : null}
+            <div role="status" className="cw-warn">{otherTeams > 0 ? <><Icon name="alert" size={14} />{t("create.otherTeam", { n: otherTeams })}</> : null}</div>
           </div>
 
           <button type="button" className="btn btn-ghost btn-sm cw-adv" aria-expanded={advanced} aria-controls={`${uid}-adv`} onClick={() => setAdvanced(a => !a)}>

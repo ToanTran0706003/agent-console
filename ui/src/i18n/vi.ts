@@ -986,4 +986,10 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "team.stopLead.description": "Các worker đang chạy sẽ dừng cùng phiên chính. Chọn Không để chỉ dừng phiên chính.",
   "team.stopLead.yes": "Có",
   "team.stopLead.no": "Không",
+  // M10-T19: a lead's counts, the fold of its workers, the second-team warning
+  "team.counts": "{n} worker · {m} cần bạn",
+  "team.countsQuiet": "{n} worker",
+  "team.foldMore": "+{n} worker",
+  "team.foldLess": "Ẩn bớt worker",
+  "create.otherTeam": "Dự án này đang có {n} nhóm khác chạy",
 };

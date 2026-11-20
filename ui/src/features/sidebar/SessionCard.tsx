@@ -8,7 +8,7 @@ import { useSettings } from "../../state/settings";
 import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
-import { stateKey, statusVisual } from "./status";
+import { stateKey, statusVisual, teamLine, type TeamCounts } from "./status";
 import "./cards.css";
 
 /** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
@@ -48,6 +48,8 @@ export function SessionCard(props: {
   showProject?: boolean;
   /** How many sessions are nested under this one in the list it is drawn in. */
   childCount?: number;
+  /** A team lead's counts (`teamCounts`): its second line, its name and its tooltip say them. */
+  team?: TeamCounts;
   layout: "detailed" | "compact";
   selected?: boolean;
   onSelectionAnchor?(card: HTMLButtonElement): void;
@@ -66,10 +68,11 @@ export function SessionCard(props: {
   const slug = branch.split("/").at(-1) ?? "";
   const titleSlug = s.title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 40).replace(/-$/, "");
   const redundant = slug !== "" && slug === titleSlug;
-  const otherMeta = Boolean(project || s.ticket || s.note || childCount || badge?.logged || badge?.not_logged || badge?.tried);
+  const counts = props.team ? teamLine(t, props.team) : null;
+  const otherMeta = Boolean(project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
   const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
-  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}`;
+  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}`;
 
   function menuFromKeyboard(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
@@ -144,6 +147,7 @@ export function SessionCard(props: {
               </span></Tooltip>
             ) : null}
             {childCount > 0 ? <span className="wmeta">{t("sidebar.children", { n: childCount })}</span> : null}
+            {counts ? <span className="wteam">{counts}</span> : null}
           </span>
         ) : null}
       </span>
@@ -153,21 +157,38 @@ export function SessionCard(props: {
   );
 }
 
+/** A row of the sidebar's list; `lead` is the lead this worker sits under (S-TEAM-14), not set for any other row. */
+export type CardRow = { session: Session; child: boolean; depth: number; lead?: string };
+
 /**
  * The list as the sidebar draws it: each session followed by its children (and theirs) that are in the list, the
- * children flagged to be indented. A session whose parent is not in the list (deleted, hidden, finished) is top level.
+ * children flagged to be indented. A worker is a child of its lead when that is in the list too, in the same project, and
+ * the worker has no listed parent of its own. A session whose parent is not in the list (deleted, hidden, finished) is top level.
  */
-export function cardTree(list: Session[]): { session: Session; child: boolean; depth: number }[] {
-  const listed = new Set(list.map(s => s.id));
-  const out: { session: Session; child: boolean; depth: number }[] = [];
+export function cardTree(list: Session[]): CardRow[] {
+  const byId = new Map(list.map(s => [s.id, s]));
+  /** Where a session hangs: its `parent_id`, else its lead. */
+  const up = (s: Session): { id: string; lead: boolean } | null => {
+    if (s.parent_id && byId.has(s.parent_id)) return { id: s.parent_id, lead: false };
+    const lead = s.team?.role === "worker" ? byId.get(s.team.lead_id) : undefined;
+    return lead && lead.project_id === s.project_id ? { id: lead.id, lead: true } : null;
+  };
+  const kids = new Map<string, { session: Session; lead: boolean }[]>();
+  const tops: Session[] = [];
+  for (const s of list) {
+    const at = up(s);
+    if (at) kids.set(at.id, [...(kids.get(at.id) ?? []), { session: s, lead: at.lead }]);
+    else tops.push(s);
+  }
+  const out: CardRow[] = [];
   const seen = new Set<string>();
-  const walk = (s: Session, depth: number) => {
+  const walk = (s: Session, depth: number, lead?: string) => {
     if (seen.has(s.id)) return;
     seen.add(s.id);
-    out.push({ session: s, child: depth > 0, depth });
-    for (const c of list) if (c.parent_id === s.id) walk(c, depth + 1);
+    out.push({ session: s, child: depth > 0, depth, ...(lead ? { lead } : {}) });
+    for (const c of kids.get(s.id) ?? []) walk(c.session, depth + 1, c.lead ? s.id : undefined);
   };
-  for (const s of list) if (!s.parent_id || !listed.has(s.parent_id)) walk(s, 0);
+  for (const s of tops) walk(s, 0);
   for (const s of list) walk(s, 0); // only a parent cycle leaves anything here: show it rather than lose it
   return out;
 }

@@ -51,10 +51,15 @@
 .ns.branch-only .w2 { flex: 1; }
 .wmeta { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .wpj { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+/* a lead's "n worker · m cần bạn": the branch beside it gives way first (it has flex: 1 from a zero basis), then this ellipsizes */
+.wteam { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .w2 > .tooltip-trigger:has(.wmeta-icon) { flex: none; }
 .wmeta-icon { display: inline-flex; flex: none; width: 12px; }
 .ns.child { position: relative; width: calc(100% - var(--thread-depth) * 12px); margin-left: calc(var(--thread-depth) * 12px); }
 .ns.child::before { content: ""; position: absolute; top: 0; bottom: 50%; left: -6px; width: 4px; border-bottom: 1px solid var(--sidebar-border); border-left: 1px solid var(--sidebar-border); border-bottom-left-radius: 4px; }
+/* "+k worker": inset like the worker cards above it (`.ns.child`), its text in line with their titles */
+.team-fold.btn { width: calc(100% - var(--thread-depth) * 12px); margin-left: calc(var(--thread-depth) * 12px); justify-content: flex-start; padding-left: var(--space-6); font-weight: 400; color: var(--muted-foreground); }
+.team-fold.btn:hover { color: var(--foreground); }
 .srx { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .wgh { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
 .wgh b { width: 24px; overflow: hidden; font-weight: 500; font-variant-numeric: tabular-nums; }
