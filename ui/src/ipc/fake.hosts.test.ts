@@ -89,6 +89,20 @@ test("fake_host_update_rejects_bad_folders_and_changes_nothing", async () => {
   await expect(api.hostUpdate("ssh:nope", { enabled: false })).rejects.toThrow(/not found/);
 });
 
+// S-VM-8: this computer is always on (the core refuses the same patch); any other host can be switched off.
+test("fake_host_update_keeps_this_computer_on", async () => {
+  const api = new FakeApi();
+  await expect(api.hostUpdate("local", { enabled: false })).rejects.toThrow(/always on/);
+  await expect(api.hostUpdate("local", { enabled: false, work_root: null })).rejects.toThrow(/always on/);
+  expect((await api.hostsList()).find(h => h.id === "local")?.enabled).toBe(true);
+  // switching it on, or leaving it alone, is not a change
+  await expect(api.hostUpdate("local", { enabled: true })).resolves.toMatchObject({ id: "local", enabled: true });
+  await expect(api.hostUpdate("local", {})).resolves.toMatchObject({ id: "local", enabled: true });
+  // a distro or a remote host is the user's to switch off
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true });
+  await expect(api.hostUpdate("wsl:Ubuntu", { enabled: false })).resolves.toMatchObject({ id: "wsl:Ubuntu", enabled: false });
+});
+
 // S-VM-8
 test("fake_ssh_aliases", async () => {
   const api = new FakeApi();

@@ -686,7 +686,7 @@ export class FakeApi implements Api {
     return structuredClone(host);
   }
 
-  /** The core's `HostService::update`: all of the patch or none of it; this computer has no work folder. */
+  /** The core's `HostService::update`: all of the patch or none of it; this computer has no work folder and is always on. */
   async hostUpdate(id: string, patch: HostPatch): Promise<Host> {
     this.log("hostUpdate", id, patch);
     const folder = patch.work_root;
@@ -696,6 +696,7 @@ export class FakeApi implements Api {
     const host = this.seed.hosts.find(h => h.id === id);
     if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
     if (host.kind === "local" && typeof folder === "string") throw new Error("this computer has no work folder");
+    if (host.kind === "local" && patch.enabled === false) throw new Error("this computer is always on");
     if (patch.enabled !== undefined) host.enabled = patch.enabled;
     if (folder !== undefined) host.work_root = folder;
     return structuredClone(host);

@@ -60,6 +60,10 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 fn migrations() -> Migrations<'static> {
+    // Append only. The schema version is the POSITION of an entry in this vec, not the number in its file name (there
+    // is no 0016 and no 0018): a database that has run N entries is at version N. A later migration (for example the
+    // former 0018 of rust/db-r3-tools) goes AFTER 0019, at the end, with the next free number; put before it, it would
+    // be skipped by every database that already ran 0019, and 0019 would run again.
     Migrations::new(vec![
         M::up(include_str!("migrations/0001_init.sql")),
         M::up(include_str!("migrations/0002_ledger.sql")),
@@ -120,6 +124,7 @@ mod tests {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
+    // S-VM-8
     // M11-T14: `hosts.kind` has a CHECK that allows only 'local' and 'wsl' and SQLite cannot change a CHECK, so the table
     // is rebuilt, while `sessions.host_id` refers to it. A database as the installed app has it must come out with
     // every host and session, the same foreign keys and the new columns empty.

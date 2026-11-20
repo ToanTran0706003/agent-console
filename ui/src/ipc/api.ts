@@ -151,7 +151,7 @@ export interface Api {
   hostsAddSsh(alias: string): Promise<Host>;
   /** Adds a Docker container as a host (`docker:<name>`); the same rules as the alias. */
   hostsAddDocker(container: string): Promise<Host>;
-  /** Enables or disables a host, sets (`work_root: "/abs/path"`) or clears (`null`) its work folder; a key left out stays. Rejects a work folder that is not an absolute POSIX path, and any folder for this computer. */
+  /** Enables or disables a host, sets (`work_root: "/abs/path"`) or clears (`null`) its work folder; a key left out stays. Rejects a work folder that is not an absolute POSIX path, any folder for this computer, and switching this computer off (it is always on). */
   hostUpdate(id: string, patch: HostPatch): Promise<Host>;
   /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
   sshAliases(): Promise<string[]>;

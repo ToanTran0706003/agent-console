@@ -312,8 +312,9 @@ impl HostService {
     }
 
     /// Enables or disables a host and sets (`Some(Some(path))`) or clears (`Some(None)`) its work folder; a field the
-    /// patch leaves out stays. The folder must be an absolute POSIX path (`valid_work_root`), and this computer has none.
-    /// All of the patch or none of it: it is checked before anything is written, and written by one statement.
+    /// patch leaves out stays. The folder must be an absolute POSIX path (`valid_work_root`). This computer has no work
+    /// folder and is always on, so a patch that gives it one or switches it off is refused. All of the patch or none of
+    /// it: it is checked before anything is written, and written by one statement.
     pub fn update(&self, id: &str, patch: HostPatch) -> Result<Host> {
         let HostPatch { enabled, work_root } = patch;
         if let Some(Some(folder)) = &work_root {
@@ -325,10 +326,15 @@ impl HostService {
             }
         }
         let host = self.get(id)?;
-        if host.kind == HostKind::Local && matches!(work_root, Some(Some(_))) {
-            return Err(CoreError::Invalid(
-                "this computer has no work folder".into(),
-            ));
+        if host.kind == HostKind::Local {
+            if matches!(work_root, Some(Some(_))) {
+                return Err(CoreError::Invalid(
+                    "this computer has no work folder".into(),
+                ));
+            }
+            if enabled == Some(false) {
+                return Err(CoreError::Invalid("this computer is always on".into()));
+            }
         }
         self.db.conn().execute(
             "UPDATE hosts SET enabled = COALESCE(?2, enabled), \
@@ -377,6 +383,7 @@ mod tests {
         text.encode_utf16().flat_map(u16::to_le_bytes).collect()
     }
 
+    // S-VM-8
     // The hand-written form of `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`: an alias that starts with `-` would become an ssh
     // option (`-oProxyCommand=...`), and the rest is what no shell, argument list or file name should ever see.
     #[test]
@@ -686,6 +693,50 @@ mod tests {
         assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
     }
 
+    // S-VM-8
+    // This computer is always on (lead ruling): no patch disables `local`, and the refusal changes nothing. Any other
+    // host can still be switched off.
+    #[test]
+    fn host_update_keeps_this_computer_on() {
+        let svc = service();
+        let off = HostPatch {
+            enabled: Some(false),
+            work_root: None,
+        };
+        let off_and_clear = HostPatch {
+            enabled: Some(false),
+            work_root: Some(None),
+        };
+        for patch in [off.clone(), off_and_clear] {
+            let err = svc.update("local", patch).unwrap_err();
+            let CoreError::Invalid(text) = &err else {
+                panic!("expected Invalid, got {err:?}");
+            };
+            assert!(
+                text.contains("always on") && !text.contains("not implemented"),
+                "{text}"
+            );
+            assert!(
+                host(&svc, "local").enabled,
+                "a refused patch changes nothing"
+            );
+        }
+
+        // switching it on, or leaving it alone, is not a change
+        let on = HostPatch {
+            enabled: Some(true),
+            work_root: Some(None),
+        };
+        assert!(svc.update("local", on).unwrap().enabled);
+        assert!(svc.update("local", HostPatch::default()).unwrap().enabled);
+
+        // a distro or a remote host is the user's to switch off
+        svc.detect_with(Some(utf16le("Ubuntu\r\n"))).unwrap();
+        assert!(!svc.update("wsl:Ubuntu", off.clone()).unwrap().enabled);
+        svc.add_ssh("box").unwrap();
+        assert!(!svc.update("ssh:box", off).unwrap().enabled);
+    }
+
     // The patch crosses IPC as JSON: only an explicit `null` clears the folder.
     #[test]
     fn host_patch_json_null_clears_the_folder() {
@@ -750,6 +801,7 @@ mod tests {
         "last.one",
     ];
 
+    // S-VM-8
     // Host lines only: no wildcard, no negation, no other keyword, no option-shaped name; each name once, in order.
     #[test]
     fn ssh_config_aliases_only() {
