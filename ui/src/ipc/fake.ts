@@ -16,6 +16,7 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
@@ -115,6 +116,26 @@ function repoNameFromUrl(url: string): string | null {
 /** Mirror of the core's check: not empty, no `<>:"/\|?*` or control characters, not ending in a dot. */
 function validProjectName(name: string): boolean {
   return name !== "" && !name.endsWith(".") && !/[<>:"/\\|?*\u0000-\u001f]/.test(name);
+}
+
+/** Mirror of `hosts::valid_target` in `crates/ac-core/src/hosts/mod.rs`: `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` for an SSH alias or a container name. */
+function validTarget(target: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/.test(target);
+}
+
+/**
+ * Mirror of `valid_work_root` in the same file: an absolute POSIX path of at most 4096 bytes, no control character, no
+ * `..` segment, and not the root itself (`/`, `//`, `/.`).
+ */
+function validWorkRoot(folder: string): boolean {
+  const segments = folder.split("/");
+  return (
+    folder.startsWith("/") &&
+    new TextEncoder().encode(folder).length <= 4096 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(folder) &&
+    !segments.includes("..") &&
+    segments.some(segment => segment !== "" && segment !== ".")
+  );
 }
 
 /**
@@ -640,6 +661,51 @@ export class FakeApi implements Api {
   async hostsDetect(): Promise<Host[]> {
     this.log("hostsDetect");
     return structuredClone(this.seed.hosts);
+  }
+
+  /** The core's `HostService::add_ssh`: the same alias rule, the same duplicate check, nothing contacted. */
+  async hostsAddSsh(alias: string): Promise<Host> {
+    this.log("hostsAddSsh", alias);
+    return this.addRemoteHost("ssh", "SSH alias", alias);
+  }
+
+  async hostsAddDocker(container: string): Promise<Host> {
+    this.log("hostsAddDocker", container);
+    return this.addRemoteHost("docker", "container name", container);
+  }
+
+  private addRemoteHost(kind: "ssh" | "docker", what: string, target: string): Host {
+    // like the core, never repeat a refused name (it may hold a control character)
+    if (!validTarget(target)) {
+      throw new Error(`not a valid ${what}: use 1 to 64 letters, digits, '.', '_', '@' or '-', starting with a letter or digit`);
+    }
+    const id = `${kind}:${target}`;
+    if (this.seed.hosts.some(h => h.id === id)) throw new Error(`${what} ${target} is already a host`);
+    const host: Host = { id, kind, name: target, distro: null, enabled: true, target, work_root: null };
+    this.seed.hosts.push(host);
+    return structuredClone(host);
+  }
+
+  /** The core's `HostService::update`: all of the patch or none of it; this computer has no work folder and is always on. */
+  async hostUpdate(id: string, patch: HostPatch): Promise<Host> {
+    this.log("hostUpdate", id, patch);
+    const folder = patch.work_root;
+    if (typeof folder === "string" && !validWorkRoot(folder)) {
+      throw new Error("a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes");
+    }
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local" && typeof folder === "string") throw new Error("this computer has no work folder");
+    if (host.kind === "local" && patch.enabled === false) throw new Error("this computer is always on");
+    if (patch.enabled !== undefined) host.enabled = patch.enabled;
+    if (folder !== undefined) host.work_root = folder;
+    return structuredClone(host);
+  }
+
+  /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */
+  async sshAliases(): Promise<string[]> {
+    this.log("sshAliases");
+    return [...this.seed.sshAliases];
   }
 
   /** The same checks as the Rust `ProjectService::update`: all of the patch or none of it. */
