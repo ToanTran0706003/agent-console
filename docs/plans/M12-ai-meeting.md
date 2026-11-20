@@ -750,7 +750,7 @@ Rules:
   `fresh` rebuild.
 - A prompt over 128 KiB is `PromptError::TooBig`, never cut. Inline text: 16 KiB per file, 48 KiB per prompt; the rest by path.
 
-- [ ] **Failing tests** (`tests/meeting_rounds.rs`; they assert the built text, not state labels):
+- [x] **Failing tests** (`tests/meeting_rounds.rs`; they assert the built text, not state labels):
   - `// S-MEET-3` `round_one_prompt_never_contains_peer_output` (the other peer complete, partial, failed, and after a retry),
     `round_one_prompt_has_only_its_own_role`;
   - `// S-MEET-4` `round_two_prompts_share_one_snapshot`, `both_peers_are_dispatched_together_each_round`,
@@ -763,7 +763,7 @@ Rules:
   - `// S-MEET-14` `prompt_over_128_kib_is_an_error_not_truncated`, `inline_text_caps_are_16_kib_each_and_48_in_all`;
   - `// S-MEET-8` `untrusted_text_stays_inside_its_fence`, `a_fence_found_in_quoted_text_is_replaced`.
   They fail because there is no moderator or prompt.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_rounds`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_rounds`; `npm run check`.
 
 **Review:** read the built prompts for round 1 after a retry and a rebuild; the other peer's text appears nowhere.
 
