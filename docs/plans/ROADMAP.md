@@ -173,7 +173,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T16 Preflight theo máy chủ
 - [ ] M11-T17 Git + worktree trên máy chủ (`git::Runner`)
 - [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại (review bảo mật)
-- [ ] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1) (review bảo mật)
+- [x] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1) (review bảo mật)
 - [ ] M11-T20 Mở trong VS Code Remote + Terminal nhanh (review bảo mật)
 - [ ] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
 - [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng

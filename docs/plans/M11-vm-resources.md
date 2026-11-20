@@ -683,13 +683,13 @@ S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhos
 - SSH: through a forward bound to 127.0.0.1 that ends with the app;
 - Docker: published ports only.
 
-- [ ] **Failing tests:** (`// S-VM-12`)
+- [x] **Failing tests:** (`// S-VM-12`)
   - `parse_ss_ltn`;
   - `forward_binds_loopback_only`;
   - `forward_in_job`;
   - `fake_port_forward_loopback` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `port_forward` returns a local port number for
     127.0.0.1, and `port_forward_stop` resolves).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- parse_ss_ltn forward_binds_loopback_only forward_in_job`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- parse_ss_ltn forward_binds_loopback_only forward_in_job`;
   `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 **Review:** security (the forward binds 127.0.0.1 only); the forward process sits inside `JobGuard`.
