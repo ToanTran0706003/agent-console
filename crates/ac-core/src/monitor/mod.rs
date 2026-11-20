@@ -1,7 +1,7 @@
 //! The resource monitor (ARCHITECTURE §13): what a computer is doing right now.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -64,37 +64,48 @@ pub struct SessionUsage {
 
 const MIB: u64 = 1024 * 1024;
 
-/// Each job's CPU total (100 ns ticks) and when it was read: what the next reading is measured against.
-pub(crate) type CpuMarks = HashMap<String, (u64, Instant)>;
+/// What each key was last measured at: its CPU total (100 ns ticks), when it was read, and the percent that reading
+/// showed.
+pub(crate) type CpuMarks = HashMap<String, (u64, Instant, f32)>;
+
+/// A mark younger than this is neither measured against nor replaced: several UI windows or concurrent calls then read
+/// the same number, and a call that carries an older time cannot write an older mark over a newer one.
+const MIN_SPAN: Duration = Duration::from_secs(1);
 
 /// One [`SessionUsage`] per reading of `raw`, in its order (S-VM-4). The key of a reading is its terminal key or its
-/// session id; [`by_session`] turns keys into sessions.
+/// session id; [`by_session`] turns keys into sessions. `busy` names the keys that exist but could not be read this
+/// time.
 ///
 /// CPU is the share of the WHOLE computer, like `Sample::cpu_pct` (Task Manager style): the CPU time the tree used since
 /// its mark, over the wall time since then times the logical `cores`, clamped to 0..=100. A key with no mark (first
-/// sight), a clock that did not move, and a total that went backwards (a new job under the same key) read 0.0. `marks`
-/// ends holding exactly the keys of `raw` at `now`, so what is gone is forgotten.
+/// sight) and a total that went backwards (a new job under the same key) read 0.0. A mark younger than `MIN_SPAN` is
+/// left as it is and the percent it showed is read again. `marks` ends holding the keys of `raw` and `busy`: what is
+/// gone is forgotten, what was only busy is not.
 pub(crate) fn session_usage(
     marks: &mut CpuMarks,
     now: Instant,
     cores: u32,
     raw: Vec<(String, JobUsage)>,
+    busy: &[String],
 ) -> Vec<SessionUsage> {
     let cores = f64::from(cores.max(1));
-    let mut next = CpuMarks::with_capacity(raw.len());
-    let rows = raw
-        .into_iter()
+    marks.retain(|key, _| busy.contains(key) || raw.iter().any(|(read, _)| read == key));
+    raw.into_iter()
         .map(|(session_id, job)| {
-            let cpu_pct = marks.get(&session_id).map_or(0.0, |&(cpu, at)| {
-                let wall_ticks = now.saturating_duration_since(at).as_nanos() as f64 / 100.0;
-                let used_ticks = job.cpu_100ns.saturating_sub(cpu) as f64;
-                if wall_ticks > 0.0 {
-                    (used_ticks * 100.0 / (wall_ticks * cores)).clamp(0.0, 100.0) as f32
-                } else {
+            let cpu_pct = match marks.get(&session_id).copied() {
+                Some((_, at, pct)) if now.saturating_duration_since(at) < MIN_SPAN => pct,
+                Some((cpu, at, _)) => {
+                    let wall_ticks = now.saturating_duration_since(at).as_nanos() as f64 / 100.0;
+                    let used_ticks = job.cpu_100ns.saturating_sub(cpu) as f64;
+                    let pct = (used_ticks * 100.0 / (wall_ticks * cores)).clamp(0.0, 100.0) as f32;
+                    marks.insert(session_id.clone(), (job.cpu_100ns, now, pct));
+                    pct
+                }
+                None => {
+                    marks.insert(session_id.clone(), (job.cpu_100ns, now, 0.0));
                     0.0
                 }
-            });
-            next.insert(session_id.clone(), (job.cpu_100ns, now));
+            };
             SessionUsage {
                 session_id,
                 cpu_pct,
@@ -102,9 +113,7 @@ pub(crate) fn session_usage(
                 processes: job.processes,
             }
         })
-        .collect();
-    *marks = next;
-    rows
+        .collect()
 }
 
 /// One row per session, sorted by id (S-VM-4). A chat session's shell terminal (`<id>:shell`, see
@@ -265,13 +274,20 @@ mod tests {
         for (what, cores, wall_s, cpu_s, want) in table {
             let mut marks = CpuMarks::new();
             let before = 7 * TICKS_PER_SEC;
-            session_usage(&mut marks, t0, cores, vec![("a".into(), job(before, 0, 1))]);
+            session_usage(
+                &mut marks,
+                t0,
+                cores,
+                vec![("a".into(), job(before, 0, 1))],
+                &[],
+            );
             let used = (cpu_s * TICKS_PER_SEC as f64) as u64;
             let rows = session_usage(
                 &mut marks,
                 t0 + Duration::from_secs(wall_s),
                 cores,
                 vec![("a".into(), job(before + used, 0, 1))],
+                &[],
             );
             assert_eq!(rows.len(), 1, "{what}");
             assert_eq!(rows[0].cpu_pct, want, "{what}");
@@ -283,12 +299,14 @@ mod tests {
             t0,
             4,
             vec![("a".into(), job(9 * TICKS_PER_SEC, 0, 1))],
+            &[],
         );
         let rows = session_usage(
             &mut marks,
             t0 + Duration::from_secs(5),
             4,
             vec![("a".into(), job(TICKS_PER_SEC, 0, 1))],
+            &[],
         );
         assert_eq!(rows[0].cpu_pct, 0.0, "a total that went backwards");
     }
@@ -308,6 +326,7 @@ mod tests {
                 ("a".into(), job(one_core(10), 3 * (1 << 20) + 5, 2)),
                 ("b".into(), job(one_core(10), 0, 1)),
             ],
+            &[],
         );
         // the first sight: 0.0; the memory is MiB rounded down; the rows keep the order they came in
         assert_eq!(rows, [row("a", 0.0, 3, 2), row("b", 0.0, 0, 1)]);
@@ -319,6 +338,7 @@ mod tests {
                 ("a".into(), job(one_core(15), 1 << 20, 1)),
                 ("c".into(), job(one_core(99), 0, 1)),
             ],
+            &[],
         );
         assert_eq!(rows, [row("a", 25.0, 1, 1), row("c", 0.0, 0, 1)]);
         let mut kept: Vec<_> = marks.keys().cloned().collect();
@@ -330,9 +350,71 @@ mod tests {
             at(10),
             4,
             vec![("b".into(), job(one_core(500), 0, 1))],
+            &[],
         );
         assert_eq!(rows, [row("b", 0.0, 0, 1)]);
         assert_eq!(marks.len(), 1);
+    }
+
+    // S-VM-4: two calls less than a second apart (several UI windows, concurrent calls) read the same CPU % and leave
+    // the mark where it was, so a call that carries an older time cannot write an older mark over a newer one.
+    #[test]
+    fn session_cpu_is_not_measured_twice_within_a_second() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let secs = |s: u64| s * TICKS_PER_SEC;
+        let mut marks = CpuMarks::new();
+        let mut read = |now: Instant, cpu: u64| {
+            session_usage(&mut marks, now, 4, vec![("a".into(), job(cpu, 0, 1))], &[])[0].cpu_pct
+        };
+        assert_eq!(read(at(0), secs(10)), 0.0, "first sight");
+        assert_eq!(read(at(5_000), secs(15)), 25.0, "one of 4 cores over 5 s");
+        // 0.4 s later, a second window asks: the same 25 %, not what 0.4 s of a jumping total would say
+        assert_eq!(read(at(5_400), secs(99)), 25.0, "too soon to measure again");
+        // a call that read earlier and arrives late: the same 25 %, and its older time is not written as the mark
+        assert_eq!(read(at(4_000), secs(1)), 25.0, "an older call");
+        // 2 s after the mark of 5 s, measured against that mark: 8 CPU seconds over 2 s of 4 cores
+        assert_eq!(read(at(7_000), secs(23)), 100.0, "the mark was left alone");
+    }
+
+    // S-VM-4: a key that exists but could not be read this time (its agent was busy) keeps its mark: the next reading
+    // is measured against it, the key is not new again.
+    #[test]
+    fn session_usage_keeps_the_mark_of_a_busy_key() {
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        let secs = |s: u64| s * TICKS_PER_SEC;
+        let mut marks = CpuMarks::new();
+        let both = vec![
+            ("a".into(), job(secs(10), 0, 1)),
+            ("b".into(), job(secs(10), 0, 1)),
+        ];
+        session_usage(&mut marks, at(0), 4, both, &[]);
+        // b is busy: no row for it, but its mark stays; c was never seen and is not kept by that
+        let rows = session_usage(
+            &mut marks,
+            at(5),
+            4,
+            vec![("a".into(), job(secs(15), 0, 1))],
+            &["b".into()],
+        );
+        assert_eq!(rows, [row("a", 25.0, 0, 1)]);
+        let mut kept: Vec<_> = marks.keys().cloned().collect();
+        kept.sort();
+        assert_eq!(kept, ["a", "b"], "b is busy, not gone");
+        // b is read again 10 s after its mark: 10 CPU seconds over 10 s of 4 cores
+        let rows = session_usage(
+            &mut marks,
+            at(10),
+            4,
+            vec![("b".into(), job(secs(20), 0, 1))],
+            &[],
+        );
+        assert_eq!(
+            rows,
+            [row("b", 25.0, 0, 1)],
+            "measured against the old mark"
+        );
     }
 
     // S-VM-4: a chat session's shell terminal counts for the session; a sign-in terminal belongs to no session.

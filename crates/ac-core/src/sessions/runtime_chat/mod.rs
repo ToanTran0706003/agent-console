@@ -416,11 +416,12 @@ impl ChatRuntime {
             .cloned()
     }
 
-    /// What each running agent's whole process tree uses now, by session id (S-VM-4). An agent that does not run, or
-    /// whose process is in no job, is not listed. The registry lock is held to copy the list only. An agent whose handle
-    /// is busy is skipped for this reading, never waited for: a send holds the handle for up to 30 s while a Codex
-    /// thread starts, and one slow session must not stall the reading of all the others.
-    pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
+    /// What each running agent's whole process tree uses now, by session id (S-VM-4), and apart the ids of the agents
+    /// that could not be read because their handle was busy. An agent that does not run, or whose process is in no job,
+    /// is in neither list. The registry lock is held to copy the list only. A busy handle is skipped for this reading,
+    /// never waited for: a send holds it for up to 30 s while a Codex thread starts, and one slow session must not stall
+    /// the reading of all the others. The caller keeps the CPU marks of the busy ones: they exist, they were not read.
+    pub(crate) fn usage_all(&self) -> (Vec<(String, crate::proc::JobUsage)>, Vec<String>) {
         let agents: Vec<_> = self
             .handles
             .lock()
@@ -428,17 +429,22 @@ impl ChatRuntime {
             .iter()
             .map(|(id, agent)| (id.clone(), agent.clone()))
             .collect();
-        agents
+        let mut busy = Vec::new();
+        let read = agents
             .into_iter()
             .filter_map(|(id, agent)| {
                 let handle = match agent.handle.try_lock() {
                     Ok(handle) => handle,
                     Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                    Err(std::sync::TryLockError::WouldBlock) => return None,
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        busy.push(id);
+                        return None;
+                    }
                 };
                 Some((id, handle.as_ref()?.usage()?))
             })
-            .collect()
+            .collect();
+        (read, busy)
     }
 
     pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
@@ -1360,7 +1366,7 @@ mod lifecycle_tests {
     fn usage_all_reads_the_process_tree_of_a_running_agent() {
         for kind in [AgentKind::Claude, AgentKind::Codex] {
             let dir = tempfile::tempdir().unwrap();
-            let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+            let core = Arc::new(Core::open(dir.path(), RecordingSink::new()).unwrap());
             let project = core
                 .projects
                 .add(AddProjectInput {
@@ -1386,6 +1392,7 @@ mod lifecycle_tests {
                 let found = core
                     .chat
                     .usage_all()
+                    .0
                     .into_iter()
                     .find(|(id, _)| *id == session.id);
                 if let Some((_, usage)) = found {
@@ -1403,27 +1410,46 @@ mod lifecycle_tests {
             );
 
             // A send can hold the handle for up to 30 s (it waits for a Codex thread): the reading skips that agent, it
-            // does not wait for it.
+            // does not wait for it, and names it, so that its CPU mark is kept (it exists, it was just not read).
+            core.monitor_sessions();
+            assert!(
+                core.session_cpu.lock().unwrap().contains_key(&session.id),
+                "{kind:?}: no mark after a reading"
+            );
             let busy = core.chat.agent(&session.id);
             let held = busy.handle.lock().unwrap();
             let (done, listed) = std::sync::mpsc::channel();
-            let chat = core.chat.clone();
+            let reader = core.clone();
             std::thread::spawn(move || {
-                let _ = done.send(chat.usage_all());
+                let _ = done.send((reader.chat.usage_all(), reader.monitor_sessions()));
             });
-            let while_busy = listed
+            let ((read, skipped), rows) = listed
                 .recv_timeout(Duration::from_secs(5))
                 .unwrap_or_else(|_| panic!("{kind:?}: the reading waited for a busy agent"));
             assert!(
-                while_busy.iter().all(|(id, _)| *id != session.id),
-                "{kind:?}: {while_busy:?}"
+                read.iter().all(|(id, _)| *id != session.id),
+                "{kind:?}: {read:?}"
+            );
+            assert_eq!(
+                skipped,
+                std::slice::from_ref(&session.id),
+                "{kind:?}: the busy agent is named"
+            );
+            assert!(
+                rows.iter().all(|row| row.session_id != session.id),
+                "{kind:?}: {rows:?}"
+            );
+            assert!(
+                core.session_cpu.lock().unwrap().contains_key(&session.id),
+                "{kind:?}: the busy agent lost its mark"
             );
             drop(held);
 
             core.chat.sleep(&session.id).unwrap();
+            let (read, skipped) = core.chat.usage_all();
             assert!(
-                core.chat.usage_all().is_empty(),
-                "{kind:?}: a stopped agent has no usage"
+                read.is_empty() && skipped.is_empty(),
+                "{kind:?}: a stopped agent has no usage: {read:?} {skipped:?}"
             );
         }
     }

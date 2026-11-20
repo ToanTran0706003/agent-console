@@ -69,7 +69,7 @@ use usage::UsageTracker;
 /// and other services can hold clones of the ones they need.
 pub struct Core {
     monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
-    /// The CPU total of each job at the last `monitor_sessions` call.
+    /// The CPU total of each job at the last `monitor_sessions` call that measured it, and the percent it showed.
     session_cpu: Mutex<monitor::CpuMarks>,
     pub db: Arc<Db>,
     pub accounts: Arc<AccountService>,
@@ -154,9 +154,11 @@ impl Core {
     /// 5 s while it is visible. The registries are read first, and the CPU marks are locked only for the arithmetic, so no
     /// terminal, agent or Core lock is held across a job query.
     pub fn monitor_sessions(&self) -> Vec<monitor::SessionUsage> {
-        let now = std::time::Instant::now();
         let mut raw = self.pty.usage_all();
-        raw.extend(self.chat.usage_all());
+        let (agents, busy) = self.chat.usage_all();
+        raw.extend(agents);
+        // taken after the readings: a mark is never dated before the total it holds was read
+        let now = std::time::Instant::now();
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
         let rows = monitor::session_usage(
             &mut self
@@ -166,6 +168,7 @@ impl Core {
             now,
             cores,
             raw,
+            &busy,
         );
         monitor::by_session(rows)
     }

@@ -113,7 +113,7 @@ mod job_query {
 
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_MORE_DATA};
     use windows_sys::Win32::System::JobObjects::{
-        JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+        IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
         QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
         JOBOBJECT_BASIC_PROCESS_ID_LIST,
     };
@@ -158,7 +158,7 @@ mod job_query {
             cpu_100ns: ticks(user).saturating_add(ticks(kernel)),
             ram_bytes: process_ids(job, FIRST_IDS)
                 .into_iter()
-                .filter_map(working_set)
+                .filter_map(|pid| working_set(job, pid))
                 .fold(0, u64::saturating_add),
             processes,
         })
@@ -234,10 +234,10 @@ mod job_query {
     }
 
     /// The working set of process `pid` in bytes; `None` when it cannot be opened (it ended, or it is not ours to
-    /// read): such a process is skipped.
-    // ponytail: a page shared by two processes counts in both; a pid that a new process took between the list and this
-    // open would be read as ours (microseconds apart). Count exactly with IsProcessInJob if either ever shows.
-    fn working_set(pid: u32) -> Option<u64> {
+    /// read) or is not in `job`: a pid that ended and was taken by a new process between the list and this open is not
+    /// ours either. Such a process is skipped.
+    // ponytail: a page shared by two processes counts in both. Count exactly if it ever shows.
+    pub(super) fn working_set(job: RawHandle, pid: u32) -> Option<u64> {
         // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
@@ -245,6 +245,12 @@ mod job_query {
         }
         // SAFETY: `process` is a live handle that nothing else owns; OwnedHandle closes it once.
         let process = unsafe { OwnedHandle::from_raw_handle(process) };
+        let mut inside = 0;
+        // SAFETY: both handles are live (`job` is its caller's) and `inside` is a writable BOOL.
+        let asked = unsafe { IsProcessInJob(process.as_raw_handle(), job, &mut inside) };
+        if asked == 0 || inside == 0 {
+            return None;
+        }
         let mut counters = PROCESS_MEMORY_COUNTERS {
             cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
             ..Default::default()
@@ -676,21 +682,21 @@ pub(crate) mod tests {
             )
         };
         assert!(asked != 0 && in_job != 0, "the child is not in the job");
-        // The job also holds a console host for each of the two: at least the root and the child.
+        // The job also holds a console host for each of the two: at least the root and the child. The CPU time is part
+        // of what is waited for: a process that has just started may not have used any yet.
         let deadline = Instant::now() + Duration::from_secs(15);
         let usage = loop {
             let usage = job.usage();
-            if let Some(usage) = usage.filter(|u| u.processes >= 2) {
+            if let Some(usage) = usage.filter(|u| u.processes >= 2 && u.cpu_100ns > 0) {
                 break usage;
             }
             assert!(
                 Instant::now() < deadline,
-                "the job never counted the root and its child; last reading: {usage:?}"
+                "the job never counted the root and its child with CPU time; last reading: {usage:?}"
             );
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(usage.ram_bytes > 0, "{usage:?}");
-        assert!(usage.cpu_100ns > 0, "{usage:?}");
 
         // Closing the job ends the whole tree and leaves nothing to read.
         assert!(job.close());
@@ -730,6 +736,28 @@ pub(crate) mod tests {
         let all = job_query::process_ids(raw, 1);
         assert!(all.len() >= 2, "{all:?}");
         assert!(all.contains(&root.id()), "the root is in the list: {all:?}");
+        drop(job);
+        let _ = root.wait();
+    }
+
+    // S-VM-4: a pid the job lists is read only if that process is still in the job: a pid that ended and was taken by a
+    // new process between the list and the open is not ours.
+    #[cfg(windows)]
+    #[test]
+    fn working_set_skips_a_process_that_is_not_in_the_job() {
+        use std::os::windows::io::AsRawHandle;
+        let (_dir, mut root, job, child) = held_tree();
+        let raw = job.handle.as_ref().unwrap().as_raw_handle();
+        let member = job_query::working_set(raw, child);
+        assert!(
+            member.is_some_and(|bytes| bytes > 0),
+            "a member: {member:?}"
+        );
+        let stranger = job_query::working_set(raw, std::process::id());
+        assert!(
+            stranger.is_none(),
+            "this process is in no such job: {stranger:?}"
+        );
         drop(job);
         let _ = root.wait();
     }
