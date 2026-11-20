@@ -82,7 +82,7 @@ const action = (key: string, name: RegExp) => within(tile(key)).getByRole("butto
 const stop = () => within(stage()).getByRole("button", { name: "Dừng cả nhóm" });
 const armed = () => within(stage()).getByRole("button", { name: "Bấm lần nữa để dừng" });
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
-const failedWorkers: Worker[] = [{ state: "error", transcript: [error()] }, { state: "working" }];
+const failedWorkers = (): Worker[] => [{ state: "error", transcript: [error()] }, { state: "working" }]; // fresh per test: FakeApi appends to the transcript it is given
 function shortWindow() {
   const original = window.matchMedia;
   vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-height: 799px)"
@@ -112,7 +112,7 @@ test("limit_line_and_stop_all_two_step", async () => {
 // T17-02
 // S-TEAM-11
 test.each(["retry", "switch", "skip"])("failed_worker_card_retry_switch_skip: %s", async path => {
-  const { api, user, unmount } = await teamApp({ workers: failedWorkers });
+  const { api, user, unmount } = await teamApp({ workers: failedWorkers() });
   expect(within(tile("worker0")).getByText("Lỗi")).toBeInTheDocument();
   expect(await within(tile("worker0")).findByText("API Error: quota exceeded")).toBeInTheDocument();
   for (const name of [/^Chạy lại:/, /^Đổi sang Codex:/, /^Bỏ qua:/]) {
@@ -322,6 +322,7 @@ test("header_only_on_the_lead_tile_and_worker_composer_is_private", async () => 
   expect(useUi.getState().currentSessionId).toBe(lead.id);
   expect(stage().querySelector(".team-header")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" })).toBeInTheDocument();
+  api.sessions.find(s => s.id === "worker0")!.team = { role: "worker", lead_id: "missing" }; // sessionOpen emits the fake's own copy
   act(() => {
     const worker = useSessions.getState().byId.worker0!;
     useSessions.getState().upsert({ ...worker, team: { role: "worker", lead_id: "missing" } });
@@ -427,7 +428,7 @@ describe("worker tile permission risk", () => {
 // T17-20
 // S-TEAM-11
 test("failed_card_actions_survive_double_click_and_errors", async () => {
-  const { api, user } = await teamApp({ workers: failedWorkers });
+  const { api, user } = await teamApp({ workers: failedWorkers() });
   let finish!: (session: Session) => void;
   const retry = vi.spyOn(api, "teamWorkerRetry").mockImplementationOnce(() => new Promise(done => { finish = done; }));
   await user.dblClick(action("worker0", /^Chạy lại:/));
@@ -447,7 +448,7 @@ test("failed_card_actions_survive_double_click_and_errors", async () => {
 // T17-21
 // S-TEAM-11
 test("failed_controls_stay_when_the_worker_is_selected", async () => {
-  const { api, user } = await teamApp({ workers: failedWorkers });
+  const { api, user } = await teamApp({ workers: failedWorkers() });
   await user.click(select("worker0"));
   for (const name of [/^Chạy lại/, /^Đổi sang Codex/, /^Bỏ qua/]) {
     expect(within(stage()).getAllByRole("button", { name })).toHaveLength(1);
@@ -555,7 +556,7 @@ test("team_view_is_read_on_open_and_follows_events", async () => {
 // S-TEAM-3
 test("compact_window_hides_tile_actions_and_header_wraps", async () => {
   shortWindow();
-  await teamApp({ workers: failedWorkers });
+  await teamApp({ workers: failedWorkers() });
   expect(strip()).toHaveClass("team-strip-chips");
   expect(tile("worker0").querySelector(".team-tile-actions")).not.toBeNull();
   expect(rule(css, ".team-strip-chips .team-tile-actions")).toMatch(/display:\s*none/);
