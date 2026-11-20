@@ -41,7 +41,7 @@ Cập nhật 17/11/2026. Trạng thái: **62/62 task của M0–M9 đã xong**, 
 ### Còn mở (đã biết, chưa làm)
 
 1. Gửi tin / thử lại cho worker dạng terminal chưa hỗ trợ ("terminal worker: not supported yet").
-2. Ba chỗ khởi chạy agent chưa đặt `NoDefaultCurrentDirectoryInExePath` (`commit_message.rs`, `ledger/draft.rs`, `login.rs`): cần vá trước khi phát hành cho người mở repo lạ (shim npm có thể chạy `node` nằm trong thư mục dự án).
+2. ~~Ba chỗ khởi chạy agent chưa đặt `NoDefaultCurrentDirectoryInExePath` (`commit_message.rs`, `ledger/draft.rs`, `login.rs`): cần vá trước khi phát hành cho người mở repo lạ (shim npm có thể chạy `node` nằm trong thư mục dự án).~~ Đã vá (rust/harden-exe-path): ba chỗ trên + probe auth/health, cmd.exe đường dẫn tuyệt đối, đường dẫn CLI tương đối bị từ chối.
 3. Codex 0.171: Enter đầu sau khi dán task dài bị mất. App gửi thêm đúng một Enter khi trạng thái OSC cuối là idle. Nguyên nhân chưa rõ.
 4. Chưa đo được Codex có báo idle khi đang hiện bảng cập nhật/hooks hay không.
 5. notify của Codex đến sau mốc 3 s thì `team_wait any` không coi là tin mới. notify đến trước OSC done thì worker hiện "xong" sau 3 s.
@@ -49,6 +49,7 @@ Cập nhật 17/11/2026. Trạng thái: **62/62 task của M0–M9 đã xong**, 
 7. Việc phát hiện server `ac_team` trong config Codex là quét chữ, không parse TOML.
 8. Người dùng đặt `windows.sandbox = "elevated"` mà tài khoản sandbox của Codex bị tắt (như máy này): worker Codex gặp hộp thoại thiết lập của Codex.
 9. Một chương trình chạy trong terminal Codex có thể in OSC 7501 giả. Ảnh hưởng chỉ ở worker đó và nhóm của nó (`team_wait` báo xong, tự ngủ sau 60 s).
+10. Script setup/archive của dự án (`sessions/hooks/worktree.rs` `script_command`) chạy trong worktree chưa đặt `NoDefaultCurrentDirectoryInExePath` — để sau (đổi hành vi script của người dùng; review bảo mật: không phải must_fix).
 
 ## Ghi chú vận hành
 
