@@ -21,10 +21,11 @@ const notes: Partial<Record<ActionKind, string>> = { codex: "team.codexOpenBig",
 /**
  * What a worker's tile offers besides being opened: a failed worker is retried, switched or skipped, one the app closed
  * resumes, and a permission it asks is answered. Everything else (running, done, stopped by you) has no buttons.
- * A terminal worker that needs you is answered in its terminal, so its tile says to open it (`notes`) instead: `codex` for
- * every ask of a Codex worker, `trust` for the folder trust notice of either agent, which wins over any request. Only a Claude
- * terminal worker's request is still answered inline. The notice stays in the transcript for good: `trust` holds only while
- * the worker needs you.
+ * A terminal worker that needs you is answered in its terminal, so its tile says to open it (`notes`) instead: `trust` for
+ * the folder trust notice of either agent, which comes first; `codex` for every ask of a worker that is not Claude, and for
+ * any worker whose newest notice says the core could not tell it was ready (`notice.team_open_terminal`: the app sends no
+ * key to a terminal). Only a Claude terminal worker's request is still answered inline. A notice stays in the transcript
+ * for good: both hold only while the worker needs you.
  */
 export function actionKind(session: Session | undefined, peek: SessionPeek | undefined): ActionKind | null {
   if (session?.team?.role !== "worker") return null;
@@ -32,7 +33,8 @@ export function actionKind(session: Session | undefined, peek: SessionPeek | und
   if (session.state === "sleeping" && peek?.last_notice === "notice.team_app_closed") return "resume";
   if (session.state !== "needs_permission") return null;
   if (session.mode !== "terminal") return "permission";
-  return peek?.last_notice === "notice.team_trust" ? "trust" : session.agent === "codex" ? "codex" : "permission";
+  if (peek?.last_notice === "notice.team_trust") return "trust";
+  return peek?.last_notice === "notice.team_open_terminal" || session.agent !== "claude" ? "codex" : "permission";
 }
 
 /**

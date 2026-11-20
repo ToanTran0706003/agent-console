@@ -111,7 +111,9 @@ export function MeetingView({ leadId }: { leadId: string }) {
         : <>
           {/* the worker in the big tile keeps the buttons its tile had: they sit above its chat */}
           {worker && workerId ? <WorkerActions key={worker.key} stage member={worker} session={sessions[workerId]} peek={peeks[workerId]}
-            onDone={() => stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()} /> : null}
+            // the focus goes home: the message box, or in the terminal form (no message box) the terminal's own input
+            onDone={() => (stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")
+              ?? stage.current?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea"))?.focus()} /> : null}
           <ChatView sessionId={selected?.sessionId ?? leadId}
             composerLabel={worker ? t("team.workerPlaceholder", { n: worker.ordinal ?? 0 }) : undefined} />
         </>}

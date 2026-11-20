@@ -107,6 +107,10 @@ test("codex_tile_says_open_big", async () => {
   expect(useUi.getState().currentSessionId).toBe("worker0");
   await user.click(within(stage()).getByRole("button", { name: "Về phiên chính" }));
   expect(within(tile("worker0")).queryByText("Cần bạn · mở ô lớn để trả lời"), "Codex terminal tile must say open big").toBeInTheDocument();
+  // the tile's own button is described by the line, so a screen reader hears it (also when the compact strip hides it)
+  const line = within(tile("worker0")).getByText("Cần bạn · mở ô lớn để trả lời");
+  expect(line.id, "the line needs an id to be described by").not.toBe("");
+  expect(select("worker0")).toHaveAttribute("aria-describedby", line.id);
 });
 
 // GUARD: terminal Claude already allows low-risk requests and opens the selected terminal.
@@ -165,6 +169,34 @@ test("codex_tile_has_no_inline_answer", async () => {
   expect(within(tile("worker0")).queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
 });
 
+// Review round 1: only a Claude terminal worker has an Allow path; any other agent is answered in its terminal.
+test("non_claude_terminal_worker_has_no_inline_answer", async () => {
+  await teamApp({ workers: [{ agent: "blank", state: "needs_permission", transcript: [permission("npm test")] }] });
+  const small = within(tile("worker0"));
+  expect(small.getByText("Bash npm test")).toBeInTheDocument();
+  expect(small.queryByText("Cần bạn · mở ô lớn để trả lời"), "a non-Claude terminal tile must say open big").toBeInTheDocument();
+  expect(small.queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+  expect(small.queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
+});
+
+// S-TEAM-12
+// Review round 1: Codex showed no ready signal for 20 s and the app sends it no key, so the core says "open the terminal".
+test("open_terminal_notice_tile_opens_big", async () => {
+  await teamApp({ workers: [{ state: "needs_permission", transcript: [permission("npm test"), notice("notice.team_open_terminal", 2)] }] });
+  const small = within(tile("worker0"));
+  expect(small.getByText("Bash npm test")).toBeInTheDocument();
+  expect(small.queryByText("Cần bạn · mở ô lớn để trả lời"), "the open-terminal notice must make the tile say open big").toBeInTheDocument();
+  expect(small.queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+  expect(small.queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
+});
+
+// GUARD: a notice stays in the transcript for good; a worker that has gone on shows neither line.
+test.each(["notice.team_trust", "notice.team_open_terminal"])("terminal_notice_line_only_while_it_needs_you: %s", async text => {
+  await teamApp({ workers: [{ state: "working", transcript: [notice(text)] }] });
+  expect(within(tile("worker0")).queryByText(/Mở để xác nhận thư mục|Cần bạn · mở ô lớn để trả lời/)).toBeNull();
+  expect(select("worker0")).not.toHaveAttribute("aria-describedby");
+});
+
 // GUARD: risky and unknown Claude permissions already open the worker without answering inline.
 test.each(["risky", "unknown"] as const)("risky_claude_terminal_tile_opens_instead: %s", async risk => {
   const { api, user } = await teamApp({ unknownPeek: risk === "unknown", workers: [{ state: "needs_permission",
@@ -193,4 +225,26 @@ test.each([
     transcript: kind === "trust" ? [notice("notice.team_trust")] : [] }] });
   act(() => setLanguage("en"));
   expect(within(tile("worker0")).queryByText(text), `terminal tile must show English label: ${text}`).toBeInTheDocument();
+});
+
+// Review round 1: this form has no message box, so the card above a worker's terminal gives the focus back to the terminal.
+test("stage_card_returns_focus_to_the_terminal", async () => {
+  term.open.mockImplementation((host: HTMLElement) => {
+    const input = document.createElement("textarea"); // xterm's own input, where its focus() lands
+    input.className = "xterm-helper-textarea";
+    host.append(input);
+  });
+  try {
+    const { api, user } = await teamApp({ onWorker: "worker0", workers: [{ state: "error",
+      transcript: [item({ type: "error", message: "API Error: quota exceeded" })] }] });
+    let finish!: (session: Session) => void;
+    vi.spyOn(api, "teamWorkerRetry").mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    await user.click(within(stage()).getByRole("button", { name: /^Chạy lại/ }));
+    await act(async () => finish(useSessions.getState().byId.worker0!));
+    const input = stage().querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(input, "the terminal must have its input").not.toBeNull();
+    expect(input, "the focus must go to the terminal").toHaveFocus();
+  } finally {
+    term.open.mockReset();
+  }
 });
