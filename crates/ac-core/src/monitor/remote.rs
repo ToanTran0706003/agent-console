@@ -8,7 +8,8 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Child, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -574,13 +575,13 @@ pub(crate) fn read_probe(
 pub(crate) const PROBE_INTERVAL_S: u32 = 10;
 
 /// How a probe process is asked what it exited with.
-type ExitCode = Box<dyn FnMut() -> Option<i32> + Send>;
+type AskExit = Box<dyn FnMut() -> Option<i32> + Send>;
 
 /// A running probe process: its stdout and the way to end it. Dropping it ends the process and what it started.
 pub(crate) struct ProbeChild {
     stdout: Option<Box<dyn Read + Send>>,
     stop: Option<Box<dyn FnOnce() + Send>>,
-    exit: Option<ExitCode>,
+    exit: Option<AskExit>,
 }
 
 impl ProbeChild {
@@ -592,14 +593,15 @@ impl ProbeChild {
         }
     }
 
-    // red stubs of M11-T15 (SSH probing): what the process exited with
-    pub(crate) fn with_exit(mut self, exit: ExitCode) -> Self {
+    /// The way to ask the process what it exited with (`ssh` exits 255 when it could not connect).
+    pub(crate) fn with_exit(mut self, exit: AskExit) -> Self {
         self.exit = Some(exit);
         self
     }
 
+    /// What the process exited with: `None` while it runs, and for a process that cannot tell.
     pub(crate) fn exit_code(&mut self) -> Option<i32> {
-        None
+        self.exit.as_mut().and_then(|ask| ask())
     }
 
     /// The pipe to read the blocks from; once.
@@ -630,9 +632,12 @@ pub(crate) fn spawn_probe(program: impl AsRef<OsStr>, args: &[OsString]) -> io::
         proc::kill_tree(&mut child);
         return Err(io::Error::other("the probe has no stdout"));
     };
+    let child = Arc::new(Mutex::new(child));
+    let asked = Arc::clone(&child);
     Ok(ProbeChild::new(
         Box::new(stdout),
         Box::new(move || {
+            let mut child = child.lock().unwrap_or_else(PoisonError::into_inner);
             // closing the job ends the process and what it started; without a job, `taskkill /T` does
             if job.close() {
                 let _ = child.wait();
@@ -640,11 +645,30 @@ pub(crate) fn spawn_probe(program: impl AsRef<OsStr>, args: &[OsString]) -> io::
                 proc::kill_tree(&mut child);
             }
         }),
-    ))
+    )
+    .with_exit(Box::new(move || exit_code_of(&asked))))
+}
+
+/// What a probe process exited with. The pipe of a process that ended closes a moment before Windows says so, so a
+/// process that is still there is asked again for 100 ms; after that it is taken to run on (`None`).
+fn exit_code_of(child: &Mutex<Child>) -> Option<i32> {
+    for _ in 0..10 {
+        let asked = child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_wait();
+        match asked {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// The probe process of `host` (see [`probe_argv`]). Starts a WSL distro if it is stopped: only for a distro that
-/// [`may_probe`] allowed. A row that `host_argv` refuses is an `InvalidInput` error and starts nothing.
+/// [`may_probe`] allowed. An SSH host is reached with `BatchMode=yes`: ssh never asks for a password or a passphrase,
+/// and this app reads no credential file. A row that `host_argv` refuses is an `InvalidInput` error and starts nothing.
 pub(crate) fn spawn_host_probe(host: &Host) -> io::Result<ProbeChild> {
     let (program, args) = probe_argv(host).map_err(|_| {
         io::Error::new(io::ErrorKind::InvalidInput, "not a host that can be probed")

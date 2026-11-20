@@ -1,5 +1,5 @@
 //! Local monitor sampling, bounded history, resource alerts and watch leases, and the probe processes of watched
-//! WSL hosts (S-VM-7).
+//! WSL and SSH hosts (S-VM-7).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::remote::{self, Debounce, ProbeChild, RemoteReading};
 use super::{local, pdh, pdh::PdhReading, Alert, DiskUsage, HostSnapshot, HostState, Sample};
-use crate::model::Host as HostRow;
+use crate::model::{Host as HostRow, HostKind};
 use crate::settings_blocks::TeamSettings;
 
 const CAPACITY: usize = 720;
@@ -124,7 +124,7 @@ struct State {
     ring: Ring,
     latest: Option<HostSnapshot>,
     leases: WatchLeases,
-    /// By host id (`wsl:<distro>`).
+    /// By host id (`wsl:<distro>`, `ssh:<alias>`).
     remote: BTreeMap<String, RemoteEntry>,
 }
 
@@ -152,12 +152,13 @@ impl State {
         });
     }
 
-    /// The `--running` reads say the distro is stopped: no numbers, "stopped".
-    fn set_remote_stopped(&mut self, host_id: &str) {
+    /// No numbers, one word: "stopped" (the `--running` reads say so) or "unreachable" (ssh could not connect). The
+    /// first block of a probe takes the word back.
+    fn set_remote_state(&mut self, host_id: &str, state: HostState) {
         let entry = self.remote.entry(host_id.into()).or_default();
         entry.snapshot = Some(HostSnapshot {
             host_id: host_id.into(),
-            state: HostState::Stopped,
+            state,
             sample: None,
             per_core: Vec::new(),
             disks: Vec::new(),
@@ -286,6 +287,8 @@ struct Running {
     /// Set when the probe is ended: a reader that could not be joined in time (and so outlives it) publishes nothing
     /// after that.
     ended: Arc<AtomicBool>,
+    /// Set by the reader at the first block: the connection worked.
+    seen: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -295,6 +298,7 @@ impl Running {
             reader,
             child,
             ended,
+            ..
         } = self;
         ended.store(true, Ordering::SeqCst);
         drop(child);
@@ -312,6 +316,10 @@ struct Host {
     probe: Option<Running>,
     /// A probe starts only after more `--running` reads than this: set when one ended or could not start.
     restart_after: u64,
+    /// SSH, which has no `--running` reads: the next try is not before this, and the probes in a row that ended or
+    /// failed to start without showing a block.
+    retry_at: Option<Instant>,
+    fails: u32,
 }
 
 impl Host {
@@ -323,6 +331,8 @@ impl Host {
             fed: false,
             probe: None,
             restart_after: 0,
+            retry_at: None,
+            fails: 0,
         }
     }
 
@@ -331,6 +341,46 @@ impl Host {
             running.stop(limit);
         }
         self.restart_after = reads;
+    }
+
+    /// SSH: the probe ended, or did not start, at `now`. The next try waits 10 s after a probe that showed a block (a
+    /// good connection that dropped), else twice as long as the wait before: 20 s, 40 s, up to 320 s. A host that is
+    /// down, or that refuses the key, is never asked in a loop.
+    fn retry_later(&mut self, now: Instant, seen: bool) {
+        self.fails = if seen { 0 } else { (self.fails + 1).min(5) };
+        self.retry_at = Some(now + Duration::from_secs(10 << self.fails));
+    }
+
+    /// An SSH probe ended by itself. 255 is what `ssh` exits with when it could not connect or lost the connection
+    /// (`BatchMode` never asks anything): the host is "unreachable". Any other end leaves no numbers and no word.
+    fn ssh_ended(&mut self, now: Instant, state: &Mutex<State>, limit: Duration) {
+        let Some(mut running) = self.probe.take() else {
+            return;
+        };
+        let code = running.child.exit_code();
+        let seen = running.seen.load(Ordering::SeqCst);
+        running.stop(limit);
+        self.retry_later(now, seen);
+        let mut state = lock(state);
+        if code == Some(255) {
+            state.set_remote_state(&self.row.id, HostState::Unreachable);
+        } else {
+            state.clear_remote(&self.row.id);
+        }
+    }
+
+    /// SSH has no `--running` read and no debounce: a watched host gets its probe as soon as its wait is over.
+    fn ssh_step(&mut self, now: Instant, state: &Arc<Mutex<State>>, env: &mut Env) {
+        if self.probe.is_some() || self.retry_at.is_some_and(|at| now < at) {
+            return;
+        }
+        match start_probe(state, env, &self.row) {
+            Ok(running) => self.probe = Some(running),
+            Err(error) => {
+                tracing::debug!(%error, host = %self.row.id, "could not start the probe process");
+                self.retry_later(now, false);
+            }
+        }
     }
 }
 
@@ -343,8 +393,15 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
         .take_stdout()
         .ok_or_else(|| io::Error::other("the probe has no stdout"))?;
     let (shared, id, now_ms) = (Arc::clone(state), host.id.clone(), env.now_ms);
-    let ended = Arc::new(AtomicBool::new(false));
-    let (flag, clock) = (Arc::clone(&ended), Arc::clone(&env.clock));
+    let (ended, seen) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (flag, saw, clock) = (
+        Arc::clone(&ended),
+        Arc::clone(&seen),
+        Arc::clone(&env.clock),
+    );
     let reader = thread::Builder::new()
         .name(format!("ac-probe-{}", host.id))
         .spawn(move || {
@@ -357,6 +414,7 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
                     // under its lock: a reader that outlived its probe cannot bring old numbers back
                     let mut state = lock(&shared);
                     if !flag.load(Ordering::SeqCst) {
+                        saw.store(true, Ordering::SeqCst);
                         state.publish_remote(&id, reading);
                     }
                 },
@@ -366,11 +424,12 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
         reader,
         child,
         ended,
+        seen,
     })
 }
 
-/// The probe processes of the watched WSL hosts: one per host, started and ended by [`RemoteProbes::pass`], which
-/// the sampler thread calls on every tick. Owned by that thread; dropping it ends every probe.
+/// The probe processes of the watched WSL and SSH hosts: one per host, started and ended by [`RemoteProbes::pass`],
+/// which the sampler thread calls on every tick. Owned by that thread; dropping it ends every probe.
 struct RemoteProbes {
     state: Arc<Mutex<State>>,
     env: Env,
@@ -403,8 +462,8 @@ impl RemoteProbes {
         }
     }
 
-    /// One look at what is watched, with `now` as the clock. `wanted` is the row of every WSL host whose lease is
-    /// alive.
+    /// One look at what is watched, with `now` as the clock. `wanted` is the row of every WSL and SSH host whose
+    /// lease is alive.
     ///
     /// - A host that nobody watches any more: its probe is ended and its numbers are dropped. Nothing watched at all:
     ///   no process and no `--running` read.
@@ -416,6 +475,8 @@ impl RemoteProbes {
     /// - A probe that ends by itself most likely means the distro stopped. It is not restarted before a `--running`
     ///   read that is newer than its end lists the distro again, and the host becomes Stopped only through the
     ///   debounce. A probe that cannot start waits for the next read too, so a failing one cannot spin.
+    /// - An SSH host has none of that: its probe starts at once and ends only when ssh ends. The next try waits as
+    ///   [`Host::retry_later`] says, and `wsl.exe` is not read when only SSH hosts are watched.
     fn pass(&mut self, now: Instant, wanted: &[HostRow]) {
         let gone: Vec<String> = self
             .hosts
@@ -437,27 +498,37 @@ impl RemoteProbes {
         for row in wanted {
             if !self.hosts.contains_key(&row.id) {
                 self.hosts.insert(row.id.clone(), Host::new(row));
-                // a host that no read has judged yet: read now, not at the next 10 s mark
-                self.force_read = true;
+                // a WSL host that no read has judged yet: read now, not at the next 10 s mark
+                self.force_read |= row.kind == HostKind::Wsl;
             }
         }
         let reads = self.reads;
         let join_limit = self.join_limit;
         for host in self.hosts.values_mut() {
             if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
-                host.end_probe(reads, join_limit);
+                if host.row.kind == HostKind::Ssh {
+                    host.ssh_ended(now, &self.state, join_limit);
+                } else {
+                    host.end_probe(reads, join_limit);
+                }
             }
         }
-        let scheduled = self
-            .last_scheduled
-            .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY);
+        let wsl_watched = self.hosts.values().any(|h| h.row.kind == HostKind::Wsl);
+        let scheduled = wsl_watched
+            && self
+                .last_scheduled
+                .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY);
         if scheduled || self.force_read {
             if scheduled {
                 self.last_scheduled = Some(now);
             }
             self.force_read = false;
             if let Some(list) = (self.env.running)() {
-                for host in self.hosts.values_mut() {
+                for host in self
+                    .hosts
+                    .values_mut()
+                    .filter(|h| h.row.kind == HostKind::Wsl)
+                {
                     // a read that a new host forced judges that host only. The others are judged by the scheduled
                     // reads, so that watching more hosts cannot make a running one reach Stopped sooner.
                     if scheduled || !host.fed {
@@ -483,12 +554,16 @@ impl RemoteProbes {
             ..
         } = self;
         for (id, host) in hosts.iter_mut() {
+            if host.row.kind == HostKind::Ssh {
+                host.ssh_step(now, state, env);
+                continue;
+            }
             if !host.fed {
                 continue;
             }
             if !host.debounce.is_running() {
                 host.end_probe(*reads, *join_limit);
-                lock(state).set_remote_stopped(id);
+                lock(state).set_remote_state(id, HostState::Stopped);
                 continue;
             }
             lock(state).clear_remote_stopped(id);
@@ -525,7 +600,8 @@ impl Drop for RemoteProbes {
     }
 }
 
-/// One pass of the sampler thread over the leases: which WSL hosts are watched right now, and what their probes do.
+/// One pass of the sampler thread over the leases: which WSL and SSH hosts are watched right now, and what their
+/// probes do.
 fn remote_pass(
     state: &Mutex<State>,
     probes: &mut RemoteProbes,
@@ -533,8 +609,11 @@ fn remote_pass(
     now: Instant,
 ) {
     let watched = lock(state).leases.watched(now);
-    // the hosts list is asked for only when a WSL host is watched at all
-    let wanted: Vec<HostRow> = if watched.iter().any(|id| id.starts_with("wsl:")) {
+    // the hosts list is asked for only when a WSL or SSH host is watched at all
+    let wanted: Vec<HostRow> = if watched
+        .iter()
+        .any(|id| id.starts_with("wsl:") || id.starts_with("ssh:"))
+    {
         hosts()
             .into_iter()
             .filter(|row| watched.contains(&row.id))
@@ -545,9 +624,16 @@ fn remote_pass(
     probes.pass(now, &wanted);
 }
 
-// red stub of M11-T15: the rows the monitor may probe
-pub fn probe_candidates(_list: Vec<HostRow>) -> Vec<HostRow> {
-    Vec::new()
+/// What the monitor may probe: a WSL row that names its distro, and an ENABLED SSH row that has its alias. This
+/// computer is sampled by the sampler itself; a Docker container is not probed (yet).
+pub fn probe_candidates(list: Vec<HostRow>) -> Vec<HostRow> {
+    list.into_iter()
+        .filter(|host| match host.kind {
+            HostKind::Wsl => host.distro.is_some(),
+            HostKind::Ssh => host.enabled && host.target.is_some(),
+            _ => false,
+        })
+        .collect()
 }
 
 /// A single local sampler. Dropping it wakes and joins its thread.
@@ -560,8 +646,8 @@ pub struct MonitorService {
 impl MonitorService {
     /// `deps` supplies current Team settings and the worktree-root drive mount (e.g. `C:`),
     /// or `None` when the drive is unknown. It runs once per tick on the sampler thread.
-    /// `hosts` lists the rows of the WSL hosts (id `wsl:<distro>`); it runs on the same thread, and only while a
-    /// `wsl:` host is watched. A watched WSL host gets a probe process (see `RemoteProbes`).
+    /// `hosts` lists the rows that may be probed (see [`probe_candidates`]); it runs on the same thread, and only
+    /// while a `wsl:` or `ssh:` host is watched. A watched host gets a probe process (see `RemoteProbes`).
     /// Neither may take a lock the caller holds while dropping the service: Drop joins that thread.
     pub fn start(
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,

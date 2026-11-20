@@ -273,7 +273,11 @@ mod tests {
     fn sh_quote_injection_table() {
         for (name, arg, quoted) in table() {
             assert_eq!(sh_quote(&arg), quoted, "{name}");
-            assert_eq!(sh_words(&sh_quote(&arg)), [arg.clone()], "{name}");
+            assert_eq!(
+                sh_words(&sh_quote(&arg)),
+                std::slice::from_ref(&arg),
+                "{name}"
+            );
             let line = format!("{} {} {}", sh_quote("a"), sh_quote(&arg), sh_quote("b"));
             assert_eq!(sh_words(&line), ["a", arg.as_str(), "b"], "{name}");
         }

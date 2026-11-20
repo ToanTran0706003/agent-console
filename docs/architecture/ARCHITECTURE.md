@@ -686,8 +686,8 @@ Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(
 No new event: the UI pulls every 5 s, only while visible (`window-visible` + `document.hidden`).
 
 ### 13.4 Remote exec rules
-- Everything goes through `host_argv`. One exception until M11-T15: the long-lived probe process (M11-T06) builds its WSL (`wsl.exe -d <distro> --exec <argv>`) and Docker (`docker exec <name> <argv>`) argv with a minimal private builder (no shell, same target regex); M11-T15 adds SSH probing and replaces that builder with `host_argv`.
-- WSL: `wsl.exe -d D --cd C --exec …`; Docker: `docker exec -w C name …` (no shell).
+- Everything goes through `host_argv`, with no exception: the probe process of M11-T06 gets its argv from it too (M11-T15 deleted the private builder). `host_argv` checks the row again at every call (target, distro, folder, NUL), refuses the local host, and refuses a target with `@-` in it.
+- WSL: `wsl.exe -d D --exec …`; with a folder `C`: `wsl.exe -d D --exec sh -c 'cd -- "$1" || exit 97; shift; exec "$@"' sh C program args…` (`--cd` is not a guard: a missing folder is no error, PROTOCOLS). Docker: `docker exec -w C name …` (no shell).
 - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- alias <each arg single-quoted>`.
 - A host target (SSH alias, container name) must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
 - The probe script is a constant; user or agent text is never spliced into a script.
