@@ -489,6 +489,10 @@ tokens: model `gpt-6-luna`, through `AC_LIVE_CODEX_MODEL`).
 **Review:** `live_team` is unchanged in behavior; the config-file check reads only the modification time; every row is
 measured.
 
+> BLOCKED: The Codex 0.171 sandbox on this machine refuses reads in a trusted test repository even with readiness
+> reported as ready. Reinstall Codex with Codex Desktop closed before resuming. The owner suspended further attempts
+> on 2026-11-21. Keep the Codex meeting runtime gated and continue only work that does not depend on it.
+
 ---
 
 ## Phase 1: Rust core (no IPC yet)
