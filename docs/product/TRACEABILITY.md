@@ -177,6 +177,24 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-VM-12 | **ACCEPTED GAP**: Accepted gap: planned in M11-T19 |
 | S-VM-13 | **ACCEPTED GAP**: Accepted gap: planned in M11-T20 |
 | S-VM-14 | **ACCEPTED GAP**: Accepted gap: planned in M11-T23 |
+| S-MEET-1 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-2 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-3 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
+| S-MEET-4 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
+| S-MEET-5 | **ACCEPTED GAP**: Accepted gap: planned in M12-T06 |
+| S-MEET-6 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
+| S-MEET-7 | **ACCEPTED GAP**: Accepted gap: planned in M12-T11 |
+| S-MEET-8 | **ACCEPTED GAP**: Accepted gap: planned in M12-T03 |
+| S-MEET-9 | **ACCEPTED GAP**: Accepted gap: planned in M12-T04 |
+| S-MEET-10 | **ACCEPTED GAP**: Accepted gap: planned in M12-T07 |
+| S-MEET-11 | **ACCEPTED GAP**: Accepted gap: planned in M12-T09 |
+| S-MEET-12 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-13 | **ACCEPTED GAP**: Accepted gap: planned in M12-T10 |
+| S-MEET-14 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
+| S-MEET-15 | **ACCEPTED GAP**: Accepted gap: planned in M12-T12 |
+| S-MEET-16 | **ACCEPTED GAP**: Accepted gap: planned in M12-T13 |
+| S-MEET-17 | **ACCEPTED GAP**: Accepted gap: planned in M12-T09 |
+| S-MEET-18 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
 
 ## Accepted gaps
 
@@ -199,6 +217,24 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-VM-12: Accepted gap: planned in M11-T19
 - S-VM-13: Accepted gap: planned in M11-T20
 - S-VM-14: Accepted gap: planned in M11-T23
+- S-MEET-1: Accepted gap: planned in M12-T02
+- S-MEET-2: Accepted gap: planned in M12-T02
+- S-MEET-3: Accepted gap: planned in M12-T05
+- S-MEET-4: Accepted gap: planned in M12-T05
+- S-MEET-5: Accepted gap: planned in M12-T06
+- S-MEET-6: Accepted gap: planned in M12-T05
+- S-MEET-7: Accepted gap: planned in M12-T11
+- S-MEET-8: Accepted gap: planned in M12-T03
+- S-MEET-9: Accepted gap: planned in M12-T04
+- S-MEET-10: Accepted gap: planned in M12-T07
+- S-MEET-11: Accepted gap: planned in M12-T09
+- S-MEET-12: Accepted gap: planned in M12-T02
+- S-MEET-13: Accepted gap: planned in M12-T10
+- S-MEET-14: Accepted gap: planned in M12-T05
+- S-MEET-15: Accepted gap: planned in M12-T12
+- S-MEET-16: Accepted gap: planned in M12-T13
+- S-MEET-17: Accepted gap: planned in M12-T09
+- S-MEET-18: Accepted gap: planned in M12-T02
 
 ## Checked by hand
 
