@@ -729,8 +729,7 @@ impl TeamService {
                     None => empty_reply(202),
                 },
                 Route::Hook => hooks::on_hook(&team, lead_id, &body),
-                // Terminal notifications are M10-T25.
-                Route::Notify => empty_reply(404),
+                Route::Notify => team.on_notify(lead_id, &body),
             }
         });
         let started = LoopbackServer::start(&self.rt, self.tokens.clone(), handler)?;
@@ -739,6 +738,56 @@ impl TeamService {
         drop(server);
         self.start_ticker();
         Ok(port)
+    }
+
+    /// Codex's turn-end `notify` (the `-c notify=[curl ...]` of a terminal team session, T24): its JSON, which Codex
+    /// appends as the last argument, is the body, and the turn's last message becomes the session's last words. The
+    /// transport has authenticated this exact session; the message text is never logged.
+    fn on_notify(&self, session_id: &str, body: &[u8]) -> HttpReply {
+        if body.len() > hooks::BODY_LIMIT {
+            return empty_reply(413);
+        }
+        let Ok(payload @ Value::Object(_)) = serde_json::from_slice::<Value>(body) else {
+            return empty_reply(400);
+        };
+        if self.is_stopped() {
+            return empty_reply(503);
+        }
+        if self.sessions.get(session_id).is_err() {
+            return empty_reply(404);
+        }
+        // Codex tells the app twice per task, once for the task's turn and once for its own title thread (PROTOCOLS.md,
+        // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string (or an empty or blank
+        // one), or a `type` other than `agent-turn-complete`, is ignored; of two that qualify the later one is the last
+        // words, as every consumer (`SessionService::peek`) reads the newest `AssistantText`.
+        // ponytail: the field names and this filter are Codex's documented JSON, not a recorded payload; T27 checks
+        // them live. If the title thread turns out to arrive last, tell the two apart by `thread-id`.
+        let turn_ends = payload
+            .get("type")
+            .is_none_or(|kind| kind == "agent-turn-complete");
+        let Some(text) = payload["last-assistant-message"]
+            .as_str()
+            .filter(|text| turn_ends && !text.trim().is_empty())
+        else {
+            return empty_reply(200);
+        };
+        match self.sessions.append_event(
+            session_id,
+            AgentEvent::AssistantText {
+                id: new_id(),
+                text: text.into(),
+            },
+        ) {
+            Ok(_) => {
+                // The words first and the state after, as Claude's Stop hook does: a Codex worker whose `done` came
+                // before this is held until now (`TerminalRuntime::notified`).
+                if let Ok(terminal) = self.terminal() {
+                    terminal.notified(session_id);
+                }
+                empty_reply(200)
+            }
+            Err(_) => empty_reply(500),
+        }
     }
 
     fn start_ticker(&self) {

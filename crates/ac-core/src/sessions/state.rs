@@ -1,3 +1,4 @@
+use super::terminal::CodexOsc;
 use crate::agents::event::AgentEvent;
 use crate::model::SessionState;
 
@@ -12,11 +13,27 @@ pub enum StateInput<'a> {
     Woke,
     ProcessExited { code: Option<i32>, terminal: bool },
     MarkedDone,
+    Codex(CodexOsc),
 }
 
 pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
     use SessionState::*;
     match (current, ev) {
+        // A Codex terminal's own word on what it does (`OSC 7501`). Working and Blocked come from wherever the session
+        // is awake, as the first output of a Done or Error one does (`UserSent`); Done and Idle end a turn only, so a
+        // session the user marked done, or that failed, stays so, as it did when the quiet of the output said Idle.
+        (
+            Starting | Working | WaitingInput | NeedsPermission | Done | Error,
+            StateInput::Codex(CodexOsc::Working),
+        ) => Working,
+        (
+            Starting | Working | WaitingInput | NeedsPermission | Done | Error,
+            StateInput::Codex(CodexOsc::Blocked),
+        ) => NeedsPermission,
+        (
+            Starting | Working | NeedsPermission,
+            StateInput::Codex(CodexOsc::Done | CodexOsc::Idle),
+        ) => WaitingInput,
         (Starting | Working | WaitingInput, StateInput::Agent(AgentEvent::Notice { text }))
             if text == "notice.team_trust" =>
         {
@@ -67,6 +84,7 @@ mod tests {
     use crate::model::SessionState::{
         Done, Error, Exited, NeedsPermission, Sleeping, Starting, WaitingInput, Working,
     };
+    use crate::sessions::terminal::CodexOsc;
 
     // S-CH-12
     #[test]
@@ -180,6 +198,40 @@ mod tests {
             (WaitingInput, StateInput::Agent(&done), WaitingInput),
             (Starting, StateInput::Woke, Starting),
             (Done, StateInput::UserStopped, Done),
+            // S-TEAM-12: a Codex terminal's OSC 7501 states
+            (Starting, StateInput::Codex(CodexOsc::Working), Working),
+            (Starting, StateInput::Codex(CodexOsc::Idle), WaitingInput),
+            (WaitingInput, StateInput::Codex(CodexOsc::Working), Working),
+            (
+                Working,
+                StateInput::Codex(CodexOsc::Blocked),
+                NeedsPermission,
+            ),
+            (
+                NeedsPermission,
+                StateInput::Codex(CodexOsc::Working),
+                Working,
+            ),
+            (Working, StateInput::Codex(CodexOsc::Done), WaitingInput),
+            (Working, StateInput::Codex(CodexOsc::Idle), WaitingInput),
+            (
+                NeedsPermission,
+                StateInput::Codex(CodexOsc::Idle),
+                WaitingInput,
+            ),
+            (
+                WaitingInput,
+                StateInput::Codex(CodexOsc::Idle),
+                WaitingInput,
+            ),
+            (Done, StateInput::Codex(CodexOsc::Working), Working),
+            (Error, StateInput::Codex(CodexOsc::Blocked), NeedsPermission),
+            (Done, StateInput::Codex(CodexOsc::Idle), Done),
+            (Error, StateInput::Codex(CodexOsc::Done), Error),
+            (Sleeping, StateInput::Codex(CodexOsc::Working), Sleeping),
+            (Sleeping, StateInput::Codex(CodexOsc::Blocked), Sleeping),
+            (Exited, StateInput::Codex(CodexOsc::Working), Exited),
+            (Exited, StateInput::Codex(CodexOsc::Idle), Exited),
         ];
         for (from, input, to) in cases {
             assert_eq!(next_state(from, &input), to, "from {from:?}");
