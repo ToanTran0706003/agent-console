@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
+import { useTeam } from "../../state/team";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -14,7 +15,9 @@ import { TaskCard } from "../chat/TaskCard";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { usePeeks } from "../grid/SplitView";
 import { buildMembers, type Member } from "./members";
+import { TeamHeader } from "./TeamHeader";
 import { TeamStrip } from "./TeamStrip";
+import { WorkerActions } from "./TeamTile";
 import "./team.css";
 
 const EMPTY_ITEMS: import("../../bindings/TranscriptItem").TranscriptItem[] = [];
@@ -35,9 +38,11 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const currentId = useUi(s => s.currentSessionId);
   const language = useUi(s => s.language);
   const items = useTranscript(s => s.bySession[leadId]) ?? EMPTY_ITEMS;
+  const view = useTeam(s => s.byLead[leadId]) ?? null;
   const lead = sessions[leadId];
   const [subagent, setSubagent] = useState<{ key: string; from: string | null } | null>(null);
   const hydratedLead = useRef<string | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // A tile pick records its target lead, so the switch to that lead preserves the new selection.
     setSubagent(selected => selected?.from === currentId ? selected : null);
@@ -58,13 +63,20 @@ export function MeetingView({ leadId }: { leadId: string }) {
       void useTranscript.getState().fetch(api, leadId).catch(e => flash(errorText(e)));
     }
   }, [api, leadId, currentId]);
-  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items) : [], [lead, sessions, items, language]);
+  // The team's numbers are read once when its meeting opens; `team-changed` keeps them after that (no polling).
+  useEffect(() => {
+    const before = useTeam.getState().byLead[leadId];
+    // an event that came while this read was on its way is newer than it
+    void api.teamView(leadId).then(read => { if (useTeam.getState().byLead[leadId] === before) useTeam.getState().set(read); }, e => flash(errorText(e)));
+  }, [api, leadId]);
+  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items, view) : [], [lead, sessions, items, view, language]);
   const tasks = useMemo(() => groupTranscript(items).filter(b => b.kind === "task"), [items]);
   const selected = (subagent?.from === currentId ? members.find(m => m.key === subagent.key) : undefined)
     ?? members.find(m => m.sessionId === currentId) ?? members[0];
   const strip = members.filter(m => m !== selected);
   const peeks = usePeeks(members.flatMap(m => m.sessionId ? [m.sessionId] : []));
   const pick = (member: Member) => {
+    if (member.kind === "queued") return; // it has no session to open yet
     if (member.sessionId) {
       setSubagent(null);
       useUi.getState().openSession(member.sessionId);
@@ -85,14 +97,23 @@ export function MeetingView({ leadId }: { leadId: string }) {
   useHotkey("8", () => nth(7));
   useHotkey("9", () => nth(8));
   const task = selected?.taskId ? tasks.find(b => b.id === selected.taskId) : undefined;
+  const worker = selected?.kind === "worker" ? selected : undefined;
+  const workerId = worker?.sessionId;
   return <section className="meeting-view" aria-label={t("team.meeting")}>
-    <div className="team-stage">
+    <div ref={stage} className="team-stage">
+      {selected?.kind === "lead" && view ? <TeamHeader view={view} /> : null}
       {selected?.kind !== "lead" ? <div className="team-stage-back"><button type="button" className="btn btn-ghost btn-sm" onClick={back}>
         <Icon name="chevl" size={14} />{t("team.back")}
       </button></div> : null}
       {task ? <><div className="team-task"><TaskCard key={task.id} block={task} expanded /></div>
         <p className="subnote"><Icon name="info" size={14} />{t("team.subnote")}</p></>
-        : <ChatView sessionId={selected?.sessionId ?? leadId} />}
+        : <>
+          {/* the worker in the big tile keeps the buttons its tile had: they sit above its chat */}
+          {worker && workerId ? <WorkerActions stage member={worker} session={sessions[workerId]} peek={peeks[workerId]}
+            onDone={() => stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()} /> : null}
+          <ChatView sessionId={selected?.sessionId ?? leadId}
+            composerLabel={worker ? t("team.workerPlaceholder", { n: worker.ordinal ?? 0 }) : undefined} />
+        </>}
       {selected && selected.kind !== "lead" ? <BackShortcut key={selected.key} onBack={back} /> : null}
     </div>
     <TeamStrip members={strip} chips={chips} sessions={sessions} tasks={tasks} peeks={peeks}
