@@ -185,7 +185,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 Song song với M11 (∥M11, không chung file và không chờ task M11 nào đang mở): T01a, T01b, T02–T13. T02 và T09 thêm vài dòng vào `lib.rs`; T01a và T01b mỗi task thêm một phần riêng vào `PROTOCOLS.md`. Từ T14 trở đi dùng chung `main.rs`, `ui/src/ipc/*` hoặc `CreateWorktreeDialog.tsx` với M11-T16, T19, T22: gộp sau các task đó. Cột "∥M11" đầy đủ nằm trong plan. Nếu T01a hoặc T01b kết thúc bằng `> BLOCKED:` thì T03 và mọi task sau dừng, chờ CEO quyết.
 
 - [x] M12-T00 Docs: SPEC §20 S-MEET, ARCHITECTURE §14, plan, accepted gaps
-- [ ] M12-T01a Cổng chạy thật: Claude chỉ đọc (không cờ bypass, không công cụ ghi, mọi câu hỏi bị từ chối, giữ nguyên khi resume) (review bảo mật)
+- [x] M12-T01a Cổng chạy thật: Claude chỉ đọc (không cờ bypass, không công cụ ghi, mọi câu hỏi bị từ chối, giữ nguyên khi resume) (review bảo mật)
 - [ ] M12-T01b Cổng chạy thật: Codex chỉ đọc (thread, resume, từng lượt) + helper chạy thật dùng chung (review bảo mật)
 - [ ] M12-T02 Kiểu dữ liệu, migration (số kế tiếp), lưu trữ, khung module `meeting/`
 - [ ] M12-T03 `spawn_read_only` cho cả hai adapter: tự từ chối mọi câu hỏi, ghi công cụ bị chặn (review bảo mật)
