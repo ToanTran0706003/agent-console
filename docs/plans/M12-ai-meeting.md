@@ -496,6 +496,9 @@ measured.
 > `command/exec` check reproduced that refusal and also could not create the write-capable control sentinel.
 > The file-access proof cannot pass on this host with the measured settings. Resume, apply_patch, hooks and MCP
 > elicitation remain open. The fixture runs used an isolated profile and did not start the Windows setup flow.
+> Retry (2026-11-21): `windowsSandbox/readiness` returned `ready`. A Git-initialized fixture explicitly trusted
+> via launch arguments still received `Access is denied` from CMD during a completed read-only turn. No Windows
+> setup or interactive approval was requested. The required positive read is still unproved.
 
 ---
 
