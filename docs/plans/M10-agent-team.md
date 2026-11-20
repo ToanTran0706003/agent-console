@@ -1081,12 +1081,12 @@ pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> // "state=working" | "st
 - **Codex terminal tiles:** "Cần bạn · mở ô lớn để trả lời"; the trust notice shows "Mở để xác nhận thư mục".
 - The strip stays ≤ 96 px tall at 768 px window height (CSS rule test, like `windows.test.ts`).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `codex_tile_says_open_big`;
   - `claude_tile_allows_low_risk`;
   - `// S-TEAM-3` `terminal_tiles_fit_768`;
   - `trust_tile_text`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T27 (L/R, live): Live terminal team
 
