@@ -696,23 +696,26 @@ mod tests {
         assert_eq!(state(&codex.id), SessionState::Working);
         assert_eq!(word(0), "running");
 
-        // Its turn: blocked, answered in the terminal, done
+        // Its turn: blocked, answered in the terminal, then done (the worker is done once its last words are in:
+        // `codex_worker_done_waits_for_notify`)
         for (signal, expected) in [
             (
                 "blocked:app=codex:kind=permission",
                 SessionState::NeedsPermission,
             ),
             ("working:app=codex", SessionState::Working),
-            ("done:app=codex", SessionState::WaitingInput),
+            ("done:app=codex", SessionState::Working),
+            ("idle:app=codex", SessionState::Working),
         ] {
             core.terminal.test_output(
                 &codex.id,
                 format!("\x1b]7501;state={signal}\x1b\\").as_bytes(),
             );
-            assert_eq!(state(&codex.id), expected);
+            assert_eq!(state(&codex.id), expected, "{signal}");
         }
-        core.terminal
-            .test_output(&codex.id, b"\x1b]7501;state=idle:app=codex\x1b\\");
+        assert_eq!(word(0), "running");
+        core.terminal.notified(&codex.id);
+        assert_eq!(state(&codex.id), SessionState::WaitingInput);
         assert_eq!(word(0), "done");
 
         // A Claude terminal that prints the same bytes moves nothing
@@ -722,6 +725,121 @@ mod tests {
         core.terminal.test_output(&claude.id, WORKING);
         assert_eq!(state(&claude.id), before);
         assert!(delivering(&claude.id));
+    }
+
+    // S-TEAM-12: Codex's `done`/`idle` can reach the app before the `notify` that has the turn's last words. Claude's
+    // Stop hook writes the words first and the state after; a Codex worker is not done for `team_wait` or the roster
+    // before its words are in, or before the fallback.
+    #[test]
+    fn codex_worker_done_waits_for_notify() {
+        use crate::model::{AgentKind, SessionState};
+        use crate::sessions::terminal::TeamTerminalTiming;
+        use crate::team::mcp::TeamOps;
+        const WORKING: &[u8] = b"\x1b]7501;state=working:app=codex\x1b\\";
+        // a turn's end as Codex prints it: done, then idle
+        const ENDS: &[u8] =
+            b"\x1b]7501;state=done:app=codex\x1b\\\x1b]7501;state=idle:app=codex\x1b\\";
+        let turn = |text: &str| {
+            json!({"type": "agent-turn-complete", "last-assistant-message": text}).to_string()
+        };
+        let lead_live = |core: &Core, lead: &Session| {
+            core.team.lock().live.insert(lead.id.clone());
+        };
+        // `n`: a Codex worker that took its task up and whose turn ended, as far as the terminal says
+        let ended = |core: &Core, lead: &Session, n: u32| {
+            let worker = terminal_worker(core, lead, AgentKind::Codex, n);
+            core.terminal
+                .test_terminal_worker(&worker.id, AgentKind::Codex, true);
+            core.terminal.test_output(&worker.id, WORKING);
+            core.terminal.test_output(&worker.id, ENDS);
+            worker
+        };
+
+        // The words come after the end: by name
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let state = |id: &str| core.sessions.get(id).unwrap().state;
+        let worker = ended(&core, &lead, 1);
+        assert_eq!(state(&worker.id), SessionState::Working, "done, no words");
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(
+            core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+            "running"
+        );
+        assert_eq!(
+            core.team
+                .on_notify(&worker.id, turn("Wrote hello.txt").as_bytes())
+                .status,
+            200
+        );
+        assert_eq!(state(&worker.id), SessionState::WaitingInput);
+        let done = core.team.wait(&lead.id, "w1", 0).unwrap();
+        assert_eq!(done["state"], "done");
+        assert_eq!(done["last_message"], "Wrote hello.txt");
+
+        // `any` is told once, with the words
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let worker = ended(&core, &lead, 1);
+        assert_eq!(
+            core.team.wait(&lead.id, "any", 0).unwrap()["state"],
+            "running"
+        );
+        core.team
+            .on_notify(&worker.id, turn("Wrote hello.txt").as_bytes());
+        let any = core.team.wait(&lead.id, "any", 0).unwrap();
+        assert_eq!(any["worker"], "w1");
+        assert_eq!(any["state"], "done");
+        assert_eq!(any["last_message"], "Wrote hello.txt");
+        assert_eq!(
+            core.team.wait(&lead.id, "any", 0).unwrap()["state"],
+            "running"
+        );
+
+        // No words: done without them at the fallback, and not before it
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let state = |id: &str| core.sessions.get(id).unwrap().state;
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            notify_wait: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        let slow = ended(&core, &lead, 1);
+        core.terminal.test_tick(&slow.id);
+        assert_eq!(
+            state(&slow.id),
+            SessionState::Working,
+            "the fallback is not due"
+        );
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            notify_wait: Duration::ZERO,
+            ..Default::default()
+        });
+        let fast = ended(&core, &lead, 2);
+        assert_eq!(state(&fast.id), SessionState::Working, "nothing looked yet");
+        core.terminal.test_tick(&fast.id);
+        assert_eq!(state(&fast.id), SessionState::WaitingInput);
+        let done = core.team.wait(&lead.id, "w2", 0).unwrap();
+        assert_eq!(done["state"], "done");
+        assert!(done["last_message"].is_null());
+        // the slow one's words come at last: it is done too
+        core.team.on_notify(&slow.id, turn("late").as_bytes());
+        assert_eq!(state(&slow.id), SessionState::WaitingInput);
+
+        // The working and the end in one read still take the task up, and the end waits for the words
+        let (core, _dir, lead) = core_lead();
+        let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        core.terminal
+            .test_terminal_worker(&worker.id, AgentKind::Codex, true);
+        core.terminal
+            .test_output(&worker.id, &[WORKING, ENDS].concat());
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Working
+        );
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
     }
 
     #[test]
@@ -1039,12 +1157,14 @@ mod tests {
         assert!(notify(turn.to_string()).await.starts_with(b"HTTP/1.1 200 "));
         assert_eq!(last_words().as_deref(), Some("Wrote hello.txt"));
 
-        // Not the task's turn (another type), or no message to keep (missing, null, not a string): ignored
+        // Not the task's turn (another type), or no message to keep (missing, null, not a string, empty or blank): ignored
         for body in [
             r#"{"type":"thread-title","last-assistant-message":"Create hello.txt"}"#,
             r#"{"type":"agent-turn-complete"}"#,
             r#"{"type":"agent-turn-complete","last-assistant-message":null}"#,
             r#"{"last-assistant-message":42}"#,
+            r#"{"type":"agent-turn-complete","last-assistant-message":""}"#,
+            r#"{"last-assistant-message":" \n\t "}"#,
             "{}",
         ] {
             assert!(
@@ -1080,6 +1200,16 @@ mod tests {
                 .on_notify("no-such-session", turn.to_string().as_bytes())
                 .status,
             404
+        );
+        assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+
+        // A team that is closing writes nothing
+        core.team.shutdown();
+        assert_eq!(
+            core.team
+                .on_notify(&lead.id, turn.to_string().as_bytes())
+                .status,
+            503
         );
         assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
     }

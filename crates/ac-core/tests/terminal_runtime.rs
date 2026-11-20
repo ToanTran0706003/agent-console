@@ -435,18 +435,6 @@ fn osc7501_states() {
             assert_codex_states(stream.as_bytes(), &[state]);
         }
     }
-
-    // `kind` is kept while Codex is blocked on a permission, and gone with the next state
-    let mut tracker = ActivityTracker::new(IDLE_AFTER);
-    let now = Instant::now();
-    assert_eq!(tracker.codex_kind(), None);
-    tracker.on_bytes(
-        now,
-        b"\x1b]7501;state=blocked:app=codex:kind=permission\x1b\\",
-    );
-    assert_eq!(tracker.codex_kind(), Some("permission"));
-    tracker.on_bytes(now, b"\x1b]7501;state=working:app=codex\x1b\\");
-    assert_eq!(tracker.codex_kind(), None);
 }
 
 // S-TEAM-12: the exit's `state=clear`, a name Codex may add later, and what is no finished OSC 7501 string say nothing

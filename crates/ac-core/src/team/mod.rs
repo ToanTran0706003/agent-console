@@ -757,9 +757,9 @@ impl TeamService {
             return empty_reply(404);
         }
         // Codex tells the app twice per task, once for the task's turn and once for its own title thread (PROTOCOLS.md,
-        // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string, or a `type` other than
-        // `agent-turn-complete`, is ignored; of two that qualify the later one is the last words, as every consumer
-        // (`SessionService::peek`) reads the newest `AssistantText`.
+        // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string (or an empty or blank
+        // one), or a `type` other than `agent-turn-complete`, is ignored; of two that qualify the later one is the last
+        // words, as every consumer (`SessionService::peek`) reads the newest `AssistantText`.
         // ponytail: the field names and this filter are Codex's documented JSON, not a recorded payload; T27 checks
         // them live. If the title thread turns out to arrive last, tell the two apart by `thread-id`.
         let turn_ends = payload
@@ -767,7 +767,7 @@ impl TeamService {
             .is_none_or(|kind| kind == "agent-turn-complete");
         let Some(text) = payload["last-assistant-message"]
             .as_str()
-            .filter(|_| turn_ends)
+            .filter(|text| turn_ends && !text.trim().is_empty())
         else {
             return empty_reply(200);
         };
@@ -778,7 +778,14 @@ impl TeamService {
                 text: text.into(),
             },
         ) {
-            Ok(_) => empty_reply(200),
+            Ok(_) => {
+                // The words first and the state after, as Claude's Stop hook does: a Codex worker whose `done` came
+                // before this is held until now (`TerminalRuntime::notified`).
+                if let Ok(terminal) = self.terminal() {
+                    terminal.notified(session_id);
+                }
+                empty_reply(200)
+            }
             Err(_) => empty_reply(500),
         }
     }
