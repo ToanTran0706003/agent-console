@@ -39,6 +39,12 @@ pub async fn host_update(app: AppHandle, id: String, patch: HostPatch) -> Result
     super::blocking(move || core.hosts.update(&id, patch)).await
 }
 
+#[tauri::command]
+pub async fn host_remove(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.remove(&id)).await
+}
+
 /// What a host has to offer a session (S-VM-9). It runs a process on the host (up to 20 s; `wsl.exe -d` boots a stopped
 /// distro), so it is called on the user's action only and stays off the async workers.
 #[tauri::command]
