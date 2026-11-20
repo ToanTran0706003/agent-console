@@ -7,6 +7,7 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useTeam } from "../../state/team";
 import { useUsage } from "../../state/usage";
 import { flash } from "../../ui/flash";
 import { ChipLabel } from "../../ui/ChipLabel";
@@ -43,7 +44,8 @@ export function StatusBar() {
   }, [api]);
 
   const chips = useMemo(() => providerChip(Object.values(byKey)), [byKey]);
-  const counts = useMemo(() => sessionCounts(Object.values(byId)), [byId]);
+  const requests = useTeam(s => s.pending);
+  const counts = useMemo(() => sessionCounts(Object.values(byId), requests), [byId, requests]);
   const awakeValue = t(`status.p8.awake.${mode}`);
   const awakeLabel = t("status.p8.awakeLabel", { value: awakeValue });
 

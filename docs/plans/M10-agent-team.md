@@ -861,11 +861,11 @@ Event `team-changed: TeamView`. TS:
 - **StopLeadDialog** (`Modal`): "Dừng luôn {n} worker?", default **Có** (stops all, then the lead), **Không** (lead only),
   Esc cancels.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-7` `spawn_request_in_queue_edit_two_press`;
   - `// S-TEAM-9` `stopping_lead_asks_to_stop_workers_default_yes`;
   - `no_dialog_when_no_running_workers`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
 
 ### Task M10-T19 (U): Sidebar, Split view, second-team warning
 

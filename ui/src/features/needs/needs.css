@@ -26,7 +26,13 @@
 .needs-summary { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .needs-risk { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; font-family: var(--font-sans); color: var(--destructive-text); }
 .needs-risk > .i { color: var(--destructive); }
-.needs-actions { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
+.needs-spawn { min-width: 0; overflow-x: clip; text-overflow: ellipsis; color: var(--foreground); }
+.needs-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+/* an edit worker's Allow keeps its width when it is armed: the longer label sits in it, unseen (as in the permission card) */
+.needs-actions .perm-label { display: grid; }
+.needs-actions .perm-label > span { grid-area: 1 / 1; white-space: nowrap; }
+.needs-actions .perm-sizer { visibility: hidden; }
+.needs-actions .perm-armed { color: var(--destructive-text); border-color: var(--destructive-text); }
 .needs-empty { margin: var(--space-2) 0; color: var(--muted-foreground); }
 .needs-keys { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
 .needs-keys > span { display: inline-flex; align-items: center; gap: var(--space-1); }
