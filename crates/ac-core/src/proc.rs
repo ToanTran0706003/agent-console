@@ -73,6 +73,22 @@ impl JobGuard {
     pub(crate) fn is_assigned(&self) -> bool {
         self.handle.is_some()
     }
+
+    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    pub(crate) fn usage(&self) -> Option<JobUsage> {
+        Some(JobUsage::default())
+    }
+}
+
+/// What the processes of one job use now (S-VM-4): the whole tree, the root and everything it started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JobUsage {
+    /// CPU time of the job since it was made, in 100 ns ticks: user + kernel, ended processes included.
+    pub cpu_100ns: u64,
+    /// Working set of the processes that run now, in bytes.
+    pub ram_bytes: u64,
+    /// How many processes run now.
+    pub processes: u32,
 }
 
 impl Drop for JobGuard {
@@ -425,12 +441,114 @@ pub(crate) mod tests {
             while !dir.join("pid").exists() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
+            // S-VM-4: with AC_TREE_HOLD the root stays beside its child until `stop` (30 s at most), so a test can read
+            // the whole tree while both live.
+            if std::env::var_os("AC_TREE_HOLD").is_some() {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while !dir.join("stop").exists() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
         }
     }
 
     #[cfg(windows)]
     pub(crate) fn release_tree(dir: &Path) {
         std::fs::write(dir.join("go"), "").unwrap();
+    }
+
+    // S-VM-4: a job reads the usage of its whole tree: the root and what the root started after the job was made.
+    #[cfg(windows)]
+    #[test]
+    fn job_usage_counts_descendants() {
+        use std::os::windows::io::AsRawHandle;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut root = tree_command(dir.path());
+        root.env("AC_TREE_HOLD", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut root = root.spawn().unwrap();
+        let mut job = JobGuard::new(&root);
+        assert!(
+            job.is_assigned(),
+            "no job could be made, so nothing can be measured"
+        );
+        // The root waits for `go`: its child is born inside the job.
+        release_tree(dir.path());
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let child: u32 = loop {
+            let text = std::fs::read_to_string(dir.path().join("pid")).unwrap_or_default();
+            if let Ok(pid) = text.trim().parse() {
+                break pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the root did not start its child"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        // SAFETY: plain call; the handle is checked and closed below.
+        let child_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, child) };
+        assert!(!child_handle.is_null(), "the child is not running");
+        let mut in_job = 0;
+        // SAFETY: both handles are live and `in_job` is a writable BOOL.
+        let asked = unsafe {
+            IsProcessInJob(
+                child_handle,
+                job.handle.as_ref().unwrap().as_raw_handle(),
+                &mut in_job,
+            )
+        };
+        assert!(asked != 0 && in_job != 0, "the child is not in the job");
+        // The job also holds the root (and maybe a console host each): at least these two.
+        let usage = loop {
+            let usage = job.usage();
+            if let Some(usage) = usage.filter(|u| u.processes >= 2) {
+                break usage;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the job never counted the root and its child; last reading: {usage:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(usage.ram_bytes > 0, "{usage:?}");
+        assert!(usage.cpu_100ns > 0, "{usage:?}");
+
+        // Closing the job ends the whole tree and leaves nothing to read.
+        assert!(job.close());
+        assert!(job.usage().is_none());
+        let ended = Instant::now() + Duration::from_secs(5);
+        let child_alive = || {
+            let mut code = 0;
+            // SAFETY: the handle is live and `code` is a writable u32.
+            assert_ne!(unsafe { GetExitCodeProcess(child_handle, &mut code) }, 0);
+            code == 259
+        };
+        while (child_alive() || root.try_wait().unwrap().is_none()) && Instant::now() < ended {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (child_left, root_left) = (child_alive(), root.try_wait().unwrap().is_none());
+        // SAFETY: the handle is live and not used again.
+        unsafe { CloseHandle(child_handle) };
+        if root_left {
+            let _ = root.kill();
+        }
+        assert!(!child_left, "the child {child} survived the job");
+        assert!(!root_left, "the root survived the job");
+    }
+
+    // S-VM-4: a process that sits in no job has no usage to show.
+    #[test]
+    fn usage_none_when_unassigned() {
+        assert!(JobGuard::default().usage().is_none());
     }
 
     // S-AC-6: the deadline includes EOF on inherited pipes after the CLI exits.

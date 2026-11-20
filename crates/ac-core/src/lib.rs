@@ -147,6 +147,11 @@ impl Core {
         Ok(())
     }
 
+    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    pub fn monitor_sessions(&self) -> Vec<monitor::SessionUsage> {
+        Vec::new()
+    }
+
     /// Blocking: callers must keep the local OS probes off async workers.
     pub fn host_info(&self, host_id: &str) -> Result<monitor::HostInfo> {
         if host_id != "local" {
@@ -590,6 +595,38 @@ mod monitor_tests {
             .all(|s| s.host_id == "local"));
         core.shutdown();
         drop(core);
+    }
+
+    // S-VM-4: Core reads each terminal through its job. A chat session's shell counts for the session, a sign-in
+    // terminal for none; the call starts no sampler.
+    #[cfg(windows)]
+    #[test]
+    fn monitor_sessions_reads_terminals_and_folds_the_shell() {
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
+        assert!(core.monitor_sessions().is_empty());
+        let spec = || pty::PtySpec {
+            program: "cmd.exe".into(),
+            args: vec!["/D".into(), "/Q".into()],
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        // `t1` is a terminal session's key, `c1:shell` the shell of chat session `c1`, `login:x` a sign-in.
+        for key in ["t1", "c1:shell", "login:x"] {
+            core.pty.open(key, spec(), pty::PtyHooks::none()).unwrap();
+        }
+        let first = core.monitor_sessions();
+        let ids: Vec<_> = first.iter().map(|u| u.session_id.as_str()).collect();
+        assert_eq!(ids, ["c1", "t1"]);
+        // the first sight of a session reads 0.0
+        assert!(first.iter().all(|u| u.processes >= 1 && u.cpu_pct == 0.0));
+        let second = core.monitor_sessions();
+        assert_eq!(second.len(), 2);
+        assert!(second.iter().all(|u| (0.0..=100.0).contains(&u.cpu_pct)));
+        assert!(core.monitor.get().is_none(), "no sampler thread is started");
+        core.shutdown();
     }
 
     #[cfg(windows)]

@@ -509,6 +509,11 @@ impl PtyManager {
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
 
+    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
+        Vec::new()
+    }
+
     pub fn kill_all(&self) {
         let entries: Vec<_> = {
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -742,6 +747,60 @@ mod tests {
         }
         assert_eq!(manager.list().len(), 2);
         manager.open("four", spec(), PtyHooks::none()).unwrap();
+        manager.kill_all();
+    }
+
+    // S-VM-4: every live terminal is read through its job, by its key; one that ended is not listed.
+    #[cfg(windows)]
+    #[test]
+    fn usage_all_lists_live_terminals_only() {
+        let manager = PtyManager::new();
+        let spec = || PtySpec {
+            program: "cmd.exe".into(),
+            args: vec!["/D".into(), "/Q".into()],
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        manager.open("one", spec(), PtyHooks::none()).unwrap();
+        manager.open("two", spec(), PtyHooks::none()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let both = loop {
+            let mut usage = manager.usage_all();
+            usage.sort_by(|a, b| a.0.cmp(&b.0));
+            if usage.len() == 2 {
+                break usage;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no usage for both terminals: {usage:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(
+            both.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        for (key, usage) in &both {
+            assert!(
+                usage.processes >= 1 && usage.ram_bytes > 0,
+                "{key}: {usage:?}"
+            );
+        }
+        manager.kill("one").unwrap();
+        while manager.is_alive("one") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "killed terminal did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let left = manager.usage_all();
+        assert_eq!(
+            left.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
+            ["two"]
+        );
         manager.kill_all();
     }
 

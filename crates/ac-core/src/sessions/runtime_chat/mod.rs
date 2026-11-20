@@ -416,6 +416,11 @@ impl ChatRuntime {
             .cloned()
     }
 
+    /// RED STUB (M11-T05): the real reading replaces this body in the green commit.
+    pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
+        Vec::new()
+    }
+
     pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
         self.existing_agent(id)?
             .state
@@ -1328,6 +1333,61 @@ mod lifecycle_tests {
     use super::*;
     use crate::{events::RecordingSink, model::*, Core};
     use std::time::{Duration, Instant};
+
+    // S-VM-4: a running chat agent is read through its handle, whichever agent it is; a stopped one has no usage.
+    #[cfg(windows)]
+    #[test]
+    fn usage_all_reads_the_process_tree_of_a_running_agent() {
+        for kind in [AgentKind::Claude, AgentKind::Codex] {
+            let dir = tempfile::tempdir().unwrap();
+            let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+            let project = core
+                .projects
+                .add(AddProjectInput {
+                    path: dir.path().to_string_lossy().into(),
+                    mode: AddMode::Folder,
+                })
+                .unwrap()
+                .remove(0);
+            // Not a busy loop: ping waits about 30 s without using the CPU.
+            let program = dir.path().join("agent.cmd");
+            std::fs::write(&program, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n").unwrap();
+            core.chat.set_test_program(kind, program, vec![]);
+            let session = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id,
+                    agent: kind,
+                    ..Default::default()
+                })
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let usage = loop {
+                let found = core
+                    .chat
+                    .usage_all()
+                    .into_iter()
+                    .find(|(id, _)| *id == session.id);
+                if let Some((_, usage)) = found {
+                    break usage;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{kind:?}: no usage for its agent"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert!(
+                usage.processes >= 1 && usage.ram_bytes > 0,
+                "{kind:?}: {usage:?}"
+            );
+            core.chat.sleep(&session.id).unwrap();
+            assert!(
+                core.chat.usage_all().is_empty(),
+                "{kind:?}: a stopped agent has no usage"
+            );
+        }
+    }
 
     // S-SB-7, S-CH-10
     #[test]
