@@ -5,7 +5,10 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use crate::model::Host;
+use crate::hosts::exec::remote_name;
+use crate::hosts::ports::require_enabled;
+use crate::hosts::valid_work_root;
+use crate::model::{Host, HostKind};
 use crate::proc::cmd;
 use crate::{CoreError, Result};
 
@@ -63,13 +66,16 @@ fn ensure_exists(path: &Path) -> Result<()> {
     }
 }
 
+/// The `code` launcher found on the PATH (`code.cmd` on Windows), or the message that says how to put it there.
+fn code_launcher() -> Result<PathBuf> {
+    crate::proc::resolve_program("code").ok_or_else(|| CoreError::Invalid(CODE_NOT_FOUND.into()))
+}
+
 /// The command line that opens `path` in VS Code: the `code` launcher found on the PATH (`code.cmd` on Windows), started
 /// directly. Never through `cmd /C`: a folder named `x&md,y` would run `md` there, while std quotes a batch file's
 /// arguments safely.
 pub fn editor_command(path: &Path) -> Result<(PathBuf, Vec<OsString>)> {
-    let code = crate::proc::resolve_program("code")
-        .ok_or_else(|| CoreError::Invalid(CODE_NOT_FOUND.into()))?;
-    Ok((code, vec![path.as_os_str().to_owned()]))
+    Ok((code_launcher()?, vec![path.as_os_str().to_owned()]))
 }
 
 /// What the end of `code` says. `cmd` reports a command it cannot find with exit code 9009, or with 1 and a line saying
@@ -94,6 +100,12 @@ pub fn interpret_editor_exit(code: Option<i32>, stderr: &str) -> Result<()> {
 pub fn open_in_editor(path: &Path) -> Result<()> {
     ensure_exists(path)?;
     let (program, args) = editor_command(path)?;
+    run_editor(program, args)
+}
+
+/// Starts the `code` launcher with `args` and waits up to five seconds to learn whether it started: what `open_in_editor` and
+/// `open_remote_in_editor` share.
+fn run_editor(program: PathBuf, args: Vec<OsString>) -> Result<()> {
     let mut child = cmd(program)
         .args(args)
         .stdout(Stdio::null())
@@ -133,19 +145,119 @@ pub fn open_in_editor(path: &Path) -> Result<()> {
     }
 }
 
-/// Red stub (M11-T20, S-VM-13): the VS Code Remote URI of `path` on `host`.
-pub fn vscode_remote_uri(_host: &Host, _path: &str) -> Result<String> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// A refusal of [`vscode_remote_uri`]. The text is fixed: it never repeats what was refused, which may hold a control
+/// character.
+fn refuse(why: &str) -> CoreError {
+    CoreError::Invalid(format!("not opened in VS Code Remote: {why}"))
 }
 
-/// Red stub (M11-T20, S-VM-13): `code --folder-uri <uri>`.
-pub fn remote_editor_command(_host: &Host, _path: &str) -> Result<(PathBuf, Vec<OsString>)> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// The segments of an absolute POSIX path as the host reads it: an empty segment (`//`, a trailing `/`) and `.` are nothing.
+/// A `..` never gets here (`valid_work_root` refuses it). Case counts: the hosts are Linux.
+fn segments(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect()
 }
 
-/// Red stub (M11-T20, S-VM-13): opens `path` of `host` in VS Code Remote.
-pub fn open_remote_in_editor(_host: &Host, _path: &str) -> Result<()> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// `segments` as the path of a URI: `/` before each, and every byte of a segment outside `A-Z a-z 0-9 - . _ ~` as `%XX`
+/// (capital hex, one per UTF-8 byte). So a folder name holds no `/`, `?`, `#`, `%`, space, quote or any other character that a
+/// URI, a command line or a batch file reads as more than text; `%` itself is `%25`.
+fn uri_path(segments: &[&str]) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut path = String::new();
+    for segment in segments {
+        path.push('/');
+        for &byte in segment.as_bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+                path.push(char::from(byte));
+            } else {
+                path.push('%');
+                path.push(char::from(HEX[usize::from(byte >> 4)]));
+                path.push(char::from(HEX[usize::from(byte & 15)]));
+            }
+        }
+    }
+    path
+}
+
+/// The authority of a container: `attached-container+` and the lowercase hex of the UTF-8 bytes of the JSON
+/// `{"containerName":"/<name>"}`, no spaces (`/demo-ctr` gives the hex of `fixtures/protocol/remote/vscode-remote-uris.txt`).
+///
+/// ponytail: BEST EFFORT. VS Code does not officially support this form (a maintainer, 2021: "Not officially supported"; the
+/// hex is the community spelling; PROTOCOLS "Remote hosts" answer 8), and no VS Code was started to try it. If the user's VS
+/// Code takes another spelling (the plain container name), `code` says so and that message comes back as the error; change
+/// the authority here then.
+fn container_authority(name: &str) -> String {
+    let json = serde_json::json!({ "containerName": format!("/{name}") }).to_string();
+    let hex: String = json.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("attached-container+{hex}")
+}
+
+/// The VS Code Remote URI that opens `path` on `host` (S-VM-13): `vscode-remote://<authority><path>`, the authority being
+/// `wsl+<distro>`, `ssh-remote+<alias>` or, best effort, `attached-container+<hex>` ([`container_authority`]). The forms are
+/// those of PROTOCOLS "Remote hosts" answer 8, BELIEVED from the documentation: VS Code was never started to try them.
+///
+/// Everything is checked again on EVERY call, because a database row is not trusted (`host_from_row` checks nothing) and a
+/// caller may pass anything. Nothing is run, so a refusal starts no process:
+/// - this computer is not a remote host, and a host that is switched off is not opened (`require_enabled`);
+/// - the name (WSL: `distro`; SSH and Docker: `target`, which must be there) is checked by `exec::remote_name`, the rules of
+///   `host_argv`: `valid_target`, no `@-` (after the `@` of `user@host` ssh reads the host, and `a@-oProxyCommand=x` would
+///   make it an option), and for a container no `@` at all. It is never taken from the id. After that it holds only letters,
+///   digits and `.` `_` `@` `-`, so it needs no escaping in the authority;
+/// - the host has a work folder that passes `valid_work_root` (checked again too), and `path` passes it as well: an absolute
+///   POSIX path, at most 4096 bytes, no control character, no `..` segment (`~` and `$HOME` cannot be resolved when the URI
+///   is built, PROTOCOLS answer 8);
+/// - `path` is the work folder or under it, compared as `/` segments with the empty and `.` ones dropped: `/srv/w` is not
+///   under `/srv/w2`, and `/srv/w//a/./b/` is `/srv/w/a/b`. The URI holds the path that was compared, normalized, never
+///   the text as it was given.
+///
+/// The path is encoded by [`uri_path`]: nothing of it can end the path, start a query, or be read by a command line or a
+/// batch file as anything but text. Every error text is fixed.
+///
+/// ponytail: the check is lexical. A symlink inside the work folder that points outside it is followed by the host when VS
+/// Code opens the folder; resolving it (`realpath` on the host) would start a process, and opening is read-only. The delete
+/// of M11-T17 does resolve it.
+pub fn vscode_remote_uri(host: &Host, path: &str) -> Result<String> {
+    require_enabled(host)?;
+    let name = remote_name(host)?;
+    let root = host
+        .work_root
+        .as_deref()
+        .filter(|root| valid_work_root(root))
+        .ok_or_else(|| refuse("the host has no usable work folder"))?;
+    if !valid_work_root(path) {
+        return Err(refuse("the path is not an absolute path on the host"));
+    }
+    let path = segments(path);
+    if !path.starts_with(&segments(root)) {
+        return Err(refuse("the path is not in the work folder of the host"));
+    }
+    let authority = match host.kind {
+        HostKind::Wsl => format!("wsl+{name}"),
+        HostKind::Ssh => format!("ssh-remote+{name}"),
+        HostKind::Docker => container_authority(name),
+        // `remote_name` has refused this computer already
+        HostKind::Local => return Err(refuse("this computer is not a remote host")),
+    };
+    Ok(format!("vscode-remote://{authority}{}", uri_path(&path)))
+}
+
+/// The command line that opens `path` of `host` in VS Code Remote: the same `code` launcher as [`editor_command`], started
+/// directly with exactly two arguments, `--folder-uri` and the URI of [`vscode_remote_uri`]. Never a shell string: the URI
+/// holds only letters, digits and `- . _ ~ / % + : @`, so it is one argument for std's batch-file quoting of `code.cmd` and
+/// for the launcher. The URI comes first: a row that is refused never looks for `code`.
+pub fn remote_editor_command(host: &Host, path: &str) -> Result<(PathBuf, Vec<OsString>)> {
+    let uri = vscode_remote_uri(host, path)?;
+    Ok((code_launcher()?, vec!["--folder-uri".into(), uri.into()]))
+}
+
+/// Opens `path` of `host` in VS Code Remote (S-VM-13) and waits up to five seconds to learn whether `code` started, as
+/// [`open_in_editor`] does: the same launcher, the same wait and the same messages (`code` not on the PATH, its exit code and
+/// what it said). It cannot tell whether VS Code then connects to the host, and VS Code (not this app) boots a stopped WSL
+/// distro when it does. Rejects a row that [`vscode_remote_uri`] refuses before anything is started.
+pub fn open_remote_in_editor(host: &Host, path: &str) -> Result<()> {
+    let (program, args) = remote_editor_command(host, path)?;
+    run_editor(program, args)
 }
 
 /// Explorer answers 1 even when it worked (and 0, or nothing, when it handed the folder to a window that was already
@@ -180,7 +292,6 @@ pub fn open_folder(path: &Path) -> Result<()> {
 mod tests {
     use std::ffi::OsStr;
     use std::path::Path;
-    use std::sync::{Mutex, PoisonError};
 
     use super::*;
     use crate::hosts::exec::rows::{docker, ssh, wsl};
@@ -675,47 +786,15 @@ mod tests {
         assert_eq!(uri, "vscode-remote://ssh-remote+good/srv/w/a");
     }
 
-    /// The PATH belongs to the whole process: one test at a time changes it.
-    static PATH_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Puts a folder first on the PATH and puts the old PATH back when it ends, a failed assertion included.
-    struct PathGuard {
-        old: OsString,
-    }
-
-    impl PathGuard {
-        fn prepend(dir: &Path) -> PathGuard {
-            let old = std::env::var_os("PATH").unwrap_or_default();
-            let mut all = vec![dir.to_path_buf()];
-            all.extend(std::env::split_paths(&old));
-            std::env::set_var("PATH", std::env::join_paths(all).unwrap());
-            PathGuard { old }
-        }
-    }
-
-    impl Drop for PathGuard {
-        fn drop(&mut self) {
-            std::env::set_var("PATH", &self.old);
-        }
-    }
-
     // S-VM-13 (SEC)
     // `code --folder-uri <uri>`: two arguments and no more, the URI whole in the second, through the same `code` that
-    // `editor_command` finds. A stand-in `code` is first on the PATH, so the user's own one is never looked at, and nothing is
-    // started: the built Command is only read (the stand-in is an empty file).
+    // `editor_command` finds. The built Command is only read: nothing is started, and this test never changes the PATH (it is
+    // the PATH of every test of the process). Where `code` is installed the program must be that file; where it is not, a good
+    // row gets the message that says how to install it, never a refusal. `tests/open_editor.rs` puts a stand-in `code` first
+    // on the PATH of a process of its own and starts it.
     #[test]
     fn open_remote_builds_one_folder_uri_argument() {
-        let _alone = PATH_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = tempfile::tempdir().unwrap();
-        let name = if cfg!(windows) { "code.cmd" } else { "code" };
-        std::fs::write(dir.path().join(name), "").unwrap();
-        let _path = PathGuard::prepend(dir.path());
-        let (launcher, _) = editor_command(Path::new("x")).unwrap();
-        assert!(
-            launcher.starts_with(dir.path()),
-            "{launcher:?}: the stand-in is first on the PATH"
-        );
-
+        let installed = crate::proc::resolve_program("code");
         for (host, root, path) in [
             (wsl("Ubuntu"), "/home/demo/work", "/home/demo/work/proj"),
             (ssh("demo-host"), "/home/demo/work", "/home/demo/work/proj"),
@@ -723,42 +802,47 @@ mod tests {
         ] {
             let host = at(host, root);
             let uri = vscode_remote_uri(&host, path).unwrap();
-            let (program, args) = remote_editor_command(&host, path).unwrap();
-            assert_eq!(
-                program, launcher,
-                "{}: the same `code` as the local open",
-                host.id
-            );
-            assert_eq!(args, [OsString::from("--folder-uri"), OsString::from(&uri)]);
-            // what `open_in_editor` starts: the program and these two arguments, nothing else
-            let mut command = cmd(&program);
-            command.args(&args);
-            assert_eq!(command.get_program(), program.as_os_str());
-            assert_eq!(
-                command.get_args().collect::<Vec<_>>(),
-                [OsStr::new("--folder-uri"), OsStr::new(&uri)]
-            );
+            match remote_editor_command(&host, path) {
+                Ok((program, args)) => {
+                    assert_eq!(
+                        Some(&program),
+                        installed.as_ref(),
+                        "{}: the same `code` as the local open",
+                        host.id
+                    );
+                    assert_eq!(args, [OsString::from("--folder-uri"), OsString::from(&uri)]);
+                    // what `open_in_editor` starts: the program and these two arguments, nothing else
+                    let mut command = cmd(&program);
+                    command.args(&args);
+                    assert_eq!(command.get_program(), program.as_os_str());
+                    assert_eq!(
+                        command.get_args().collect::<Vec<_>>(),
+                        [OsStr::new("--folder-uri"), OsStr::new(&uri)]
+                    );
+                }
+                Err(error) => {
+                    assert!(installed.is_none(), "{}: {error}", host.id);
+                    assert_eq!(error.to_string(), NOT_FOUND, "{}", host.id);
+                }
+            }
         }
 
-        // a folder name that would split or end a command line, or run a command in a batch file, is still one argument,
-        // and none of those characters is left in it
+        // a folder name that would split or end a command line, or run a command in a batch file, becomes URI text that none
+        // of them reads as more than text
         let host = at(ssh("box"), "/srv/w");
         let awkward = "/srv/w/x&md,injected %PATH% 100% \"q\" ^c |d <e> (f) !g; =h '";
-        let (_, args) = remote_editor_command(&host, awkward).unwrap();
-        assert_eq!(args.len(), 2, "{args:?}");
-        let uri = args[1].to_str().unwrap();
+        let uri = vscode_remote_uri(&host, awkward).unwrap();
         assert!(!uri.contains("%PATH%"), "{uri}");
         assert!(
             !uri.contains([' ', '&', ',', '"', '^', '|', '<', '>', '(', ')', '!', ';', '=', '\'']),
             "{uri}"
         );
 
-        // a refused row never gets as far as `code`: what comes back is the refusal
+        // a refused row never gets as far as `code`: what comes back is the refusal, whether `code` is installed or not
+        // (`open_remote_in_editor` is not called here: a bug that let a row through would start the user's own VS Code)
         assert_refused(remote_editor_command(&host, "/etc"), "outside", "/etc");
-        assert_refused(open_remote_in_editor(&host, "/etc"), "outside", "/etc");
         let mut off = host.clone();
         off.enabled = false;
         assert_refused(remote_editor_command(&off, "/srv/w"), "switched off", "");
-        assert_refused(open_remote_in_editor(&off, "/srv/w"), "switched off", "");
     }
 }

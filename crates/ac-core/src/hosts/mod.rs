@@ -82,7 +82,8 @@ pub fn valid_target(s: &str) -> bool {
 /// Whether `s` may be the work folder of a remote host: an absolute POSIX path (starts with `/`) of at most 4096
 /// bytes (Linux `PATH_MAX`), with no control character (NUL, newline, tab, ...) and no `..` segment. The root itself
 /// (`/`, `//`, `/.`) is refused too: M11-T17 deletes worktrees only "under" the work folder, and everything is under `/`.
-fn valid_work_root(s: &str) -> bool {
+/// A path to open on a host passes the same rule (M11-T20, `open::vscode_remote_uri`), so `pub(crate)`.
+pub(crate) fn valid_work_root(s: &str) -> bool {
     s.starts_with('/')
         && s.len() <= 4096
         && !s.chars().any(char::is_control)
@@ -358,9 +359,11 @@ impl HostService {
         self.get(id)
     }
 
-    /// Red stub (M11-T20, S-VM-13): opens `path` of the host `id` in VS Code Remote.
-    pub fn open_vscode(&self, _id: &str, _path: &str) -> Result<()> {
-        Err(CoreError::Invalid("not implemented".into()))
+    /// Opens `path` of the host `id` in VS Code Remote (S-VM-13, [`crate::open::open_remote_in_editor`]); `NotFound` when
+    /// there is no such host. Blocking, for up to five seconds (the wait for `code`): call it off the UI thread. It starts
+    /// `code` only; VS Code connects by itself afterwards, and `wsl+` BOOTS a stopped distro, so offer it for a running host.
+    pub fn open_vscode(&self, id: &str, path: &str) -> Result<()> {
+        crate::open::open_remote_in_editor(&self.get(id)?, path)
     }
 
     /// [`HostService::detect`] on output already in hand (`None`: `wsl.exe` was not available).

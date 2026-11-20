@@ -77,6 +77,15 @@ pub async fn port_forward_stop(app: AppHandle, id: String, port: u16) -> Result<
     super::blocking(move || core.hosts.port_forward_stop(&id, port)).await
 }
 
+/// Opens `path` of a host in VS Code Remote (S-VM-13). The core checks the host and the path again (`open::vscode_remote_uri`);
+/// then it starts the `code` launcher and waits up to 5 s for it, so it stays off the async workers. VS Code, not this app,
+/// connects afterwards, and `wsl+` boots a stopped distro: the UI offers it for a running host.
+#[tauri::command]
+pub async fn host_open_vscode(app: AppHandle, id: String, path: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.open_vscode(&id, &path)).await
+}
+
 /// The `Host` aliases of `~/.ssh/config`; `[]` when there is none. It reads one file, so it stays off the async workers.
 #[tauri::command]
 pub async fn ssh_aliases() -> Result<Vec<String>, String> {

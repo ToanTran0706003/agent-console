@@ -132,10 +132,15 @@ fn open_in_editor_runs_code_through_cmd() {
         .collect();
     assert_eq!(lines, ["--folder-uri", uri, "[]"]);
 
-    // 5b. a refused folder never starts `code`
+    // 5b. a refused folder, and a host that is switched off, never start `code`
     fs::remove_file(&seen).unwrap();
     assert!(open_remote_in_editor(&host, "/etc").is_err());
-    assert!(!seen.exists(), "the stand-in ran for a refused folder");
+    let off = Host {
+        enabled: false,
+        ..host.clone()
+    };
+    assert!(open_remote_in_editor(&off, remote).is_err());
+    assert!(!seen.exists(), "the stand-in ran for a refused row");
 
     // 5c. `code` fails, or is not there: the same messages as for a local folder
     stub(&bin, "echo cannot open the folder 1>&2\r\nexit /b 7");

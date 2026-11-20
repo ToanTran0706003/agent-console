@@ -50,6 +50,29 @@ fn plain_name(name: Option<&str>) -> Result<&str> {
         .ok_or_else(|| refuse("the host has no valid name"))
 }
 
+/// A Docker container name, checked again: [`plain_name`], and no `@` at all (the one rule of a container that a distro and
+/// an alias do not have: `user@host` is an alias, a container has no user).
+fn container_name(name: Option<&str>) -> Result<&str> {
+    let name = plain_name(name)?;
+    if name.contains('@') {
+        return Err(refuse("a container name has no '@'"));
+    }
+    Ok(name)
+}
+
+/// What a remote host is called to the tool that reaches it: the distro of a WSL host, the alias of an SSH host, the name of
+/// a Docker container, checked again like [`host_argv`] checks them (a stored row is not trusted, and the name is never taken
+/// from the id). This computer has none. For callers that build a name into something other than an argument list (M11-T20:
+/// the authority of a VS Code Remote URI); the argument lists of this module have their own arms.
+pub(crate) fn remote_name(host: &Host) -> Result<&str> {
+    match host.kind {
+        HostKind::Local => Err(refuse("this computer is not a remote host")),
+        HostKind::Wsl => plain_name(host.distro.as_deref()),
+        HostKind::Ssh => plain_name(host.target.as_deref()),
+        HostKind::Docker => container_name(host.target.as_deref()),
+    }
+}
+
 /// The program and arguments that run `program args...` on `host`, in `cwd` when one is given; start them through
 /// `proc::cmd`. Nothing is started here, and `wsl.exe -d` BOOTS a stopped distro: the caller decides when it may ask.
 ///
@@ -105,10 +128,7 @@ pub fn host_argv(
             ("wsl.exe", argv.map(OsString::from).collect())
         }
         HostKind::Docker => {
-            let name = plain_name(host.target.as_deref())?;
-            if name.contains('@') {
-                return Err(refuse("a container name has no '@'"));
-            }
+            let name = container_name(host.target.as_deref())?;
             let folder = cwd.into_iter().flat_map(|cwd| ["-w", cwd]);
             let argv = ["exec"]
                 .into_iter()
@@ -216,10 +236,7 @@ pub fn docker_port_argv(host: &Host) -> Result<(PathBuf, Vec<OsString>)> {
     if host.kind != HostKind::Docker {
         return Err(refuse("only a container has published ports"));
     }
-    let name = plain_name(host.target.as_deref())?;
-    if name.contains('@') {
-        return Err(refuse("a container name has no '@'"));
-    }
+    let name = container_name(host.target.as_deref())?;
     Ok((
         PathBuf::from("docker"),
         ["port", name].into_iter().map(OsString::from).collect(),

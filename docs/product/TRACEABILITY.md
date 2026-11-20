@@ -175,7 +175,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-VM-10 | **ACCEPTED GAP**: Accepted gap: planned in M11-T17 |
 | S-VM-11 | **ACCEPTED GAP**: Accepted gap: planned in M11-T18 |
 | S-VM-12 | ui/src/ipc/fake.hosts.test.ts::fake_host_ports_shape<br>ui/src/ipc/fake.hosts.test.ts::fake_port_forward_loopback<br>crates/ac-core/src/hosts/exec.rs::forward_binds_loopback_only<br>crates/ac-core/src/hosts/exec.rs::docker_port_argv<br>crates/ac-core/src/hosts/ports.rs::parse_ss_ltn<br>crates/ac-core/src/hosts/ports.rs::docker_port<br>crates/ac-core/src/hosts/ports.rs::host_ports_runs_ss_through_host_argv<br>crates/ac-core/src/hosts/ports.rs::port_forward_by_host_kind<br>crates/ac-core/src/hosts/ports.rs::host_service_ports_looks_the_host_up<br>crates/ac-core/src/hosts/ports.rs::forward_in_job<br>crates/ac-core/src/hosts/ports.rs::forward_that_ends_at_once_is_not_stored<br>crates/ac-core/src/hosts/ports.rs::forward_that_died_is_replaced<br>crates/ac-core/src/hosts/ports.rs::host_service_forwards_an_ssh_host<br>crates/ac-core/src/hosts/ports.rs::disabled_host_is_refused<br>crates/ac-core/src/hosts/ports.rs::forward_dies_with_the_app |
-| S-VM-13 | **ACCEPTED GAP**: Accepted gap: planned in M11-T20 |
+| S-VM-13 | ui/src/ipc/fake.hosts.test.ts::fake_host_open_vscode<br>crates/ac-core/src/hosts/mod.rs::open_vscode_looks_the_host_up_by_id<br>crates/ac-core/src/open.rs::vscode_remote_uri_table<br>crates/ac-core/src/open.rs::vscode_path_must_be_under_work_root<br>crates/ac-core/src/open.rs::vscode_refuses_bad_targets<br>crates/ac-core/src/open.rs::open_remote_builds_one_folder_uri_argument |
 | S-VM-14 | **ACCEPTED GAP**: Accepted gap: planned in M11-T23 |
 | S-MEET-1 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
 | S-MEET-2 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
@@ -214,7 +214,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-VM-9: Preflight per host is covered, except these items: the sign-in check, and blocking a create. `signed_in` is always `{ claude: null, codex: null }` (`crates/ac-core/src/hosts/preflight.rs`), because sign-in was not measured on a Linux host (PROTOCOLS "Remote hosts" answer 3); it needs a distro that has the CLIs. "A session cannot be created on a host whose preflight fails, with the reason": nothing blocks a create yet, because no session is created on a remote host before M11-T18; the create dialog that picks the host and shows the reason is M11-T22, and the reason codes (`reason`) get their text in M11-T21.
 - S-VM-10: Accepted gap: planned in M11-T17
 - S-VM-11: Accepted gap: planned in M11-T18
-- S-VM-13: Accepted gap: planned in M11-T20
+- S-VM-13: "Mở trong VS Code" is covered (`open.rs` `vscode_*` and `open_remote_builds_one_folder_uri_argument`, `fake_host_open_vscode`), except one item: "Terminal nhanh" (a Blank Terminal session on the host) is not built here. It is a remote Terminal session and needs the remote spawn of M11-T18, so it moves there (NOTE under T18 and T20 in `docs/plans/M11-vm-resources.md`). Also not proved: VS Code was never started, so the three URI forms are the documented ones (PROTOCOLS "Remote hosts" answer 8), and the attached-container form is best effort (VS Code does not officially support it).
 - S-VM-14: Accepted gap: planned in M11-T23
 - S-MEET-1: Accepted gap: planned in M12-T02
 - S-MEET-2: Accepted gap: planned in M12-T02

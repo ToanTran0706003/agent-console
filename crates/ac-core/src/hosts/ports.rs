@@ -131,8 +131,9 @@ fn run_listing(program: &Path, args: &[OsString]) -> Option<Captured> {
 }
 
 /// A host that the user switched off is not asked anything, not even for its ports: nothing is started for it (the monitor
-/// does not probe it either). Its forwards end when it is switched off, see [`Forwards::stop_host`].
-fn require_enabled(host: &Host) -> Result<()> {
+/// does not probe it either). Its forwards end when it is switched off, see [`Forwards::stop_host`]. `pub(crate)`: VS Code
+/// Remote (M11-T20) is not opened for such a host either.
+pub(crate) fn require_enabled(host: &Host) -> Result<()> {
     if host.enabled {
         Ok(())
     } else {
