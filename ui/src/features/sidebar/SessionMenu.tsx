@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "../../bindings/Session";
 import type { SessionState } from "../../bindings/SessionState";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -41,6 +41,9 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
   const [dialog, setDialog] = useState<"edit" | "delete" | "sleep" | "stop" | null>(null);
   const general = useSettings(s => s.settings?.general) ?? SETTINGS_BLOCK_DEFAULTS.general;
   const workers = useSessions(s => runningWorkers(s.byId, session.id).length);
+  // the question about the workers goes with the Sleep item: once the lead can no longer sleep, it is gone
+  const state = useSessions(s => s.byId[session.id]?.state ?? session.state);
+  useEffect(() => { if (dialog === "stop" && !CAN_SLEEP.includes(state)) onClose(); }, [dialog, state]);
   // an item that opens a dialog closes the menu, but the menu's owner must not be told yet
   const opening = useRef(false);
   // the card the menu belongs to: Esc gives the focus back to it

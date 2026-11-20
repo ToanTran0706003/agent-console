@@ -207,26 +207,32 @@ export function Sidebar() {
     });
   }
 
+  const hasWorkers = (s: Session) => runningWorkers(byId, s.id).length > 0;
+
   async function runBulk(action: "sleep" | "read", sessions: Session[]) {
-    const leads = action === "sleep" ? sessions.filter(s => runningWorkers(byId, s.id).length > 0).map(s => s.id) : [];
-    // S-TEAM-9: leads with running workers ask about them, and that one question replaces the next
-    if (leads.length) {
-      setStopBatch({ sessions, leads });
-      return;
-    }
-    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state))) {
+    // S-SE-10: busy sessions ask first, all but a lead with running workers: its one question is the one about its workers
+    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state) && !hasWorkers(s))) {
       setSleepBatch(sessions);
       return;
     }
-    await executeBulk(action, sessions);
+    await (action === "sleep" ? sleepAskingLeads(sessions) : executeBulk(action, sessions));
+  }
+
+  /** S-TEAM-9: leads with running workers ask about them before anything sleeps. */
+  async function sleepAskingLeads(sessions: Session[]) {
+    const leads = sessions.filter(hasWorkers).map(s => s.id);
+    if (leads.length) setStopBatch({ sessions, leads });
+    else await executeBulk("sleep", sessions);
   }
 
   /** `stopFirst`: the leads whose workers are stopped before the lead sleeps; a lead whose stop fails stays running and counts as a failure. */
   async function executeBulk(action: "sleep" | "read", sessions: Session[], stopFirst = new Set<string>()) {
     const ids = sessions.map(s => s.id);
+    // a selected worker of a lead that stops its workers first is stopped by that stop, not slept a second time
+    const own = sessions.filter(s => !(s.team?.role === "worker" && stopFirst.has(s.team.lead_id)));
     setBulkBusy(true);
     try {
-      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
+      const results = await Promise.allSettled(own.map(({ id }) => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
       if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
@@ -393,7 +399,7 @@ export function Sidebar() {
           else if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
         }} />}
       {sleepBatch && <SleepConfirm runningCount={sleepBatch.filter(s => BUSY.includes(s.state)).length}
-        onClose={() => setSleepBatch(null)} onConfirm={() => { void executeBulk("sleep", sleepBatch); }} />}
+        onClose={() => setSleepBatch(null)} onConfirm={() => { void sleepAskingLeads(sleepBatch); }} />}
       {stopBatch && <StopLeadDialog n={stopBatch.leads.reduce((sum, id) => sum + runningWorkers(byId, id).length, 0)}
         onClose={() => setStopBatch(null)} onChoose={stopWorkers => { void executeBulk("sleep", stopBatch.sessions, new Set(stopWorkers ? stopBatch.leads : [])); }} />}
       <div className="side-bottom">

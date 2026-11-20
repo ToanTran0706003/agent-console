@@ -40,6 +40,8 @@ type TeamApp = Awaited<ReturnType<typeof teamApp>>;
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 const headerSleep = () => within(document.querySelector<HTMLElement>(".ch")!).getByRole("button", { name: "Cho ngủ" });
 const card = () => document.querySelector<HTMLButtonElement>('button[data-session-id="s-wait"]')!;
+const bulkSleep = () => within(document.querySelector<HTMLElement>(".session-bulk-actions")!).getByRole("button", { name: "Cho ngủ" });
+const select = (...ids: string[]) => { for (const id of ids) fireEvent.click(document.querySelector(`button[data-session-id="${id}"]`)!, { ctrlKey: true }); };
 async function openStop(view: TeamApp, route = "header") {
   if (route === "header") await view.user.click(headerSleep());
   else if (route === "menu") {
@@ -238,4 +240,58 @@ test("stop_dialog_a11y_and_english", async () => {
   expect(dialog).toHaveAccessibleDescription("Running workers stop with the main session. Choose No to stop only the main session.");
   for (const name of ["Yes", "No", "Close"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
   expect(nativeConfirm).not.toHaveBeenCalled();
+});
+
+// Review round 1 / S-SE-10 + S-TEAM-9: a lead's one question about its workers does not stand in for the confirmation of the other busy sessions of a bulk Sleep.
+test("bulk_mixed_busy_session_still_confirms", async () => {
+  const view = await teamApp({ busy: true });
+  const plain = { ...view.lead, id: "plain-busy", title: "Plain busy", state: "working" as const, team: null };
+  view.api.sessions.push(plain); act(() => view.api.emit("session-changed", plain));
+  select("s-wait", plain.id);
+  const nothingCalled = () => { for (const name of ["teamStopAll", "sessionSleep", "sessionStop"]) expect(calls(view.api, name)).toEqual([]); };
+  const busyConfirm = () => screen.findByRole("dialog", { name: "Dừng agent đang chạy?" });
+  // cancel at the first step: the question about the workers never opens, nothing is called
+  await view.user.click(bulkSleep());
+  const first = await busyConfirm();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  await view.user.click(within(first).getByRole("button", { name: "Huỷ" }));
+  expect(screen.queryByRole("dialog")).toBeNull(); nothingCalled();
+  // confirm the first, cancel the second: still nothing is called, not even for the plain session
+  await view.user.click(bulkSleep());
+  await view.user.click(within(await busyConfirm()).getByRole("button", { name: "Dừng và cho ngủ" }));
+  expect(await screen.findByRole("dialog", { name: "Dừng luôn 2 worker?" })).toBeInTheDocument();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1); nothingCalled();
+  await view.user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull(); nothingCalled();
+  // confirm both: the lead's workers stop first, then every selected session sleeps
+  await view.user.click(bulkSleep());
+  await view.user.click(within(await busyConfirm()).getByRole("button", { name: "Dừng và cho ngủ" }));
+  await view.user.click(await screen.findByRole("button", { name: "Có" }));
+  await waitFor(() => expect(calls(view.api, "sessionSleep").map(c => c.args[0]).sort()).toEqual(["plain-busy", "s-wait"]));
+  expect(calls(view.api, "teamStopAll").map(c => c.args)).toEqual([["s-wait"]]);
+  view.unmount();
+  // a batch of only such a lead (busy or not) keeps its one dialog
+  const lone = await teamApp({ busy: true });
+  select("s-wait"); await lone.user.click(bulkSleep());
+  expect(await screen.findByRole("dialog", { name: "Dừng luôn 2 worker?" })).toBeInTheDocument();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
+
+// Review round 1 / S-TEAM-9: a worker selected with its lead is stopped by the lead's stop, not slept a second time.
+test("bulk_worker_of_a_stopped_lead_is_not_slept_twice", async () => {
+  const view = await teamApp({ workers: ["waiting_input", "working"] });
+  select("s-wait", "worker0"); await view.user.click(bulkSleep());
+  expect(await screen.findByRole("dialog", { name: "Dừng luôn 2 worker?" })).toBeInTheDocument();
+  await confirm(view);
+  await waitFor(() => expectStopBeforeSleep(view.api));
+  expect(calls(view.api, "sessionSleep").map(c => c.args)).toEqual([["s-wait"]]);
+  expect(["s-wait", "worker0", "worker1"].map(id => useSessions.getState().byId[id]!.state)).toEqual(["sleeping", "sleeping", "sleeping"]);
+});
+
+// Review round 1 / S-TEAM-9: the question goes with the Sleep it belongs to; once the lead can no longer sleep, it is gone.
+test.each(["header", "menu"])("stop_dialog_closes_when_the_lead_stops_running: %s", async route => {
+  const view = await teamApp(); await openStop(view, route);
+  act(() => view.api.emit("session-changed", { ...useSessions.getState().byId["s-wait"]!, state: "sleeping" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  for (const name of ["teamStopAll", "sessionSleep"]) expect(calls(view.api, name)).toEqual([]);
 });
