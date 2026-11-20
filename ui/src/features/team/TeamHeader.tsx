@@ -52,7 +52,8 @@ export function TeamHeader({ view }: { view: TeamView }) {
       {pct === null ? t("team.limitNoBudget", { running: view.running, limit: view.per_session_limit })
         : t("team.limit", { running: view.running, limit: view.per_session_limit, pct })}
     </span>
-    <span className="team-paused" role="status">{view.paused ? t("notice.team_budget_paused") : null}</span>
+    {/* always there (an empty live region is how a change gets announced); out of sight while nothing is paused */}
+    <span className={`team-paused${view.paused ? "" : " sr-only"}`} role="status">{view.paused ? t("notice.team_budget_paused") : null}</span>
     <button type="button" className={`btn btn-outline btn-sm team-stop${armed ? " team-stop-armed" : ""}`}
       aria-disabled={idle || busy || undefined} onClick={press} onBlur={() => setArmed(false)}
       onKeyDown={e => {

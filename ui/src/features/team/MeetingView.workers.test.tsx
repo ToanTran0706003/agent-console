@@ -588,6 +588,32 @@ test.each(["skip", "resume", "retry", "deny", "stop"])("focus_returns_after_acti
   expect(document.activeElement).not.toBe(document.body);
 });
 
+// T17-29: the focus goes back to the tile only when it is still where the press left it; it is never taken from the composer.
+test("focus_is_not_stolen_from_the_composer_when_a_tile_action_finishes", async () => {
+  const { api, user } = await teamApp({ workers: failedWorkers() });
+  let finish!: (session: Session) => void;
+  vi.spyOn(api, "teamWorkerRetry").mockImplementationOnce(() => new Promise(done => { finish = done; }));
+  await user.click(action("worker0", /^Chạy lại:/));
+  const box = screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" });
+  act(() => box.focus());
+  await act(async () => finish(useSessions.getState().byId.worker0!));
+  expect(box).toHaveFocus();
+});
+
+// T17-30: the same for the decision card above a selected worker's chat; there the focus goes home to the message box.
+test.each(["stays", "moved"])("stage_card_refocuses_only_while_the_focus_is_on_the_card: %s", async path => {
+  const { api, user } = await teamApp({ workers: failedWorkers() });
+  await user.click(select("worker0"));
+  let finish!: (session: Session) => void;
+  vi.spyOn(api, "teamWorkerRetry").mockImplementationOnce(() => new Promise(done => { finish = done; }));
+  await user.click(within(stage()).getByRole("button", { name: /^Chạy lại/ }));
+  const back = screen.getByRole("button", { name: "Về phiên chính" });
+  if (path === "moved") act(() => back.focus());
+  await act(async () => finish(useSessions.getState().byId.worker0!));
+  if (path === "moved") expect(back).toHaveFocus();
+  else expect(screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" })).toHaveFocus();
+});
+
 // T17-28, G31: English queued position copy uses the binding ruling.
 test("english_labels", async () => {
   const { api, user, setView } = await teamApp({ workers: [

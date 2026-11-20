@@ -109,7 +109,7 @@ export function MeetingView({ leadId }: { leadId: string }) {
         <p className="subnote"><Icon name="info" size={14} />{t("team.subnote")}</p></>
         : <>
           {/* the worker in the big tile keeps the buttons its tile had: they sit above its chat */}
-          {worker && workerId ? <WorkerActions stage member={worker} session={sessions[workerId]} peek={peeks[workerId]}
+          {worker && workerId ? <WorkerActions key={worker.key} stage member={worker} session={sessions[workerId]} peek={peeks[workerId]}
             onDone={() => stage.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()} /> : null}
           <ChatView sessionId={selected?.sessionId ?? leadId}
             composerLabel={worker ? t("team.workerPlaceholder", { n: worker.ordinal ?? 0 }) : undefined} />

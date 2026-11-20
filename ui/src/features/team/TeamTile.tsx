@@ -39,6 +39,7 @@ export function WorkerActions({ member, session, peek, stage, onOpen, onDone }: 
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null); // the permission request that was answered, until the peek moves on
   const calling = useRef(false);
+  const box = useRef<HTMLDivElement>(null); // the row under the tile, or the card above the chat
   const kind = actionKind(session, peek);
   if (!session || !kind || (stage && kind === "permission")) return null;
   const pending = kind === "permission" ? peek?.pending_permission ?? null : null;
@@ -47,10 +48,16 @@ export function WorkerActions({ member, session, peek, stage, onOpen, onDone }: 
     if (calling.current) return;
     calling.current = true;
     setBusy(true);
-    run().then(() => onDone?.(), e => { failed?.(); flash(errorText(e)); }).finally(() => { calling.current = false; setBusy(false); });
+    const home = stage ? box.current : box.current?.parentElement; // the card, or the tile; read now, the row may be gone by then
+    run().then(() => {
+      // The focus goes home only while it is still where the press left it (lost with the button, or in this tile or card):
+      // never taken from the message box, or from another tile, the user has moved to meanwhile.
+      const at = document.activeElement;
+      if (!at || at === document.body || home?.contains(at)) onDone?.();
+    }, e => { failed?.(); flash(errorText(e)); }).finally(() => { calling.current = false; setBusy(false); });
   };
   const button = (action: string, onClick: () => void) => (
-    <button type="button" className="btn btn-outline btn-xs" aria-label={t("team.actionFor", { action, worker: member.label })}
+    <button type="button" className="btn btn-outline btn-xs" aria-label={t("team.actionFor", { action, worker: member.label })} title={action}
       aria-disabled={locked || undefined} onClick={() => { if (!locked) onClick(); }}><span>{action}</span></button>
   );
   // An answer goes to the request the peek showed: a stale peek can only name a request that is already answered.
@@ -70,8 +77,8 @@ export function WorkerActions({ member, session, peek, stage, onOpen, onDone }: 
       {pending && !pending.risky ? button(t("perm.allow"), () => answer({ type: "allow" })) : button(t("team.openToConfirm"), () => onOpen?.())}
       {pending ? button(t("perm.deny"), () => answer({ type: "deny", reason: null })) : null}
     </>;
-  if (!stage) return <div className={`team-tile-actions${kind === "permission" ? "" : " team-decision"}`}>{buttons}</div>;
-  return <div className="team-decision team-decision-stage" role="group" aria-label={member.label} data-kind={kind}>
+  if (!stage) return <div ref={box} className={`team-tile-actions${kind === "permission" ? "" : " team-decision"}`}>{buttons}</div>;
+  return <div ref={box} className="team-decision team-decision-stage" role="group" aria-label={member.label} data-kind={kind}>
     <span className="team-decision-text">{`${member.label} · ${kind === "failed" ? t("team.status.failed") : t("notice.team_app_closed")}`}</span>
     {buttons}
   </div>;

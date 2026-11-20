@@ -18,8 +18,8 @@ type TeamState = {
   hydrate(api: Api): Promise<void>;
   /** The spawn requests the user has to answer, over all teams. */
   requests(): SpawnRequest[];
-  /** Forget a lead (it was deleted). */
-  drop(leadId: string): void;
+  /** Forget every lead that `alive` refuses, with its view and its spawn requests (a deleted lead, or one pruned with its project). */
+  forget(alive: (leadId: string) => boolean): void;
   reset(): void;
 };
 
@@ -37,10 +37,10 @@ export const useTeam = create<TeamState>()((set, get) => ({
     set(s => ({ pending: [...read.filter(r => !(r.lead_id in s.byLead)), ...s.pending.filter(r => r.lead_id in s.byLead)] }));
   },
   requests: () => get().pending,
-  drop: leadId => set(s => ({
-    byLead: Object.fromEntries(Object.entries(s.byLead).filter(([id]) => id !== leadId)),
-    pending: s.pending.filter(r => r.lead_id !== leadId),
-  })),
+  forget: alive => set(s => Object.keys(s.byLead).every(alive) && s.pending.every(r => alive(r.lead_id)) ? s : {
+    byLead: Object.fromEntries(Object.entries(s.byLead).filter(([id]) => alive(id))),
+    pending: s.pending.filter(r => alive(r.lead_id)),
+  }),
   reset: () => set({ byLead: {}, pending: [] }),
 }));
 
@@ -49,6 +49,7 @@ resetters.push(() => useTeam.getState().reset());
 /**
  * `team-changed` keeps the store, a deleted lead leaves it, and the requests that were waiting before the app started are
  * read once the session list is known. Only when some session leads a team: a user without one makes no team call (U7).
+ * Once the list is known, a lead that is not in it (its project was pruned, which sends no `session-removed`) leaves too.
  */
 export function subscribeTeam(api: Api): () => void {
   const hydrate = () => {
@@ -58,8 +59,12 @@ export function subscribeTeam(api: Api): () => void {
   };
   const offs = [
     api.on("team-changed", view => useTeam.getState().set(view)),
-    api.on("session-removed", ({ id }) => useTeam.getState().drop(id)),
-    useSessions.subscribe((state, before) => { if (state.loaded && !before.loaded) hydrate(); }),
+    api.on("session-removed", ({ id }) => useTeam.getState().forget(lead => lead !== id)),
+    useSessions.subscribe((state, before) => {
+      if (!state.loaded) return;
+      if (!before.loaded) hydrate();
+      if (state.byId !== before.byId) useTeam.getState().forget(lead => lead in state.byId);
+    }),
   ];
   if (useSessions.getState().loaded) hydrate();
   return () => { for (const off of offs) off(); };
