@@ -80,6 +80,7 @@ agent-console/
     src/accounts.rs           Account (provider + config dir env)
     src/usage.rs              UsageTracker (rate-limit snapshots per account)
     src/ledger/               ticket ledger feature (M8)
+    src/meeting/              AI meeting room (M12, §14): its own types, moderator, runtime, service
     tests/                    integration tests using temp git repos and fixtures
   src-tauri/                  thin shell: commands, event bridge, plugins, packaging
     src/main.rs
@@ -691,3 +692,86 @@ No new event: the UI pulls every 5 s, only while visible (`window-visible` + `do
 - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -- alias <each arg single-quoted>` (a link that is silent for 30 s ends ssh with exit code 255). SSH hosts must use a POSIX login shell (sh/bash/dash/zsh); words containing a backslash are refused.
 - A host target (SSH alias, container name) must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
 - The probe script is a constant; user or agent text is never spliced into a script.
+
+## 14. AI meeting room (S-MEET-*, decided 2026-11-20)
+
+A meeting is its own durable aggregate: not a `Session`, not a `TeamRole`. It has no worktree, branch, terminal, MCP endpoint or lead/worker role, and §12 is untouched. It always has two peers, Claude and Codex. No new dependency (§1 is unchanged).
+
+### 14.1 Core layout
+New `crates/ac-core/src/meeting/`. M12-T02 declares every file in `mod.rs` (the later files start as one-line stubs), so no later task edits `mod.rs`:
+- `model.rs`: the types of §14.2 (ts-rs; like §13.2 they live in their module, not in the crate's `model.rs`);
+- `moderator.rs`: pure `next_action`; `prompt.rs`: pure `build_prompt`; `messages.rs`: post and deliver; `budget.rs`: `level`, `usage`;
+- `evidence.rs`: the evidence and staging folders, caps, safe names, the local-drive rule, `read_source`;
+- `runtime.rs`: `MeetingRuntime` (preflight, run one turn) and the real runtime: one CLI process per turn, in a `JobGuard`, the CLI conversation resumed from the peer's `cli_ref`;
+- `service.rs`: `MeetingService`; `recovery.rs`: pause, restart, resume, retry; `minutes.rs`; `export.rs`; `handoff.rs`.
+
+`crates/ac-core/src/db/meeting.rs` holds every SQL statement of the meeting tables.
+
+`Core::meeting()` creates the service on first use (a `OnceLock`, the pattern of `Core::monitor()`); `Core::shutdown` and `Drop` stop it only if it exists. `agents/{claude,codex}.rs` gain `spawn_read_only` (§14.6); an ordinary session keeps its code path and arguments.
+
+### 14.2 Types
+ts-rs, in `meeting/model.rs` (snake_case; a `u64` is `#[ts(type = "number")]`; paths are `String`):
+```rust
+pub enum MeetingState { Ready, Running, AwaitingUser, Paused, Stopped, WritingMinutes, Finished }
+pub struct MeetingPeer { pub agent: AgentKind /* Claude and Codex, once each; the agent is the peer's id */, pub role: String, pub model: Option<String> }
+pub struct CreateMeetingInput { pub project_id: String, pub repo_id: Option<String>, pub problem: String, pub peers: Vec<MeetingPeer>, pub attachments: Vec<String>, pub round_limit: Option<u32>, pub token_budget: Option<u64> }
+pub struct Meeting { pub id: String, pub project_id: String, pub repo_path: String, pub head_commit: Option<String>, pub problem: String, pub peers: Vec<MeetingPeer>, pub state: MeetingState, pub round: u32, pub round_limit: u32, pub extra_round_queued: bool, pub rev: u64, pub token_budget: u64, pub tokens_used: Option<u64>, pub peer_usage: Vec<MeetingPeerUsage>, pub warned_80: bool, pub pause_reason: Option<String> /* a notice key */, pub minutes: Option<MeetingMinutes>, pub handoff_session_id: Option<String>, pub attachments: Vec<MeetingAttachment>, pub created_at: String, pub updated_at: String }
+pub struct MeetingTurn { pub id: String, pub meeting_id: String, pub seq: u64, pub agent: AgentKind, pub role: String, pub model: Option<String>, pub round: u32, pub kind: TurnKind /* analysis | critique | minutes */, pub status: TurnStatus /* queued | running | complete | interrupted | failed */, pub wait: Option<QueueReason> /* why a `queued` turn waits (`admit.rs`); the UI shows the `team.queue.*` text */, pub attempt: u32, pub text: String, pub tokens: Option<u64>, pub denials: Vec<MeetingDenial>, pub error: Option<String>, pub started_at: Option<String>, pub finished_at: Option<String> }
+pub enum MeetingTarget { All, Peer { agent: AgentKind } }   // serde tag "target"
+pub struct MeetingMessage { pub id: String, pub meeting_id: String, pub seq: u64, pub target: MeetingTarget, pub text: String, pub attachments: Vec<MeetingAttachment>, pub state: MessageState /* queued | delivered | unanswered */, pub delivered_round: Option<u32>, pub created_at: String }
+pub struct MeetingMinutes { pub turn_id: String, pub author: AgentKind, pub status: MinutesStatus /* draft | final | failed */, pub source_round: u32, pub incomplete_discussion: bool }
+pub struct MeetingPage { pub turns: Vec<MeetingTurn>, pub messages: Vec<MeetingMessage>, pub next_before_seq: Option<u64> }
+```
+`MeetingPeerUsage`, `MeetingAttachment`, `MeetingDenial` (M12-T02) and `ExportLabels` (M12-T12) are listed in the plan. A citation preview is the existing `FileRead`. The minutes text is the `minutes` turn's `text`; `Meeting` carries only its state, so events stay small.
+
+### 14.3 State machine
+| From | Event | To |
+|---|---|---|
+| `ready` | Start, preflight ok (HEAD recorded) | `running` (round 1) |
+| `ready` | Start, preflight fails | `ready` with an inline error; no CLI started |
+| `running` | both turns of the round complete, round below the limit (or an extra round is queued) | `running` (round + 1; queued messages are delivered first) |
+| `running` | both complete, round at the limit | `awaiting_user` |
+| `awaiting_user` | One more round | `running` (limit + 1) |
+| `running`, `awaiting_user`, `paused`, `stopped` | Finish(author) | `writing_minutes` (a running round is interrupted first) |
+| `running`, `writing_minutes` | Stop now | `stopped` |
+| `running`, `writing_minutes` | token limit reached, a peer fails or times out, a prompt over 128 KiB, an answer at 1 MiB, app restart | `paused` with `pause_reason` |
+| `paused`, `stopped` | Resume (preflight and limit checked again) | `running` or `writing_minutes`: only the unfinished turns run |
+| `writing_minutes` | minutes valid | `finished` |
+| `writing_minutes` | minutes failed | `paused` (`notice.aim_minutes_failed`); Finish again retries |
+| `finished` | anything except export, link a hand-off, delete | refused |
+
+Each round runs both peers in parallel (each through `admit`); a round closes when both turns are `complete`. A turn is unique per `(meeting, agent, round, kind)` once complete; a retry is a new row with `attempt + 1`. A turn that starts after Stop or after a pause is discarded: every dispatch carries the meeting's in-memory generation, which Stop and every pause advance.
+
+### 14.4 Data
+Migration `<next free number>_meeting.sql`: the next free number at merge time (0020 or later at the time of writing), appended at the end of `migrations()`: the schema version is the entry's position, so a new entry never goes before an existing one. Tables `meetings`, `meeting_peers` (holds the resume reference `cli_ref`, never sent over IPC), `meeting_turns`, `meeting_messages`, `meeting_attachments`; `projects(id)` cascades to `meetings`, `sessions(id)` of the hand-off is `ON DELETE SET NULL`; a partial unique index allows one complete turn per `(meeting, agent, round, kind)`.
+
+Files: `<data_dir>/meetings/<meeting_id>/evidence/` (delivered copies, readable by the peers) and `.../staged/` (copies not yet due: the files given at creation until Start, a message's files until it is delivered), never inside a repository. They go with the meeting; folders without a row are removed the first time the service is created.
+
+### 14.5 IPC
+| Command | Args | Returns |
+|---|---|---|
+| `meeting_create` | `input: CreateMeetingInput` | `Meeting` |
+| `meeting_list` | – | `Vec<Meeting>` |
+| `meeting_get` | `id` | `Meeting` |
+| `meeting_page` | `id, before_seq: Option<u64>, limit: u32` (at most 100) | `MeetingPage` |
+| `meeting_start`, `meeting_stop`, `meeting_resume`, `meeting_round` | `id` | `Meeting` |
+| `meeting_message` | `id, target: MeetingTarget, text, attachments: Vec<String>` | `MeetingMessage` |
+| `meeting_budget` | `id, limit: u64` | `Meeting` |
+| `meeting_finish` | `id, author: AgentKind` | `Meeting` |
+| `meeting_export` | `id, destination: String, labels: ExportLabels` | `()` |
+| `meeting_source` | `id, path: String` | `FileRead` |
+| `meeting_link_handoff` | `id, session_id` | `Meeting` |
+| `meeting_delete` | `id` | `()` |
+
+Events: `meeting-changed: Meeting` = `CoreEvent::MeetingChanged(Meeting)` (`Meeting.rev` rises with every saved change; the UI drops an older one) and `meeting-delta: { meeting_id, turn_id, delta }` = `CoreEvent::MeetingDelta { .. }`, merged per `(meeting_id, turn_id)` every 30 ms by `bridge.rs` `Coalescing`, like `assistant-delta` (two peers stream at once; the window thread queues 10 000 messages). Notice keys are `notice.aim_*`, in `noticeText` form (`notice.aim_peer_failed|<agent>`).
+
+### 14.6 Read-only enforcement
+- `ClaudeHandle::spawn_read_only` and `CodexHandle::spawn_read_only` build their own arguments from the tables M12-T01a/T01b write to PROTOCOLS.md; they ignore the session's permission mode and `agents_launch.*.args`.
+- Every permission ask, question and elicitation is answered "deny" inside the adapter and recorded (`MeetingDenial`); none reaches the user, so no turn waits.
+- Claude: no `--allow-dangerously-skip-permissions`; the mechanism (restricted tool set, disallowed write tools, plan mode or none) is the one T01a measured. Codex: sandbox `read-only` and approval `never` on `thread/start`, `thread/resume` and every `turn/start`; the Windows sandbox is the user's own setting, as for an M10 worker.
+- A CLI that cannot be put in this state fails `MeetingRuntime::preflight`. There is no fallback to an editable mode.
+- Repository, attachment, answer and message text enters a prompt only inside a fence named by the turn id, and never reaches a command line or a path.
+- Blind round 1 is a prompt-level guarantee (S-MEET-3): the other peer's current-round text is in no prompt and no file the app gives a peer.
+
+### 14.7 UI
+`ui/src/features/meeting/`, `ui/src/state/meeting.ts` (fed by `meeting-changed` and `meeting-delta`, subscribed after the view is first opened), a new view `"meeting"` (`View` in `state/ui.ts` gains it next to `"db"`; it is rendered lazily by `App.tsx`) with a sidebar button and a Ctrl K action, i18n keys `aim.*` in fragments `ui/src/i18n/settings/aim<nn>.{vi,en}.ts`. It does not reuse `features/team/MeetingView` (the M10 lead/worker view).

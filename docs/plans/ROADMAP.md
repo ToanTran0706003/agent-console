@@ -17,6 +17,8 @@ Ký hiệu cột "Song song": các milestone có cùng chữ cái làm song song
 
 Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong plan (không chung file).
 
+Chữ E: M12 song song với M11, chỉ ở các task đánh dấu ∥M11 trong plan (không chung file, không chờ task M11 nào).
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -31,6 +33,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 | M9 | Cài đặt, đóng gói, hoàn thiện | M7, M8 | – | [M9-settings-release.md](M9-settings-release.md) |
 | M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
 | M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (T05, T23); phần đo (T01–T04, T06) song song M10; phần máy từ xa sau M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
+| M12 | Phòng họp AI: Claude và Codex phân tích một vấn đề như hai bên ngang hàng, chỉ đọc; vòng 1 mù, phản biện, chen lời @Claude/@Codex, biên bản do một bên viết, xuất Markdown, chuyển cho nhóm agent | M10 (đã xong); song song M11 ở các task ∥M11 | E | [M12-ai-meeting.md](M12-ai-meeting.md) |
 
 ## TODO theo task
 
@@ -176,6 +179,39 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng
 - [ ] M11-T23 Worker chạy trên máy chủ của phiên chính, nhận vào theo tải máy chủ đó
 - [ ] M11-T24 Test chạy thật (AC_LIVE) trên WSL Ubuntu + Docker, ngân sách CPU, đóng milestone
+
+### M12 — Phòng họp AI
+
+Song song với M11 (∥M11, không chung file và không chờ task M11 nào đang mở): T01a, T01b, T02–T13. T02 và T09 thêm vài dòng vào `lib.rs`; T01a và T01b mỗi task thêm một phần riêng vào `PROTOCOLS.md`. Từ T14 trở đi dùng chung `main.rs`, `ui/src/ipc/*` hoặc `CreateWorktreeDialog.tsx` với M11-T16, T19, T22: gộp sau các task đó. Cột "∥M11" đầy đủ nằm trong plan. Nếu T01a hoặc T01b kết thúc bằng `> BLOCKED:` thì T03 và mọi task sau dừng, chờ CEO quyết.
+
+- [x] M12-T00 Docs: SPEC §20 S-MEET, ARCHITECTURE §14, plan, accepted gaps
+- [ ] M12-T01a Cổng chạy thật: Claude chỉ đọc (không cờ bypass, không công cụ ghi, mọi câu hỏi bị từ chối, giữ nguyên khi resume) (review bảo mật)
+- [ ] M12-T01b Cổng chạy thật: Codex chỉ đọc (thread, resume, từng lượt) + helper chạy thật dùng chung (review bảo mật)
+- [ ] M12-T02 Kiểu dữ liệu, migration (số kế tiếp), lưu trữ, khung module `meeting/`
+- [ ] M12-T03 `spawn_read_only` cho cả hai adapter: tự từ chối mọi câu hỏi, ghi công cụ bị chặn (review bảo mật)
+- [ ] M12-T04 Thư mục bằng chứng, bản sao, giới hạn, tên an toàn, chỉ ổ đĩa cục bộ, đọc trích dẫn (review bảo mật)
+- [ ] M12-T05 Người điều phối và prompt (hàm thuần): vòng 1 mù, ảnh chụp chung, rào chắn, vòng thêm
+- [ ] M12-T06 Tin nhắn của người dùng: kiểm tra, xếp hàng, giao ở ranh giới vòng
+- [ ] M12-T07 Giới hạn token: mức, mức dùng, cảnh báo 80% một lần
+- [ ] M12-T08 Runtime: mỗi lượt một tiến trình CLI, preflight, tài khoản/proxy/đường dẫn CLI, hết giờ, dừng cây tiến trình (review bảo mật)
+- [ ] M12-T09 `MeetingService`: tạo, bắt đầu, hai bên chạy song song, Dừng ngay, sự kiện, `Core::meeting()`
+- [ ] M12-T10 Lỗi, khởi động lại, chạy tiếp, thử lại, giới hạn chặn mọi lần chạy (review bảo mật)
+- [ ] M12-T11 Biên bản: chọn người viết, prompt, bốn mục, thử lại
+- [ ] M12-T12 Xuất Markdown
+- [ ] M12-T13 Liên kết chuyển giao với nhóm agent (một câu UPDATE, idempotent)
+- [ ] M12-T14 Lệnh IPC vòng đời + sự kiện `meeting-changed` / `meeting-delta` + bridge + FakeApi
+- [ ] M12-T15 Lệnh IPC tin nhắn, giới hạn, kết thúc, xuất, nguồn, chuyển giao + FakeApi
+- [ ] M12-T16 UI khung: view, thanh bên, Ctrl K, store, danh sách lịch sử
+- [ ] M12-T17 UI hộp thoại tạo phòng họp
+- [ ] M12-T18 UI phòng họp: tiêu đề, hai luồng trả lời, thẻ từng lượt
+- [ ] M12-T19 UI ô soạn tin (Tất cả / @Claude / @Codex) và nút vòng
+- [ ] M12-T20 UI mức dùng token, giới hạn, lỗi, Chạy tiếp
+- [ ] M12-T21 UI biên bản, chọn người viết, xuất Markdown
+- [ ] M12-T22 UI chuyển giao qua hộp thoại tạo phiên sẵn có
+- [ ] M12-T23 UI tài liệu đính kèm, trích dẫn `file:dòng`, xem nguồn, tải câu trả lời cũ
+- [ ] M12-T24 Cổng kiểm thử đối kháng, không dùng CLI thật (review bảo mật)
+- [ ] M12-T25 Test chạy thật (AC_LIVE) với cả hai CLI (review bảo mật)
+- [ ] M12-T26 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
