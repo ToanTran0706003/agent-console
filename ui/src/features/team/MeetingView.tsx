@@ -99,7 +99,8 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const task = selected?.taskId ? tasks.find(b => b.id === selected.taskId) : undefined;
   const worker = selected?.kind === "worker" ? selected : undefined;
   const workerId = worker?.sessionId;
-  return <section className="meeting-view" aria-label={t("team.meeting")}>
+  // The form is the lead's: a terminal lead's meeting shows each member's terminal in the big tile (ChatView) and no composer.
+  return <section className={`meeting-view${lead?.mode === "terminal" ? " terminal" : ""}`} aria-label={t("team.meeting")}>
     <div ref={stage} className="team-stage">
       {selected?.kind === "lead" && view ? <TeamHeader view={view} /> : null}
       {selected?.kind !== "lead" ? <div className="team-stage-back"><button type="button" className="btn btn-ghost btn-sm" onClick={back}>
