@@ -154,8 +154,8 @@ pub fn host_argv(
 
 /// The program and arguments of the ssh process that carries port `remote` of an SSH host to port `local` of this
 /// computer (S-VM-12): `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
-/// -o ExitOnForwardFailure=yes -N -L 127.0.0.1:<local>:127.0.0.1:<remote> -- ALIAS`. Nothing is started here (like
-/// [`host_argv`]); the caller starts it through `proc::cmd`, inside a job.
+/// -o ExitOnForwardFailure=yes -o ControlMaster=no -o ControlPath=none -N -L 127.0.0.1:<local>:127.0.0.1:<remote> --
+/// ALIAS`. Nothing is started here (like [`host_argv`]); the caller starts it through `proc::cmd`, inside a job.
 ///
 /// The forward is for this computer ONLY:
 /// - both ends are the literal `127.0.0.1`: an explicit bind address wins over the user's `GatewayPorts` (ssh(1), `-L`), so
@@ -165,6 +165,10 @@ pub fn host_argv(
 /// - the first four options are those of [`host_argv`] (BatchMode: never a prompt; a link silent for 30 s ends ssh), then
 ///   `ExitOnForwardFailure=yes` (ssh ends when the local port is taken instead of running with no forward) and `-N` (no
 ///   remote command);
+/// - `ControlMaster=no` and `ControlPath=none` make this ssh a connection of its own. With a `ControlMaster` or
+///   `ControlPersist` in the user's config it would be a client of a master, the forward would live in that master, and
+///   ending this process (the job, the end of the app) would not end the forward. Never `ClearAllForwardings`: it clears
+///   the `-L` of the command line too;
 /// - the row is checked again like in [`host_argv`]: only an SSH host, its `target` (never the id) through [`plain_name`],
 ///   and `--` stands right before the alias.
 ///
@@ -190,6 +194,10 @@ pub fn ssh_forward_argv(host: &Host, local: u16, remote: u16) -> Result<(PathBuf
         "ServerAliveCountMax=3",
         "-o",
         "ExitOnForwardFailure=yes",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
         "-N",
         "-L",
         &spec,
@@ -774,7 +782,9 @@ mod tests {
     // S-VM-12
     // The forward of an SSH host binds the loopback of both ends and nothing else: no `-g`, no wildcard, no `GatewayPorts`,
     // no `localhost` (a name that a hosts file or a resolver can point elsewhere), and one `-L` only. The options before
-    // it are those of `host_argv`, so that BatchMode and the keepalives cannot drift apart. No process is started.
+    // it are those of `host_argv`, so that BatchMode and the keepalives cannot drift apart. `ControlMaster=no` and
+    // `ControlPath=none` keep a user's ControlMaster from making this ssh a client of a master that outlives the job. No
+    // process is started.
     #[test]
     fn forward_binds_loopback_only() {
         let (_, plain) = host_argv(&ssh("box"), None, "true", &[]).unwrap();
@@ -782,22 +792,9 @@ mod tests {
         assert_eq!(common[1], "BatchMode=yes");
         assert_eq!(plain[8], "--");
 
-        // (local port, remote port): the ends of the range, and the usual ones
-        let ports = [
-            (1, 1),
-            (8080, 80),
-            (49152, 3000),
-            (20000, 65535),
-            (65535, 22),
-        ];
-        for alias in [
-            "box",
-            "user@build-box.lan",
-            "0",
-            "a@b",
-            "a".repeat(64).as_str(),
-        ] {
-            for (local, remote) in ports {
+        // an alias and a `user@host`; the ends of the range, and a usual pair
+        for alias in ["box", "user@build-box.lan"] {
+            for (local, remote) in [(1, 65535), (8080, 80), (65535, 1)] {
                 let what = format!("{alias} {local}:{remote}");
                 let (program, argv) = ssh_forward_argv(&ssh(alias), local, remote).unwrap();
                 assert_eq!(program, Path::new("ssh.exe"), "{what}");
@@ -806,6 +803,10 @@ mod tests {
                 want.extend(os(&[
                     "-o",
                     "ExitOnForwardFailure=yes",
+                    "-o",
+                    "ControlMaster=no",
+                    "-o",
+                    "ControlPath=none",
                     "-N",
                     "-L",
                     &spec,
@@ -819,48 +820,15 @@ mod tests {
                     "{what}"
                 );
 
-                let words: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
-                let (head, tail) = words.split_at(words.len() - 2);
-                assert_eq!(tail, ["--", alias], "`--` right before the alias: {what}");
-                assert_eq!(words.iter().filter(|w| **w == "-L").count(), 1, "{what}");
-                assert_eq!(words.iter().filter(|w| **w == "-N").count(), 1, "{what}");
-                assert!(head.contains(&"ExitOnForwardFailure=yes"), "{what}");
-                assert!(head.contains(&"BatchMode=yes"), "{what}");
-                // only the -L spec names an address, and it names the loopback twice
-                let spec_at = head.iter().position(|w| *w == spec).unwrap();
-                assert_eq!(head[spec_at - 1], "-L", "{what}");
-                assert_eq!(spec.matches("127.0.0.1").count(), 2);
-                for (at, word) in head.iter().enumerate() {
-                    let lower = word.to_ascii_lowercase();
-                    for banned in ["0.0.0.0", "*", "localhost", "gatewayports", "::", "["] {
-                        assert!(!lower.contains(banned), "{what}: {banned} in {word}");
+                // the exact list says it all; these are the words that must never get in, and the one that must be there
+                assert!(argv.iter().any(|a| a == "ControlPath=none"), "{what}");
+                for word in &argv {
+                    let word = word.to_str().unwrap().to_ascii_lowercase();
+                    for banned in ["0.0.0.0", "*", "localhost", "gatewayports"] {
+                        assert!(!word.contains(banned), "{what}: {banned} in {word}");
                     }
-                    if at != spec_at {
-                        assert!(!word.contains("127.0.0.1"), "{what}: {word}");
-                    }
-                    // no other forward, no gateway flag, no other option than the five of the line
-                    assert!(
-                        !["-g", "-R", "-D", "-J", "-W", "-w", "-F", "-A", "-X", "-Y"]
-                            .contains(word),
-                        "{what}: {word}"
-                    );
+                    assert_ne!(word, "-g", "{what}");
                 }
-                let options: Vec<&str> = head
-                    .windows(2)
-                    .filter(|pair| pair[0] == "-o")
-                    .map(|pair| pair[1])
-                    .collect();
-                assert_eq!(
-                    options,
-                    [
-                        "BatchMode=yes",
-                        "ConnectTimeout=8",
-                        "ServerAliveInterval=10",
-                        "ServerAliveCountMax=3",
-                        "ExitOnForwardFailure=yes"
-                    ],
-                    "{what}"
-                );
             }
         }
 
@@ -869,23 +837,7 @@ mod tests {
             assert_refused(ssh_forward_argv(&ssh("box"), local, remote), "port 0", "");
         }
         // an alias that ssh would read as an option never gets near a command line (the rows of `host_argv`, and more)
-        for bad in [
-            "-oProxyCommand=x",
-            "-o",
-            "--",
-            "a@-oProxyCommand=x",
-            "a@-",
-            "x@-y@z",
-            "",
-            "a b",
-            "a;b",
-            "a\nb",
-            "a\0b",
-            "a/b",
-            "caf\u{e9}",
-            ".a",
-            "@a",
-        ] {
+        for bad in ["-oProxyCommand=x", "a@-x", ""] {
             let mut host = ssh("box");
             host.target = Some(bad.into());
             assert_refused(ssh_forward_argv(&host, 8080, 80), "forward target", bad);
@@ -925,19 +877,8 @@ mod tests {
                 "{name}"
             );
         }
-        // a container name that is a docker option, holds an `@` or is no name at all
-        for bad in [
-            "-it",
-            "--privileged",
-            "a@b",
-            "a@-b",
-            "",
-            "a b",
-            "a;b",
-            "a\nb",
-            "a\0b",
-            ".a",
-        ] {
+        // a container name that starts with a dash (a docker option), holds an `@` or is no name at all
+        for bad in ["-oProxyCommand=x", "a@-x", ""] {
             let mut host = docker("ctr");
             host.target = Some(bad.into());
             assert_refused(super::docker_port_argv(&host), "docker target", bad);

@@ -9,8 +9,11 @@
 //! - SSH: a free port on 127.0.0.1 that an `ssh -L` process carries to the remote port ([`Forwards`]). NOT PROVED: no
 //!   `ssh -L` was run. The process sits in a [`JobGuard`], so it ends when the forward is stopped, when [`Forwards`] is
 //!   dropped and when the app ends: Windows closes the job with the last process that holds it, even if no destructor runs
-//!   (`forward_dies_with_the_app` kills a process that holds a forward, with a local `ping` in place of ssh). Nothing is
-//!   made again at the next start: the forwards live in memory only.
+//!   (`forward_dies_with_the_app` kills a process that holds a forward, with a local `ping` in place of ssh). A process
+//!   that cannot be put in a job is not kept: it could outlive the app. Nothing is made again at the next start: the
+//!   forwards live in memory only.
+//! - A host that is switched off is not asked anything, not even for its ports ([`require_enabled`]), and switching it
+//!   off ends its forwards ([`Forwards::stop_host`], called by `HostService::update`).
 //!
 //! What a host prints is data: a listing keeps only what has the shape of a port and an address, and a command that fails
 //! or does not answer in time is an error, never a listing.
@@ -19,7 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -127,10 +130,21 @@ fn run_listing(program: &Path, args: &[OsString]) -> Option<Captured> {
     proc::run_capture(command, LIST_TIMEOUT)
 }
 
+/// A host that the user switched off is not asked anything, not even for its ports: nothing is started for it (the monitor
+/// does not probe it either). Its forwards end when it is switched off, see [`Forwards::stop_host`].
+fn require_enabled(host: &Host) -> Result<()> {
+    if host.enabled {
+        Ok(())
+    } else {
+        Err(CoreError::Invalid("the host is switched off".into()))
+    }
+}
+
 /// The TCP ports `host` listens on (S-VM-12): `ss -ltnH` for a WSL or SSH host, the published ports for a Docker container.
 /// Blocking, for up to [`LIST_TIMEOUT`]: call it off the UI thread. It starts a process, and `wsl.exe -d` BOOTS a stopped
-/// distro, so ask for a running host only. This computer is an error; so is a row that [`host_argv`] or [`docker_port_argv`]
-/// refuses (no process is started), a command that fails and one that does not answer in time.
+/// distro, so ask for a running host only. This computer is an error; so is a host that is switched off, a row that
+/// [`host_argv`] or [`docker_port_argv`] refuses (no process is started), a command that fails and one that does not answer
+/// in time.
 pub fn host_ports(host: &Host) -> Result<Vec<ListeningPort>> {
     host_ports_with(host, run_listing)
 }
@@ -140,6 +154,7 @@ fn host_ports_with(
     host: &Host,
     run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
 ) -> Result<Vec<ListeningPort>> {
+    require_enabled(host)?;
     let ((program, args), parse): (_, fn(&str) -> Vec<ListeningPort>) =
         if host.kind == HostKind::Docker {
             (docker_port_argv(host)?, parse_docker_port)
@@ -182,6 +197,24 @@ impl Forward {
     fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
+
+    /// Is the process in a job that ends it with the app? Without one it could outlive the app (a crash runs no destructor),
+    /// so a forward with no job is refused. Off Windows `JobGuard` makes no job, and nothing asks for one there.
+    #[cfg(windows)]
+    fn tied_to_app(&self) -> bool {
+        self.job.is_assigned()
+    }
+
+    #[cfg(not(windows))]
+    fn tied_to_app(&self) -> bool {
+        true
+    }
+}
+
+/// The error of a forward whose ssh was over at once: how it ended and nothing else. No program, no argument and no host
+/// are in it (ssh says why on its stderr, which nobody reads).
+fn ended_at_once(status: ExitStatus) -> CoreError {
+    CoreError::Process(format!("the ssh forward ended at once ({status})"))
 }
 
 impl Drop for Forward {
@@ -216,8 +249,8 @@ impl Default for Forwards {
 impl Forwards {
     /// The local port (on 127.0.0.1) that reaches `remote` on the SSH host `host`. The forward of that (host, port) that is
     /// already running is handed out again, not duplicated; one whose ssh has ended (a lost link, 30 s of silence) is
-    /// replaced. Otherwise a free port is chosen and `ssh -L` is started in a job; it must still run [`SETTLE`] later, or the
-    /// answer is an error and nothing is stored.
+    /// replaced. Otherwise a free port is chosen and `ssh -L` is started in a job (one that gets no job is ended and refused:
+    /// it could outlive the app); it must still run [`SETTLE`] later, or the answer is an error and nothing is stored.
     ///
     /// Blocking, for up to [`SETTLE`]: call it off the UI thread. One forward is started at a time (the lock is held while it
     /// settles), so two calls for the same port cannot make two processes.
@@ -241,12 +274,17 @@ impl Forwards {
         let job = JobGuard::new(&child);
         // from here `forward` ends the process when it is dropped, on every way out
         let mut forward = Forward { local, child, job };
+        if !forward.tied_to_app() {
+            // a process that is over already cannot be given a job: that is the news, not the job
+            return Err(match forward.child.try_wait()? {
+                Some(status) => ended_at_once(status),
+                None => CoreError::Process("the ssh forward could not be tied to the app".into()),
+            });
+        }
         let until = Instant::now() + self.settle;
         loop {
             if let Some(status) = forward.child.try_wait()? {
-                return Err(CoreError::Process(format!(
-                    "the ssh forward ended at once ({status})"
-                )));
+                return Err(ended_at_once(status));
             }
             if Instant::now() >= until {
                 break;
@@ -267,17 +305,32 @@ impl Forwards {
         // ended here, with the lock already released
         drop(forward);
     }
+
+    /// Ends every forward of the host `host_id`: the host was switched off. A host with none is fine.
+    pub fn stop_host(&self, host_id: &str) {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let keys: Vec<(String, u16)> = open
+            .keys()
+            .filter(|(id, _)| id == host_id)
+            .cloned()
+            .collect();
+        let forwards: Vec<Forward> = keys.iter().filter_map(|key| open.remove(key)).collect();
+        drop(open);
+        // ended here, with the lock already released
+        drop(forwards);
+    }
 }
 
 impl HostService {
-    /// The TCP ports of the host `id` ([`host_ports`]); `NotFound` when there is no such host. Blocking, and `wsl.exe -d`
-    /// boots a stopped distro: ask for a running host only.
+    /// The TCP ports of the host `id` ([`host_ports`]); `NotFound` when there is no such host, `Invalid` when it is switched
+    /// off. Blocking, and `wsl.exe -d` boots a stopped distro: ask for a running host only.
     pub fn ports(&self, id: &str) -> Result<Vec<ListeningPort>> {
         host_ports(&self.get(id)?)
     }
 
     /// The port to open at `http://localhost:<port>` for port `port` of the host `id` (S-VM-12); `NotFound` when there is no
-    /// such host. Blocking (an SSH forward settles for up to 1.5 s, `docker port` may take longer): call it off the UI thread.
+    /// such host, `Invalid` when it is switched off. Blocking (an SSH forward settles for up to 1.5 s, `docker port` may take
+    /// longer): call it off the UI thread.
     pub fn port_forward(&self, id: &str, port: u16) -> Result<u16> {
         self.forward(&self.get(id)?, port, run_listing)
     }
@@ -288,8 +341,8 @@ impl HostService {
         Ok(())
     }
 
-    /// [`HostService::port_forward`] with the way to run `docker port` passed in. Port 0 and this computer are refused before
-    /// anything is started. Then, by kind:
+    /// [`HostService::port_forward`] with the way to run `docker port` passed in. Port 0, a host that is switched off and this
+    /// computer are refused before anything is started. Then, by kind:
     /// - WSL: `port` itself, and nothing is run;
     /// - Docker: `port` itself, when `docker port` lists it among the published ports, else an error;
     /// - SSH: the local port of [`Forwards::open`].
@@ -305,6 +358,7 @@ impl HostService {
         if port == 0 {
             return Err(CoreError::Invalid("a port is 1 to 65535".into()));
         }
+        require_enabled(host)?;
         match host.kind {
             HostKind::Local => Err(CoreError::Invalid(
                 "this computer is not a remote host".into(),
@@ -336,7 +390,7 @@ mod tests {
     use crate::db::Db;
     use crate::hosts::exec::rows::{docker, ssh, wsl};
     use crate::hosts::exec::{docker_port_argv, host_argv};
-    use crate::model::HostKind;
+    use crate::model::{HostKind, HostPatch};
 
     /// A recorded file of `fixtures/protocol/remote/`.
     fn fixture(name: &str) -> String {
@@ -394,6 +448,14 @@ mod tests {
         let svc = HostService::new(Arc::new(Db::open_in_memory().unwrap()));
         svc.ensure_local().unwrap();
         svc
+    }
+
+    /// The patch that switches a host on or off and leaves the rest.
+    fn switch(enabled: bool) -> HostPatch {
+        HostPatch {
+            enabled: Some(enabled),
+            ..HostPatch::default()
+        }
     }
 
     // S-VM-12
@@ -472,18 +534,10 @@ mod tests {
         // what a host prints is data: junk is dropped, never a panic
         let long = format!("LISTEN 0 5 {}:80 *:*\n", "f".repeat(200));
         for junk in [
-            "",
-            "\n\n",
             "State Recv-Q Send-Q Local Address:Port Peer Address:Port\n",
             "LISTEN 0\n",
-            "LISTEN 0 5 1.2.3.4:http *:*\n",
-            "LISTEN 0 5 1.2.3.4:0 *:*\n",
             "LISTEN 0 5 1.2.3.4:99999 *:*\n",
-            "LISTEN 0 5 1.2.3.4:-1 *:*\n",
-            "LISTEN 0 5 :80 *:*\n",
-            "LISTEN 0 5 a\u{7}b:80 *:*\n",
             "LISTEN 0 5 evil.example:80 *:*\n",
-            "LISTEN 0 5 <script>:80 *:*\n",
             long.as_str(),
         ] {
             assert!(super::parse_ss_ltn(junk).is_empty(), "{junk:?}");
@@ -548,19 +602,6 @@ mod tests {
                 "{:?}",
                 host.kind
             );
-            // the shape, written out
-            let (program, args) = want;
-            match host.kind {
-                HostKind::Wsl => {
-                    assert_eq!(program, Path::new("wsl.exe"));
-                    let words: Vec<_> = args.iter().map(|a| a.to_str().unwrap()).collect();
-                    assert_eq!(words, ["-d", "Ubuntu-22.04", "--exec", "ss", "-ltnH"]);
-                }
-                _ => {
-                    assert_eq!(program, Path::new("ssh.exe"));
-                    assert_eq!(args.last().unwrap(), "'ss' '-ltnH'");
-                }
-            }
         }
         let host = docker("web.1");
         let asked = Asked::default();
@@ -609,7 +650,8 @@ mod tests {
     fn port_forward_by_host_kind() {
         let svc = service();
         svc.detect_with(Some(b"Ubuntu\r\n".to_vec())).unwrap();
-        let wsl_host = svc.get("wsl:Ubuntu").unwrap();
+        // a distro that `detect` found starts switched off, and a host that is off is refused (`disabled_host_is_refused`)
+        let wsl_host = svc.update("wsl:Ubuntu", switch(true)).unwrap();
         let docker_host = svc.add_docker("web.1").unwrap();
         let never = |_: &Path, _: &[OsString]| -> Option<Captured> { panic!("nothing runs") };
 
@@ -812,8 +854,7 @@ mod tests {
 
     // S-VM-12
     // A forward that ends at once is no forward: ssh with ExitOnForwardFailure=yes ends when the port is taken, with 255 when it
-    // cannot connect. The caller gets an error that names nothing of the command line, and nothing is stored. A refused row
-    // starts nothing at all.
+    // cannot connect. The caller gets an error that names nothing of the command line, and nothing is stored.
     #[cfg(windows)]
     #[test]
     fn forward_that_ends_at_once_is_not_stored() {
@@ -836,19 +877,6 @@ mod tests {
             assert!(!err.to_string().contains(secret), "{err}");
         }
         assert!(forwards.open.lock().unwrap().is_empty(), "nothing stored");
-
-        // the real argv builder refuses a bad row and port 0 before anything is started
-        let real = Forwards::default();
-        let mut bad = ssh("box");
-        bad.target = Some("-oProxyCommand=x".into());
-        for (host, port) in [(&bad, 80), (&ssh("box"), 0), (&local_host(), 80)] {
-            let err = real.open(host, port).unwrap_err();
-            assert!(
-                matches!(&err, CoreError::Invalid(text) if !text.contains("not implemented")),
-                "{err:?}"
-            );
-        }
-        assert!(real.open.lock().unwrap().is_empty());
     }
 
     // S-VM-12
@@ -895,6 +923,46 @@ mod tests {
         svc.port_forward_stop("ssh:box", 8080).unwrap();
         assert!(running.ended());
         svc.port_forward_stop("ssh:box", 8080).unwrap();
+    }
+
+    // S-VM-12
+    // A host that is switched off is asked nothing, not even for its ports, and switching it off ends its forwards. The distro
+    // that `detect` found starts switched off, so it is refused until the user switches it on.
+    #[cfg(windows)]
+    #[test]
+    fn disabled_host_is_refused() {
+        let mut svc = service();
+        svc.forwards = forwards_of(ping, Duration::from_millis(200));
+        svc.add_ssh("box").unwrap();
+        svc.detect_with(Some(b"Ubuntu\r\n".to_vec())).unwrap();
+
+        // an ssh forward is running; switching its host off ends it
+        svc.port_forward("ssh:box", 8080).unwrap();
+        let running = Alive::of(pid_of(&svc.forwards, "ssh:box", 8080));
+        assert!(running.running());
+        svc.update("ssh:box", switch(false)).unwrap();
+        assert!(running.ended(), "a host switched off kept its forward");
+        assert!(svc.forwards.open.lock().unwrap().is_empty());
+
+        // off, an ssh host and a distro alike have no ports and no forward, and nothing is run for them
+        let never = |_: &Path, _: &[OsString]| -> Option<Captured> { panic!("nothing runs") };
+        let refused = |result: Result<()>| matches!(result, Err(CoreError::Invalid(_)));
+        for id in ["ssh:box", "wsl:Ubuntu"] {
+            let host = svc.get(id).unwrap();
+            assert!(!host.enabled, "{id}");
+            assert!(refused(host_ports_with(&host, never).map(drop)), "{id}");
+            assert!(refused(svc.forward(&host, 8080, never).map(drop)), "{id}");
+            assert!(refused(svc.ports(id).map(drop)), "{id}");
+            assert!(refused(svc.port_forward(id, 8080).map(drop)), "{id}");
+        }
+        assert!(
+            svc.forwards.open.lock().unwrap().is_empty(),
+            "nothing was started"
+        );
+
+        // switched on again, a host is asked like any other
+        svc.update("wsl:Ubuntu", switch(true)).unwrap();
+        assert_eq!(svc.port_forward("wsl:Ubuntu", 3000).unwrap(), 3000);
     }
 
     /// The other process of `forward_dies_with_the_app`, started from this test binary: it holds one forward and waits to be

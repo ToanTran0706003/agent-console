@@ -201,7 +201,9 @@ test("fake_port_forward_loopback", async () => {
   expect(await api.portForward("ssh:box", 8080)).not.toBe(a);
   expect(await api.portForward("ssh:box", 3000)).toBe(b);
 
-  // WSL: directly, the same number. Docker: only a port that the container publishes
+  // WSL: directly, the same number (the seed distro is switched off, like one that was only detected: switch it on first).
+  // Docker: only a port that the container publishes
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true });
   expect(await api.portForward("wsl:Ubuntu", 5173)).toBe(5173);
   const published = (await api.hostPorts("docker:web.1"))[0]?.port ?? 0;
   expect(published).toBeGreaterThan(0);
@@ -214,5 +216,12 @@ test("fake_port_forward_loopback", async () => {
   for (const bad of [0, -1, 65536, 1.5, Number.NaN]) {
     await expect(api.portForward("ssh:box", bad), String(bad)).rejects.toThrow(/port/);
   }
+
+  // a host that is switched off is refused, and switching it off ends its forwards: the next forward is a new one
+  await api.hostUpdate("ssh:box", { enabled: false });
+  await expect(api.portForward("ssh:box", 3000)).rejects.toThrow(/switched off/);
+  await expect(api.hostPorts("ssh:box")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("ssh:box", { enabled: true });
+  expect(await api.portForward("ssh:box", 3000)).not.toBe(b);
   expect(api.calls.filter(c => c.name === "portForwardStop")).toHaveLength(3);
 });
