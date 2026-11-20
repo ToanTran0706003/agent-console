@@ -6,78 +6,260 @@
 //!
 //! The command is built by [`host_argv`], the only builder of a remote command line (ARCHITECTURE §13.4). The script is a
 //! constant: the work folder is its `$1`, never a part of its text, and no user, agent or database text is spliced in.
+//! What the host prints is data ([`parse_preflight_output`]); a command that fails, or does not answer in time, fails the
+//! preflight (`ok` is false) with a stable reason code (see [`Preflight::reason`]).
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use super::HostService;
-use crate::model::Host;
-use crate::monitor::{local, DiskUsage, Preflight};
+use super::exec::host_argv;
+use super::{valid_work_root, HostService};
+use crate::model::{Host, HostKind};
+use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
 use crate::proc::{self, Captured};
-use crate::{CoreError, Result};
+use crate::Result;
 
 /// How long the preflight command may run before it fails closed (`timeout`). It must outlast a cold start of a stopped
 /// WSL distro (2.2 s, PROTOCOLS answer 1) and ssh's own `ConnectTimeout=8`, with room to spare for `claude --version`
 /// and `codex --version` (a Node start each).
 pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The preflight script, run as `sh -c <this> sh <work folder>`.
-// red stub: the script comes with the implementation
-pub const PREFLIGHT_SCRIPT: &str = "";
+/// The preflight script, run as `sh -c <this> sh <work folder>`. It prints the lines of the spike's recorded outputs
+/// (`fixtures/protocol/remote/wsl-ubuntu-*/preflight-work-*.txt`); the spike's own script text was not kept in the repo,
+/// so this script is new.
+///
+/// - It is a constant. The work folder is `$1` (`w`), always inside double quotes; no host, user or agent text is part of
+///   the script.
+/// - It prints `key=value` lines, `preflight=1` first. For each of `git`, `tmux`, `claude` and `codex`: `<tool>.found` is
+///   `1` (a native program: `.path` and `.version`, the first line of `--version`, or `-V` for tmux, follow), `0` or
+///   `windows-interop` (the only hit is under `/mnt/`: a Windows install seen through WSL interop, not a Linux program,
+///   so it counts as missing). `$HOME/.local/bin` is looked at first because the PATH of `wsl.exe --exec` has no
+///   `.local/bin` (the folder of the native `claude` installer, PROTOCOLS answer 3). Then `work.exists` (`1` or `0`),
+///   `work.free_kb` (a folder that is there) and `home.free_kb`, both from `df -Pk`.
+/// - It creates no file. `--version` of `claude` and `codex` starts those programs (a Node start each), on the user's
+///   action.
+/// - Its text has no backslash: ssh refuses a word with one (the login shell may not be POSIX, `hosts::exec`), so `put`
+///   prints a newline kept in a variable and not a `\n` escape. It is built from lines written with `\n` escapes, so the
+///   line endings of this source file cannot reach `sh`.
+///
+/// ponytail: three known ceilings.
+/// 1. A Linux program under `/mnt/` (a tool on an NFS mount) reads as a Windows one: the script does not know the kind of
+///    the host. Add a host kind argument if that happens.
+/// 2. Only the first hit on the PATH is looked at, so a native program that stands behind a Windows folder on the PATH
+///    reads as missing (WSL puts the Windows folders last). Walk the PATH if that happens.
+/// 3. A filesystem name with a space in the `df` line shifts its columns, and the free room is then wrong or absent. Read
+///    the `Available` column from the end of the line if that happens.
+pub const PREFLIGHT_SCRIPT: &str = concat!(
+    "w=$1\n",
+    "nl='\n'\n",
+    "put() { printf '%s=%s%s' \"$1\" \"$2\" \"$nl\"; }\n",
+    "kb() { df -Pk -- \"$1\" 2>/dev/null | { read -r h; read -r f t u a r; put \"$2\" \"$a\"; }; }\n",
+    "tool() {\n",
+    "f=$HOME/.local/bin/$1\n",
+    "[ -x \"$f\" ] || f=$(command -v \"$1\" 2>/dev/null)\n",
+    "case $f in\n",
+    "'') put \"$1.found\" 0; return;;\n",
+    "/mnt/*) put \"$1.found\" windows-interop; return;;\n",
+    "esac\n",
+    "put \"$1.found\" 1\n",
+    "put \"$1.path\" \"$f\"\n",
+    "put \"$1.version\" \"$(\"$f\" \"$2\" 2>/dev/null | head -n 1)\"\n",
+    "}\n",
+    "put preflight 1\n",
+    "put user \"$(id -un 2>/dev/null)\"\n",
+    "put os \"$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | head -n 1 | tr -d '\"')\"\n",
+    "tool git --version\n",
+    "tool tmux -V\n",
+    "tool claude --version\n",
+    "tool codex --version\n",
+    "if [ -d \"$w\" ]; then put work.exists 1; kb \"$w\" work.free_kb; else put work.exists 0; fi\n",
+    "kb \"$HOME\" home.free_kb\n",
+);
 
-/// A host's output is data: at most this many lines are read, and a version is at most this many characters.
+/// What a host prints is data: at most this many lines are read, and a version is at most this many characters.
 const MAX_LINES: usize = 64;
 const MAX_VERSION_CHARS: usize = 100;
 
-/// The answer of the preflight script, read as data (it comes from the host).
-pub fn parse_preflight_output(_stdout: &str) -> Preflight {
-    // red stub
-    Preflight::default()
+/// A preflight that did not pass before it could look at the host: `reachable` only when the script ran.
+fn failed(reachable: bool, reason: &str) -> Preflight {
+    Preflight {
+        reachable,
+        reason: Some(reason.into()),
+        ..Preflight::default()
+    }
 }
 
-/// WSL: the smaller of `df` inside the distro and the free room of the Windows drive that holds the distro's disk.
-fn wsl_free_gb(_df_gb: f32, _drive_gb: Option<f32>) -> Option<f32> {
-    // red stub
-    None
+/// The answer of the preflight script, read as data (it comes from the host; PROTOCOLS "Remote hosts" answer 3):
+/// `key=value` lines, unknown keys and lines without `=` ignored, a key printed twice read from its last line, at most
+/// [`MAX_LINES`] lines.
+///
+/// - No `preflight=1` line: not the script's answer, `bad_output` (and not `reachable`). The same when `work.exists` is
+///   not `0` or `1`: the answer stopped short.
+/// - `ok` is `git` and `tmux` found natively and the work folder there. A missing `claude` or `codex` does not fail it:
+///   the agent of a session is checked when the session is created. `reason` is the first of `work_missing`, `no_git`,
+///   `no_tmux` that applies.
+/// - A tool counts when its `found` is `1` and its `version` is not empty; `windows-interop` and any other word are
+///   missing. A version is cut to [`MAX_VERSION_CHARS`] and has no control character.
+/// - `free_disk_gb` is `work.free_kb` (KiB) in GiB, of a folder that is there. The WSL correction is
+///   [`wsl_free_gb`], applied by [`preflight_with`], which knows the kind of the host.
+///
+/// ponytail: `signed_in` is always `{ claude: None, codex: None }`. Sign-in was not measured (PROTOCOLS answer 3: no
+/// `claude` or `codex` ran inside a distro); run `claude auth status` and `codex login status` here once a distro has
+/// the CLIs and their output on Linux is recorded.
+pub fn parse_preflight_output(stdout: &str) -> Preflight {
+    let lines: HashMap<&str, &str> = stdout
+        .lines()
+        .take(MAX_LINES)
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key, value.trim()))
+        .collect();
+    if lines.get("preflight") != Some(&"1") {
+        return failed(false, "bad_output");
+    }
+    let work_exists = match lines.get("work.exists") {
+        Some(&"1") => true,
+        Some(&"0") => false,
+        _ => return failed(true, "bad_output"),
+    };
+    let tool = |name: &str| -> Option<String> {
+        if lines.get(format!("{name}.found").as_str()) != Some(&"1") {
+            return None;
+        }
+        let version: String = lines
+            .get(format!("{name}.version").as_str())?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_VERSION_CHARS)
+            .collect();
+        let version = version.trim();
+        (!version.is_empty()).then(|| version.to_owned())
+    };
+    let (git, tmux) = (tool("git"), tool("tmux"));
+    let reason = if !work_exists {
+        Some("work_missing")
+    } else if git.is_none() {
+        Some("no_git")
+    } else if tmux.is_none() {
+        Some("no_tmux")
+    } else {
+        None
+    };
+    let free_disk_gb = lines
+        .get("work.free_kb")
+        .filter(|_| work_exists)
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| (kb as f64 / (1024.0 * 1024.0)) as f32);
+    Preflight {
+        ok: reason.is_none(),
+        reachable: true,
+        git,
+        claude: tool("claude"),
+        codex: tool("codex"),
+        signed_in: SignedIn::default(),
+        tmux,
+        free_disk_gb,
+        reason: reason.map(String::from),
+    }
 }
 
-/// The free GiB of the drive that `path` (a Windows path, `C:\...`) is on, from the disks of this computer.
-fn drive_free_gb(_path: &str, _disks: &[DiskUsage]) -> Option<f32> {
-    // red stub
-    None
+/// WSL: the work folder is a folder inside a virtual disk, a file on a Windows drive. `df` inside the distro reports the
+/// disk it sees (977 GB free here, against 25 GiB left on `C:`: PROTOCOLS "Consequences for M11 tasks", T16), so the room
+/// is the smaller of that and what the Windows drive has left. A drive that could not be read gives no figure: the `df`
+/// number is known to overstate, so it is never shown alone.
+fn wsl_free_gb(df_gb: f32, drive_gb: Option<f32>) -> Option<f32> {
+    drive_gb.map(|drive| drive.min(df_gb))
 }
 
+/// The free GiB of the drive that `path` (a Windows path like `C:\Users\x`) is on, among the disks of this computer
+/// (`mount` is `"C:"`). A path without a drive letter (a UNC path, a relative one) names no disk.
+fn drive_free_gb(path: &str, disks: &[DiskUsage]) -> Option<f32> {
+    let bytes = path.as_bytes();
+    let (letter, colon) = (*bytes.first()?, *bytes.get(1)?);
+    if !letter.is_ascii_alphabetic() || colon != b':' {
+        return None;
+    }
+    let mount = format!("{}:", char::from(letter));
+    disks
+        .iter()
+        .find(|disk| disk.mount.eq_ignore_ascii_case(&mount))
+        .map(|disk| disk.free_gb)
+}
+
+/// The room left on the Windows drive that holds the disk of a WSL distro.
+///
+/// ponytail: the drive of `%LOCALAPPDATA%`, where the disk of a distro from the Store lives (believed, not measured). An
+/// imported distro (`wsl --import` to another drive) is measured on the wrong drive. Upgrade: read `Lxss\<guid>\BasePath`
+/// (believed to sit under `HKCU\Software\Microsoft\Windows\CurrentVersion`, not read here); this crate has no registry
+/// feature of windows-sys, and `reg.exe query` is what `monitor::info` uses.
 fn windows_drive_free_gb() -> Option<f32> {
     let appdata = std::env::var_os("LOCALAPPDATA")?;
     drive_free_gb(&appdata.to_string_lossy(), &local::disks())
 }
 
+/// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
+/// end in time (it is then ended, with what it started).
 fn run_host(program: &Path, args: &[OsString]) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
     proc::run_capture(command, PREFLIGHT_TIMEOUT)
 }
 
+/// [`preflight`] with the way to run the command and to read the Windows drive passed in, so that the tests need no
+/// process. `run` gets the program and arguments of [`host_argv`]; `windows_free_gb` is called only for a WSL host with a
+/// figure to correct.
+///
+/// In order, each step ending the preflight with its reason:
+/// 1. This computer: `local_host`.
+/// 2. No work folder, or one that `valid_work_root` refuses (a database row is not trusted): `no_work_root`. No process.
+/// 3. `host_argv` refuses the row (a bad name, a backslash for ssh): an error, no process.
+/// 4. `run` gives nothing (no start, no answer in time): `timeout`. It fails closed.
+/// 5. The command did not end well (ssh 255 when it cannot connect, `wsl.exe` for a distro that is not there, `docker exec`
+///    for a container that does not run): `unreachable`, whatever it printed. A warning on stderr is not a failure: a cold
+///    start of a distro writes one and exits 0.
+/// 6. [`parse_preflight_output`].
 fn preflight_with(
-    _host: &Host,
-    _run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
-    _windows_free_gb: impl FnOnce() -> Option<f32>,
+    host: &Host,
+    run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
+    windows_free_gb: impl FnOnce() -> Option<f32>,
 ) -> Result<Preflight> {
-    // red stub
-    Ok(Preflight::default())
+    if host.kind == HostKind::Local {
+        return Ok(failed(false, "local_host"));
+    }
+    let Some(work_root) = host.work_root.as_deref().filter(|w| valid_work_root(w)) else {
+        return Ok(failed(false, "no_work_root"));
+    };
+    let (program, args) = host_argv(host, None, "sh", &["-c", PREFLIGHT_SCRIPT, "sh", work_root])?;
+    let Some(captured) = run(program.as_path(), args.as_slice()) else {
+        return Ok(failed(false, "timeout"));
+    };
+    if !captured.success {
+        return Ok(failed(false, "unreachable"));
+    }
+    let mut preflight = parse_preflight_output(&captured.stdout);
+    if host.kind == HostKind::Wsl {
+        preflight.free_disk_gb = preflight
+            .free_disk_gb
+            .and_then(|df_gb| wsl_free_gb(df_gb, windows_free_gb()));
+    }
+    Ok(preflight)
 }
 
-/// Asks `host` what it has to offer a session.
+/// Asks `host` what it has to offer a session (S-VM-9): runs [`PREFLIGHT_SCRIPT`] on it.
+///
+/// Blocking, for up to [`PREFLIGHT_TIMEOUT`]: call it off the UI thread. It starts a process (`wsl.exe`, `docker`,
+/// `ssh.exe`), and `wsl.exe -d` BOOTS a stopped distro, so it runs on the user's action only (enable a host, create a
+/// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
+/// error is a row that `host_argv` refuses.
 pub fn preflight(host: &Host) -> Result<Preflight> {
     preflight_with(host, run_host, windows_drive_free_gb)
 }
 
 impl HostService {
-    /// [`preflight`] of the host `id`.
-    pub fn preflight(&self, _id: &str) -> Result<Preflight> {
-        // red stub
-        Err(CoreError::Invalid("not implemented".into()))
+    /// [`preflight`] of the host `id`; `NotFound` when there is no such host.
+    pub fn preflight(&self, id: &str) -> Result<Preflight> {
+        preflight(&self.get(id)?)
     }
 }
 
@@ -88,10 +270,8 @@ mod tests {
 
     use super::*;
     use crate::db::Db;
-    use crate::hosts::exec::host_argv;
     use crate::hosts::exec::rows::{docker, ssh, wsl};
-    use crate::model::HostKind;
-    use crate::monitor::SignedIn;
+    use crate::CoreError;
 
     /// The recorded output of the constant preflight on a real distro (PROTOCOLS "Remote hosts" answer 3).
     fn fixture(distro: &str, work_exists: bool) -> String {

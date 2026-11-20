@@ -39,6 +39,17 @@ pub async fn host_update(app: AppHandle, id: String, patch: HostPatch) -> Result
     super::blocking(move || core.hosts.update(&id, patch)).await
 }
 
+/// What a host has to offer a session (S-VM-9). It runs a process on the host (up to 20 s; `wsl.exe -d` boots a stopped
+/// distro), so it is called on the user's action only and stays off the async workers.
+#[tauri::command]
+pub async fn host_preflight(
+    app: AppHandle,
+    id: String,
+) -> Result<ac_core::monitor::Preflight, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.preflight(&id)).await
+}
+
 /// The `Host` aliases of `~/.ssh/config`; `[]` when there is none. It reads one file, so it stays off the async workers.
 #[tauri::command]
 pub async fn ssh_aliases() -> Result<Vec<String>, String> {
