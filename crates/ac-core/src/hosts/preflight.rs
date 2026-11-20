@@ -1,0 +1,689 @@
+//! Preflight per host (S-VM-9; PROTOCOLS "Remote hosts" answer 3 and "Consequences for M11 tasks", T16): what a session
+//! needs from a host, asked by one constant `sh` script that prints `key=value` lines.
+//!
+//! It runs on the USER'S ACTION only (enable a host, create a session). `wsl.exe -d` BOOTS a stopped distro (2.2 s), so
+//! the monitor never calls it; the monitor reads `wsl -l -v` instead.
+//!
+//! The command is built by [`host_argv`], the only builder of a remote command line (ARCHITECTURE §13.4). The script is a
+//! constant: the work folder is its `$1`, never a part of its text, and no user, agent or database text is spliced in.
+//! What the host prints is data ([`parse_preflight_output`]); a command that fails, or does not answer in time, fails the
+//! preflight (`ok` is false) with a stable reason code (see [`Preflight::reason`]).
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::Path;
+use std::time::Duration;
+
+use super::exec::host_argv;
+use super::{valid_work_root, HostService};
+use crate::model::{Host, HostKind};
+use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
+use crate::proc::{self, Captured};
+use crate::Result;
+
+/// How long the preflight command may run before it fails closed (`timeout`). It must outlast a cold start of a stopped
+/// WSL distro (2.2 s, PROTOCOLS answer 1) and ssh's own `ConnectTimeout=8`, with room to spare for `claude --version`
+/// and `codex --version` (a Node start each, and at most 5 s each: see [`PREFLIGHT_SCRIPT`]).
+pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The preflight script, run as `sh -c <this> sh <work folder>`. It prints some of the lines of the spike's recorded
+/// outputs (`fixtures/protocol/remote/wsl-ubuntu-*/preflight-work-*.txt`, which hold more keys: the parser ignores an
+/// unknown one). The spike's own script text was not kept in the repo, so this script is new.
+///
+/// - It is a constant. The work folder is `$1` (`w`), always inside double quotes; no host, user or agent text is part of
+///   the script.
+/// - It prints `key=value` lines, `preflight=1` first. For each of `git`, `tmux`, `claude` and `codex`: `<tool>.found` is
+///   `1` (a native program: its `.version` follows, the first line of `--version`, or of `-V` for tmux), `0` or
+///   `windows-interop` (the only hit is under `/mnt/`: a Windows install seen through WSL interop, not a Linux program,
+///   so it counts as missing). `$HOME/.local/bin` is looked at first because the PATH of `wsl.exe --exec` has no
+///   `.local/bin` (the folder of the native `claude` installer, PROTOCOLS answer 3). Then `work.exists` (`1` or `0`) and,
+///   for a folder that is there, `work.free_kb` from `df -Pk`.
+/// - It creates no file. `--version` of `claude` and `codex` starts those programs (a Node start each), on the user's
+///   action, under `timeout 5` when the host has `timeout` (`$3` of `tool`, left unquoted on purpose: it is `timeout 5` or
+///   nothing): a CLI that hangs cannot use up [`PREFLIGHT_TIMEOUT`], and a version it did not print reads as missing.
+/// - Its text has no backslash: ssh refuses a word with one (the login shell may not be POSIX, `hosts::exec`), so `put`
+///   prints a newline kept in a variable and not a `\n` escape. It is built from lines written with `\n` escapes, so the
+///   line endings of this source file cannot reach `sh`.
+///
+/// ponytail: four known ceilings.
+/// 1. A Linux program under `/mnt/` (a tool on an NFS mount) reads as a Windows one: the script does not know the kind of
+///    the host. Add a host kind argument if that happens.
+/// 2. Only the first hit on the PATH is looked at, so a native program that stands behind a Windows folder on the PATH
+///    reads as missing (WSL puts the Windows folders last). Walk the PATH if that happens.
+/// 3. A filesystem name with a space in the `df` line shifts its columns, and the free room is then wrong or absent. Read
+///    the `Available` column from the end of the line if that happens.
+/// 4. A host without `timeout` runs the CLIs plain: one that hangs there ends the preflight with `timeout` after
+///    [`PREFLIGHT_TIMEOUT`] (it fails closed). Put a timer around the call in `sh` if such a host shows up.
+pub const PREFLIGHT_SCRIPT: &str = concat!(
+    "w=$1\n",
+    "nl='\n'\n",
+    "put() { printf '%s=%s%s' \"$1\" \"$2\" \"$nl\"; }\n",
+    "tm=; command -v timeout >/dev/null 2>&1 && tm='timeout 5'\n",
+    "tool() {\n",
+    "f=$HOME/.local/bin/$1\n",
+    "[ -x \"$f\" ] || f=$(command -v \"$1\" 2>/dev/null)\n",
+    "case $f in\n",
+    "'') put \"$1.found\" 0; return;;\n",
+    "/mnt/*) put \"$1.found\" windows-interop; return;;\n",
+    "esac\n",
+    "put \"$1.found\" 1\n",
+    "put \"$1.version\" \"$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\"\n",
+    "}\n",
+    "put preflight 1\n",
+    "tool git --version\n",
+    "tool tmux -V\n",
+    "tool claude --version \"$tm\"\n",
+    "tool codex --version \"$tm\"\n",
+    "if [ -d \"$w\" ]; then put work.exists 1; put work.free_kb \"$(df -Pk -- \"$w\" 2>/dev/null | { read -r h; read -r f t u a r; printf %s \"$a\"; })\"; else put work.exists 0; fi\n",
+);
+
+/// What a host prints is data: at most this many lines are read, and a version is at most this many characters.
+const MAX_LINES: usize = 64;
+const MAX_VERSION_CHARS: usize = 100;
+
+/// A preflight that did not pass before it could look at the host: `reachable` only when the script ran.
+fn failed(reachable: bool, reason: &str) -> Preflight {
+    Preflight {
+        reachable,
+        reason: Some(reason.into()),
+        ..Preflight::default()
+    }
+}
+
+/// The answer of the preflight script, read as data (it comes from the host; PROTOCOLS "Remote hosts" answer 3):
+/// `key=value` lines, unknown keys and lines without `=` ignored, a key printed twice read from its last line, at most
+/// [`MAX_LINES`] lines.
+///
+/// - No `preflight=1` line: not the script's answer, `bad_output` (and not `reachable`). The same when `work.exists` is
+///   not `0` or `1`: the answer stopped short.
+/// - `ok` is `git` and `tmux` found natively and the work folder there. A missing `claude` or `codex` does not fail it:
+///   the agent of a session is checked when the session is created. `reason` is the first of `work_missing`, `no_git`,
+///   `no_tmux` that applies.
+/// - A tool counts when its `found` is `1` and its `version` is not empty; `windows-interop` and any other word are
+///   missing. A version is cut to [`MAX_VERSION_CHARS`] and has no control character.
+/// - `free_disk_gb` is `work.free_kb` (KiB) in GiB, of a folder that is there. [`preflight_with`], which knows the kind
+///   of the host, corrects it for WSL.
+///
+/// ponytail: `signed_in` is always `{ claude: None, codex: None }`. Sign-in was not measured (PROTOCOLS answer 3: no
+/// `claude` or `codex` ran inside a distro); run `claude auth status` and `codex login status` here once a distro has
+/// the CLIs and their output on Linux is recorded.
+pub fn parse_preflight_output(stdout: &str) -> Preflight {
+    let lines: HashMap<&str, &str> = stdout
+        .lines()
+        .take(MAX_LINES)
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key, value.trim()))
+        .collect();
+    if lines.get("preflight") != Some(&"1") {
+        return failed(false, "bad_output");
+    }
+    let work_exists = match lines.get("work.exists") {
+        Some(&"1") => true,
+        Some(&"0") => false,
+        _ => return failed(true, "bad_output"),
+    };
+    let tool = |name: &str| -> Option<String> {
+        if lines.get(format!("{name}.found").as_str()) != Some(&"1") {
+            return None;
+        }
+        let version: String = lines
+            .get(format!("{name}.version").as_str())?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_VERSION_CHARS)
+            .collect();
+        let version = version.trim();
+        (!version.is_empty()).then(|| version.to_owned())
+    };
+    let (git, tmux) = (tool("git"), tool("tmux"));
+    let reason = if !work_exists {
+        Some("work_missing")
+    } else if git.is_none() {
+        Some("no_git")
+    } else if tmux.is_none() {
+        Some("no_tmux")
+    } else {
+        None
+    };
+    let free_disk_gb = lines
+        .get("work.free_kb")
+        .filter(|_| work_exists)
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| (kb as f64 / (1024.0 * 1024.0)) as f32);
+    Preflight {
+        ok: reason.is_none(),
+        reachable: true,
+        git,
+        claude: tool("claude"),
+        codex: tool("codex"),
+        signed_in: SignedIn::default(),
+        tmux,
+        free_disk_gb,
+        reason: reason.map(String::from),
+    }
+}
+
+/// The free GiB of the drive that `path` (a Windows path like `C:\Users\x`) is on, among the disks of this computer
+/// (`mount` is `"C:"`). A path without a drive letter (a UNC path, a relative one) names no disk.
+fn drive_free_gb(path: &str, disks: &[DiskUsage]) -> Option<f32> {
+    let drive = path.get(..2)?;
+    disks
+        .iter()
+        .find(|disk| disk.mount.eq_ignore_ascii_case(drive))
+        .map(|disk| disk.free_gb)
+}
+
+/// The room left on the Windows drive that holds the disk of a WSL distro.
+///
+/// ponytail: the drive of `%LOCALAPPDATA%`, where the disk of a distro from the Store lives (believed, not measured). An
+/// imported distro (`wsl --import` to another drive) is measured on the wrong drive. Upgrade: read `Lxss\<guid>\BasePath`
+/// (believed to sit under `HKCU\Software\Microsoft\Windows\CurrentVersion`, not read here); this crate has no registry
+/// feature of windows-sys, and `reg.exe query` is what `monitor::info` uses.
+fn windows_drive_free_gb() -> Option<f32> {
+    let appdata = std::env::var_os("LOCALAPPDATA")?;
+    drive_free_gb(&appdata.to_string_lossy(), &local::disks())
+}
+
+/// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
+/// end in time (it is then ended, with what it started).
+fn run_host(program: &Path, args: &[OsString]) -> Option<Captured> {
+    let mut command = proc::cmd(program);
+    command.args(args);
+    proc::run_capture(command, PREFLIGHT_TIMEOUT)
+}
+
+/// [`preflight`] with the way to run the command and to read the Windows drive passed in, so that the tests need no
+/// process. `run` gets the program and arguments of [`host_argv`]; `windows_free_gb` is called only for a WSL host with a
+/// figure to correct.
+///
+/// In order, each step ending the preflight with its reason:
+/// 1. This computer: `local_host`.
+/// 2. No work folder, or one that `valid_work_root` refuses (a database row is not trusted): `no_work_root`. No process.
+/// 3. `host_argv` refuses the row (a bad name, a backslash for ssh): an error, no process.
+/// 4. `run` gives nothing (no start, no answer in time): `timeout`. It fails closed.
+/// 5. The command did not end well (ssh 255 when it cannot connect, `wsl.exe` for a distro that is not there, `docker exec`
+///    for a container that does not run): `unreachable`, whatever it printed. A warning on stderr is not a failure: a cold
+///    start of a distro writes one and exits 0.
+/// 6. [`parse_preflight_output`].
+/// 7. WSL only: the free room is the smaller of the `df` figure and what the Windows drive has left. The work folder is a
+///    folder inside a virtual disk, a file on that drive, and `df` inside the distro reports the disk it sees (977 GB free
+///    here, against 25 GiB left on `C:`: PROTOCOLS "Consequences for M11 tasks", T16). A drive that could not be read
+///    gives no figure: the `df` number is known to overstate, so it is never shown alone.
+fn preflight_with(
+    host: &Host,
+    run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
+    windows_free_gb: impl FnOnce() -> Option<f32>,
+) -> Result<Preflight> {
+    if host.kind == HostKind::Local {
+        return Ok(failed(false, "local_host"));
+    }
+    let Some(work_root) = host.work_root.as_deref().filter(|w| valid_work_root(w)) else {
+        return Ok(failed(false, "no_work_root"));
+    };
+    let (program, args) = host_argv(host, None, "sh", &["-c", PREFLIGHT_SCRIPT, "sh", work_root])?;
+    let Some(captured) = run(program.as_path(), args.as_slice()) else {
+        return Ok(failed(false, "timeout"));
+    };
+    if !captured.success {
+        return Ok(failed(false, "unreachable"));
+    }
+    let mut preflight = parse_preflight_output(&captured.stdout);
+    if host.kind == HostKind::Wsl {
+        preflight.free_disk_gb = preflight
+            .free_disk_gb
+            .and_then(|df_gb| windows_free_gb().map(|drive_gb| drive_gb.min(df_gb)));
+    }
+    Ok(preflight)
+}
+
+/// Asks `host` what it has to offer a session (S-VM-9): runs [`PREFLIGHT_SCRIPT`] on it.
+///
+/// Blocking, for up to [`PREFLIGHT_TIMEOUT`]: call it off the UI thread. It starts a process (`wsl.exe`, `docker`,
+/// `ssh.exe`), and `wsl.exe -d` BOOTS a stopped distro, so it runs on the user's action only (enable a host, create a
+/// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
+/// error is a row that `host_argv` refuses.
+pub fn preflight(host: &Host) -> Result<Preflight> {
+    preflight_with(host, run_host, windows_drive_free_gb)
+}
+
+impl HostService {
+    /// [`preflight`] of the host `id`; `NotFound` when there is no such host.
+    pub fn preflight(&self, id: &str) -> Result<Preflight> {
+        preflight(&self.get(id)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::db::Db;
+    use crate::hosts::exec::rows::{docker, ssh, wsl};
+    use crate::hosts::exec::sh_quote;
+    use crate::CoreError;
+
+    /// The recorded output of a preflight on a real distro (PROTOCOLS "Remote hosts" answer 3).
+    fn fixture(distro: &str, work_exists: bool) -> String {
+        let name = if work_exists { "exists" } else { "missing" };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../fixtures/protocol/remote/wsl-ubuntu-{distro}/preflight-work-{name}.txt"
+        ));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// A command that ended well and printed `stdout`. It also wrote the systemd warning of a cold start of a distro on
+    /// stderr and exited 0 (PROTOCOLS answer 1): that is no failure, so every good run here carries one.
+    fn answer(stdout: &str) -> Captured {
+        Captured {
+            success: true,
+            stdout: stdout.into(),
+            stderr: "wsl: Failed to start the systemd user session for 'root'.\n".into(),
+        }
+    }
+
+    /// One host of every remote kind, with the same work folder (or none).
+    fn remote_hosts(work_root: Option<&str>) -> [Host; 3] {
+        [wsl("Ubuntu-22.04"), ssh("build-box"), docker("web.1")].map(|host| Host {
+            work_root: work_root.map(String::from),
+            ..host
+        })
+    }
+
+    // S-VM-9
+    // The recorded output on both distros, with the work folder there and not there.
+    #[test]
+    fn parse_preflight_output() {
+        // (distro, work folder there, git, tmux, free KiB of the work folder)
+        let table = [
+            (
+                "22.04",
+                true,
+                "git version 2.34.1",
+                "tmux 3.2a",
+                Some(1_000_538_364_u64),
+            ),
+            ("22.04", false, "git version 2.34.1", "tmux 3.2a", None),
+            (
+                "26.04",
+                true,
+                "git version 2.53.0",
+                "tmux 3.6",
+                Some(8_002_884),
+            ),
+            ("26.04", false, "git version 2.53.0", "tmux 3.6", None),
+        ];
+        for (distro, exists, git, tmux, free_kb) in table {
+            let what = format!("Ubuntu {distro}, work folder there: {exists}");
+            let got = super::parse_preflight_output(&fixture(distro, exists));
+            // KiB in the output, GiB in the answer; only a folder that is there has a free room
+            let free = got.free_disk_gb.map(f64::from);
+            let want_free = free_kb.map(|kb| kb as f64 / 1_048_576.0);
+            assert_eq!(free.is_some(), want_free.is_some(), "{what}");
+            if let (Some(gb), Some(want)) = (free, want_free) {
+                assert!((gb - want).abs() < 1e-3, "{what}: {gb}");
+            }
+            let want = Preflight {
+                ok: exists,
+                reachable: true,
+                git: Some(git.into()),
+                tmux: Some(tmux.into()),
+                free_disk_gb: got.free_disk_gb,
+                reason: (!exists).then(|| "work_missing".to_string()),
+                // claude.found=0 and codex.found=windows-interop (a Windows install seen through WSL interop, not a
+                // Linux one): both None; nothing measured sign-in
+                ..Preflight::default()
+            };
+            assert_eq!(got, want, "{what}");
+        }
+    }
+
+    // S-VM-9
+    // ok needs the work folder, git and tmux; the reason is the first one that fails, in that order.
+    #[test]
+    fn parse_preflight_output_reason_is_the_first_failing_item() {
+        // (git, tmux, work folder there) -> reason
+        let table = [
+            (true, true, true, None),
+            (false, true, true, Some("no_git")),
+            (true, false, true, Some("no_tmux")),
+            (false, false, true, Some("no_git")),
+            (true, true, false, Some("work_missing")),
+            (false, false, false, Some("work_missing")),
+        ];
+        for (git, tmux, work, reason) in table {
+            let what = format!("git {git}, tmux {tmux}, work folder {work}");
+            let text = format!(
+                "preflight=1\ngit.found={}\ngit.version=git 2.34\ntmux.found={}\ntmux.version=tmux 3.2\nwork.exists={}\n",
+                u8::from(git),
+                u8::from(tmux),
+                u8::from(work)
+            );
+            let got = super::parse_preflight_output(&text);
+            assert_eq!(got.reason.as_deref(), reason, "{what}");
+            assert_eq!(got.ok, reason.is_none(), "{what}");
+            // no claude and no codex is no reason to fail: the agent of a session is checked when it is created
+            assert!(
+                got.reachable && got.claude.is_none() && got.codex.is_none(),
+                "{what}"
+            );
+        }
+    }
+
+    // S-VM-9
+    // `claude` and `codex` count when they run natively on the host: found (1) and a version. Sign-in is not checked.
+    #[test]
+    fn parse_preflight_output_reads_native_agents_only() {
+        let head = "preflight=1\ngit.found=1\ngit.version=git version 2.34.1\ntmux.found=1\ntmux.version=tmux 3.2a\nwork.exists=1\n";
+        let with = |lines: &str| super::parse_preflight_output(&format!("{head}{lines}"));
+
+        let got = with(
+            "claude.found=1\nclaude.version=2.1.326 (Claude Code)\ncodex.found=1\ncodex.version=codex-cli 0.166.0\n",
+        );
+        assert_eq!(got.claude.as_deref(), Some("2.1.326 (Claude Code)"));
+        assert_eq!(got.codex.as_deref(), Some("codex-cli 0.166.0"));
+        assert!(got.ok, "{got:?}");
+        // never signed in or out: nothing measured it
+        assert_eq!(got.signed_in, SignedIn::default());
+
+        // a Windows program seen through WSL interop is missing, and so is one that printed no version (a hung one)
+        let got = with(
+            "claude.found=windows-interop\nclaude.version=2.1.0\ncodex.found=1\ncodex.version=\n",
+        );
+        assert_eq!((got.claude, got.codex), (None, None));
+        assert!(got.ok);
+    }
+
+    // S-VM-9
+    // Anything that is not the answer of the preflight script is `bad_output`.
+    #[test]
+    fn parse_preflight_output_bad_output() {
+        // no `preflight=1` line: not the script, whatever else it prints
+        for text in ["", "garbage", "preflight=0\nwork.exists=1\n"] {
+            let want = Preflight {
+                reason: Some("bad_output".into()),
+                ..Preflight::default()
+            };
+            assert_eq!(super::parse_preflight_output(text), want, "{text:?}");
+        }
+        // the script ran, but its answer stops before `work.exists` or does not say 0 or 1: reached, and still bad
+        for text in ["preflight=1\n", "preflight=1\nwork.exists=2\n"] {
+            let got = super::parse_preflight_output(text);
+            assert!(got.reachable && !got.ok, "{text:?}");
+            assert_eq!(got.reason.as_deref(), Some("bad_output"), "{text:?}");
+        }
+    }
+
+    // S-VM-9
+    // What a host prints is data: line ends, unknown keys, noise, a repeated key, odd or huge values.
+    #[test]
+    fn parse_preflight_output_is_data_not_trusted() {
+        let text = fixture("22.04", true);
+        let want = super::parse_preflight_output(&text);
+        assert!(want.ok, "{want:?}");
+
+        // CRLF, keys of a newer script, noise lines and blank lines change nothing
+        assert_eq!(
+            super::parse_preflight_output(&text.replace('\n', "\r\n")),
+            want
+        );
+        let noisy = format!("Welcome to the box\nsome=thing\n=\n\n{text}new.key=1\nmore noise");
+        assert_eq!(super::parse_preflight_output(&noisy), want);
+
+        // a key printed twice: the later line wins (a banner comes before the script's own lines)
+        let got = super::parse_preflight_output(&format!("{text}work.exists=0\n"));
+        assert_eq!(got.reason.as_deref(), Some("work_missing"));
+
+        // a version is one short line of printable text
+        let long = "x".repeat(10_000);
+        let odd = format!(
+            "preflight=1\ngit.found=1\ngit.version={long}\ntmux.found=1\ntmux.version=  tmux\t3.2a\u{1b}[31m  \nwork.exists=1\n"
+        );
+        let got = super::parse_preflight_output(&odd);
+        assert_eq!(got.git, Some("x".repeat(MAX_VERSION_CHARS)));
+        assert_eq!(got.tmux.as_deref(), Some("tmux3.2a[31m"));
+
+        // lines past the cap are not read: a flood cannot move the answer
+        let flood = format!(
+            "preflight=1\n{}work.exists=1\n",
+            "noise\n".repeat(MAX_LINES)
+        );
+        let got = super::parse_preflight_output(&flood);
+        assert_eq!(got.reason.as_deref(), Some("bad_output"));
+
+        // free room: a whole number of KiB, and only of a folder that is there
+        let free = |free_kb: &str, exists: u8| {
+            let text = format!("preflight=1\nwork.exists={exists}\nwork.free_kb={free_kb}\n");
+            super::parse_preflight_output(&text).free_disk_gb
+        };
+        assert_eq!(free("1048576", 1), Some(1.0));
+        assert_eq!((free("abc", 1), free("-5", 1)), (None, None));
+        assert_eq!(free("1048576", 0), None);
+    }
+
+    // S-VM-9
+    // A host that does not answer fails the preflight, with a code, and is never `ok`.
+    #[test]
+    fn fails_closed_on_timeout() {
+        // a stopped distro takes 2.2 s to start (PROTOCOLS answer 1) and a silent ssh host 8 s (ConnectTimeout=8)
+        assert!(PREFLIGHT_TIMEOUT > Duration::from_millis(2_200 + 8_000));
+        for host in remote_hosts(Some("/srv/w")) {
+            let asked = Cell::new(false);
+            let run = |_: &Path, _: &[OsString]| {
+                asked.set(true);
+                None
+            };
+            let got = preflight_with(&host, run, || Some(25.0)).unwrap();
+            let want = Preflight {
+                reason: Some("timeout".into()),
+                ..Preflight::default()
+            };
+            assert!(asked.get(), "{:?}: the command was never run", host.kind);
+            assert_eq!(got, want, "{:?}", host.kind);
+        }
+    }
+
+    // S-VM-9
+    // `ssh` ends with 255 when it cannot connect, `wsl.exe` with 0xFFFFFFFF for a distro that is not there, `docker exec`
+    // with an error for a container that does not run: a command that did not end well is never believed, whatever it
+    // printed.
+    #[test]
+    fn preflight_unreachable_when_the_command_fails() {
+        for host in remote_hosts(Some("/srv/w")) {
+            let failed = Captured {
+                success: false,
+                stdout: fixture("22.04", true),
+                stderr: "ssh: connect to host build-box port 22: Connection timed out".into(),
+            };
+            let got = preflight_with(&host, |_, _| Some(failed), || Some(25.0)).unwrap();
+            let want = Preflight {
+                reason: Some("unreachable".into()),
+                ..Preflight::default()
+            };
+            assert_eq!(got, want, "{:?}", host.kind);
+        }
+    }
+
+    // S-VM-9
+    // The work folder is the last word of the command, whole, and the script is the constant: nothing of the folder is
+    // spliced into a shell text. The answer, with the stderr warning of a cold start, passes.
+    #[test]
+    fn preflight_runs_the_host_argv() {
+        for work in ["/srv/w", "/srv/it's $(id) `id`; here", "/srv/\"q\" && *"] {
+            for host in remote_hosts(Some(work)) {
+                let seen = RefCell::new(Vec::new());
+                let run = |_: &Path, args: &[OsString]| {
+                    *seen.borrow_mut() = args.to_vec();
+                    Some(answer(&fixture("22.04", true)))
+                };
+                let got = preflight_with(&host, run, || Some(25.0)).unwrap();
+                assert!(got.ok, "{:?}: {got:?}", host.kind);
+                let args: Vec<String> = seen
+                    .take()
+                    .iter()
+                    .map(|a| a.to_string_lossy().into())
+                    .collect();
+                let last = args.last().map_or("", String::as_str);
+                if host.kind == HostKind::Ssh {
+                    // one command line of quoted words
+                    assert!(last.ends_with(&format!(" {}", sh_quote(work))), "{work}");
+                    assert!(last.contains(&sh_quote(PREFLIGHT_SCRIPT)), "{work}");
+                } else {
+                    // one argument per word
+                    assert_eq!(last, work, "{:?}", host.kind);
+                    assert!(
+                        args.iter().any(|a| a == PREFLIGHT_SCRIPT),
+                        "{:?}",
+                        host.kind
+                    );
+                }
+            }
+        }
+    }
+
+    // S-VM-9
+    // A stored row is not trusted (`host_from_row` checks nothing): what `host_argv` refuses is an error, and nothing runs.
+    #[test]
+    fn preflight_refuses_what_host_argv_refuses() {
+        let host = Host {
+            target: Some("-oProxyCommand=x".into()),
+            work_root: Some("/srv/w".into()),
+            ..ssh("a")
+        };
+        let started = Cell::new(false);
+        let run = |_: &Path, _: &[OsString]| {
+            started.set(true);
+            None
+        };
+        let err = preflight_with(&host, run, || None).unwrap_err();
+        assert!(matches!(err, CoreError::Invalid(_)), "{err:?}");
+        assert!(!started.get(), "a process was started");
+    }
+
+    // S-VM-9
+    // Where there is nothing to ask, nothing is started: this computer has no preflight, and a host without a valid work
+    // folder cannot say whether the folder is there.
+    #[test]
+    fn preflight_starts_no_process_when_it_cannot_ask() {
+        let local = Host {
+            kind: HostKind::Local,
+            work_root: Some("/srv/w".into()),
+            ..wsl("Ubuntu")
+        };
+        let mut cases = vec![(local, "local_host")];
+        for work in [None, Some(""), Some("work"), Some("/a/../b")] {
+            cases.extend(remote_hosts(work).map(|host| (host, "no_work_root")));
+        }
+        for (host, reason) in cases {
+            let what = format!("{:?} {:?}", host.kind, host.work_root);
+            let started = Cell::new(false);
+            let run = |_: &Path, _: &[OsString]| {
+                started.set(true);
+                None
+            };
+            let got = preflight_with(&host, run, || Some(25.0)).unwrap();
+            let want = Preflight {
+                reason: Some(reason.into()),
+                ..Preflight::default()
+            };
+            assert!(!started.get(), "{what}: a process was started");
+            assert_eq!(got, want, "{what}");
+        }
+    }
+
+    // S-VM-9
+    // `df` of a WSL distro is the virtual disk (977 GB free here against 25 GiB left on C:): the room is the smaller of it
+    // and the Windows drive. SSH and Docker hosts have the plain `df` of the work folder and never ask Windows.
+    #[test]
+    fn preflight_wsl_free_disk_is_the_smaller_one() {
+        let df = super::parse_preflight_output(&fixture("22.04", true))
+            .free_disk_gb
+            .unwrap();
+        assert!(df > 900.0, "{df}");
+        // (the free room in the answer, whether the Windows drive was read)
+        let room = |host: &Host, drive: Option<f32>| {
+            let asked = Cell::new(false);
+            let read_drive = || {
+                asked.set(true);
+                drive
+            };
+            let run = |_: &Path, _: &[OsString]| Some(answer(&fixture("22.04", true)));
+            let got = preflight_with(host, run, read_drive).unwrap();
+            (got.free_disk_gb, asked.get())
+        };
+
+        let [distro, ssh_host, docker_host] = remote_hosts(Some("/srv/w"));
+        assert_eq!(
+            room(&distro, Some(25.2)),
+            (Some(25.2), true),
+            "the drive holds less"
+        );
+        assert_eq!(
+            room(&distro, Some(2000.0)),
+            (Some(df), true),
+            "df holds less"
+        );
+        // an unknown drive is an unknown room, never the df figure that overstates
+        assert_eq!(room(&distro, None), (None, true));
+        for host in [ssh_host, docker_host] {
+            assert_eq!(
+                room(&host, Some(25.2)),
+                (Some(df), false),
+                "{:?}",
+                host.kind
+            );
+        }
+    }
+
+    // S-VM-9
+    // The drive that holds a Store distro's disk is the drive of `%LOCALAPPDATA%`.
+    #[test]
+    fn windows_drive_of_a_path() {
+        let disk = |mount: &str, free_gb| DiskUsage {
+            mount: mount.into(),
+            free_gb,
+            total_gb: 500.0,
+        };
+        let disks = [disk("C:", 25.2), disk("D:", 49.0)];
+        let table = [
+            (r"C:\Users\demo\AppData\Local", Some(25.2)),
+            (r"d:\wsl", Some(49.0)),
+            (r"E:\x", None),
+            (r"\\server\share\x", None),
+        ];
+        for (path, want) in table {
+            assert_eq!(drive_free_gb(path, &disks), want, "{path:?}");
+        }
+    }
+
+    // S-VM-9
+    // The script is a constant that every remote kind accepts: ssh refuses a word with a backslash, and a CR or a NUL
+    // would reach `sh`.
+    #[test]
+    fn preflight_script_is_a_constant_every_host_accepts() {
+        assert!(!PREFLIGHT_SCRIPT.is_empty() && PREFLIGHT_SCRIPT.is_ascii());
+        assert!(!PREFLIGHT_SCRIPT.contains(['\\', '\r', '\0']));
+        for host in remote_hosts(Some("/srv/w")) {
+            let args = ["-c", PREFLIGHT_SCRIPT, "sh", "/srv/w"];
+            assert!(
+                host_argv(&host, None, "sh", &args).is_ok(),
+                "{:?}",
+                host.kind
+            );
+        }
+    }
+
+    // S-VM-9
+    // The host is looked up by id in the database: a host that is not there is an error, and this computer has no
+    // preflight.
+    #[test]
+    fn host_service_preflight_looks_the_host_up() {
+        let svc = HostService::new(Arc::new(Db::open_in_memory().unwrap()));
+        svc.ensure_local().unwrap();
+        let err = svc.preflight("ssh:nope").unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+        let local = svc.preflight("local").unwrap();
+        assert_eq!(local.reason.as_deref(), Some("local_host"));
+    }
+}

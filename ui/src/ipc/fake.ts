@@ -22,6 +22,7 @@ import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
+import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
 import type { Repo } from "../bindings/Repo";
 import type { ProjectKind } from "../bindings/ProjectKind";
@@ -136,6 +137,14 @@ function validWorkRoot(folder: string): boolean {
     !segments.includes("..") &&
     segments.some(segment => segment !== "" && segment !== ".")
   );
+}
+
+/** A preflight that ended before it asked the host (`failed` in `hosts/preflight.rs`): nothing was reached, nothing is known. */
+function preflightFailed(reason: string): Preflight {
+  return {
+    ok: false, reachable: false, git: null, claude: null, codex: null,
+    signed_in: { claude: null, codex: null }, tmux: null, free_disk_gb: null, reason,
+  };
 }
 
 /**
@@ -700,6 +709,20 @@ export class FakeApi implements Api {
     if (patch.enabled !== undefined) host.enabled = patch.enabled;
     if (folder !== undefined) host.work_root = folder;
     return structuredClone(host);
+  }
+
+  /**
+   * The core's `HostService::preflight` for the cases that need no process: an unknown host is an error, this computer has
+   * no preflight (`local_host`), a host with no work folder is not asked (`no_work_root`). Any other host answers with
+   * `seed.hostPreflight`; a test changes the seed to see another answer.
+   */
+  async hostPreflight(id: string): Promise<Preflight> {
+    this.log("hostPreflight", id);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local") return preflightFailed("local_host");
+    if (host.work_root === null) return preflightFailed("no_work_root");
+    return structuredClone(this.seed.hostPreflight);
   }
 
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */

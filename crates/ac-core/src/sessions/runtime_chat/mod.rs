@@ -428,9 +428,12 @@ impl ChatRuntime {
 
     /// What each running agent's whole process tree uses now, by session id (S-VM-4), and apart the ids of the agents
     /// that could not be read because their handle was busy. An agent that does not run, or whose process is in no job,
-    /// is in neither list. The registry lock is held to copy the list only. A busy handle is skipped for this reading,
-    /// never waited for: a send holds it for up to 30 s while a Codex thread starts, and one slow session must not stall
-    /// the reading of all the others. The caller keeps the CPU marks of the busy ones: they exist, they were not read.
+    /// is in neither list: whether it runs (`state.active`, as `is_running` reads it) is asked before its handle is
+    /// tried, because `release_handle` takes the handle of an agent that has just exited, and that is not "busy". The
+    /// registry lock is held to copy the list only, and an agent's `state` lock to read that flag only, never together
+    /// with its handle. A busy handle is skipped for this reading, never waited for: a send holds it for up to 30 s
+    /// while a Codex thread starts, and one slow session must not stall the reading of all the others. The caller keeps
+    /// the CPU marks of the busy ones: they exist, they were not read.
     pub(crate) fn usage_all(&self) -> (Vec<(String, crate::proc::JobUsage)>, Vec<String>) {
         let agents: Vec<_> = self
             .handles
@@ -443,6 +446,14 @@ impl ChatRuntime {
         let read = agents
             .into_iter()
             .filter_map(|(id, agent)| {
+                if !agent
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .active
+                {
+                    return None;
+                }
                 let handle = match agent.handle.try_lock() {
                     Ok(handle) => handle,
                     Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
@@ -1462,6 +1473,32 @@ mod lifecycle_tests {
                 "{kind:?}: a stopped agent has no usage: {read:?} {skipped:?}"
             );
         }
+    }
+
+    // An agent that does not run has nothing to read and nothing to keep, so it is in neither list, whoever holds its
+    // handle: `release_handle` takes the handle of an exited agent for a moment, and that moment is not "busy". The
+    // same held handle of an agent that runs is busy (a send holds it): it exists, it was just not read.
+    #[test]
+    fn usage_all_skips_a_stopped_agent_whose_handle_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+        let agent = core.chat.agent("agent");
+        assert!(!core.chat.is_running("agent"));
+        let held = agent.handle.lock().unwrap();
+        let (read, busy) = core.chat.usage_all();
+        assert!(
+            read.is_empty() && busy.is_empty(),
+            "a stopped agent is in neither list: {read:?} {busy:?}"
+        );
+        agent.state.lock().unwrap().active = true;
+        let (read, busy) = core.chat.usage_all();
+        assert!(read.is_empty(), "{read:?}");
+        assert_eq!(
+            busy,
+            ["agent"],
+            "a running agent with a held handle is busy"
+        );
+        drop(held);
     }
 
     // S-SB-7, S-CH-10
