@@ -82,9 +82,9 @@
 .host-row { display: flex; align-items: center; min-width: 0; }
 .host-row > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .host-row .nv .nl { display: grid; text-align: left; }
-.host-row .nl > span { overflow: hidden; text-overflow: ellipsis; }
+.host-row .nl > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .host-row-name { display: flex; align-items: center; gap: 4px; }
-.host-row-name > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.host-row-name > span:first-child { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .host-row-name .hc { flex: none; }
 .host-row-usage { display: block; white-space: nowrap; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .sidebar-collapsed .host-row { flex-direction: column; }
