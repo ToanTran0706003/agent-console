@@ -246,6 +246,9 @@ const READ_EVERY: Duration = Duration::from_secs(10);
 const READ_FRESH: Duration = Duration::from_secs(30);
 /// How long ending a probe waits for its reader thread; after that the thread is left to end with its pipe.
 const JOIN_LIMIT: Duration = Duration::from_secs(2);
+/// How long the end of an SSH probe waits for the exit code of ssh: the pipe of a process that ended closes a moment
+/// before Windows says so.
+const EXIT_WAIT: Duration = Duration::from_millis(250);
 
 /// Unix epoch milliseconds now: the clock of every sample, remote ones too.
 fn now_ms() -> u64 {
@@ -357,7 +360,7 @@ impl Host {
         let Some(mut running) = self.probe.take() else {
             return;
         };
-        let code = running.child.exit_code();
+        let code = running.child.exit_code(EXIT_WAIT);
         let seen = running.seen.load(Ordering::SeqCst);
         running.stop(limit);
         self.retry_later(now, seen);
@@ -1219,7 +1222,7 @@ mod tests {
                         }
                     }),
                 )
-                .with_exit(Box::new(move || asked.exits.lock().unwrap()[n])))
+                .with_exit(Box::new(move |_wait| asked.exits.lock().unwrap()[n])))
             }),
             now_ms: || 1_800_000_000_000,
             // every look at the clock is 10 s after the one before: blocks are never too close together
@@ -1612,6 +1615,67 @@ mod tests {
         assert_eq!(fake.spawned().len(), 1);
         pass_at(&state, &mut probes, t0, 15, &watch);
         assert_eq!(fake.spawned().len(), 2);
+    }
+
+    // S-VM-7
+    // The wait of an SSH host outlives its lease: watching a host that refuses us again does not ask it at once.
+    // Two failures in a row: the second is seen at 30 s, so the next try is at 70 s. The lease ends 30 s after the
+    // last watch (at 60 s) and the host is forgotten; watched again at 65 s, inside the wait, nothing starts.
+    #[test]
+    fn ssh_backoff_survives_the_end_of_the_lease() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let watch = ["ssh:down"];
+        pass_at(&state, &mut probes, t0, 0, &watch);
+        fake.end_with(0, 255);
+        wait_for_end(&probes, "ssh:down");
+        pass_at(&state, &mut probes, t0, 5, &watch);
+        pass_at(&state, &mut probes, t0, 25, &watch);
+        assert_eq!(fake.spawned().len(), 2);
+        fake.end_with(1, 255);
+        wait_for_end(&probes, "ssh:down");
+        pass_at(&state, &mut probes, t0, 30, &watch);
+        // nobody watches any more: the lease is over at 60 s, the host is forgotten and says nothing
+        pass_at(&state, &mut probes, t0, 61, &[]);
+        assert!(remote(&state, "ssh:down").is_none());
+        for secs in [65, 66, 69] {
+            pass_at(&state, &mut probes, t0, secs, &watch);
+            assert_eq!(fake.spawned().len(), 2, "at {secs} s");
+        }
+        pass_at(&state, &mut probes, t0, 70, &watch);
+        assert_eq!(fake.spawned().len(), 3, "the wait is over at 70 s");
+    }
+
+    // S-VM-7
+    // The wait is forgotten after 10 minutes without a watch. One failure (a 20 s wait), the lease ends at 35 s; the
+    // host is watched again 599 s after it was forgotten: the count is still there, the second failure in a row waits
+    // 40 s. Watched again after 600 s: the count is gone, the first failure waits 20 s.
+    #[test]
+    fn ssh_backoff_is_forgotten_after_ten_minutes_unwatched() {
+        for (unwatched, wait) in [(599, 40), (600, 20)] {
+            let fake = Fake::new(&[]);
+            let (state, mut probes) = new_probes(&fake);
+            let t0 = Instant::now();
+            let watch = ["ssh:down"];
+            pass_at(&state, &mut probes, t0, 0, &watch);
+            fake.end_with(0, 255);
+            wait_for_end(&probes, "ssh:down");
+            pass_at(&state, &mut probes, t0, 5, &watch);
+            pass_at(&state, &mut probes, t0, 36, &[]);
+            // the wait of 25 s is over by then, so a probe starts at once either way
+            let back = 36 + unwatched;
+            pass_at(&state, &mut probes, t0, back, &watch);
+            assert_eq!(fake.spawned().len(), 2, "after {unwatched} s");
+            fake.end_with(1, 255);
+            wait_for_end(&probes, "ssh:down");
+            pass_at(&state, &mut probes, t0, back + 5, &watch);
+            let next = back + 5 + wait;
+            pass_at(&state, &mut probes, t0, next - 1, &watch);
+            assert_eq!(fake.spawned().len(), 2, "after {unwatched} s: too early");
+            pass_at(&state, &mut probes, t0, next, &watch);
+            assert_eq!(fake.spawned().len(), 3, "after {unwatched} s: on time");
+        }
     }
 
     // S-VM-7

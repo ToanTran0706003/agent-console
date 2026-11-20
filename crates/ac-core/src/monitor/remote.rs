@@ -575,7 +575,7 @@ pub(crate) fn read_probe(
 pub(crate) const PROBE_INTERVAL_S: u32 = 10;
 
 /// How a probe process is asked what it exited with.
-type AskExit = Box<dyn FnMut() -> Option<i32> + Send>;
+type AskExit = Box<dyn FnMut(Duration) -> Option<i32> + Send>;
 
 /// A running probe process: its stdout and the way to end it. Dropping it ends the process and what it started.
 pub(crate) struct ProbeChild {
@@ -600,8 +600,9 @@ impl ProbeChild {
     }
 
     /// What the process exited with: `None` while it runs, and for a process that cannot tell.
-    pub(crate) fn exit_code(&mut self) -> Option<i32> {
-        self.exit.as_mut().and_then(|ask| ask())
+    // red stub of the fix round: `wait` is not used yet
+    pub(crate) fn exit_code(&mut self, wait: Duration) -> Option<i32> {
+        self.exit.as_mut().and_then(|ask| ask(wait))
     }
 
     /// The pipe to read the blocks from; once.
@@ -646,7 +647,7 @@ pub(crate) fn spawn_probe(program: impl AsRef<OsStr>, args: &[OsString]) -> io::
             }
         }),
     )
-    .with_exit(Box::new(move || exit_code_of(&asked))))
+    .with_exit(Box::new(move |_wait| exit_code_of(&asked))))
 }
 
 /// What a probe process exited with. The pipe of a process that ended closes a moment before Windows says so, so a
@@ -1465,6 +1466,10 @@ mod tests {
                 "BatchMode=yes",
                 "-o",
                 "ConnectTimeout=8",
+                "-o",
+                "ServerAliveInterval=10",
+                "-o",
+                "ServerAliveCountMax=3",
                 "--",
                 "box",
                 &remote
@@ -1499,6 +1504,7 @@ mod tests {
                 "\"--exec\"",
                 "BatchMode",
                 "ConnectTimeout",
+                "ServerAlive",
                 "\"ssh.exe\"",
                 "\"docker\"",
                 "\"exec\"",
@@ -1732,14 +1738,31 @@ mod tests {
         let mut text = String::new();
         stdout.read_to_string(&mut text).unwrap();
         assert!(text.contains("up"), "{text:?}");
-        // the end of the pipe is the end of the process; Windows may take a moment to say so
-        assert_eq!(child.exit_code(), Some(255));
-        // a process that still runs has no code yet (and dropping the child ends it and what it started)
-        let argv: Vec<OsString> = ["/d", "/c", "ping -n 30 127.0.0.1 >nul"]
+        // the end of the pipe comes a moment before Windows says the process ended: the code is asked for up to 2 s
+        assert_eq!(child.exit_code(Duration::from_secs(2)), Some(255));
+    }
+
+    // S-VM-7
+    // How long the code is waited for is the caller's: a process that still runs when `wait` is over has no code yet,
+    // one that ends within `wait` is waited for. ping waits a second between its two requests, so this child cannot
+    // end within the first 20 ms (and dropping it ends it and what it started).
+    #[cfg(windows)]
+    #[test]
+    fn probe_child_exit_code_waits_as_long_as_it_is_told() {
+        let argv: Vec<OsString> = ["/d", "/c", "ping -n 2 127.0.0.1 >nul & exit 3"]
             .map(OsString::from)
             .to_vec();
         let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
-        assert_eq!(child.exit_code(), None);
+        assert_eq!(
+            child.exit_code(Duration::from_millis(20)),
+            None,
+            "still running"
+        );
+        assert_eq!(
+            child.exit_code(Duration::from_secs(10)),
+            Some(3),
+            "waited for its end"
+        );
     }
 
     // S-VM-7

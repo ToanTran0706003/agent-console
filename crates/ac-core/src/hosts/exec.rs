@@ -255,7 +255,7 @@ mod tests {
 
     /// The refusal `result` must be: an `Invalid` error that says nothing about what was refused (it may hold a control
     /// character) and is not the red stub.
-    fn assert_refused(result: Result<(PathBuf, Vec<OsString>)>, what: &str, input: &str) {
+    fn assert_refused(result: Result<(PathBuf, Vec<OsString>)>, what: &str, input: &str) -> String {
         let Err(CoreError::Invalid(text)) = result else {
             panic!("{what}: expected an Invalid error");
         };
@@ -264,6 +264,7 @@ mod tests {
             !text.chars().any(char::is_control) && (input.is_empty() || !text.contains(input)),
             "{what}: the error repeats the input: {text:?}"
         );
+        text
     }
 
     // S-VM-8
@@ -355,7 +356,8 @@ mod tests {
     }
 
     // S-VM-7
-    // `--` stands right before the alias and no `-o` follows it; BatchMode means no prompt, ever.
+    // `--` stands right before the alias and no `-o` follows it; BatchMode means no prompt, ever; a link that says
+    // nothing for 30 s (3 keepalives, 10 s apart) ends ssh with exit code 255.
     #[test]
     fn ssh_batchmode_and_double_dash() {
         for alias in ["build-box", "user@build-box.lan", "0", "a@b"] {
@@ -364,8 +366,20 @@ mod tests {
                     host_argv(&ssh(alias), cwd, "git", &["status", "--porcelain=v2"]).unwrap();
                 assert_eq!(program, Path::new("ssh.exe"));
                 let argv: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
-                assert_eq!(argv[..4], ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]);
                 let dashes = argv.iter().position(|a| *a == "--").expect("a `--`");
+                assert_eq!(
+                    argv[..dashes],
+                    [
+                        "-o",
+                        "BatchMode=yes",
+                        "-o",
+                        "ConnectTimeout=8",
+                        "-o",
+                        "ServerAliveInterval=10",
+                        "-o",
+                        "ServerAliveCountMax=3"
+                    ]
+                );
                 assert_eq!(argv[dashes + 1], alias, "`--` immediately before the alias");
                 assert_eq!(
                     argv.len(),
@@ -410,11 +424,16 @@ mod tests {
     }
 
     // S-VM-8
-    // The remote command of the whole table: a POSIX shell splits it into exactly the words that were given.
+    // The remote command of the table: a POSIX shell splits it into exactly the words that were given. The four rows
+    // with a backslash are not here, they are refused (`ssh_refuses_a_backslash`).
     #[test]
     fn ssh_command_words_roundtrip_the_table() {
         let host = ssh("box");
+        let mut checked = 0;
         for (name, arg, _) in table() {
+            if arg.contains('\\') {
+                continue;
+            }
             for cwd in [None, Some("/srv/w")] {
                 let (program, argv) = host_argv(&host, cwd, "printf", &["[%s]", &arg]).unwrap();
                 assert_eq!(
@@ -422,16 +441,86 @@ mod tests {
                     (program.clone(), argv.clone()),
                     "{name}"
                 );
-                assert_eq!(argv.len(), 7, "{name}: the remote command is ONE argument");
-                let remote = argv[6].to_str().unwrap();
+                assert_eq!(
+                    argv.len(),
+                    11,
+                    "{name}: the remote command is ONE argument, after the alias"
+                );
+                let remote = argv[10].to_str().unwrap();
                 let mut want: Vec<&str> = Vec::new();
                 if let Some(folder) = cwd {
                     want.extend(["sh", "-c", DOCUMENTED_GUARD, "sh", folder]);
                 }
                 want.extend(["printf", "[%s]", &arg]);
                 assert_eq!(sh_words(remote), want, "{name}");
+                checked += 1;
             }
         }
+        assert_eq!(
+            checked,
+            2 * 29,
+            "29 rows without a backslash, two ways each"
+        );
+    }
+
+    // S-VM-8
+    // ssh hands the remote command to the LOGIN SHELL of the host. Inside single quotes sh, bash, dash and zsh read a
+    // backslash as itself; fish and csh read it as an escape. An SSH host must have a POSIX login shell, and a word
+    // with a backslash is refused (fail closed) instead of being quoted in a way that another shell would read
+    // differently. WSL and Docker have no shell of ours: for them a backslash is an ordinary character.
+    #[test]
+    fn ssh_refuses_a_backslash() {
+        let host = ssh("box");
+        let slashed: Vec<_> = table()
+            .into_iter()
+            .filter(|(_, arg, _)| arg.contains('\\'))
+            .collect();
+        assert_eq!(slashed.len(), 4, "four rows of the table hold a backslash");
+        let mut texts = Vec::new();
+        for (name, arg, _) in &slashed {
+            for cwd in [None, Some("/srv/w")] {
+                let result = host_argv(&host, cwd, "printf", &["[%s]", arg]);
+                texts.push(assert_refused(result, name, arg));
+            }
+        }
+        // any word of the command: the program, an argument at the end, the work folder
+        for (what, result, input) in [
+            ("program", host_argv(&host, None, "a\\b", &[]), "a\\b"),
+            (
+                "last argument",
+                host_argv(&host, None, "true", &["ok", "x\\"]),
+                "x\\",
+            ),
+            (
+                "folder",
+                host_argv(&host, Some("/srv/a\\b"), "true", &[]),
+                "a\\b",
+            ),
+        ] {
+            texts.push(assert_refused(result, what, input));
+        }
+        assert!(
+            texts.windows(2).all(|pair| pair[0] == pair[1]),
+            "one fixed text, whatever was refused: {texts:?}"
+        );
+        // no shell of ours on WSL and Docker: the word arrives as it is
+        for other in [wsl("Ubuntu"), docker("ctr")] {
+            for (name, arg, _) in &slashed {
+                let (_, argv) =
+                    host_argv(&other, Some("/srv/a\\b"), "printf", &["[%s]", arg]).unwrap();
+                assert!(
+                    argv.iter().any(|a| a.as_os_str() == OsStr::new(arg)),
+                    "{name}"
+                );
+                assert!(
+                    argv.iter()
+                        .any(|a| a.as_os_str() == OsStr::new("/srv/a\\b")),
+                    "{name}"
+                );
+            }
+        }
+        // the same command without a backslash is fine for ssh
+        host_argv(&host, Some("/srv/a/b"), "printf", &["[%s]", "a/b"]).unwrap();
     }
 
     // S-VM-8
