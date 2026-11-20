@@ -760,14 +760,16 @@ impl TeamService {
         // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string (or an empty or blank
         // one), or a `type` other than `agent-turn-complete`, is ignored; of two that qualify the later one is the last
         // words, as every consumer (`SessionService::peek`) reads the newest `AssistantText`.
-        // ponytail: the field names and this filter are Codex's documented JSON, not a recorded payload; T27 checks
-        // them live. If the title thread turns out to arrive last, tell the two apart by `thread-id`.
+        // T27 (codex-cli 0.171.0, live): the title thread's POST has the task's own `type` and keys and arrives before
+        // or after it (the order changed between runs), so its message is told apart by its shape: `{"title": "..."}`.
+        // ponytail: a worker that answers with exactly such an object is ignored too; tell them apart by `thread-id` if
+        // that ever matters.
         let turn_ends = payload
             .get("type")
             .is_none_or(|kind| kind == "agent-turn-complete");
         let Some(text) = payload["last-assistant-message"]
             .as_str()
-            .filter(|text| turn_ends && !text.trim().is_empty())
+            .filter(|text| turn_ends && !text.trim().is_empty() && !is_title_reply(text))
         else {
             return empty_reply(200);
         };
@@ -2697,6 +2699,15 @@ fn empty_reply(status: u16) -> HttpReply {
         status,
         body: Vec::new(),
     }
+}
+
+/// Codex's title thread answers with a JSON object whose only key is a text `title` (T27, live).
+fn is_title_reply(text: &str) -> bool {
+    serde_json::from_str::<Value>(text).is_ok_and(|reply| {
+        reply
+            .as_object()
+            .is_some_and(|keys| keys.len() == 1 && keys.get("title").is_some_and(Value::is_string))
+    })
 }
 
 /// What the lead reads of the limit that keeps a worker from starting now.

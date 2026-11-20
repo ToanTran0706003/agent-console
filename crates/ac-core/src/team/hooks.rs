@@ -1174,8 +1174,8 @@ mod tests {
             assert_eq!(last_words().as_deref(), Some("Wrote hello.txt"), "{body}");
         }
 
-        // Two POSTs that qualify (the title thread's is the first): the later one is the last words. The
-        // transcript only grows, so the earlier one stays above it.
+        // Two POSTs that qualify: the later one is the last words. The transcript only grows, so the earlier one stays
+        // above it. (Codex's title thread is told apart by the shape of its message: the next test.)
         assert!(notify(r#"{"last-assistant-message":"second"}"#.into())
             .await
             .starts_with(b"HTTP/1.1 200 "));
@@ -1212,6 +1212,49 @@ mod tests {
             503
         );
         assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_ignores_the_title_threads_message_in_either_order() {
+        // Recorded live (T27, codex-cli 0.171.0): Codex POSTs twice per task, both `agent-turn-complete` with the same
+        // seven keys; the second thread's message is the JSON object `{"title":"..."}`, and its POST came before the
+        // task's in one run and after it in another. The task's last words must not become the title.
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        let post = |thread: &str, message: &str| {
+            let body =
+                json!({"type": "agent-turn-complete", "client": "codex-tui", "thread-id": thread,
+                "turn-id": thread, "cwd": "C:/work", "input-messages": ["Reply done"],
+                "last-assistant-message": message})
+                .to_string();
+            let (token, id) = (token.clone(), lead.id.clone());
+            async move { exchange_route(port, &token, "notify", &id, &body).await }
+        };
+        let title = r#"{"title":"Reply done"}"#;
+        let last_words = || core.sessions.peek(&lead.id).unwrap().last_agent_text;
+
+        // the title first, then the task's turn
+        assert!(post("t2", title).await.starts_with(b"HTTP/1.1 200 "));
+        assert!(texts(&core, &lead.id).is_empty());
+        assert!(post("t1", "done").await.starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("done"));
+        // the task's turn first, then the title
+        assert!(post("t4", title).await.starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("done"));
+        assert_eq!(texts(&core, &lead.id), ["done"]);
+
+        // Only that shape is the title's: an object with more keys, a title in prose, or a title that is not text is a reply
+        for reply in [
+            r#"{"title":"Reply done","body":"x"}"#,
+            r#"The title is {"title":"Reply done"}"#,
+            r#"{"title":42}"#,
+            r#"["title"]"#,
+        ] {
+            assert!(post("t5", reply).await.starts_with(b"HTTP/1.1 200 "));
+            assert_eq!(last_words().as_deref(), Some(reply), "{reply}");
+        }
     }
 
     // S-TEAM-12
