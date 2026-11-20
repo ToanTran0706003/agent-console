@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod ports;
 pub mod preflight;
 
 use std::io::Read;
@@ -81,7 +82,8 @@ pub fn valid_target(s: &str) -> bool {
 /// Whether `s` may be the work folder of a remote host: an absolute POSIX path (starts with `/`) of at most 4096
 /// bytes (Linux `PATH_MAX`), with no control character (NUL, newline, tab, ...) and no `..` segment. The root itself
 /// (`/`, `//`, `/.`) is refused too: M11-T17 deletes worktrees only "under" the work folder, and everything is under `/`.
-fn valid_work_root(s: &str) -> bool {
+/// A path to open on a host passes the same rule (M11-T20, `open::vscode_remote_uri`), so `pub(crate)`.
+pub(crate) fn valid_work_root(s: &str) -> bool {
     s.starts_with('/')
         && s.len() <= 4096
         && !s.chars().any(char::is_control)
@@ -216,11 +218,16 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
+    /// The ssh forwards that this app has open (M11-T19, S-VM-12): in memory only, none is ever made again at start.
+    forwards: ports::Forwards,
 }
 
 impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
-        HostService { db }
+        HostService {
+            db,
+            forwards: ports::Forwards::default(),
+        }
     }
 
     /// Makes sure the `local` row exists and carries this computer's current name (`COMPUTERNAME`).
@@ -317,7 +324,8 @@ impl HostService {
     /// Enables or disables a host and sets (`Some(Some(path))`) or clears (`Some(None)`) its work folder; a field the
     /// patch leaves out stays. The folder must be an absolute POSIX path (`valid_work_root`). This computer has no work
     /// folder and is always on, so a patch that gives it one or switches it off is refused. All of the patch or none of
-    /// it: it is checked before anything is written, and written by one statement.
+    /// it: it is checked before anything is written, and written by one statement. Switching a host off also ends its
+    /// port forwards (M11-T19).
     pub fn update(&self, id: &str, patch: HostPatch) -> Result<Host> {
         let HostPatch { enabled, work_root } = patch;
         if let Some(Some(folder)) = &work_root {
@@ -344,7 +352,18 @@ impl HostService {
              work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1",
             params![id, enabled, work_root.is_some(), work_root.flatten()],
         )?;
+        if enabled == Some(false) {
+            // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
+            self.forwards.stop_host(id);
+        }
         self.get(id)
+    }
+
+    /// Opens `path` of the host `id` in VS Code Remote (S-VM-13, [`crate::open::open_remote_in_editor`]); `NotFound` when
+    /// there is no such host. Blocking, for up to five seconds (the wait for `code`): call it off the UI thread. It starts
+    /// `code` only; VS Code connects by itself afterwards, and `wsl+` BOOTS a stopped distro, so offer it for a running host.
+    pub fn open_vscode(&self, id: &str, path: &str) -> Result<()> {
+        crate::open::open_remote_in_editor(&self.get(id)?, path)
     }
 
     /// [`HostService::detect`] on output already in hand (`None`: `wsl.exe` was not available).
@@ -738,6 +757,24 @@ mod tests {
         assert!(!svc.update("wsl:Ubuntu", off.clone()).unwrap().enabled);
         svc.add_ssh("box").unwrap();
         assert!(!svc.update("ssh:box", off).unwrap().enabled);
+    }
+
+    // S-VM-13
+    // "Mở trong VS Code" names its host by id: an id that is no host is not found, and this computer is no remote host. Both
+    // are answered before `code` is looked for. No row of this test may be one that VS Code could be started for.
+    #[test]
+    fn open_vscode_looks_the_host_up_by_id() {
+        let svc = service();
+        let err = svc.open_vscode("ssh:nope", "/srv/w").unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+        let err = svc.open_vscode("local", "/srv/w").unwrap_err();
+        let CoreError::Invalid(text) = &err else {
+            panic!("expected Invalid, got {err:?}");
+        };
+        assert!(
+            text.contains("remote") && !text.contains("not implemented"),
+            "{text}"
+        );
     }
 
     // The patch crosses IPC as JSON: only an explicit `null` clears the folder.

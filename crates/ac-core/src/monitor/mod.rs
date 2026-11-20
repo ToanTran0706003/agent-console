@@ -276,6 +276,19 @@ pub struct Preflight {
     pub reason: Option<String>,
 }
 
+/// One TCP port that a host listens on (S-VM-12), from `hosts::ports`. For WSL and SSH hosts it is a listener of `ss`; for
+/// a Docker container it is a published port, and `port` is the HOST side (what "Mở" opens at `http://localhost:<port>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ListeningPort {
+    pub port: u16,
+    /// The address it is bound to, as the host prints it: `0.0.0.0`, `127.0.0.1`, `::`, `::1`, `*`; no brackets and no
+    /// `%interface`.
+    pub address: String,
+    /// The program that holds the port. Always absent for now: `ss -p` needs root on the host.
+    pub process: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

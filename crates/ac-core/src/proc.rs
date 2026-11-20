@@ -276,13 +276,15 @@ pub fn cmd(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
-/// Set to `1` in the environment of an agent that runs in a worktree: cmd.exe and the program search of Windows then leave
-/// the current folder (the checkout) out of the search for a bare program name. The npm shim of an agent is a `.cmd` that
-/// runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own environment, which
-/// does not take it back, and the agent's child processes inherit it.
+/// Set to `1` in the environment of every agent CLI the core starts (a chat or terminal agent, the commit message, ledger
+/// draft and branch name recipes, the sign-in, the status and version probes): cmd.exe and the program search of Windows then
+/// leave the current folder (a worker's checkout) out of the search for a bare program name. The npm shim of an agent is a
+/// `.cmd` that runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own
+/// environment, which does not take it back, and the agent's child processes inherit it.
 pub(crate) const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
 
-/// Finds a file on PATH, including npm's `.cmd` shims on Windows. Explicit paths are never searched on PATH.
+/// Finds a file on PATH, including npm's `.cmd` shims on Windows. An explicit path is never searched on PATH, and only a full
+/// path is one: a relative path finds nothing.
 pub fn resolve_program(program: &str) -> Option<PathBuf> {
     resolve_in(
         program,
@@ -333,7 +335,10 @@ pub fn app_command_check(command: &str, path: Option<&OsStr>, pathext: Option<&O
 
 fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> Option<PathBuf> {
     if program.contains(['\\', '/']) {
-        return Path::new(program).is_file().then(|| PathBuf::from(program));
+        // A relative path is read against the folder of the process (a checkout, for a worker), as an empty or relative
+        // entry of PATH is: it names no program (the same rule as `app_command_check`).
+        let program = Path::new(program);
+        return (program.is_absolute() && program.is_file()).then(|| program.to_path_buf());
     }
     if program.is_empty() {
         return None;
@@ -391,7 +396,9 @@ pub(crate) fn cli_not_found(program: &str) -> std::io::Error {
     )
 }
 
-/// portable-pty does not use std's batch-file handling. Only PTY login, with fixed literal arguments, needs a shell.
+/// portable-pty does not use std's batch-file handling. Only PTY login, with fixed literal arguments, needs a shell: the
+/// system's `cmd.exe` by its full path, as the diagnostics start it, because portable-pty looks a bare name up in every entry
+/// of PATH, an empty or relative one too (a folder read against the folder of the app).
 pub fn pty_cli_argv(program: &Path, args: &[&str]) -> (String, Vec<String>) {
     let program = program.to_string_lossy().into_owned();
     let batch = cfg!(windows)
@@ -399,8 +406,13 @@ pub fn pty_cli_argv(program: &Path, args: &[&str]) -> (String, Vec<String>) {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     if batch {
+        let root = std::env::var_os("SystemRoot")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         (
-            "cmd.exe".into(),
+            root.join("System32")
+                .join("cmd.exe")
+                .to_string_lossy()
+                .into_owned(),
             ["/D", "/C", &program]
                 .into_iter()
                 .chain(args.iter().copied())
@@ -429,15 +441,21 @@ pub struct Captured {
     pub stderr: String,
 }
 
-/// Runs a command to its end for at most `timeout` and collects what it prints. `None` when it does not start or does
-/// not end in time (the process and what it started are then ended).
+/// Runs a command for at most `timeout` and captures up to 16 MiB per stream.
+/// Startup failure, timeout, pipe errors and oversized output return `None`.
 pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option<Captured> {
-    fn drain(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
+    use std::io::Read;
+
+    const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
+
+    fn drain(pipe: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+            let read = pipe.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut bytes);
+            let captured = (read.is_ok() && bytes.len() <= OUTPUT_LIMIT)
+                .then(|| String::from_utf8_lossy(&bytes).into_owned());
+            let _ = tx.send(captured);
         });
         rx
     }
@@ -465,10 +483,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
             }
         }
     };
-    let mut collect = |reader: std::sync::mpsc::Receiver<String>| {
+    let mut collect = |reader: std::sync::mpsc::Receiver<Option<String>>| {
         reader
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             .ok()
+            .flatten()
             .or_else(|| {
                 if job.close() {
                     let _ = child.wait();
@@ -488,6 +507,49 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn capture_rejects_oversized_output_on_either_pipe() {
+        for (stream, overflow) in [("stdout", true), ("stderr", true), ("stderr", false)] {
+            let mut command = cmd(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "proc::tests::capture_output_fixture",
+                    "--nocapture",
+                ])
+                .env("AC_CAPTURE_TEST_STREAM", stream)
+                .env("AC_CAPTURE_TEST_OVERFLOW", if overflow { "1" } else { "0" });
+            let result = run_capture(command, std::time::Duration::from_secs(15));
+            if overflow {
+                assert!(result.is_none(), "{stream} overflow must fail capture");
+            } else {
+                let captured = result.expect("output at the limit must be preserved");
+                assert!(captured.success);
+                assert_eq!(captured.stderr.len(), 16 * 1024 * 1024);
+            }
+        }
+    }
+
+    #[test]
+    fn capture_output_fixture() {
+        use std::io;
+        let mut stream: Box<dyn io::Write> =
+            match std::env::var("AC_CAPTURE_TEST_STREAM").as_deref() {
+                Ok("stdout") => Box::new(io::stdout().lock()),
+                Ok("stderr") => Box::new(io::stderr().lock()),
+                _ => return,
+            };
+        let chunk = [b'x'; 4096];
+        for _ in 0..4096 {
+            if stream.write_all(&chunk).is_err() {
+                return;
+            }
+        }
+        if std::env::var("AC_CAPTURE_TEST_OVERFLOW").as_deref() == Ok("1") {
+            let _ = stream.write_all(b"x");
+        }
+    }
 
     // S-SE-10: neither explicit relative paths nor relative PATH entries use the CWD.
     #[test]
@@ -882,6 +944,30 @@ pub(crate) mod tests {
         );
     }
 
+    // S-AC-6 (SEC, review of the spawns): an explicit path is a full path. A relative one is read against the folder of the
+    // process, a checkout's for a worker, as an empty or relative entry of PATH is: it names no program (`app_command_check`
+    // holds to the same rule).
+    #[test]
+    fn resolve_in_refuses_an_explicit_relative_path() {
+        let cwd = std::env::current_dir().unwrap();
+        let dir = tempfile::tempdir_in(&cwd).unwrap();
+        let file = dir.path().join("agent.exe");
+        std::fs::write(&file, "").unwrap();
+        let relative = file.strip_prefix(&cwd).unwrap();
+        for explicit in [
+            relative.display().to_string(),
+            format!(".{}{}", std::path::MAIN_SEPARATOR, relative.display()),
+        ] {
+            assert!(Path::new(&explicit).is_file(), "{explicit} is a file");
+            assert_eq!(resolve_in(&explicit, None, None), None, "{explicit}");
+        }
+        assert_eq!(
+            resolve_in(file.to_str().unwrap(), None, None),
+            Some(file.clone()),
+            "the same file by its full path is found"
+        );
+    }
+
     // S-AC-6
     #[cfg(windows)]
     #[test]
@@ -950,7 +1036,13 @@ pub(crate) mod tests {
             assert_eq!(cmd(&path).get_program(), path.as_os_str());
             let (program, args) = pty_cli_argv(&path, &["login"]);
             if cfg!(windows) && name != "codex.exe" {
-                assert_eq!(program, "cmd.exe");
+                // SEC: by its full path (as the diagnostics start it): portable-pty looks a bare name up in every entry of
+                // PATH, an empty or relative one too, which is the folder of the app
+                let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+                    .join("System32")
+                    .join("cmd.exe");
+                assert_eq!(Path::new(&program), system);
+                assert!(system.is_file(), "the system's cmd.exe is a file");
                 assert_eq!(args, vec!["/D", "/C", path.to_str().unwrap(), "login"]);
             } else {
                 assert_eq!(program, path.to_string_lossy());

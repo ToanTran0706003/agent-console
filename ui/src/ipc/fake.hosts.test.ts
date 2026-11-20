@@ -153,3 +153,135 @@ test("fake_ssh_aliases", async () => {
   expect(await api.sshAliases()).toEqual([]);
   expect(api.calls.filter(c => c.name === "sshAliases")).toHaveLength(4);
 });
+
+// S-VM-12
+// The listening ports of a remote host: the shape of ARCHITECTURE §13.2, sorted by port with one row each, and the core's answers
+// that need no process (an unknown host and this computer are errors).
+test("fake_host_ports_shape", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  const ports = await api.hostPorts("ssh:box");
+  expect(ports.length).toBeGreaterThan(0);
+  for (const p of ports) {
+    expect(Object.keys(p).sort()).toEqual(["address", "port", "process"]);
+    expect(Number.isInteger(p.port) && p.port >= 1 && p.port <= 65535).toBe(true);
+    expect(typeof p.address).toBe("string");
+    expect(p.process).toBeNull();
+  }
+  const numbers = ports.map(p => p.port);
+  expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => a - b));
+  await expect(api.hostPorts("ssh:nope")).rejects.toThrow(/not found/);
+  await expect(api.hostPorts("local")).rejects.toThrow(/remote/);
+  // a copy: changing the answer does not change the next one
+  ports.pop();
+  expect(await api.hostPorts("ssh:box")).toHaveLength(numbers.length);
+  expect(api.calls.filter(c => c.name === "hostPorts")).toHaveLength(4);
+});
+
+// S-VM-12
+// "Mở" opens http://localhost:<port>. For SSH that is a local port on 127.0.0.1, the same one for the same remote port until the
+// forward is stopped; for WSL the port itself; for Docker a published port only.
+test("fake_port_forward_loopback", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  await api.hostsAddDocker("web.1");
+  const isPort = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+
+  // SSH: a local port, the same one for the same remote port, another one for another remote port
+  const a = await api.portForward("ssh:box", 8080);
+  expect(isPort(a)).toBe(true);
+  expect(await api.portForward("ssh:box", 8080)).toBe(a);
+  const b = await api.portForward("ssh:box", 3000);
+  expect(isPort(b)).toBe(true);
+  expect(b).not.toBe(a);
+  // stop resolves, also for a forward that is not there and for a host that is not there; the next forward is a new one
+  await expect(api.portForwardStop("ssh:box", 8080)).resolves.toBeUndefined();
+  await expect(api.portForwardStop("ssh:box", 8080)).resolves.toBeUndefined();
+  await expect(api.portForwardStop("ssh:nope", 1)).resolves.toBeUndefined();
+  expect(await api.portForward("ssh:box", 8080)).not.toBe(a);
+  expect(await api.portForward("ssh:box", 3000)).toBe(b);
+
+  // WSL: directly, the same number (the seed distro is switched off, like one that was only detected: switch it on first).
+  // Docker: only a port that the container publishes
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true });
+  expect(await api.portForward("wsl:Ubuntu", 5173)).toBe(5173);
+  const published = (await api.hostPorts("docker:web.1"))[0]?.port ?? 0;
+  expect(published).toBeGreaterThan(0);
+  expect(await api.portForward("docker:web.1", published)).toBe(published);
+  await expect(api.portForward("docker:web.1", 1)).rejects.toThrow(/publish/);
+
+  // unknown host, this computer, and what is no port
+  await expect(api.portForward("ssh:nope", 80)).rejects.toThrow(/not found/);
+  await expect(api.portForward("local", 80)).rejects.toThrow(/remote/);
+  for (const bad of [0, -1, 65536, 1.5, Number.NaN]) {
+    await expect(api.portForward("ssh:box", bad), String(bad)).rejects.toThrow(/port/);
+  }
+
+  // a host that is switched off is refused, and switching it off ends its forwards: the next forward is a new one
+  await api.hostUpdate("ssh:box", { enabled: false });
+  await expect(api.portForward("ssh:box", 3000)).rejects.toThrow(/switched off/);
+  await expect(api.hostPorts("ssh:box")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("ssh:box", { enabled: true });
+  expect(await api.portForward("ssh:box", 3000)).not.toBe(b);
+  expect(api.calls.filter(c => c.name === "portForwardStop")).toHaveLength(3);
+});
+
+// S-VM-13
+// "Mở trong VS Code": the core's refusals that need no process (an unknown host, this computer, a host that is switched off, no
+// work folder, a path that is not the work folder or under it) and a resolved promise for everything else. Nothing is opened.
+test("fake_host_open_vscode", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  await api.hostsAddDocker("web.1");
+
+  // no work folder yet: there is nothing for the path to be under
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).rejects.toThrow(/work folder/);
+  await api.hostUpdate("ssh:box", { work_root: "/srv/w" });
+
+  // the work folder itself and what is under it, compared as normalized segments
+  for (const ok of ["/srv/w", "/srv/w/", "/srv/w/a", "/srv/w//a/./b/", "/srv/w/a b", "/srv/w/w", "/srv/w/..b"]) {
+    await expect(api.hostOpenVscode("ssh:box", ok), ok).resolves.toBeUndefined();
+  }
+  // next to it, above it
+  for (const outside of ["/srv/w2", "/srv/w2/a", "/srv/ww", "/srv/W", "/srv/./w2", "/srv", "/etc/passwd"]) {
+    await expect(api.hostOpenVscode("ssh:box", outside), outside).rejects.toThrow(/work folder/);
+  }
+  // not an absolute path of the host, a `..`, a control character, too long
+  for (const bad of ["", "srv/w/a", "./srv/w", "~", "~/w", "$HOME/w", "C:\\srv\\w", "/", "//", "/srv/w/..", "/srv/w/../w2", "/srv/w/a\nb", "/srv/w/a\0b", "/srv/w/\u007f", `/srv/w/${"a".repeat(4090)}`]) {
+    await expect(api.hostOpenVscode("ssh:box", bad), JSON.stringify(bad.slice(0, 40))).rejects.toThrow(/absolute/);
+  }
+  // the text never repeats the path (a control character must not travel back)
+  const error = await api.hostOpenVscode("ssh:box", "/srv/zzpath\n").catch((e: Error) => e.message);
+  expect(error).not.toMatch(/zzpath|[\u0000-\u001f]/);
+
+  // an unknown host, this computer, a host that is switched off
+  await expect(api.hostOpenVscode("ssh:nope", "/srv/w")).rejects.toThrow(/not found/);
+  await expect(api.hostOpenVscode("local", "/srv/w")).rejects.toThrow(/remote/);
+  await api.hostUpdate("ssh:box", { enabled: false });
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("ssh:box", { enabled: true });
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).resolves.toBeUndefined();
+
+  // a WSL distro (the seed one is switched off until it is set up) and a container are hosts too
+  await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true, work_root: "/home/dev/ac" });
+  await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac/proj")).resolves.toBeUndefined();
+  await api.hostUpdate("docker:web.1", { work_root: "/workspace" });
+  await expect(api.hostOpenVscode("docker:web.1", "/workspace")).resolves.toBeUndefined();
+
+  // every call is a command of its own, with the host and the path as they were given
+  expect(api.calls.at(-1)).toEqual({ name: "hostOpenVscode", args: ["docker:web.1", "/workspace"] });
+});
+
+// S-VM-13: persisted rows are revalidated, independently of public host-add validation.
+test.each([
+  ["ssh", "user@-box"],
+  ["docker", "user@box"],
+] as const)("fake_host_open_vscode_refuses_persisted_%s_name", async (kind, target) => {
+  const api = new FakeApi();
+  api.seed.hosts.push({
+    id: "synthetic-host", kind, name: "synthetic", distro: null,
+    enabled: true, target, work_root: "/srv/w",
+  });
+  await expect(api.hostOpenVscode("synthetic-host", "/srv/w")).rejects.toThrow();
+});

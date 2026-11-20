@@ -23,6 +23,7 @@ import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
+import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
@@ -242,6 +243,22 @@ export class TauriApi implements Api {
 
   hostPreflight(id: string): Promise<Preflight> {
     return invoke<Preflight>("host_preflight", { id });
+  }
+
+  hostPorts(id: string): Promise<ListeningPort[]> {
+    return invoke<ListeningPort[]>("host_ports", { id });
+  }
+
+  portForward(id: string, port: number): Promise<number> {
+    return invoke<number>("port_forward", { id, port });
+  }
+
+  portForwardStop(id: string, port: number): Promise<void> {
+    return invoke<void>("port_forward_stop", { id, port });
+  }
+
+  hostOpenVscode(id: string, path: string): Promise<void> {
+    return invoke<void>("host_open_vscode", { id, path });
   }
 
   sshAliases(): Promise<string[]> {

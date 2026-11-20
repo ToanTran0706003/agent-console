@@ -50,6 +50,42 @@ pub async fn host_preflight(
     super::blocking(move || core.hosts.preflight(&id)).await
 }
 
+/// The TCP ports a host listens on (S-VM-12; Docker: the published ones). It runs a process on the host (up to 15 s; `wsl.exe -d`
+/// boots a stopped distro), so it is called for a running host only and stays off the async workers.
+#[tauri::command]
+pub async fn host_ports(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<ac_core::monitor::ListeningPort>, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.ports(&id)).await
+}
+
+/// The port to open at `http://localhost:<port>` for port `port` of a host (S-VM-12). For an SSH host it starts an `ssh -L`
+/// that binds 127.0.0.1 only, inside a job, and waits up to 1.5 s for it to settle; Docker asks `docker port`. Off the async
+/// workers.
+#[tauri::command]
+pub async fn port_forward(app: AppHandle, id: String, port: u16) -> Result<u16, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.port_forward(&id, port)).await
+}
+
+/// Ends the forward of `port` on a host; nothing to end is fine.
+#[tauri::command]
+pub async fn port_forward_stop(app: AppHandle, id: String, port: u16) -> Result<(), String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.port_forward_stop(&id, port)).await
+}
+
+/// Opens `path` of a host in VS Code Remote (S-VM-13). The core checks the host and the path again (`open::vscode_remote_uri`);
+/// then it starts the `code` launcher and waits up to 5 s for it, so it stays off the async workers. VS Code, not this app,
+/// connects afterwards, and `wsl+` boots a stopped distro: the UI offers it for a running host.
+#[tauri::command]
+pub async fn host_open_vscode(app: AppHandle, id: String, path: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.open_vscode(&id, &path)).await
+}
+
 /// The `Host` aliases of `~/.ssh/config`; `[]` when there is none. It reads one file, so it stays off the async workers.
 #[tauri::command]
 pub async fn ssh_aliases() -> Result<Vec<String>, String> {

@@ -16,6 +16,7 @@ import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
+import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
@@ -160,6 +161,27 @@ export interface Api {
    * Rejects for an unknown host. A failed check is an answer (`ok: false`), not a rejection.
    */
   hostPreflight(id: string): Promise<Preflight>;
+  /**
+   * The TCP ports a remote host listens on (S-VM-12), sorted by port, one row per port: for WSL and SSH what `ss -ltnH` shows (the system's own port 53 resolvers left out),
+   * for Docker the published ports (the HOST side). `process` is always null. A stopped WSL distro is started by it: ask for a running host only.
+   * Rejects for an unknown host, for this computer, and when the host does not answer.
+   */
+  hostPorts(id: string): Promise<ListeningPort[]>;
+  /**
+   * The local port to open at `http://localhost:<port>` for port `port` of a host (S-VM-12). WSL: `port` itself, directly (no process). Docker: `port` itself, which must be
+   * one the container publishes. SSH: a free port on 127.0.0.1 that an `ssh -L` process (loopback only, never the network) carries to `port`; the same forward is handed out
+   * for the same `port` until it is stopped or ends, and none outlives the app. Rejects for an unknown host, this computer, port 0, an unpublished Docker port and an ssh that ends at once.
+   */
+  portForward(id: string, port: number): Promise<number>;
+  /** Ends the forward of `port` on a host. Resolves when there is none (and for an unknown host). */
+  portForwardStop(id: string, port: number): Promise<void>;
+  /**
+   * Opens `path` of a remote host in VS Code Remote (S-VM-13): WSL (`wsl+`), SSH (`ssh-remote+`) or, best effort (VS Code does not officially support it), an attached
+   * container. `path` is an absolute path on the host that is the host's work folder or under it. Resolves once the `code` command has started: it cannot tell whether VS Code
+   * then connects, and VS Code (not this app) starts a stopped WSL distro, so offer it for a running host only. Rejects for an unknown host, this computer, a host that is
+   * switched off, a host with no work folder, a path outside the work folder, and when `code` is not on the PATH.
+   */
+  hostOpenVscode(id: string, path: string): Promise<void>;
   /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
   sshAliases(): Promise<string[]>;
   /** Every session with its worktree; `unread` is already worked out. */
