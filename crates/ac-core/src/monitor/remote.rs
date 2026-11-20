@@ -599,8 +599,8 @@ impl ProbeChild {
         self
     }
 
-    /// What the process exited with: `None` while it runs, and for a process that cannot tell.
-    // red stub of the fix round: `wait` is not used yet
+    /// What the process exited with, asked for up to `wait`: `None` when it still runs after that, and for a process
+    /// that cannot tell.
     pub(crate) fn exit_code(&mut self, wait: Duration) -> Option<i32> {
         self.exit.as_mut().and_then(|ask| ask(wait))
     }
@@ -647,24 +647,25 @@ pub(crate) fn spawn_probe(program: impl AsRef<OsStr>, args: &[OsString]) -> io::
             }
         }),
     )
-    .with_exit(Box::new(move |_wait| exit_code_of(&asked))))
+    .with_exit(Box::new(move |wait| exit_code_of(&asked, wait))))
 }
 
 /// What a probe process exited with. The pipe of a process that ended closes a moment before Windows says so, so a
-/// process that is still there is asked again for 100 ms; after that it is taken to run on (`None`).
-fn exit_code_of(child: &Mutex<Child>) -> Option<i32> {
-    for _ in 0..10 {
+/// process that is still there is asked again every 10 ms for up to `wait` (at least once); after that it is taken to
+/// run on (`None`).
+fn exit_code_of(child: &Mutex<Child>, wait: Duration) -> Option<i32> {
+    let deadline = Instant::now() + wait;
+    loop {
         let asked = child
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .try_wait();
         match asked {
             Ok(Some(status)) => return status.code(),
-            Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(_) => return None,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            _ => return None,
         }
     }
-    None
 }
 
 /// The probe process of `host` (see [`probe_argv`]). Starts a WSL distro if it is stopped: only for a distro that
@@ -1933,20 +1934,28 @@ mod tests {
             return;
         };
         eprintln!("live_probe_argv_roundtrip_wsl: through the running distro {distro}");
-        // through `host_argv`, like every remote command
-        let (program, args) = host_argv(
-            &crate::hosts::exec::rows::wsl(&distro),
-            None,
-            "sh",
-            &["-c", "printf %s \"$1\"", "sh", PROBE_SCRIPT],
-        )
-        .expect("a valid distro");
-        let mut command = proc::cmd(&program);
-        command.args(&args);
-        let out = proc::run_capture(command, Duration::from_secs(20)).expect("wsl.exe answered");
-        assert!(out.success, "{}", out.stderr);
-        // the script went through Rust's command line, `wsl.exe` and `sh` unchanged
-        assert_eq!(out.stdout, PROBE_SCRIPT);
+        // through `host_argv`, like every remote command: the probe script, every row of the exec-arg table, and the
+        // words that look like options of `wsl.exe` itself. Each one is the `$1` of `printf %s "$1"`, without a work
+        // folder (`--exec` only) and with one (the same words behind the constant `sh -c` guard).
+        use crate::hosts::exec::rows;
+        let host = rows::wsl(&distro);
+        let mut words = vec![PROBE_SCRIPT.to_string()];
+        words.extend(rows::table().into_iter().map(|(_, arg, _)| arg));
+        words.extend(["--cd", "-d", "--exec", "-e"].map(String::from));
+        for word in &words {
+            for cwd in [None, Some("/tmp")] {
+                let (program, args) =
+                    host_argv(&host, cwd, "sh", &["-c", "printf %s \"$1\"", "sh", word])
+                        .expect("a valid distro");
+                let mut command = proc::cmd(&program);
+                command.args(&args);
+                let out =
+                    proc::run_capture(command, Duration::from_secs(20)).expect("wsl.exe answered");
+                assert!(out.success, "{cwd:?}: {}", out.stderr);
+                // the word went through Rust's command line, `wsl.exe` and `sh` unchanged
+                assert_eq!(&out.stdout, word, "{cwd:?}");
+            }
+        }
     }
 
     #[test]

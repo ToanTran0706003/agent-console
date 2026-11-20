@@ -6,8 +6,10 @@
 //! - WSL: `wsl.exe -d D --exec <words>`. `--exec` puts no shell between us and the program (PROTOCOLS answer 1: 0 of 28
 //!   awkward arguments changed).
 //! - Docker: `docker exec [-w C] NAME <words>`. No shell either.
-//! - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- ALIAS <command>`. ssh hands what follows the alias to the
-//!   remote shell as one string, so `<command>` is every word through [`sh_quote`], joined by spaces.
+//! - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -- ALIAS
+//!   <command>`. ssh hands what follows the alias to the remote shell as one string, so `<command>` is every word
+//!   through [`sh_quote`], joined by spaces. The login shell of the host must be a POSIX one (sh, bash, dash, zsh): a
+//!   word with a backslash is refused.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -26,7 +28,8 @@ const CWD_GUARD: &str = r#"cd -- "$1" || exit 97; shift; exec "$@""#;
 /// `s` as one word for a POSIX shell: `'`, then `s` with every `'` replaced by `'\''`, then `'`. Inside single quotes a
 /// shell reads nothing but the closing quote, so `$`, backticks, `;`, `\`, a newline and the rest stay text (the 33 rows
 /// of `fixtures/protocol/remote/exec-arg-table.tsv` round-trip through `sh -c` in dash and bash). A NUL byte cannot be
-/// quoted: [`host_argv`] refuses one before it quotes anything.
+/// quoted: [`host_argv`] refuses one before it quotes anything. The reading above is that of a POSIX shell; fish and csh
+/// read a backslash inside single quotes as an escape, which is why [`host_argv`] refuses a backslash for ssh.
 pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
@@ -53,13 +56,16 @@ fn plain_name(name: Option<&str>) -> Result<&str> {
 ///   a Docker name holds no `@` at all;
 /// - `cwd` is an absolute POSIX path without `..` or a control character (`valid_work_root`);
 /// - `program` is not empty and does not start with `-` (the `exec` of a POSIX shell would read it as its own option);
-/// - no word holds a NUL byte.
+/// - no word holds a NUL byte;
+/// - SSH only: no word holds a backslash. The remote shell is the login shell of the host and must be a POSIX one;
+///   fish and csh read a backslash inside single quotes as an escape, so the quoting would mean something else there.
 ///
 /// A refusal is `CoreError::Invalid` with a fixed text. Otherwise:
 /// - WSL: `wsl.exe -d D --exec <words>`;
 /// - Docker: `docker exec [-w C] NAME <words>` (`docker exec -w` fails on a missing folder by itself);
-/// - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- ALIAS <every word through sh_quote, joined by spaces>`: `--`
-///   stands right before the alias, so nothing after it is an option, and BatchMode means ssh never prompts.
+/// - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -- ALIAS
+///   <every word through sh_quote, joined by spaces>`: `--` stands right before the alias, so nothing after it is an
+///   option, BatchMode means ssh never prompts, and a link that is silent for 30 s ends ssh with exit code 255.
 ///
 /// `<words>` are `program args...`; with a `cwd` (WSL and SSH) they are `sh -c <CWD_GUARD> sh <cwd> program args...`,
 /// where the guard is a constant and `cwd` is only its `$1`: a missing folder ends with exit code 97 and nothing runs.
@@ -110,11 +116,29 @@ pub fn host_argv(
         }
         HostKind::Ssh => {
             let alias = plain_name(host.target.as_deref())?;
-            // ponytail: the remote login shell is assumed to be POSIX (sh, bash, dash, zsh). fish and csh parse
-            // single quotes differently and were not tried (PROTOCOLS "Remote hosts" answer 1); add a per-host shell
-            // setting only if someone's login shell is one of them.
+            // ponytail: the remote login shell must be POSIX (sh, bash, dash, zsh), the only ones that were tried
+            // (PROTOCOLS "Remote hosts" answer 1). fish and csh read a backslash inside single quotes as an escape,
+            // so a word with a backslash is refused (fail closed) rather than quoted; csh has other rules (`!`, a
+            // newline inside quotes) that are not handled. Add a per-host shell setting only if someone's login shell
+            // is one of them.
+            if words.iter().any(|word| word.contains('\\')) {
+                return Err(refuse(
+                    "an ssh command holds no backslash (the login shell must be POSIX)",
+                ));
+            }
             let command = words.iter().map(|word| sh_quote(word)).collect::<Vec<_>>();
-            let argv = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", alias];
+            let argv = [
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=8",
+                "-o",
+                "ServerAliveInterval=10",
+                "-o",
+                "ServerAliveCountMax=3",
+                "--",
+                alias,
+            ];
             let argv = argv.into_iter().map(OsString::from);
             (
                 "ssh.exe",
@@ -125,11 +149,40 @@ pub fn host_argv(
     Ok((PathBuf::from(exe), argv))
 }
 
-/// Host rows of every remote kind, in the shape `HostService` stores them (for the tests of this module,
-/// `monitor::remote` and `monitor::service`).
+/// Host rows of every remote kind, in the shape `HostService` stores them, and the table of awkward arguments (for
+/// the tests of this module, `monitor::remote` and `monitor::service`).
 #[cfg(test)]
 pub(crate) mod rows {
+    use std::path::Path;
+
     use crate::model::{Host, HostKind};
+
+    /// `(name, argument, sh_quote(argument))` for every row of the table that was measured through `sh -c` in dash and
+    /// bash (PROTOCOLS "Remote hosts" answer 1 and "Consequences for M11 tasks", T15). The table writes the 3000
+    /// character row as `x*3000`.
+    pub(crate) fn table() -> Vec<(String, String, String)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/protocol/remote/exec-arg-table.tsv");
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let rows: Vec<_> = text
+            .lines()
+            .skip(1)
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let cols: Vec<&str> = line.split('\t').collect();
+                assert_eq!(cols.len(), 3, "{line}");
+                let json = |col: &str| -> String {
+                    let text: String =
+                        serde_json::from_str(col).unwrap_or_else(|e| panic!("{col}: {e}"));
+                    text.replace("x*3000", &"x".repeat(3000))
+                };
+                (cols[0].to_string(), json(cols[1]), json(cols[2]))
+            })
+            .collect();
+        assert_eq!(rows.len(), 33, "the table has 33 rows");
+        rows
+    }
 
     pub(crate) fn wsl(distro: &str) -> Host {
         Host {
@@ -173,7 +226,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::Path;
 
-    use super::rows::{docker, ssh, wsl};
+    use super::rows::{docker, ssh, table, wsl};
     use super::*;
     use crate::proc;
 
@@ -182,33 +235,6 @@ mod tests {
 
     fn os(items: &[&str]) -> Vec<OsString> {
         items.iter().map(OsString::from).collect()
-    }
-
-    /// `(name, argument, sh_quote(argument))` for every row of the table that was measured through `sh -c` in dash and
-    /// bash (PROTOCOLS "Remote hosts" answer 1 and "Consequences for M11 tasks", T15). The table writes the 3000
-    /// character row as `x*3000`.
-    fn table() -> Vec<(String, String, String)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/protocol/remote/exec-arg-table.tsv");
-        let text =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let rows: Vec<_> = text
-            .lines()
-            .skip(1)
-            .filter(|line| !line.is_empty())
-            .map(|line| {
-                let cols: Vec<&str> = line.split('\t').collect();
-                assert_eq!(cols.len(), 3, "{line}");
-                let json = |col: &str| -> String {
-                    let text: String =
-                        serde_json::from_str(col).unwrap_or_else(|e| panic!("{col}: {e}"));
-                    text.replace("x*3000", &"x".repeat(3000))
-                };
-                (cols[0].to_string(), json(cols[1]), json(cols[2]))
-            })
-            .collect();
-        assert_eq!(rows.len(), 33, "the table has 33 rows");
-        rows
     }
 
     /// The words a POSIX shell makes of `line`, for a line that only [`sh_quote`] writes: words made of `'...'` pieces

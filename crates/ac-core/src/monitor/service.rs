@@ -249,6 +249,9 @@ const JOIN_LIMIT: Duration = Duration::from_secs(2);
 /// How long the end of an SSH probe waits for the exit code of ssh: the pipe of a process that ended closes a moment
 /// before Windows says so.
 const EXIT_WAIT: Duration = Duration::from_millis(250);
+/// How long the wait of an SSH host (see [`Backoff`]) is kept after its lease ended: a host that refuses us is not
+/// asked again at once by watching it again, and one that nobody watched for this long starts from scratch.
+const WAIT_KEPT: Duration = Duration::from_secs(600);
 
 /// Unix epoch milliseconds now: the clock of every sample, remote ones too.
 fn now_ms() -> u64 {
@@ -309,6 +312,14 @@ impl Running {
     }
 }
 
+/// What an SSH host is made to wait. It has no `--running` reads to pace it: the next try is not before `retry_at`,
+/// and `fails` counts the probes in a row that ended or failed to start without showing a block.
+#[derive(Clone, Copy, Default)]
+struct Backoff {
+    retry_at: Option<Instant>,
+    fails: u32,
+}
+
 struct Host {
     /// The row the probe is built from (`host_argv` checks it again at every start).
     row: HostRow,
@@ -319,13 +330,14 @@ struct Host {
     probe: Option<Running>,
     /// A probe starts only after more `--running` reads than this: set when one ended or could not start.
     restart_after: u64,
-    /// SSH, which has no `--running` reads: the next try is not before this, and the probes in a row that ended or
-    /// failed to start without showing a block.
-    retry_at: Option<Instant>,
-    fails: u32,
+    /// SSH only. It outlives the host (see `RemoteProbes::waits`).
+    backoff: Backoff,
 }
 
 impl Host {
+    /// The row is cloned here, once per lease: an edited row (a new alias, a new folder) applies at the next lease.
+    /// Whether the host is still wanted at all is asked again at every pass (`probe_candidates`), so a host that is
+    /// switched off is ended within a tick.
     fn new(row: &HostRow) -> Self {
         Self {
             row: row.clone(),
@@ -334,8 +346,7 @@ impl Host {
             fed: false,
             probe: None,
             restart_after: 0,
-            retry_at: None,
-            fails: 0,
+            backoff: Backoff::default(),
         }
     }
 
@@ -350,8 +361,9 @@ impl Host {
     /// good connection that dropped), else twice as long as the wait before: 20 s, 40 s, up to 320 s. A host that is
     /// down, or that refuses the key, is never asked in a loop.
     fn retry_later(&mut self, now: Instant, seen: bool) {
-        self.fails = if seen { 0 } else { (self.fails + 1).min(5) };
-        self.retry_at = Some(now + Duration::from_secs(10 << self.fails));
+        let wait = &mut self.backoff;
+        wait.fails = if seen { 0 } else { (wait.fails + 1).min(5) };
+        wait.retry_at = Some(now + Duration::from_secs(10 << wait.fails));
     }
 
     /// An SSH probe ended by itself. 255 is what `ssh` exits with when it could not connect or lost the connection
@@ -374,7 +386,7 @@ impl Host {
 
     /// SSH has no `--running` read and no debounce: a watched host gets its probe as soon as its wait is over.
     fn ssh_step(&mut self, now: Instant, state: &Arc<Mutex<State>>, env: &mut Env) {
-        if self.probe.is_some() || self.retry_at.is_some_and(|at| now < at) {
+        if self.probe.is_some() || self.backoff.retry_at.is_some_and(|at| now < at) {
             return;
         }
         match start_probe(state, env, &self.row) {
@@ -448,6 +460,9 @@ struct RemoteProbes {
     reads: u64,
     /// How long ending a probe waits for its reader.
     join_limit: Duration,
+    /// The wait of every SSH host whose lease ended, and when it ended: put back when the host is watched again, and
+    /// dropped after [`WAIT_KEPT`] without a watch.
+    waits: BTreeMap<String, (Backoff, Instant)>,
 }
 
 impl RemoteProbes {
@@ -462,6 +477,7 @@ impl RemoteProbes {
             last_ok: None,
             reads: 0,
             join_limit: JOIN_LIMIT,
+            waits: BTreeMap::new(),
         }
     }
 
@@ -479,8 +495,11 @@ impl RemoteProbes {
     ///   read that is newer than its end lists the distro again, and the host becomes Stopped only through the
     ///   debounce. A probe that cannot start waits for the next read too, so a failing one cannot spin.
     /// - An SSH host has none of that: its probe starts at once and ends only when ssh ends. The next try waits as
-    ///   [`Host::retry_later`] says, and `wsl.exe` is not read when only SSH hosts are watched.
+    ///   [`Host::retry_later`] says, also after the lease ended and the host is watched again (for [`WAIT_KEPT`]), and
+    ///   `wsl.exe` is not read when only SSH hosts are watched.
     fn pass(&mut self, now: Instant, wanted: &[HostRow]) {
+        self.waits
+            .retain(|_, (_, since)| now.saturating_duration_since(*since) < WAIT_KEPT);
         let gone: Vec<String> = self
             .hosts
             .keys()
@@ -488,7 +507,7 @@ impl RemoteProbes {
             .cloned()
             .collect();
         for id in gone {
-            self.forget(&id);
+            self.forget(&id, now);
         }
         if wanted.is_empty() {
             self.last_scheduled = None;
@@ -500,7 +519,11 @@ impl RemoteProbes {
         }
         for row in wanted {
             if !self.hosts.contains_key(&row.id) {
-                self.hosts.insert(row.id.clone(), Host::new(row));
+                let mut host = Host::new(row);
+                if let Some((backoff, _)) = self.waits.remove(&row.id) {
+                    host.backoff = backoff;
+                }
+                self.hosts.insert(row.id.clone(), host);
                 // a WSL host that no read has judged yet: read now, not at the next 10 s mark
                 self.force_read |= row.kind == HostKind::Wsl;
             }
@@ -586,11 +609,14 @@ impl RemoteProbes {
         }
     }
 
-    /// Ends the probe of a host that is no longer watched and drops its numbers.
-    fn forget(&mut self, host_id: &str) {
+    /// Ends the probe of a host that is no longer watched and drops its numbers. The wait of an SSH host stays.
+    fn forget(&mut self, host_id: &str, now: Instant) {
         if let Some(mut host) = self.hosts.remove(host_id) {
             if let Some(running) = host.probe.take() {
                 running.stop(self.join_limit);
+            }
+            if host.backoff.retry_at.is_some() {
+                self.waits.insert(host_id.into(), (host.backoff, now));
             }
         }
         lock(&self.state).clear_remote(host_id);
