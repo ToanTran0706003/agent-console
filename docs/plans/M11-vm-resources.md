@@ -615,14 +615,38 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
 ### Task M11-T17 (R): Git and worktree on a host
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (no git version gate; Files path starts stopped distro; use T15 guard).
 
-> BLOCKED: The design has one `project_hosts` repository path per (project, host), while the create UI selects named local repositories within group projects. The write path for that mapping and its group-project behavior are open. Files (WSL only while Running) and cleanup still need remote-aware gating. T18 owns launching, and T22 does not yet cover repository mapping or Files. Remote create and branch planning remain guarded in this branch.
->
-> The synthetic deletion regression detected that an in-root sibling passed the old guard. The branch now requires the canonical target to equal the normalized stored path and uses unforced Git removal. Worktree ownership, protection against a concurrent path change, and retry after remote removal succeeds but a database write fails remain open. The upgrade also needs to preserve worktrees created by older builds that stored a remote host ID while running local Git.
->
-> Read-only Changes uses literal pathspecs, disables external diff and textconv, and validates the upstream commit hash before using it. Untracked diff still needs a subprocess capture API that preserves the Git exit code. Shared output limits must precede enabling these remote calls. The focused Git/session/host subset passed 152 tests on Windows. This branch has not run a real remote host or the full merge gate.
+> DECISION (2026-11-21): Store a distinct remote path for each selected repository and host, including group projects.
+> Migration 0021 copies an old mapping when its project has exactly one repository. Worktrees persist the remote
+> repository used at creation. Old worktrees remain local even if their session stored a remote host ID.
+> Removal requires the app-owned path and exact canonical descendant, and uses unforced Git without a recursive
+> filesystem fallback. Retrying an already removed worktree does not delete its branch. Automatic cleanup stays local.
+> T18 enables the remote terminal lifecycle. T22 adds repository-path entry and host controls to the UI.
+
+> REVIEW FOLLOW-UP (2026-11-21): Deletion checks a readable/searchable canonical
+> root, exact direct child, physical checkout, matching common Git directory and linked-worktree registration,
+> including ignored files and immediate revalidation. Bound Changes reads (including no-index) use the same guard;
+> WSL Files verifies ownership before UNC conversion for an already-running distro. Legacy local labels stay local.
+> An atomic SQL condition refuses changing/clearing work_root while remote-backed sessions exist. Creation checks
+> host existence/enabled state, the original raw work_root and selected repo-host path in the same database lock
+> as insertion, after remote Git completes. No database mutex spans a remote process, including compensating
+> removal after any check/query/insert failure; that removal uses the attempt's original validated root/repository.
+> Uncertain remote add results log escaped host ID and worktree UUID for manual reconciliation; no guessed cleanup.
+> A crash or uncertain transport result can leave an unrecorded worktree/branch, which the settings lock cannot track.
+> A persisted remote transaction broker is outside T17. Lead verified the physical-top/backlink normalization
+> correction in a disposable Windows Git Bash fixture with absolute and worktree.useRelativePaths=true backlinks.
+> The in-repo TempDir fixture now exercises both formats, ignored data, actual deletion refusal for symlinks/wrong
+> repositories, clean removal and missing retry, with fixture-only exit-code/stderr diagnostics. A fixture-only stat
+> seam exercises POSIX writable/unreadable modes on Windows, where native chmod cannot produce mode 777.
+> Add, verify/read and remove (including missing retry) share a fixed trusted_work_root check: canonical existing
+> private root owned by the current UID or root; ancestors through / must have trusted ownership and no group/world
+> write unless sticky. Shared/group-writable roots and untrusted parents are refused. Guarded reads retain their
+> verified cwd through exec. Same-UID/root replacement remains a residual TOCTOU race; shell Git cannot eliminate it.
+> Traceability remains limited to these fixture/guard paths, not live SSH/Docker/WSL or crash/transport reconciliation.
 
 **Files:** `crates/ac-core/src/git/mod.rs`, `crates/ac-core/src/git/status.rs`, `crates/ac-core/src/git/diff.rs`,
 `crates/ac-core/src/git/worktree.rs`, `crates/ac-core/src/sessions/hooks/worktree.rs`, `src-tauri/src/commands/git.rs`.
+The selected-repository mapping also touches migration 0021, the host and session services, Files and cleanup guards,
+the bounded process capture helper, the host/session commands and their TypeScript Api implementations.
 
 **Depends:** T15. **∥M10:** no. **Flags:** data loss.
 
@@ -630,11 +654,11 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
 (`work_root`), from the project's repo path on that host; Changes works through git on the host; the Files tab works on
 WSL only. A remote worktree is deleted only under the host's `work_root`.
 
-- [ ] **Failing tests:** (`// S-VM-10`)
+- [x] **Failing tests:** (`// S-VM-10`)
   - `runner_local_unchanged`;
   - `remote_worktree_under_work_root_only`;
   - `remote_delete_outside_root_refused`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- runner_local_unchanged remote_worktree_under_work_root_only remote_delete_outside_root_refused`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- runner_local_unchanged remote_worktree_under_work_root_only remote_delete_outside_root_refused`;
   `npm run check`.
 
 **Review:** data loss: a delete outside `work_root` is refused.

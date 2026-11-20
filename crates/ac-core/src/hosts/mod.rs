@@ -347,11 +347,19 @@ impl HostService {
                 return Err(CoreError::Invalid("this computer is always on".into()));
             }
         }
-        self.db.conn().execute(
+        let changed = self.db.conn().execute(
             "UPDATE hosts SET enabled = COALESCE(?2, enabled), \
-             work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1",
+             work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1
+             AND (NOT ?3 OR work_root IS ?4 OR kind = 'local' OR NOT EXISTS (
+                 SELECT 1 FROM sessions s JOIN worktrees w ON w.id = s.worktree_id
+                 WHERE s.host_id = ?1 AND w.remote_repo_path IS NOT NULL))",
             params![id, enabled, work_root.is_some(), work_root.flatten()],
         )?;
+        if changed == 0 {
+            return Err(CoreError::Invalid(
+                "work folder is in use by remote worktrees".into(),
+            ));
+        }
         if enabled == Some(false) {
             // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
             self.forwards.stop_host(id);
@@ -374,7 +382,7 @@ impl HostService {
         let removed = conn.execute(
             "DELETE FROM hosts WHERE id = ?1
              AND NOT EXISTS (SELECT 1 FROM sessions WHERE host_id = ?1)
-             AND NOT EXISTS (SELECT 1 FROM project_hosts WHERE host_id = ?1)",
+               AND NOT EXISTS (SELECT 1 FROM repo_hosts WHERE host_id = ?1)",
             [id],
         )?;
         if removed == 0 {
@@ -384,6 +392,54 @@ impl HostService {
         }
         drop(conn);
         self.forwards.stop_host(id);
+        Ok(())
+    }
+
+    /// Returns the configured path for this repository and host.
+    pub fn repo_path(&self, repo_id: &str, host_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .conn()
+            .query_row(
+                "SELECT repo_path FROM repo_hosts WHERE repo_id = ?1 AND host_id = ?2",
+                params![repo_id, host_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn repo_branches(&self, repo_id: &str, host_id: &str) -> Result<Vec<String>> {
+        let host = self.get(host_id)?;
+        let path = self
+            .repo_path(repo_id, host_id)?
+            .ok_or_else(|| CoreError::Invalid("Remote repository path is missing".into()))?;
+        Ok(crate::git::worktree::list_branches_with_runner(
+            &crate::git::Runner::Host(host),
+            Path::new(&path),
+        )?)
+    }
+
+    /// A mapping is configuration only. Creating a session verifies the path on the host.
+    pub fn set_repo_path(&self, repo_id: &str, host_id: &str, path: Option<&str>) -> Result<()> {
+        if self.get(host_id)?.kind == HostKind::Local {
+            return Err(CoreError::Invalid(
+                "This computer uses the local repository path".into(),
+            ));
+        }
+        let path = path.map(crate::git::posix_path).transpose()?;
+        let conn = self.db.conn();
+        if let Some(path) = path {
+            conn.execute(
+                "INSERT INTO repo_hosts(repo_id, host_id, repo_path) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(repo_id, host_id) DO UPDATE SET repo_path = excluded.repo_path",
+                params![repo_id, host_id, path],
+            )?;
+        } else {
+            conn.execute(
+                "DELETE FROM repo_hosts WHERE repo_id = ?1 AND host_id = ?2",
+                params![repo_id, host_id],
+            )?;
+        }
         Ok(())
     }
 

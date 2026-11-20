@@ -97,12 +97,17 @@ pub(crate) fn get(conn: &Connection, id: &str) -> Result<Session> {
         .ok_or_else(|| CoreError::NotFound(format!("session {id}")))
 }
 
-pub(crate) fn insert(conn: &mut Connection, s: &Session, base_commit: Option<&str>) -> Result<()> {
+pub(crate) fn insert(
+    conn: &mut Connection,
+    s: &Session,
+    base_commit: Option<&str>,
+    remote_repo: Option<&str>,
+) -> Result<()> {
     let tx = conn.transaction()?;
     if let Some(w) = &s.worktree {
         tx.execute(
-            "INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at, base_commit) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at, base_commit, remote_repo_path) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 w.id,
                 w.repo_id,
@@ -110,7 +115,8 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session, base_commit: Option<&st
                 w.branch,
                 w.base_ref,
                 s.created_at,
-                base_commit
+                base_commit,
+                remote_repo
             ],
         )?;
     }
@@ -133,6 +139,14 @@ pub(crate) fn insert(conn: &mut Connection, s: &Session, base_commit: Option<&st
     }
     tx.commit()?;
     Ok(())
+}
+
+pub(crate) fn worktree_remote_repo(conn: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT remote_repo_path FROM worktrees WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Stores the permission mode (S-PM-1) and nothing else of the session.

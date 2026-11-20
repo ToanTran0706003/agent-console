@@ -1,7 +1,42 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{default_branch, run_git, GitError};
+use super::{run_git, GitError};
+
+const ADD_REMOTE_WORKTREE: &str = r#"
+    trusted_work_root "$1" || exit 97
+    shift
+    exec git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+"#;
+
+// Keep the canonical-path checks and the mutating command in the same remote invocation.
+const REMOVE_REMOTE_WORKTREE: &str = r#"
+    trusted_work_root "$1" || exit 97
+    [ "${2%/*}" = "$root" ] || exit 97
+    if [ ! -e "$2" ] && [ ! -L "$2" ]; then
+        ls -A -- "$root" >/dev/null || exit 97
+        exit 0
+    fi
+    verify_worktree "$1" "$2" "$3" || exit 97
+    changes=$(git -C "$2" -c core.fsmonitor=false status --porcelain --untracked-files=all --ignored=matching) || exit 97
+    [ -z "$changes" ] || exit 97
+    verify_worktree "$1" "$2" "$3" || exit 97
+    git -C "$3" -c core.fsmonitor=false worktree remove "$2" || exit 97
+    printf removed
+"#;
+
+fn remove_remote_script() -> String {
+    format!(
+        "{}{}{}",
+        super::TRUSTED_WORK_ROOT,
+        super::WORKTREE_GUARD,
+        REMOVE_REMOTE_WORKTREE
+    )
+}
+
+fn add_remote_script() -> String {
+    format!("{}{}", super::TRUSTED_WORK_ROOT, ADD_REMOTE_WORKTREE)
+}
 
 impl super::Runner {
     pub fn add_worktree_with<F>(
@@ -36,7 +71,9 @@ impl super::Runner {
         } else {
             vec!["worktree", "add", &path, branch]
         };
-        let (program, argv) = crate::hosts::exec::host_argv(host, Some(&repo), "git", &args)
+        let script = add_remote_script();
+        let args = [["-c", &script, "sh", &root].as_slice(), &args].concat();
+        let (program, argv) = crate::hosts::exec::host_argv(host, Some(&repo), "sh", &args)
             .map_err(|_| super::remote_refusal())?;
         capture(&program, &argv).map_err(|_| super::remote_refusal())?;
         Ok(path)
@@ -48,51 +85,30 @@ impl super::Runner {
         path: &str,
         _force: bool,
         capture: &mut F,
-    ) -> Result<(), GitError>
+    ) -> Result<bool, GitError>
     where
         F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
     {
         let (host, repo, root) = self.host_context(repo)?;
-        let descendant = |path: &str| -> Result<String, GitError> {
-            let path = super::posix_path(path)?;
-            if !path.starts_with(&format!("{root}/")) {
-                return Err(super::remote_refusal());
-            }
-            Ok(path)
-        };
-        let path = descendant(path)?;
-        let (program, argv) =
-            crate::hosts::exec::host_argv(host, Some(&repo), "realpath", &["-e", "--", &path])
-                .map_err(|_| super::remote_refusal())?;
-        let output = capture(&program, &argv).map_err(|_| super::remote_refusal())?;
-        // Exactly one POSIX pathname, optionally terminated by one LF. Do not trim untrusted output.
-        let resolved = descendant(output.strip_suffix('\n').unwrap_or(&output))?;
-        if resolved != path {
+        let path = super::posix_path(path)?;
+        if path.rsplit_once('/').map(|(parent, _)| parent) != Some(root.as_str()) {
             return Err(super::remote_refusal());
         }
-        let (program, argv) = crate::hosts::exec::host_argv(
-            host,
-            Some(&resolved),
-            "git",
-            &["status", "--porcelain", "--untracked-files=all"],
-        )
-        .map_err(|_| super::remote_refusal())?;
-        if !capture(&program, &argv)
-            .map_err(|_| super::remote_refusal())?
-            .is_empty()
-        {
-            return Err(super::remote_refusal());
-        }
-        // Never force, prune, rm, or retry: Git remains the final guard against dirty/untracked worktrees.
         let (program, argv) = crate::hosts::exec::host_argv(
             host,
             Some(&repo),
-            "git",
-            &["worktree", "remove", &resolved],
+            "sh",
+            &["-c", &remove_remote_script(), "sh", &root, &path, &repo],
         )
         .map_err(|_| super::remote_refusal())?;
-        capture(&program, &argv).map_err(|_| super::remote_refusal())?;
-        Ok(())
+        match capture(&program, &argv)
+            .map_err(|_| super::remote_refusal())?
+            .as_str()
+        {
+            "removed" => Ok(true),
+            "" => Ok(false),
+            _ => Err(super::remote_refusal()),
+        }
     }
 }
 
@@ -288,7 +304,15 @@ pub fn delete_branch(repo: &Path, branch: &str) -> Result<bool, GitError> {
 
 /// The worktree (the main one included) that has `branch` checked out, as an OS path: git refuses a second one on it.
 pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitError> {
-    let list = run_git(repo, &["worktree", "list", "--porcelain"])?;
+    checked_out_at_with_runner(&super::Runner::Local, repo, branch)
+}
+
+pub(crate) fn checked_out_at_with_runner(
+    runner: &super::Runner,
+    repo: &Path,
+    branch: &str,
+) -> Result<Option<String>, GitError> {
+    let list = runner.run_git(repo, &["worktree", "list", "--porcelain"])?;
     let wanted = format!("branch refs/heads/{branch}");
     // one block per worktree, `worktree <path>` first; git writes the path with `/`
     let found = list
@@ -300,6 +324,9 @@ pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitEr
                 .find_map(|line| line.strip_prefix("worktree "))
         });
     Ok(found.map(|path| {
+        if !matches!(runner, super::Runner::Local) {
+            return path.to_owned();
+        }
         Path::new(path)
             .components()
             .collect::<PathBuf>()
@@ -309,7 +336,14 @@ pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitEr
 }
 
 pub fn list_branches(repo: &Path) -> Result<Vec<String>, GitError> {
-    let all = run_git(
+    list_branches_with_runner(&super::Runner::Local, repo)
+}
+
+pub(crate) fn list_branches_with_runner(
+    runner: &super::Runner,
+    repo: &Path,
+) -> Result<Vec<String>, GitError> {
+    let all = runner.run_git(
         repo,
         &[
             "for-each-ref",
@@ -320,7 +354,7 @@ pub fn list_branches(repo: &Path) -> Result<Vec<String>, GitError> {
     )?;
     // Local names can contain slashes, and Git may shorten origin/HEAD to origin.
     // Keep the full namespace when identifying locals and remote HEAD aliases.
-    let refs = run_git(
+    let refs = runner.run_git(
         repo,
         &[
             "for-each-ref",
@@ -348,7 +382,7 @@ pub fn list_branches(repo: &Path) -> Result<Vec<String>, GitError> {
         })
         .map(str::to_string)
         .collect();
-    let default = default_branch(repo)?;
+    let default = super::default_branch_with_runner(runner, repo)?;
     let mut branches = Vec::new();
     if locals.remove(&default) {
         branches.push(default);
@@ -376,12 +410,103 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
+    // S-VM-10: execute the production guard only against disposable synthetic Git repositories.
+    #[test]
+    fn remote_remove_preserves_ignored_files() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let script = r#"
+            set -eu
+            case "$2" in /*) temp=$2 ;; *) temp=$(cygpath -u -- "$2") ;; esac
+            temp=$(cd "$temp" && pwd -P)
+            fixture_root=$temp
+            for relative in false true; do
+            temp=$fixture_root/$relative
+            mkdir "$temp"
+            mkdir "$temp/repo" "$temp/work"
+            cd "$temp/repo"
+            git init -q
+            printf 'secret\n' > .gitignore
+            git add .gitignore
+            git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm initial
+            git config worktree.useRelativePaths "$relative"
+            git worktree add -qb topic "$temp/work/owned"
+            printf 'must survive\n' > "$temp/work/owned/secret"
+            if sh -c "$1" sh "$temp/work" "$temp/work/owned" "$temp/repo"; then exit 41; fi
+            test -f "$temp/work/owned/secret"
+            git worktree add -qb clean "$temp/work/clean"
+            ln -s "$temp/work/clean" "$temp/work/alias"
+            if sh -c "$1" sh "$temp/work" "$temp/work/alias" "$temp/repo"; then exit 42; fi
+            test -f "$temp/work/clean/.git"
+            mkdir "$temp/other"
+            git -C "$temp/other" init -q
+            if sh -c "$1" sh "$temp/work" "$temp/work/clean" "$temp/other"; then exit 43; fi
+            test -f "$temp/work/clean/.git"
+            # Only the fixture substitutes POSIX metadata: native Windows chmod cannot set 777.
+            for mode in 775 777 unreadable; do
+                if T17_MODE_PATH="$temp/work" T17_MODE_VALUE="$mode" sh -c "$3" sh "$1" "$temp/work" "$temp/work/clean" "$temp/repo"; then exit 44; fi
+                test -f "$temp/work/clean/.git"
+                if T17_MODE_PATH="$temp/work" T17_MODE_VALUE="$mode" sh -c "$3" sh "$4" "$temp/work" worktree add -b refused "$temp/work/refused"; then exit 45; fi
+                test ! -e "$temp/work/refused"
+            done
+            if T17_MODE_PATH="$temp" T17_MODE_VALUE=777 sh -c "$3" sh "$1" "$temp/work" "$temp/work/clean" "$temp/repo"; then exit 46; fi
+            test -f "$temp/work/clean/.git"
+            T17_MODE_PATH="$temp" T17_MODE_VALUE=1777 sh -c "$3" sh "$1" "$temp/work" "$temp/work/clean" "$temp/repo"
+            test ! -e "$temp/work/clean"
+            if T17_MODE_PATH="$temp/work" T17_MODE_VALUE=777 sh -c "$3" sh "$1" "$temp/work" "$temp/work/clean" "$temp/repo"; then exit 47; fi
+            git worktree add -qb clean-again "$temp/work/clean"
+            sh -c "$1" sh "$temp/work" "$temp/work/clean" "$temp/repo"
+            test ! -e "$temp/work/clean"
+            sh -c "$1" sh "$temp/work" "$temp/work/clean" "$temp/repo"
+            done
+        "#;
+        let bash = if cfg!(windows) {
+            let git = crate::proc::cmd("where.exe")
+                .arg("git.exe")
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&git.stdout)
+                .lines()
+                .flat_map(|git| {
+                    let parent = Path::new(git).parent().unwrap();
+                    [parent.join("bash.exe"), parent.join("../bin/bash.exe")]
+                })
+                .find(|path| path.is_file())
+                .expect("Git Bash alongside the installed Git is required")
+        } else {
+            PathBuf::from("bash")
+        };
+        let output = crate::proc::cmd(bash)
+            .args([
+                "-c",
+                script,
+                "sh",
+                &super::remove_remote_script(),
+                temp.path().to_str().unwrap(),
+                r#"stat() {
+                    if [ "${2-}" = %a ] && [ "${4-}" = "$T17_MODE_PATH" ]; then
+                        [ "$T17_MODE_VALUE" != unreadable ] || return 1
+                        printf '%s\n' "$T17_MODE_VALUE"
+                    else command stat "$@"; fi
+                }
+                guard=$1; shift; eval "$guard""#,
+                &super::add_remote_script(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "remote removal fixture failed: code={:?}, stderr={}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     // S-VM-10. Assumed green seam (no implementation in this red package):
     // Runner::Host(Host)
     // add_worktree_with<F>(&self, repo: &str, slug: &str, branch: &str, base: &str,
     //   new_branch: bool, capture: &mut F) -> Result<String, GitError>
     // remove_worktree_with<F>(&self, repo: &str, path: &str, force: bool,
-    //   capture: &mut F) -> Result<(), GitError>
+    //   capture: &mut F) -> Result<bool, GitError>
     // where F: FnMut(&Path, &[OsString]) -> Result<String, GitError>.
     // The callback is the ONLY execution boundary: synthetic responses, never a host process.
     // Success returns the normalized absolute Linux target, not a Windows PathBuf.
@@ -453,7 +578,9 @@ mod tests {
                 } else {
                     vec!["worktree", "add", "/srv/work/session-17", "topic/test"]
                 };
-                expect_call(&calls[0], &h, "git", &args);
+                let script = super::add_remote_script();
+                let args = [["-c", &script, "sh", "/srv/work"].as_slice(), &args].concat();
+                expect_call(&calls[0], &h, "sh", &args);
             }
             // All refusals happen before the injected executor is reached.
             let mut cases = Vec::new();
@@ -540,31 +667,6 @@ mod tests {
     // S-VM-10: strict descendant before AND after realpath, with the same stored target identity.
     #[test]
     fn remote_delete_outside_root_refused() {
-        // An optional read-only dirtiness check may run in the resolved worktree,
-        // or use -C from the guarded repository, before Git removes it without force.
-        fn expect_status(call: &HostCall, h: &Host) {
-            let target = "/srv/work/session-17";
-            let allowed = ["--porcelain", "--porcelain=v1", "--porcelain=v2"]
-                .into_iter()
-                .any(|format| {
-                    [false, true].into_iter().any(|all_untracked| {
-                        let mut args = vec!["status", format];
-                        if all_untracked {
-                            args.push("--untracked-files=all");
-                        }
-                        let in_worktree = host_argv(h, Some(target), "git", &args).unwrap();
-                        let mut from_repo = vec!["-C", target];
-                        from_repo.extend(args);
-                        let in_repo =
-                            host_argv(h, Some("/srv/repos/project"), "git", &from_repo).unwrap();
-                        [in_worktree, in_repo]
-                            .into_iter()
-                            .any(|expected| call.program == expected.0 && call.argv == expected.1)
-                    })
-                });
-            assert!(allowed, "only a guarded git status may precede removal");
-        }
-
         for kind in [HostKind::Wsl, HostKind::Docker, HostKind::Ssh] {
             let h = host(kind);
             let mut invalid_hosts = Vec::new();
@@ -631,106 +733,37 @@ mod tests {
                     "lexical refusal must not execute even realpath"
                 );
             }
-            for resolved in forbidden.into_iter().chain([
-                // Even another registered worktree of this repo under the same root is unrelated.
-                "/srv/work/sibling-registered",
-                "/srv/work/resolved-17",
-                "/srv/work/session-17\n/extra",
-                "  /srv/work/session-17",
-                "/srv/work/session-17\n\n",
-            ]) {
+            for refused_by_guard_or_git in [true, false] {
                 let mut calls = Vec::new();
-                let result = Runner::Host(h.clone()).remove_worktree_with(
-                    "/srv/repos/project",
-                    "/srv/work/session-17",
-                    true,
-                    &mut |program: &Path, argv: &[OsString]| {
-                        record(&mut calls, program, argv);
-                        Ok(format!("{resolved}\n"))
-                    },
-                );
-                assert!(
-                    result.is_err(),
-                    "resolved escape or identity substitution must be refused"
-                );
-                assert!(calls.len() == 1, "no delete after unsafe realpath output");
-                expect_call(
-                    &calls[0],
-                    &h,
-                    "realpath",
-                    &["-e", "--", "/srv/work/session-17"],
-                );
-            }
-            // Git's ordinary refusal protects tracked changes and untracked files;
-            // a preflight status is optional and cannot replace unforced removal.
-            for git_refuses in [false, true] {
-                let mut calls = Vec::new();
-                let remove = host_argv(
-                    &h,
-                    Some("/srv/repos/project"),
-                    "git",
-                    &["worktree", "remove", "/srv/work/session-17"],
-                )
-                .unwrap();
                 let result = Runner::Host(h.clone()).remove_worktree_with(
                     "/srv//repos/./project/",
                     "/srv//work/./session-17/",
-                    false,
+                    true,
                     &mut |program: &Path, argv: &[OsString]| {
                         record(&mut calls, program, argv);
-                        if calls.len() == 1 {
-                            Ok("/srv/work/session-17\n".into())
-                        } else if program == remove.0 && argv == remove.1 {
-                            if git_refuses {
-                                Err(GitError::Invalid("synthetic dirty worktree refusal".into()))
-                            } else {
-                                Ok(String::new())
-                            }
+                        if refused_by_guard_or_git {
+                            Err(GitError::Invalid("synthetic guard refusal".into()))
                         } else {
-                            expect_status(calls.last().unwrap(), &h);
                             Ok(String::new())
                         }
                     },
                 );
-                assert!(
-                    result.is_err() == git_refuses,
-                    "confined deletion must preserve Git's refusal"
-                );
-                assert!(
-                    matches!(calls.len(), 2 | 3),
-                    "resolution, optional status, then exactly one removal"
-                );
+                assert_eq!(result.is_err(), refused_by_guard_or_git);
+                assert!(calls.len() == 1, "guard and removal share one invocation");
                 expect_call(
                     &calls[0],
                     &h,
-                    "realpath",
-                    &["-e", "--", "/srv/work/session-17"],
-                );
-                if calls.len() == 3 {
-                    expect_status(&calls[1], &h);
-                }
-                expect_call(
-                    calls.last().unwrap(),
-                    &h,
-                    "git",
-                    &["worktree", "remove", "/srv/work/session-17"],
+                    "sh",
+                    &[
+                        "-c",
+                        &super::remove_remote_script(),
+                        "sh",
+                        "/srv/work",
+                        "/srv/work/session-17",
+                        "/srv/repos/project",
+                    ],
                 );
             }
-            let mut calls = Vec::new();
-            let result = Runner::Host(h).remove_worktree_with(
-                "/srv/repos/project",
-                "/srv/work/session-17",
-                true,
-                &mut |program: &Path, argv: &[OsString]| {
-                    record(&mut calls, program, argv);
-                    Err(GitError::Invalid("synthetic realpath failure".into()))
-                },
-            );
-            assert!(result.is_err(), "realpath failure must fail closed");
-            assert!(
-                calls.len() == 1,
-                "no delete or prune after realpath failure"
-            );
         }
     }
 

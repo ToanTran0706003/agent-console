@@ -45,6 +45,27 @@ pub async fn host_remove(app: AppHandle, id: String) -> Result<(), String> {
     super::blocking(move || core.hosts.remove(&id)).await
 }
 
+#[tauri::command]
+pub async fn host_repo_path(
+    app: AppHandle,
+    id: String,
+    repo_id: String,
+) -> Result<Option<String>, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.repo_path(&repo_id, &id)).await
+}
+
+#[tauri::command]
+pub async fn host_set_repo_path(
+    app: AppHandle,
+    id: String,
+    repo_id: String,
+    path: Option<String>,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.set_repo_path(&repo_id, &id, path.as_deref())).await
+}
+
 /// What a host has to offer a session (S-VM-9). It runs a process on the host (up to 20 s; `wsl.exe -d` boots a stopped
 /// distro), so it is called on the user's action only and stays off the async workers.
 #[tauri::command]

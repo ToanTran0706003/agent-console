@@ -9,7 +9,7 @@ use crate::state;
 
 /// The folder a session works in: its worktree, or the project's folder for a session of a folder project.
 fn folder(core: &Core, session_id: &str) -> ac_core::Result<PathBuf> {
-    Ok(PathBuf::from(core.sessions.get(session_id)?.cwd))
+    core.sessions.files_path(session_id)
 }
 
 /// What is directly inside `dir` of the session's folder ("" is the folder itself): folders first, then files, without `.git`

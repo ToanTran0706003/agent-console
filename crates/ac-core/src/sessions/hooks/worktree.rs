@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::agents::event::AgentEvent;
 use crate::git::{run_git, worktree};
-use crate::model::{Project, Session, Settings};
+use crate::model::{Project, Repo, Session, Settings};
 use crate::sessions::SessionService;
 use crate::settings_blocks::ProjectWorkflow;
 use crate::{CoreError, Result};
@@ -12,24 +12,21 @@ use crate::{CoreError, Result};
 /// Resolve the persisted pair, never substitute a local checkout for an absent remote mapping.
 pub(crate) fn remote_context(
     service: &SessionService,
-    project_id: &str,
+    repo: Option<&Repo>,
     host_id: &str,
 ) -> Result<Option<(crate::git::Runner, String)>> {
-    let host = crate::hosts::HostService::new(service.db.clone()).get(host_id)?;
+    let hosts = crate::hosts::HostService::new(service.db.clone());
+    let host = hosts.get(host_id)?;
     if host.kind == crate::model::HostKind::Local {
         return Ok(None);
     }
-    let repo: String = service
-        .db
-        .conn()
-        .query_row(
-            "SELECT repo_path FROM project_hosts WHERE project_id=?1 AND host_id=?2",
-            rusqlite::params![project_id, host_id],
-            |row| row.get(0),
-        )
-        .map_err(|_| CoreError::Invalid("Remote project repository mapping is missing".into()))?;
+    let repo =
+        repo.ok_or_else(|| CoreError::Invalid("Remote sessions require a repository".into()))?;
+    let repo = hosts
+        .repo_path(&repo.id, host_id)?
+        .ok_or_else(|| CoreError::Invalid("Remote repository path is missing".into()))?;
     let runner = crate::git::Runner::Host(host);
-    let (_, repo, _) = runner.host_context(&repo)?;
+    runner.host_context(&repo)?;
     Ok(Some((runner, repo)))
 }
 

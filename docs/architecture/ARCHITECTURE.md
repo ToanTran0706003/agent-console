@@ -137,11 +137,11 @@ CREATE TABLE hosts (
   name TEXT NOT NULL, distro TEXT, enabled INTEGER NOT NULL DEFAULT 1,
   target TEXT,      -- ssh: the alias; docker: the container name (`hosts::valid_target`); NULL for local and wsl
   work_root TEXT);  -- the absolute POSIX folder on the host that holds its worktrees; NULL for this computer
--- The repo path of a project on a host (S-VM-10), from 0019; it has no Rust API before M11-T17.
-CREATE TABLE project_hosts (
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+-- M11-T17 replaces project_hosts (0019) with a path for each repository on each host (S-VM-10).
+CREATE TABLE repo_hosts (
+  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
   host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
-  repo_path TEXT NOT NULL, PRIMARY KEY (project_id, host_id));
+  repo_path TEXT NOT NULL, PRIMARY KEY (repo_id, host_id));
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK (provider IN ('claude','codex')),
   label TEXT NOT NULL, config_dir TEXT, is_default INTEGER NOT NULL DEFAULT 0);
@@ -682,6 +682,12 @@ The fields of `HostState`, `Virt`, `WslConfig`, `DockerInfo` (with `DockerContai
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
 Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `host_remove(id) -> ()`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `host_open_vscode(id, path) -> ()`, `session_reconnect(id) -> ()`.
+
+Repository mappings: `host_repo_path(id, repo_id) -> Option<String>` and
+`host_set_repo_path(id, repo_id, path: Option<String>) -> ()` (null clears the mapping).
+`repo_branches(repo_id, host_id: Option<String>) -> Vec<String>` uses the local repository when
+`host_id` is absent or `local`; otherwise it requires the selected host's enabled state, usable work root
+and repository mapping. `session_branch_plan(input)` uses the same remote prerequisites.
 
 `Host` (`model.rs`) gains kinds `ssh` and `docker`, and the fields `target` and `work_root` (M11-T14).
 

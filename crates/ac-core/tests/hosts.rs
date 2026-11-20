@@ -74,17 +74,25 @@ fn remove_host_deletes_only_an_unreferenced_remote_row() {
     let host = core.hosts.add_ssh("fixture").unwrap();
     assert!(core.hosts.remove("local").is_err());
     core.db.conn().execute_batch(
-        "INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/fixture','folder','red','t');
-         INSERT INTO project_hosts(project_id,host_id,repo_path) VALUES ('p','ssh:fixture','/fixture');",
+        "INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/fixture','repo','red','t');
+         INSERT INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','r','C:/fixture','main');",
     ).unwrap();
+    assert!(core
+        .hosts
+        .set_repo_path("r", &host.id, Some("/outside/../fixture"))
+        .is_err());
+    core.hosts
+        .set_repo_path("r", &host.id, Some("/fixture"))
+        .unwrap();
+    assert_eq!(
+        core.hosts.repo_path("r", &host.id).unwrap().as_deref(),
+        Some("/fixture")
+    );
     assert!(matches!(
         core.hosts.remove(&host.id),
         Err(ac_core::CoreError::Conflict(_))
     ));
-    core.db
-        .conn()
-        .execute("DELETE FROM project_hosts WHERE host_id = ?1", [&host.id])
-        .unwrap();
+    core.hosts.set_repo_path("r", &host.id, None).unwrap();
     core.db.conn().execute(
         "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
          VALUES ('s','p',?1,'Fixture','triton','claude','chat','sleeping','t','t')",

@@ -98,9 +98,16 @@ pub fn diff_file_with_runner(
         }
         run(&[diff.as_slice(), &["--", path]].concat())
     } else {
-        // --no-index returns 1 for a diff; the existing bounded proc API cannot distinguish
-        // that answer from a failure. Refuse until it exposes exit codes, never fall back locally.
-        Err(super::remote_refusal())
+        // --no-index reads the filesystem directly, including paths behind symlinked parents.
+        const UNTRACKED_DIFF: &str = r#"
+            folder=$(pwd -P) || exit 97
+            actual=$(realpath -e -- "$1") || exit 97
+            [ "$actual" = "$folder/$1" ] && [ -f "$actual" ] || exit 97
+            exec git --literal-pathspecs diff --no-ext-diff --no-textconv --no-index -- /dev/null "$1"
+        "#;
+        let (program, argv) =
+            runner.host_argv(worktree, "sh", &["-c", UNTRACKED_DIFF, "sh", path])?;
+        super::Runner::capture_allow_codes(&program, &argv, &[0, 1])
     }
 }
 
