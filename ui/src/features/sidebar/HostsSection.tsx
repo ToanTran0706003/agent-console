@@ -41,7 +41,7 @@ function HostRow({ h, compact }: { h: Host; compact: boolean }) {
   useMonitorPolling();
   useMonitorWatch(hostId, row);
   const sample = snapshot?.state === "running" ? snapshot.sample : null;
-  const usage = snapshot?.state === "stopped" ? t("vm09.stopped") : sample ? t("vm09.row", { cpu: Math.round(sample.cpu_pct), ram: sample.ram_total_mb > 0 ? Math.round(sample.ram_used_mb / sample.ram_total_mb * 100) : 0 }) : t("vm09.unknown");
+  const usage = snapshot?.state === "stopped" ? t("vm09.stopped") : sample ? t("vm09.row", { cpu: Math.round(sample.cpu_pct), ram: sample.ram_total_mb > 0 ? Math.round(sample.ram_used_mb / sample.ram_total_mb * 100) : 0 }) : t("vm09.noData");
   const on = filter === h.id;
   const open = Object.values(sessions).filter(s => s.host_id === h.id && s.state !== "done").length;
   const label = [h.kind === "local" ? t("host.local") : h.name, t("host.sessions", { n: open }), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData")].join(" · ");
@@ -67,9 +67,9 @@ function HostRow({ h, compact }: { h: Host; compact: boolean }) {
           {compact && <span className="hc">{open > 0 ? open : null}</span>}
         </button>
       </Tooltip>
-      <Tooltip content={t("vm09.infoButton", { name: h.name })}>
-        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("vm09.infoButton", { name: h.name })} onClick={() => setPanel(true)}><Icon name="info" size={12} /></button>
-      </Tooltip>
+      {!compact && <Tooltip content={t("vm09.infoButton", { name: h.name })}>
+        <button type="button" className="btn btn-ghost btn-icon-xs host-info-button" aria-label={t("vm09.infoButton", { name: h.name })} onClick={() => setPanel(true)}><Icon name="info" size={12} /></button>
+      </Tooltip>}
     </div>
     {panel && <HostPanel hostId={hostId} name={h.name} onClose={() => setPanel(false)} />}
   </>;

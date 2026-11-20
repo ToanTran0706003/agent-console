@@ -29,7 +29,9 @@ test.each([[612, "612 MB"], [1023, "1.023 MB"], [1023.6, "1,0 GB"], [1024, "1,0 
   const api = new FakeApi();
   api.seed.monitorSessions = [{ session_id: "s-run", cpu_pct: 8.5, ram_mb: ram, processes: 7 }];
   await open(api);
-  expect(value()).toHaveTextContent(`CPU 9% · RAM ${expected} · 7 tiến trình`);
+  expect(value()).toHaveTextContent(`CPU 9% · RAM ${expected}`);
+  expect(value()).not.toHaveTextContent("tiến trình");
+  expect(value().querySelector(".dt-value")).toHaveAccessibleName(`CPU 9% · RAM ${expected} · 7 tiến trình`);
 });
 
 // S-VM-4
@@ -38,7 +40,8 @@ test("English resource labels and one-decimal GB", async () => {
   const api = new FakeApi();
   api.seed.monitorSessions = [{ session_id: "s-run", cpu_pct: 0, ram_mb: 1024, processes: 1 }];
   await open(api);
-  expect(value("Resources")).toHaveTextContent("CPU 0% · RAM 1.0 GB · 1 process");
+  expect(value("Resources")).toHaveTextContent(/^CPU 0% · RAM 1.0 GB$/);
+  expect(value("Resources").querySelector(".dt-value")).toHaveAccessibleName("CPU 0% · RAM 1.0 GB · 1 process");
 });
 
 // S-VM-4
@@ -47,24 +50,27 @@ test("remote session shows a dash even if usage is present", async () => {
   api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
   await open(api);
   expect(value()).toHaveTextContent(/^—$/);
+  expect(value().querySelector(".dt-value")).toHaveClass("empty");
 });
 
 // S-VM-4
-test("no usage entry shows a dash and an ended job clears the previous reading", async () => {
+test("no usage entry shows an unknown value and an ended job clears the previous reading", async () => {
   const api = new FakeApi();
   await open(api);
   expect(value()).toHaveTextContent("612 MB");
   api.seed.monitorSessions = [];
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-  expect(value()).toHaveTextContent(/^—$/);
+  expect(value()).toHaveTextContent(/^Chưa có$/);
+  expect(value().querySelector(".dt-value")).toHaveClass("empty");
 });
 
 // S-VM-4
-test("a local session without a job shows a dash on open", async () => {
+test("a local session without a job shows an unknown value on open", async () => {
   const api = new FakeApi();
   api.seed.monitorSessions = [];
   await open(api);
-  expect(value()).toHaveTextContent(/^—$/);
+  expect(value()).toHaveTextContent(/^Chưa có$/);
+  expect(value().querySelector(".dt-value")).toHaveClass("empty");
 });
 
 // S-VM-7
@@ -111,7 +117,8 @@ test("a failed usage poll keeps the last reading and retries on the next tick", 
   expect(value()).toHaveTextContent("612 MB");
   api.seed.monitorSessions = [];
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-  expect(value()).toHaveTextContent(/^—$/);
+  expect(value()).toHaveTextContent(/^Chưa có$/);
+  expect(value().querySelector(".dt-value")).toHaveClass("empty");
 });
 
 // S-VM-7

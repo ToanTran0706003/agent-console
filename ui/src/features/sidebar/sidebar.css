@@ -70,7 +70,7 @@
 /* A project that only CONTAINS the open session is not itself selected: one selected row per list (the session). */
 .nv.np.on { background: transparent; box-shadow: none; }
 .nv.np.on:hover { background: var(--sidebar-accent); }
-.sidebar :is(.nv, .wsb, .npadd, .npmore, .host-filter, .nhid):focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.sidebar :is(.nv, .wsb, .npadd, .npmore, .host-filter, .host-info-button, .nhid):focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .nv .nl, .wsh .nl { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .ncount { flex: none; width: 32px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .settings-health { position: absolute; right: 12px; top: 8px; background: var(--destructive); }

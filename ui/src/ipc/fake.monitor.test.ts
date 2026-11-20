@@ -20,7 +20,7 @@ it('fake_monitor_snapshot_shape', async () => {
   expect(local.net_tx_bps).toEqual(expect.any(Number));
   expect(local.uptime_s).toBeGreaterThan(0);
   expect(local.alerts).toEqual([]);
-  const stopped = snapshots.find(s => s.host_id === "wsl:Ubuntu-22.04")!;
+  const stopped = snapshots.find(s => s.host_id === "wsl:Ubuntu")!;
   expect(stopped).toMatchObject({ state: "stopped", sample: null, per_core: [], disks: [] });
   const history: Sample[] = await api.monitorHistory("local");
   expect(history).toHaveLength(720);
@@ -67,12 +67,12 @@ it("records_and_renews_monitor_lease_without_starting_a_host", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const api = new FakeApi();
-  await api.monitorWatch("wsl:Ubuntu-22.04");
-  expect(api.monitorLeases.get("wsl:Ubuntu-22.04")).toBe(30_000);
+  await api.monitorWatch("wsl:Ubuntu");
+  expect(api.monitorLeases.get("wsl:Ubuntu")).toBe(30_000);
   vi.setSystemTime(29_000);
-  await api.monitorWatch("wsl:Ubuntu-22.04");
-  expect(api.monitorLeases.get("wsl:Ubuntu-22.04")).toBe(59_000);
-  expect((await api.monitorSnapshot()).find(s => s.host_id === "wsl:Ubuntu-22.04")?.state).toBe("stopped");
+  await api.monitorWatch("wsl:Ubuntu");
+  expect(api.monitorLeases.get("wsl:Ubuntu")).toBe(59_000);
+  expect((await api.monitorSnapshot()).find(s => s.host_id === "wsl:Ubuntu")?.state).toBe("stopped");
 });
 
 it("monitor_methods_support_fail_next", async () => {

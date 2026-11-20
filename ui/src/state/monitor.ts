@@ -10,12 +10,16 @@ import { useUi } from "./ui";
 
 export function formatRam(t: typeof translate, mb: number): string {
   return Math.round(mb) >= 1024
-    ? t("vm10.gb", { value: new Intl.NumberFormat(locales[useUi.getState().language], { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024) })
+    ? t("vm10.gb", { value: formatGb(mb) })
     : t("vm10.mb", { value: Math.round(mb) });
 }
 
-export const useMonitor = create<{ local: HostSnapshot | null; snapshots: Record<string, HostSnapshot>; sessions: Record<string, SessionUsage>; windowVisible: boolean }>()(() => ({ local: null, snapshots: {}, sessions: {}, windowVisible: true }));
-resetters.push(() => useMonitor.setState({ local: null, snapshots: {}, sessions: {}, windowVisible: true }));
+export function formatGb(mb: number): string {
+  return new Intl.NumberFormat(locales[useUi.getState().language], { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024);
+}
+
+export const useMonitor = create<{ local: HostSnapshot | null; snapshots: Record<string, HostSnapshot>; sessions: Record<string, SessionUsage>; sessionsLoaded: boolean; windowVisible: boolean }>()(() => ({ local: null, snapshots: {}, sessions: {}, sessionsLoaded: false, windowVisible: true }));
+resetters.push(() => useMonitor.setState({ local: null, snapshots: {}, sessions: {}, sessionsLoaded: false, windowVisible: true }));
 
 const pollers = new WeakMap<Api, { users: number; sessionUsers: number; poll: () => void; stop: () => void }>();
 
@@ -58,7 +62,7 @@ export function useMonitorPolling({ sessions = false }: { sessions?: boolean } =
         if (shared!.sessionUsers > 0 && !sessionsPending) {
           sessionsPending = true;
           void api.monitorSessions().then(value => {
-            merge({ sessions: Object.fromEntries(value.map(s => [s.session_id, s])) });
+            merge({ sessions: Object.fromEntries(value.map(s => [s.session_id, s])), sessionsLoaded: true });
           }, () => { /* Keep the last reading until the next tick. */ }).finally(() => {
             if (started === generation) sessionsPending = false;
           });
@@ -83,7 +87,7 @@ export function useMonitorPolling({ sessions = false }: { sessions?: boolean } =
         clearInterval(timer);
         off();
         document.removeEventListener("visibilitychange", update);
-        useMonitor.setState({ local: null, snapshots: {}, sessions: {}, windowVisible: true });
+        useMonitor.setState({ local: null, snapshots: {}, sessions: {}, sessionsLoaded: false, windowVisible: true });
       } };
       pollers.set(api, shared);
     }

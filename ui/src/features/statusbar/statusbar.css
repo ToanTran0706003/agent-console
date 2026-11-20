@@ -48,6 +48,7 @@
 .statusbar .sbi.static { cursor: default; }
 .statusbar .sbi.static:hover { background: transparent; }
 .monitor-metric { display: inline-flex; align-items: center; gap: 4px; }
+.monitor-metric:first-of-type .cchip-text { text-align: right; }
 .monitor-metric.warn { color: var(--status-warning-text); }
 .monitor-metric.bad { color: var(--destructive-text); }
 .monitor-history svg { width: 100%; color: var(--foreground); }
