@@ -254,4 +254,87 @@ mod tests {
             .unwrap();
         assert_eq!(number(&conn, "SELECT count(*) FROM project_hosts"), 0);
     }
+
+    // The rebuild moves no session, so a database that already holds a session of a host that is gone (written by a
+    // tool, or before foreign keys were enforced) is not made worse by it, and refusing to open would lock the user out
+    // of every other session: the migration does not run `foreign_key_check`.
+    #[test]
+    fn migration_opens_a_database_that_already_has_an_orphaned_session() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        migrations().to_version(&mut conn, THROUGH_0017).unwrap();
+        conn.execute_batch(
+            "INSERT INTO hosts(id, kind, name) VALUES ('local', 'local', 'PC'); \
+             INSERT INTO projects(id, name, root_path, kind, color, created_at) VALUES ('p', 'p', 'C:/p', 'folder', 'red', 't'); \
+             INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at) VALUES \
+               ('ok', 'p', 'local', 'a', 'triton', 'claude', 'chat', 'sleeping', 't', 't'), \
+               ('orphan', 'p', 'gone', 'b', 'triton', 'claude', 'chat', 'sleeping', 't', 't');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(number(&conn, "SELECT count(*) FROM sessions"), 2);
+        assert_eq!(number(&conn, "SELECT count(*) FROM hosts"), 1);
+        assert_eq!(number(&conn, "PRAGMA foreign_keys"), 1);
+    }
+
+    // The path the installed app takes: a file at 0017 opened through `Db::open` (WAL, migrations, foreign keys), twice.
+    #[test]
+    fn db_open_upgrades_a_file_at_0017_and_reopens_it_unchanged() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join("agent-console.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            migrations().to_version(&mut conn, THROUGH_0017).unwrap();
+            conn.execute_batch(
+                "INSERT INTO hosts(id, kind, name, distro, enabled) VALUES \
+                   ('local', 'local', 'PC', NULL, 1), ('wsl:Ubuntu', 'wsl', 'Ubuntu', 'Ubuntu', 0); \
+                 INSERT INTO projects(id, name, root_path, kind, color, created_at) VALUES ('p', 'p', 'C:/p', 'folder', 'red', 't'); \
+                 INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at) VALUES \
+                   ('s1', 'p', 'local', 'a', 'triton', 'claude', 'chat', 'sleeping', 't', 't'), \
+                   ('s2', 'p', 'wsl:Ubuntu', 'b', 'triton', 'claude', 'chat', 'sleeping', 't', 't');",
+            )
+            .unwrap();
+        }
+        for _ in 0..2 {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn();
+            assert_eq!(migrations().pending_migrations(&conn), Ok(0));
+            let original: Vec<HostRow> = host_rows(&conn)
+                .into_iter()
+                .filter(|row| row.0 != "ssh:box")
+                .collect();
+            assert_eq!(
+                original,
+                [
+                    ("local".into(), "local".into(), "PC".into(), None, true),
+                    (
+                        "wsl:Ubuntu".into(),
+                        "wsl".into(),
+                        "Ubuntu".into(),
+                        Some("Ubuntu".into()),
+                        false
+                    ),
+                ]
+            );
+            let on_ubuntu =
+                "SELECT count(*) FROM sessions WHERE id = 's2' AND host_id = 'wsl:Ubuntu'";
+            assert_eq!(number(&conn, on_ubuntu), 1);
+            assert_eq!(number(&conn, "PRAGMA foreign_keys"), 1);
+            assert_eq!(
+                number(&conn, "SELECT count(*) FROM pragma_foreign_key_check"),
+                0
+            );
+            // what the app writes next lands in the rebuilt table and survives the next open
+            conn.execute(
+                "INSERT OR IGNORE INTO hosts(id, kind, name, target, work_root) VALUES ('ssh:box', 'ssh', 'box', 'box', '/srv/w')",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let box_row = "SELECT count(*) FROM hosts WHERE id = 'ssh:box' AND work_root = '/srv/w'";
+        assert_eq!(number(&db.conn(), box_row), 1);
+    }
 }
