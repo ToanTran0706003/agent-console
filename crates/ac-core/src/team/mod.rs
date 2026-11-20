@@ -1778,8 +1778,13 @@ impl TeamService {
                 .or_else(|| title_number(&session.title, &lead.creature));
             let Some(n) = n else { continue };
             let handle = format!("w{n}");
+            // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
+            // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
+            // lead must hear of too.
             if delivering.contains(&session.id) {
-                session.state = SessionState::Starting;
+                if session.state != SessionState::NeedsPermission {
+                    session.state = SessionState::Starting;
+                }
             } else if session.state == SessionState::Sleeping && self.chat.idle_slept(&session.id) {
                 // The app ended its process for lack of work: to the lead it is done, not stopped, and a message
                 // starts it again.

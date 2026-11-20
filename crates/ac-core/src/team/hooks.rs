@@ -842,6 +842,45 @@ mod tests {
         assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
     }
 
+    // S-TEAM-12
+    #[test]
+    fn a_codex_worker_that_never_says_idle_shows_the_lead_that_it_needs_you() {
+        use crate::model::{AgentKind, SessionState};
+        use crate::sessions::terminal::TeamTerminalTiming;
+        use crate::team::mcp::TeamOps;
+        let (core, _dir, lead) = core_lead();
+        // the notice is due at the first look of the tick (20 s without an idle, in the app)
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            codex_notice_after: Duration::ZERO,
+            ..Default::default()
+        });
+        core.team.lock().live.insert(lead.id.clone());
+        let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        core.terminal
+            .test_starting_worker(&worker.id, AgentKind::Codex);
+        let word = || core.team.roster(&lead).unwrap()[0].word();
+        assert_eq!(word(), "running", "a worker that waits for its task");
+
+        core.terminal.test_tick(&worker.id);
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::NeedsPermission
+        );
+        assert!(
+            core.team.lock().delivering.contains(&worker.id),
+            "the task still waits for Codex's own idle"
+        );
+        assert_eq!(
+            word(),
+            "needs_you",
+            "the guard does not hide the user's turn"
+        );
+        assert_eq!(
+            core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+            "needs_you"
+        );
+    }
+
     #[test]
     fn worker_token_is_its_own_and_revoked_on_exit() {
         let (core, _dir, lead) = core_lead();

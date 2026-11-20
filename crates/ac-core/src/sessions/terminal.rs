@@ -733,6 +733,15 @@ impl TerminalRuntime {
         self.trackers.lock().unwrap().insert(id.into(), tracker);
     }
 
+    /// Test seam: the tracker of a terminal worker of `agent` the way `start` makes it, a moment after the start: not ready,
+    /// no task, nothing said yet.
+    #[cfg(test)]
+    pub(crate) fn test_starting_worker(&self, id: &str, agent: AgentKind) {
+        let worker = WorkerStartup::new(agent, Instant::now(), *self.team_timing.lock().unwrap());
+        let tracker = ActivityTracker::for_session(agent, Some(worker));
+        self.trackers.lock().unwrap().insert(id.into(), tracker);
+    }
+
     /// Test seam: one look of the tick thread at a tracker `test_terminal_worker` made (it skips the live-PTY check).
     #[cfg(test)]
     pub(crate) fn test_tick(&self, id: &str) {
