@@ -2272,6 +2272,14 @@ mod tests {
         );
     }
 
+    /// Settings whose Codex is the program at `path`.
+    fn codex_at(path: &str) -> crate::model::Settings {
+        crate::model::Settings {
+            codex_path: Some(path.into()),
+            ..Default::default()
+        }
+    }
+
     fn spec_of(
         agent: AgentKind,
         settings: &crate::model::Settings,
@@ -2322,8 +2330,7 @@ mod tests {
     fn a_batch_program_is_not_started_with_an_argument_cmd_would_read_as_a_command() {
         let none = |_: &str| None::<PathBuf>;
         for program in ["codex.cmd", "CODEX.CMD", r"C:\tools\wrapper.bat", "x.Bat"] {
-            let mut settings = crate::model::Settings::default();
-            settings.codex_path = Some(program.into());
+            let settings = codex_at(program);
             for bad in ["&", "|", "<", ">", "^", "%", "!"] {
                 let arg = format!("notify=[\"a{bad}b\"]");
                 let refused = spec_of(AgentKind::Codex, &settings, &["-c", &arg], none);
@@ -2350,16 +2357,14 @@ mod tests {
         assert!(spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b"], found).is_err());
         // an executable is started by CreateProcess, which does not read the line again
         for program in [r"C:\tools\codex.exe", "codex", "codex.cmd.exe", "cmdish"] {
-            let mut settings = crate::model::Settings::default();
-            settings.codex_path = Some(program.into());
+            let settings = codex_at(program);
             assert!(
                 spec_of(AgentKind::Codex, &settings, &["-c", "x=a&b%c!d"], none).is_ok(),
                 "{program}"
             );
         }
         // the lead's own launch arguments count (a worker's are ignored): refused for a lead, as set
-        let mut settings = crate::model::Settings::default();
-        settings.codex_path = Some("codex.cmd".into());
+        let mut settings = codex_at("codex.cmd");
         settings.agents_launch.codex.args = "--flag=a&b".into();
         let mut lead = mk_session("l", SessionMode::Terminal);
         lead.agent = AgentKind::Codex;
