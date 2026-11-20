@@ -53,7 +53,10 @@ fn hidden_login_command(
                 Provider::Claude => crate::model::AgentKind::Claude,
                 Provider::Codex => crate::model::AgentKind::Codex,
             },
-        ));
+        ))
+        // after the login folder and the user's environment: neither takes this back (names are not case-sensitive on
+        // Windows); the terminal sign-in takes its environment from this command too (`pty_login_spec`)
+        .env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)
 }
 

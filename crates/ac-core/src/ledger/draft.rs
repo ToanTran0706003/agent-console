@@ -149,10 +149,13 @@ fn draft_command(
     if let Some(account) = account {
         command.envs(account_env(account));
     }
-    command.envs(crate::sessions::hooks::spawn::launch_env(
-        settings,
-        crate::model::AgentKind::Claude,
-    ));
+    command
+        .envs(crate::sessions::hooks::spawn::launch_env(
+            settings,
+            crate::model::AgentKind::Claude,
+        ))
+        // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
+        .env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)
 }
 

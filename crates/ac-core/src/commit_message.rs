@@ -75,6 +75,8 @@ fn recipe_command(
     if let Some(account) = account {
         command.envs(account_env(account));
     }
+    // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
+    command.env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)
 }
 
