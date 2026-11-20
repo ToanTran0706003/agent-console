@@ -65,11 +65,11 @@ it("lists share one edge: shortcut keys in one column, read-only versions right-
   expect(rules(PANE_CSS["./panes/agents/agents.css"]!).find(r => r.selector === ".agents-version")?.body).toMatch(/text-align:\s*right/);
 });
 
-it("Máy chủ: one row per host, its kind as the description and its state as a badge; detecting is the group action (finding 11)", async () => {
+it("Máy chủ: host types stay visible and detecting is the group action (finding 11)", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
   const ubuntu = (await screen.findByText("Ubuntu")).closest("[data-settings-row]")!;
   expect(ubuntu.querySelector(".settings-description")).toHaveTextContent("WSL");
-  expect(ubuntu.querySelector(".badge")).toHaveTextContent("Chưa hỗ trợ");
+  expect(screen.getByRole("checkbox", { name: "Đã bật" })).not.toBeChecked();
   const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest("[data-settings-row]")!;
   expect(local.querySelector(".settings-description")).toHaveTextContent("Máy cục bộ");
   expect(local.querySelector(".badge")).toHaveTextContent("Đã bật");

@@ -374,6 +374,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `hosts_add_ssh` | `alias` | `Host` (id `ssh:<alias>`, enabled, no work folder). The alias must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (`hosts::valid_target`); an alias that is already a host is an error. Nothing is run or contacted | M11-T14 |
 | `hosts_add_docker` | `container` | `Host` (id `docker:<container>`; the same name rule and duplicate check) | M11-T14 |
 | `host_update` | `id, patch: HostPatch { enabled?, work_root? }` | `Host`. `work_root`: an absolute POSIX path of at most 4096 bytes with no `..` segment, no control character and not the root, or `null` to clear it. This computer takes no work folder and cannot be disabled. All of the patch or none of it | M11-T14 |
+| `host_remove` | `id` | `()`. Deletes the configured host row and closes its app-managed forwards. Refuses the local computer and hosts referenced by sessions or projects | M11-T21 |
 | `ssh_aliases` | – | `Vec<String>` (the `Host` names of `~/.ssh/config` only: no wildcard, no `Include`; `[]` when there is no file) | M11-T14 |
 | `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
 | `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
@@ -680,7 +681,7 @@ The fields of `HostState`, `Virt`, `WslConfig`, `DockerInfo` (with `DockerContai
 - `host_info(host_id) -> HostInfo`;
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
-Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `host_open_vscode(id, path) -> ()`, `session_reconnect(id) -> ()`.
+Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `host_remove(id) -> ()`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `host_open_vscode(id, path) -> ()`, `session_reconnect(id) -> ()`.
 
 `Host` (`model.rs`) gains kinds `ssh` and `docker`, and the fields `target` and `work_root` (M11-T14).
 

@@ -747,13 +747,17 @@ The attached-container URI is best effort. Actual VS Code, SSH, WSL and Docker c
 
 **Files:** `ui/src/features/settings/panes/hosts/index.tsx`, `ui/src/i18n/settings/vm21.{vi,en}.ts` (new).
 
+The existing API covers discovery, preflight, adding and updating. Add `host_remove(id) -> ()` through HostService,
+Tauri and FakeApi. The local computer and hosts referenced by sessions or project mappings cannot be removed.
+Select Docker containers from the running list in `host_info("local")`.
+
 **Depends:** T14, T16. **∥M10:** no (waits for T14, which waits for M10-T23).
 
 **Behaviour (S-VM-8):** enable a detected WSL distro; add an SSH host by its alias from `~/.ssh/config`; add a running Docker
 container; each has a work folder on the host; remove only deletes the row. A host shows its preflight result (S-VM-9).
 
-- [ ] **Failing tests:** `HostsPane.remote.test.tsx` (new; `// S-VM-8`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts`; `npm run check`.
+- [x] **Failing tests:** `HostsPane.remote.test.tsx` (new; `// S-VM-8`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts`; `npm run check`.
 
 ### Task M11-T22 (U): Host picker, host chip, reconnect, ports and VS Code in the panel
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (T18 reconnect, T19 Mở, T20 VS Code items apply).

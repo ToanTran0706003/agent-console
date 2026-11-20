@@ -155,6 +155,8 @@ export interface Api {
   hostsAddDocker(container: string): Promise<Host>;
   /** Enables or disables a host, sets (`work_root: "/abs/path"`) or clears (`null`) its work folder; a key left out stays. Rejects a work folder that is not an absolute POSIX path, any folder for this computer, and switching this computer off (it is always on). */
   hostUpdate(id: string, patch: HostPatch): Promise<Host>;
+  /** Removes a configured host with no sessions or project mappings. */
+  hostRemove(id: string): Promise<void>;
   /**
    * What a host has to offer a session (S-VM-9): reachable, git, claude, codex, tmux and the free room of the work folder; `reason` is a stable code, never text
    * (`local_host`, `no_work_root`, `timeout`, `unreachable`, `bad_output`, `work_missing`, `no_git`, `no_tmux`). User action only: a stopped WSL distro is started by it.
