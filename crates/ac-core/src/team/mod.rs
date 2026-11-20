@@ -740,13 +740,15 @@ impl TeamService {
         Ok(port)
     }
 
+    /// Codex's turn-end `notify` (the `-c notify=[curl ...]` of a terminal team session, T24): its JSON, which Codex
+    /// appends as the last argument, is the body, and the turn's last message becomes the session's last words. The
+    /// transport has authenticated this exact session; the message text is never logged.
     fn on_notify(&self, session_id: &str, body: &[u8]) -> HttpReply {
-        if body.len() > 1024 * 1024 {
+        if body.len() > hooks::BODY_LIMIT {
             return empty_reply(413);
         }
-        let payload: serde_json::Value = match serde_json::from_slice(body) {
-            Ok(value @ serde_json::Value::Object(_)) => value,
-            _ => return empty_reply(400),
+        let Ok(payload @ Value::Object(_)) = serde_json::from_slice::<Value>(body) else {
+            return empty_reply(400);
         };
         if self.is_stopped() {
             return empty_reply(503);
@@ -754,16 +756,28 @@ impl TeamService {
         if self.sessions.get(session_id).is_err() {
             return empty_reply(404);
         }
-        let Some(message) = payload["last-assistant-message"].as_str() else {
+        // Codex tells the app twice per task, once for the task's turn and once for its own title thread (PROTOCOLS.md,
+        // "Terminal team" item 6). Lead ruling: a POST with no `last-assistant-message` string, or a `type` other than
+        // `agent-turn-complete`, is ignored; of two that qualify the later one is the last words, as every consumer
+        // (`SessionService::peek`) reads the newest `AssistantText`.
+        // ponytail: the field names and this filter are Codex's documented JSON, not a recorded payload; T27 checks
+        // them live. If the title thread turns out to arrive last, tell the two apart by `thread-id`.
+        let turn_ends = payload
+            .get("type")
+            .is_none_or(|kind| kind == "agent-turn-complete");
+        let Some(text) = payload["last-assistant-message"]
+            .as_str()
+            .filter(|_| turn_ends)
+        else {
             return empty_reply(200);
         };
-        if payload.get("type").is_some_and(|kind| kind.as_str() != Some("agent-turn-complete")) {
-            return empty_reply(200);
-        }
-        // ponytail: these field names and the title-thread filter need T27's live check.
-        match self.sessions.append_event(session_id, AgentEvent::AssistantText {
-            id: crate::ids::new_id(), text: message.into(),
-        }) {
+        match self.sessions.append_event(
+            session_id,
+            AgentEvent::AssistantText {
+                id: new_id(),
+                text: text.into(),
+            },
+        ) {
             Ok(_) => empty_reply(200),
             Err(_) => empty_reply(500),
         }
