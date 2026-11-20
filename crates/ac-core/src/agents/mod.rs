@@ -127,17 +127,8 @@ impl Attachment {
             return Err(CoreError::Invalid(format!("attachment is not a file: {p}")));
         }
         let path = std::path::absolute(path)?;
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let media_type = match extension.as_str() {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            _ => return Ok(Attachment::File { path }),
+        let Some(media_type) = Self::image_media_type(&path) else {
+            return Ok(Attachment::File { path });
         };
         if path.metadata()?.len() > 5 * 1024 * 1024 {
             return Err(CoreError::Invalid(format!(
@@ -146,6 +137,17 @@ impl Attachment {
             )));
         }
         Ok(Attachment::Image { path, media_type })
+    }
+
+    pub(crate) fn image_media_type(path: &std::path::Path) -> Option<&'static str> {
+        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        match extension.as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "gif" => Some("image/gif"),
+            "webp" => Some("image/webp"),
+            _ => None,
+        }
     }
 }
 

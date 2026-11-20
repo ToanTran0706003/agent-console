@@ -693,7 +693,7 @@ pub fn sweep_orphans(data_dir: &Path, known_meeting_ids: &[String]) -> Result<u3
 An image goes through `Attachment::from_path` rules (over 5 MB refused). A text file is `Text`; anything else that is not an
 image is stored as `Text` only if it is valid UTF-8, otherwise refused as unsupported.
 
-- [ ] **Failing tests** (`tests/meeting_evidence.rs`):
+- [x] **Failing tests** (`tests/meeting_evidence.rs`):
   - `// S-MEET-9` `attachment_source_edit_does_not_change_the_copy`, `stage_is_all_or_nothing_and_leaves_no_orphan`,
     `evidence_prefix_reads_the_evidence_folder_only`, `source_cannot_escape_repo_via_dotdot_absolute_or_link` (a junction or
     symlink; skipped with a message where the test cannot create one), `safe_name_blocks_reserved_and_stream_names` (CON,
@@ -705,7 +705,7 @@ image is stored as `Text` only if it is valid UTF-8, otherwise refused as unsupp
     `\\wsl.localhost\d\p`, `C:foo`, a relative path), `data_dir_inside_the_repo_is_refused`;
   - `// S-MEET-12` `sweep_removes_only_folders_without_a_row`.
   They fail because the module is empty.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_evidence`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_evidence`; `npm run check`.
 
 **Review:** every path comes from the app's own ids; nothing is executed; no meeting file is created inside a repository.
 
@@ -781,14 +781,15 @@ pub fn deliver_due(db: &Db, data_dir: &Path, meeting_id: &str, boundary_round: u
 /// Finish: queued → unanswered. Returns how many.
 pub fn mark_unanswered(db: &Db, meeting_id: &str) -> Result<u32>;
 ```
-- Refused: a `finished` meeting (the UI keeps the draft), a `ready` meeting, a target that is not one of the two peers, text
+- Refused: a `finished` meeting (the UI keeps the draft), a `ready` meeting, a meeting writing minutes after Finish,
+  a target that is not one of the two peers, text
   over 64 KiB, an empty message with no attachment.
 - The core never reads `@` in the text: the target is the argument.
 - A message posted while a round runs, while paused or stopped, or after the last round stays `queued`. Round 1 delivers at the
   first boundary, like every round.
 - All the attachments are staged first (T04 `stage`); one failure stores nothing.
 
-- [ ] **Failing tests** (`tests/meeting_messages.rs`):
+- [x] **Failing tests** (`tests/meeting_messages.rs`):
   - `// S-MEET-5` `broadcast_is_delivered_to_both_once` (`deliver_due` twice), `mention_reaches_only_its_target`,
     `text_with_a_mention_and_target_all_goes_to_both`, `round_one_messages_wait_for_the_boundary`,
     `message_during_a_round_waits_for_the_boundary`, `message_after_the_last_round_stays_queued_until_one_more_round`,
@@ -796,7 +797,7 @@ pub fn mark_unanswered(db: &Db, meeting_id: &str) -> Result<u32>;
   - `// S-MEET-9` `attachment_error_means_nothing_is_stored`, `delivery_moves_staged_files_into_evidence`;
   - `// S-MEET-18` `oversize_text_is_refused_before_storing`.
   They fail because there is no message module.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_messages`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_messages`; `npm run check`.
 
 ### Task M12-T07 (R): Token limit
 
@@ -1142,6 +1143,9 @@ the generated ones.
 `meetingExport`. FakeApi models message targets and their queued, delivered and unanswered states, the limit and its pause,
 Finish with a made-up minutes text of the four headings, an export that records its destination and labels, a source read that
 refuses a path outside, and an idempotent link.
+An evidence citation must match a delivered attachment row for this meeting before calling the Files reader. Test a
+queued attachment whose file already reached evidence after an interrupted database commit. The citation is unavailable
+until delivery is committed.
 
 - [ ] **Failing tests:**
   - `ui/src/ipc/fake.meeting.actions.test.ts`:
