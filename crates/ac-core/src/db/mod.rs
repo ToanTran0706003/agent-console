@@ -1,3 +1,4 @@
+pub mod meeting;
 pub(crate) mod sessions;
 
 use std::path::Path;
@@ -20,6 +21,14 @@ impl Db {
 
     pub fn open_in_memory() -> Result<Db> {
         Db::init(Connection::open_in_memory()?)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_at_version(path: &Path, version: usize) -> Db {
+        let mut conn = Connection::open(path).unwrap();
+        migrations().to_version(&mut conn, version).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        Db(Arc::new(Mutex::new(conn)))
     }
 
     fn init(mut conn: Connection) -> Result<Db> {
@@ -82,6 +91,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0015_search_status.sql")),
         M::up(include_str!("migrations/0017_team.sql")),
         M::up(include_str!("migrations/0019_hosts_remote.sql")),
+        M::up(include_str!("migrations/0020_meeting.sql")),
     ])
 }
 
@@ -91,6 +101,45 @@ mod tests {
 
     /// How many entries of `migrations()` end with `0017_team.sql` (0001 to 0015 and 0017: there is no 0016).
     const THROUGH_0017: usize = 16;
+    const THROUGH_0019: usize = 17;
+
+    // S-MEET-12
+    #[test]
+    fn migration_meeting_on_db_at_previous_head() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join("agent-console.db");
+        let old_hosts = {
+            let mut conn = Connection::open(&path).unwrap();
+            migrations().to_version(&mut conn, THROUGH_0019).unwrap();
+            conn.execute_batch(
+                "INSERT INTO hosts(id, kind, name) VALUES ('ssh:fixture', 'ssh', 'Fixture');
+                 INSERT INTO projects(id, name, root_path, kind, color, created_at)
+                    VALUES ('p', 'Fixture', 'C:/fixture', 'folder', 'red', 't');
+                 INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at)
+                    VALUES ('s', 'p', 'ssh:fixture', 'Fixture', 'triton', 'claude', 'chat', 'sleeping', 't', 't');",
+            ).unwrap();
+            host_rows(&conn)
+        };
+        let db = Db::open(&path).unwrap();
+        let conn = db.conn();
+        assert_eq!(host_rows(&conn), old_hosts);
+        let session: (String, String, String) = conn
+            .query_row("SELECT id, project_id, host_id FROM sessions", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(session, ("s".into(), "p".into(), "ssh:fixture".into()));
+        for table in [
+            "meetings",
+            "meeting_peers",
+            "meeting_turns",
+            "meeting_messages",
+            "meeting_attachments",
+        ] {
+            assert_eq!(number(&conn, &format!("SELECT count(*) FROM {table}")), 0);
+        }
+        assert_eq!(number(&conn, "PRAGMA foreign_keys"), 1);
+    }
 
     type HostRow = (String, String, String, Option<String>, bool);
 
@@ -106,12 +155,13 @@ mod tests {
         .unwrap()
     }
 
-    /// Every table, index, trigger and view that is not `hosts` or its new neighbour, with the SQL that made it.
+    /// The pre-existing schema that migration 0019 must preserve.
     fn schema_but_hosts(conn: &Connection) -> Vec<(String, String, Option<String>)> {
         let mut stmt = conn
             .prepare(
                 "SELECT type, name, sql FROM sqlite_master \
-                 WHERE tbl_name NOT IN ('hosts', 'project_hosts') ORDER BY type, name",
+                 WHERE tbl_name NOT IN ('hosts', 'project_hosts', 'meetings', 'meeting_peers',
+                     'meeting_turns', 'meeting_messages', 'meeting_attachments') ORDER BY type, name",
             )
             .unwrap();
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))

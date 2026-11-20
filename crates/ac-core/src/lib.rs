@@ -17,6 +17,7 @@ pub mod ids;
 pub mod keybindings_file;
 pub mod ledger;
 pub mod login;
+pub mod meeting;
 pub mod model;
 pub mod monitor;
 pub mod names;

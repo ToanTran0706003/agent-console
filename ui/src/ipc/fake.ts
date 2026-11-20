@@ -719,6 +719,16 @@ export class FakeApi implements Api {
     return structuredClone(host);
   }
 
+  async hostRemove(id: string): Promise<void> {
+    this.log("hostRemove", id);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local") throw new Error("this computer is always on");
+    if (this.sessions.some(session => session.host_id === id)) throw new Error("this host is used by sessions or projects");
+    this.seed.hosts = this.seed.hosts.filter(h => h.id !== id);
+    this.forwards.delete(id);
+  }
+
   /**
    * The core's `HostService::preflight` for the cases that need no process: an unknown host is an error, this computer has
    * no preflight (`local_host`), a host with no work folder is not asked (`no_work_root`). Any other host answers with

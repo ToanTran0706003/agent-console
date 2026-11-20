@@ -241,6 +241,10 @@ export class TauriApi implements Api {
     return invoke<Host>("host_update", { id, patch });
   }
 
+  hostRemove(id: string): Promise<void> {
+    return invoke<void>("host_remove", { id });
+  }
+
   hostPreflight(id: string): Promise<Preflight> {
     return invoke<Preflight>("host_preflight", { id });
   }

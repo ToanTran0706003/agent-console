@@ -66,6 +66,48 @@ fn local_host_always_exists() {
     assert!(hosts[0].enabled);
 }
 
+// S-VM-8
+#[test]
+fn remove_host_deletes_only_an_unreferenced_remote_row() {
+    let d = temp_dir();
+    let core = Core::open(d.path(), Arc::new(NullSink)).unwrap();
+    let host = core.hosts.add_ssh("fixture").unwrap();
+    assert!(core.hosts.remove("local").is_err());
+    core.db.conn().execute_batch(
+        "INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/fixture','folder','red','t');
+         INSERT INTO project_hosts(project_id,host_id,repo_path) VALUES ('p','ssh:fixture','/fixture');",
+    ).unwrap();
+    assert!(matches!(
+        core.hosts.remove(&host.id),
+        Err(ac_core::CoreError::Conflict(_))
+    ));
+    core.db
+        .conn()
+        .execute("DELETE FROM project_hosts WHERE host_id = ?1", [&host.id])
+        .unwrap();
+    core.db.conn().execute(
+        "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+         VALUES ('s','p',?1,'Fixture','triton','claude','chat','sleeping','t','t')",
+        [&host.id],
+    ).unwrap();
+    assert!(matches!(
+        core.hosts.remove(&host.id),
+        Err(ac_core::CoreError::Conflict(_))
+    ));
+    assert_eq!(core.hosts.list().unwrap().len(), 2);
+    core.db
+        .conn()
+        .execute("DELETE FROM sessions WHERE id = 's'", [])
+        .unwrap();
+    core.hosts.remove(&host.id).unwrap();
+    assert_eq!(core.hosts.list().unwrap().len(), 1);
+    let projects: i64 = core
+        .db
+        .conn()
+        .query_row("SELECT count(*) FROM projects", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(projects, 1);
+}
 // S-SB-2
 #[test]
 fn detect_adds_disabled_wsl_hosts_once() {

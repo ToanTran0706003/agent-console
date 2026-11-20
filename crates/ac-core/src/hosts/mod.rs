@@ -359,6 +359,34 @@ impl HostService {
         self.get(id)
     }
 
+    /// Removes host configuration only. Related sessions and project mappings keep their host.
+    pub fn remove(&self, id: &str) -> Result<()> {
+        let conn = self.db.conn();
+        let kind: String = conn
+            .query_row("SELECT kind FROM hosts WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?;
+        if kind == "local" {
+            return Err(CoreError::Invalid("this computer is always on".into()));
+        }
+        let removed = conn.execute(
+            "DELETE FROM hosts WHERE id = ?1
+             AND NOT EXISTS (SELECT 1 FROM sessions WHERE host_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM project_hosts WHERE host_id = ?1)",
+            [id],
+        )?;
+        if removed == 0 {
+            return Err(CoreError::Conflict(
+                "this host is used by sessions or projects".into(),
+            ));
+        }
+        drop(conn);
+        self.forwards.stop_host(id);
+        Ok(())
+    }
+
     /// Opens `path` of the host `id` in VS Code Remote (S-VM-13, [`crate::open::open_remote_in_editor`]); `NotFound` when
     /// there is no such host. Blocking, for up to five seconds (the wait for `code`): call it off the UI thread. It starts
     /// `code` only; VS Code connects by itself afterwards, and `wsl+` BOOTS a stopped distro, so offer it for a running host.
