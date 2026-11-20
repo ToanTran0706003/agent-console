@@ -251,16 +251,28 @@ export function Sidebar() {
   /**
    * The cards of a list: parents with their children, the second line showing the project when the list is not under one.
    * A lead's workers (S-TEAM-14) past the third fold behind one "+k worker" button, all of them while the project's list is
-   * `crowded` (capped); a worker that needs you is never folded, and a filter shows every match.
+   * `crowded` (capped), and what hangs under a folded worker folds with it. A worker that needs you, or has a session under
+   * it that does, is never folded, and a filter shows every match.
    */
   function cards(list: Session[], showProject: boolean, rows = cardTree(list), crowded = false): ReactNode {
     const crews = new Map<string, CardRow[]>();
-    for (const row of rows) if (row.lead) crews.set(row.lead, [...(crews.get(row.lead) ?? []), row]);
-    const folded = (row: CardRow) => row.lead !== undefined && !query && !needsYou(row.session) && (crowded || crews.get(row.lead)!.indexOf(row) >= CREW_SHOWN);
-    return rows.flatMap(row => {
+    for (const row of rows) if (row.worker) crews.set(row.lead!, [...(crews.get(row.lead!) ?? []), row]);
+    // the worker each row of a team hangs under (a worker, under itself): its team's rows follow it
+    let at: CardRow | undefined;
+    const under = rows.map(row => {
+      at = row.worker ? row : row.lead ? at : undefined;
+      return at;
+    });
+    const asking = new Set<CardRow>();
+    rows.forEach((row, i) => { if (under[i] && needsYou(row.session)) asking.add(under[i]!); });
+    const foldable = (worker: CardRow) => !query && !asking.has(worker) && (crowded || crews.get(worker.lead!)!.indexOf(worker) >= CREW_SHOWN);
+    const ends = new Map<string, number>(); // lead → the last row of its team
+    rows.forEach((row, i) => { if (row.lead) ends.set(row.lead, i); });
+    return rows.flatMap((row, i) => {
       const { session, child, depth, lead } = row;
       const open = lead !== undefined && unfolded.has(lead);
-      const out: ReactNode[] = open || !folded(row) ? [(
+      const worker = under[i];
+      const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [(
         <SessionCard
           key={session.id}
           session={session}
@@ -281,16 +293,16 @@ export function Sidebar() {
           }}
           onContextMenu={(id, x, y) => setMenu({ id, x, y })}
         />
-      )] : [];
-      // the fold row closes the lead's workers: after the last of them, drawn or not
-      const crew = lead === undefined ? [] : crews.get(lead)!;
-      const more = crew.at(-1) === row ? crew.filter(folded).length : 0;
+      )];
+      // the fold row closes the lead's team: after the last row of it (a worker's own sessions included), drawn or not
+      const crew = lead !== undefined && ends.get(lead) === i ? crews.get(lead) ?? [] : [];
+      const more = crew.filter(foldable).length;
       if (more > 0) out.push(
         <button
           key={`fold:${lead}`}
           type="button"
           className="btn btn-ghost btn-xs team-fold"
-          style={{ "--thread-depth": depth } as CSSProperties}
+          style={{ "--thread-depth": crew[0]!.depth } as CSSProperties}
           aria-expanded={open}
           onClick={() => setUnfolded(now => {
             const next = new Set(now);

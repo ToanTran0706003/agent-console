@@ -157,8 +157,11 @@ export function SessionCard(props: {
   );
 }
 
-/** A row of the sidebar's list; `lead` is the lead this worker sits under (S-TEAM-14), not set for any other row. */
-export type CardRow = { session: Session; child: boolean; depth: number; lead?: string };
+/**
+ * A row of the sidebar's list. `lead` is the lead whose team (S-TEAM-14) the row is in: one of its workers (`worker`), or a
+ * session nested under one of them, which goes wherever that worker goes. Neither is set for any other row.
+ */
+export type CardRow = { session: Session; child: boolean; depth: number; lead?: string; worker?: true };
 
 /**
  * The list as the sidebar draws it: each session followed by its children (and theirs) that are in the list, the
@@ -168,25 +171,28 @@ export type CardRow = { session: Session; child: boolean; depth: number; lead?: 
 export function cardTree(list: Session[]): CardRow[] {
   const byId = new Map(list.map(s => [s.id, s]));
   /** Where a session hangs: its `parent_id`, else its lead. */
-  const up = (s: Session): { id: string; lead: boolean } | null => {
-    if (s.parent_id && byId.has(s.parent_id)) return { id: s.parent_id, lead: false };
+  const up = (s: Session): { id: string; viaLead: boolean } | null => {
+    if (s.parent_id && byId.has(s.parent_id)) return { id: s.parent_id, viaLead: false };
     const lead = s.team?.role === "worker" ? byId.get(s.team.lead_id) : undefined;
-    return lead && lead.project_id === s.project_id ? { id: lead.id, lead: true } : null;
+    return lead && lead.project_id === s.project_id ? { id: lead.id, viaLead: true } : null;
   };
-  const kids = new Map<string, { session: Session; lead: boolean }[]>();
+  const kids = new Map<string, { session: Session; viaLead: boolean }[]>();
   const tops: Session[] = [];
   for (const s of list) {
     const at = up(s);
-    if (at) kids.set(at.id, [...(kids.get(at.id) ?? []), { session: s, lead: at.lead }]);
+    if (at) kids.set(at.id, [...(kids.get(at.id) ?? []), { session: s, viaLead: at.viaLead }]);
     else tops.push(s);
   }
   const out: CardRow[] = [];
   const seen = new Set<string>();
-  const walk = (s: Session, depth: number, lead?: string) => {
+  const walk = (s: Session, depth: number, lead?: string, worker?: true) => {
     if (seen.has(s.id)) return;
     seen.add(s.id);
-    out.push({ session: s, child: depth > 0, depth, ...(lead ? { lead } : {}) });
-    for (const c of kids.get(s.id) ?? []) walk(c.session, depth + 1, c.lead ? s.id : undefined);
+    out.push({ session: s, child: depth > 0, depth, ...(lead ? { lead } : {}), ...(worker ? { worker } : {}) });
+    for (const c of kids.get(s.id) ?? []) {
+      const joins = c.viaLead && lead === undefined; // a lead's own worker starts its team; whatever hangs under one stays in it
+      walk(c.session, depth + 1, joins ? s.id : lead, joins ? true : undefined);
+    }
   };
   for (const s of tops) walk(s, 0);
   for (const s of list) walk(s, 0); // only a parent cycle leaves anything here: show it rather than lose it

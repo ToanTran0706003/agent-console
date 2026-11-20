@@ -334,6 +334,40 @@ test("fold_row_is_a_named_button_in_the_tab_order", async () => {
   expect(third).toHaveFocus();
 });
 
+/** What the lead's list draws, in order: a session's id, or "fold" for the fold row. */
+const rowsOf = () => [...card("s-run")!.closest(".nss")!.children].map(el =>
+  el.querySelector<HTMLElement>("[data-session-id]")?.dataset.sessionId ?? (el.matches("button.team-fold") ? "fold" : "?"));
+
+// S-TEAM-14
+test("child_of_a_folded_worker_folds_with_it", async () => {
+  // a session nested under the fourth worker (`parent_id`) goes with it, never drawn without its worker; the fold row closes the whole group
+  const { api } = teamApi(["working", "working", "working", "working"], lead => [
+    plainOf(lead, "kid", { title: "Nhánh của việc 4", parent_id: "w4" }),
+    plainOf(lead, "after", { title: "Phiên sau" }),
+  ]);
+  const { user } = await renderSidebar(api);
+  expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "fold", "after"]);
+  expect(card("kid")).toBeNull();
+  await user.click(fold("+1 worker"));
+  // opened: the child right under its worker, one level deeper, and the fold row after it
+  expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "w4", "kid", "fold", "after"]);
+  expect(card("kid")).toHaveClass("child");
+  expect(depth(card("kid")!)).toBe("2");
+  await user.click(fold("Ẩn bớt worker"));
+  expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "fold", "after"]);
+});
+
+// S-TEAM-14
+test("child_of_a_folded_worker_folds_with_it: a session under a worker that needs you keeps that worker drawn", async () => {
+  // nothing that needs you is folded away: the fourth worker would fold, but its child waits for the user, so both stay
+  const { api } = teamApi(["working", "working", "working", "working", "working"], lead => [
+    plainOf(lead, "kid", { title: "Nhánh của việc 4", parent_id: "w4", state: "waiting_input", unread: true }),
+  ]);
+  await renderSidebar(api);
+  expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "w4", "kid", "fold"]); // only the fifth is folded, and the fold row ends the group
+  expect(fold("+1 worker")).toHaveAttribute("aria-expanded", "false");
+});
+
 // S-TEAM-14
 test("fold_is_off_while_filtering_and_pinned_workers_leave_the_group", async () => {
   // A pinned worker is drawn in Pinned, not under its lead, but it is still the lead's worker: the counts take every worker
