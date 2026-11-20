@@ -441,15 +441,21 @@ pub struct Captured {
     pub stderr: String,
 }
 
-/// Runs a command to its end for at most `timeout` and collects what it prints. `None` when it does not start or does
-/// not end in time (the process and what it started are then ended).
+/// Runs a command for at most `timeout` and captures up to 16 MiB per stream.
+/// Startup failure, timeout, pipe errors and oversized output return `None`.
 pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option<Captured> {
-    fn drain(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
+    use std::io::Read;
+
+    const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
+
+    fn drain(pipe: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+            let read = pipe.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut bytes);
+            let captured = (read.is_ok() && bytes.len() <= OUTPUT_LIMIT)
+                .then(|| String::from_utf8_lossy(&bytes).into_owned());
+            let _ = tx.send(captured);
         });
         rx
     }
@@ -477,10 +483,11 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
             }
         }
     };
-    let mut collect = |reader: std::sync::mpsc::Receiver<String>| {
+    let mut collect = |reader: std::sync::mpsc::Receiver<Option<String>>| {
         reader
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             .ok()
+            .flatten()
             .or_else(|| {
                 if job.close() {
                     let _ = child.wait();
@@ -500,6 +507,49 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn capture_rejects_oversized_output_on_either_pipe() {
+        for (stream, overflow) in [("stdout", true), ("stderr", true), ("stderr", false)] {
+            let mut command = cmd(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "proc::tests::capture_output_fixture",
+                    "--nocapture",
+                ])
+                .env("AC_CAPTURE_TEST_STREAM", stream)
+                .env("AC_CAPTURE_TEST_OVERFLOW", if overflow { "1" } else { "0" });
+            let result = run_capture(command, std::time::Duration::from_secs(15));
+            if overflow {
+                assert!(result.is_none(), "{stream} overflow must fail capture");
+            } else {
+                let captured = result.expect("output at the limit must be preserved");
+                assert!(captured.success);
+                assert_eq!(captured.stderr.len(), 16 * 1024 * 1024);
+            }
+        }
+    }
+
+    #[test]
+    fn capture_output_fixture() {
+        use std::io;
+        let mut stream: Box<dyn io::Write> =
+            match std::env::var("AC_CAPTURE_TEST_STREAM").as_deref() {
+                Ok("stdout") => Box::new(io::stdout().lock()),
+                Ok("stderr") => Box::new(io::stderr().lock()),
+                _ => return,
+            };
+        let chunk = [b'x'; 4096];
+        for _ in 0..4096 {
+            if stream.write_all(&chunk).is_err() {
+                return;
+            }
+        }
+        if std::env::var("AC_CAPTURE_TEST_OVERFLOW").as_deref() == Ok("1") {
+            let _ = stream.write_all(b"x");
+        }
+    }
 
     // S-SE-10: neither explicit relative paths nor relative PATH entries use the CWD.
     #[test]
