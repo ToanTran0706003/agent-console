@@ -1274,4 +1274,4 @@ live_team: check (c) PASS: one notice that the project's Codex config has an ac_
 
 - [x] Every S-TEAM gap line removed; `node scripts/traceability.mjs --check` green.
 - [x] PROGRESS.md and ROADMAP ticked.
-- [ ] CEO re-runs `npm run check` (merge gate of T28 runs it; CEO ticks).
+- [x] CEO re-runs `npm run check` (merge gate of T28 runs it; CEO ticks). Ticked 20/11/2026 under the CEO ruling that accepts the merge gates as that re-run: T27 full gate `/tmp/merge-check-87810.log` (57 cargo suites ok, 0 failed, vitest 197/197) and T28 fast gate 92296 (vitest 197/197).
