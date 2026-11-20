@@ -101,14 +101,21 @@ pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> Hea
     )
 }
 
-fn version_of_command(mut command: Command, timeout: Duration) -> Option<String> {
-    let start = Instant::now();
-    let mut child = command
+/// What a version probe starts: `command --version` with its output piped. Nothing starts here. A CLI shim runs `node`
+/// through cmd.exe, which looks in the current folder first: the variable (set after the caller's own environment, which
+/// does not take it back) stops that.
+fn version_command(mut command: Command) -> Command {
+    command
         .arg("--version")
+        .env(crate::proc::NO_CWD_SEARCH, "1")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    command
+}
+
+fn version_of_command(command: Command, timeout: Duration) -> Option<String> {
+    let start = Instant::now();
+    let mut child = version_command(command).spawn().ok()?;
     // The job ends a probe that never answers together with what it started (a CLI shim's node), so the timeout does not
     // have to start `taskkill`: that is a process of its own, 2.5-7 s on a loaded machine, and the timeout waited for it.
     let mut job = crate::proc::JobGuard::new(&child);
@@ -254,6 +261,30 @@ mod tests {
         let report = detect_system(None, Some("fakeagent"));
         std::env::set_var("PATH", old);
         assert_eq!(report.codex.as_deref(), Some("fakeagent 9.8.7"));
+    }
+
+    // S-AC-6 (SEC, review of the spawns): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe
+    // looks in the current folder first. The probe asks it not to, after any variable of the caller's own (whatever its
+    // case: Windows names are not case-sensitive).
+    #[test]
+    fn health_probe_spawn_has_no_cwd_search() {
+        for user_value in [None, Some("0")] {
+            let mut command = crate::proc::cmd("agent");
+            if let Some(value) = user_value {
+                command.env("nodefaultcurrentdirectoryinexepath", value);
+            }
+            let probe = version_command(command);
+            let set: Vec<_> = probe
+                .get_envs()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
+                .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+                .collect();
+            assert_eq!(set, [Some("1".to_owned())], "user value {user_value:?}");
+            assert_eq!(
+                probe.get_args().collect::<Vec<_>>(),
+                [std::ffi::OsStr::new("--version")]
+            );
+        }
     }
 
     #[test]

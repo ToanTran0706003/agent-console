@@ -154,24 +154,41 @@ pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>
     };
     match provider {
         Provider::Claude => {
-            let mut command = proc::cmd(&program);
-            command.args(["auth", "status"]).envs(env);
             // the JSON is on stdout whatever the exit code
-            proc::run_capture(command, CLI_TIMEOUT)
-                .map_or(AuthStatus::of(AuthState::Unknown), |out| {
-                    parse_claude(&out.stdout)
-                })
+            proc::run_capture(
+                status_command(&program, ["auth", "status"], &env),
+                CLI_TIMEOUT,
+            )
+            .map_or(AuthStatus::of(AuthState::Unknown), |out| {
+                parse_claude(&out.stdout)
+            })
         }
         Provider::Codex => codex_account(&program, &env).unwrap_or_else(|| {
-            let mut command = proc::cmd(&program);
-            command.args(["login", "status"]).envs(env);
             // this one prints to stderr
-            proc::run_capture(command, CLI_TIMEOUT)
-                .map_or(AuthStatus::of(AuthState::Unknown), |out| {
-                    parse_codex_login_status(&format!("{}{}", out.stderr, out.stdout))
-                })
+            proc::run_capture(
+                status_command(&program, ["login", "status"], &env),
+                CLI_TIMEOUT,
+            )
+            .map_or(AuthStatus::of(AuthState::Unknown), |out| {
+                parse_codex_login_status(&format!("{}{}", out.stderr, out.stdout))
+            })
         }),
     }
+}
+
+/// The question `args` to the CLI at `program` under `env`. Nothing starts here. A CLI shim runs `node` through cmd.exe,
+/// which looks in the current folder first: the variable (set after `env`, which does not take it back) stops that.
+fn status_command(
+    program: &Path,
+    args: [&str; 2],
+    env: &[(String, String)],
+) -> std::process::Command {
+    let mut command = proc::cmd(program);
+    command
+        .args(args)
+        .envs(env.iter().cloned())
+        .env(proc::NO_CWD_SEARCH, "1");
+    command
 }
 
 /// The reply with this id, skipping the notifications the server sends on its own; `None` at the deadline or when the
@@ -315,6 +332,41 @@ mod tests {
             parse_codex_login_status("error: something else").state,
             AuthState::Unknown
         );
+    }
+
+    // S-AC-5 (SEC, review of the spawns): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe
+    // looks in the current folder first. Both status questions ask it not to, after the login folder's own variables (and
+    // any other of the caller's, whatever its case: Windows names are not case-sensitive).
+    #[test]
+    fn auth_status_spawn_has_no_cwd_search() {
+        for (provider, args) in [
+            (Provider::Claude, ["auth", "status"]),
+            (Provider::Codex, ["login", "status"]),
+        ] {
+            for user_value in [None, Some("0")] {
+                let mut env = config_env(provider, Some(r"D:\login"));
+                if let Some(value) = user_value {
+                    env.push(("nodefaultcurrentdirectoryinexepath".into(), value.into()));
+                }
+                let command = status_command(Path::new("agent.exe"), args, &env);
+                let set: Vec<_> = command
+                    .get_envs()
+                    .filter(|(name, _)| name.eq_ignore_ascii_case(proc::NO_CWD_SEARCH))
+                    .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+                    .collect();
+                assert_eq!(
+                    set,
+                    [Some("1".to_owned())],
+                    "{provider:?}, user value {user_value:?}"
+                );
+                assert!(
+                    command
+                        .get_envs()
+                        .any(|(name, _)| name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME"),
+                    "{provider:?}: the login folder is still handed on"
+                );
+            }
+        }
     }
 
     /// A stand-in for the CLI on the machine: a batch file that answers the way the real ones do.
