@@ -147,9 +147,9 @@ const lead = (id: string, partial: Partial<Session> = {}) =>
 const worker = (id: string, leadId: string, partial: Partial<Session> = {}) =>
   mkSession({ id, project_id: "b", title: `Việc ${id}`, state: "working", team: { role: "worker", lead_id: leadId }, ...partial });
 const put = (...sessions: Session[]) => act(() => { for (const s of sessions) useSessions.getState().upsert(s); });
-/** The dialog's one live region; `query` so a miss reads as one line, not as a dump of the page. */
+/** The team's live region in the form body; the resource warning lives separately in the footer. */
 function region() {
-  const live = screen.queryByRole("status");
+  const live = screen.queryAllByRole("status").find(el => el.closest(".cw-body")) ?? null;
   expect(live, "a role=status region in the dialog").not.toBeNull();
   return live!;
 }
