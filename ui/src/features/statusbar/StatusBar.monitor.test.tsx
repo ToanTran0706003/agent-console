@@ -8,7 +8,7 @@ import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
 import { StatusBar } from "./StatusBar";
 import { monitorLevel } from "./MonitorChips";
-import { useMonitorPolling } from "../../state/monitor";
+import { useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -16,6 +16,35 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const flush = () => act(async () => { await Promise.resolve(); });
+
+test("unmount while hidden resets visibility so remount polls and renews leases", async () => {
+  function Consumer() { useMonitorPolling(); useMonitorWatch("wsl:Ubuntu"); return null; }
+  const api = new FakeApi();
+  const poll = vi.spyOn(api, "monitorSnapshot");
+  const watch = vi.spyOn(api, "monitorWatch");
+  const view = renderWithApi(<Consumer />, api);
+  await flush();
+  act(() => api.emit("window-visible", false));
+  view.unmount();
+  expect(useMonitor.getState().windowVisible).toBe(true);
+  poll.mockClear(); watch.mockClear();
+  renderWithApi(<Consumer />, api);
+  await flush();
+  expect(poll).toHaveBeenCalledTimes(1);
+  expect(watch).toHaveBeenCalledTimes(1);
+});
+
+// S-VM-1
+test("popover Details opens this computer's host panel", async () => {
+  const api = new FakeApi();
+  renderWithApi(<StatusBar />, api);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: /CPU/ }));
+  await flush();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Chi tiết" }));
+  await flush();
+  expect(screen.getByRole("dialog", { name: "Máy này" })).toBeInTheDocument();
+});
 function setup(alerts: Alert[] = [], cpu = 95, freeRam = 1500, freeDisk = 8) {
   const api = new FakeApi();
   const local = api.seed.monitorSnapshots[0]!;

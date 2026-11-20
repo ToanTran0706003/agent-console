@@ -46,7 +46,7 @@ test("P3 two enabled hosts retain the host section", async () => {
   await waitFor(() => expect(useHosts.getState().hosts.length).toBeGreaterThan(0));
   act(() => useHosts.setState(s => ({ hosts: s.hosts.map(h => ({ ...h, enabled: true })) })));
   expect(document.querySelector(".nsec")).not.toBeNull();
-  await user.click(screen.getByRole("button", { name: /Ubuntu/ }));
+  await user.click(screen.getByRole("button", { name: /Ubuntu.*phiên/ }));
   expect(useUi.getState().hostFilter).toContain("Ubuntu");
 });
 
