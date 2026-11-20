@@ -1471,6 +1471,10 @@ mod tests {
                 "ServerAliveInterval=10",
                 "-o",
                 "ServerAliveCountMax=3",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
                 "--",
                 "box",
                 &remote
