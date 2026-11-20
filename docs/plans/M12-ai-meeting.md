@@ -518,7 +518,10 @@ pub enum AttachmentKind { Text, Image }
 pub struct MeetingAttachment { pub id: String, pub name: String, pub kind: AttachmentKind, #[ts(type = "number")] pub bytes: u64, pub delivered: bool }
 pub struct MeetingDenial { pub tool: String, pub summary: String /* at most 200 chars */ }
 // MeetingTurn also has: pub wait: Option<QueueReason>  // why a `queued` turn waits (admit.rs); the UI reuses the team.queue.* texts
-impl CreateMeetingInput { pub fn validate(&self) -> Result<()> }   // see below
+impl CreateMeetingInput {
+    pub fn validate(&self) -> Result<()>;
+    pub fn effective_round_limit(&self) -> u32;
+}
 ```
 `validate`: exactly one Claude and one Codex peer (never Blank); problem 1..=64 KiB and not blank; each role at most 4 KiB;
 `round_limit` 1..=10 (None means 3); sizes count UTF-8 bytes and a limit never splits a character. The local-drive check and the
@@ -581,8 +584,9 @@ CREATE TABLE meeting_attachments (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL 
 `minutes_turn_id`, `author` and `source_round` are that turn's agent and round, `status` and `incomplete_discussion` are the two
 columns. Foreign keys are off while migrations run, so the migration only creates tables. At run time removing a project
 sets `Meeting.project_id` to `None` and preserves its meeting and child rows. Create requires a live project ID.
+Detaching a project or hand-off session raises the meeting revision for consumers of its snapshot.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - in `db/mod.rs` tests: `// S-MEET-12` `migration_meeting_on_db_at_previous_head` (copy a database migrated through the entry
     before the new one, with a constant named for the head at merge time, like the existing `THROUGH_0017: usize = 16`; today
     that is `THROUGH_0019: usize = 17`; open it; its sessions and hosts are unchanged and the meeting tables are empty);
@@ -594,8 +598,8 @@ sets `Meeting.project_id` to `None` and preserves its meeting and child rows. Cr
       `unknown_usage_stays_none`;
     - `// S-MEET-18` `size_limits_count_utf8_bytes_and_never_split_a_character`.
   - They fail because there is no schema, type or validation.
-- [ ] Implement; `cargo test -p ac-core --all-features export_bindings`; `npm --prefix ui run typecheck`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_storage`;
+- [x] Implement; `cargo test -p ac-core --all-features export_bindings`; `npm --prefix ui run typecheck`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_storage`;
   `cargo test -p ac-core --all-features -- migration_meeting_on_db_at_previous_head`; `npm run check`.
 
 **Review:** the migration runs on a real database at the previous head; the entry is the last of `migrations()`; the unique

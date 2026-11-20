@@ -304,16 +304,14 @@ mod tests {
     fn se_search_status_upgrade_preserves_existing_index() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("agent-console.db");
-        let svc = service_with_db(Arc::new(Db::open(&path).unwrap()));
+        // v14 has FTS and its triggers but predates the regular count index.
+        let svc = service_with_db(Arc::new(Db::open_at_version(&path, 14)));
+        svc.db.conn().execute_batch(
+            r#"INSERT INTO settings(key, value_json) VALUES ('usage', '{"session_search":true}');
+               UPDATE session_search_progress SET upper_rowid = 0 WHERE id = 1;"#,
+        ).unwrap();
         append(&svc, 1, "existing");
         append(&svc, 2, "another hit");
-        enable(&svc, true);
-        // Recreate the v14 shape: the FTS copy and its triggers already exist,
-        // but the regular count index has not been installed yet.
-        svc.db
-            .conn()
-            .execute_batch("DROP INDEX sessions_team_lead; ALTER TABLE sessions DROP COLUMN team_lead_id; ALTER TABLE sessions DROP COLUMN team_role; DROP TABLE session_search_rows; DROP TABLE project_hosts; PRAGMA user_version=14;")
-            .unwrap();
         drop(svc);
         let db = Arc::new(Db::open(&path).unwrap());
         let settings = Arc::new(SettingsService::new(db.clone(), RecordingSink::new()));
