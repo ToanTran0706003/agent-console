@@ -313,6 +313,7 @@ S-VM-5 says what they hold:
 - [x] **Verify:** `cargo test -p ac-core --all-features monitor::service`; `npm run check`.
 
 ### Task M11-T05 (R): Per-tree usage (job accounting)
+> NOTE (Step 0): windows-sys 0.61.2 (the version `ac-core` builds with; sources in `D:\dev\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-sys-0.61.2\`) was searched whole for `JobObjectMemoryUsageInformation` and `JOBOBJECT_MEMORY_USAGE_INFORMATION`: 0 files match. In `src\Windows\Win32\System\JobObjects\mod.rs` information class 28 exists only as `JobObjectReserved11Information` (line 491). So D2 applies: the feature `Win32_System_ProcessStatus` is added to `crates/ac-core/Cargo.toml` (its ARCHITECTURE §1 row came first, commit `ec8e44a7`), and a session's RAM is the sum of the working sets (`K32GetProcessMemoryInfo`) of the processes in `JobObjectBasicProcessIdList`.
 
 **Files:** `crates/ac-core/src/proc.rs` (`JobGuard::usage`), `crates/ac-core/src/pty.rs` (`usage_all`),
 `crates/ac-core/src/agents/process.rs`, `crates/ac-core/src/sessions/runtime_chat/mod.rs` (accessor),
@@ -330,10 +331,10 @@ S-VM-5 says what they hold:
 **Interfaces:** `SessionUsage { session_id, cpu_pct, ram_mb, processes }` (ARCHITECTURE §13.2). A session's CPU % and RAM
 count its whole process tree (S-VM-4); a session whose process is not assigned to a job has no usage.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-VM-4` `proc::tests::job_usage_counts_descendants` (`tree_fixture`; a real Windows test);
   - `usage_none_when_unassigned`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
 
 **Review:** `SAFETY` comments on the job-object calls and structs; no new process leaks.
 
@@ -424,11 +425,11 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - Amber / red per S-VM-6; a click opens the host panel of this computer.
 - The UI polls every 5 s only while visible (`window-visible` + `document.hidden`).
 
-- [ ] **Failing tests:** `StatusBar.monitor.test.tsx` (new, beside `StatusBar.tsx`; `// S-VM-1`):
+- [x] **Failing tests:** `StatusBar.monitor.test.tsx` (new, beside `StatusBar.tsx`; `// S-VM-1`):
   - hidden → no poll;
   - amber / red;
   - off in Settings → the chip is absent.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/statusbar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/statusbar`; `npm run check`.
 
 ### Task M11-T09 (U): Hosts row numbers and the host panel
 
@@ -444,12 +445,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   second, uptime, a 1-hour CPU and RAM sparkline and the top sessions by RAM on that host. No temperatures.
 - The panel renews its `monitor_watch` lease while it is open.
 
-- [ ] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
+> NOTE (lead): "top sessions by RAM" in the host panel moved to M11-T10 (needs monitor_sessions from T05).
+
+- [x] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
   - per core;
   - disks;
   - "đã dừng";
   - the `monitor_watch` lease.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
 
 ### Task M11-T10 (U): Per-session usage in Details
 

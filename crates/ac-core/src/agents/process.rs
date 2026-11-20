@@ -146,6 +146,11 @@ impl LineProcess {
         self.pid
     }
 
+    /// S-VM-4: what the CLI and everything it started use now; `None` once the job is closed or when none was made.
+    pub fn usage(&self) -> Option<proc::JobUsage> {
+        self.job.usage()
+    }
+
     pub fn kill_tree(&mut self) {
         let job_closed = self.job.close();
         #[cfg(windows)]

@@ -14,6 +14,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
+import { MonitorChips } from "./MonitorChips";
 import "./statusbar.css";
 
 /** What a click on the keep-awake button sets next: Auto → On → Off → Auto. */
@@ -93,6 +94,7 @@ export function StatusBar() {
             <ChipLabel value={awakeValue} options={(["auto", "on", "off"] as const).map(value => t(`status.p8.awake.${value}`))} />
           </button>
         </Tooltip>
+        {statusbar.show_monitor && <MonitorChips />}
         {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
       </div>
       {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}

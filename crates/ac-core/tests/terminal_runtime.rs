@@ -8,7 +8,9 @@ use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::*;
 use ac_core::sessions::router::RuntimeRouter;
 use ac_core::sessions::runtime::{RuntimeReporter, SessionRuntime};
-use ac_core::sessions::terminal::TeamTerminalTiming;
+use ac_core::sessions::terminal::{
+    parse_osc7501, Activity, ActivityTracker, CodexOsc, TeamTerminalTiming, IDLE_AFTER,
+};
 use ac_core::team::{
     hooks,
     mcp::{CreateWorkerArgs, TeamOps},
@@ -372,6 +374,117 @@ fn round1_real_terminal_trust_timeout_and_late_session_start() {
     wait_until(Duration::from_secs(5), || {
         t.core.sessions.get(&worker.id).unwrap().state == SessionState::WaitingInput
     });
+}
+
+/// The OSC 7501 states a tracker reports for `reads`, fed to it one after the other.
+fn codex_states(reads: &[&[u8]]) -> Vec<CodexOsc> {
+    let mut tracker = ActivityTracker::new(IDLE_AFTER);
+    reads
+        .iter()
+        .flat_map(|read| tracker.on_bytes(Instant::now(), read))
+        .filter_map(|activity| match activity {
+            Activity::Codex(state) => Some(state),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `stream` says `expected` however its reads are cut: in one, in two at every offset, byte by byte.
+fn assert_codex_states(stream: &[u8], expected: &[CodexOsc]) {
+    let name = if stream.len() <= 80 {
+        format!("{:?}", String::from_utf8_lossy(stream))
+    } else {
+        format!("{} bytes", stream.len())
+    };
+    assert_eq!(codex_states(&[stream]), expected, "{name} in one read");
+    for at in 0..=stream.len() {
+        let cut = codex_states(&[&stream[..at], &stream[at..]]);
+        assert_eq!(cut, expected, "{name} cut at {at}");
+    }
+    let bytes: Vec<&[u8]> = stream.chunks(1).collect();
+    assert_eq!(codex_states(&bytes), expected, "{name} a byte at a time");
+}
+
+// S-TEAM-12: one real Codex run (its start-up, a turn that asked for a permission, its exit): the states end with ST,
+// the 9 window titles around them with BEL, and the bare `state=clear` of the exit says nothing
+#[test]
+fn osc7501_states() {
+    use CodexOsc::*;
+    let stream = include_bytes!("../../../fixtures/protocol/codex-osc7501.bin");
+    assert_codex_states(
+        stream,
+        &[Working, Idle, Working, Blocked, Working, Done, Idle],
+    );
+
+    // A string ends at BEL as well as at ST, and C1 OSC (`C2 9D`) and C1 ST (`C2 9C`) are the same as their ESC forms
+    for (payload, state) in [
+        ("state=working:app=codex", Working),
+        ("state=blocked:app=codex:kind=permission", Blocked),
+        ("state=done", Done),
+        ("state=idle:app=codex", Idle),
+    ] {
+        assert_eq!(parse_osc7501(payload), Some(state), "{payload}");
+        for (open, close) in [
+            ("\x1b]", "\x1b\\"),
+            ("\x1b]", "\x07"),
+            ("\u{9d}", "\u{9c}"),
+            ("\u{9d}", "\x07"),
+            ("\x1b]", "\u{9c}"),
+        ] {
+            let stream = format!("{open}7501;{payload}{close}");
+            assert_codex_states(stream.as_bytes(), &[state]);
+        }
+    }
+}
+
+// S-TEAM-12: the exit's `state=clear`, a name Codex may add later, and what is no finished OSC 7501 string say nothing
+#[test]
+fn osc7501_clear_and_unknown_are_ignored() {
+    // A known state first: a parser that answers None to everything must not pass.
+    assert_eq!(parse_osc7501("state=idle:app=codex"), Some(CodexOsc::Idle));
+    for payload in [
+        "state=clear",
+        "state=",
+        "state=unknown:app=codex",
+        "state=working-more",
+        "state=Working",
+        "app=codex:state=working",
+        "working",
+        "",
+    ] {
+        assert_eq!(parse_osc7501(payload), None, "{payload:?}");
+        for end in ["\x1b\\", "\x07"] {
+            assert_codex_states(format!("\x1b]7501;{payload}{end}").as_bytes(), &[]);
+        }
+    }
+    for stream in [
+        // a title that says the words, and strings that only look like 7501
+        "\x1b]0;state=working\x07",
+        "\x1b]17501;state=working\x07",
+        "\x1b]75010;state=working\x07",
+        "\x1b]7501state=working\x07",
+        // a state that never ends, or is cut short by another escape sequence
+        "\x1b]7501;state=working",
+        "\x1b]7501;state=working\x1b[0m",
+        "\x1b]7501;state=working\x1b\x1b\\",
+        // not an OSC string at all
+        "\x1bP7501;state=working\x1b\\",
+        "7501;state=working\x07",
+    ] {
+        assert_codex_states(stream.as_bytes(), &[]);
+    }
+    // A string that was cut short or refused does not spoil the next one
+    assert_codex_states(
+        b"\x1b]7501;state=working\x1b[0m\x1b]7501;state=idle\x07",
+        &[CodexOsc::Idle],
+    );
+    // and one that is far too long is dropped without being kept
+    let long = format!("\x1b]7501;state=working:{}\x07", "x".repeat(2000));
+    assert!(codex_states(&[long.as_bytes()]).is_empty());
+    let bytes: Vec<&[u8]> = long.as_bytes().chunks(1).collect();
+    assert!(codex_states(&bytes).is_empty());
+    let then_idle = format!("{long}\x1b]7501;state=idle\x07");
+    assert_eq!(codex_states(&[then_idle.as_bytes()]), [CodexOsc::Idle]);
 }
 
 // S-TM-2, S-NT-2

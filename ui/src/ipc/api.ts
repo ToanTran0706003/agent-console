@@ -13,6 +13,7 @@ import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -136,6 +137,8 @@ export interface Api {
   projectRemove(id: string): Promise<void>;
   monitorSnapshot(): Promise<HostSnapshot[]>;
   monitorHistory(hostId: string): Promise<Sample[]>;
+  /** What each running session's whole process tree uses now (S-VM-4). A session with no process in a job is not listed. */
+  monitorSessions(): Promise<SessionUsage[]>;
   hostInfo(hostId: string): Promise<HostInfo>;
   /** Renews a 30 second watch lease. */
   monitorWatch(hostId: string): Promise<void>;
