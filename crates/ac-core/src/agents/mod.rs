@@ -44,6 +44,10 @@ pub trait AgentHandle: Send {
     fn compact(&mut self) -> Result<()> {
         Err(CoreError::Invalid("Compaction is unavailable".into()))
     }
+    /// S-VM-4: what the agent's whole process tree uses now. `None` when the adapter has no process in a job.
+    fn usage(&self) -> Option<crate::proc::JobUsage> {
+        None
+    }
     fn shutdown(&mut self);
 }
 
