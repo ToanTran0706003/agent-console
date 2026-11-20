@@ -259,7 +259,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   await act(async () => useSessions.getState().load(api));
   expect(document.querySelector(".sbi.static .cchip-sizer")).toHaveAttribute("data-option", language === "vi" ? "99 đang làm · 99 cần bạn" : "99 working · 99 need you");
   expect(document.querySelectorAll(".sbi[title]")).toHaveLength(0);
-  expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(4);
+  expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(5);
   fireEvent.focus(awake);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(awake.getAttribute("aria-label")!);
   expect(css.startsWith("/* @scale-checked */")).toBe(true);
