@@ -177,24 +177,24 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-VM-12 | ui/src/ipc/fake.hosts.test.ts::fake_host_ports_shape<br>ui/src/ipc/fake.hosts.test.ts::fake_port_forward_loopback<br>crates/ac-core/src/hosts/exec.rs::forward_binds_loopback_only<br>crates/ac-core/src/hosts/exec.rs::docker_port_argv<br>crates/ac-core/src/hosts/ports.rs::parse_ss_ltn<br>crates/ac-core/src/hosts/ports.rs::docker_port<br>crates/ac-core/src/hosts/ports.rs::host_ports_runs_ss_through_host_argv<br>crates/ac-core/src/hosts/ports.rs::port_forward_by_host_kind<br>crates/ac-core/src/hosts/ports.rs::host_service_ports_looks_the_host_up<br>crates/ac-core/src/hosts/ports.rs::forward_in_job<br>crates/ac-core/src/hosts/ports.rs::forward_that_ends_at_once_is_not_stored<br>crates/ac-core/src/hosts/ports.rs::forward_that_died_is_replaced<br>crates/ac-core/src/hosts/ports.rs::host_service_forwards_an_ssh_host<br>crates/ac-core/src/hosts/ports.rs::disabled_host_is_refused<br>crates/ac-core/src/hosts/ports.rs::forward_dies_with_the_app |
 | S-VM-13 | ui/src/ipc/fake.hosts.test.ts::fake_host_open_vscode<br>ui/src/ipc/fake.hosts.test.ts::fake_host_open_vscode_refuses_persisted_%s_name<br>crates/ac-core/src/hosts/mod.rs::open_vscode_looks_the_host_up_by_id<br>crates/ac-core/src/open.rs::vscode_remote_batch_length_limit<br>crates/ac-core/src/open.rs::vscode_remote_uri_table<br>crates/ac-core/src/open.rs::vscode_path_must_be_under_work_root<br>crates/ac-core/src/open.rs::vscode_refuses_bad_targets<br>crates/ac-core/src/open.rs::open_remote_builds_one_folder_uri_argument |
 | S-VM-14 | **ACCEPTED GAP**: Accepted gap: planned in M11-T23 |
-| S-MEET-1 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
-| S-MEET-2 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-1 | crates/ac-core/tests/meeting_storage.rs::meeting_creates_no_session_worktree_or_team_role |
+| S-MEET-2 | crates/ac-core/tests/meeting_storage.rs::create_input_validation_covers_peers_problem_role_and_limits<br>crates/ac-core/tests/meeting_storage.rs::round_limit_defaults_to_3 |
 | S-MEET-3 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
 | S-MEET-4 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
 | S-MEET-5 | **ACCEPTED GAP**: Accepted gap: planned in M12-T06 |
 | S-MEET-6 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
 | S-MEET-7 | **ACCEPTED GAP**: Accepted gap: planned in M12-T11 |
-| S-MEET-8 | **ACCEPTED GAP**: Accepted gap: planned in M12-T03 |
+| S-MEET-8 | crates/ac-core/tests/live_meeting_claude.rs::synthetic_boundary_replaces_login_endpoint_and_execution_overrides<br>crates/ac-core/tests/live_meeting_claude.rs::replay_init_satisfies_strict_probe_assertions<br>crates/ac-core/tests/live_meeting_claude.rs::outside_refusal_must_match_each_attempt<br>crates/ac-core/tests/live_meeting_claude.rs::live_claude_ro_blocks_write_edit_and_shell_redirect<br>crates/ac-core/tests/live_meeting_claude.rs::live_claude_ro_denies_asks_without_hanging<br>crates/ac-core/tests/live_meeting_claude.rs::live_claude_ro_holds_on_resume<br>crates/ac-core/tests/live_meeting_claude.rs::live_claude_ro_reads_evidence_folder_without_a_prompt<br>crates/ac-core/tests/live_meeting_claude.rs::live_claude_ro_ignores_project_hooks_and_mcp |
 | S-MEET-9 | **ACCEPTED GAP**: Accepted gap: planned in M12-T04 |
 | S-MEET-10 | **ACCEPTED GAP**: Accepted gap: planned in M12-T07 |
 | S-MEET-11 | **ACCEPTED GAP**: Accepted gap: planned in M12-T09 |
-| S-MEET-12 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-12 | crates/ac-core/src/db/mod.rs::migration_meeting_on_db_at_previous_head<br>crates/ac-core/tests/meeting_storage.rs::meeting_round_trips_with_turns_and_messages<br>crates/ac-core/tests/meeting_storage.rs::duplicate_complete_answer_is_rejected<br>crates/ac-core/tests/meeting_storage.rs::retry_attempt_is_a_new_row<br>crates/ac-core/tests/meeting_storage.rs::rev_rises_on_every_write<br>crates/ac-core/tests/meeting_storage.rs::deleting_project_keeps_its_meetings<br>crates/ac-core/tests/meeting_storage.rs::unknown_usage_stays_none<br>crates/ac-core/tests/meeting_storage.rs::message_and_files_commit_together<br>crates/ac-core/tests/meeting_storage.rs::minutes_and_usage_are_derived_from_turns |
 | S-MEET-13 | **ACCEPTED GAP**: Accepted gap: planned in M12-T10 |
 | S-MEET-14 | **ACCEPTED GAP**: Accepted gap: planned in M12-T05 |
 | S-MEET-15 | **ACCEPTED GAP**: Accepted gap: planned in M12-T12 |
 | S-MEET-16 | **ACCEPTED GAP**: Accepted gap: planned in M12-T13 |
 | S-MEET-17 | **ACCEPTED GAP**: Accepted gap: planned in M12-T09 |
-| S-MEET-18 | **ACCEPTED GAP**: Accepted gap: planned in M12-T02 |
+| S-MEET-18 | crates/ac-core/tests/meeting_storage.rs::size_limits_count_utf8_bytes_and_never_split_a_character |
 
 ## Accepted gaps
 

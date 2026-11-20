@@ -187,7 +187,7 @@ Song song với M11 (∥M11, không chung file và không chờ task M11 nào đ
 - [x] M12-T00 Docs: SPEC §20 S-MEET, ARCHITECTURE §14, plan, accepted gaps
 - [x] M12-T01a Cổng chạy thật: Claude chỉ đọc (không cờ bypass, không công cụ ghi, mọi câu hỏi bị từ chối, giữ nguyên khi resume) (review bảo mật)
 - [ ] M12-T01b Cổng chạy thật: Codex chỉ đọc (thread, resume, từng lượt) + helper chạy thật dùng chung (review bảo mật)
-- [ ] M12-T02 Kiểu dữ liệu, migration (số kế tiếp), lưu trữ, khung module `meeting/`
+- [x] M12-T02 Kiểu dữ liệu, migration (số kế tiếp), lưu trữ, khung module `meeting/`
 - [ ] M12-T03 `spawn_read_only` cho cả hai adapter: tự từ chối mọi câu hỏi, ghi công cụ bị chặn (review bảo mật)
 - [ ] M12-T04 Thư mục bằng chứng, bản sao, giới hạn, tên an toàn, chỉ ổ đĩa cục bộ, đọc trích dẫn (review bảo mật)
 - [ ] M12-T05 Người điều phối và prompt (hàm thuần): vòng 1 mù, ảnh chụp chung, rào chắn, vòng thêm
