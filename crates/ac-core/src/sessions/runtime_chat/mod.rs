@@ -1454,6 +1454,32 @@ mod lifecycle_tests {
         }
     }
 
+    // An agent that does not run has nothing to read and nothing to keep, so it is in neither list, whoever holds its
+    // handle: `release_handle` takes the handle of an exited agent for a moment, and that moment is not "busy". The
+    // same held handle of an agent that runs is busy (a send holds it): it exists, it was just not read.
+    #[test]
+    fn usage_all_skips_a_stopped_agent_whose_handle_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+        let agent = core.chat.agent("agent");
+        assert!(!core.chat.is_running("agent"));
+        let held = agent.handle.lock().unwrap();
+        let (read, busy) = core.chat.usage_all();
+        assert!(
+            read.is_empty() && busy.is_empty(),
+            "a stopped agent is in neither list: {read:?} {busy:?}"
+        );
+        agent.state.lock().unwrap().active = true;
+        let (read, busy) = core.chat.usage_all();
+        assert!(read.is_empty(), "{read:?}");
+        assert_eq!(
+            busy,
+            ["agent"],
+            "a running agent with a held handle is busy"
+        );
+        drop(held);
+    }
+
     // S-SB-7, S-CH-10
     #[test]
     fn forget_only_discards_stopped_session_runtime_memory() {
