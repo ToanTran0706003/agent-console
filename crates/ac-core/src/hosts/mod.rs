@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod ports;
 pub mod preflight;
 
 use std::io::Read;
@@ -216,11 +217,16 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
+    /// The ssh forwards that this app has open (M11-T19, S-VM-12): in memory only, none is ever made again at start.
+    forwards: ports::Forwards,
 }
 
 impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
-        HostService { db }
+        HostService {
+            db,
+            forwards: ports::Forwards::default(),
+        }
     }
 
     /// Makes sure the `local` row exists and carries this computer's current name (`COMPUTERNAME`).

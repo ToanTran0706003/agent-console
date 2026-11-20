@@ -21,6 +21,7 @@ import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
+import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
@@ -723,6 +724,24 @@ export class FakeApi implements Api {
     if (host.kind === "local") return preflightFailed("local_host");
     if (host.work_root === null) return preflightFailed("no_work_root");
     return structuredClone(this.seed.hostPreflight);
+  }
+
+  async hostPorts(id: string): Promise<ListeningPort[]> {
+    this.log("hostPorts", id);
+    // red stub
+    throw new Error("not implemented");
+  }
+
+  async portForward(id: string, port: number): Promise<number> {
+    this.log("portForward", id, port);
+    // red stub
+    throw new Error("not implemented");
+  }
+
+  async portForwardStop(id: string, port: number): Promise<void> {
+    this.log("portForwardStop", id, port);
+    // red stub
+    throw new Error("not implemented");
   }
 
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */
