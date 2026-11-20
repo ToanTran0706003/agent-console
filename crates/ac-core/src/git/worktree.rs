@@ -3,6 +3,99 @@ use std::path::{Path, PathBuf};
 
 use super::{default_branch, run_git, GitError};
 
+impl super::Runner {
+    pub fn add_worktree_with<F>(
+        &self,
+        repo: &str,
+        slug: &str,
+        branch: &str,
+        base: &str,
+        new_branch: bool,
+        capture: &mut F,
+    ) -> Result<String, GitError>
+    where
+        F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
+    {
+        let (host, repo, root) = self.host_context(repo)?;
+        if slug.is_empty()
+            || !slug.as_bytes()[0].is_ascii_alphanumeric()
+            || !slug
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(super::remote_refusal());
+        }
+        super::validate_ref_argument(branch)?;
+        super::validate_ref_argument(base)?;
+        if branch.is_empty() || base.is_empty() {
+            return Err(super::remote_refusal());
+        }
+        let path = super::posix_path(&format!("{root}/{slug}"))?;
+        let args = if new_branch {
+            vec!["worktree", "add", "-b", branch, &path, base]
+        } else {
+            vec!["worktree", "add", &path, branch]
+        };
+        let (program, argv) = crate::hosts::exec::host_argv(host, Some(&repo), "git", &args)
+            .map_err(|_| super::remote_refusal())?;
+        capture(&program, &argv).map_err(|_| super::remote_refusal())?;
+        Ok(path)
+    }
+
+    pub fn remove_worktree_with<F>(
+        &self,
+        repo: &str,
+        path: &str,
+        _force: bool,
+        capture: &mut F,
+    ) -> Result<(), GitError>
+    where
+        F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
+    {
+        let (host, repo, root) = self.host_context(repo)?;
+        let descendant = |path: &str| -> Result<String, GitError> {
+            let path = super::posix_path(path)?;
+            if !path.starts_with(&format!("{root}/")) {
+                return Err(super::remote_refusal());
+            }
+            Ok(path)
+        };
+        let path = descendant(path)?;
+        let (program, argv) =
+            crate::hosts::exec::host_argv(host, Some(&repo), "realpath", &["-e", "--", &path])
+                .map_err(|_| super::remote_refusal())?;
+        let output = capture(&program, &argv).map_err(|_| super::remote_refusal())?;
+        // Exactly one POSIX pathname, optionally terminated by one LF. Do not trim untrusted output.
+        let resolved = descendant(output.strip_suffix('\n').unwrap_or(&output))?;
+        if resolved != path {
+            return Err(super::remote_refusal());
+        }
+        let (program, argv) = crate::hosts::exec::host_argv(
+            host,
+            Some(&resolved),
+            "git",
+            &["status", "--porcelain", "--untracked-files=all"],
+        )
+        .map_err(|_| super::remote_refusal())?;
+        if !capture(&program, &argv)
+            .map_err(|_| super::remote_refusal())?
+            .is_empty()
+        {
+            return Err(super::remote_refusal());
+        }
+        // Never force, prune, rm, or retry: Git remains the final guard against dirty/untracked worktrees.
+        let (program, argv) = crate::hosts::exec::host_argv(
+            host,
+            Some(&repo),
+            "git",
+            &["worktree", "remove", &resolved],
+        )
+        .map_err(|_| super::remote_refusal())?;
+        capture(&program, &argv).map_err(|_| super::remote_refusal())?;
+        Ok(())
+    }
+}
+
 fn path_arg(path: &Path) -> Result<&str, GitError> {
     path.to_str()
         .ok_or_else(|| GitError::Invalid("worktree path is not valid UTF-8".into()))
@@ -444,13 +537,13 @@ mod tests {
         }
     }
 
-    // S-VM-10: strict descendant before AND after realpath, including symlink escape.
+    // S-VM-10: strict descendant before AND after realpath, with the same stored target identity.
     #[test]
     fn remote_delete_outside_root_refused() {
         // An optional read-only dirtiness check may run in the resolved worktree,
         // or use -C from the guarded repository, before Git removes it without force.
         fn expect_status(call: &HostCall, h: &Host) {
-            let target = "/srv/work/resolved-17";
+            let target = "/srv/work/session-17";
             let allowed = ["--porcelain", "--porcelain=v1", "--porcelain=v2"]
                 .into_iter()
                 .any(|format| {
@@ -539,6 +632,9 @@ mod tests {
                 );
             }
             for resolved in forbidden.into_iter().chain([
+                // Even another registered worktree of this repo under the same root is unrelated.
+                "/srv/work/sibling-registered",
+                "/srv/work/resolved-17",
                 "/srv/work/session-17\n/extra",
                 "  /srv/work/session-17",
                 "/srv/work/session-17\n\n",
@@ -553,7 +649,10 @@ mod tests {
                         Ok(format!("{resolved}\n"))
                     },
                 );
-                assert!(result.is_err(), "resolved escape must be refused");
+                assert!(
+                    result.is_err(),
+                    "resolved escape or identity substitution must be refused"
+                );
                 assert!(calls.len() == 1, "no delete after unsafe realpath output");
                 expect_call(
                     &calls[0],
@@ -570,7 +669,7 @@ mod tests {
                     &h,
                     Some("/srv/repos/project"),
                     "git",
-                    &["worktree", "remove", "/srv/work/resolved-17"],
+                    &["worktree", "remove", "/srv/work/session-17"],
                 )
                 .unwrap();
                 let result = Runner::Host(h.clone()).remove_worktree_with(
@@ -580,7 +679,7 @@ mod tests {
                     &mut |program: &Path, argv: &[OsString]| {
                         record(&mut calls, program, argv);
                         if calls.len() == 1 {
-                            Ok("/srv/work/resolved-17\n".into())
+                            Ok("/srv/work/session-17\n".into())
                         } else if program == remove.0 && argv == remove.1 {
                             if git_refuses {
                                 Err(GitError::Invalid("synthetic dirty worktree refusal".into()))
@@ -614,7 +713,7 @@ mod tests {
                     calls.last().unwrap(),
                     &h,
                     "git",
-                    &["worktree", "remove", "/srv/work/resolved-17"],
+                    &["worktree", "remove", "/srv/work/session-17"],
                 );
             }
             let mut calls = Vec::new();

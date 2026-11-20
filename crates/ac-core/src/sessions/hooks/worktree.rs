@@ -9,6 +9,30 @@ use crate::sessions::SessionService;
 use crate::settings_blocks::ProjectWorkflow;
 use crate::{CoreError, Result};
 
+/// Resolve the persisted pair, never substitute a local checkout for an absent remote mapping.
+pub(crate) fn remote_context(
+    service: &SessionService,
+    project_id: &str,
+    host_id: &str,
+) -> Result<Option<(crate::git::Runner, String)>> {
+    let host = crate::hosts::HostService::new(service.db.clone()).get(host_id)?;
+    if host.kind == crate::model::HostKind::Local {
+        return Ok(None);
+    }
+    let repo: String = service
+        .db
+        .conn()
+        .query_row(
+            "SELECT repo_path FROM project_hosts WHERE project_id=?1 AND host_id=?2",
+            rusqlite::params![project_id, host_id],
+            |row| row.get(0),
+        )
+        .map_err(|_| CoreError::Invalid("Remote project repository mapping is missing".into()))?;
+    let runner = crate::git::Runner::Host(host);
+    let (_, repo, _) = runner.host_context(&repo)?;
+    Ok(Some((runner, repo)))
+}
+
 pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> Result<PathBuf> {
     let root = project
         .config

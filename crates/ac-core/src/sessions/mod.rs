@@ -223,6 +223,13 @@ impl SessionService {
         settings.worktree.validate()?;
         let repo = pick_repo(&project, input.repo_id.as_deref())?;
         let host_id = input.host_id.unwrap_or_else(|| "local".into());
+        if hooks::worktree::remote_context(self, &project.id, &host_id)?.is_some() {
+            // T18 owns preflight, tmux startup and reconnect. Until those callers are guarded,
+            // refuse before preparing a worktree, inserting a row, hooks or local runtime startup.
+            return Err(CoreError::Invalid(
+                "Remote session startup is not ready (M11-T18)".into(),
+            ));
+        }
         // Reject missing foreign keys before creating anything on disk.
         {
             let conn = self.db.conn();
@@ -442,6 +449,17 @@ impl SessionService {
     /// `None` while there is nothing to decide: a folder project has no branch, and with neither a name nor a branch the
     /// creature name `create` picks is free by construction.
     pub fn branch_plan(&self, input: &CreateSessionInput) -> Result<Option<BranchPlan>> {
+        if hooks::worktree::remote_context(
+            self,
+            &input.project_id,
+            input.host_id.as_deref().unwrap_or("local"),
+        )?
+        .is_some()
+        {
+            return Err(CoreError::Invalid(
+                "Remote session startup is not ready (M11-T18)".into(),
+            ));
+        }
         let project = self.projects.get(&input.project_id)?;
         let Some(repo) = pick_repo(&project, input.repo_id.as_deref())? else {
             return Ok(None);
@@ -598,10 +616,43 @@ impl SessionService {
     }
 
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
+        let session = self.get(id)?;
+        if crate::hosts::HostService::new(self.db.clone())
+            .get(&session.host_id)?
+            .kind
+            != crate::model::HostKind::Local
+        {
+            return Err(CoreError::Invalid(
+                "This operation requires a local worktree".into(),
+            ));
+        }
         self.get(id)?
             .worktree
             .map(|worktree| PathBuf::from(worktree.path))
             .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))
+    }
+
+    /// Git reads may use a remote worktree; local-only mutation helpers keep using worktree_path.
+    pub fn git_context(&self, id: &str) -> Result<(git::Runner, String)> {
+        let session = self.get(id)?;
+        let path = session
+            .worktree
+            .as_ref()
+            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))?
+            .path
+            .clone();
+        if let Some((runner, _)) =
+            hooks::worktree::remote_context(self, &session.project_id, &session.host_id)?
+        {
+            let (_, _, root) = runner.host_context(&path)?;
+            let path = git::posix_path(&path)?;
+            if !path.starts_with(&format!("{root}/")) {
+                return Err(git::remote_refusal().into());
+            }
+            Ok((runner, path))
+        } else {
+            Ok((git::Runner::Local, path))
+        }
     }
 
     pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {
@@ -789,6 +840,18 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
+                if let Some((runner, remote_repo)) = hooks::worktree::remote_context(self, &project.id, &session.host_id)? {
+                    // The mutating caller must pass the existing user-action preflight first.
+                    let git::Runner::Host(host) = &runner else { unreachable!() };
+                    if !crate::hosts::preflight::preflight(host)?.ok {
+                        return Err(CoreError::Invalid("Remote host preflight failed".into()));
+                    }
+                    git::validate_ref_argument(&w.branch)?;
+                    runner.remove_worktree_with(&remote_repo, &w.path, false, &mut git::Runner::capture)?;
+                    if delete_branch {
+                        branch_deleted = runner.run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch]).is_ok();
+                    }
+                } else {
                 let path = Path::new(&w.path);
                 if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
                     return Err(CoreError::Git(
@@ -805,6 +868,7 @@ impl SessionService {
                             false
                         }
                     };
+                }
                 }
             }
             {

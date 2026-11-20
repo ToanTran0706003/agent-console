@@ -615,6 +615,12 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
 ### Task M11-T17 (R): Git and worktree on a host
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (no git version gate; Files path starts stopped distro; use T15 guard).
 
+> BLOCKED: The design has one `project_hosts` repository path per (project, host), while the create UI selects named local repositories within group projects. The write path for that mapping and its group-project behavior are open. Files (WSL only while Running) and cleanup still need remote-aware gating. T18 owns launching, and T22 does not yet cover repository mapping or Files. Remote create and branch planning remain guarded in this branch.
+>
+> The synthetic deletion regression detected that an in-root sibling passed the old guard. The branch now requires the canonical target to equal the normalized stored path and uses unforced Git removal. Worktree ownership, protection against a concurrent path change, and retry after remote removal succeeds but a database write fails remain open. The upgrade also needs to preserve worktrees created by older builds that stored a remote host ID while running local Git.
+>
+> Read-only Changes uses literal pathspecs, disables external diff and textconv, and validates the upstream commit hash before using it. Untracked diff still needs a subprocess capture API that preserves the Git exit code. Shared output limits must precede enabling these remote calls. The focused Git/session/host subset passed 152 tests on Windows. This branch has not run a real remote host or the full merge gate.
+
 **Files:** `crates/ac-core/src/git/mod.rs`, `crates/ac-core/src/git/status.rs`, `crates/ac-core/src/git/diff.rs`,
 `crates/ac-core/src/git/worktree.rs`, `crates/ac-core/src/sessions/hooks/worktree.rs`, `src-tauri/src/commands/git.rs`.
 

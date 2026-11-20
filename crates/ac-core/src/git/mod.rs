@@ -8,6 +8,97 @@ use std::process::Stdio;
 
 use crate::{proc, CoreError};
 
+/// Selects the execution machine; remote paths are POSIX strings, never local filesystem paths.
+pub enum Runner {
+    Local,
+    Host(crate::model::Host),
+}
+
+pub(crate) fn remote_refusal() -> GitError {
+    GitError::Invalid("Remote Git operation refused".into())
+}
+
+pub(crate) fn posix_path(path: &str) -> Result<String, GitError> {
+    if !crate::hosts::valid_work_root(path) {
+        return Err(remote_refusal());
+    }
+    Ok(format!(
+        "/{}",
+        path.split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .collect::<Vec<_>>()
+            .join("/")
+    ))
+}
+
+impl Runner {
+    pub(crate) fn host_context(
+        &self,
+        repo: &str,
+    ) -> Result<(&crate::model::Host, String, String), GitError> {
+        let Self::Host(host) = self else {
+            return Err(remote_refusal());
+        };
+        if !host.enabled {
+            return Err(remote_refusal());
+        }
+        let repo = posix_path(repo)?;
+        let root = posix_path(host.work_root.as_deref().ok_or_else(remote_refusal)?)?;
+        crate::hosts::exec::host_argv(host, Some(&repo), "git", &[])
+            .map_err(|_| remote_refusal())?;
+        Ok((host, repo, root))
+    }
+
+    pub fn run_git(&self, cwd: &Path, args: &[&str]) -> Result<String, GitError> {
+        self.run_git_allow_codes(cwd, args, &[0])
+    }
+
+    pub fn run_git_allow_codes(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        codes: &[i32],
+    ) -> Result<String, GitError> {
+        match self {
+            Self::Local => run_git_allow_codes(cwd, args, codes),
+            Self::Host(_) => {
+                // run_capture exposes success only, not an exit code. Never treat an arbitrary failure as code 1.
+                if codes != [0] {
+                    return Err(remote_refusal());
+                }
+                let (host, cwd, _) = self.host_context(cwd.to_str().ok_or_else(remote_refusal)?)?;
+                let (program, argv) = crate::hosts::exec::host_argv(host, Some(&cwd), "git", args)
+                    .map_err(|_| remote_refusal())?;
+                Self::capture(&program, &argv)
+            }
+        }
+    }
+
+    pub fn run_git_stdin(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        input: &str,
+    ) -> Result<String, GitError> {
+        match self {
+            Self::Local => run_git_stdin(cwd, args, input),
+            // Existing bounded proc API has no stdin writer. Do not silently drop input or use an unbounded spawn.
+            Self::Host(_) => Err(remote_refusal()),
+        }
+    }
+
+    pub(crate) fn capture(program: &Path, argv: &[std::ffi::OsString]) -> Result<String, GitError> {
+        let mut command = proc::cmd(program);
+        command.args(argv).stdin(Stdio::null());
+        let output = proc::run_capture(command, std::time::Duration::from_secs(30))
+            .ok_or_else(remote_refusal)?;
+        if !output.success {
+            return Err(remote_refusal());
+        }
+        Ok(output.stdout)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("git is not installed or not on PATH")]

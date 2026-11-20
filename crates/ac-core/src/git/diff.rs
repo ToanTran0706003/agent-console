@@ -55,6 +55,55 @@ pub fn diff_file_with_base(
     diff_file(worktree, path, staged)
 }
 
+/// Remote paths stay strings; neither ensure_inside nor any Windows filesystem API sees them.
+pub fn diff_file_with_runner(
+    runner: &super::Runner,
+    worktree: &str,
+    path: &str,
+    staged: bool,
+    preference: crate::settings_blocks::source_control::CompareBase,
+) -> Result<String, GitError> {
+    if matches!(runner, super::Runner::Local) {
+        return diff_file_with_base(Path::new(worktree), path, staged, preference);
+    }
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|s| s == "..")
+    {
+        return Err(super::remote_refusal());
+    }
+    // Path is only an opaque adapter for Runner's shared signature; it is never opened locally.
+    let cwd = Path::new(worktree);
+    let options = ["--literal-pathspecs", "-c", "core.fsmonitor=false"];
+    let run = |args: &[&str]| runner.run_git(cwd, &[options.as_slice(), args].concat());
+    let diff = ["diff", "--no-ext-diff", "--no-textconv"];
+    if staged {
+        return run(&[diff.as_slice(), &["--cached", "--", path]].concat());
+    }
+    let tracked = !run(&["ls-files", "--", path])?.is_empty();
+    if tracked {
+        if preference == crate::settings_blocks::source_control::CompareBase::Upstream
+            && super::status::status_with_runner(runner, cwd)?
+                .upstream
+                .is_some()
+        {
+            let base = run(&["rev-parse", "--verify", "@{upstream}^{commit}"])?;
+            let base = base.strip_suffix('\n').unwrap_or(&base);
+            if !matches!(base.len(), 40 | 64) || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(super::remote_refusal());
+            }
+            return run(&[diff.as_slice(), &[base, "--", path]].concat());
+        }
+        run(&[diff.as_slice(), &["--", path]].concat())
+    } else {
+        // --no-index returns 1 for a diff; the existing bounded proc API cannot distinguish
+        // that answer from a failure. Refuse until it exposes exit codes, never fall back locally.
+        Err(super::remote_refusal())
+    }
+}
+
 pub fn stage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     let mut args = vec!["add", "--"];
     for path in paths {

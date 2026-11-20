@@ -263,7 +263,7 @@ impl HostService {
         Ok(hosts)
     }
 
-    fn get(&self, id: &str) -> Result<Host> {
+    pub(crate) fn get(&self, id: &str) -> Result<Host> {
         let row = self
             .db
             .conn()
