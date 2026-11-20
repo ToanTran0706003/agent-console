@@ -245,6 +245,9 @@ pub fn claude_lead_args(f: &TeamFiles) -> Vec<String> {
 pub fn codex_lead_args(port: u16) -> Vec<String> {
     [
         format!("mcp_servers.{SERVER_NAME}.url=\"http://127.0.0.1:{port}/mcp\""),
+        // `-c` merges key by key over the project's and the user's config (T27, live): their `ac_team` with
+        // `enabled = false` would stay off and the lead would have no team tool. The name is the app's.
+        format!("mcp_servers.{SERVER_NAME}.enabled=true"),
         format!("mcp_servers.{SERVER_NAME}.bearer_token_env_var=\"AC_TEAM_TOKEN\""),
         format!("mcp_servers.{SERVER_NAME}.default_tools_approval_mode=\"approve\""),
         format!("mcp_servers.{SERVER_NAME}.tool_timeout_sec={CODEX_TOOL_TIMEOUT_SEC}"),
@@ -595,6 +598,10 @@ mod tests {
             vec![
                 "-c",
                 "mcp_servers.ac_team.url=\"http://127.0.0.1:54321/mcp\"",
+                // T27, live: `-c` merges key by key over the project's and the user's config, so a `ac_team` they define
+                // with `enabled = false` stayed off and the lead had no team tool: the name is the app's, forced on
+                "-c",
+                "mcp_servers.ac_team.enabled=true",
                 "-c",
                 "mcp_servers.ac_team.bearer_token_env_var=\"AC_TEAM_TOKEN\"",
                 "-c",

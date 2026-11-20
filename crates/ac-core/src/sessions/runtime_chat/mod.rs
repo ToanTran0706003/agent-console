@@ -88,6 +88,16 @@ pub struct ChatRuntime {
 }
 
 impl ChatRuntime {
+    /// The login folder of the account the next launch of `provider` uses (`None`: the CLI's own, which the team service
+    /// looks for in the environment): where a Codex lead's own `config.toml` is, for the team's check of its server name.
+    pub(crate) fn default_config_dir(&self, provider: Provider) -> Option<String> {
+        self.accounts
+            .default_for(provider)
+            .ok()
+            .flatten()
+            .and_then(|account| account.config_dir)
+    }
+
     pub fn new(
         sessions: Arc<SessionService>,
         accounts: Arc<AccountService>,

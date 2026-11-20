@@ -3164,7 +3164,8 @@ fn check_c(disabled: bool) {
     };
     // `.codex/config.toml` in the project: an `ac_team` entry whose url is a dead port and which is DISABLED, and a second
     // server of another name; the wrapper trusts the project with a command-line override, because Codex loads a project's
-    // config only when it trusts it. Our `-c` sets url, token variable, approval mode and timeout, not `enabled`.
+    // config only when it trusts it. Our `-c` sets url, `enabled = true`, token variable, approval mode and timeout (before
+    // M10-T27 P3 it did not set `enabled`, and the project's `enabled = false` survived the merge).
     let (team, probe) = (Canary::new(), Canary::new());
     let config = format!(
         "[mcp_servers.ac_team]\nurl = \"{}\"\n{}\n[mcp_servers.project_probe]\nurl = \"{}\"\n",
@@ -3296,6 +3297,21 @@ fn check_c(disabled: bool) {
         words.trim(),
         t.screen_of(&lead.id)
     );
-    cases.pass(name, "reported above, not asserted".into());
+    // M10-T27, P3: the app forces `enabled=true` over the project's `ac_team`, so the lead has the team tool even when the
+    // project's entry says `enabled = false`, and its transcript says that the config has an `ac_team` of its own (once)
+    let notices = rows(&t.live, &lead.id)
+        .iter()
+        .filter(|item| matches!(&item.event, AgentEvent::Notice { text } if text == "notice.team_codex_own_server"))
+        .count();
+    cases.check(
+        name,
+        if notices != 1 {
+            Err(format!("the lead's transcript has {notices} notice(s) that the Codex config has an ac_team of its own, not one"))
+        } else if disabled && !(over && loaded > 0 && !asked.is_empty() && clash == 0) {
+            Err(format!("the Codex lead must have the team tool with `enabled = false` in the project's entry: {which}"))
+        } else {
+            Ok(format!("one notice that the project's Codex config has an ac_team of its own; {which}"))
+        },
+    );
     cases.finish();
 }
