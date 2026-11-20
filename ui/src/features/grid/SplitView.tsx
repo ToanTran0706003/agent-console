@@ -6,11 +6,13 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
+import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { teamCounts } from "../sidebar/status";
 import { GridPane } from "./GridPane";
 import { filterGrid, GRID_FILTERS, GRID_PAGE, gridColumns, type GridFilter } from "./layout";
 import "./grid.css";
@@ -88,6 +90,7 @@ export function SplitView() {
   const t = useT();
   const api = useApi();
   const byId = useSessions(s => s.byId);
+  const requests = useTeam(s => s.pending);
   const hostId = useUi(s => s.hostFilter);
   const [filter, setFilter] = useState<GridFilter>("all");
   const [limit, setLimit] = useState(GRID_PAGE);
@@ -198,6 +201,7 @@ export function SplitView() {
               key={s.id}
               session={s}
               peek={peeks[s.id]}
+              team={s.team?.role === "lead" ? teamCounts(all, s.id, requests) : undefined}
               selected={i === index}
               onSelect={() => select(i)}
               onOpen={() => open(s)}

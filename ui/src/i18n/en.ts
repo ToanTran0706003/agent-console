@@ -1010,4 +1010,14 @@ export const en = {
   "team.stopLead.description": "Running workers stop with the main session. Choose No to stop only the main session.",
   "team.stopLead.yes": "Yes",
   "team.stopLead.no": "No",
+  // M10-T19: a lead's counts, the fold of its workers, the second-team warning
+  "team.counts": "{n} workers · {m} awaiting you",
+  "team.counts.one": "{n} worker · {m} awaiting you",
+  "team.countsQuiet": "{n} workers",
+  "team.countsQuiet.one": "{n} worker",
+  "team.foldMore": "+{n} workers",
+  "team.foldMore.one": "+{n} worker",
+  "team.foldLess": "Show fewer workers",
+  "create.otherTeam": "This project has {n} other teams running",
+  "create.otherTeam.one": "This project has {n} other team running",
 } as const;
