@@ -573,10 +573,14 @@ pub(crate) fn read_probe(
 /// The seconds between two blocks of a probe process.
 pub(crate) const PROBE_INTERVAL_S: u32 = 10;
 
+/// How a probe process is asked what it exited with.
+type ExitCode = Box<dyn FnMut() -> Option<i32> + Send>;
+
 /// A running probe process: its stdout and the way to end it. Dropping it ends the process and what it started.
 pub(crate) struct ProbeChild {
     stdout: Option<Box<dyn Read + Send>>,
     stop: Option<Box<dyn FnOnce() + Send>>,
+    exit: Option<ExitCode>,
 }
 
 impl ProbeChild {
@@ -584,7 +588,18 @@ impl ProbeChild {
         Self {
             stdout: Some(stdout),
             stop: Some(stop),
+            exit: None,
         }
+    }
+
+    // red stubs of M11-T15 (SSH probing): what the process exited with
+    pub(crate) fn with_exit(mut self, exit: ExitCode) -> Self {
+        self.exit = Some(exit);
+        self
+    }
+
+    pub(crate) fn exit_code(&mut self) -> Option<i32> {
+        None
     }
 
     /// The pipe to read the blocks from; once.
@@ -1677,6 +1692,30 @@ mod tests {
         let r = reading(&first, &parse_block(&lie).unwrap(), 1_800_000_000_000);
         let sample = r.sample.expect("a sample");
         assert_eq!((sample.ram_total_mb, sample.ram_used_mb), (MAX, MAX));
+    }
+
+    // S-VM-7
+    // ssh exits 255 when it could not connect or lost the connection: that code is how the service tells "unreachable"
+    // from any other end of a probe. A harmless real child ends by itself with 255.
+    #[cfg(windows)]
+    #[test]
+    fn probe_child_reports_its_exit_code() {
+        let argv: Vec<OsString> = ["/d", "/c", "echo up& exit 255"]
+            .map(OsString::from)
+            .to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        let mut stdout = child.take_stdout().expect("a pipe");
+        let mut text = String::new();
+        stdout.read_to_string(&mut text).unwrap();
+        assert!(text.contains("up"), "{text:?}");
+        // the end of the pipe is the end of the process; Windows may take a moment to say so
+        assert_eq!(child.exit_code(), Some(255));
+        // a process that still runs has no code yet (and dropping the child ends it and what it started)
+        let argv: Vec<OsString> = ["/d", "/c", "ping -n 30 127.0.0.1 >nul"]
+            .map(OsString::from)
+            .to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        assert_eq!(child.exit_code(), None);
     }
 
     // S-VM-7
