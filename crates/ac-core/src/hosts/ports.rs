@@ -1,59 +1,202 @@
 //! Listening ports and port forward (S-VM-12; PROTOCOLS "Remote hosts" answers 4 and 5 and "Consequences for M11 tasks",
-//! T19). The red stub of M11-T19: the types and the signatures, and nothing that works.
+//! T19): which TCP ports a host listens on, and how "Mở" reaches one at `http://localhost:<port>`.
+//!
+//! - WSL and SSH hosts list `ss -ltnH` ([`parse_ss_ltn`]), run through [`host_argv`], the only builder of a remote command.
+//!   A Docker container lists its PUBLISHED ports, `docker port NAME` ([`parse_docker_port`]).
+//! - WSL: the port itself, directly. PROVED for a listener on 127.0.0.1 with the default configuration (PROTOCOLS answer 5:
+//!   `http://localhost:<port>/` answered in 5.5 ms through `wslrelay`); no process is started.
+//! - Docker: the port itself, when the container publishes it. NOT PROVED: no Docker on the machine of the spike.
+//! - SSH: a free port on 127.0.0.1 that an `ssh -L` process carries to the remote port ([`Forwards`]). NOT PROVED: no
+//!   `ssh -L` was run. The process sits in a [`JobGuard`], so it ends when the forward is stopped, when [`Forwards`] is
+//!   dropped and when the app ends: Windows closes the job with the last process that holds it, even if no destructor runs
+//!   (`forward_dies_with_the_app` kills a process that holds a forward, with a local `ping` in place of ssh). Nothing is
+//!   made again at the next start: the forwards live in memory only.
+//!
+//! What a host prints is data: a listing keeps only what has the shape of a port and an address, and a command that fails
+//! or does not answer in time is an error, never a listing.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::Child;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::process::{Child, Stdio};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use super::exec::ssh_forward_argv;
+use super::exec::{docker_port_argv, host_argv, ssh_forward_argv};
 use super::HostService;
-use crate::model::Host;
-use crate::monitor::ListeningPort;
-use crate::proc::{Captured, JobGuard};
+use crate::model::{Host, HostKind};
+use crate::monitor::{remote, ListeningPort};
+use crate::proc::{self, Captured, JobGuard};
 use crate::{CoreError, Result};
 
-/// How the argv of a forward is made: `ssh_forward_argv`, or a harmless local process in a test.
+/// How long `ss` or `docker port` may take: a cold start of a stopped WSL distro is 2.2 s (PROTOCOLS answer 1) and ssh's own
+/// `ConnectTimeout` is 8 s.
+const LIST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long a new forward is watched before it counts as started: an ssh that cannot forward ends within this time (the port
+/// is taken: `ExitOnForwardFailure`; no key, an unknown alias: exit code 255, PROTOCOLS "ssh-failures": 0.04 to 1.3 s).
+///
+/// ponytail: an ssh that is still connecting after this time (a host that does not answer: `ConnectTimeout=8`) counts as
+/// started, so its port may refuse connections for a few seconds and then never work. `open` notices the dead process at the
+/// next ask and starts a new one. Wait for the local port to accept connections instead if that proves too rough (a probe
+/// connection would reach the remote service, which is why it is not done).
+const SETTLE: Duration = Duration::from_millis(1500);
+
+/// How often a new forward is looked at while it settles.
+const POLL: Duration = Duration::from_millis(50);
+
+/// How the argv of a forward is made: [`ssh_forward_argv`], or a harmless local process in a test.
 type Argv = fn(&Host, u16, u16) -> Result<(PathBuf, Vec<OsString>)>;
 
-fn not_implemented<T>() -> Result<T> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// The system's own port 53 listeners (`127.0.0.54`, `127.0.0.53%lo` and the WSL DNS address: every WSL distro has the
+/// three, PROTOCOLS answer 4) are no port to open: port 53 on an address that is neither a wildcard nor the plain loopback.
+/// A DNS server of the user's own on `0.0.0.0`, `::`, `*`, `127.0.0.1` or `::1` is listed like any other listener.
+///
+/// ponytail: a user's DNS server bound to one specific address (not a wildcard, not 127.0.0.1) is hidden too.
+fn is_resolver(address: &str, port: u16) -> bool {
+    port == 53 && !matches!(address, "0.0.0.0" | "::" | "*" | "127.0.0.1" | "::1")
 }
 
-/// The listeners of `ss -ltnH` (also with its header line).
-pub fn parse_ss_ltn(_stdout: &str) -> Vec<ListeningPort> {
-    Vec::new()
+/// An address as `ss -n` and `docker port` print it, brackets and scope already gone: hex digits, `:`, `.` and the `*` of a
+/// wildcard, at most 45 characters (the longest IPv6 text). Anything else is not an address a host would print.
+fn plain_address(address: &str) -> bool {
+    (1..=45).contains(&address.len())
+        && address
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.' | b'*'))
 }
 
-/// The published ports of `docker port NAME`.
-pub fn parse_docker_port(_stdout: &str) -> Vec<ListeningPort> {
-    Vec::new()
+/// One row per port, sorted by port number, with the first address seen for it (a listener on both IPv4 and IPv6 is one
+/// port to open). Port 0 and an address that is no address are dropped.
+fn listeners(found: impl IntoIterator<Item = (String, u16)>) -> Vec<ListeningPort> {
+    let mut by_port = BTreeMap::new();
+    for (address, port) in found {
+        if port != 0 && plain_address(&address) {
+            by_port.entry(port).or_insert(address);
+        }
+    }
+    by_port
+        .into_iter()
+        .map(|(port, address)| ListeningPort {
+            port,
+            address,
+            process: None,
+        })
+        .collect()
 }
 
-/// The ports `host` listens on.
+/// The listeners of `ss -ltnH`, or of `ss -ltn` (its header line is skipped): one row per port, sorted by port. The local
+/// address is read by [`remote::parse_ss`]: split at the last `:`, brackets and `%scope` dropped, so `0.0.0.0:p`, `[::]:p`,
+/// `[::1]:p`, `*:p` and `127.0.0.53%lo:p` all read. The system's own resolvers are left out ([`is_resolver`]); a listener on
+/// IPv4 and IPv6 is one row, with its first address.
+///
+/// ponytail: `process` is always `None`. `ss -p` names the program only for the sockets of the user who runs it (all of them,
+/// for root), so a listener of another user would show nothing, and the column is one more thing to parse. Ask `ss -ltnHp`
+/// and read its `users:((...))` column if the panel needs the program name.
+pub fn parse_ss_ltn(stdout: &str) -> Vec<ListeningPort> {
+    listeners(
+        remote::parse_ss(stdout)
+            .into_iter()
+            .filter(|(address, port)| !is_resolver(address, *port)),
+    )
+}
+
+/// The published TCP ports of `docker port NAME`: lines like `80/tcp -> 0.0.0.0:8080` (and `80/tcp -> [::]:8080`; older
+/// Docker wrote `:::8080`). The port is the HOST side, what "Mở" opens. UDP lines and everything that is no mapping are
+/// skipped. Sorted by port, one row per port.
+///
+/// NOT PROVED against a real Docker (none on the machine of the spike, PROTOCOLS answer 6): written from the documentation.
+pub fn parse_docker_port(stdout: &str) -> Vec<ListeningPort> {
+    listeners(stdout.lines().filter_map(|line| {
+        let (container, host) = line.split_once(" -> ")?;
+        if !container.trim_end().ends_with("/tcp") {
+            return None;
+        }
+        let (address, port) = host.trim().rsplit_once(':')?;
+        let address = address.trim_start_matches('[').trim_end_matches(']');
+        Some((address.to_owned(), port.parse().ok()?))
+    }))
+}
+
+/// Starts `program args` and waits for it for at most [`LIST_TIMEOUT`]; `None` when it does not start or does not end in time
+/// (it is then ended, with what it started).
+fn run_listing(program: &Path, args: &[OsString]) -> Option<Captured> {
+    let mut command = proc::cmd(program);
+    command.args(args);
+    proc::run_capture(command, LIST_TIMEOUT)
+}
+
+/// The TCP ports `host` listens on (S-VM-12): `ss -ltnH` for a WSL or SSH host, the published ports for a Docker container.
+/// Blocking, for up to [`LIST_TIMEOUT`]: call it off the UI thread. It starts a process, and `wsl.exe -d` BOOTS a stopped
+/// distro, so ask for a running host only. This computer is an error; so is a row that [`host_argv`] or [`docker_port_argv`]
+/// refuses (no process is started), a command that fails and one that does not answer in time.
 pub fn host_ports(host: &Host) -> Result<Vec<ListeningPort>> {
-    host_ports_with(host, |_, _| None)
+    host_ports_with(host, run_listing)
 }
 
+/// [`host_ports`] with the way to run the command passed in, so that the tests need no process.
 fn host_ports_with(
-    _host: &Host,
-    _run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
+    host: &Host,
+    run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
 ) -> Result<Vec<ListeningPort>> {
-    not_implemented()
+    let ((program, args), parse): (_, fn(&str) -> Vec<ListeningPort>) =
+        if host.kind == HostKind::Docker {
+            (docker_port_argv(host)?, parse_docker_port)
+        } else {
+            // ponytail: no fallback to `netstat` for a host without `ss`; the command fails and so does the listing.
+            (host_argv(host, None, "ss", &["-ltnH"])?, parse_ss_ltn)
+        };
+    let Some(out) = run(&program, &args) else {
+        return Err(CoreError::Process(
+            "the host did not list its ports in time".into(),
+        ));
+    };
+    if !out.success {
+        return Err(CoreError::Process(
+            "the host could not list its ports".into(),
+        ));
+    }
+    Ok(parse(&out.stdout))
 }
 
-/// One running ssh forward.
-#[allow(dead_code)]
+/// A port on 127.0.0.1 that nothing holds now: bind port 0 and let go.
+///
+/// ponytail: another process can take it before ssh does. ssh then ends (`ExitOnForwardFailure=yes`), the forward says so, and
+/// the next "Mở" picks another port.
+fn free_loopback_port() -> Result<u16> {
+    Ok(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
+        .local_addr()?
+        .port())
+}
+
+/// One running ssh forward: its local port and the process, in a job of its own. Dropping it ends ssh and whatever it
+/// started.
 struct Forward {
     local: u16,
     child: Child,
     job: JobGuard,
 }
 
-/// The ssh processes that carry a port of an SSH host to this computer.
-#[allow(dead_code)]
+impl Forward {
+    fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Forward {
+    fn drop(&mut self) {
+        // closing the job ends the process and what it started; without a job, `taskkill /T` does
+        if self.job.close() {
+            let _ = self.child.wait();
+        } else {
+            proc::kill_tree(&mut self.child);
+        }
+    }
+}
+
+/// The ssh processes that carry a port of an SSH host to this computer, one per (host id, remote port). One per app (the
+/// [`HostService`] owns it); nothing is saved, so nothing is made again at the next start. Dropping it ends every forward.
 pub struct Forwards {
     open: Mutex<HashMap<(String, u16), Forward>>,
     argv: Argv,
@@ -65,44 +208,120 @@ impl Default for Forwards {
         Forwards {
             open: Mutex::default(),
             argv: ssh_forward_argv,
-            settle: Duration::from_millis(1500),
+            settle: SETTLE,
         }
     }
 }
 
 impl Forwards {
-    /// The local port that reaches `remote` on the SSH host `host`.
-    pub fn open(&self, _host: &Host, _remote: u16) -> Result<u16> {
-        not_implemented()
+    /// The local port (on 127.0.0.1) that reaches `remote` on the SSH host `host`. The forward of that (host, port) that is
+    /// already running is handed out again, not duplicated; one whose ssh has ended (a lost link, 30 s of silence) is
+    /// replaced. Otherwise a free port is chosen and `ssh -L` is started in a job; it must still run [`SETTLE`] later, or the
+    /// answer is an error and nothing is stored.
+    ///
+    /// Blocking, for up to [`SETTLE`]: call it off the UI thread. One forward is started at a time (the lock is held while it
+    /// settles), so two calls for the same port cannot make two processes.
+    pub fn open(&self, host: &Host, remote: u16) -> Result<u16> {
+        let key = (host.id.clone(), remote);
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(forward) = open.get_mut(&key) {
+            if forward.is_running() {
+                return Ok(forward.local);
+            }
+            open.remove(&key);
+        }
+        let local = free_loopback_port()?;
+        let (program, args) = (self.argv)(host, local, remote)?;
+        // stdout and stderr go nowhere: nobody reads them, and a full pipe would stop ssh
+        let child = proc::cmd(&program)
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let job = JobGuard::new(&child);
+        // from here `forward` ends the process when it is dropped, on every way out
+        let mut forward = Forward { local, child, job };
+        let until = Instant::now() + self.settle;
+        loop {
+            if let Some(status) = forward.child.try_wait()? {
+                return Err(CoreError::Process(format!(
+                    "the ssh forward ended at once ({status})"
+                )));
+            }
+            if Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(POLL);
+        }
+        open.insert(key, forward);
+        Ok(local)
     }
 
-    /// Ends the forward of `remote` on `host_id`.
-    pub fn stop(&self, _host_id: &str, _remote: u16) {}
+    /// Ends the forward of `remote` on `host_id` (ssh and what it started). A forward that is not there is fine.
+    pub fn stop(&self, host_id: &str, remote: u16) {
+        let forward = self
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(host_id.to_owned(), remote));
+        // ended here, with the lock already released
+        drop(forward);
+    }
 }
 
 impl HostService {
-    /// The listening ports of the host `id`.
-    pub fn ports(&self, _id: &str) -> Result<Vec<ListeningPort>> {
-        not_implemented()
+    /// The TCP ports of the host `id` ([`host_ports`]); `NotFound` when there is no such host. Blocking, and `wsl.exe -d`
+    /// boots a stopped distro: ask for a running host only.
+    pub fn ports(&self, id: &str) -> Result<Vec<ListeningPort>> {
+        host_ports(&self.get(id)?)
     }
 
-    /// The local port to open for port `port` of the host `id`.
-    pub fn port_forward(&self, _id: &str, _port: u16) -> Result<u16> {
-        not_implemented()
+    /// The port to open at `http://localhost:<port>` for port `port` of the host `id` (S-VM-12); `NotFound` when there is no
+    /// such host. Blocking (an SSH forward settles for up to 1.5 s, `docker port` may take longer): call it off the UI thread.
+    pub fn port_forward(&self, id: &str, port: u16) -> Result<u16> {
+        self.forward(&self.get(id)?, port, run_listing)
     }
 
-    /// Ends the forward of `port` on the host `id`.
-    pub fn port_forward_stop(&self, _id: &str, _port: u16) -> Result<()> {
-        not_implemented()
+    /// Ends the forward of `port` on the host `id`. Nothing to end, or no such host, is fine.
+    pub fn port_forward_stop(&self, id: &str, port: u16) -> Result<()> {
+        self.forwards.stop(id, port);
+        Ok(())
     }
 
+    /// [`HostService::port_forward`] with the way to run `docker port` passed in. Port 0 and this computer are refused before
+    /// anything is started. Then, by kind:
+    /// - WSL: `port` itself, and nothing is run;
+    /// - Docker: `port` itself, when `docker port` lists it among the published ports, else an error;
+    /// - SSH: the local port of [`Forwards::open`].
+    ///
+    /// ponytail: WSL "directly" holds for the default WSL configuration only; `networkingMode` and `localhostForwarding`
+    /// (read by `monitor::info`) were not tried (PROTOCOLS answer 5). Look at them here if someone changes them.
     fn forward(
         &self,
-        _host: &Host,
-        _port: u16,
-        _run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
+        host: &Host,
+        port: u16,
+        run: impl FnOnce(&Path, &[OsString]) -> Option<Captured>,
     ) -> Result<u16> {
-        not_implemented()
+        if port == 0 {
+            return Err(CoreError::Invalid("a port is 1 to 65535".into()));
+        }
+        match host.kind {
+            HostKind::Local => Err(CoreError::Invalid(
+                "this computer is not a remote host".into(),
+            )),
+            HostKind::Wsl => Ok(port),
+            HostKind::Docker => {
+                let published = host_ports_with(host, run)?;
+                if published.iter().any(|p| p.port == port) {
+                    Ok(port)
+                } else {
+                    Err(CoreError::Invalid(
+                        "the container does not publish that port".into(),
+                    ))
+                }
+            }
+            HostKind::Ssh => self.forwards.open(host, port),
+        }
     }
 }
 
@@ -323,7 +542,12 @@ mod tests {
             let rows = host_ports_with(&host, says(&asked, true, out)).unwrap();
             assert_eq!(rows, [row(48294, "::"), row(48295, "127.0.0.1")]);
             let want = host_argv(&host, None, "ss", &["-ltnH"]).unwrap();
-            assert_eq!(*asked.borrow(), [want.clone()], "{:?}", host.kind);
+            assert_eq!(
+                *asked.borrow(),
+                std::slice::from_ref(&want),
+                "{:?}",
+                host.kind
+            );
             // the shape, written out
             let (program, args) = want;
             match host.kind {
@@ -606,7 +830,9 @@ mod tests {
             matches!(&err, CoreError::Process(text) if !text.contains("not implemented")),
             "{err:?}"
         );
-        for secret in ["build-box", "cmd", "exit", "127.0.0.1"] {
+        // the exit code is the one thing it says; the program, its arguments and the host are not in it
+        assert!(err.to_string().contains("255"), "{err}");
+        for secret in ["build-box", "cmd", "/d", "/c", "127.0.0.1"] {
             assert!(!err.to_string().contains(secret), "{err}");
         }
         assert!(forwards.open.lock().unwrap().is_empty(), "nothing stored");
@@ -669,5 +895,57 @@ mod tests {
         svc.port_forward_stop("ssh:box", 8080).unwrap();
         assert!(running.ended());
         svc.port_forward_stop("ssh:box", 8080).unwrap();
+    }
+
+    /// The other process of `forward_dies_with_the_app`, started from this test binary: it holds one forward and waits to be
+    /// killed. Run on its own it does nothing.
+    #[cfg(windows)]
+    #[test]
+    fn forward_holder() {
+        let Some(dir) = std::env::var_os("AC_FORWARD_HOLDER") else {
+            return;
+        };
+        let forwards = forwards_of(ping, Duration::from_millis(200));
+        forwards.open(&ssh("build-box"), 8080).unwrap();
+        let pid = pid_of(&forwards, "ssh:build-box", 8080);
+        std::fs::write(Path::new(&dir).join("pid"), pid.to_string()).unwrap();
+        // the parent ends this process long before; no destructor of ours runs when it does
+        std::thread::sleep(Duration::from_secs(30));
+    }
+
+    // S-VM-12
+    // A forward ends with the app, also when the app does not get to run a destructor (a crash, `TerminateProcess`, the exit of
+    // the Tauri event loop): Windows closes the job with the last process that holds it, and the job kills what is in it. The
+    // "app" is a second process that holds a forward; it is killed from outside.
+    #[cfg(windows)]
+    #[test]
+    fn forward_dies_with_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = proc::cmd(std::env::current_exe().unwrap());
+        app.args([
+            "--exact",
+            "hosts::ports::tests::forward_holder",
+            "--nocapture",
+        ])
+        .env("AC_FORWARD_HOLDER", dir.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        let mut app = app.spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(dir.path().join("pid")) {
+                if let Ok(pid) = text.trim().parse() {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < until, "the app did not open its forward");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let forward = Alive::of(pid);
+        assert!(forward.running());
+
+        app.kill().unwrap();
+        app.wait().unwrap();
+        assert!(forward.ended(), "the forward outlived the app that held it");
     }
 }

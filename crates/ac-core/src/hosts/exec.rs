@@ -10,6 +10,9 @@
 //!   <command>`. ssh hands what follows the alias to the remote shell as one string, so `<command>` is every word
 //!   through [`sh_quote`], joined by spaces. The login shell of the host must be a POSIX one (sh, bash, dash, zsh): a
 //!   word with a backslash is refused.
+//!
+//! Two more builders serve the ports of a host (M11-T19, S-VM-12) and check a row the same way: [`ssh_forward_argv`] (an
+//! `ssh -L` that binds 127.0.0.1 only) and [`docker_port_argv`] (`docker port NAME`). Neither has a shell word.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -150,18 +153,69 @@ pub fn host_argv(
 }
 
 /// The program and arguments of the ssh process that carries port `remote` of an SSH host to port `local` of this
-/// computer (S-VM-12). The red stub of M11-T19.
-pub fn ssh_forward_argv(
-    _host: &Host,
-    _local: u16,
-    _remote: u16,
-) -> Result<(PathBuf, Vec<OsString>)> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// computer (S-VM-12): `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
+/// -o ExitOnForwardFailure=yes -N -L 127.0.0.1:<local>:127.0.0.1:<remote> -- ALIAS`. Nothing is started here (like
+/// [`host_argv`]); the caller starts it through `proc::cmd`, inside a job.
+///
+/// The forward is for this computer ONLY:
+/// - both ends are the literal `127.0.0.1`: an explicit bind address wins over the user's `GatewayPorts` (ssh(1), `-L`), so
+///   no other machine can reach the port. Never `-g`, never `GatewayPorts`, never `0.0.0.0`, `*` or `localhost` (a name that
+///   a hosts file or a resolver can send elsewhere);
+/// - a port is 1 to 65535: `0` asks ssh to pick one and prints it, which nobody here reads;
+/// - the first four options are those of [`host_argv`] (BatchMode: never a prompt; a link silent for 30 s ends ssh), then
+///   `ExitOnForwardFailure=yes` (ssh ends when the local port is taken instead of running with no forward) and `-N` (no
+///   remote command);
+/// - the row is checked again like in [`host_argv`]: only an SSH host, its `target` (never the id) through [`plain_name`],
+///   and `--` stands right before the alias.
+///
+/// ponytail: the remote end is `127.0.0.1`, so a service that listens on `[::1]` only is not reached; add a `[::1]` remote
+/// end only if someone has such a service. NOT PROVED: no `ssh -L` was run (PROTOCOLS "Remote hosts" answer 7).
+pub fn ssh_forward_argv(host: &Host, local: u16, remote: u16) -> Result<(PathBuf, Vec<OsString>)> {
+    if host.kind != HostKind::Ssh {
+        return Err(refuse("only an ssh host is forwarded"));
+    }
+    if local == 0 || remote == 0 {
+        return Err(refuse("a port is 1 to 65535"));
+    }
+    let alias = plain_name(host.target.as_deref())?;
+    let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
+    let argv = [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-N",
+        "-L",
+        &spec,
+        "--",
+        alias,
+    ];
+    let argv = argv.into_iter().map(OsString::from).collect();
+    Ok((PathBuf::from("ssh.exe"), argv))
 }
 
-/// The program and arguments that list the published ports of a Docker container (S-VM-12). The red stub of M11-T19.
-pub fn docker_port_argv(_host: &Host) -> Result<(PathBuf, Vec<OsString>)> {
-    Err(CoreError::Invalid("not implemented".into()))
+/// The program and arguments that list the published ports of a Docker container (S-VM-12): `docker port NAME`. The name
+/// is checked again like the one of `docker exec` in [`host_argv`] (only a Docker host, its `target`, [`plain_name`] and no
+/// `@`), so it cannot be a docker option. NOT PROVED: Docker is not installed on the machine of the spike (PROTOCOLS "Remote
+/// hosts" answer 6); the form is the documented one.
+pub fn docker_port_argv(host: &Host) -> Result<(PathBuf, Vec<OsString>)> {
+    if host.kind != HostKind::Docker {
+        return Err(refuse("only a container has published ports"));
+    }
+    let name = plain_name(host.target.as_deref())?;
+    if name.contains('@') {
+        return Err(refuse("a container name has no '@'"));
+    }
+    Ok((
+        PathBuf::from("docker"),
+        ["port", name].into_iter().map(OsString::from).collect(),
+    ))
 }
 
 /// Host rows of every remote kind, in the shape `HostService` stores them, and the table of awkward arguments (for
