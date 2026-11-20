@@ -1154,6 +1154,56 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
   - Still open: why the first Enter after a long paste is lost (P2 works around it); the prompt that the test pastes into a
     Codex lead still needs a second Enter (the app writes none); a Codex update prompt answered from the app was not measured.
 
+  Review round 1 of 20/11/2026 (code review APPROVE with should-fix, security review CHANGES; lead's list S1-S6, C1-C4, C6, C7,
+  C9; C5/S7 and C8 skipped by the lead's decision, the `is_title_reply` shape and the TOML text scan keep their `ponytail`
+  notes). One commit per logical fix, each with its offline test written and seen red first (red lines below):
+  - `77712fdd` S1: a task whose first non-space character is `!` (shell mode) or `/` (slash command) is pasted as `Task: ...`
+    for both agents, never refused (`shield_task`, in `WorkerStartup::advance`, the one place both agents' tasks pass through).
+    Red: `a_task_that_starts_like_a_command_is_pasted_with_a_label_for_both_agents` (left `["ESC[200~!del xESC[201~"]`, right
+    `["ESC[200~Task: !del xESC[201~"]`). Other first characters with a meaning in a TUI (`&`, `#`, `@`) are not covered.
+    C1, C2: readiness is the latest state of the tracker's parse (`WorkerStartup::codex_state`, called from `process_codex`),
+    not a byte match on `state=idle[:app=codex]`, and a later `working` or `blocked` takes it back (the idle latch and the byte
+    scan buffer are gone). Red: `codex_readiness_is_the_latest_state_the_tracker_parsed` (left `None`, right `Some(Idle)`,
+    against a stub of the new method), `a_working_or_blocked_state_after_an_idle_takes_the_readiness_back` ("idle and quiet": left 0, right 1).
+    S2: the P2 extra CR only while the latest state is idle and nothing but idle came since the task's CR (a blocked OSC, alone or
+    followed by an idle in one read, `done`, any other state: never). Red: `a_codex_task_that_is_not_taken_up_gets_one_more_enter`
+    ("blocked: [paste, CR, CR]", left 3, right 2). C7: the same test runs a second task through the worker; without
+    `self.retried = false` at the CR it is red ("one more Enter for the second task", left 5, right 6; mutation run).
+  - `42359c54` C3: `roster` let NeedsPermission through the Starting override of a worker that has not been handed its task, so
+    a Codex that never says idle reads `needs_you` to the lead (roster and `team_wait`). Red:
+    `a_codex_worker_that_never_says_idle_shows_the_lead_that_it_needs_you` (left "running", right "needs_you"; mutation run
+    red too). New test seam `TerminalRuntime::test_starting_worker`.
+  - `923a3f94` S3: a `.cmd`/`.bat` program (any case, also one that `resolve` found) is not started with an argument that holds
+    `& | < > ^ % !` (cmd.exe reads the line again, BatBadBut): the error is the notice key `notice.launch_arg_refused` (new, vi and
+    en); agent terminals (not shells) get `NoDefaultCurrentDirectoryInExePath=1`, replacing a value of the user's launch settings.
+    S5: `proc::resolve_in` skips empty and relative PATH entries; a bare name in `claude_path`/`codex_path` goes through `pty_program`.
+    C6: `start` builds its spec in the seam `pty_spec`. Red: `a_batch_program_is_not_started_with_an_argument_cmd_would_read_as_a_command`
+    (`unwrap_err()` on an `Ok`), `an_agent_terminal_never_looks_in_its_own_folder_for_programs` (left `[("nodefaultcurrentdirectoryinexepath",
+    "0")]`, right `[("NoDefaultCurrentDirectoryInExePath", "1")]`), `the_pty_is_given_the_program_the_core_resolves` (left
+    `"codex.cmd"`; without the `pty_program` call left `"codex"`), `resolve_in_skips_empty_and_relative_path_entries` (left
+    `Some("Cargo.toml")`, right `None`). Extra files: `proc.rs`, `ui/src/i18n/{en,vi}.ts`, `group.notice.test.ts`.
+  - `6ed3ecf8` C4: the `notice.team_codex_own_server` notice is raised once per session (`SessionService::has_notice`, an extra file).
+    Red: `a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own` ("one notice for two more launches", left 3, right 1).
+    S6: `read_small` looks at `symlink_metadata` and reads a regular file only, never a symlink or a reparse point; NO RED LINE:
+    this account may not create a link (os error 1314), so `a_codex_config_that_is_a_link_is_not_read` prints a skip for the
+    link and proves only that a regular file is still read; a junction or a link on a parent folder is not checked.
+    C9: that lead test points `CODEX_HOME` at a temp folder through `agents_launch.codex.env`.
+  - S4 (this commit): the comment of `launch::worker_mode` no longer says workers "never ask less than their lead". ONE live run,
+    `terminal_s4_an_ask_codex_worker_asks_before_it_writes_a_file`: a Codex worker started with `-a on-request -s read-only`
+    (read from the wrapper's log) under a lead in Ask was told to run `echo x > f.txt`: Codex took the task (`working` 2.4 s
+    after the paste) and declined by itself ("I can't execute that exact command in this read-only workspace ... the
+    filesystem permissions prohibit"), its turn ended at t+19.1 s, no `blocked` OSC 7501 (it did not ask), and `f.txt` never
+    existed (polled every 200 ms for the 240 s of the run, and 3 s after). The run's folders were trusted by the wrapper's
+    `projects` override and the update prompt was off; the modification time of the Codex config (never its content), before the
+    run and after the CLIs ended: `~/.codex/config.toml` 2026-11-20T01:19:49.037789400Z and 2026-11-20T01:19:49.037789400Z,
+    `$CODEX_HOME/config.toml` 2026-11-20T06:05:42.641095300Z and 2026-11-20T06:05:42.641095300Z: equal. The test as run
+    failed its own last assert (it never registered the needle `f.txt`, so it waited the 240 s and called the outcome unknown);
+    the needle is registered now and the test was not run again (one live run, and Codex's screen said "weekly 6% left"). Cost:
+    Codex 26.9K in / 64 out tokens; Claude none (an idle lead).
+  - Checks after the round: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`,
+    the lib tests `team::` and `sessions::`, `terminal_runtime`, `team_hooks`, `team_service`, the UI typecheck and i18n tests, and
+    `node scripts/traceability.mjs --check`: see the report of the round.
+
   ```text
 live_team: case 1 PASS: Claude terminal lead nautilus (haiku, mode Ask, --permission-mode manual) created Claude terminal worker w1 = nautilus-w1 on branch team/nautilus/1-allow-file through the endpoint (call ended ok: Some(true)); its last words "RESULT state=done message=done"
 live_team: case 2 PASS: SessionStart (state Starting -> WaitingInput), UserPromptSubmit (the task is the transcript's UserMessage; state Working), Stop (AssistantText "done"; state WaitingInput): Starting@13.7s -> WaitingInput@15.8s -> Working@17.7s -> WaitingInput@22.6s

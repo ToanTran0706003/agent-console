@@ -102,7 +102,12 @@ pub fn curl_path(system_root: &Path) -> PathBuf {
     PathBuf::from(root).join("System32").join("curl.exe")
 }
 
-/// Workers never ask less than their lead and never receive Bypass.
+/// Workers never receive Bypass, and a worker never gets more room to change things than its lead's mode gives.
+/// That is not the same as asking as often: Ask is each agent's own idea of asking. A Codex terminal worker in Ask runs
+/// `-a on-request -s read-only` (M10-T27, [`codex_terminal_policy`]), so it reads and runs read-only commands without
+/// asking, which a Claude lead in Ask would have asked about; a write, an edit or a command the read-only sandbox refuses
+/// is refused or has to ask the user (live, M10-T27 review S4: told to run `echo x > f.txt`, Codex declined it and no
+/// file was written).
 /// Codex AcceptEdits runs sandboxed commands without asking, so it requires
 /// a Codex AcceptEdits lead or a Bypass lead. Read-only requests use the agent's
 /// strict mode regardless of the lead's mode.

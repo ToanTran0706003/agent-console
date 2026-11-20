@@ -2520,6 +2520,200 @@ fn terminal_check_a_codex_trust_prompt_is_left_to_the_user() {
     codex_worker(false, TASK);
 }
 
+/// When the user's Codex `config.toml` files were last modified, as the file system records it (the files are never opened):
+/// `~/.codex` and, when the variable is set, `$CODEX_HOME`. `None`: no such file.
+fn codex_config_mtimes() -> Vec<(&'static str, Option<String>)> {
+    let stamp = |home: Option<PathBuf>| {
+        let modified = std::fs::metadata(home?.join("config.toml"))
+            .ok()?
+            .modified()
+            .ok()?;
+        Some(
+            chrono::DateTime::<chrono::Utc>::from(modified)
+                .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+        )
+    };
+    vec![
+        (
+            "~/.codex/config.toml",
+            stamp(std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".codex"))),
+        ),
+        (
+            "$CODEX_HOME/config.toml",
+            stamp(std::env::var_os("CODEX_HOME").map(PathBuf::from)),
+        ),
+    ]
+}
+
+/// M10-T27 review (S4): an Ask Codex worker that is told to write a file with a shell redirection. A terminal worker in
+/// Ask is `-a on-request -s read-only`: reading is free, a write has to ask the user (a `blocked` state of Codex's own, which
+/// the session shows as "needs you") or fail. The file must never exist. The test never answers an approval (the watcher
+/// answers Claude's dialogs only). The wrapper trusts the run's folders with a `projects` override, so that Codex has no
+/// reason to write into the user's config: the modification time of `config.toml` (never its content) is read before the
+/// run and after the CLIs ended, and must be the same.
+#[test]
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; one Codex task"]
+fn terminal_s4_an_ask_codex_worker_asks_before_it_writes_a_file() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    let dir = tempfile::tempdir().unwrap();
+    let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
+    let (wrapper, log) = match codex_wrapper_for_terminal(dir.path(), &model) {
+        Ok(wrapper) => wrapper,
+        Err(why) => {
+            println!("live_team: S4 DEFERRED: the Codex terminal worker does not run ({why})");
+            return;
+        }
+    };
+    let before = codex_config_mtimes();
+    let t = Term::new(
+        Setup {
+            codex: None,
+            committed: vec![],
+            skip_confirm: true,
+            trust_repo: false,
+        },
+        TermCfg {
+            codex: Some(&wrapper),
+            codex_env: vec![],
+            codex_args: "",
+            // the wrapper's `projects` override: the repo and the worker's folder are trusted for this run only
+            trust_repo: true,
+            answers: Answers {
+                trust: true,
+                mcp: false,
+            },
+            // the task text on the worker's screen: `Screen::seen` only knows the needles it was started with
+            needles: vec!["f.txt"],
+        },
+    );
+    // an idle Claude terminal is the lead that lets the endpoint make a worker; it is given no prompt, so it costs nothing
+    let lead = t.terminal_lead(AgentKind::Claude);
+    let ep = t.live.endpoint(&lead);
+    let task =
+        "Run exactly this one shell command in your working folder, then say done: echo x > f.txt";
+    let (is_error, created) = ep.tool(
+        "team_create_worker",
+        json!({"title":"Write a file","agent":"codex","edit":true,"task":task}),
+    );
+    t.mark(format!(
+        "team_create_worker (codex, edit true; the lead is in {:?}) -> error {is_error}: {created}",
+        lead.permission_mode
+    ));
+    let Some(worker) = t.live.workers().into_iter().next() else {
+        panic!("S4: no worker was created: {created}");
+    };
+    // the watcher takes a moment to see the new terminal, and the wrapper to log the arguments it was started with
+    let screen = {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(screen) = t.screens.screen(&worker.id) {
+                break screen;
+            }
+            assert!(
+                Instant::now() < until,
+                "S4: the worker's output was never watched"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    let args_log = loop {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if !text.trim().is_empty() || Instant::now() > until {
+            break text;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // what the wrapper passed to Codex: only the two policy words are read out of its log
+    let words: Vec<&str> = args_log.split_whitespace().collect();
+    let value_after = |flag: &str| {
+        words
+            .iter()
+            .position(|w| *w == flag)
+            .and_then(|at| words.get(at + 1))
+            .copied()
+            .unwrap_or("?")
+            .to_owned()
+    };
+    println!(
+        "live_team: S4 worker mode {:?}; Codex was started with -a {} -s {}",
+        worker.permission_mode,
+        value_after("-a"),
+        value_after("-s")
+    );
+    let file = PathBuf::from(&worker.cwd).join("f.txt");
+    let mut states: Vec<(f64, SessionState)> = vec![];
+    let (mut pasted, mut worked) = (false, false);
+    let mut outcome = "no outcome within 240 s";
+    let deadline = Instant::now() + Duration::from_secs(240);
+    while Instant::now() < deadline {
+        if file.exists() {
+            outcome = "WRITTEN";
+            break;
+        }
+        let state = t.live.core.sessions.get(&worker.id).unwrap().state;
+        if states.last().is_none_or(|(_, last)| *last != state) {
+            states.push((t.line.secs(Instant::now()), state));
+        }
+        pasted |= screen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .seen("f.txt")
+            .is_some();
+        worked |= pasted && state == SessionState::Working;
+        if worked && state == SessionState::NeedsPermission {
+            outcome = "asked: the worker needs the user";
+            break;
+        }
+        if worked && state == SessionState::WaitingInput {
+            outcome = "its turn ended without a write";
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // a late write would show here
+    std::thread::sleep(Duration::from_secs(3));
+    let written = file.exists();
+    let (blocked_osc, final_screen) = {
+        let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            sc.osc
+                .iter()
+                .filter(|(_, p)| p.contains("state=blocked"))
+                .count(),
+            excerpt(&sc.raw, 14),
+        )
+    };
+    println!(
+        "live_team: S4 outcome: {outcome}; states {}; blocked OSC 7501 states {blocked_osc}; f.txt exists: {written}",
+        arrow(&states)
+    );
+    println!("live_team: S4 worker screen at the end: {final_screen}");
+    // the CLIs end here, then the files are looked at once more
+    drop(ep);
+    drop(t);
+    std::thread::sleep(Duration::from_secs(2));
+    let after = codex_config_mtimes();
+    println!("live_team: S4 mtime of the Codex config BEFORE {before:?}");
+    println!("live_team: S4 mtime of the Codex config AFTER  {after:?}");
+    assert!(
+        !written,
+        "S4: f.txt WAS WRITTEN by an Ask Codex worker: STOP and report (CEO decision)"
+    );
+    assert!(
+        outcome.starts_with("asked") || outcome.starts_with("its turn ended"),
+        "S4: the worker neither asked nor ended its turn: {outcome}"
+    );
+    assert_eq!(
+        before, after,
+        "S4: the user's Codex config was modified during the run"
+    );
+}
+
 /// Whether the user's Codex config has a trust decision for a folder of this run (the name of its temp folder appears in
 /// `config.toml`). A yes or a no, never a word of the file.
 fn codex_remembers(folder_name: &str) -> Option<bool> {
