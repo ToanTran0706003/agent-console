@@ -16,6 +16,50 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const flush = () => act(async () => { await Promise.resolve(); });
 
+test("CPU history preserves spikes while RAM history keeps bucket averages", async () => {
+  const api = new FakeApi();
+  const sample = api.seed.monitorSnapshots[0]!.sample!;
+  api.seed.monitorHistory.local = Array.from({ length: 720 }, (_, i) => ({ ...sample, cpu_pct: i === 359 ? 100 : 0, ram_used_mb: i % 2 ? sample.ram_total_mb : 0 }));
+  renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
+  await flush();
+  const charts = screen.getAllByRole("img");
+  const ys = (chart: HTMLElement) => chart.querySelector("polyline")!.getAttribute("points")!.split(" ").map(point => Number(point.split(",")[1]));
+  expect(Math.min(...ys(charts[0]!))).toBe(1);
+  expect(Math.min(...ys(charts[1]!))).toBeGreaterThan(1);
+});
+
+test("pending history, info and sessions show their own loading copy without an empty state", async () => {
+  const api = new FakeApi();
+  let history!: (value: typeof api.seed.monitorHistory[string]) => void;
+  let info!: (value: typeof api.seed.localHostInfo) => void;
+  let sessions!: (value: typeof api.seed.monitorSessions) => void;
+  vi.spyOn(api, "monitorHistory").mockImplementation(() => new Promise(resolve => { history = resolve; }));
+  vi.spyOn(api, "hostInfo").mockImplementation(() => new Promise(resolve => { info = resolve; }));
+  vi.spyOn(api, "monitorSessions").mockImplementation(() => new Promise(resolve => { sessions = resolve; }));
+  renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
+  await flush();
+  expect(screen.queryByText("Chưa có số liệu tài nguyên của phiên.")).toBeNull();
+  expect(screen.getByText("Đang tải số liệu tài nguyên của phiên…")).toBeInTheDocument();
+  expect(screen.getByText("Đang tải lịch sử…")).toBeInTheDocument();
+  expect(screen.getByText("Đang tải thông tin máy…")).toBeInTheDocument();
+  await act(async () => { history(api.seed.monitorHistory.local!); info(api.seed.localHostInfo); sessions([]); });
+  expect(screen.getByText("Chưa có số liệu tài nguyên của phiên.")).toBeInTheDocument();
+  expect(screen.queryByText("Đang tải thông tin máy…")).toBeNull();
+});
+
+test("RAM and swap always use GB with one decimal", async () => {
+  const api = new FakeApi();
+  api.seed.monitorSnapshots[0]!.sample!.ram_used_mb = 1536;
+  api.seed.monitorSnapshots[0]!.sample!.ram_total_mb = 32768;
+  api.seed.monitorSnapshots[0]!.sample!.swap_used_mb = 0;
+  api.seed.monitorSnapshots[0]!.sample!.swap_total_mb = 512;
+  renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
+  await flush();
+  expect(screen.getByText("1,5/32,0 GB")).toBeInTheDocument();
+  expect(screen.getByText("0,0/0,5 GB")).toBeInTheDocument();
+  expect(screen.getByText("32,0 GB")).toBeInTheDocument();
+});
+
 // S-VM-3
 test("top sessions use store titles, sort by RAM, exclude other hosts and missing sessions, and cap at five", async () => {
   const api = new FakeApi();
@@ -30,9 +74,9 @@ test("top sessions use store titles, sort by RAM, exclude other hosts and missin
   const rows = within(list).getAllByRole("listitem");
   expect(rows).toHaveLength(5);
   expect(rows.map(row => row.textContent)).toEqual([
-    "Store title 3RAM 600 MB · CPU 4%", "Store title 1RAM 500 MB · CPU 2%",
-    "Store title 5RAM 400 MB · CPU 6%", "Store title 2RAM 300 MB · CPU 3%",
-    "Store title 4RAM 200 MB · CPU 5%",
+    "Store title 3CPU 4% · RAM 600 MB", "Store title 1CPU 2% · RAM 500 MB",
+    "Store title 5CPU 6% · RAM 400 MB", "Store title 2CPU 3% · RAM 300 MB",
+    "Store title 4CPU 5% · RAM 200 MB",
   ]);
   act(() => useSessions.getState().upsert({ ...base, id: "usage-3", host_id: "local", title: "Renamed in store" }));
   expect(rows[0]).toHaveTextContent("Renamed in store");
@@ -81,8 +125,8 @@ test("per-core bars, all disks, rates, uptime, local info and history on open", 
   await flush();
   const panel = screen.getByRole("dialog", { name: "Desktop" });
   expect(within(panel).getAllByRole("meter")).toHaveLength(3);
-  expect(within(panel).getByText("C: · 180/512 GB")).toBeInTheDocument();
-  expect(within(panel).getByText("D: · 650/1.024 GB")).toBeInTheDocument();
+  expect(within(panel).getByText("C: 180/512 GB")).toBeInTheDocument();
+  expect(within(panel).getByText("D: 650/1.024 GB")).toBeInTheDocument();
   expect(panel).toHaveTextContent("1 KB/s");
   expect(panel).toHaveTextContent("1 ngày 1 giờ 1 phút");
   expect(panel).toHaveTextContent(api.seed.localHostInfo.os);
@@ -134,7 +178,7 @@ test("disk free and total round to one decimal", async () => {
   api.seed.monitorSnapshots[0]!.disks = [{ mount: "C:", free_gb: 178.123, total_gb: 512.678 }];
   renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
   await flush();
-  expect(screen.getByText("C: · 178,1/512,7 GB")).toBeInTheDocument();
+  expect(screen.getByText("C: 178,1/512,7 GB")).toBeInTheDocument();
 });
 
 // S-VM-5
@@ -145,7 +189,7 @@ test("local info includes kernel, WSL limits and Docker engine resources when pr
   api.seed.localHostInfo.docker = { engine_cpus: 6, engine_mem_mb: 4096, containers: [] };
   renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
   await flush();
-  for (const [label, value] of [["Kernel", "test-kernel"], ["Bộ nhớ .wslconfig", "8.192 MB"], ["Bộ xử lý .wslconfig", "4"], ["Swap .wslconfig", "2.048 MB"], ["CPU Docker engine", "6"], ["Bộ nhớ Docker engine", "4.096 MB"]]) {
+  for (const [label, value] of [["Kernel", "test-kernel"], ["Bộ nhớ .wslconfig", "8,0 GB"], ["Bộ xử lý .wslconfig", "4"], ["Swap .wslconfig", "2,0 GB"], ["CPU Docker engine", "6"], ["Bộ nhớ Docker engine", "4,0 GB"]]) {
     expect(screen.getByText(label!).nextElementSibling).toHaveTextContent(value!);
   }
 });
@@ -166,7 +210,7 @@ test("stopped host suppresses even stale CPU, disks and history numbers", async 
   renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
   await flush();
   const panel = screen.getByRole("dialog");
-  expect(panel).toHaveTextContent("đã dừng");
+  expect(panel).toHaveTextContent("Máy này đã dừng, ứng dụng không tự khởi động nó.");
   expect(within(panel).queryByRole("meter")).toBeNull();
   expect(within(panel).queryByRole("img")).toBeNull();
   expect(panel).not.toHaveTextContent(/CPU|GB|%/);
@@ -177,6 +221,6 @@ test.each(["unknown", "unreachable"] as const)("%s host suppresses stale numbers
   api.seed.monitorSnapshots[0]!.state = state;
   renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
   await flush();
-  expect(screen.getByRole("dialog")).toHaveTextContent("—");
+  expect(screen.getByRole("dialog")).toHaveTextContent("Không đọc được số liệu của máy này.");
   expect(screen.queryByRole("meter")).toBeNull();
 });

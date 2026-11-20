@@ -877,12 +877,12 @@ Event `team-changed: TeamView`. TS:
 - A Split view pane of a lead shows the same counts.
 - Create dialog, team on, the project already has a running team: `create.otherTeam` "Dự án này đang có 1 nhóm khác chạy".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-14` `lead_card_counts`;
   - `worker_rows_collapse_over_three`;
   - `split_pane_counts`;
   - `second_team_in_project_warns`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/sidebar src/features/grid src/features/create`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/sidebar src/features/grid src/features/create`; `npm run check`.
 
 ### Task M10-T20 (L/R, live, costs tokens): Live chat team
 

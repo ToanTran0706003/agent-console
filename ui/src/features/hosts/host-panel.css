@@ -2,6 +2,8 @@
 .host-panel { display: grid; gap: 16px; font-variant-numeric: tabular-nums; }
 .host-panel h3, .host-panel p { margin: 0; }
 .host-panel section { display: grid; gap: 8px; }
+.host-panel .host-history { min-height: 192px; align-content: start; }
+.host-panel .host-top-sessions { min-height: 160px; align-content: start; }
 .host-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin: 0; }
 .host-panel dt { color: var(--muted-foreground); }
 .host-panel dd { margin: 0; overflow-wrap: anywhere; }

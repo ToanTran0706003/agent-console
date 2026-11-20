@@ -371,7 +371,7 @@ export function defaultSeed(): Seed {
         net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
       },
       {
-        host_id: "wsl:Ubuntu-22.04", state: "stopped", sample: null, per_core: [], disks: [],
+        host_id: "wsl:Ubuntu", state: "stopped", sample: null, per_core: [], disks: [],
         net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
       },
     ],

@@ -33,17 +33,25 @@ test("maps distro to monitor id, shows CPU/RAM and info opens panel", async () =
 test.each(["stopped", "unknown", "unreachable"] as const)("%s row has no stale percentages", async state => {
   await setup(state);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
-  expect(row).toHaveTextContent(state === "stopped" ? "đã dừng" : "—");
+  expect(row).toHaveTextContent(state === "stopped" ? "đã dừng" : "không có số liệu");
   expect(row).not.toHaveTextContent(/%/);
   expect(row).toHaveAccessibleName(`Ubuntu · 0 phiên · ${state === "stopped" ? "đã dừng" : "không có số liệu"}`);
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Ubuntu" }));
-  if (state === "stopped") expect(within(screen.getByRole("dialog")).getByText("đã dừng")).toBeInTheDocument();
+  if (state === "stopped") expect(within(screen.getByRole("dialog")).getByText("Máy này đã dừng, ứng dụng không tự khởi động nó.")).toBeInTheDocument();
   await act(async () => { await Promise.resolve(); });
 });
 test("one host keeps the full Hosts section hidden", async () => {
   const { view } = await setup();
   act(() => useHosts.setState({ hosts: useHosts.getState().hosts.slice(0, 1) }));
   expect(view.container).toBeEmptyDOMElement();
+});
+
+test("compact single-host chip has no info button", async () => {
+  renderWithApi(<HostsSection compact />);
+  act(() => useHosts.setState({ hosts: [{ id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null }] }));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Thông tin máy Desktop" })).toBeNull();
 });
 
 // S-VM-7
