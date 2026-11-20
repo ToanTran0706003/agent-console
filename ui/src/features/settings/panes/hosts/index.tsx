@@ -1,38 +1,152 @@
-import type { SettingsPane } from "../../registry";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../../../bindings/Host";
+import type { Preflight } from "../../../../bindings/Preflight";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { useHosts } from "../../../../state/hosts";
 import { Icon } from "../../../../ui/Icon";
 import type { SectionProps } from "../../controls";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../registry";
 
-/** One row per host, as the account rows: name, its kind as the description, its state as a badge (Settings audit, finding 11). */
+type AddKind = "ssh" | "docker";
+type Run = (action: () => Promise<void>) => void;
+
+const failureKeys = {
+  no_work_root: "vm21.failure.noWorkRoot",
+  timeout: "vm21.failure.timeout",
+  unreachable: "vm21.failure.unreachable",
+  bad_output: "vm21.failure.badOutput",
+  work_missing: "vm21.failure.workMissing",
+  no_git: "vm21.failure.noGit",
+  no_tmux: "vm21.failure.noTmux",
+} as const;
+
+function HostCheck({ result }: { result: Preflight }) {
+  const t = useT();
+  const reason = result.reason;
+  const failure = reason && Object.hasOwn(failureKeys, reason)
+    ? failureKeys[reason as keyof typeof failureKeys] : "vm21.failure.unknown";
+  const tools = [["Git", result.git], ["Claude", result.claude], ["Codex", result.codex], ["tmux", result.tmux]] as const;
+  return <div role="status">
+    <strong>{t(result.ok ? "vm21.ready" : failure)}</strong>
+    {result.reachable && <div className="settings-description">
+      {tools.map(([tool, version]) => <div key={tool}>{t("vm21.toolVersion", { tool, version: version ?? t("vm21.missing") })}</div>)}
+      {result.free_disk_gb !== null && t("vm21.freeDisk", { free: result.free_disk_gb })}
+    </div>}
+  </div>;
+}
+
+function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run }) {
+  const api = useApi();
+  const t = useT();
+  const [folder, setFolder] = useState(host.work_root ?? "");
+  const [check, setCheck] = useState<Preflight>();
+  useEffect(() => { setFolder(host.work_root ?? ""); }, [host.work_root]);
+  useEffect(() => { setCheck(undefined); }, [host.work_root, host.enabled]);
+
+  function replaceHost(updated: Host) {
+    useHosts.setState(state => ({ hosts: state.hosts.map(item => item.id === updated.id ? updated : item) }));
+  }
+  if (host.kind === "local") return <SettingsRow label={host.name} description={t("settings.hosts.localDescription")}>
+    <span className="badge badge-outline">{t("settings.hosts.enabled")}</span>
+  </SettingsRow>;
+
+  const folderChanged = folder !== (host.work_root ?? "");
+  return <div role="group" aria-label={host.name}>
+    <SettingsRow label={host.name} description={t(`vm21.kind.${host.kind}`)}>
+      <label><input type="checkbox" className="checkbox" checked={host.enabled} disabled={busy} onChange={e => {
+        const enabled = e.currentTarget.checked;
+        run(async () => replaceHost(await api.hostUpdate(host.id, { enabled })));
+      }} /> {t("settings.hosts.enabled")}</label>
+    </SettingsRow>
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (folderChanged) run(async () => replaceHost(await api.hostUpdate(host.id, { work_root: folder || null })));
+    }}>
+      <SettingsRow label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")}>
+        <input aria-label={t("vm21.workFolder")} value={folder} disabled={busy} onChange={e => setFolder(e.currentTarget.value)} />
+        <button type="submit" className="btn btn-outline btn-sm" disabled={busy || !folderChanged}>{t("vm21.saveFolder")}</button>
+      </SettingsRow>
+    </form>
+    <SettingsRow label={t("vm21.preflight")} description={t("vm21.preflightDescription")}>
+      {check && <HostCheck result={check} />}
+      <button type="button" className="btn btn-outline btn-sm" disabled={busy}
+        onClick={() => run(async () => { setCheck(await api.hostPreflight(host.id)); })}>{t("vm21.checkHost")}</button>
+      <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => run(async () => {
+        await api.hostRemove(host.id);
+        useHosts.setState(state => ({ hosts: state.hosts.filter(item => item.id !== host.id) }));
+      })}>{t("vm21.removeHost")}</button>
+    </SettingsRow>
+  </div>;
+}
+
 export function HostsSection({ visible }: SectionProps) {
   const api = useApi();
   const t = useT();
-  const [hosts, setHosts] = useState<Host[]>([]);
+  const hosts = useHosts(state => state.hosts);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  const [picker, setPicker] = useState<{ kind: AddKind; targets: string[] }>();
+  const [target, setTarget] = useState("");
   useEffect(() => {
     let live = true;
-    api.hostsList().then(h => { if (live) setHosts(h); }, e => { if (live) setError(errorText(e)); });
+    api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(errorText(e)); });
     return () => { live = false; };
   }, [api]);
-  const detect = async () => {
-    setPending(true);
-    try { const found = await api.hostsDetect(); setHosts(found); useHosts.setState({ hosts: found }); setError(""); }
-    catch (e) { setError(errorText(e)); }
-    finally { setPending(false); }
+
+  const run: Run = action => {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    setError("");
+    void action().catch(e => setError(errorText(e))).finally(() => { active.current = false; setBusy(false); });
   };
-  return <SettingsGroup title={t("settings.hosts.detected")} action={visible("hosts.detect") && <button type="button" className="btn btn-outline btn-sm" data-row="hosts.detect" data-settings-section="hosts.detect" data-settings-search-title={t("settings.a.detect")} disabled={pending} aria-busy={pending} onClick={() => void detect()}><Icon name="refresh" />{t("settings.a.detect")}</button>}>
-    {visible("hosts.list") && <div data-row="hosts.list" data-settings-section="hosts.list" data-settings-search-title={t("settings.hosts.list")}>
-      {hosts.map(h => <SettingsRow key={h.id} label={h.name} description={t(h.kind === "local" ? "settings.hosts.localDescription" : "settings.hosts.wslDescription")}>
-        <span className="badge badge-outline">{t(h.kind === "local" ? "settings.hosts.enabled" : "settings.hosts.unsupported")}</span>
-      </SettingsRow>)}
+  const pick = (kind: AddKind) => run(async () => {
+    const candidates = kind === "ssh"
+      ? await api.sshAliases()
+      : (await api.hostInfo("local")).docker?.containers.map(container => container.name) ?? [];
+    const configured = new Set(useHosts.getState().hosts.map(host => host.id));
+    setPicker({ kind, targets: candidates.filter(name => !configured.has(`${kind}:${name}`)) });
+    setTarget("");
+  });
+
+  return <SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
+    <button type="button" className="btn btn-outline btn-sm" data-row="hosts.detect"
+      data-settings-section="hosts.detect" data-settings-search-title={t("settings.a.detect")} disabled={busy}
+      onClick={() => run(async () => useHosts.setState({ hosts: await api.hostsDetect() }))}>
+      <Icon name="refresh" />{t("settings.a.detect")}
+    </button>}>
+    {visible("hosts.list") && <div data-row="hosts.list" data-settings-section="hosts.list"
+      data-settings-search-title={t("settings.hosts.list")} aria-busy={busy}>
+      {hosts.map(host => <HostSettings key={host.id} host={host} busy={busy} run={run} />)}
+      <SettingsRow label={t("vm21.addHost")} description={t("vm21.addDescription")}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => pick("ssh")}>{t("vm21.addSsh")}</button>
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => pick("docker")}>{t("vm21.addDocker")}</button>
+      </SettingsRow>
+      {picker && <form onSubmit={e => {
+        e.preventDefault();
+        if (!target) return;
+        run(async () => {
+          const added = picker.kind === "ssh" ? await api.hostsAddSsh(target) : await api.hostsAddDocker(target);
+          useHosts.setState(state => ({ hosts: [...state.hosts.filter(h => h.id !== added.id), added] }));
+          setPicker(undefined);
+        });
+      }}>
+        <SettingsRow label={t(picker.kind === "ssh" ? "vm21.sshAlias" : "vm21.runningContainer")}
+          description={t(picker.targets.length ? "vm21.selectHost" : picker.kind === "ssh" ? "vm21.noSsh" : "vm21.noDocker")}>
+          {picker.targets.length > 0 && <select aria-label={t(picker.kind === "ssh" ? "vm21.sshAlias" : "vm21.runningContainer")}
+            value={target} disabled={busy}
+            onChange={e => setTarget(e.currentTarget.value)}>
+            <option value="">{t("vm21.selectOption")}</option>
+            {picker.targets.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>}
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !target}>{t("vm21.addHost")}</button>
+        </SettingsRow>
+      </form>}
     </div>}
     {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
   </SettingsGroup>;
@@ -42,7 +156,7 @@ export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
-    { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "settings.hosts.localDescription", keywords: ["WSL", "local"] },
+    { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "vm21.workFolderDescription", keywords: ["WSL", "local", "SSH", "Docker"] },
     { id: "hosts.detect", titleKey: "settings.a.detect", keywords: ["detect", "phát hiện"] },
   ],
   Component: HostsSection,

@@ -175,7 +175,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại + Terminal nhanh (review bảo mật)
 - [x] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1) (review bảo mật)
 - [x] M11-T20 Mở trong VS Code Remote (review bảo mật); Terminal nhanh thuộc T18
-- [ ] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
+- [x] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
 - [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng
 - [ ] M11-T23 Worker chạy trên máy chủ của phiên chính, nhận vào theo tải máy chủ đó
 - [ ] M11-T24 Test chạy thật (AC_LIVE) trên WSL Ubuntu + Docker, ngân sách CPU, đóng milestone
