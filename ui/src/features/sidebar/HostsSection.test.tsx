@@ -48,7 +48,7 @@ test("one host keeps the full Hosts section hidden", async () => {
 
 test("compact single-host chip has no info button", async () => {
   renderWithApi(<HostsSection compact />);
-  act(() => useHosts.setState({ hosts: [{ id: "local", kind: "local", name: "Desktop", distro: null, enabled: true }] }));
+  act(() => useHosts.setState({ hosts: [{ id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null }] }));
   await act(async () => { await Promise.resolve(); });
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Thông tin máy Desktop" })).toBeNull();
