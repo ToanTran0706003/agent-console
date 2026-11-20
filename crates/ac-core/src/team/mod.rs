@@ -956,7 +956,12 @@ impl TeamService {
             }
         };
         self.lock().live.insert(lead.id.clone());
+        // At most once per session: a lead that starts again (a wake, a restart) was told already.
         if lead.agent == AgentKind::Codex
+            && !self
+                .sessions
+                .has_notice(&lead.id, CODEX_OWN_SERVER)
+                .unwrap_or(false)
             && codex_config_names_ac_team(Path::new(&lead.cwd), self.codex_user_dir().as_deref())
         {
             let _ = self.sessions.append_event(
@@ -2921,10 +2926,22 @@ fn toml_names_ac_team(text: &str) -> bool {
     false
 }
 
-/// A file that is read whole, as text, or not at all: not a folder, a pipe or a device (opening a pipe can block), and
+/// A file that is read whole, as text, or not at all: a regular file, not a folder, a pipe or a device (opening a pipe can
+/// block), not a symlink or any other reparse point (it may lead anywhere: to a pipe, or to a file of another folder), and
 /// not bigger than [`MCP_JSON_MAX`].
 fn read_small(path: &Path) -> Option<String> {
-    std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(windows)]
+    let reparse = {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    };
+    #[cfg(not(windows))]
+    let reparse = false;
+    if !meta.file_type().is_file() || reparse {
+        return None;
+    }
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .ok()?
@@ -3271,6 +3288,18 @@ mod tests {
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
+        // The Codex home of this test is a folder of its own, through the launch settings (the first place `codex_user_dir`
+        // looks at): never this machine's CODEX_HOME or ~/.codex.
+        let home = data.path().join("codex-home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut launch = core.settings.get().unwrap().agents_launch;
+        launch.codex.env = vec![("CODEX_HOME".into(), home.to_string_lossy().into_owned())];
+        core.settings
+            .set(crate::model::SettingsPatch {
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
         let project = core
             .projects
             .add(AddProjectInput {
@@ -3314,6 +3343,68 @@ mod tests {
         let claude = lead(AgentKind::Claude);
         core.team.lead_launch(&claude).unwrap();
         assert_eq!(told(&claude), 0);
+        // once per session: the same lead started again (a wake, a restart) is not told again
+        core.team.lead_launch(&codex).unwrap();
+        core.team.lead_exited(&codex.id);
+        core.team.lead_launch(&codex).unwrap();
+        assert_eq!(told(&codex), 1, "one notice for two more launches");
+        // another session is told for itself
+        let second = lead(AgentKind::Codex);
+        core.team.lead_launch(&second).unwrap();
+        assert_eq!(told(&second), 1);
+        // the user's own config, in the Codex home of the settings, is looked at too: in a folder with none of its own
+        std::fs::remove_dir_all(data.path().join(".codex")).unwrap();
+        let third = lead(AgentKind::Codex);
+        core.team.lead_launch(&third).unwrap();
+        assert_eq!(
+            told(&third),
+            0,
+            "nothing in the project, nothing in the home"
+        );
+        std::fs::write(
+            home.join("config.toml"),
+            "[mcp_servers.ac_team]
+enabled = false
+",
+        )
+        .unwrap();
+        let fourth = lead(AgentKind::Codex);
+        core.team.lead_launch(&fourth).unwrap();
+        assert_eq!(told(&fourth), 1);
+    }
+
+    // S-TEAM-6 (M10-T27 review, S6): a config that is a link is not read: it may lead anywhere, to a pipe that blocks or to a
+    // file of another folder
+    #[test]
+    fn a_codex_config_that_is_a_link_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = "[mcp_servers.ac_team]
+enabled = false
+";
+        let real = tmp.path().join("real.toml");
+        std::fs::write(&real, own).unwrap();
+        assert_eq!(
+            read_small(&real).as_deref(),
+            Some(own),
+            "a regular file is read"
+        );
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(project.join(".codex")).unwrap();
+        let link = project.join(".codex").join("config.toml");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&real, &link);
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&real, &link);
+        match made {
+            Ok(()) => {
+                assert!(read_small(&link).is_none(), "a symlink is not read");
+                assert!(!codex_config_names_ac_team(&project, None));
+            }
+            // creating a link needs a right this account may not have: the regular file above is what is proved then
+            Err(error) => eprintln!("S6 link case skipped, no link could be made: {error}"),
+        }
+        std::fs::write(project.join(".codex").join("config2.toml"), own).unwrap();
+        assert!(read_small(&project.join(".codex").join("config2.toml")).is_some());
     }
 
     /// A core in which nothing runs, and a team lead with the endpoint the chat runtime would give it.
