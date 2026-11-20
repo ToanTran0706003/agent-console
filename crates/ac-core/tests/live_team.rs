@@ -28,6 +28,12 @@
 //! (`CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_AGENT_SDK_VERSION`, `ORCA_*`: the M10-T09 spike did the same),
 //! and nothing else. No process command line is read or printed.
 
+mod common;
+
+use common::{
+    codex_config_mtimes, codex_wrapper, codex_wrapper_for_live, live, prove_wrapper, scrub_env,
+    toml_path, ONE_AT_A_TIME, QUIET_FLAGS, TRUST_VAR,
+};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -62,185 +68,11 @@ const TASK: &str = "Reply with the single word done and nothing else. Do not use
 /// A longer task for the same chore (about 460 characters in all): the sentences before the instruction ask for nothing.
 const LONG_TASK: &str = "Background for this task, which asks for nothing more than its last sentence: the team keeps a short list of small chores, each of them finished within seconds, so that the lead can see at once whether a worker takes a task and answers it. This chore belongs to that list and has no other purpose, no file is involved, and no tool is needed, so there is nothing to read, to write or to run. Reply with the single word done and nothing else. Do not use any tool.";
 
-/// The tests start here: without `AC_LIVE=1` they say so and pass.
-fn live() -> bool {
-    let on = std::env::var("AC_LIVE").as_deref() == Ok("1");
-    if !on {
-        println!("skipped: set AC_LIVE=1");
-    }
-    on
-}
-
-/// One live case at a time: three leads at once would cost the machine its memory.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
-/// What could tie a CLI of this test to the agent or terminal that started the test goes (names only, never values).
-/// The login and config folders (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, as the environment has them) stay.
-fn scrub_env() {
-    let names: Vec<String> = std::env::vars_os()
-        .filter_map(|(name, _)| name.into_string().ok())
-        .collect();
-    for name in names {
-        let upper = name.to_ascii_uppercase();
-        if upper.starts_with("CLAUDE_CODE_")
-            || upper.starts_with("ORCA_")
-            || matches!(
-                upper.as_str(),
-                "CLAUDECODE" | "CLAUDE_PID" | "CLAUDE_AGENT_SDK_VERSION"
-            )
-        {
-            std::env::remove_var(&name);
-        }
-    }
-}
-
-// ---- the Codex wrapper ------------------------------------------------------------------------------------------
-
-/// The environment variable that makes the wrapper also trust a project (suspicion (b) only): the project's folder.
-const TRUST_VAR: &str = "AC_LIVE_TRUST";
-
-/// The `-c` settings, besides the unelevated sandbox, that the wrapper passes so that no start-up modal takes the app's
-/// paste for its answer: Codex does not offer to update itself (run B3: the fallback's Enter was "Update now", which ran
-/// `npm install -g @openai/codex` on the machine, 0.166.0 -> 0.171.0), and its hooks review panel (0.171.0, run B4: one of
-/// the user's plugin hooks is not trusted yet, the panel opens before any state OSC and swallowed the task) stays shut.
-const QUIET_FLAGS: [&str; 3] = [
-    "check_for_update_on_startup=false",
-    "features.in_app_updates=false",
-    "features.hooks=false",
-];
-
-/// A batch file the chat runtime starts in place of `codex` (the test program of the runtime): it appends the arguments
-/// it was given to `log`, and runs the real Codex with them and `-c windows.sandbox="unelevated"` after them. `""` is a
-/// quote inside a quoted batch argument, so Codex reads the value as the TOML string the app's own `-c` values are.
-/// When `AC_LIVE_TRUST` is set it adds one more `-c`, `projects={ "<that folder>" = { trust_level = "trusted" }, "<the
-/// working folder>" = ... }`: a command-line override, so that Codex loads the `.codex/config.toml` of a project of the
-/// test without any file of the user's being edited.
-fn codex_wrapper(dir: &Path, real: &Path, log: &Path, model: Option<&str>) -> PathBuf {
-    let path = dir.join("codex-unelevated.cmd");
-    // M10-T27: a terminal Codex has no way to be given a model by the app, so the wrapper may also pin one (`-c model=...`).
-    let (log_model, run_model) = match model {
-        Some(m) => (
-            format!(" -c model=\"{m}\""),
-            format!(" -c \"model=\"\"{m}\"\"\""),
-        ),
-        None => (String::new(), String::new()),
-    };
-    // M10-T27: a test must never update the user's CLI or answer a modal of the user's: see QUIET_FLAGS.
-    let update: String = QUIET_FLAGS
-        .iter()
-        .map(|flag| format!(" -c {flag}"))
-        .collect();
-    let script = format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"CWD=%CD:\\=\\\\%\"\r\n\
-         echo %* -c windows.sandbox=\"unelevated\"{update}{log_model} >>\"{log}\"\r\n\
-         if defined {TRUST_VAR} (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{update}{run_model} -c \"projects={{ \"\"%{TRUST_VAR}%\"\" = {{ trust_level = \"\"trusted\"\" }}, \"\"%CWD%\"\" = {{ trust_level = \"\"trusted\"\" }} }}\"\r\n\
-         ) else (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{update}{run_model}\r\n\
-         )\r\n",
-        log = log.display(),
-        real = real.display(),
-    );
-    std::fs::write(&path, script).unwrap();
-    path
-}
-
-/// A folder as a TOML basic-string key: the backslashes doubled.
-fn toml_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "\\\\")
-}
-
-/// The arguments a program received, as Node sees them (the real `codex.cmd` is `node codex.js %*`).
-fn node_argv_target(dir: &Path, node: &Path, out: &Path) -> PathBuf {
-    let path = dir.join("fake-codex.cmd");
-    let script = format!(
-        "@echo off\r\n\
-         \"{node}\" -e \"require('fs').writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2)))\" \"{out}\" %*\r\n",
-        node = node.display(),
-        out = out.display(),
-    );
-    std::fs::write(&path, script).unwrap();
-    path
-}
-
-/// Runs the wrapper in front of a stand-in for Codex that only reports its arguments, started the way the app starts a
-/// CLI (`proc::cmd`: no window, the same argument quoting), with the arguments of a Codex worker, of a Codex lead, and
-/// of a Codex lead in a project to trust. `Ok` only when every run ended with `-c windows.sandbox="unelevated"` (and,
-/// for the last, the `projects` override) after the arguments it was given, and every other argument arrived unchanged.
-/// No Codex process is started.
-fn prove_wrapper(dir: &Path, model: Option<&str>) -> Result<(PathBuf, PathBuf), String> {
-    let node = ac_core::proc::resolve_program("node").ok_or("node is not on PATH")?;
-    let out = dir.join("argv.json");
-    let log = dir.join("proof-args.log");
-    let fake = node_argv_target(dir, &node, &out);
-    let wrapper = codex_wrapper(dir, &fake, &log, model);
-    let worker: Vec<String> = vec!["app-server".into()];
-    let mut lead = worker.clone();
-    lead.extend(launch::codex_lead_args(41234));
-    let project = dir.join("project");
-    for (args, trust) in [(worker, false), (lead.clone(), false), (lead, true)] {
-        let _ = std::fs::remove_file(&out);
-        let mut command = ac_core::proc::cmd(&wrapper);
-        command.args(&args).current_dir(dir);
-        if trust {
-            command.env(TRUST_VAR, toml_path(&project));
-        }
-        let ran = command
-            .output()
-            .map_err(|e| format!("the wrapper did not start: {e}"))?;
-        if !ran.status.success() {
-            return Err(format!("the wrapper failed: {}", ran.status));
-        }
-        let seen: Vec<String> = std::fs::read_to_string(&out)
-            .map_err(|e| format!("the stand-in wrote nothing: {e}"))
-            .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
-        let mut expected = args.clone();
-        expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
-        for flag in QUIET_FLAGS {
-            expected.extend(["-c".into(), flag.into()]);
-        }
-        if let Some(model) = model {
-            expected.extend(["-c".into(), format!(r#"model="{model}""#)]);
-        }
-        if trust {
-            let (project, here) = (toml_path(&project), toml_path(dir));
-            expected.extend([
-                "-c".into(),
-                format!(
-                    r#"projects={{ "{project}" = {{ trust_level = "trusted" }}, "{here}" = {{ trust_level = "trusted" }} }}"#
-                ),
-            ]);
-        }
-        // the working folder is read back from the system, which may write a folder name in another case
-        let lower = |args: &[String]| args.join("\u{1}").to_lowercase();
-        if lower(&seen) != lower(&expected) {
-            return Err(format!("the arguments changed on the way: {seen:?}"));
-        }
-    }
-    let lines = std::fs::read_to_string(&log).unwrap_or_default();
-    if lines.lines().count() != 3 || !lines.lines().all(|l| l.contains("windows.sandbox")) {
-        return Err(format!("the wrapper's log is wrong: {lines:?}"));
-    }
-    Ok((wrapper, log))
-}
-
-/// The wrapper in front of the real Codex, or why Codex must not run.
-fn codex_wrapper_for_live(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
-    let real = ac_core::proc::resolve_program("codex").ok_or("codex is not on PATH")?;
-    let proof = dir.join("proof");
-    std::fs::create_dir_all(&proof).unwrap();
-    prove_wrapper(&proof, None)?;
-    let log = dir.join("codex-args.log");
-    Ok((codex_wrapper(dir, &real, &log, None), log))
-}
-
 // no AC_LIVE: it starts no Codex and no Claude and costs nothing
 #[test]
 fn the_codex_wrapper_adds_the_unelevated_flag_and_keeps_every_other_argument() {
     let dir = tempfile::tempdir().unwrap();
-    match prove_wrapper(dir.path(), None) {
+    match prove_wrapper(dir.path(), None, QUIET_FLAGS) {
         Ok(_) => println!(
             "the Codex wrapper adds -c windows.sandbox=\"unelevated\" to a worker's and a lead's arguments, unchanged otherwise"
         ),
@@ -1036,7 +868,7 @@ fn live_claude_lead_creates_a_worker() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     scrub_env();
     let dir = tempfile::tempdir().unwrap();
-    match codex_wrapper_for_live(dir.path()) {
+    match codex_wrapper_for_live(dir.path(), QUIET_FLAGS) {
         Ok(codex) => chain(AgentKind::Claude, AgentKind::Codex, Some(&codex)),
         Err(why) => {
             println!(
@@ -1056,7 +888,7 @@ fn live_codex_lead_creates_a_worker() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     scrub_env();
     let dir = tempfile::tempdir().unwrap();
-    match codex_wrapper_for_live(dir.path()) {
+    match codex_wrapper_for_live(dir.path(), QUIET_FLAGS) {
         Ok(codex) => chain(AgentKind::Codex, AgentKind::Claude, Some(&codex)),
         Err(why) => println!("live_team: DEFERRED: case 5 (a Codex lead) does not run: {why}"),
     }
@@ -1146,7 +978,7 @@ fn suspicion_b_codex_project_config_names_ac_team() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     scrub_env();
     let dir = tempfile::tempdir().unwrap();
-    let codex = match codex_wrapper_for_live(dir.path()) {
+    let codex = match codex_wrapper_for_live(dir.path(), QUIET_FLAGS) {
         Ok(codex) => codex,
         Err(why) => {
             println!("live_team: suspicion (b) DEFERRED: {why}");
@@ -1849,7 +1681,7 @@ fn prove_wrapper_in_pty(dir: &Path, wrapper: &Path, model: Option<&str>) -> Resu
         .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
     let mut expected = args;
     expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
-    for flag in QUIET_FLAGS {
+    for &flag in QUIET_FLAGS {
         expected.extend(["-c".into(), flag.into()]);
     }
     if let Some(model) = model {
@@ -1874,10 +1706,13 @@ fn codex_wrapper_for_terminal(dir: &Path, model: &str) -> Result<(PathBuf, PathB
     let real = ac_core::proc::resolve_program("codex").ok_or("codex is not on PATH")?;
     let proof = dir.join("proof");
     std::fs::create_dir_all(&proof).unwrap();
-    let (stand_in_wrapper, _) = prove_wrapper(&proof, Some(model))?;
+    let (stand_in_wrapper, _) = prove_wrapper(&proof, Some(model), QUIET_FLAGS)?;
     prove_wrapper_in_pty(&proof, &stand_in_wrapper, Some(model))?;
     let log = dir.join("codex-args.log");
-    Ok((codex_wrapper(dir, &real, &log, Some(model)), log))
+    Ok((
+        codex_wrapper(dir, &real, &log, Some(model), QUIET_FLAGS),
+        log,
+    ))
 }
 
 // no AC_LIVE: it starts no Codex and no Claude and costs nothing
@@ -1885,7 +1720,7 @@ fn codex_wrapper_for_terminal(dir: &Path, model: &str) -> Result<(PathBuf, PathB
 fn the_codex_wrapper_keeps_the_arguments_of_a_terminal_worker_through_the_conpty() {
     let dir = tempfile::tempdir().unwrap();
     let model = Some("gpt-6-luna");
-    match prove_wrapper(dir.path(), model)
+    match prove_wrapper(dir.path(), model, QUIET_FLAGS)
         .and_then(|(wrapper, _)| prove_wrapper_in_pty(dir.path(), &wrapper, model))
     {
         Ok(()) => println!(
@@ -2518,31 +2353,6 @@ fn terminal_codex_worker_with_a_long_task_is_submitted() {
 #[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; one Codex task; Codex saves the trust of the temp folder in the user's Codex config"]
 fn terminal_check_a_codex_trust_prompt_is_left_to_the_user() {
     codex_worker(false, TASK);
-}
-
-/// When the user's Codex `config.toml` files were last modified, as the file system records it (the files are never opened):
-/// `~/.codex` and, when the variable is set, `$CODEX_HOME`. `None`: no such file.
-fn codex_config_mtimes() -> Vec<(&'static str, Option<String>)> {
-    let stamp = |home: Option<PathBuf>| {
-        let modified = std::fs::metadata(home?.join("config.toml"))
-            .ok()?
-            .modified()
-            .ok()?;
-        Some(
-            chrono::DateTime::<chrono::Utc>::from(modified)
-                .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
-        )
-    };
-    vec![
-        (
-            "~/.codex/config.toml",
-            stamp(std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".codex"))),
-        ),
-        (
-            "$CODEX_HOME/config.toml",
-            stamp(std::env::var_os("CODEX_HOME").map(PathBuf::from)),
-        ),
-    ]
 }
 
 /// M10-T27 review (S4): an Ask Codex worker that is told to write a file with a shell redirection. A terminal worker in
