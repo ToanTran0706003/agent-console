@@ -7,12 +7,14 @@
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::local::{cpu_percent, CpuTimes};
 use super::{DiskUsage, Sample};
+use crate::model::Host;
 use crate::proc::{self, JobGuard};
 
 /// The probe loop, run as `sh -c <this> sh <interval>`: one block per interval, the first one at once.
@@ -104,6 +106,17 @@ pub(crate) fn probe_argv_wsl(distro: &str, interval_s: u32) -> Option<Vec<OsStri
         .map(OsString::from)
         .to_vec()
     })
+}
+
+// red stubs of M11-T15: the probe through `host_argv`
+#[allow(dead_code)]
+pub(crate) fn probe_argv(_host: &Host) -> crate::Result<(PathBuf, Vec<OsString>)> {
+    Err(crate::CoreError::Invalid("not implemented".into()))
+}
+
+#[allow(dead_code)]
+pub(crate) fn spawn_host_probe(_host: &Host) -> io::Result<ProbeChild> {
+    Err(io::Error::other("not implemented"))
 }
 
 /// The arguments of `docker` for the probe process of one container: `exec NAME sh -c <script> sh <interval>`.
@@ -861,7 +874,7 @@ pub fn parse_docker_stats(text: &str) -> Vec<DockerStat> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::*;
     use crate::hosts::parse_wsl_list;
@@ -1565,6 +1578,95 @@ mod tests {
         ] {
             assert!(!valid_target(bad), "{bad:?}");
         }
+    }
+
+    // S-VM-7
+    // The probe of a WSL distro, a Docker container and an SSH host is `sh -c <the constant script> sh <interval>`
+    // through `host_argv`, and `monitor::remote` and `monitor::service` hold no other builder of a remote command line.
+    #[test]
+    fn probe_uses_host_argv() {
+        use crate::hosts::exec::{host_argv, rows, sh_quote};
+        let interval = PROBE_INTERVAL_S.to_string();
+        for host in [
+            rows::wsl("Ubuntu-22.04"),
+            rows::docker("web.1"),
+            rows::ssh("build-box"),
+        ] {
+            let want =
+                host_argv(&host, None, "sh", &["-c", PROBE_SCRIPT, "sh", &interval]).unwrap();
+            assert_eq!(probe_argv(&host).unwrap(), want, "{:?}", host.kind);
+        }
+        // the three shapes, spelled out: the script is one argument, the interval the only other variable text
+        let os = |items: &[&str]| -> Vec<OsString> { items.iter().map(OsString::from).collect() };
+        let (program, argv) = probe_argv(&rows::wsl("Ubuntu-22.04")).unwrap();
+        assert_eq!(program, Path::new("wsl.exe"));
+        assert_eq!(
+            argv,
+            os(&[
+                "-d",
+                "Ubuntu-22.04",
+                "--exec",
+                "sh",
+                "-c",
+                PROBE_SCRIPT,
+                "sh",
+                "10"
+            ])
+        );
+        let (program, argv) = probe_argv(&rows::docker("my-ctr_1")).unwrap();
+        assert_eq!(program, Path::new("docker"));
+        assert_eq!(
+            argv,
+            os(&["exec", "my-ctr_1", "sh", "-c", PROBE_SCRIPT, "sh", "10"])
+        );
+        let (program, argv) = probe_argv(&rows::ssh("box")).unwrap();
+        assert_eq!(program, Path::new("ssh.exe"));
+        let remote = format!("'sh' '-c' {} 'sh' '10'", sh_quote(PROBE_SCRIPT));
+        assert_eq!(
+            argv,
+            os(&[
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=8",
+                "--",
+                "box",
+                &remote
+            ])
+        );
+        // a row that `host_argv` refuses never reaches a process
+        let mut bad = rows::ssh("box");
+        bad.target = Some("-oProxyCommand=x".into());
+        assert!(probe_argv(&bad).is_err());
+        assert_eq!(
+            spawn_host_probe(&bad).err().map(|e| e.kind()),
+            Some(io::ErrorKind::InvalidInput)
+        );
+        // no other builder is left: the words of a remote command line are written in `hosts/exec.rs`
+        for (file, source) in [
+            ("remote.rs", include_str!("remote.rs")),
+            ("service.rs", include_str!("service.rs")),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap();
+            for word in [
+                "\"--exec\"",
+                "BatchMode",
+                "ConnectTimeout",
+                "\"ssh.exe\"",
+                "\"docker\"",
+                "\"exec\"",
+                "\"-d\"",
+            ] {
+                assert!(!code.contains(word), "{file} holds {word}");
+            }
+        }
+        // the one `wsl.exe` of this file lists the running distros (`-l -q --running`): no host text goes into it
+        let code = include_str!("remote.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        assert_eq!(code.matches("\"wsl.exe\"").count(), 1);
+        assert!(code.contains(r#"command.args(["-l", "-q", "--running"]);"#));
     }
 
     // S-VM-7

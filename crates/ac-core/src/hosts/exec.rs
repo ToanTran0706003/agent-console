@@ -1,0 +1,502 @@
+//! Remote exec (S-VM-7, S-VM-8; ARCHITECTURE §13.4; PROTOCOLS "Remote hosts" and its "Consequences for M11 tasks"): the
+//! ONE place that turns "run this on that host" into a command line. [`host_argv`] only builds the program and its
+//! arguments; the caller starts them through `proc::cmd`. Nothing in this module starts a process.
+//!
+//! No text of a user, an agent or a database row is ever spliced into a script:
+//! - WSL: `wsl.exe -d D --exec <words>`. `--exec` puts no shell between us and the program (PROTOCOLS answer 1: 0 of 28
+//!   awkward arguments changed).
+//! - Docker: `docker exec [-w C] NAME <words>`. No shell either.
+//! - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- ALIAS <command>`. ssh hands what follows the alias to the
+//!   remote shell as one string, so `<command>` is every word through [`sh_quote`], joined by spaces.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use crate::model::{Host, HostKind};
+use crate::{CoreError, Result};
+
+/// The shell text that makes a work folder a requirement, for the hosts that have no working-directory option that
+/// fails: WSL (`--cd` to a missing folder is no error, the program runs in `/` and wsl.exe exits 0; PROTOCOLS answer 1,
+/// trap 1) and SSH (it has none). It is the text PROTOCOLS "Consequences for M11 tasks" (T15) tested, and a constant:
+/// the folder is `$1` of the script, the program and its arguments follow it, so no user text is part of the script. A
+/// folder that is not there ends the command with exit code 97 and nothing runs.
+const CWD_GUARD: &str = r#"cd -- "$1" || exit 97; shift; exec "$@""#;
+
+/// `s` as one word for a POSIX shell: `'`, then `s` with every `'` replaced by `'\''`, then `'`. Inside single quotes a
+/// shell reads nothing but the closing quote, so `$`, backticks, `;`, `\`, a newline and the rest stay text (the 33 rows
+/// of `fixtures/protocol/remote/exec-arg-table.tsv` round-trip through `sh -c` in dash and bash). A NUL byte cannot be
+/// quoted: [`host_argv`] refuses one before it quotes anything.
+pub fn sh_quote(_s: &str) -> String {
+    String::new()
+}
+
+/// The program and arguments that run `program args...` on `host`, in `cwd` when one is given; start them through
+/// `proc::cmd`. Nothing is started here, and `wsl.exe -d` BOOTS a stopped distro: the caller decides when it may ask.
+pub fn host_argv(
+    _host: &Host,
+    _cwd: Option<&str>,
+    _program: &str,
+    _args: &[&str],
+) -> Result<(PathBuf, Vec<OsString>)> {
+    let _ = (HostKind::Local, CWD_GUARD);
+    Err(CoreError::Invalid("not implemented".into()))
+}
+
+/// Host rows of every remote kind, in the shape `HostService` stores them (for the tests of this module,
+/// `monitor::remote` and `monitor::service`).
+#[cfg(test)]
+pub(crate) mod rows {
+    use crate::model::{Host, HostKind};
+
+    pub(crate) fn wsl(distro: &str) -> Host {
+        Host {
+            id: format!("wsl:{distro}"),
+            kind: HostKind::Wsl,
+            name: distro.into(),
+            distro: Some(distro.into()),
+            enabled: true,
+            target: None,
+            work_root: None,
+        }
+    }
+
+    pub(crate) fn ssh(alias: &str) -> Host {
+        Host {
+            id: format!("ssh:{alias}"),
+            kind: HostKind::Ssh,
+            name: alias.into(),
+            distro: None,
+            enabled: true,
+            target: Some(alias.into()),
+            work_root: None,
+        }
+    }
+
+    pub(crate) fn docker(name: &str) -> Host {
+        Host {
+            id: format!("docker:{name}"),
+            kind: HostKind::Docker,
+            name: name.into(),
+            distro: None,
+            enabled: true,
+            target: Some(name.into()),
+            work_root: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    use super::rows::{docker, ssh, wsl};
+    use super::*;
+    use crate::proc;
+
+    /// The guard as PROTOCOLS documents it: a second copy, so that an edit of the constant breaks a test.
+    const DOCUMENTED_GUARD: &str = r#"cd -- "$1" || exit 97; shift; exec "$@""#;
+
+    fn os(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    /// `(name, argument, sh_quote(argument))` for every row of the table that was measured through `sh -c` in dash and
+    /// bash (PROTOCOLS "Remote hosts" answer 1 and "Consequences for M11 tasks", T15). The table writes the 3000
+    /// character row as `x*3000`.
+    fn table() -> Vec<(String, String, String)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/protocol/remote/exec-arg-table.tsv");
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let rows: Vec<_> = text
+            .lines()
+            .skip(1)
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let cols: Vec<&str> = line.split('\t').collect();
+                assert_eq!(cols.len(), 3, "{line}");
+                let json = |col: &str| -> String {
+                    let text: String =
+                        serde_json::from_str(col).unwrap_or_else(|e| panic!("{col}: {e}"));
+                    text.replace("x*3000", &"x".repeat(3000))
+                };
+                (cols[0].to_string(), json(cols[1]), json(cols[2]))
+            })
+            .collect();
+        assert_eq!(rows.len(), 33, "the table has 33 rows");
+        rows
+    }
+
+    /// The words a POSIX shell makes of `line`, for a line that only [`sh_quote`] writes: words made of `'...'` pieces
+    /// and `\'`, separated by spaces. Anything else outside the quotes is something a shell would act on: it panics.
+    fn sh_words(line: &str) -> Vec<String> {
+        let (mut words, mut word, mut started, mut quoted) =
+            (Vec::new(), String::new(), false, false);
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            match (quoted, c) {
+                (true, '\'') => quoted = false,
+                (true, c) => word.push(c),
+                (false, '\'') => (quoted, started) = (true, true),
+                (false, '\\') => {
+                    assert_eq!(chars.next(), Some('\''), "only a quote is ever escaped");
+                    word.push('\'');
+                    started = true;
+                }
+                (false, ' ') => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                (false, c) => panic!("{c:?} outside quotes: a shell would act on it in {line:?}"),
+            }
+        }
+        assert!(!quoted, "a quote is left open in {line:?}");
+        if started {
+            words.push(word);
+        }
+        words
+    }
+
+    /// What `proc::cmd` makes of a program and its arguments, read back without starting anything.
+    fn through_cmd(program: &Path, args: &[OsString]) -> (PathBuf, Vec<OsString>) {
+        let mut command = proc::cmd(program);
+        command.args(args);
+        (
+            PathBuf::from(command.get_program()),
+            command.get_args().map(OsString::from).collect(),
+        )
+    }
+
+    /// The refusal `result` must be: an `Invalid` error that says nothing about what was refused (it may hold a control
+    /// character) and is not the red stub.
+    fn assert_refused(result: Result<(PathBuf, Vec<OsString>)>, what: &str, input: &str) {
+        let Err(CoreError::Invalid(text)) = result else {
+            panic!("{what}: expected an Invalid error");
+        };
+        assert!(!text.contains("not implemented"), "{what}: {text}");
+        assert!(
+            !text.chars().any(char::is_control) && (input.is_empty() || !text.contains(input)),
+            "{what}: the error repeats the input: {text:?}"
+        );
+    }
+
+    // S-VM-8
+    // The documented transform, row by row, and through an independent reader of the quoting: whatever the argument
+    // holds, a shell sees one word that is exactly the argument.
+    #[test]
+    fn sh_quote_injection_table() {
+        for (name, arg, quoted) in table() {
+            assert_eq!(sh_quote(&arg), quoted, "{name}");
+            assert_eq!(sh_words(&sh_quote(&arg)), [arg.clone()], "{name}");
+            let line = format!("{} {} {}", sh_quote("a"), sh_quote(&arg), sh_quote("b"));
+            assert_eq!(sh_words(&line), ["a", arg.as_str(), "b"], "{name}");
+        }
+        assert_eq!(sh_quote("'"), r"''\'''");
+        assert_eq!(sh_quote(""), "''");
+        // what a shell would otherwise run stays inside the quotes
+        assert_eq!(sh_quote("'; id #"), r"''\''; id #'");
+    }
+
+    // S-VM-8
+    // WSL: `--exec` and no shell of ours. The one shell text is the constant guard; every user word is an argv item of
+    // its own (PROTOCOLS answer 1: 0 of 28 changed, here the whole table through `proc::cmd`, no process started).
+    #[test]
+    fn wsl_uses_exec_no_shell() {
+        assert_eq!(CWD_GUARD, DOCUMENTED_GUARD);
+        let host = wsl("Ubuntu-22.04");
+        for (name, arg, _) in table() {
+            let (program, argv) =
+                host_argv(&host, Some("/srv/w"), "printf", &["[%s]", &arg]).unwrap();
+            assert_eq!(program, Path::new("wsl.exe"), "{name}");
+            let want = os(&[
+                "-d",
+                "Ubuntu-22.04",
+                "--exec",
+                "sh",
+                "-c",
+                DOCUMENTED_GUARD,
+                "sh",
+                "/srv/w",
+                "printf",
+                "[%s]",
+                &arg,
+            ]);
+            assert_eq!(
+                argv, want,
+                "{name}: the folder is an argument of the guard, never part of it"
+            );
+            assert_eq!(
+                through_cmd(&program, &argv),
+                (program.clone(), argv.clone()),
+                "{name}"
+            );
+
+            // without a folder there is no shell at all
+            let (program, argv) = host_argv(&host, None, "printf", &["[%s]", &arg]).unwrap();
+            let want = os(&["-d", "Ubuntu-22.04", "--exec", "printf", "[%s]", &arg]);
+            assert_eq!(argv, want, "{name}");
+            assert_eq!(
+                through_cmd(&program, &argv),
+                (program.clone(), argv.clone()),
+                "{name}"
+            );
+        }
+        // a folder with a quote, a dollar and a space in it is still only `$1`
+        let (_, argv) = host_argv(&host, Some("/srv/it's $HOME;id"), "true", &[]).unwrap();
+        assert_eq!(argv[5], DOCUMENTED_GUARD);
+        assert_eq!(argv[7], "/srv/it's $HOME;id");
+        assert_eq!(argv.len(), 9);
+        // the probe's shape: the program is `sh` and the script is one argument
+        let (_, argv) =
+            host_argv(&host, None, "sh", &["-c", "echo \"$1\"\nls", "sh", "10"]).unwrap();
+        assert_eq!(
+            argv,
+            os(&[
+                "-d",
+                "Ubuntu-22.04",
+                "--exec",
+                "sh",
+                "-c",
+                "echo \"$1\"\nls",
+                "sh",
+                "10"
+            ])
+        );
+    }
+
+    // S-VM-7
+    // `--` stands right before the alias and no `-o` follows it; BatchMode means no prompt, ever.
+    #[test]
+    fn ssh_batchmode_and_double_dash() {
+        for alias in ["build-box", "user@build-box.lan", "0", "a@b"] {
+            for cwd in [None, Some("/srv/w x")] {
+                let (program, argv) =
+                    host_argv(&ssh(alias), cwd, "git", &["status", "--porcelain=v2"]).unwrap();
+                assert_eq!(program, Path::new("ssh.exe"));
+                let argv: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
+                assert_eq!(argv[..4], ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]);
+                let dashes = argv.iter().position(|a| *a == "--").expect("a `--`");
+                assert_eq!(argv[dashes + 1], alias, "`--` immediately before the alias");
+                assert_eq!(
+                    argv.len(),
+                    dashes + 3,
+                    "after the alias: one remote command, nothing else"
+                );
+                assert!(!argv[dashes..].contains(&"-o"), "no option after `--`");
+                assert_eq!(argv.iter().filter(|a| **a == "--").count(), 1);
+                assert_eq!(argv.iter().filter(|a| **a == alias).count(), 1);
+                let remote = argv[dashes + 2];
+                match cwd {
+                    None => assert_eq!(remote, "'git' 'status' '--porcelain=v2'"),
+                    Some(_) => assert_eq!(
+                        sh_words(remote),
+                        [
+                            "sh",
+                            "-c",
+                            DOCUMENTED_GUARD,
+                            "sh",
+                            "/srv/w x",
+                            "git",
+                            "status",
+                            "--porcelain=v2"
+                        ]
+                    ),
+                }
+            }
+        }
+        // an alias that ssh would read as an option never gets near a command line
+        for bad in [
+            "-oProxyCommand=x",
+            "-o",
+            "--",
+            "a@-oProxyCommand=x",
+            "a@-",
+            "x@-y@z",
+        ] {
+            let mut host = ssh("box");
+            host.target = Some(bad.into());
+            assert_refused(host_argv(&host, None, "true", &[]), "ssh target", bad);
+        }
+    }
+
+    // S-VM-8
+    // The remote command of the whole table: a POSIX shell splits it into exactly the words that were given.
+    #[test]
+    fn ssh_command_words_roundtrip_the_table() {
+        let host = ssh("box");
+        for (name, arg, _) in table() {
+            for cwd in [None, Some("/srv/w")] {
+                let (program, argv) = host_argv(&host, cwd, "printf", &["[%s]", &arg]).unwrap();
+                assert_eq!(
+                    through_cmd(&program, &argv),
+                    (program.clone(), argv.clone()),
+                    "{name}"
+                );
+                assert_eq!(argv.len(), 7, "{name}: the remote command is ONE argument");
+                let remote = argv[6].to_str().unwrap();
+                let mut want: Vec<&str> = Vec::new();
+                if let Some(folder) = cwd {
+                    want.extend(["sh", "-c", DOCUMENTED_GUARD, "sh", folder]);
+                }
+                want.extend(["printf", "[%s]", &arg]);
+                assert_eq!(sh_words(remote), want, "{name}");
+            }
+        }
+    }
+
+    // S-VM-8
+    // Docker: `exec`, the native `-w`, the container, the words. No `sh`, no `-c`, no guard.
+    #[test]
+    fn docker_exec_no_shell() {
+        let host = docker("web.1");
+        for (name, arg, _) in table() {
+            let (program, argv) = host_argv(&host, Some("/srv/w"), "git", &["-C", &arg]).unwrap();
+            assert_eq!(program, Path::new("docker"), "{name}");
+            assert_eq!(
+                argv,
+                os(&["exec", "-w", "/srv/w", "web.1", "git", "-C", &arg]),
+                "{name}"
+            );
+            assert_eq!(
+                through_cmd(&program, &argv),
+                (program.clone(), argv.clone()),
+                "{name}"
+            );
+            let (_, argv) = host_argv(&host, None, "git", &["-C", &arg]).unwrap();
+            assert_eq!(
+                argv,
+                os(&["exec", "web.1", "git", "-C", &arg]),
+                "{name}: no `-w` without a folder"
+            );
+            for shell in ["sh", "bash", "/bin/sh", "-c"] {
+                assert!(
+                    !argv.iter().any(|a| a.as_os_str() == OsStr::new(shell)),
+                    "{name}: {shell}"
+                );
+            }
+        }
+        // a container name that is a docker option, or holds an `@`, is no container
+        for bad in ["-it", "--privileged", "a@b", "a@-b", ""] {
+            let mut host = docker("ctr");
+            host.target = Some(bad.into());
+            assert_refused(host_argv(&host, None, "true", &[]), "docker target", bad);
+        }
+    }
+
+    // S-VM-8
+    // Every call checks everything again: a stored row is not trusted, a caller may pass anything.
+    #[test]
+    fn host_argv_revalidates_every_call() {
+        let hosts = [wsl("Ubuntu"), ssh("box"), docker("ctr")];
+        for host in &hosts {
+            host_argv(host, Some("/srv/w"), "true", &["a"]).unwrap();
+        }
+
+        // this computer is not a remote host
+        let mut local = ssh("box");
+        local.kind = HostKind::Local;
+        assert_refused(host_argv(&local, None, "true", &[]), "local", "");
+
+        // the target is the target: never derived from the id, and it must be there
+        for kind in [HostKind::Ssh, HostKind::Docker] {
+            let mut host = if kind == HostKind::Ssh {
+                ssh("box")
+            } else {
+                docker("ctr")
+            };
+            host.target = None;
+            assert_refused(host_argv(&host, None, "true", &[]), "no target", "");
+            host.id = "ssh:evil".into();
+            host.target = Some("good".into());
+            let (_, argv) = host_argv(&host, None, "true", &[]).unwrap();
+            assert!(
+                !argv.iter().any(|a| a.to_string_lossy().contains("evil")),
+                "the id is never used"
+            );
+            assert!(argv.iter().any(|a| a.to_string_lossy().contains("good")));
+        }
+        let mut distro = wsl("Ubuntu");
+        distro.distro = None;
+        assert_refused(host_argv(&distro, None, "true", &[]), "no distro", "Ubuntu");
+        distro.distro = Some("Ubuntu".into());
+        distro.id = "wsl:Other".into();
+        let (_, argv) = host_argv(&distro, None, "true", &[]).unwrap();
+        assert_eq!(argv[1], "Ubuntu", "the distro, not the id");
+
+        // a name that fails the target rule, for every kind
+        for bad in [
+            "",
+            "-d",
+            "a b",
+            "a;b",
+            "a|b",
+            "a&b",
+            "$(id)",
+            "`id`",
+            "a'b",
+            "a\"b",
+            "a\nb",
+            "a\0b",
+            "a/b",
+            "a\\b",
+            "caf\u{e9}",
+            ".a",
+            "@a",
+        ] {
+            for mut host in hosts.clone() {
+                match host.kind {
+                    HostKind::Wsl => host.distro = Some(bad.into()),
+                    _ => host.target = Some(bad.into()),
+                }
+                assert_refused(host_argv(&host, None, "true", &[]), "bad target", bad);
+            }
+        }
+        assert_refused(
+            host_argv(
+                &{
+                    let mut h = ssh("box");
+                    h.target = Some("a".repeat(65));
+                    h
+                },
+                None,
+                "true",
+                &[],
+            ),
+            "65 characters",
+            &"a".repeat(65),
+        );
+
+        // the work folder: the rule of `work_root`
+        let long = format!("/{}", "a".repeat(4096));
+        for bad in [
+            "", "work", "./w", "~", "~/w", "C:\\w", "/", "//", "/.", "/a/../b", "/..", "/a\nb",
+            "/a\0b", "/a\tb", &long,
+        ] {
+            for host in &hosts {
+                assert_refused(host_argv(host, Some(bad), "true", &[]), "bad folder", "");
+            }
+        }
+
+        // the program and its words
+        for host in &hosts {
+            for bad in ["", "-x", "--exec", "-c"] {
+                assert_refused(host_argv(host, None, bad, &[]), "bad program", "");
+            }
+            assert_refused(
+                host_argv(host, None, "zzprog\0x", &[]),
+                "NUL in the program",
+                "zzprog",
+            );
+            assert_refused(
+                host_argv(host, None, "true", &["ok", "zzarg\0b"]),
+                "NUL in an argument",
+                "zzarg",
+            );
+            // a leading dash is fine for an argument, an empty one too
+            host_argv(host, None, "true", &["-x", "", "--"]).unwrap();
+        }
+    }
+}
