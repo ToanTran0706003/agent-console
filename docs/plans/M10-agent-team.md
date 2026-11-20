@@ -1099,7 +1099,67 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
 3. Allow from the app creates a file; deny does not.
 4. A Codex terminal worker reports OSC done, and notify delivers its last message.
 
-- [ ] **Verify:** `AC_LIVE=1` command as in T20.
+- [x] **Verify:** `AC_LIVE=1` command as in T20 (`... --test live_team terminal_ -- --ignored --nocapture`).
+  Paste the cost and the pass lines into the task.
+
+  Runs of 20/11/2026 (the last passing ones at 12:35 to 12:37; a live test takes 14 to 60 s): `claude 2.1.329` (haiku, `claude-haiku-5-5`) and
+  `codex-cli 0.171.0` (gpt-6-luna; the machine had 0.166.0 when the task began, see "side effect"), the user's normal config
+  and login, an explicit mode (Ask) for every lead (`--permission-mode manual` through the Settings args for Claude, `-a
+  on-request -s read-only` for Codex). Every Codex process went through a batch file that adds `-c
+  windows.sandbox="unelevated"`, three flags that keep Codex's own panels away from the app's input
+  (`check_for_update_on_startup=false`, `features.in_app_updates=false`, `features.hooks=false`) and, for case 4 only, a
+  `projects` override that trusts the scratch repo (check (a) runs without it); the wrapper is proved first, without Codex, by
+  `the_codex_wrapper_adds_the_unelevated_flag_and_keeps_every_other_argument` and
+  `the_codex_wrapper_keeps_the_arguments_of_a_terminal_worker_through_the_conpty`. The test answers the Claude CLI's trust
+  dialog (cursor on "No, exit") and its "new MCP servers" list as a user would (Down, Enter). Cases 1-3 are
+  `terminal_claude_lead_creates_claude_workers`, case 4 is `terminal_codex_worker_reports_osc_done_and_notify`; the checks
+  `terminal_check_a_*`, `terminal_suspicion_b_*` and `terminal_suspicion_c_*` (with a control) report, they do not assert.
+  Cost: Claude about USD 0.33 in all (estimate from the transcripts: 0.152 and 0.130 for cases 1-3 twice, 0.046 for check
+  (b)); Codex prints no cost: one worker task is 26.9K in / 5 out tokens on its screen (4 tasks ran to the end), a lead turn
+  about three times that.
+
+  Found by these runs, fixed with an offline test next to each fix (files outside the plan's list, for that reason):
+  1. A Codex terminal worker in Ask or Plan was started with `-a untrusted`; codex-cli 0.166.0 and 0.171.0 refuse it
+     (`possible values: on-request, never`), so the worker died at once. `launch.rs::codex_terminal_policy` maps it to
+     `-a on-request -s read-only`; test `codex_worker_policy_is_what_the_codex_tui_accepts` (red against the old line).
+  2. Without a path in Settings the PTY was given the bare name `codex` and found npm's extensionless shell shim
+     (CreateProcess error 193). `terminal.rs::pty_program` resolves it with `proc::resolve_program`; test
+     `a_bare_agent_name_is_resolved_before_the_pty_searches_for_it`.
+  3. Codex's second `notify` POST (its title thread, message `{"title":"..."}`) came after the task's in 3 of 4 runs and
+     became the worker's last words (in the run that asked again 6 s later `team_wait` had changed to the title). `team/mod.rs::is_title_reply` ignores that shape; test
+     `notify_ignores_the_title_threads_message_in_either_order`; live after the fix the transcript holds one row, "done".
+
+  Not fixed, BLOCKED (decisions for the CEO; detail in PROTOCOLS.md, "Live check of the terminal team"):
+  - A task of 461 characters is not submitted by the app's paste + CR on codex-cli 0.171.0
+    (`terminal_codex_worker_with_a_long_task_is_submitted`, known to fail): the text stays in Codex's composer, no `working`
+    follows, the worker is reported `done` with no message at the 30 s cap (2 of 2 runs). 70 characters: submitted every time. A
+    Codex lead's prompt of that length was not submitted by the first Enter in 4 of 4 runs. Waiting for the echo to end before the CR was tried (offline
+    test green) and did not help live; reverted. The cause is not known.
+  - The app's 20 s fallback input goes into whatever Codex shows: the trust prompt (not accepted; on 0.171.0 it opened an old
+    session's resume picker, on 0.166.0 Codex exited), the update prompt, the hooks review panel. The worker is then
+    reported `done` without having run the task.
+  - A project's `[mcp_servers.ac_team] enabled = false` survives our `-c` (the Codex lead had no team tools).
+  - Side effect on this machine: in a run on 0.166.0 the fallback Enter hit Codex's update prompt and ran `npm install -g
+    @openai/codex` (now 0.171.0).
+
+  ```text
+live_team: case 1 PASS: Claude terminal lead nautilus (haiku, mode Ask, --permission-mode manual) created Claude terminal worker w1 = nautilus-w1 on branch team/nautilus/1-allow-file through the endpoint (call ended ok: Some(true)); its last words "RESULT state=done message=done"
+live_team: case 2 PASS: SessionStart (state Starting -> WaitingInput), UserPromptSubmit (the task is the transcript's UserMessage; state Working), Stop (AssistantText "done"; state WaitingInput): Starting@13.7s -> WaitingInput@15.8s -> Working@17.7s -> WaitingInput@22.6s
+live_team: case 3 (allow) PASS: Allow from the app (Core::answer_permission) let the worker create allowed.txt (2 byte(s)); transcript: PermissionRequested(Write), PermissionResolved(Allow, not auto)
+live_team: case 3 (deny) PASS: Deny from the app: denied.txt is absent, the transcript has PermissionRequested(Write) and PermissionResolved(Deny, not auto); state Starting@24.6s -> WaitingInput@26.3s -> Working@28.0s -> WaitingInput@32.7s; team_wait w2 -> {"error":null,"last_message":"blocked","state":"done","worker":"w2"}
+live_team: case 2 (team_wait) PASS: team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"}
+live_team: cost usage of 3 Claude session file(s), models {"claude-haiku-5-5"}: input 16 cache-write 74871 cache-read 288299 output 1519 tokens, about USD 0.130 at haiku-class prices (an estimate; the CLI printed no cost)
+live_team: Codex worker OSC 7501 states (t+s, payload): [(2.50, "state=idle:app=codex"), (2.87, "state=working:app=codex"), (9.97, "state=idle:app=codex"), (12.08, "state=working:app=codex"), (21.97, "state=done:app=codex")]
+live_team: case 4 PASS: the Codex terminal worker reported OSC state=done at t+22.0s and notify delivered its last message: team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"}
+live_team: check (e) PROVED: time to ready 10.4s after the process start (t+1.4s): the idle rule, not the 20 s fallback (that is t+21.4s): the first idle OSC came at t+2.5s (1.1s after the start), the output was quiet for 1.5 s before the paste (OSC before the paste: ["idle@2.5", "working@2.9", "idle@10.0"]); the paste landed in a ready prompt: the first working OSC came at t+12.1s (0.2s after the paste) and the reply was "{\"error\":null,\"last_message\":\"done\",\"state\":\"done\",\"worker\":\"w1\"}"
+live_team: check (d): 7 POST(s) went through the proxy, 2 of them to /notify (types [Some("agent-turn-complete"), Some("agent-turn-complete")]); the turn ended at Some(21.9675179) (done OSC Some(21.9675179)); order of the notify POSTs against the turn's end Some(["+0.2s", "+0.5s"]); the app kept 1 AssistantText row(s) ["#1:\"done\""]; hold release: PROVED: the state left Working 0.2s after the turn's end, +0.0s from the nearest notify POST (of 2): released by a real notify, not by the 3 s fallback
+live_team: notify payload #2: t+22.4s, client Some("codex-tui"), thread#2, turn#2, cwd is the worker's folder: true, input-messages Some(1) of Some(483) chars in all (one holds the task text: true; it is exactly the task: false), last-assistant-message Some(27) chars, a JSON object with the keys ["title"]
+live_team: check (a) DISPROVED (the prompt was shown and the folder was not trusted afterwards: the fallback's bytes are not an Enter on it): the worker's PTY showed the trust prompt at t+1.9s (Some("0.7s") after the start at t+1.2s); the app's fallback is 20 s ...; Codex printed 1 OSC 7501 state(s) [(21.55, "state=idle:app=codex")]; the folder is not remembered in the user's Codex config; screen at the end: Working directory · resume | Session = latest cwd recorded in the resumed session | ...
+live_team: check (b) PROVED that the ancestor file is read: `.mcp.json` above the terminal lead's worktree with an ac_team entry (dead port, 0 connection(s)) and a second server ancestor_probe (6 connection(s)); the lead's team_create_worker reached our endpoint (1 request(s) arrived: ["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); its last words "RESULT unavailable"
+live_team: check (c) DISPROVED: our `-c` did not win: the project's config is loaded, the lead's call reached neither ac_team (our endpoint 0 requests, the project's url 0 connections); the project's ac_team entry holds `enabled = false`: true; project_probe 3 connection(s), project ac_team 0 connection(s), 0 request(s) reached our endpoint ([]); a second Enter was needed to submit the prompt: Some(true); the lead's last words "RESULT unavailable"
+live_team: check (c) control PROVED: our `-c` override wins (the project's ac_team url was never connected to; the lead's call reached our endpoint); the project's ac_team entry holds `enabled = false`: false; project_probe 3 connection(s), project ac_team 0 connection(s), 1 request(s) reached our endpoint (["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); a second Enter was needed to submit the prompt: Some(true)
+live_team: case 4 FAIL (the long task, known): no OSC 7501 state=done on the PTY: [(3.31, "state=idle:app=codex"), (4.14, "state=working:app=codex"), (11.31, "state=idle:app=codex")]
+  ```
 
 ### Task M10-T28 (L): Closeout
 

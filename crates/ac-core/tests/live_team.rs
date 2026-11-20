@@ -58,6 +58,9 @@ const WORD: &str = "done";
 /// The task of every worker.
 const TASK: &str = "Reply with the single word done and nothing else. Do not use any tool.";
 
+/// A longer task for the same chore (about 460 characters in all): the sentences before the instruction ask for nothing.
+const LONG_TASK: &str = "Background for this task, which asks for nothing more than its last sentence: the team keeps a short list of small chores, each of them finished within seconds, so that the lead can see at once whether a worker takes a task and answers it. This chore belongs to that list and has no other purpose, no file is involved, and no tool is needed, so there is nothing to read, to write or to run. Reply with the single word done and nothing else. Do not use any tool.";
+
 /// The tests start here: without `AC_LIVE=1` they say so and pass.
 fn live() -> bool {
     let on = std::env::var("AC_LIVE").as_deref() == Ok("1");
@@ -95,6 +98,16 @@ fn scrub_env() {
 /// The environment variable that makes the wrapper also trust a project (suspicion (b) only): the project's folder.
 const TRUST_VAR: &str = "AC_LIVE_TRUST";
 
+/// The `-c` settings, besides the unelevated sandbox, that the wrapper passes so that no start-up modal takes the app's
+/// paste for its answer: Codex does not offer to update itself (run B3: the fallback's Enter was "Update now", which ran
+/// `npm install -g @openai/codex` on the machine, 0.166.0 -> 0.171.0), and its hooks review panel (0.171.0, run B4: one of
+/// the user's plugin hooks is not trusted yet, the panel opens before any state OSC and swallowed the task) stays shut.
+const QUIET_FLAGS: [&str; 3] = [
+    "check_for_update_on_startup=false",
+    "features.in_app_updates=false",
+    "features.hooks=false",
+];
+
 /// A batch file the chat runtime starts in place of `codex` (the test program of the runtime): it appends the arguments
 /// it was given to `log`, and runs the real Codex with them and `-c windows.sandbox="unelevated"` after them. `""` is a
 /// quote inside a quoted batch argument, so Codex reads the value as the TOML string the app's own `-c` values are.
@@ -111,15 +124,20 @@ fn codex_wrapper(dir: &Path, real: &Path, log: &Path, model: Option<&str>) -> Pa
         ),
         None => (String::new(), String::new()),
     };
+    // M10-T27: a test must never update the user's CLI or answer a modal of the user's: see QUIET_FLAGS.
+    let update: String = QUIET_FLAGS
+        .iter()
+        .map(|flag| format!(" -c {flag}"))
+        .collect();
     let script = format!(
         "@echo off\r\n\
          setlocal\r\n\
          set \"CWD=%CD:\\=\\\\%\"\r\n\
-         echo %* -c windows.sandbox=\"unelevated\"{log_model} >>\"{log}\"\r\n\
+         echo %* -c windows.sandbox=\"unelevated\"{update}{log_model} >>\"{log}\"\r\n\
          if defined {TRUST_VAR} (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{run_model} -c \"projects={{ \"\"%{TRUST_VAR}%\"\" = {{ trust_level = \"\"trusted\"\" }}, \"\"%CWD%\"\" = {{ trust_level = \"\"trusted\"\" }} }}\"\r\n\
+         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{update}{run_model} -c \"projects={{ \"\"%{TRUST_VAR}%\"\" = {{ trust_level = \"\"trusted\"\" }}, \"\"%CWD%\"\" = {{ trust_level = \"\"trusted\"\" }} }}\"\r\n\
          ) else (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{run_model}\r\n\
+         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{update}{run_model}\r\n\
          )\r\n",
         log = log.display(),
         real = real.display(),
@@ -179,6 +197,9 @@ fn prove_wrapper(dir: &Path, model: Option<&str>) -> Result<(PathBuf, PathBuf), 
             .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
         let mut expected = args.clone();
         expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
+        for flag in QUIET_FLAGS {
+            expected.extend(["-c".into(), flag.into()]);
+        }
         if let Some(model) = model {
             expected.extend(["-c".into(), format!(r#"model="{model}""#)]);
         }
@@ -1472,10 +1493,15 @@ impl Screens {
                     let trust = fresh.contains("quick safety check")
                         && fresh.contains("yes, i trust this folder")
                         && !fresh.contains("didn't start");
-                    let mcp = fresh.contains("mcp server")
-                        && (fresh.contains("approve")
-                            || fresh.contains("use this and all")
-                            || fresh.contains(".mcp.json"));
+                    // 2.1.329 asks as a list ("2 new MCP servers found in this project", every server ticked, the cursor on the
+                    // first and an "Enable selected" row at the end) or, for one server, with three numbered answers
+                    let mcp_list = fresh.contains("new mcp servers found")
+                        && fresh.contains("enable selected");
+                    let mcp = mcp_list
+                        || (fresh.contains("mcp server")
+                            && (fresh.contains("approve")
+                                || fresh.contains("use this and all")
+                                || fresh.contains(".mcp.json")));
                     let asked_before = |what: &str| sc.answers.iter().any(|(_, w)| *w == what);
                     let which = if answers.trust && trust && !asked_before("trust dialog") {
                         Some("trust dialog")
@@ -1490,6 +1516,10 @@ impl Screens {
                         // answer wanted.
                         let keys: &[&str] = if which == "trust dialog" {
                             &["\x1b[B", "\r"]
+                        } else if mcp_list {
+                            // every server stays ticked (the user enables what the project asks for): down to the
+                            // "Enable selected" row, one row per server and one more, and Enter
+                            &["\x1b[B", "\x1b[B", "\r"]
                         } else {
                             &["\r"]
                         };
@@ -1561,6 +1591,55 @@ struct Post {
     kind: Option<String>,
     body_len: usize,
     answered: u16,
+    /// What a Codex `notify` payload says about itself, as facts: ids (compared between POSTs, never printed), the
+    /// client's name, how many input messages and whether one is the task, how long the last message is and what it is
+    /// (the trivial word, a JSON object with these keys, or other text). No message text is kept.
+    notify: Option<NotifyFacts>,
+}
+
+#[derive(Clone)]
+struct NotifyFacts {
+    thread: Option<String>,
+    turn: Option<String>,
+    cwd: Option<String>,
+    client: Option<String>,
+    input_count: Option<usize>,
+    input_has_task: bool,
+    input_equals_task: bool,
+    input_chars: Option<usize>,
+    last_len: Option<usize>,
+    last_object_keys: Option<Vec<String>>,
+    last_is_word: bool,
+}
+
+fn notify_facts(json: &Value) -> NotifyFacts {
+    let text = |key: &str| json[key].as_str().map(str::to_owned);
+    let last = json["last-assistant-message"].as_str();
+    NotifyFacts {
+        thread: text("thread-id"),
+        turn: text("turn-id"),
+        cwd: text("cwd"),
+        client: text("client"),
+        input_count: json["input-messages"].as_array().map(Vec::len),
+        input_has_task: json["input-messages"].as_array().is_some_and(|all| {
+            all.iter()
+                .any(|m| m.as_str().is_some_and(|m| m.contains(TASK)))
+        }),
+        input_equals_task: json["input-messages"]
+            .as_array()
+            .is_some_and(|all| all.len() == 1 && all[0].as_str().is_some_and(|m| m.trim() == TASK)),
+        input_chars: json["input-messages"].as_array().map(|all| {
+            all.iter()
+                .filter_map(Value::as_str)
+                .map(|m| m.chars().count())
+                .sum()
+        }),
+        last_len: last.map(|m| m.chars().count()),
+        last_object_keys: last
+            .and_then(|m| serde_json::from_str::<Value>(m).ok())
+            .and_then(|v| v.as_object().map(|o| o.keys().cloned().collect())),
+        last_is_word: last.is_some_and(|m| m.trim().eq_ignore_ascii_case(WORD)),
+    }
 }
 
 /// A forwarding HTTP proxy on loopback. The Codex of a worker is given `http_proxy` (the app's launch settings for
@@ -1649,6 +1728,10 @@ fn relay(mut client: TcpStream, posts: &Mutex<Vec<Post>>) -> std::io::Result<()>
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
+    let notify = json
+        .as_ref()
+        .filter(|_| path.starts_with("/notify/"))
+        .map(notify_facts);
     posts
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1667,6 +1750,7 @@ fn relay(mut client: TcpStream, posts: &Mutex<Vec<Post>>) -> std::io::Result<()>
                 .map(str::to_owned),
             body_len: body.len(),
             answered: status,
+            notify,
         });
     client.write_all(&reply)?;
     Ok(())
@@ -1764,6 +1848,9 @@ fn prove_wrapper_in_pty(dir: &Path, wrapper: &Path, model: Option<&str>) -> Resu
         .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
     let mut expected = args;
     expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
+    for flag in QUIET_FLAGS {
+        expected.extend(["-c".into(), flag.into()]);
+    }
     if let Some(model) = model {
         expected.extend(["-c".into(), format!(r#"model="{model}""#)]);
     }
@@ -2151,6 +2238,7 @@ fn terminal_lead_prompt() -> String {
     )
 }
 
+// S-TEAM-12
 #[test]
 #[ignore = "needs AC_LIVE=1 and a logged-in claude CLI; costs a few cents (haiku)"]
 fn terminal_claude_lead_creates_claude_workers() {
@@ -2403,9 +2491,55 @@ impl Term {
     }
 }
 
+// S-TEAM-12
 #[test]
 #[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
 fn terminal_codex_worker_reports_osc_done_and_notify() {
+    codex_worker(true, TASK);
+}
+
+/// The same worker with a task of 461 characters: is it submitted by the app's paste and Enter (300 ms later)?
+/// KNOWN TO FAIL with codex-cli 0.171.0 (M10-T27, BLOCKED): the text stays in Codex's composer, no `working` follows the
+/// Enter, and the worker is reported done without a message at the 30 s cap. The 70-character task of the test above is
+/// submitted every time, and a Codex lead's prompt of that length needed a second Enter in the checks of suspicion (c).
+#[test]
+#[ignore = "KNOWN FAIL (M10-T27 finding, BLOCKED): a task of 461 characters is not submitted; needs AC_LIVE=1 and the CLIs"]
+fn terminal_codex_worker_with_a_long_task_is_submitted() {
+    codex_worker(true, LONG_TASK);
+}
+
+/// Check (a): the same worker in a folder that Codex does not trust yet, so that its trust prompt shows (the wrapper's
+/// `projects` override is what makes the other test's folder trusted). No model is ever asked: Codex stops at the prompt.
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in codex CLI; costs no tokens (Codex stops at its trust prompt)"]
+fn terminal_check_a_codex_trust_prompt_against_the_20s_fallback() {
+    codex_worker(false, TASK);
+}
+
+/// Whether the user's Codex config has a trust decision for a folder of this run (the name of its temp folder appears in
+/// `config.toml`). A yes or a no, never a word of the file.
+fn codex_remembers(folder_name: &str) -> Option<bool> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".codex")))?;
+    let text = std::fs::read_to_string(home.join("config.toml")).ok()?;
+    // Codex writes the folder in lower case
+    Some(text.to_lowercase().contains(&folder_name.to_lowercase()))
+}
+
+/// One request of the recording proxy: seconds since the test began, the path with the session id hidden, the JSON keys of
+/// the body, its `type`, its size, the status the server answered and the header names.
+type PostRow = (
+    f64,
+    String,
+    Vec<String>,
+    Option<String>,
+    usize,
+    u16,
+    Vec<String>,
+);
+
+fn codex_worker(trust: bool, task: &str) {
     if !live() {
         return;
     }
@@ -2433,7 +2567,7 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
             // curl, which Codex starts for `notify`, reads this: every `notify` POST goes through the recording proxy
             codex_env: vec![("http_proxy".into(), tee.url())],
             codex_args: "",
-            trust_repo: false,
+            trust_repo: trust,
             answers: Answers {
                 trust: true,
                 mcp: false,
@@ -2448,44 +2582,86 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
     let begun = Instant::now();
     let (is_error, created) = ep.tool(
         "team_create_worker",
-        json!({"title":"Say done","agent":"codex","edit":false,"task":TASK}),
+        json!({"title":"Say done","agent":"codex","edit":false,"task":task}),
     );
     t.mark(format!(
-        "team_create_worker (codex, edit false) -> error {is_error}: {created}"
+        "team_create_worker (codex, edit false, a task of {} characters) -> error {is_error}: {created}",
+        task.chars().count()
     ));
     let Some(worker) = t.live.workers().into_iter().next() else {
         cases.fail("case 4", format!("no worker was created: {created}"));
         cases.finish();
         return;
     };
+    // check (a): what the worker's screen shows before, at and after the app's 20 s fallback (the last lines of its output)
+    if !trust {
+        let born = t
+            .screens
+            .screen(&worker.id)
+            .map(|s| s.lock().unwrap_or_else(PoisonError::into_inner).born)
+            .unwrap_or_else(Instant::now);
+        for mark in [8.0, 19.0, 21.0, 23.0, 26.0, 32.0, 45.0] {
+            let until = born + Duration::from_secs_f64(mark);
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+            if let Some(screen) = t.screens.screen(&worker.id) {
+                let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+                println!(
+                    "live_team: Codex worker screen {mark:.0} s after the start (OSC so far {}): {}",
+                    sc.osc.len(),
+                    excerpt(&sc.raw, 9)
+                );
+            }
+        }
+    }
     // the worker's turn: wait for what the endpoint says, as the lead's team_wait does
     let mut told = String::new();
-    let deadline = Instant::now() + Duration::from_secs(240);
+    let deadline = Instant::now() + Duration::from_secs(if trust { 240 } else { 1 });
     let mut waited_done = false;
+    // every change of what team_wait answers (state word + whether a last message came with it), to see an early `done`
+    let mut answers: Vec<(f64, String)> = vec![];
+    let mut done_bare_since: Option<Instant> = None;
     while Instant::now() < deadline {
         let (_, text) = ep.tool("team_wait", json!({"worker":"w1","timeout_s":5}));
-        if serde_json::from_str::<Value>(&text).is_ok_and(|v| v["state"] != "running") {
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let word = format!(
+            "{} ({})",
+            v["state"].as_str().unwrap_or("?"),
+            if v["last_message"].is_null() {
+                "no message"
+            } else {
+                "with message"
+            }
+        );
+        if answers.last().is_none_or(|(_, last)| *last != word) {
+            answers.push((t.line.secs(Instant::now()), word));
+        }
+        let finished = match v["state"].as_str() {
+            Some("running") | None => false,
+            // a `done` without the last message: the message may still be on its way, give it a few seconds
+            Some("done") if v["last_message"].is_null() => {
+                done_bare_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10)
+            }
+            Some(_) => true,
+        };
+        if finished {
             told = text;
             waited_done = true;
             break;
         }
     }
-    t.mark(format!("team_wait w1 -> {told}"));
+    t.mark(format!(
+        "team_wait w1 -> {told}; what it answered over time: {answers:?}"
+    ));
     // let the second `notify` (the title thread) and the last redraws arrive before the numbers are read
     std::thread::sleep(Duration::from_secs(6));
+    // what the endpoint says now, after both notify POSTs: does the title thread's one take the worker's last message?
+    let (_, late) = ep.tool("team_wait", json!({"worker":"w1","timeout_s":1}));
+    t.mark(format!("team_wait w1 after both notify POSTs -> {late}"));
 
     let screen = t.screens.screen(&worker.id);
     let states = t.screens.states_of(&worker.title, t.line.t0);
     let items = rows(&t.live, &worker.id);
-    let posts: Vec<(
-        f64,
-        String,
-        Vec<String>,
-        Option<String>,
-        usize,
-        u16,
-        Vec<String>,
-    )> = tee
+    let posts: Vec<PostRow> = tee
         .posts
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -2518,13 +2694,56 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
     let pasted = sc.seen("Reply with").map(|at| t.line.secs(at));
     let trust_text = sc.seen("trust").map(|at| t.line.secs(at));
     let update_text = sc.seen("update available").map(|at| t.line.secs(at));
-    let final_screen = excerpt(&sc.raw, 7);
+    let final_screen = excerpt(&sc.raw, 12);
     drop(sc);
     println!("live_team: Codex worker {}: process started t+{started:.1}s, first output {first_output:?}, task text on screen {pasted:?}", worker.title);
     println!("live_team: Codex worker OSC 7501 states (t+s, payload): {osc:?}");
     println!("live_team: Codex worker states: {}", arrow(&states));
     for (at, path, keys, kind, len, status, headers) in &posts {
-        println!("live_team: notify POST t+{at:.1}s {path} type {kind:?} json keys {keys:?} body {len} bytes, header names {headers:?}, the app answered {status}");
+        // the proxy also sees the user's own MCP servers that speak HTTP on loopback: they are not `notify`
+        let label = if path == "/notify/<session-id>" {
+            "notify POST"
+        } else {
+            "other proxied POST (not notify)"
+        };
+        println!("live_team: {label} t+{at:.1}s {path} type {kind:?} json keys {keys:?} body {len} bytes, header names {headers:?}, the server answered {status}");
+    }
+    // what each notify payload says about itself (facts only: ids are compared, never printed)
+    let facts: Vec<(f64, NotifyFacts)> = tee
+        .posts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(|p| p.notify.clone().map(|f| (t.line.secs(p.at), f)))
+        .collect();
+    let (mut threads, mut turns): (Vec<Option<String>>, Vec<Option<String>>) = (vec![], vec![]);
+    let norm = |p: &str| p.replace('/', "\\").to_lowercase();
+    for (n, (at, f)) in facts.iter().enumerate() {
+        let index = |all: &mut Vec<Option<String>>, v: &Option<String>| {
+            all.iter().position(|x| x == v).unwrap_or_else(|| {
+                all.push(v.clone());
+                all.len() - 1
+            }) + 1
+        };
+        let (thread, turn) = (index(&mut threads, &f.thread), index(&mut turns, &f.turn));
+        let last = if f.last_is_word {
+            "the word the task asked for".to_owned()
+        } else if let Some(keys) = &f.last_object_keys {
+            format!("a JSON object with the keys {keys:?}")
+        } else {
+            "other text".to_owned()
+        };
+        println!(
+            "live_team: notify payload #{}: t+{at:.1}s, client {:?}, thread#{thread}, turn#{turn}, cwd is the worker's folder: {}, input-messages {:?} of {:?} chars in all (one holds the task text: {}; it is exactly the task: {}), last-assistant-message {:?} chars, {last}",
+            n + 1,
+            f.client,
+            f.cwd.as_deref().is_some_and(|c| norm(c) == norm(&worker.cwd)),
+            f.input_count,
+            f.input_chars,
+            f.input_has_task,
+            f.input_equals_task,
+            f.last_len,
+        );
     }
     let texts: Vec<(i64, String, String)> = items
         .iter()
@@ -2543,6 +2762,49 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
             .map(|t| t.lines().count())
             .unwrap_or(0)
     );
+
+    // ---- check (a): the trust prompt against the app's 20 s fallback, and nothing else (the case is not asserted)
+    if !trust {
+        let accepted = osc
+            .iter()
+            .any(|(_, p)| p.starts_with("state=idle") || p.starts_with("state=working"));
+        let exited = states
+            .iter()
+            .find(|(_, s)| *s == SessionState::Exited)
+            .map(|(at, _)| *at);
+        let temp_name = t
+            .live
+            .repo
+            .dir
+            .path()
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let remembered = codex_remembers(&temp_name);
+        println!(
+            "live_team: check (a) {}: the worker's PTY showed the trust prompt at t+{:.1}s ({:?} after the start at t+{started:.1}s); the app's fallback is 20 s and writes a bracketed paste (it starts with ESC), then CR; Codex printed {} OSC 7501 state(s) {:?} (a state OSC after the fallback is {}); the worker's states {}; the process exited at t+{:?}; the folder is {} in the user's Codex config (the run's own temp folder name looked up); the screens around the fallback are printed above; screen at the end: {final_screen}",
+            match (trust_text.is_some(), remembered) {
+                (false, _) => "NOT MEASURED (the prompt never showed)",
+                (true, Some(true)) => "PROVED (the folder is remembered as trusted afterwards)",
+                (true, Some(false)) => "DISPROVED (the prompt was shown and the folder was not trusted afterwards: the fallback's bytes are not an Enter on it)",
+                (true, None) => "NOT SETTLED (the config could not be read)",
+            },
+            trust_text.unwrap_or_default(),
+            trust_text.map(|at| format!("{:.1}s", at - started)),
+            osc.len(),
+            osc,
+            if accepted { "present" } else { "absent" },
+            arrow(&states),
+            exited,
+            match remembered {
+                Some(true) => "now remembered as trusted",
+                Some(false) => "not remembered",
+                None => "unknown (the config could not be read)",
+            },
+        );
+        cases.finish();
+        return;
+    }
 
     // ---- case 4
     let done_at = osc
@@ -2579,13 +2841,28 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
         .map(|(at, _)| *at);
     let verdict_e = match (idle_at, pasted, worked_at) {
         (idle, Some(paste), work) => {
+            // the app's rule: the first idle OSC, then 1.5 s without output (counted from the last byte, which Codex's own
+            // start-up work keeps moving), or 20 s after the start
+            let others = osc
+                .iter()
+                .filter(|(at, _)| *at < paste)
+                .map(|(at, p)| {
+                    format!(
+                        "{}@{at:.1}",
+                        p.trim_start_matches("state=")
+                            .split(':')
+                            .next()
+                            .unwrap_or("")
+                    )
+                })
+                .collect::<Vec<_>>();
             let via = match idle {
-                Some(idle) if (paste - idle) < 5.0 => format!("the first idle OSC at t+{idle:.1}s, then 1.5 s quiet (paste seen {:.1}s after the idle)", paste - idle),
-                Some(idle) => format!("not the idle rule: the first idle OSC was at t+{idle:.1}s but the paste came {:.1}s later (the 20 s fallback after the start at t+{started:.1}s is {:.1}s)", paste - idle, paste - started),
-                None => format!("no idle OSC was seen before the paste: the 20 s fallback ({:.1}s after the start)", paste - started),
+                Some(idle) if paste - started < 19.0 && paste - idle >= 1.4 => format!("the idle rule, not the 20 s fallback (that is t+{:.1}s): the first idle OSC came at t+{idle:.1}s ({:.1}s after the start), the output was quiet for 1.5 s before the paste (OSC before the paste: {others:?})", started + 20.0, idle - started),
+                Some(idle) => format!("the 20 s fallback: the first idle OSC came at t+{idle:.1}s, the paste only {:.1}s after the start (OSC before the paste: {others:?})", paste - started),
+                None => format!("no idle OSC was seen before the paste: the 20 s fallback ({:.1}s after the start; OSC before the paste: {others:?})", paste - started),
             };
             let landed = match work {
-                Some(work) if work >= paste - 0.2 => format!("the paste landed in a ready prompt: the first working OSC came t+{work:.1}s ({:.1}s after the paste) and the reply was {:?}", work - paste, told),
+                Some(work) if work >= paste - 0.2 => format!("the paste landed in a ready prompt: the first working OSC came at t+{work:.1}s ({:.1}s after the paste) and the reply was {:?}", work - paste, told),
                 _ => "no working OSC followed the paste".to_owned(),
             };
             format!(
@@ -2604,37 +2881,44 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
         }
     );
 
-    // ---- check (a): the trust prompt
+    // the worker's folder is trusted by the wrapper's override here: did Codex still show its prompt, or an update notice?
     println!(
-        "live_team: check (a) {}: the Codex worker's screen showed the word `trust` {} and `update available` {}; started with explicit -a untrusted -s read-only; screen at the end: {final_screen}",
-        if trust_text.is_none() { "NOT MEASURED (no trust prompt appeared for this worker, so the fallback Enter had nothing to accept)" } else { "see screen" },
+        "live_team: with the folder trusted by the wrapper's override, the Codex worker's screen showed the word `trust` {} and `update available` {}; started by the app with explicit -a on-request -s read-only (the CLI refuses -a untrusted)",
         trust_text.map_or("never".to_owned(), |at| format!("at t+{at:.1}s")),
         update_text.map_or("never".to_owned(), |at| format!("at t+{at:.1}s")),
     );
 
     // ---- check (d): notify
-    let qualifying: Vec<&(
-        f64,
-        String,
-        Vec<String>,
-        Option<String>,
-        usize,
-        u16,
-        Vec<String>,
-    )> = posts
+    let qualifying: Vec<&PostRow> = posts
         .iter()
-        .filter(|p| p.3.as_deref().is_none_or(|k| k == "agent-turn-complete"))
+        .filter(|p| {
+            p.1 == "/notify/<session-id>"
+                && p.3.as_deref().is_none_or(|k| k == "agent-turn-complete")
+        })
         .collect();
     let release = states
         .iter()
         .filter(|(at, s)| *s == SessionState::WaitingInput && worked_at.is_some_and(|w| *at > w))
         .map(|(at, _)| *at)
         .next();
-    let by = match (done_at, release, qualifying.first()) {
+    // the turn's end as the terminal says it: a `done`, or, when Codex sends none, the first `idle` after the work
+    let turn_end = done_at.or_else(|| {
+        osc.iter()
+            .find(|(at, p)| p.starts_with("state=idle") && worked_at.is_some_and(|w| *at > w))
+            .map(|(at, _)| *at)
+    });
+    // the notify POST nearest to the moment the state was released
+    let nearest = release.and_then(|rel| {
+        qualifying
+            .iter()
+            .min_by(|a, b| (a.0 - rel).abs().total_cmp(&(b.0 - rel).abs()))
+            .copied()
+    });
+    let by = match (turn_end, release, nearest) {
         (Some(done), Some(rel), Some(post)) => {
             let held = rel - done;
             if held < 2.9 && (rel - post.0).abs() < 0.8 {
-                format!("PROVED: the state left Working {held:.1}s after the done OSC, {:.1}s from the first notify POST: released by the notify, not by the 3 s fallback", rel - post.0)
+                format!("PROVED: the state left Working {held:.1}s after the turn's end, {:+.1}s from the nearest notify POST (of {}): released by a real notify, not by the 3 s fallback", rel - post.0, qualifying.len())
             } else if held >= 2.9 {
                 format!("DISPROVED: the state left Working {held:.1}s after the done OSC (the 3 s fallback), the first notify POST came at {:+.1}s from the done OSC", post.0 - done)
             } else {
@@ -2652,17 +2936,19 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
         ),
     };
     println!(
-        "live_team: check (d): {} POST(s) reached the endpoint (types {:?}); order against the done OSC {:?}; the app kept {} AssistantText row(s) {:?}; hold release: {by}",
+        "live_team: check (d): {} POST(s) went through the proxy, {} of them to /notify (types {:?}); the turn ended at {:?} (done OSC {:?}); order of the notify POSTs against the turn's end {:?}; the app kept {} AssistantText row(s) {:?}; hold release: {by}",
         posts.len(),
-        posts.iter().map(|p| p.3.clone()).collect::<Vec<_>>(),
-        done_at.map(|d| posts.iter().map(|p| format!("{:+.1}s", p.0 - d)).collect::<Vec<_>>()),
+        posts.iter().filter(|p| p.1 == "/notify/<session-id>").count(),
+        posts.iter().filter(|p| p.1 == "/notify/<session-id>").map(|p| p.3.clone()).collect::<Vec<_>>(),
+        turn_end,
+        done_at,
+        turn_end.map(|d| posts.iter().filter(|p| p.1 == "/notify/<session-id>").map(|p| format!("{:+.1}s", p.0 - d)).collect::<Vec<_>>()),
         texts.len(),
         texts.iter().map(|(seq, _, t)| format!("#{seq}:{t:?}")).collect::<Vec<_>>(),
     );
     println!(
-        "live_team: Codex worker took {:.0}s from the request; {}",
-        begun.elapsed().as_secs_f64(),
-        "no Claude prompt was given to the lead"
+        "live_team: Codex worker took {:.0}s from the request; no Claude prompt was given to the lead",
+        begun.elapsed().as_secs_f64()
     );
     cases.finish();
 }
@@ -2767,7 +3053,10 @@ fn terminal_suspicion_b_ancestor_mcp_json_vs_a_claude_terminal_lead() {
         "live_team: check (b) dialogs the test answered for the lead: {:?}",
         screen.map(|a| a.into_iter().map(|(_, w)| w).collect::<Vec<_>>())
     );
-    println!("live_team: cost {}", claude_usage(&[lead.cwd.clone()]));
+    println!(
+        "live_team: cost {}",
+        claude_usage(std::slice::from_ref(&lead.cwd))
+    );
     cases.pass("check (b)", "reported above, not asserted".into());
     cases.finish();
 }
@@ -2777,9 +3066,27 @@ fn terminal_suspicion_b_ancestor_mcp_json_vs_a_claude_terminal_lead() {
 #[test]
 #[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
 fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
+    check_c(true);
+}
+
+/// The control of check (c): the same project config without `enabled = false` (an `ac_team` entry with a dead url
+/// only). If this lead's call does not reach our endpoint either, the verdict above is about the Codex terminal lead
+/// and not about the key.
+#[test]
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
+fn terminal_suspicion_c_control_project_codex_config_with_only_a_url() {
+    check_c(false);
+}
+
+fn check_c(disabled: bool) {
     if !live() {
         return;
     }
+    let name = if disabled {
+        "check (c)"
+    } else {
+        "check (c) control"
+    };
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     scrub_env();
     let dir = tempfile::tempdir().unwrap();
@@ -2787,7 +3094,7 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
     let (wrapper, _log) = match codex_wrapper_for_terminal(dir.path(), &model) {
         Ok(wrapper) => wrapper,
         Err(why) => {
-            println!("live_team: check (c) DEFERRED: {why}");
+            println!("live_team: {name} DEFERRED: {why}");
             return;
         }
     };
@@ -2796,8 +3103,9 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
     // config only when it trusts it. Our `-c` sets url, token variable, approval mode and timeout, not `enabled`.
     let (team, probe) = (Canary::new(), Canary::new());
     let config = format!(
-        "[mcp_servers.ac_team]\nurl = \"{}\"\nenabled = false\n\n[mcp_servers.project_probe]\nurl = \"{}\"\n",
+        "[mcp_servers.ac_team]\nurl = \"{}\"\n{}\n[mcp_servers.project_probe]\nurl = \"{}\"\n",
         team.url(),
+        if disabled { "enabled = false\n" } else { "" },
         probe.url()
     );
     let t = Term::new(
@@ -2811,7 +3119,7 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
             codex: Some(&wrapper),
             codex_env: vec![],
             // the lead's explicit mode: Ask (the app's table for Codex)
-            codex_args: "-a untrusted -s read-only",
+            codex_args: "-a on-request -s read-only",
             trust_repo: true,
             answers: Answers {
                 trust: true,
@@ -2832,16 +3140,44 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
             after.as_secs_f64()
         )),
         Err(why) => {
-            cases.fail("check (c)", why);
+            cases.fail(name, why);
             cases.finish();
             return;
         }
     }
     t.mark("the lead is given the probe prompt");
+    let sent = Instant::now();
     t.submit(&lead.id, &probe_prompt(AgentKind::Codex));
-    // the turn is over when the terminal says done (or idle) after a working
     let id = lead.id.clone();
     let screens = &t.screens;
+    // Codex takes a prompt at once (a working OSC follows within a second); when none came, write down what its screen
+    // holds and press Enter once more, as a user would, and say whether that was what it needed
+    let worked_after = |since: Instant| {
+        screens.screen(&id).is_some_and(|screen| {
+            let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+            sc.osc
+                .iter()
+                .any(|(at, p)| *at >= since && p.starts_with("state=working"))
+        })
+    };
+    let deny = |_: &Session, _: &PendingPermission| PermissionDecision::Deny { reason: None };
+    let mut second_enter = None;
+    if !t.until(Duration::from_secs(6), &deny, || worked_after(sent)) {
+        t.mark(format!(
+            "no working OSC 6 s after the prompt; the Codex lead's screen: {}",
+            t.screen_of(&lead.id)
+        ));
+        let again = Instant::now();
+        t.live.core.pty.write(&lead.id, "\r").unwrap();
+        t.mark("the test presses Enter once more, as a user would");
+        second_enter = Some(t.until(Duration::from_secs(6), &deny, || worked_after(again)));
+        t.mark(format!(
+            "after the second Enter a working OSC came: {second_enter:?}; the Codex lead's screen: {}",
+            t.screen_of(&lead.id)
+        ));
+    }
+    // the turn is over when the terminal says done (or idle) after a working that began after the prompt (the start-up
+    // of Codex has a working and an idle of its own)
     let over = t.until(
         Duration::from_secs(240),
         &|_, _| PermissionDecision::Deny { reason: None },
@@ -2853,7 +3189,7 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
             let worked = sc
                 .osc
                 .iter()
-                .position(|(_, p)| p.starts_with("state=working"));
+                .position(|(at, p)| *at >= sent && p.starts_with("state=working"));
             worked.is_some_and(|w| {
                 sc.osc[w..]
                     .iter()
@@ -2866,23 +3202,36 @@ fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
         "the lead's turn {}",
         if over { "is over" } else { "did not end" }
     ));
+    if let Some(screen) = t.screens.screen(&lead.id) {
+        let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+        let list: Vec<(f64, String)> = sc
+            .osc
+            .iter()
+            .map(|(at, p)| (t.line.secs(*at), p.clone()))
+            .collect();
+        println!(
+            "live_team: the Codex lead was given its prompt at t+{:.1}s; its OSC 7501 states: {list:?}",
+            t.line.secs(sent)
+        );
+    }
     let asked = t.live.spawn_requests();
     let (loaded, clash) = (probe.hits(), team.hits());
     let words = last_text(&t.live.transcript(&lead.id));
-    let which = match (loaded > 0, !asked.is_empty(), clash > 0) {
-        (false, ..) => "NOT PROVED which one wins: the project's config was not loaded (its other server got no connection)",
-        (true, true, false) => "PROVED: our `-c` override wins even with the project's `enabled = false` (the project's ac_team was never connected to; the lead's call reached our endpoint)",
-        (true, false, true) => "DISPROVED: the project's entry wins (the lead's call did not reach our endpoint, the project's server was connected to)",
-        (true, true, true) => "both were used (our endpoint answered and the project's server was connected to as well)",
-        (true, false, false) => "DISPROVED: the project's `enabled = false` is not overridden by our `-c`: the project's config is loaded, the lead's call reached neither ac_team (our endpoint 0 requests, the project's url 0 connections)",
+    let which = match (over, loaded > 0, !asked.is_empty(), clash > 0) {
+        (false, ..) => "NOT MEASURED: the lead's turn did not end, so no call was judged",
+        (_, false, ..) => "NOT PROVED which one wins: the project's config was not loaded (its other server got no connection)",
+        (_, true, true, false) => "PROVED: our `-c` override wins (the project's ac_team url was never connected to; the lead's call reached our endpoint)",
+        (_, true, false, true) => "DISPROVED: the project's entry wins (the lead's call did not reach our endpoint, the project's server was connected to)",
+        (_, true, true, true) => "both were used (our endpoint answered and the project's server was connected to as well)",
+        (_, true, false, false) => "DISPROVED: our `-c` did not win: the project's config is loaded, the lead's call reached neither ac_team (our endpoint 0 requests, the project's url 0 connections)",
     };
     println!(
-        "live_team: check (c) {which}; project_probe {loaded} connection(s), project ac_team {clash} connection(s), {} request(s) reached our endpoint ({:?}); the lead's last words {:?}; its screen {}",
+        "live_team: {name} {which}; the project's ac_team entry holds `enabled = false`: {disabled}; project_probe {loaded} connection(s), project ac_team {clash} connection(s), {} request(s) reached our endpoint ({:?}); a second Enter was needed to submit the prompt: {second_enter:?}; the lead's last words {:?}; its screen {}",
         asked.len(),
         asked,
         words.trim(),
         t.screen_of(&lead.id)
     );
-    cases.pass("check (c)", "reported above, not asserted".into());
+    cases.pass(name, "reported above, not asserted".into());
     cases.finish();
 }
