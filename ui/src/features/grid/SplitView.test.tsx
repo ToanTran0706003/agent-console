@@ -2,13 +2,20 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
+import type { Session } from "../../bindings/Session";
+import type { SessionState } from "../../bindings/SessionState";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { useHosts } from "../../state/hosts";
+import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { useOverlayStore } from "../../ui/overlay";
+import { Sidebar } from "../sidebar/Sidebar";
+import gridCss from "./grid.css?raw";
 import { SplitView } from "./SplitView";
 
 beforeEach(() => setLanguage("vi"));
@@ -514,4 +521,99 @@ test("the Split view button of the sidebar shows the grid in place of the chat, 
   expect(useUi.getState().view).toBe("chat");
   expect(screen.queryByText(/phiên đang hoạt động cùng lúc/)).toBeNull();
   expect(await screen.findByRole("heading", { name: "Đẩy nhánh lên remote" })).toBeInTheDocument();
+});
+
+// ---- M10-T19 (red tests, written before the code): the Split view side of S-TEAM-14 ----
+// `teamCounts` and the `.gp-team` line inside `.gp-head` are what T19 builds; the panes read `useSessions` like everything here.
+
+/** Worker `n` of `lead`: a clone of it, titled "Việc n". */
+const crewOf = (lead: Session, n: number, state: SessionState, unread = false, id = `w${n}`): Session =>
+  ({ ...lead, id, title: `Việc ${n}`, state, unread, team: { role: "worker", lead_id: lead.id }, created_at: `2026-11-16T09:0${n}:00Z`, updated_at: `2026-11-16T09:0${n}:00Z` });
+
+/** The seed with `s-run` as a team lead: `w1` works, `w2` needs a permission, `w3` ended its turn unread, `w4` is done (no pane). */
+function leadApi() {
+  const api = new FakeApi();
+  const lead = api.sessions.find(s => s.id === "s-run")!;
+  lead.team = { role: "lead" };
+  api.sessions.push(crewOf(lead, 1, "working"), crewOf(lead, 2, "needs_permission"), crewOf(lead, 3, "waiting_input", true), crewOf(lead, 4, "done"));
+  return api;
+}
+const teamLine = (pane: Element | null | undefined) => pane?.querySelector(".gp-head .gp-team")?.textContent ?? null;
+
+/** The declarations of every rule that styles `.cls` itself (last compound of a selector, no pseudo-class), whatever its ancestors. */
+function declarations(css: string, cls: string): string {
+  const out: string[] = [];
+  for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const own = selectors!.split(",").some(selector => {
+      const last = selector.trim().split(/[\s>+~]+/).at(-1)!;
+      return !last.includes(":") && new RegExp(`\\.${cls}(?![\\w-])`).test(last);
+    });
+    if (own) out.push(body!);
+  }
+  return out.join(";");
+}
+
+// S-TEAM-14
+test("split_pane_counts", async () => {
+  await renderGrid(leadApi());
+  const list = await panes();
+  // the done worker has no pane and is not counted; the two that wait for the user are
+  expect(teamLine(paneOf(list, "s-run"))).toBe("3 worker · 2 cần bạn");
+  // only a lead has the line: not a worker, not an ordinary session (S-TEAM-13)
+  expect(teamLine(paneOf(list, "w1"))).toBeNull();
+  expect(teamLine(paneOf(list, "s-wait"))).toBeNull();
+  // a worker starts to wait for the user: the line follows
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["w1"]!, state: "needs_permission" }));
+  expect(teamLine(paneOf(await panes(), "s-run"))).toBe("3 worker · 3 cần bạn");
+});
+
+// S-TEAM-14. One helper behind both (lead's ruling): n = the lead's workers that are not done, whatever is pinned or shown, so the
+// sidebar and the pane say the same thing when a worker is pinned (the sidebar draws it in Pinned) and when show_done is on.
+test.each([
+  ["by default", () => {}],
+  ["with a pinned worker", (api: FakeApi) => { api.sessions.find(s => s.id === "w2")!.pinned = true; }],
+  ["with show_done on", (api: FakeApi) => { api.seed.settings.sidebar.show_done = true; }],
+] as [string, (api: FakeApi) => void][])("split_pane_counts_only_on_leads_and_match_the_sidebar: %s", async (_name, configure) => {
+  const api = leadApi();
+  // a sleeping lead with nothing unread has a quiet pane (title, state, reply box): its count still costs one 16 px line
+  const sleeper: Session = { ...api.sessions.find(s => s.id === "s-run")!, id: "lead-q", title: "Nhóm đang ngủ", project_id: "c", state: "sleeping", unread: false };
+  api.sessions.push(sleeper, crewOf(sleeper, 5, "sleeping", false, "q1"), crewOf(sleeper, 6, "sleeping", false, "q2"));
+  configure(api);
+  renderWithApi(<><Sidebar /><SplitView /></>, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useSettings.getState().set(await api.settingsGet());
+    useUi.setState({ openProjects: new Set(api.seed.projects.map(p => p.id)) });
+  });
+  const side = (id: string) => document.querySelector(`nav button[data-session-id="${id}"] .w2 .wteam`)?.textContent ?? null;
+  const pane = (id: string) => document.querySelector(`.gridv [role="group"][data-session-id="${id}"]`);
+  // one helper behind both: for every lead the sidebar's line and the pane's line are the same string
+  for (const [id, line] of [["s-run", "3 worker · 2 cần bạn"], ["lead-q", "2 worker"]] as const) {
+    expect(side(id), `sidebar ${id}`).toBe(line);
+    expect(teamLine(pane(id)), `pane ${id}`).toBe(line);
+  }
+  expect(pane("lead-q")).toHaveClass("quiet");
+  // worker panes and ordinary panes have none
+  for (const id of ["w1", "q1", "s-wait", "s-a1"]) {
+    expect(pane(id), id).not.toBeNull();
+    expect(teamLine(pane(id)), id).toBeNull();
+  }
+});
+
+// S-SV-1, S-TEAM-14
+test("split_pane_layout_guard", () => {
+  const css = gridCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  // the new line: one 16 px line under the state that ellipsizes instead of wrapping, so the head stays a column of three lines
+  const line = declarations(css, "gp-team");
+  expect(line).toMatch(/line-height:\s*16px/);
+  for (const declaration of [/min-width:\s*0\b/, /overflow-x:\s*clip/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(line).toMatch(declaration);
+  expect(line).not.toMatch(/(?:^|[;\s])overflow:\s*hidden/);
+  expect(css).toMatch(/\.gp-head\s*\{[^}]*flex-direction:\s*column/);
+  // what spec.test.tsx measures on the same sheet (S-SV-1) must not move: a pane is 88 px high at least, its chip one 16 px line,
+  // its text clamps at three lines, its reply box sits at the foot
+  expect(css).toMatch(/\.gp\s*\{[^}]*min-height:\s*88px;/);
+  expect(css).toMatch(/\.gp-chip\s*\{[^}]*line-height:\s*16px;\s*white-space:\s*nowrap;/);
+  expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
+  expect(css.match(/\.gp-need\s*\{([^}]*)\}/)?.[1]).not.toMatch(/flex:\s*1|max-height/);
+  expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
 });

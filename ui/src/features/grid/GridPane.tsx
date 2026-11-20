@@ -8,7 +8,7 @@ import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Tooltip } from "../../ui/Tooltip";
 import { agentError } from "../chat/group";
-import { stateKey, statusVisual } from "../sidebar/status";
+import { stateKey, statusVisual, teamLine, type TeamCounts } from "../sidebar/status";
 import { composing } from "../../ui/hotkeys";
 import "../sidebar/cards.css";
 import "./grid.css";
@@ -24,13 +24,15 @@ const plain = (markdown: string) => markdown.replace(/```[\w-]*/g, "").replace(/
 export function GridPane(props: {
   session: Session;
   peek: SessionPeek | undefined;
+  /** A team lead's counts (`teamCounts`), the same line its sidebar card has. */
+  team?: TeamCounts;
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
   onAnswer: (decision: PermissionDecision) => void;
   inputRef: Ref<HTMLInputElement>;
 }) {
-  const { session: s, peek, selected, onSelect, onOpen, onAnswer, inputRef } = props;
+  const { session: s, peek, team, selected, onSelect, onOpen, onAnswer, inputRef } = props;
   const t = useT();
   const api = useApi();
   const [text, setText] = useState("");
@@ -41,6 +43,7 @@ export function GridPane(props: {
   const visual = statusVisual(s);
   // asleep with nothing unread: nothing to read or answer, so the pane is its title, its state and the reply box (S-SV-1)
   const quiet = s.state === "sleeping" && !s.unread && !pending;
+  const counts = team ? teamLine(t, team) : null;
 
   const submit = async (steer: boolean) => {
     const body = text.trim();
@@ -101,6 +104,7 @@ export function GridPane(props: {
           <span className={`wst ${visual}`} aria-hidden="true" />
           {t(stateKey(s.state))}
         </span>
+        {counts ? <span className="gp-team">{counts}</span> : null}
       </div>
       {quiet ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
       <div className="gp-act">

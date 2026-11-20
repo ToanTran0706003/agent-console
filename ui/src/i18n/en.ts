@@ -1002,4 +1002,22 @@ export const en = {
   "team.resume": "Resume",
   "team.openToConfirm": "Open to confirm",
   "team.actionFor": "{action}: {worker}",
+  // M10-T18: spawn requests in the queue, stopping a lead
+  "needs.spawn.edit": "Create {title} ({agent}, can edit, new worktree)?",
+  "needs.spawn.readOnly": "Create {title} ({agent}, read-only)?",
+  "team.stopLead.title": "Stop {n} workers too?",
+  "team.stopLead.title.one": "Stop {n} worker too?",
+  "team.stopLead.description": "Running workers stop with the main session. Choose No to stop only the main session.",
+  "team.stopLead.yes": "Yes",
+  "team.stopLead.no": "No",
+  // M10-T19: a lead's counts, the fold of its workers, the second-team warning
+  "team.counts": "{n} workers · {m} awaiting you",
+  "team.counts.one": "{n} worker · {m} awaiting you",
+  "team.countsQuiet": "{n} workers",
+  "team.countsQuiet.one": "{n} worker",
+  "team.foldMore": "+{n} workers",
+  "team.foldMore.one": "+{n} worker",
+  "team.foldLess": "Show fewer workers",
+  "create.otherTeam": "This project has {n} other teams running",
+  "create.otherTeam.one": "This project has {n} other team running",
 } as const;

@@ -463,8 +463,8 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 **Behaviour (S-VM-4):** the session's CPU % and RAM over its whole process tree, in Details (and in the host panel). A remote
 session shows "—".
 
-- [ ] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
-- [ ] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
+- [x] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
+- [x] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
 
 ### Task M11-T11 (U): Low-resource warning in the create dialog, two presses
 
@@ -519,6 +519,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 **Depends:** T12; after M10-T23. **∥M10:** no. **Flags:** security review, migration / DB.
 
 > NOTE (T00, read at 363dc33): the highest migration on `main` is 0017.
+> NOTE (lead): migration took 0019; the 0018 reservation is released (CEO 13:01): a revived rust/db-r3-tools takes the next free number and appends at the end.
 
 **Interfaces:**
 - The migration adds: host kind ssh / docker, `target`, `work_root`, and `project_hosts`.
@@ -535,13 +536,13 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - A `target` (SSH alias, container name) matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`. An alias that starts with `-` would
   become `-oProxyCommand`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `target_rejects_dash_space_meta`;
   - `ssh_config_aliases_only`;
   - `migration_keeps_rows`;
   - `fake_hosts_add_ssh_and_docker` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `hosts_add_ssh` and `hosts_add_docker`
     each add a host of the right kind and return it).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
   `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 **Review:** security (alias / container name); migration on a database that has rows.

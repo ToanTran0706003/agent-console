@@ -100,6 +100,8 @@ export type Seed = {
   projects: Project[];
   scans: Record<string, ScanResult>;
   hosts: Host[];
+  /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
+  sshAliases: string[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
@@ -422,9 +424,10 @@ export function defaultSeed(): Seed {
       c: "# Ledger\n\n## TICKET-12 — Duplicate gift line\n\n- **Retest** 2026-11-16. Commit `abc123`.\n- **Tried, rejected**:\n  - merge by product code — same bug\n  - round in the view — export still differs\n",
     },
     hosts: [
-      { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true },
-      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
+      { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
+    sshAliases: ["build-box", "staging"],
     sessions: seedSessions(projects),
     // System default is virtual; only explicitly added isolated logins are stored.
     accounts: [],

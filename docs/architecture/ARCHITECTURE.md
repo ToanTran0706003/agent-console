@@ -129,9 +129,18 @@ CREATE TABLE projects (
 CREATE TABLE repos (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, default_branch TEXT NOT NULL);
+-- As rebuilt by `0019_hosts_remote.sql` (M11-T14); 0001 allowed only 'local' and 'wsl' and had neither `target` nor `work_root`.
+-- Ids: `local`, `wsl:<distro>`, `ssh:<alias>`, `docker:<container>`.
 CREATE TABLE hosts (
-  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('local','wsl')),
-  name TEXT NOT NULL, distro TEXT, enabled INTEGER NOT NULL DEFAULT 1);
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('local','wsl','ssh','docker')),
+  name TEXT NOT NULL, distro TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+  target TEXT,      -- ssh: the alias; docker: the container name (`hosts::valid_target`); NULL for local and wsl
+  work_root TEXT);  -- the absolute POSIX folder on the host that holds its worktrees; NULL for this computer
+-- The repo path of a project on a host (S-VM-10), from 0019; it has no Rust API before M11-T17.
+CREATE TABLE project_hosts (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  repo_path TEXT NOT NULL, PRIMARY KEY (project_id, host_id));
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK (provider IN ('claude','codex')),
   label TEXT NOT NULL, config_dir TEXT, is_default INTEGER NOT NULL DEFAULT 0);
@@ -203,8 +212,9 @@ pub enum BranchPrefix { None, GitUsername, Custom(String) }   // default GitUser
 // Settings.default_branch_prefix: BranchPrefix = GitUsername; SettingsPatch.default_branch_prefix: Option<BranchPrefix> (M9-T01)
 // Settings.ui_scale: u16 = 100 (serde default for older settings); SettingsPatch.ui_scale: Option<u16>.
 // Allowed percentages: 80, 90, 100, 110, 125, 150. Api.setZoom(factor) applies webview zoom at startup and on changes.
-pub enum HostKind { Local, Wsl }
-pub struct Host { id, kind: HostKind, name, distro: Option<String>, enabled: bool }
+pub enum HostKind { Local, Wsl, Ssh, Docker }                  // serde: "local" | "wsl" | "ssh" | "docker" (Ssh, Docker: M11-T14)
+pub struct Host { id, kind: HostKind, name, distro: Option<String>, enabled: bool, target: Option<String> /* ssh alias or docker container */, work_root: Option<String> }
+pub struct HostPatch { enabled: Option<bool>, work_root: Option<Option<String>> }   // Some(None) (JSON null) clears the folder (M11-T14)
 pub enum Provider { Claude, Codex }
 pub struct Account { id, provider: Provider, label, config_dir: Option<String>, is_default: bool }
 pub struct Worktree { id, repo_id, path, branch, base_ref }
@@ -360,6 +370,10 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
+| `hosts_add_ssh` | `alias` | `Host` (id `ssh:<alias>`, enabled, no work folder). The alias must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (`hosts::valid_target`); an alias that is already a host is an error. Nothing is run or contacted | M11-T14 |
+| `hosts_add_docker` | `container` | `Host` (id `docker:<container>`; the same name rule and duplicate check) | M11-T14 |
+| `host_update` | `id, patch: HostPatch { enabled?, work_root? }` | `Host`. `work_root`: an absolute POSIX path of at most 4096 bytes with no `..` segment, no control character and not the root, or `null` to clear it. This computer takes no work folder and cannot be disabled. All of the patch or none of it | M11-T14 |
+| `ssh_aliases` | – | `Vec<String>` (the `Host` names of `~/.ssh/config` only: no wildcard, no `Include`; `[]` when there is no file) | M11-T14 |
 | `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
 | `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
 | `auth_status` | `provider, config_dir: Option<String>` | `AuthStatus { state, method, email, plan }` (S-AC-5; starts the CLI, off the async workers) | M10 |

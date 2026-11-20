@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { onSessionListKeyDown } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
@@ -10,6 +10,7 @@ import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
+import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { composing } from "../../ui/hotkeys";
@@ -21,11 +22,12 @@ import { BulkDeleteSessionDialog, DeleteSessionDialog } from "./DeleteSessionDia
 import { EditDetails } from "./EditDetails";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
-import { SessionCard, cardTree } from "./SessionCard";
-import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
+import { SessionCard, cardTree, type CardRow } from "./SessionCard";
+import { CAN_SLEEP, SessionMenu, runningWorkers } from "./SessionMenu";
 import { BUSY, SleepConfirm } from "./SleepConfirm";
+import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { needsYou, workStatusKey } from "./status";
+import { needsYou, teamCounts, workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
@@ -33,6 +35,8 @@ import "./sidebar.css";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 const PROJECT_SESSION_LIMIT = 10;
+/** How many of a lead's workers are drawn before the rest fold into "+k worker". */
+const CREW_SHOWN = 3;
 
 type KeyboardDialog = { kind: "edit" | "delete"; session: Session } | { kind: "bulkDelete"; sessions: Session[] };
 
@@ -83,6 +87,7 @@ export function Sidebar() {
   const projects = useProjects(s => s.projects);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
   const byId = useSessions(s => s.byId);
+  const requests = useTeam(s => s.pending);
   const selected = useUi(s => s.selectedSessions);
   const nav = useRef<HTMLElement>(null);
   const rangeAnchor = useRef<HTMLButtonElement | null>(null);
@@ -93,7 +98,11 @@ export function Sidebar() {
   const [keyboardDialog, setKeyboardDialog] = useState<KeyboardDialog | null>(null);
   const keyboardFocus = useRef<{ dialog: KeyboardDialog; cards: HTMLButtonElement[]; deletedIds: string[] } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  // the leads whose folded workers are drawn (S-TEAM-14)
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const [sleepBatch, setSleepBatch] = useState<Session[] | null>(null);
+  // a Sleep that includes leads with running workers: the selection, and the leads to ask about
+  const [stopBatch, setStopBatch] = useState<{ sessions: Session[]; leads: string[] } | null>(null);
   const confirmRunning = useSettings(s => s.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
@@ -204,19 +213,32 @@ export function Sidebar() {
     });
   }
 
+  const hasWorkers = (s: Session) => runningWorkers(byId, s.id).length > 0;
+
   async function runBulk(action: "sleep" | "read", sessions: Session[]) {
-    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state))) {
+    // S-SE-10: busy sessions ask first, all but a lead with running workers: its one question is the one about its workers
+    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state) && !hasWorkers(s))) {
       setSleepBatch(sessions);
       return;
     }
-    await executeBulk(action, sessions);
+    await (action === "sleep" ? sleepAskingLeads(sessions) : executeBulk(action, sessions));
   }
 
-  async function executeBulk(action: "sleep" | "read", sessions: Session[]) {
+  /** S-TEAM-9: leads with running workers ask about them before anything sleeps. */
+  async function sleepAskingLeads(sessions: Session[]) {
+    const leads = sessions.filter(hasWorkers).map(s => s.id);
+    if (leads.length) setStopBatch({ sessions, leads });
+    else await executeBulk("sleep", sessions);
+  }
+
+  /** `stopFirst`: the leads whose workers are stopped before the lead sleeps; a lead whose stop fails stays running and counts as a failure. */
+  async function executeBulk(action: "sleep" | "read", sessions: Session[], stopFirst = new Set<string>()) {
     const ids = sessions.map(s => s.id);
+    // a selected worker of a lead that stops its workers first is stopped by that stop, not slept a second time
+    const own = sessions.filter(s => !(s.team?.role === "worker" && stopFirst.has(s.team.lead_id)));
     setBulkBusy(true);
     try {
-      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? api.sessionSleep(id) : api.sessionMarkRead(id)));
+      const results = await Promise.allSettled(own.map(({ id }) => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
       if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
@@ -226,29 +248,73 @@ export function Sidebar() {
     }
   }
 
-  /** The cards of a list: parents with their children, the second line showing the project when the list is not under one. */
-  function cards(list: Session[], showProject: boolean, rows = cardTree(list)): ReactNode {
-    return rows.map(({ session, child, depth }) => (
-      <SessionCard
-        key={session.id}
-        session={session}
-        child={child}
-        depth={depth}
-        showProject={showProject}
-        childCount={list.filter(s => s.parent_id === session.id).length}
-        layout={prefs.layout}
-        selected={selected.has(session.id)}
-        onSelectionAnchor={card => { rangeAnchor.current = card; }}
-        onToggleSelection={useUi.getState().toggleSelected}
-        onSelectRange={selectRange}
-        onOpen={id => {
-          const ui = useUi.getState();
-          ui.clearSelection();
-          ui.openSession(id);
-        }}
-        onContextMenu={(id, x, y) => setMenu({ id, x, y })}
-      />
-    ));
+  /**
+   * The cards of a list: parents with their children, the second line showing the project when the list is not under one.
+   * A lead's workers (S-TEAM-14) past the third fold behind one "+k worker" button, all of them while the project's list is
+   * `crowded` (capped), and what hangs under a folded worker folds with it. A worker that needs you, or has a session under
+   * it that does, is never folded, and a filter shows every match.
+   */
+  function cards(list: Session[], showProject: boolean, rows = cardTree(list), crowded = false): ReactNode {
+    const crews = new Map<string, CardRow[]>();
+    for (const row of rows) if (row.worker) crews.set(row.lead!, [...(crews.get(row.lead!) ?? []), row]);
+    // the worker each row of a team hangs under (a worker, under itself): its team's rows follow it
+    let at: CardRow | undefined;
+    const under = rows.map(row => {
+      at = row.worker ? row : row.lead ? at : undefined;
+      return at;
+    });
+    const asking = new Set<CardRow>();
+    rows.forEach((row, i) => { if (under[i] && needsYou(row.session)) asking.add(under[i]!); });
+    const foldable = (worker: CardRow) => !query && !asking.has(worker) && (crowded || crews.get(worker.lead!)!.indexOf(worker) >= CREW_SHOWN);
+    const ends = new Map<string, number>(); // lead → the last row of its team
+    rows.forEach((row, i) => { if (row.lead) ends.set(row.lead, i); });
+    return rows.flatMap((row, i) => {
+      const { session, child, depth, lead } = row;
+      const open = lead !== undefined && unfolded.has(lead);
+      const worker = under[i];
+      const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [(
+        <SessionCard
+          key={session.id}
+          session={session}
+          child={child}
+          depth={depth}
+          showProject={showProject}
+          childCount={list.filter(s => s.parent_id === session.id).length}
+          team={session.team?.role === "lead" ? teamCounts(all, session.id, requests) : undefined}
+          layout={prefs.layout}
+          selected={selected.has(session.id)}
+          onSelectionAnchor={card => { rangeAnchor.current = card; }}
+          onToggleSelection={useUi.getState().toggleSelected}
+          onSelectRange={selectRange}
+          onOpen={id => {
+            const ui = useUi.getState();
+            ui.clearSelection();
+            ui.openSession(id);
+          }}
+          onContextMenu={(id, x, y) => setMenu({ id, x, y })}
+        />
+      )];
+      // the fold row closes the lead's team: after the last row of it (a worker's own sessions included), drawn or not
+      const crew = lead !== undefined && ends.get(lead) === i ? crews.get(lead) ?? [] : [];
+      const more = crew.filter(foldable).length;
+      if (more > 0) out.push(
+        <button
+          key={`fold:${lead}`}
+          type="button"
+          className="btn btn-ghost btn-xs team-fold"
+          style={{ "--thread-depth": crew[0]!.depth } as CSSProperties}
+          aria-expanded={open}
+          onClick={() => setUnfolded(now => {
+            const next = new Set(now);
+            if (!next.delete(lead!)) next.add(lead!);
+            return next;
+          })}
+        >
+          {open ? t("team.foldLess") : t("team.foldMore", { n: more })}
+        </button>,
+      );
+      return out;
+    });
   }
 
   /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
@@ -270,12 +336,16 @@ export function Sidebar() {
       }),
     } : undefined;
     const rows = cardTree(list);
-    const capped = rows.filter(({ session }, index) => index < PROJECT_SESSION_LIMIT || needsYou(session));
-    const hiddenCount = rows.length - capped.length;
+    // the cap counts sessions, not a lead's workers (they fold with it); a lead with a worker that needs you stays
+    const asked = new Set(rows.flatMap(({ session, lead }) => lead && needsYou(session) ? [lead] : []));
+    const mains = rows.filter(row => !row.lead);
+    const kept = new Set(mains.filter(({ session }, index) => index < PROJECT_SESSION_LIMIT || needsYou(session) || asked.has(session.id)).map(row => row.session.id));
+    const capped = rows.filter(row => kept.has(row.lead ?? row.session.id));
+    const hiddenCount = mains.length - kept.size;
     return (
       <ProjectRow key={p.id} project={p} expansion={expansion} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
         {list.length > 0 ? <>
-          {cards(list, false, expanded ? rows : capped)}
+          {cards(list, false, expanded ? rows : capped, !expanded && hiddenCount > 0)}
           {!query && hiddenCount > 0 && <button
             type="button"
             className="btn btn-ghost btn-xs sessions-toggle"
@@ -383,7 +453,9 @@ export function Sidebar() {
           else if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
         }} />}
       {sleepBatch && <SleepConfirm runningCount={sleepBatch.filter(s => BUSY.includes(s.state)).length}
-        onClose={() => setSleepBatch(null)} onConfirm={() => { void executeBulk("sleep", sleepBatch); }} />}
+        onClose={() => setSleepBatch(null)} onConfirm={() => { void sleepAskingLeads(sleepBatch); }} />}
+      {stopBatch && <StopLeadDialog n={stopBatch.leads.reduce((sum, id) => sum + runningWorkers(byId, id).length, 0)}
+        onClose={() => setStopBatch(null)} onChoose={stopWorkers => { void executeBulk("sleep", stopBatch.sessions, new Set(stopWorkers ? stopBatch.leads : [])); }} />}
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">
           <div className="session-bulk-heading">
