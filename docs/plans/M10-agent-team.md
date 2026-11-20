@@ -1113,7 +1113,7 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
   `the_codex_wrapper_keeps_the_arguments_of_a_terminal_worker_through_the_conpty`. The test answers the Claude CLI's trust
   dialog (cursor on "No, exit") and its "new MCP servers" list as a user would (Down, Enter). Cases 1-3 are
   `terminal_claude_lead_creates_claude_workers`, case 4 is `terminal_codex_worker_reports_osc_done_and_notify`; the checks
-  `terminal_check_a_*`, `terminal_suspicion_b_*` and `terminal_suspicion_c_*` (with a control) report, they do not assert.
+  `terminal_suspicion_b_*` and the control of `terminal_suspicion_c_*` report, they do not assert; `terminal_check_a_*` and `terminal_suspicion_c_project_*` assert since the follow-up fixes P1 and P3.
   Cost: Claude about USD 0.33 in all (estimate from the transcripts: 0.152 and 0.130 for cases 1-3 twice, 0.046 for check
   (b)); Codex prints no cost: one worker task is 26.9K in / 5 out tokens on its screen (4 tasks ran to the end), a lead turn
   about three times that.
@@ -1129,18 +1129,30 @@ Runs with the user's normal CLI config and an explicit permission mode (CEO deci
      became the worker's last words (in the run that asked again 6 s later `team_wait` had changed to the title). `team/mod.rs::is_title_reply` ignores that shape; test
      `notify_ignores_the_title_threads_message_in_either_order`; live after the fix the transcript holds one row, "done".
 
-  Not fixed, BLOCKED (decisions for the CEO; detail in PROTOCOLS.md, "Live check of the terminal team"):
-  - A task of 461 characters is not submitted by the app's paste + CR on codex-cli 0.171.0
-    (`terminal_codex_worker_with_a_long_task_is_submitted`, known to fail): the text stays in Codex's composer, no `working`
-    follows, the worker is reported `done` with no message at the 30 s cap (2 of 2 runs). 70 characters: submitted every time. A
-    Codex lead's prompt of that length was not submitted by the first Enter in 4 of 4 runs. Waiting for the echo to end before the CR was tried (offline
-    test green) and did not help live; reverted. The cause is not known.
-  - The app's 20 s fallback input goes into whatever Codex shows: the trust prompt (not accepted; on 0.171.0 it opened an old
-    session's resume picker, on 0.166.0 Codex exited), the update prompt, the hooks review panel. The worker is then
-    reported `done` without having run the task.
-  - A project's `[mcp_servers.ac_team] enabled = false` survives our `-c` (the Codex lead had no team tools).
-  - Side effect on this machine: in a run on 0.166.0 the fallback Enter hit Codex's update prompt and ran `npm install -g
-    @openai/codex` (now 0.171.0).
+  Follow-up of 20/11/2026 (CEO GO on three fixes; detail in PROTOCOLS.md, "Live check of the terminal team"), each with its
+  offline test written and seen red first, then the code, then one live run (files outside the plan's list, for that reason):
+  - P1 (`667c32e8`): the app's blind 20 s keystroke into a Codex terminal is gone. A Codex worker is ready only at its own
+    `idle` + 1.5 s of quiet; at 20 s without one the session gets one `notice.team_open_terminal` (NeedsPermission) and
+    nothing is typed; the task is pasted when Codex says idle. Red: `codex_without_an_idle_is_never_typed_at` ("the notice
+    is due at the 20 s mark") and `codex_worker_without_an_idle_gets_one_open_the_terminal_notice` (left `Starting`, right
+    `NeedsPermission`). Live, `terminal_check_a_codex_trust_prompt_is_left_to_the_user`: PASS (below).
+  - P2 (`689a67df`): a Codex task that has no `working` OSC 3 s after its CR gets one more CR, once per task
+    (`TeamTerminalTiming.submit_retry`). Red: `a_codex_task_that_is_not_taken_up_gets_one_more_enter` (index out of bounds:
+    the len is 2 but the index is 2). Live, `terminal_codex_worker_with_a_long_task_is_submitted` (its known-fail marker is
+    gone): PASS; control with `AC_LIVE_NO_RETRY=1`: FAIL as before (below).
+  - P3 (`fc79f934`): `codex_lead_args` adds `mcp_servers.ac_team.enabled=true`; a Codex config of the project or the user with
+    an `ac_team` of its own raises one `notice.team_codex_own_server` in the lead's transcript. Red: `codex_args_exact`
+    (left lacks `enabled=true`), `a_codex_config_table_for_ac_team_is_seen_in_every_toml_spelling` (not seen),
+    `a_codex_config_of_the_project_or_the_user_is_looked_at_up_to_the_checkouts_root`, `a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own`.
+    Live, `terminal_suspicion_c_project_codex_config_with_enabled_false` (now asserted): PASS (below).
+  - Update prompt, in every live run: the CLI's own keys in the wrapper only (`-c check_for_update_on_startup=false -c
+    features.in_app_updates=false`, both found in the 0.171.0 binary, no environment variable exists); nothing in the user's
+    `~/.codex/config.toml`, the global codex untouched. It never showed in the 4 Codex runs.
+  - Cost of the follow-up: Codex about 135K tokens in all (the P1 and P2 worker tasks about 27K in each, the P3 lead turn
+    about three times that, the P2 control none: Codex never got the task); Claude none (idle leads); Codex prints no money;
+    far under the USD 0.3 of the round. Codex saved the trust of P1's temp folder in the user's Codex config by itself.
+  - Still open: why the first Enter after a long paste is lost (P2 works around it); the prompt that the test pastes into a
+    Codex lead still needs a second Enter (the app writes none); a Codex update prompt answered from the app was not measured.
 
   ```text
 live_team: case 1 PASS: Claude terminal lead nautilus (haiku, mode Ask, --permission-mode manual) created Claude terminal worker w1 = nautilus-w1 on branch team/nautilus/1-allow-file through the endpoint (call ended ok: Some(true)); its last words "RESULT state=done message=done"
@@ -1154,11 +1166,13 @@ live_team: case 4 PASS: the Codex terminal worker reported OSC state=done at t+2
 live_team: check (e) PROVED: time to ready 10.4s after the process start (t+1.4s): the idle rule, not the 20 s fallback (that is t+21.4s): the first idle OSC came at t+2.5s (1.1s after the start), the output was quiet for 1.5 s before the paste (OSC before the paste: ["idle@2.5", "working@2.9", "idle@10.0"]); the paste landed in a ready prompt: the first working OSC came at t+12.1s (0.2s after the paste) and the reply was "{\"error\":null,\"last_message\":\"done\",\"state\":\"done\",\"worker\":\"w1\"}"
 live_team: check (d): 7 POST(s) went through the proxy, 2 of them to /notify (types [Some("agent-turn-complete"), Some("agent-turn-complete")]); the turn ended at Some(21.9675179) (done OSC Some(21.9675179)); order of the notify POSTs against the turn's end Some(["+0.2s", "+0.5s"]); the app kept 1 AssistantText row(s) ["#1:\"done\""]; hold release: PROVED: the state left Working 0.2s after the turn's end, +0.0s from the nearest notify POST (of 2): released by a real notify, not by the 3 s fallback
 live_team: notify payload #2: t+22.4s, client Some("codex-tui"), thread#2, turn#2, cwd is the worker's folder: true, input-messages Some(1) of Some(483) chars in all (one holds the task text: true; it is exactly the task: false), last-assistant-message Some(27) chars, a JSON object with the keys ["title"]
-live_team: check (a) DISPROVED (the prompt was shown and the folder was not trusted afterwards: the fallback's bytes are not an Enter on it): the worker's PTY showed the trust prompt at t+1.9s (Some("0.7s") after the start at t+1.2s); the app's fallback is 20 s ...; Codex printed 1 OSC 7501 state(s) [(21.55, "state=idle:app=codex")]; the folder is not remembered in the user's Codex config; screen at the end: Working directory · resume | Session = latest cwd recorded in the resumed session | ...
 live_team: check (b) PROVED that the ancestor file is read: `.mcp.json` above the terminal lead's worktree with an ac_team entry (dead port, 0 connection(s)) and a second server ancestor_probe (6 connection(s)); the lead's team_create_worker reached our endpoint (1 request(s) arrived: ["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); its last words "RESULT unavailable"
-live_team: check (c) DISPROVED: our `-c` did not win: the project's config is loaded, the lead's call reached neither ac_team (our endpoint 0 requests, the project's url 0 connections); the project's ac_team entry holds `enabled = false`: true; project_probe 3 connection(s), project ac_team 0 connection(s), 0 request(s) reached our endpoint ([]); a second Enter was needed to submit the prompt: Some(true); the lead's last words "RESULT unavailable"
 live_team: check (c) control PROVED: our `-c` override wins (the project's ac_team url was never connected to; the lead's call reached our endpoint); the project's ac_team entry holds `enabled = false`: false; project_probe 3 connection(s), project ac_team 0 connection(s), 1 request(s) reached our endpoint (["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); a second Enter was needed to submit the prompt: Some(true)
-live_team: case 4 FAIL (the long task, known): no OSC 7501 state=done on the PTY: [(3.31, "state=idle:app=codex"), (4.14, "state=working:app=codex"), (11.31, "state=idle:app=codex")]
+live_team: 24 s after the start: QuietPhase { prompt_still_up: true, osc_before_answer: 0, open_terminal_notices: 1, trust_notices: 0, state: NeedsPermission, answered: 24.80 }; the test now presses Enter on "Trust and continue", as the user would
+live_team: check (a) PASS: no keystroke at the prompt (still on the screen at 24 s, 0 OSC 7501 before the answer), the session said once that the terminal needs the user (state NeedsPermission, no trust notice); the test's Enter at t+24.8s on "Trust and continue" let Codex go on: its first OSC Some((25.16, "state=idle:app=codex")), the task text on the screen 10.1s after the answer, team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"}; the folder is now remembered as trusted (Codex wrote that entry, the test did not) in the user's Codex config
+live_team: case 4 PASS: the Codex terminal worker reported OSC state=done at t+24.6s and notify delivered its last message: team_wait w1 -> {"error":null,"last_message":"done","state":"done","worker":"w1"}; its first working OSC came 2.72s after the pasted task showed on the screen (the first CR goes 0.3 s after the paste, the one more at 3.3 s when no working has come)   [the 461-character task]
+live_team: case 4 FAIL: no OSC 7501 state=done on the PTY: [(2.42, "state=idle:app=codex"), (2.85, "state=working:app=codex"), (10.03, "state=idle:app=codex")]   [the control, AC_LIVE_NO_RETRY=1: the app's one more Enter is off; team_wait said done with no message at the cap]
+live_team: check (c) PASS: one notice that the project's Codex config has an ac_team of its own; PROVED: our `-c` override wins (the project's ac_team url was never connected to; the lead's call reached our endpoint); the project's ac_team entry holds `enabled = false`: true; project_probe 3 connection(s), project ac_team 0 connection(s), 1 request(s) reached our endpoint (["spawn request \"Probe\" (Claude, edit false): denied (answer stored: true)"]); a second Enter was needed to submit the prompt: Some(true)
   ```
 
 ### Task M10-T28 (L): Closeout
