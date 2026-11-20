@@ -12,6 +12,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use super::{valid_target, valid_work_root};
 use crate::model::{Host, HostKind};
 use crate::{CoreError, Result};
 
@@ -26,20 +27,102 @@ const CWD_GUARD: &str = r#"cd -- "$1" || exit 97; shift; exec "$@""#;
 /// shell reads nothing but the closing quote, so `$`, backticks, `;`, `\`, a newline and the rest stay text (the 33 rows
 /// of `fixtures/protocol/remote/exec-arg-table.tsv` round-trip through `sh -c` in dash and bash). A NUL byte cannot be
 /// quoted: [`host_argv`] refuses one before it quotes anything.
-pub fn sh_quote(_s: &str) -> String {
-    String::new()
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// A refusal. The text is fixed: it never repeats what was refused, which may hold a control character.
+fn refuse(why: &str) -> CoreError {
+    CoreError::Invalid(format!("not run on this host: {why}"))
+}
+
+/// A distro, SSH alias or container name, checked again: [`valid_target`], and no `@-` anywhere (after the `@` of
+/// `user@host` ssh reads the host, and `a@-oProxyCommand=x` would make it an option). A stored row is not trusted
+/// (`host_from_row` checks nothing), and a name is never taken from the id.
+fn plain_name(name: Option<&str>) -> Result<&str> {
+    name.filter(|n| valid_target(n) && !n.contains("@-"))
+        .ok_or_else(|| refuse("the host has no valid name"))
 }
 
 /// The program and arguments that run `program args...` on `host`, in `cwd` when one is given; start them through
 /// `proc::cmd`. Nothing is started here, and `wsl.exe -d` BOOTS a stopped distro: the caller decides when it may ask.
+///
+/// Everything is checked again on EVERY call, because a database row is not trusted and a caller may pass anything:
+/// - this computer is not a remote host;
+/// - the name (WSL: `distro`; SSH and Docker: `target`, which must be there) passes [`valid_target`] and holds no `@-`;
+///   a Docker name holds no `@` at all;
+/// - `cwd` is an absolute POSIX path without `..` or a control character (`valid_work_root`);
+/// - `program` is not empty and does not start with `-` (the `exec` of a POSIX shell would read it as its own option);
+/// - no word holds a NUL byte.
+///
+/// A refusal is `CoreError::Invalid` with a fixed text. Otherwise:
+/// - WSL: `wsl.exe -d D --exec <words>`;
+/// - Docker: `docker exec [-w C] NAME <words>` (`docker exec -w` fails on a missing folder by itself);
+/// - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -- ALIAS <every word through sh_quote, joined by spaces>`: `--`
+///   stands right before the alias, so nothing after it is an option, and BatchMode means ssh never prompts.
+///
+/// `<words>` are `program args...`; with a `cwd` (WSL and SSH) they are `sh -c <CWD_GUARD> sh <cwd> program args...`,
+/// where the guard is a constant and `cwd` is only its `$1`: a missing folder ends with exit code 97 and nothing runs.
 pub fn host_argv(
-    _host: &Host,
-    _cwd: Option<&str>,
-    _program: &str,
-    _args: &[&str],
+    host: &Host,
+    cwd: Option<&str>,
+    program: &str,
+    args: &[&str],
 ) -> Result<(PathBuf, Vec<OsString>)> {
-    let _ = (HostKind::Local, CWD_GUARD);
-    Err(CoreError::Invalid("not implemented".into()))
+    if cwd.is_some_and(|cwd| !valid_work_root(cwd)) {
+        return Err(refuse("the work folder is not an absolute path"));
+    }
+    if program.is_empty() || program.starts_with('-') {
+        return Err(refuse("the program is empty or starts with a dash"));
+    }
+    if std::iter::once(program)
+        .chain(args.iter().copied())
+        .any(|word| word.contains('\0'))
+    {
+        return Err(refuse("a word of the command holds a NUL byte"));
+    }
+    let mut words: Vec<&str> = Vec::with_capacity(args.len() + 6);
+    if let Some(cwd) = cwd.filter(|_| host.kind != HostKind::Docker) {
+        words.extend(["sh", "-c", CWD_GUARD, "sh", cwd]);
+    }
+    words.push(program);
+    words.extend_from_slice(args);
+
+    let (exe, argv): (&str, Vec<OsString>) = match host.kind {
+        HostKind::Local => return Err(refuse("this computer is not a remote host")),
+        HostKind::Wsl => {
+            let distro = plain_name(host.distro.as_deref())?;
+            let argv = ["-d", distro, "--exec"].into_iter().chain(words);
+            ("wsl.exe", argv.map(OsString::from).collect())
+        }
+        HostKind::Docker => {
+            let name = plain_name(host.target.as_deref())?;
+            if name.contains('@') {
+                return Err(refuse("a container name has no '@'"));
+            }
+            let folder = cwd.into_iter().flat_map(|cwd| ["-w", cwd]);
+            let argv = ["exec"]
+                .into_iter()
+                .chain(folder)
+                .chain([name])
+                .chain(words);
+            ("docker", argv.map(OsString::from).collect())
+        }
+        HostKind::Ssh => {
+            let alias = plain_name(host.target.as_deref())?;
+            // ponytail: the remote login shell is assumed to be POSIX (sh, bash, dash, zsh). fish and csh parse
+            // single quotes differently and were not tried (PROTOCOLS "Remote hosts" answer 1); add a per-host shell
+            // setting only if someone's login shell is one of them.
+            let command = words.iter().map(|word| sh_quote(word)).collect::<Vec<_>>();
+            let argv = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", alias];
+            let argv = argv.into_iter().map(OsString::from);
+            (
+                "ssh.exe",
+                argv.chain([OsString::from(command.join(" "))]).collect(),
+            )
+        }
+    };
+    Ok((PathBuf::from(exe), argv))
 }
 
 /// Host rows of every remote kind, in the shape `HostService` stores them (for the tests of this module,

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::remote::{self, Debounce, ProbeChild, RemoteReading};
 use super::{local, pdh, pdh::PdhReading, Alert, DiskUsage, HostSnapshot, HostState, Sample};
+use crate::model::Host as HostRow;
 use crate::settings_blocks::TeamSettings;
 
 const CAPACITY: usize = 720;
@@ -254,13 +255,13 @@ fn now_ms() -> u64 {
 }
 
 type ReadRunning = Box<dyn FnMut() -> Option<Vec<String>> + Send>;
-type SpawnProbe = Box<dyn FnMut(&str) -> io::Result<ProbeChild> + Send>;
+type SpawnProbe = Box<dyn FnMut(&HostRow) -> io::Result<ProbeChild> + Send>;
 
 /// What the probes ask of the outside world; tests put a pretend host here, so no WSL is ever started by a test.
 struct Env {
     /// `wsl.exe -l -q --running`; `None` when it could not be read.
     running: ReadRunning,
-    /// The probe process of one distro. Called only for a distro that the latest `--running` read lists.
+    /// The probe process of one host, from its row. Called only for a distro that the latest `--running` read lists.
     spawn: SpawnProbe,
     now_ms: fn() -> u64,
     /// The monotonic clock of the readers (how far apart two blocks arrived).
@@ -268,10 +269,10 @@ struct Env {
 }
 
 impl Env {
-    fn wsl() -> Self {
+    fn real() -> Self {
         Self {
             running: Box::new(remote::read_wsl_running),
-            spawn: Box::new(remote::spawn_wsl_probe),
+            spawn: Box::new(remote::spawn_host_probe),
             now_ms,
             clock: Arc::new(Instant::now),
         }
@@ -302,6 +303,8 @@ impl Running {
 }
 
 struct Host {
+    /// The row the probe is built from (`host_argv` checks it again at every start).
+    row: HostRow,
     distro: String,
     debounce: Debounce,
     /// A `--running` read has been put through the debounce: before that nothing is known about the host.
@@ -312,9 +315,10 @@ struct Host {
 }
 
 impl Host {
-    fn new(distro: &str) -> Self {
+    fn new(row: &HostRow) -> Self {
         Self {
-            distro: distro.into(),
+            row: row.clone(),
+            distro: row.distro.clone().unwrap_or_default(),
             debounce: Debounce::default(),
             fed: false,
             probe: None,
@@ -330,24 +334,19 @@ impl Host {
     }
 }
 
-/// Starts the probe process of a distro and the reader thread `ac-probe-<distro>` that turns its blocks into
-/// snapshots of `host_id`. The first block gives no CPU percentage yet; every later one is compared with the block
+/// Starts the probe process of a host and the reader thread `ac-probe-<host id>` that turns its blocks into
+/// snapshots of the host. The first block gives no CPU percentage yet; every later one is compared with the block
 /// before it and stamped with OUR clock.
-fn start_probe(
-    state: &Arc<Mutex<State>>,
-    env: &mut Env,
-    host_id: &str,
-    distro: &str,
-) -> io::Result<Running> {
-    let mut child = (env.spawn)(distro)?;
+fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::Result<Running> {
+    let mut child = (env.spawn)(host)?;
     let stdout = child
         .take_stdout()
         .ok_or_else(|| io::Error::other("the probe has no stdout"))?;
-    let (shared, id, now_ms) = (Arc::clone(state), host_id.to_string(), env.now_ms);
+    let (shared, id, now_ms) = (Arc::clone(state), host.id.clone(), env.now_ms);
     let ended = Arc::new(AtomicBool::new(false));
     let (flag, clock) = (Arc::clone(&ended), Arc::clone(&env.clock));
     let reader = thread::Builder::new()
-        .name(format!("ac-probe-{distro}"))
+        .name(format!("ac-probe-{}", host.id))
         .spawn(move || {
             remote::read_probe(
                 stdout,
@@ -404,8 +403,8 @@ impl RemoteProbes {
         }
     }
 
-    /// One look at what is watched, with `now` as the clock. `wanted` is `(host id, distro)` of every WSL host whose
-    /// lease is alive.
+    /// One look at what is watched, with `now` as the clock. `wanted` is the row of every WSL host whose lease is
+    /// alive.
     ///
     /// - A host that nobody watches any more: its probe is ended and its numbers are dropped. Nothing watched at all:
     ///   no process and no `--running` read.
@@ -417,11 +416,11 @@ impl RemoteProbes {
     /// - A probe that ends by itself most likely means the distro stopped. It is not restarted before a `--running`
     ///   read that is newer than its end lists the distro again, and the host becomes Stopped only through the
     ///   debounce. A probe that cannot start waits for the next read too, so a failing one cannot spin.
-    fn pass(&mut self, now: Instant, wanted: &[(String, String)]) {
+    fn pass(&mut self, now: Instant, wanted: &[HostRow]) {
         let gone: Vec<String> = self
             .hosts
             .keys()
-            .filter(|id| !wanted.iter().any(|(w, _)| w == *id))
+            .filter(|id| !wanted.iter().any(|row| &row.id == *id))
             .cloned()
             .collect();
         for id in gone {
@@ -435,9 +434,9 @@ impl RemoteProbes {
             self.reads = 0;
             return;
         }
-        for (id, distro) in wanted {
-            if !self.hosts.contains_key(id) {
-                self.hosts.insert(id.clone(), Host::new(distro));
+        for row in wanted {
+            if !self.hosts.contains_key(&row.id) {
+                self.hosts.insert(row.id.clone(), Host::new(row));
                 // a host that no read has judged yet: read now, not at the next 10 s mark
                 self.force_read = true;
             }
@@ -498,7 +497,7 @@ impl RemoteProbes {
                 && *reads > host.restart_after
                 && remote::may_probe(&host.distro, running_now)
             {
-                match start_probe(state, env, id, &host.distro) {
+                match start_probe(state, env, &host.row) {
                     Ok(running) => host.probe = Some(running),
                     Err(error) => {
                         tracing::debug!(%error, host = %id, "could not start the probe process");
@@ -530,15 +529,15 @@ impl Drop for RemoteProbes {
 fn remote_pass(
     state: &Mutex<State>,
     probes: &mut RemoteProbes,
-    wsl_hosts: &dyn Fn() -> Vec<(String, String)>,
+    hosts: &dyn Fn() -> Vec<HostRow>,
     now: Instant,
 ) {
     let watched = lock(state).leases.watched(now);
     // the hosts list is asked for only when a WSL host is watched at all
-    let wanted: Vec<(String, String)> = if watched.iter().any(|id| id.starts_with("wsl:")) {
-        wsl_hosts()
+    let wanted: Vec<HostRow> = if watched.iter().any(|id| id.starts_with("wsl:")) {
+        hosts()
             .into_iter()
-            .filter(|(id, _)| watched.contains(id))
+            .filter(|row| watched.contains(&row.id))
             .collect()
     } else {
         Vec::new()
@@ -556,19 +555,19 @@ pub struct MonitorService {
 impl MonitorService {
     /// `deps` supplies current Team settings and the worktree-root drive mount (e.g. `C:`),
     /// or `None` when the drive is unknown. It runs once per tick on the sampler thread.
-    /// `wsl_hosts` lists the WSL hosts as `(host id "wsl:<distro>", distro)`; it runs on the same thread, and only
-    /// while a `wsl:` host is watched. A watched WSL host gets a probe process (see `RemoteProbes`).
+    /// `hosts` lists the rows of the WSL hosts (id `wsl:<distro>`); it runs on the same thread, and only while a
+    /// `wsl:` host is watched. A watched WSL host gets a probe process (see `RemoteProbes`).
     /// Neither may take a lock the caller holds while dropping the service: Drop joins that thread.
     pub fn start(
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
-        wsl_hosts: impl Fn() -> Vec<(String, String)> + Send + 'static,
+        hosts: impl Fn() -> Vec<HostRow> + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::start_with(deps, wsl_hosts, Env::wsl(), TICK)
+        Self::start_with(deps, hosts, Env::real(), TICK)
     }
 
     fn start_with(
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
-        wsl_hosts: impl Fn() -> Vec<(String, String)> + Send + 'static,
+        hosts: impl Fn() -> Vec<HostRow> + Send + 'static,
         env: Env,
         tick: Duration,
     ) -> std::io::Result<Self> {
@@ -615,7 +614,7 @@ impl MonitorService {
                     let uptime = local::uptime_s();
                     let deps = deps();
                     lock(&shared).tick(&mut prev, |_| sample, reading, disks, uptime, deps);
-                    remote_pass(&shared, &mut probes, &wsl_hosts, Instant::now());
+                    remote_pass(&shared, &mut probes, &hosts, Instant::now());
                 }
             })?;
         Ok(Self {
@@ -1009,6 +1008,8 @@ mod tests {
     use std::io::Read;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
 
+    use crate::hosts::exec::rows;
+
     /// The pretend host: what `--running` says and the pipes of the probe processes it was asked to start.
     #[derive(Default)]
     struct Fake {
@@ -1089,14 +1090,18 @@ mod tests {
                 for_read.reads.fetch_add(1, SeqCst);
                 for_read.running.lock().unwrap().clone()
             }),
-            spawn: Box::new(move |distro| {
+            spawn: Box::new(move |row| {
                 let (tx, rx) = mpsc::channel();
                 let n = {
                     let mut pipes = for_spawn.pipes.lock().unwrap();
                     pipes.push(Some(tx));
                     pipes.len() - 1
                 };
-                for_spawn.spawned.lock().unwrap().push(distro.to_string());
+                for_spawn
+                    .spawned
+                    .lock()
+                    .unwrap()
+                    .push(row.distro.clone().unwrap_or_default());
                 for_spawn.readers.fetch_add(1, SeqCst);
                 let killer = Arc::clone(&for_spawn);
                 Ok(ProbeChild::new(
@@ -1129,11 +1134,10 @@ mod tests {
     }
 
     /// The WSL hosts the app knows.
-    fn wsl_hosts() -> Vec<(String, String)> {
+    fn wsl_hosts() -> Vec<HostRow> {
         ["Ubuntu", "Debian", "Ubuntu-22.04", "docker-desktop"]
-            .iter()
-            .map(|d| (format!("wsl:{d}"), d.to_string()))
-            .collect()
+            .map(rows::wsl)
+            .to_vec()
     }
 
     /// A pass `secs` seconds after `t0`, after the leases of `watch` were renewed at that moment.
@@ -1490,7 +1494,7 @@ mod tests {
         let fake = Fake::new(&["Ubuntu"]);
         let service = MonitorService::start_with(
             || (team(), None),
-            || vec![("wsl:Ubuntu".to_string(), "Ubuntu".to_string())],
+            || vec![rows::wsl("Ubuntu")],
             fake_env(&fake),
             Duration::from_millis(30),
         )

@@ -115,14 +115,10 @@ impl Core {
                         }
                     },
                     move || match hosts.list() {
-                        Ok(hosts) => hosts
+                        Ok(rows) => rows
                             .into_iter()
-                            .filter_map(|host| {
-                                if host.kind == model::HostKind::Wsl {
-                                    host.distro.map(|distro| (format!("wsl:{distro}"), distro))
-                                } else {
-                                    None
-                                }
+                            .filter(|host| {
+                                host.kind == model::HostKind::Wsl && host.distro.is_some()
                             })
                             .collect(),
                         Err(error) => {
