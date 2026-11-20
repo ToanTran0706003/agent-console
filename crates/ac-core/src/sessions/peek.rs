@@ -126,7 +126,9 @@ pub(crate) fn truncate_summary(text: &str) -> String {
 /// - the pending permission is the newest request with no answer after it;
 /// - `last_agent_text` is the newest text of the agent;
 /// - `last_error` is the newest error, unless the user wrote after it (a retry has been sent);
-/// - `last_notice` is the text of the newest notice, whatever came after it.
+/// - `last_notice` is the text of the newest notice, whatever came after it, except that a notice that the worker waited for
+///   the user (`notice.team_trust`, `notice.team_open_terminal`) is stale once a request for a permission or a message of
+///   the user follows it: it is skipped, and an older notice shows as it would without it.
 pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -> SessionPeek {
     let mut answered = HashSet::new();
     let mut pending_permission = None;
@@ -134,6 +136,7 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
     let mut last_error = None;
     let mut last_notice = None;
     let mut user_spoke_after = false; // a `UserMessage` is newer than the item being looked at
+    let mut turn_after = false; // a request for a permission or a `UserMessage` is newer than the item being looked at
     for item in items.iter().rev() {
         match &item.event {
             AgentEvent::PermissionResolved { request_id, .. } => {
@@ -160,12 +163,23 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
             AgentEvent::Error { message } if last_error.is_none() && !user_spoke_after => {
                 last_error = Some(message.clone());
             }
-            AgentEvent::Notice { text } if last_notice.is_none() => {
+            AgentEvent::Notice { text }
+                if last_notice.is_none()
+                    && !(turn_after
+                        && matches!(
+                            text.as_str(),
+                            "notice.team_trust" | "notice.team_open_terminal"
+                        )) =>
+            {
                 last_notice = Some(text.clone());
             }
             AgentEvent::UserMessage { .. } => user_spoke_after = true,
             _ => {}
         }
+        turn_after |= matches!(
+            item.event,
+            AgentEvent::PermissionRequested { .. } | AgentEvent::UserMessage { .. }
+        );
     }
     SessionPeek {
         session_id: session_id.to_owned(),
@@ -597,6 +611,116 @@ mod tests {
         assert_eq!(
             p.last_notice.as_deref(),
             Some("notice.team_worker_start_failed|w3")
+        );
+    }
+
+    // S-TEAM-10 (UI request): a terminal worker's "needs you" notice is about the moment it waited for the user (the trust
+    // prompt of Claude, a prompt of Codex); once the worker asks for a permission or the user's turn is in, the notice is
+    // stale and a later low-risk request must not be shown as the trust tile
+    #[test]
+    fn peek_drops_trust_notice_after_newer_request() {
+        let notice = |text: &str| AgentEvent::Notice { text: text.into() };
+        let user = AgentEvent::UserMessage {
+            text: "the task".into(),
+            attachments: vec![],
+            steered: false,
+        };
+        let resolved = AgentEvent::PermissionResolved {
+            request_id: "r".into(),
+            decision: PermissionDecision::Allow,
+            auto: false,
+        };
+        let last = |events: Vec<AgentEvent>| {
+            let items: Vec<_> = events
+                .into_iter()
+                .enumerate()
+                .map(|(at, event)| item(at as i64 + 1, event))
+                .collect();
+            peek_from_items("s", Path::new(r"C:\W"), &items).last_notice
+        };
+        for key in ["notice.team_trust", "notice.team_open_terminal"] {
+            // a newer request (open or answered) or a newer message of the user ends it
+            assert_eq!(
+                last(vec![notice(key), ask("r", json!({"command":"ls"}))]),
+                None,
+                "{key}: a newer open request"
+            );
+            assert_eq!(
+                last(vec![
+                    notice(key),
+                    ask("r", json!({"command":"ls"})),
+                    resolved.clone()
+                ]),
+                None,
+                "{key}: a newer request that was answered"
+            );
+            assert_eq!(
+                last(vec![notice(key), user.clone()]),
+                None,
+                "{key}: a newer user turn"
+            );
+            // the pending request itself is still reported
+            let items = [
+                item(1, notice(key)),
+                item(2, ask("r", json!({"command":"ls"}))),
+            ];
+            let p = peek_from_items("s", Path::new(r"C:\W"), &items);
+            assert_eq!(
+                p.pending_permission.map(|p| p.request_id).as_deref(),
+                Some("r")
+            );
+            // a notice that is newer than the request or the turn is current: kept
+            assert_eq!(
+                last(vec![ask("r", json!({"command":"ls"})), notice(key)]),
+                Some(key.to_owned()),
+                "{key}: the request came first"
+            );
+            assert_eq!(
+                last(vec![user.clone(), notice(key)]),
+                Some(key.to_owned()),
+                "{key}: the turn came first"
+            );
+            // and so is one that only has text, an error or another notice after it
+            assert_eq!(
+                last(vec![
+                    notice(key),
+                    AgentEvent::AssistantText {
+                        id: "m".into(),
+                        text: "hi".into()
+                    },
+                    AgentEvent::Error {
+                        message: "boom".into()
+                    },
+                ]),
+                Some(key.to_owned()),
+                "{key}: nothing of the worker's own turn after it"
+            );
+        }
+        // any other notice stays whatever follows it
+        for other in [
+            "notice.team_codex_own_server",
+            "notice.team_app_closed",
+            "notice.team_worker_start_failed|w3",
+        ] {
+            assert_eq!(
+                last(vec![notice(other), ask("r", json!({"command":"ls"}))]),
+                Some(other.to_owned()),
+                "{other}: a request follows"
+            );
+            assert_eq!(
+                last(vec![notice(other), user.clone()]),
+                Some(other.to_owned()),
+                "{other}: a user turn follows"
+            );
+        }
+        // a stale trust notice is skipped, not replaced by nothing: an older notice of another kind shows as before
+        assert_eq!(
+            last(vec![
+                notice("notice.team_codex_own_server"),
+                notice("notice.team_trust"),
+                user.clone(),
+            ]),
+            Some("notice.team_codex_own_server".to_owned())
         );
     }
 
