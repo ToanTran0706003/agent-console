@@ -53,7 +53,7 @@ export function MonitorChips() {
   const description = [label, ...reasons].join(" · ");
   return <>
     <Tooltip content={description} side="top"><button type="button" className="btn btn-ghost btn-xs sbi sbi-monitor" aria-label={description} aria-haspopup="menu" aria-expanded={!!anchor} onClick={e => { const target = e.currentTarget; setAnchor(current => current ? null : target); }}>
-      <Icon name="activity" size={12} />
+      <Icon name={reasons.length > 0 ? "alert" : "activity"} size={12} />
       {metrics.map((metric, index) => <span key={metric.alert} className={`monitor-metric ${monitorLevel(metric.alert, snapshot, team, disk)}`}>
         {index > 0 && <span aria-hidden="true"> · </span>}<ChipLabel value={metric.text} options={[metric.longest]} />
       </span>)}
@@ -83,7 +83,7 @@ function MonitorPopover({ anchor, onClose, onDetails }: { anchor: HTMLElement; o
     { kind: "head", label: t("monitor.history") },
     { kind: "custom", node: <div className="usg monitor-history">
       {failed ? <p role="alert">{t("monitor.failed")}</p> : history === null ? <small>{t("monitor.loading")}</small> : history.length === 0 ? <small>{t("monitor.empty")}</small> : <>
-        <span>{t("monitor.cpuHistory")}</span><Sparkline values={history.map(s => s.cpu_pct)} max={100} aria-label={t("monitor.cpuHistory")} />
+        <span>{t("monitor.cpuHistory")}</span><Sparkline values={history.map(s => s.cpu_pct)} max={100} bucket="max" aria-label={t("monitor.cpuHistory")} />
         <span>{t("monitor.ramHistory")}</span><Sparkline values={history.map(s => s.ram_total_mb > 0 ? s.ram_used_mb / s.ram_total_mb * 100 : 0)} max={100} aria-label={t("monitor.ramHistory")} />
       </>}
     </div> },

@@ -17,6 +17,18 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const flush = () => act(async () => { await Promise.resolve(); });
 
+test("CPU popover preserves a single spike in a long history", async () => {
+  const api = new FakeApi();
+  const sample = api.seed.monitorSnapshots[0]!.sample!;
+  api.seed.monitorHistory.local = Array.from({ length: 720 }, (_, i) => ({ ...sample, cpu_pct: i === 359 ? 100 : 0 }));
+  renderWithApi(<StatusBar />, api);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: /CPU/ }));
+  await flush();
+  const points = screen.getAllByRole("img")[0]!.querySelector("polyline")!.getAttribute("points")!.split(" ");
+  expect(Math.min(...points.map(point => Number(point.split(",")[1])))).toBe(1);
+});
+
 test("unmount while hidden resets visibility so remount polls and renews leases", async () => {
   function Consumer() { useMonitorPolling(); useMonitorWatch("wsl:Ubuntu"); return null; }
   const api = new FakeApi();
@@ -138,6 +150,7 @@ test.each([[95, 1500, 8, "warn"], [98, 500, 4, "bad"]] as const)("alert metrics 
   await flush();
   const chip = screen.getByRole("button", { name: /CPU/ });
   expect(chip.querySelectorAll(`.monitor-metric.${level}`)).toHaveLength(3);
+  expect(chip.querySelector("svg g")?.innerHTML).toContain("M12 9v4M12 17h.01");
   act(() => chip.focus());
   expect(screen.getByRole("tooltip")).toHaveTextContent(/CPU trung bình.*RAM trống.*Đĩa trống/);
 });
