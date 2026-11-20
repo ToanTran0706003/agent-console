@@ -447,6 +447,31 @@ mod tests {
     // S-VM-10: strict descendant before AND after realpath, including symlink escape.
     #[test]
     fn remote_delete_outside_root_refused() {
+        // An optional read-only dirtiness check may run in the resolved worktree,
+        // or use -C from the guarded repository, before Git removes it without force.
+        fn expect_status(call: &HostCall, h: &Host) {
+            let target = "/srv/work/resolved-17";
+            let allowed = ["--porcelain", "--porcelain=v1", "--porcelain=v2"]
+                .into_iter()
+                .any(|format| {
+                    [false, true].into_iter().any(|all_untracked| {
+                        let mut args = vec!["status", format];
+                        if all_untracked {
+                            args.push("--untracked-files=all");
+                        }
+                        let in_worktree = host_argv(h, Some(target), "git", &args).unwrap();
+                        let mut from_repo = vec!["-C", target];
+                        from_repo.extend(args);
+                        let in_repo =
+                            host_argv(h, Some("/srv/repos/project"), "git", &from_repo).unwrap();
+                        [in_worktree, in_repo]
+                            .into_iter()
+                            .any(|expected| call.program == expected.0 && call.argv == expected.1)
+                    })
+                });
+            assert!(allowed, "only a guarded git status may precede removal");
+        }
+
         for kind in [HostKind::Wsl, HostKind::Docker, HostKind::Ssh] {
             let h = host(kind);
             let mut invalid_hosts = Vec::new();
@@ -530,32 +555,67 @@ mod tests {
                 );
                 assert!(result.is_err(), "resolved escape must be refused");
                 assert!(calls.len() == 1, "no delete after unsafe realpath output");
-                expect_call(&calls[0], &h, "realpath", &["--", "/srv/work/session-17"]);
+                expect_call(
+                    &calls[0],
+                    &h,
+                    "realpath",
+                    &["-e", "--", "/srv/work/session-17"],
+                );
             }
-            for force in [false, true] {
+            // Git's ordinary refusal protects tracked changes and untracked files;
+            // a preflight status is optional and cannot replace unforced removal.
+            for git_refuses in [false, true] {
                 let mut calls = Vec::new();
+                let remove = host_argv(
+                    &h,
+                    Some("/srv/repos/project"),
+                    "git",
+                    &["worktree", "remove", "/srv/work/resolved-17"],
+                )
+                .unwrap();
                 let result = Runner::Host(h.clone()).remove_worktree_with(
                     "/srv//repos/./project/",
                     "/srv//work/./session-17/",
-                    force,
+                    false,
                     &mut |program: &Path, argv: &[OsString]| {
                         record(&mut calls, program, argv);
-                        Ok(if calls.len() == 1 {
-                            "/srv/work/session-17\n".into()
+                        if calls.len() == 1 {
+                            Ok("/srv/work/resolved-17\n".into())
+                        } else if program == remove.0 && argv == remove.1 {
+                            if git_refuses {
+                                Err(GitError::Invalid("synthetic dirty worktree refusal".into()))
+                            } else {
+                                Ok(String::new())
+                            }
                         } else {
-                            String::new()
-                        })
+                            expect_status(calls.last().unwrap(), &h);
+                            Ok(String::new())
+                        }
                     },
                 );
-                assert!(result.is_ok(), "confined delete must succeed");
-                assert!(calls.len() == 2, "realpath then one delete");
-                expect_call(&calls[0], &h, "realpath", &["--", "/srv/work/session-17"]);
-                let args = if force {
-                    vec!["worktree", "remove", "--force", "/srv/work/session-17"]
-                } else {
-                    vec!["worktree", "remove", "/srv/work/session-17"]
-                };
-                expect_call(&calls[1], &h, "git", &args);
+                assert!(
+                    result.is_err() == git_refuses,
+                    "confined deletion must preserve Git's refusal"
+                );
+                assert!(
+                    matches!(calls.len(), 2 | 3),
+                    "resolution, optional status, then exactly one removal"
+                );
+                expect_call(
+                    &calls[0],
+                    &h,
+                    "realpath",
+                    &["-e", "--", "/srv/work/session-17"],
+                );
+                if calls.len() == 3 {
+                    expect_status(&calls[1], &h);
+                }
+                expect_call(
+                    calls.last().unwrap(),
+                    &h,
+                    "git",
+                    &["worktree", "remove", "/srv/work/resolved-17"],
+                );
             }
             let mut calls = Vec::new();
             let result = Runner::Host(h).remove_worktree_with(
