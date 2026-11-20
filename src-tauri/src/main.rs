@@ -158,6 +158,7 @@ fn main() {
             commands::hosts::hosts_add_ssh,
             commands::hosts::hosts_add_docker,
             commands::hosts::host_update,
+            commands::hosts::host_preflight,
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
             commands::monitor::monitor_history,

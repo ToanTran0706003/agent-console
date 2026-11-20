@@ -90,6 +90,8 @@ export type Seed = {
   /** What `monitorSessions` returns: usage of some running sessions (S-VM-4); the others have none. */
   monitorSessions: import("../bindings/SessionUsage").SessionUsage[];
   localHostInfo: import("../bindings/HostInfo").HostInfo;
+  /** What `hostPreflight` returns for a remote host that has a work folder (S-VM-9): git and tmux there, Claude there, Codex not. */
+  hostPreflight: import("../bindings/Preflight").Preflight;
   teamQueued?: QueuedWorker[];
   teamRequests?: SpawnRequest[];
   dbConnections: DbConnection[];
@@ -386,6 +388,10 @@ export function defaultSeed(): Seed {
       os: "Windows 11 Pro (build 26200)", kernel: null, cpu_model: "12-core desktop CPU", cores: 12,
       ram_total_mb: 32_768, ip: "192.0.2.10", virt: "bare_metal", wsl_version: "2.7.8.0",
       wslconfig: null, docker: null,
+    },
+    hostPreflight: {
+      ok: true, reachable: true, git: "git version 2.34.1", claude: "2.1.326 (Claude Code)", codex: null,
+      signed_in: { claude: null, codex: null }, tmux: "tmux 3.2a", free_disk_gb: 25.2, reason: null,
     },
     settings: {
       default_branch_prefix: "git_username",

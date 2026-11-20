@@ -604,12 +604,12 @@ pub struct Preflight { pub ok: bool, pub reachable: bool, pub git: Option<String
                        pub signed_in: SignedIn, pub tmux: Option<String>, pub free_disk_gb: Option<f32>, pub reason: Option<String> }
 ```
 
-- [ ] **Failing tests:** (`// S-VM-9`)
+- [x] **Failing tests:** (`// S-VM-9`)
   - `parse_preflight_output` (the T12 fixture);
   - `fails_closed_on_timeout`;
   - `fake_host_preflight_shape` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `host_preflight` returns a `Preflight` with every
     field of §13.2).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- parse_preflight_output fails_closed_on_timeout`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- parse_preflight_output fails_closed_on_timeout`;
   `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 ### Task M11-T17 (R): Git and worktree on a host
