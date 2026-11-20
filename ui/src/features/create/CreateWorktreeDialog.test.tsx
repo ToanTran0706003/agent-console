@@ -274,7 +274,7 @@ test("a prefilled parent opens Advanced with it picked, and a prefilled name fil
 
 test("while a host is picked in the sidebar the session starts on it", async () => {
   const api = new FakeApi();
-  api.seed.hosts.push({ id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: true });
+  api.seed.hosts.push({ id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: true, target: null, work_root: null });
   const r = renderWithApi(<CreateWorktreeDialog />, api);
   await act(async () => {
     await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);

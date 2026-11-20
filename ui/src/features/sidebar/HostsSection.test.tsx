@@ -15,8 +15,8 @@ async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = 
   const watch = vi.spyOn(api, "monitorWatch");
   const view = renderWithApi(<HostsSection />, api);
   await act(async () => { useHosts.setState({ hosts: [
-    { id: "local", kind: "local", name: "Desktop", distro: null, enabled: true },
-    { id: "database-id", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true },
+    { id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null },
+    { id: "database-id", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
   ] }); });
   return { api, watch, view };
 }

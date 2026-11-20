@@ -16,6 +16,7 @@ import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
@@ -640,6 +641,27 @@ export class FakeApi implements Api {
   async hostsDetect(): Promise<Host[]> {
     this.log("hostsDetect");
     return structuredClone(this.seed.hosts);
+  }
+
+  // RED STUBS (M11-T14)
+  async hostsAddSsh(alias: string): Promise<Host> {
+    this.log("hostsAddSsh", alias);
+    throw new Error("not implemented");
+  }
+
+  async hostsAddDocker(container: string): Promise<Host> {
+    this.log("hostsAddDocker", container);
+    throw new Error("not implemented");
+  }
+
+  async hostUpdate(id: string, patch: HostPatch): Promise<Host> {
+    this.log("hostUpdate", id, patch);
+    throw new Error("not implemented");
+  }
+
+  async sshAliases(): Promise<string[]> {
+    this.log("sshAliases");
+    return [];
   }
 
   /** The same checks as the Rust `ProjectService::update`: all of the patch or none of it. */
