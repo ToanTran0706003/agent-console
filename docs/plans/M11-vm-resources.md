@@ -155,9 +155,9 @@ S-TEAM-8 (limits and the queue), S-SB-2 (the Hosts section).
 | T15 | R | `hosts/exec.rs`: `host_argv`, `sh_quote`; SSH probing; T06's probe builder replaced by `host_argv` | T14, T06 | no · SEC |
 | T16 | R | Preflight | T15 | no |
 | T17 | R | Git + worktree on a host (`git::Runner {Local, Host}`) | T15 | no · data |
-| T18 | R | Remote terminal session + tmux + reconnect | T16, T17, M10-T24 | no · SEC |
+| T18 | R | Remote terminal session + tmux + reconnect + quick terminal | T16, T17, M10-T24 | no · SEC |
 | T19 | R | Ports + forward | T15 | no · SEC |
-| T20 | R | Open in VS Code Remote + quick terminal | T15 | no · SEC |
+| T20 | R | Open in VS Code Remote (quick terminal belongs to T18) | T15 | no · SEC |
 | T21 | U | Settings › Hosts: add/enable/work folder/preflight | T14, T16 | no |
 | T22 | U | Host picker in create, host chip, Kết nối lại, ports + VS Code in panel | T18–T21 | no |
 | T23 | R | Workers on the lead's host; admission uses that host's load | M10-T28, T18 | no |
@@ -633,7 +633,7 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 
 **Review:** data loss: a delete outside `work_root` is refused.
 
-### Task M11-T18 (R): Remote Terminal session, tmux and reconnect
+### Task M11-T18 (R): Remote Terminal session, tmux, reconnect and quick terminal
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (wsl exit 0 ended, 1 terminated; has-session reconnect, never new-session -A; remain-on-exit).
 > NOTE (lead): "Terminal nhanh" moves to M11-T18 (it is a remote Terminal session; T20 has no remote spawn).
 
@@ -695,11 +695,17 @@ S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhos
 
 **Review:** security (the forward binds 127.0.0.1 only); the forward process sits inside `JobGuard`.
 
-### Task M11-T20 (R): Open in VS Code Remote and quick terminal
+### Task M11-T20 (R): Open in VS Code Remote (quick terminal belongs to T18)
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (absolute paths only; attached-container spelling open, best effort; forms only believed).
 > NOTE (lead): "Terminal nhanh" moves to M11-T18 (it is a remote Terminal session; T20 has no remote spawn).
 
-**Files:** `crates/ac-core/src/open.rs`.
+**Files:**
+- `crates/ac-core/src/open.rs`, `crates/ac-core/tests/open_editor.rs` (fake launcher);
+- `crates/ac-core/src/hosts/mod.rs`, `crates/ac-core/src/hosts/exec.rs`, `crates/ac-core/src/hosts/ports.rs` (host lookup and shared validation);
+- `src-tauri/src/commands/hosts.rs`, `src-tauri/src/main.rs` (IPC and registration);
+- `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.hosts.test.ts`;
+- `docs/architecture/ARCHITECTURE.md`, `docs/plans/M11-vm-resources.md`, `docs/plans/ROADMAP.md`,
+  `docs/product/TRACEABILITY.md` (generated only).
 
 **Depends:** T15. **∥M10:** no. **Flags:** security review.
 
@@ -716,8 +722,23 @@ nhanh" is not in this task (the NOTE above). The accessor names below are the on
 - IPC `host_open_vscode(id: String, path: String) -> ()` and `Api.hostOpenVscode(id, path)` with its FakeApi
   (`fake_host_open_vscode`); no new ts-rs type. `HostService::open_vscode(id, path)` looks the host up by id.
 
-- [ ] **Failing tests:** `// S-VM-13` `vscode_remote_uri_table` (rows for `wsl+`, `ssh-remote+`, `attached-container+<hex>`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features vscode_remote_uri_table`; `npm run check`.
+> Supported exception (Windows batch launchers): `.cmd`/`.bat` (case-insensitive) remote opens are refused before spawn when
+> a conservative command-line estimate exceeds cmd's 8191 UTF-16-unit limit: ASCII URI length + seven units per percent
+> (Rust 1.96 batch escaping) + launcher OsStr length + 1024 units for fixed flags, quoting and the path prefix. The fixed
+> error contains no path. Larger URIs require a non-batch launcher; short URIs and local opens retain their behavior.
+> References: [Microsoft limit](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/command-line-string-limitation),
+> [Rust 1.96.1 append_bat_arg](https://raw.githubusercontent.com/rust-lang/rust/1.96.1/library/std/src/sys/args/windows.rs).
+
+- [x] **Implementation:** URI validation and encoding, host lookup, IPC registration, Api and FakeApi are implemented.
+- [x] **Test implementation:** `// S-VM-13` `vscode_remote_uri_table` (rows for `wsl+`, `ssh-remote+`, `attached-container+<hex>`),
+  path containment and target refusals, `vscode_remote_batch_length_limit`, `open_vscode_looks_the_host_up_by_id`,
+  `fake_host_open_vscode` and persisted-name refusals. The fake launcher in `open_in_editor_runs_code_through_cmd` checks
+  argument preservation (including encoded Unicode) and refusal of oversized batch arguments before spawn.
+- [x] **Verify:** `cargo test -p ac-core --all-features vscode_remote_uri_table`; `npm run check`.
+
+**Evidence boundary:** the fake launcher checks argument preservation and oversize refusal.
+The attached-container URI is best effort. Actual VS Code, SSH, WSL and Docker compatibility remains open.
+"Terminal nhanh" remains pending in T18.
 
 **Review:** security (the VS Code Remote URI).
 

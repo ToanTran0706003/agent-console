@@ -680,7 +680,7 @@ The fields of `HostState`, `Virt`, `WslConfig`, `DockerInfo` (with `DockerContai
 - `host_info(host_id) -> HostInfo`;
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
-Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `session_reconnect(id) -> ()`.
+Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `host_open_vscode(id, path) -> ()`, `session_reconnect(id) -> ()`.
 
 `Host` (`model.rs`) gains kinds `ssh` and `docker`, and the fields `target` and `work_root` (M11-T14).
 

@@ -257,7 +257,34 @@ pub fn remote_editor_command(host: &Host, path: &str) -> Result<(PathBuf, Vec<Os
 /// distro when it does. Rejects a row that [`vscode_remote_uri`] refuses before anything is started.
 pub fn open_remote_in_editor(host: &Host, path: &str) -> Result<()> {
     let (program, args) = remote_editor_command(host, path)?;
+    #[cfg(windows)]
+    check_remote_batch_length(&program, &args[1])?;
     run_editor(program, args)
+}
+
+#[cfg(windows)]
+fn check_remote_batch_length(program: &Path, uri: &std::ffi::OsStr) -> Result<()> {
+    let batch = program.extension().and_then(|extension| extension.to_str());
+    if !batch.is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+    }) {
+        return Ok(());
+    }
+    // shortcut: cmd limits batch command lines to 8191 UTF-16 units. Rust 1.96's
+    // append_bat_arg adds seven units per percent; the URI is ASCII. OsStr::len
+    // upper-bounds the launcher's UTF-16 length; 1024 reserves fixed flags, quotes
+    // and the path prefix. Larger URIs need a non-batch launcher.
+    let uri = uri.as_encoded_bytes();
+    let estimated = uri.len()
+        + 7 * uri.iter().filter(|&&byte| byte == b'%').count()
+        + program.as_os_str().len()
+        + 1024;
+    if estimated > 8191 {
+        return Err(refuse(
+            "the URI exceeds the VS Code Windows batch launcher length limit",
+        ));
+    }
+    Ok(())
 }
 
 /// Explorer answers 1 even when it worked (and 0, or nothing, when it handed the folder to a window that was already
@@ -298,6 +325,22 @@ mod tests {
     use crate::model::HostKind;
 
     const NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+    // S-VM-13: only Windows batch launchers have this limit; percent escaping counts.
+    #[cfg(windows)]
+    #[test]
+    fn vscode_remote_batch_length_limit() {
+        let escaped = OsString::from("%20".repeat(800));
+        for launcher in ["C:\\synthetic\\code.CMD", "C:\\synthetic\\code.bAt"] {
+            assert!(check_remote_batch_length(Path::new(launcher), &escaped).is_err());
+            assert!(check_remote_batch_length(
+                Path::new(launcher),
+                OsStr::new("vscode-remote://ssh-remote+fake/srv/w")
+            )
+            .is_ok());
+        }
+        assert!(check_remote_batch_length(Path::new("C:\\synthetic\\code.exe"), &escaped).is_ok());
+    }
 
     // S-SE-10
     #[test]

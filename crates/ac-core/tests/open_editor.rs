@@ -132,8 +132,38 @@ fn open_in_editor_runs_code_through_cmd() {
         .collect();
     assert_eq!(lines, ["--folder-uri", uri, "[]"]);
 
-    // 5b. a refused folder, and a host that is switched off, never start `code`
+    // A comfortably fitting accented URI arrives complete, including every encoded UTF-8 byte.
+    let accented = format!("/srv/w/{}", "\u{1ef1}".repeat(80));
+    let accented_uri = format!(
+        "vscode-remote://ssh-remote+fake-box/srv/w/{}",
+        "%E1%BB%B1".repeat(80)
+    );
     fs::remove_file(&seen).unwrap();
+    open_remote_in_editor(&host, &accented).unwrap();
+    let recorded = fs::read_to_string(&seen).unwrap();
+    let lines: Vec<_> = recorded.lines().map(str::trim_end).collect();
+    assert_eq!(lines, ["--folder-uri", accented_uri.as_str(), "[]"]);
+
+    // 5a. 800 three-byte accented characters fit path validation, but percent encoding plus
+    //     std's batch escaping exceeds cmd's length limit before the stand-in can run.
+    //     Keep each component below 255 UTF-8 bytes, too: this is a valid remote path.
+    fs::remove_file(&seen).unwrap();
+    let long_remote = format!("/srv/w/{}", vec!["\u{1ef1}".repeat(80); 10].join("/"));
+    let (program, args) = remote_editor_command(&host, &long_remote).unwrap();
+    assert!(program.starts_with(&bin));
+    assert_eq!(args[1].to_string_lossy().matches("%E1%BB%B1").count(), 800);
+    let error = open_remote_in_editor(&host, &long_remote).unwrap_err();
+    assert!(matches!(&error, ac_core::CoreError::Invalid(_)));
+    assert_eq!(
+        error.to_string(),
+        "not opened in VS Code Remote: the URI exceeds the VS Code Windows batch launcher length limit"
+    );
+    assert!(
+        !seen.exists(),
+        "the stand-in ran for an oversized batch argument"
+    );
+
+    // 5b. a refused folder, and a host that is switched off, never start `code`
     assert!(open_remote_in_editor(&host, "/etc").is_err());
     let off = Host {
         enabled: false,

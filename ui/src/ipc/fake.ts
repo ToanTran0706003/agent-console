@@ -788,7 +788,7 @@ export class FakeApi implements Api {
 
   /**
    * The core's `HostService::open_vscode` for the cases that need no process, with the same checks in the same order: an unknown
-   * host, a host that is switched off, this computer, a host with no usable work folder, a path that is not an absolute path
+   * host, a host that is switched off, this computer, an unusable remote name, a host with no usable work folder, a path that is not an absolute path
    * (`validWorkRoot`), a path that is not the work folder or under it (normalized segments). Anything else resolves; nothing is
    * opened, and no text repeats the path.
    */
@@ -798,6 +798,10 @@ export class FakeApi implements Api {
     if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
     if (!host.enabled) throw new Error("the host is switched off");
     if (host.kind === "local") throw new Error("not run on this host: this computer is not a remote host");
+    const name = host.kind === "wsl" ? host.distro : host.target;
+    if (name == null || !validTarget(name) || name.includes("@-") || (host.kind === "docker" && name.includes("@"))) {
+      throw new Error("not run on this host: unusable remote name");
+    }
     const root = host.work_root;
     if (root === null || !validWorkRoot(root)) throw new Error("not opened in VS Code Remote: the host has no usable work folder");
     if (!validWorkRoot(path)) throw new Error("not opened in VS Code Remote: the path is not an absolute path on the host");

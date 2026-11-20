@@ -247,7 +247,7 @@ test("fake_host_open_vscode", async () => {
     await expect(api.hostOpenVscode("ssh:box", outside), outside).rejects.toThrow(/work folder/);
   }
   // not an absolute path of the host, a `..`, a control character, too long
-  for (const bad of ["", "srv/w/a", "./srv/w", "~", "~/w", "$HOME/w", "C:\srv\w", "/", "//", "/srv/w/..", "/srv/w/../w2", "/srv/w/a\nb", "/srv/w/a\0b", "/srv/w/\u007f", `/srv/w/${"a".repeat(4090)}`]) {
+  for (const bad of ["", "srv/w/a", "./srv/w", "~", "~/w", "$HOME/w", "C:\\srv\\w", "/", "//", "/srv/w/..", "/srv/w/../w2", "/srv/w/a\nb", "/srv/w/a\0b", "/srv/w/\u007f", `/srv/w/${"a".repeat(4090)}`]) {
     await expect(api.hostOpenVscode("ssh:box", bad), JSON.stringify(bad.slice(0, 40))).rejects.toThrow(/absolute/);
   }
   // the text never repeats the path (a control character must not travel back)
@@ -271,4 +271,17 @@ test("fake_host_open_vscode", async () => {
 
   // every call is a command of its own, with the host and the path as they were given
   expect(api.calls.at(-1)).toEqual({ name: "hostOpenVscode", args: ["docker:web.1", "/workspace"] });
+});
+
+// S-VM-13: persisted rows are revalidated, independently of public host-add validation.
+test.each([
+  ["ssh", "user@-box"],
+  ["docker", "user@box"],
+] as const)("fake_host_open_vscode_refuses_persisted_%s_name", async (kind, target) => {
+  const api = new FakeApi();
+  api.seed.hosts.push({
+    id: "synthetic-host", kind, name: "synthetic", distro: null,
+    enabled: true, target, work_root: "/srv/w",
+  });
+  await expect(api.hostOpenVscode("synthetic-host", "/srv/w")).rejects.toThrow();
 });
