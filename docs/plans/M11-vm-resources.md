@@ -444,12 +444,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   second, uptime, a 1-hour CPU and RAM sparkline and the top sessions by RAM on that host. No temperatures.
 - The panel renews its `monitor_watch` lease while it is open.
 
-- [ ] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
+> NOTE (lead): "top sessions by RAM" in the host panel moved to M11-T10 (needs monitor_sessions from T05).
+
+- [x] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
   - per core;
   - disks;
   - "đã dừng";
   - the `monitor_watch` lease.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
 
 ### Task M11-T10 (U): Per-session usage in Details
 

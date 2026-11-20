@@ -160,7 +160,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
 - [x] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
 - [x] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
-- [ ] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
+- [x] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
 - [ ] M11-T10 UI mức dùng của phiên trong Chi tiết
 - [ ] M11-T11 UI cảnh báo tài nguyên thấp trong hộp thoại tạo, bấm hai lần
 - [x] M11-T12 Spike S3: WSL/SSH/Docker trong ConPTY, tmux, kiểm tra đăng nhập, URI VS Code, chuyển cổng

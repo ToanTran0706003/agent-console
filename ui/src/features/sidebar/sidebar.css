@@ -78,7 +78,16 @@
 .wsh { display: flex; align-items: center; gap: 4px; height: 32px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
 .wsh .hf { margin-left: 4px; color: var(--muted-foreground); }
 .wsh > .nl { padding-left: 8px; }
-.nv.nh { height: 28px; }
+.nv.nh { height: 36px; }
+.host-row { display: flex; align-items: center; min-width: 0; }
+.host-row > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
+.host-row .nv .nl { display: grid; text-align: left; }
+.host-row .nl > span { overflow: hidden; text-overflow: ellipsis; }
+.host-row-name { display: flex; align-items: center; gap: 4px; }
+.host-row-name > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.host-row-name .hc { flex: none; }
+.host-row-usage { display: block; white-space: nowrap; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.sidebar-collapsed .host-row { flex-direction: column; }
 .nv.nh .hc { width: 4ch; margin-left: auto; overflow: hidden; font-size: 11px; line-height: 14px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .host-chip { flex: none; }
 .host-filter[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); box-shadow: inset 2px 0 0 var(--foreground); font-weight: 600; }
