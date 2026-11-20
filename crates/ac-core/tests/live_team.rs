@@ -45,6 +45,7 @@ use ac_core::model::{
     TeamRole,
 };
 use ac_core::pty::{PtyHooks, PtyManager, PtySpec};
+use ac_core::sessions::terminal::TeamTerminalTiming;
 use ac_core::settings_blocks::TeamSettings;
 use ac_core::team::launch;
 use ac_core::testing::TestRepo;
@@ -2498,12 +2499,12 @@ fn terminal_codex_worker_reports_osc_done_and_notify() {
     codex_worker(true, TASK);
 }
 
-/// The same worker with a task of 461 characters: is it submitted by the app's paste and Enter (300 ms later)?
-/// KNOWN TO FAIL with codex-cli 0.171.0 (M10-T27, BLOCKED): the text stays in Codex's composer, no `working` follows the
-/// Enter, and the worker is reported done without a message at the 30 s cap. The 70-character task of the test above is
-/// submitted every time, and a Codex lead's prompt of that length needed a second Enter in the checks of suspicion (c).
+/// The same worker with a task of 461 characters: is it submitted by the app's paste and Enter (300 ms later)? With
+/// codex-cli 0.171.0 the first Enter does not submit it (the text stays in Codex's composer, 2 of 2 runs), and the one
+/// more Enter the app sends 3 s after it when no `working` has come does (M10-T27, P2). The 70-character task of the test
+/// above is submitted by the first Enter every time.
 #[test]
-#[ignore = "KNOWN FAIL (M10-T27 finding, BLOCKED): a task of 461 characters is not submitted; needs AC_LIVE=1 and the CLIs"]
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
 fn terminal_codex_worker_with_a_long_task_is_submitted() {
     codex_worker(true, LONG_TASK);
 }
@@ -2591,6 +2592,14 @@ fn codex_worker(trust: bool, task: &str) {
         },
     );
     let mut cases = Cases::default();
+    // A control for the app's one more Enter (M10-T27, P2): with AC_LIVE_NO_RETRY=1 the app sends the task's first CR only
+    if std::env::var_os("AC_LIVE_NO_RETRY").is_some() {
+        t.mark("AC_LIVE_NO_RETRY: the app's one more Enter after the task's first CR is switched off (control run)".to_owned());
+        t.live.core.terminal.set_team_timing(TeamTerminalTiming {
+            submit_retry: Duration::from_secs(3600),
+            ..Default::default()
+        });
+    }
     // An idle Claude terminal is the lead that lets the endpoint make a worker; it is given no prompt, so it costs nothing.
     let lead = t.terminal_lead(AgentKind::Claude);
     let ep = t.live.endpoint(&lead);
@@ -2884,7 +2893,8 @@ fn codex_worker(trust: bool, task: &str) {
             return Err(format!("no AssistantText of the task in the transcript: {texts:?}"));
         }
         Ok(format!(
-            "the Codex terminal worker reported OSC state=done at t+{done_at:.1}s and notify delivered its last message: team_wait w1 -> {told}"
+            "the Codex terminal worker reported OSC state=done at t+{done_at:.1}s and notify delivered its last message: team_wait w1 -> {told}; its first working OSC came {:?}s after the pasted task showed on the screen (the first CR goes 0.3 s after the paste, the one more at 3.3 s when no working has come)",
+            worked_at.zip(pasted).map(|(work, paste)| (work - paste) as f32)
         ))
     })());
 

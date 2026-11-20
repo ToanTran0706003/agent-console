@@ -36,6 +36,8 @@ pub struct TeamTerminalTiming {
     pub codex_notice_after: Duration,
     pub trust_wait: Duration,
     pub submit_cap: Duration,
+    /// How long after the task's CR a Codex worker may go without its `working` before one more CR is sent (once per task).
+    pub submit_retry: Duration,
     /// How long a Codex worker's `done`/`idle` waits for the `notify` that brings its last words, before the worker
     /// counts as done without them.
     pub notify_wait: Duration,
@@ -49,6 +51,7 @@ impl Default for TeamTerminalTiming {
             codex_notice_after: Duration::from_secs(20),
             trust_wait: Duration::from_secs(8),
             submit_cap: Duration::from_secs(30),
+            submit_retry: Duration::from_secs(3),
             notify_wait: Duration::from_secs(3),
         }
     }
@@ -65,6 +68,8 @@ struct WorkerStartup {
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
+    /// The one more CR of a Codex task that was not taken up has gone out (once per task, `advance`).
+    retried: bool,
     /// The agent took the task up: Codex's first `working` after the CR (or, failing that, the cap). Its next `done` or
     /// `idle` ends the turn.
     taken: bool,
@@ -87,6 +92,7 @@ impl WorkerStartup {
             task: None,
             pasted: None,
             submitted: None,
+            retried: false,
             taken: false,
             ended: None,
             timing,
@@ -155,6 +161,7 @@ impl WorkerStartup {
                 write("\r")?;
                 self.pasted = None;
                 self.submitted = Some(now);
+                self.retried = false;
             }
         } else if self.ready {
             if let Some(task) = self.task.as_ref() {
@@ -162,6 +169,17 @@ impl WorkerStartup {
                 write(&format!("\x1b[200~{task}\x1b[201~"))?;
                 self.task = None;
                 self.pasted = Some(now);
+            }
+        }
+        // Codex 0.171.0 left a task of 461 characters in its composer after that CR (T27, live: 2 of 2 runs; an Enter a few
+        // seconds later submitted it). A Codex that has not said `working` (`process_codex` clears `submitted`) by
+        // `submit_retry` after the CR gets one more CR, once per task. An Enter on an empty composer does nothing.
+        if self.agent == AgentKind::Codex && !self.retried && self.pasted.is_none() {
+            if let Some(submitted) = self.submitted {
+                if now.saturating_duration_since(submitted) >= self.timing.submit_retry {
+                    write("\r")?;
+                    self.retried = true;
+                }
             }
         }
         Ok(warn)
@@ -1672,6 +1690,60 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn a_codex_task_that_is_not_taken_up_gets_one_more_enter() {
+        // T27, live: Codex 0.171.0 did not submit a task of 461 characters with the CR 300 ms after the paste (the text
+        // stayed in its composer, 2 of 2 runs), and an Enter some seconds later did. A Codex that has not said `working`
+        // 3 s after the CR gets one more CR, once per task.
+        fn step(startup: &mut WorkerStartup, at: Instant, writes: &mut Vec<String>) {
+            startup
+                .advance(at, true, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.ready = true;
+        startup.task = Some("a long task".into());
+        let mut writes = Vec::new();
+        step(&mut startup, now, &mut writes);
+        step(&mut startup, now + ms(300), &mut writes);
+        assert_eq!(writes, ["\x1b[200~a long task\x1b[201~", "\r"]);
+        step(&mut startup, now + ms(3_299), &mut writes);
+        assert_eq!(writes.len(), 2, "not yet: 3 s after the CR");
+        step(&mut startup, now + ms(3_300), &mut writes);
+        assert_eq!(writes[2], "\r", "one more Enter");
+        for later in [3_400, 10_000, 29_000] {
+            step(&mut startup, now + ms(later), &mut writes);
+        }
+        assert_eq!(writes.len(), 3, "once per task: {writes:?}");
+
+        // A working OSC within the 3 s is the task taken up (`submitted` is cleared): no more Enter
+        let mut taken = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        taken.ready = true;
+        taken.task = Some("task".into());
+        let mut writes = Vec::new();
+        step(&mut taken, now, &mut writes);
+        step(&mut taken, now + ms(300), &mut writes);
+        taken.submitted = None;
+        taken.taken = true;
+        step(&mut taken, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "taken up: {writes:?}");
+
+        // Claude says UserPromptSubmit through its hook: it is not sent a second Enter
+        let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        claude.task = Some("task".into());
+        let mut writes = Vec::new();
+        step(&mut claude, now, &mut writes);
+        step(&mut claude, now + ms(300), &mut writes);
+        step(&mut claude, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "{writes:?}");
     }
 
     // S-TEAM-12
