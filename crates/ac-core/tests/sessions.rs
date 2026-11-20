@@ -1828,7 +1828,7 @@ fn g2_model_and_effort_defaults_are_saved_per_agent() {
 fn g2_setup_policy_env_wait_and_background_notice() {
     let r = TestRepo::new();
     let (core, p) = g2_core(&r);
-    let script = "[IO.File]::WriteAllLines((Join-Path $env:AC_WORKTREE_PATH 'env.txt'), @($env:AC_ROOT_PATH, $env:AC_WORKTREE_PATH, $env:AC_WORKSPACE_NAME)); exit 0";
+    let script = "if ($env:NoDefaultCurrentDirectoryInExePath -ne '1') { exit 92 }; [IO.File]::WriteAllLines((Join-Path $env:AC_WORKTREE_PATH 'env.txt'), @($env:AC_ROOT_PATH, $env:AC_WORKTREE_PATH, $env:AC_WORKSPACE_NAME)); exit 0";
     for (i, policy, run, expected) in [
         (0, "run_by_default", None, true),
         (1, "skip_by_default", None, false),
@@ -1928,7 +1928,7 @@ fn g2_linked_paths_and_archive_before_remove() {
         &core,
         &p,
         serde_json::json!({"linked_paths":["shared",".env","missing"],
-        "archive_script":"if (!(Test-Path $env:AC_WORKTREE_PATH)) { exit 9 }; [IO.File]::WriteAllText((Join-Path $env:AC_ROOT_PATH 'archived'), $env:AC_WORKSPACE_NAME); [IO.Directory]::Delete((Join-Path $env:AC_WORKTREE_PATH 'shared')); [IO.File]::Delete((Join-Path $env:AC_WORKTREE_PATH '.env'))"}),
+        "archive_script":"if (!(Test-Path $env:AC_WORKTREE_PATH)) { exit 9 }; if ($env:NoDefaultCurrentDirectoryInExePath -ne '1') { exit 92 }; [IO.File]::WriteAllText((Join-Path $env:AC_ROOT_PATH 'archived'), $env:AC_WORKSPACE_NAME); [IO.Directory]::Delete((Join-Path $env:AC_WORKTREE_PATH 'shared')); [IO.File]::Delete((Join-Path $env:AC_WORKTREE_PATH '.env'))"}),
     );
     let s = core
         .sessions

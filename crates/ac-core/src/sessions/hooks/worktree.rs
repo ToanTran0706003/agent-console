@@ -71,6 +71,7 @@ fn script_command(script: &str, repo: &Path, session: &Session) -> std::process:
     command
         .args(["-NoProfile", "-Command", script])
         .current_dir(&session.cwd)
+        .env(crate::proc::NO_CWD_SEARCH, "1")
         .env("AC_ROOT_PATH", repo)
         .env("AC_WORKTREE_PATH", &session.cwd)
         .env("AC_WORKSPACE_NAME", &session.title);
