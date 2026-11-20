@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
@@ -301,6 +302,42 @@ fn message_at(conn: &Connection, id: &str) -> Result<MeetingMessage> {
     Ok(row)
 }
 
+fn messages_at(
+    conn: &Connection,
+    meeting_id: &str,
+    filter: Option<&str>,
+) -> Result<Vec<MeetingMessage>> {
+    let mut stmt = conn.prepare(&format!(
+        "{MESSAGE_SELECT} WHERE meeting_id = ?1 AND (?2 IS NULL OR state = ?2) ORDER BY seq"
+    ))?;
+    let mut messages = stmt
+        .query_map(params![meeting_id, filter], message)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for row in &mut messages {
+        fill_files(conn, row)?;
+    }
+    Ok(messages)
+}
+
+fn discussion_position(conn: &Connection, meeting_id: &str) -> Result<(MeetingState, u32)> {
+    required(
+        conn.query_row(
+            "SELECT state, round FROM meetings WHERE id = ?1",
+            [meeting_id],
+            |row| Ok((state(row, 0)?, row.get(1)?)),
+        )
+        .optional()?,
+        meeting_id,
+    )
+}
+
+pub(crate) fn discussion_accepts_messages(state: MeetingState) -> bool {
+    !matches!(
+        state,
+        MeetingState::Ready | MeetingState::WritingMinutes | MeetingState::Finished
+    )
+}
+
 fn update_related(
     conn: &Connection,
     ids: &[String],
@@ -573,6 +610,27 @@ impl Db {
         text: &str,
         files: &[MeetingAttachment],
     ) -> Result<MeetingMessage> {
+        self.insert_message(meeting_id, target, text, files, false)
+    }
+
+    pub(crate) fn message_enqueue(
+        &self,
+        meeting_id: &str,
+        target: &MeetingTarget,
+        text: &str,
+        files: &[MeetingAttachment],
+    ) -> Result<MeetingMessage> {
+        self.insert_message(meeting_id, target, text, files, true)
+    }
+
+    fn insert_message(
+        &self,
+        meeting_id: &str,
+        target: &MeetingTarget,
+        text: &str,
+        files: &[MeetingAttachment],
+        require_open: bool,
+    ) -> Result<MeetingMessage> {
         let target = match target {
             MeetingTarget::All => "all",
             MeetingTarget::Peer {
@@ -587,6 +645,11 @@ impl Db {
         };
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        if require_open && !discussion_accepts_messages(discussion_position(&tx, meeting_id)?.0) {
+            return Err(CoreError::Conflict(
+                "meeting discussion is closed to messages".into(),
+            ));
+        }
         let id = new_id();
         let seq = next_seq(&tx, meeting_id)?;
         tx.execute(
@@ -602,17 +665,67 @@ impl Db {
     }
 
     pub fn messages_of(&self, meeting_id: &str) -> Result<Vec<MeetingMessage>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(&format!(
-            "{MESSAGE_SELECT} WHERE meeting_id = ?1 ORDER BY seq"
-        ))?;
-        let mut messages = stmt
-            .query_map([meeting_id], message)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for row in &mut messages {
-            fill_files(&conn, row)?;
+        messages_at(&self.conn(), meeting_id, None)
+    }
+
+    pub(crate) fn deliver_meeting_messages(
+        &self,
+        data_dir: &Path,
+        meeting_id: &str,
+        boundary_round: u32,
+    ) -> Result<Vec<MeetingMessage>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        if boundary_round == 0
+            || discussion_position(&tx, meeting_id)? != (MeetingState::Running, boundary_round)
+        {
+            return Ok(Vec::new());
         }
-        Ok(messages)
+        let mut messages = messages_at(&tx, meeting_id, Some("queued"))?;
+        if messages.is_empty() {
+            return Ok(messages);
+        }
+        let files: Vec<_> = messages
+            .iter()
+            .flat_map(|msg| msg.attachments.iter().cloned())
+            .collect();
+        crate::meeting::evidence::deliver_then(data_dir, meeting_id, &files, || {
+            for message in &mut messages {
+                tx.execute(
+                    "UPDATE meeting_attachments SET delivered = 1 WHERE message_id = ?1",
+                    [&message.id],
+                )?;
+                tx.execute(
+                    "UPDATE meeting_messages SET state = 'delivered', delivered_round = ?2 WHERE id = ?1",
+                    params![message.id, boundary_round],
+                )?;
+                message.state = MessageState::Delivered;
+                message.delivered_round = Some(boundary_round);
+                for file in &mut message.attachments {
+                    file.delivered = true;
+                }
+            }
+            bump(&tx, meeting_id)?;
+            tx.commit()?;
+            Ok(messages)
+        })
+    }
+
+    pub(crate) fn unanswered_meeting_messages(&self, meeting_id: &str) -> Result<u32> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        discussion_position(&tx, meeting_id)?;
+        let changed = tx.execute(
+            "UPDATE meeting_messages SET state = 'unanswered' WHERE meeting_id = ?1 AND state = 'queued'",
+            [meeting_id],
+        )?;
+        let count = u32::try_from(changed)
+            .map_err(|_| CoreError::Invalid("too many queued meeting messages".into()))?;
+        if count > 0 {
+            bump(&tx, meeting_id)?;
+        }
+        tx.commit()?;
+        Ok(count)
     }
 
     pub fn message_set_state(

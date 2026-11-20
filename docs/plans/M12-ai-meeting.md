@@ -781,14 +781,15 @@ pub fn deliver_due(db: &Db, data_dir: &Path, meeting_id: &str, boundary_round: u
 /// Finish: queued → unanswered. Returns how many.
 pub fn mark_unanswered(db: &Db, meeting_id: &str) -> Result<u32>;
 ```
-- Refused: a `finished` meeting (the UI keeps the draft), a `ready` meeting, a target that is not one of the two peers, text
+- Refused: a `finished` meeting (the UI keeps the draft), a `ready` meeting, a meeting writing minutes after Finish,
+  a target that is not one of the two peers, text
   over 64 KiB, an empty message with no attachment.
 - The core never reads `@` in the text: the target is the argument.
 - A message posted while a round runs, while paused or stopped, or after the last round stays `queued`. Round 1 delivers at the
   first boundary, like every round.
 - All the attachments are staged first (T04 `stage`); one failure stores nothing.
 
-- [ ] **Failing tests** (`tests/meeting_messages.rs`):
+- [x] **Failing tests** (`tests/meeting_messages.rs`):
   - `// S-MEET-5` `broadcast_is_delivered_to_both_once` (`deliver_due` twice), `mention_reaches_only_its_target`,
     `text_with_a_mention_and_target_all_goes_to_both`, `round_one_messages_wait_for_the_boundary`,
     `message_during_a_round_waits_for_the_boundary`, `message_after_the_last_round_stays_queued_until_one_more_round`,
@@ -796,7 +797,7 @@ pub fn mark_unanswered(db: &Db, meeting_id: &str) -> Result<u32>;
   - `// S-MEET-9` `attachment_error_means_nothing_is_stored`, `delivery_moves_staged_files_into_evidence`;
   - `// S-MEET-18` `oversize_text_is_refused_before_storing`.
   They fail because there is no message module.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_messages`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_messages`; `npm run check`.
 
 ### Task M12-T07 (R): Token limit
 
@@ -1142,6 +1143,9 @@ the generated ones.
 `meetingExport`. FakeApi models message targets and their queued, delivered and unanswered states, the limit and its pause,
 Finish with a made-up minutes text of the four headings, an export that records its destination and labels, a source read that
 refuses a path outside, and an idempotent link.
+An evidence citation must match a delivered attachment row for this meeting before calling the Files reader. Test a
+queued attachment whose file already reached evidence after an interrupted database commit. The citation is unavailable
+until delivery is committed.
 
 - [ ] **Failing tests:**
   - `ui/src/ipc/fake.meeting.actions.test.ts`:

@@ -225,6 +225,37 @@ fn optional_file(path: &Path) -> Result<Option<Metadata>> {
     }
 }
 
+fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn try_every_operation(
+    operations: impl Iterator<Item = std::io::Result<()>>,
+) -> std::io::Result<()> {
+    let mut first_error = None;
+    for result in operations {
+        if let Err(error) = result {
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+pub(super) fn cleanup_error(
+    original: CoreError,
+    cleanup: std::result::Result<(), impl std::fmt::Display>,
+) -> CoreError {
+    match cleanup {
+        Ok(()) => original,
+        Err(error) => CoreError::Io(Error::other(format!(
+            "{original}. Evidence cleanup failed: {error}"
+        ))),
+    }
+}
+
 pub fn stage(
     data_dir: &Path,
     meeting_id: &str,
@@ -317,12 +348,12 @@ pub fn stage(
         }
         Ok(files)
     })();
-    if result.is_err() {
-        for path in written {
-            fs::remove_file(&path)?;
-        }
-    }
-    result
+    result.map_err(|error| {
+        cleanup_error(
+            error,
+            try_every_operation(written.iter().map(|path| remove_if_exists(path))),
+        )
+    })
 }
 
 #[cfg(windows)]
@@ -351,11 +382,20 @@ fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 pub fn deliver(data_dir: &Path, meeting_id: &str, files: &[MeetingAttachment]) -> Result<()> {
+    deliver_then(data_dir, meeting_id, files, || Ok(()))
+}
+
+pub(crate) fn deliver_then<T>(
+    data_dir: &Path,
+    meeting_id: &str,
+    files: &[MeetingAttachment],
+    commit: impl FnOnce() -> Result<T>,
+) -> Result<T> {
     if !valid_meeting_id(meeting_id) {
         return Err(invalid("invalid meeting id"));
     }
     if files.is_empty() {
-        return Ok(());
+        return commit();
     }
     let _serial = EVIDENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
     let _data = pin_dir(data_dir)?;
@@ -365,22 +405,66 @@ pub fn deliver(data_dir: &Path, meeting_id: &str, files: &[MeetingAttachment]) -
     let evidence = evidence_dir(data_dir, meeting_id);
     let _staged = pin_dir(&staged)?;
     let _evidence = pin_dir(&evidence)?;
-    let mut moves = Vec::with_capacity(files.len());
-    for file in files {
-        if safe_name(&file.name) != file.name {
-            return Err(invalid("invalid stored evidence filename"));
+    let staged = staged.canonicalize()?;
+    let evidence = evidence.canonicalize()?;
+    let mut moved = Vec::with_capacity(files.len());
+    let result = (|| {
+        let mut pending = Vec::with_capacity(files.len());
+        for file in files {
+            if safe_name(&file.name) != file.name {
+                return Err(invalid("invalid stored evidence filename"));
+            }
+            let from = staged.join(&file.name);
+            let to = evidence.join(&file.name);
+            match (optional_file(&from)?, optional_file(&to)?) {
+                (Some(source), None) if source.len() == file.bytes => pending.push((from, to)),
+                // An interrupted database commit may have already moved the staged copy.
+                (None, Some(dest)) if dest.len() == file.bytes => moved.push((from, to)),
+                _ => return Err(invalid("missing or conflicting evidence copy")),
+            }
         }
-        let from = staged.join(&file.name);
-        let to = evidence.join(&file.name);
-        match (optional_file(&from)?, optional_file(&to)?) {
-            (Some(source), None) if source.len() == file.bytes => moves.push((from, to)),
-            (None, Some(dest)) if dest.len() == file.bytes => {}
-            _ => return Err(invalid("missing or conflicting evidence copy")),
+        for (from, to) in pending {
+            move_without_replacing(&from, &to)?;
+            moved.push((from, to));
         }
+        commit()
+    })();
+    result.map_err(|error| {
+        cleanup_error(
+            error,
+            try_every_operation(
+                moved
+                    .iter()
+                    .rev()
+                    .map(|(from, to)| move_without_replacing(to, from)),
+            ),
+        )
+    })
+}
+
+pub(super) fn discard_staged(
+    data_dir: &Path,
+    meeting_id: &str,
+    files: &[MeetingAttachment],
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
     }
-    for (from, to) in moves {
-        move_without_replacing(&from, &to)?;
+    if !valid_meeting_id(meeting_id) || files.iter().any(|file| safe_name(&file.name) != file.name)
+    {
+        return Err(invalid("invalid staged evidence reference"));
     }
+    let _serial = EVIDENCE_IO.lock().unwrap_or_else(|e| e.into_inner());
+    let _data = pin_dir(data_dir)?;
+    let _meetings = pin_dir(&data_dir.join("meetings"))?;
+    let _meeting = pin_dir(&meeting_dir(data_dir, meeting_id))?;
+    let staged = staged_dir(data_dir, meeting_id);
+    let _staged = pin_dir(&staged)?;
+    try_every_operation(
+        files
+            .iter()
+            .map(|file| remove_if_exists(&staged.join(&file.name))),
+    )?;
     Ok(())
 }
 
@@ -414,8 +498,11 @@ pub fn read_source(repo: &Path, evidence: &Path, path: &str) -> Result<FileRead>
         return Err(invalid("invalid citation path"));
     }
     let mut parts = Path::new(path).components();
-    let (root, relative) = if matches!(parts.next(), Some(Component::Normal(name)) if name.eq_ignore_ascii_case("evidence"))
-    {
+    let is_evidence = matches!(
+        parts.next(),
+        Some(Component::Normal(name)) if name.eq_ignore_ascii_case("evidence")
+    );
+    let (root, relative) = if is_evidence {
         let Some(Component::Normal(name)) = parts.next() else {
             return Err(invalid("evidence citation must name a single file"));
         };
@@ -432,6 +519,7 @@ pub fn read_source(repo: &Path, evidence: &Path, path: &str) -> Result<FileRead>
     } else {
         (repo, path)
     };
+    let _serial = is_evidence.then(|| EVIDENCE_IO.lock().unwrap_or_else(|e| e.into_inner()));
     let root_handle = pin_dir(root)?;
     let canonical_root = opened_path(&root_handle, root.canonicalize()?)?;
     fixed_drive(&canonical_root, true)?;
