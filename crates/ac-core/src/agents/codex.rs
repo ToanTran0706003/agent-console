@@ -468,12 +468,16 @@ pub fn encode_elicitation_decline(request_id: &str) -> String {
 /// workspace sandbox is Codex's own "Auto" preset; `never` with full access is its "Full Access". Codex has no plan mode here,
 /// so that one asks as much as `Ask` does rather than ever something looser.
 fn thread_policy(mode: PermissionMode) -> Value {
-    let (approval, sandbox) = match mode {
+    let (approval, sandbox) = codex_policy(mode);
+    json!({"approvalPolicy":approval,"sandbox":sandbox})
+}
+
+pub(crate) fn codex_policy(mode: PermissionMode) -> (&'static str, &'static str) {
+    match mode {
         PermissionMode::Ask | PermissionMode::Plan => ("untrusted", "workspace-write"),
         PermissionMode::AcceptEdits => ("on-request", "workspace-write"),
         PermissionMode::Bypass => ("never", "danger-full-access"),
-    };
-    json!({"approvalPolicy":approval,"sandbox":sandbox})
+    }
 }
 
 /// The same for `turn/start`, whose override stays in force for the next turns too: so every turn says it.

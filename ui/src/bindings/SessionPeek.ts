@@ -8,4 +8,8 @@ export type SessionPeek = { session_id: string, pending_permission: PendingPermi
 /**
  * The newest error, unless the user has written since.
  */
-last_error: string | null, };
+last_error: string | null, 
+/**
+ * The text of the newest notice of the transcript (a notice key such as `notice.team_app_closed`), if any.
+ */
+last_notice: string | null, };

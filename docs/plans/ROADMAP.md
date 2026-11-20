@@ -133,15 +133,15 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [x] M10-T13 `team::launch` quyền worker, tên nhánh, file cấu hình
 - [x] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
 - [x] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
-- [ ] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
+- [x] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
 - [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
 - [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
 - [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
-- [ ] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
+- [x] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
 - [x] M10-T21 Spike S2: hooks qua curl.exe, trust thư mục, dán task, OSC 7501, notify
-- [ ] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
-- [ ] M10-T23 Duyệt quyền Claude Terminal từ app
-- [ ] M10-T24 Khởi động dạng Terminal cho phiên chính/worker, dán task, phát hiện hộp thoại trust
+- [x] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
+- [x] M10-T23 Duyệt quyền Claude Terminal từ app
+- [x] M10-T24 Khởi động dạng Terminal cho phiên chính/worker, dán task, phát hiện hộp thoại trust
 - [ ] M10-T25 Codex OSC 7501 + notify
 - [ ] M10-T26 UI kiểu cuộc họp dạng Terminal
 - [ ] M10-T27 Test chạy thật nhóm dạng Terminal (AC_LIVE)
@@ -153,12 +153,12 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 
 - [x] M11-T00 Docs: SPEC §19 S-VM, ARCHITECTURE §13, plan, accepted gaps
 - [x] M11-T01 Đo máy này: CPU, RAM, đĩa, thời gian chạy (`monitor::local`)
-- [ ] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
-- [ ] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
-- [ ] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
+- [x] M11-T02 Thông tin máy: HĐH, ảo hoá, phiên bản WSL, `.wslconfig`, Docker
+- [x] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
+- [x] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
 - [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)
-- [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
-- [ ] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
+- [x] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
+- [x] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
 - [ ] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
 - [ ] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
 - [ ] M11-T10 UI mức dùng của phiên trong Chi tiết

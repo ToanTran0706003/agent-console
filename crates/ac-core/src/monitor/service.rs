@@ -1,0 +1,1516 @@
+//! Local monitor sampling, bounded history, resource alerts and watch leases, and the probe processes of watched
+//! WSL hosts (S-VM-7).
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use super::remote::{self, Debounce, ProbeChild, RemoteReading};
+use super::{local, pdh, pdh::PdhReading, Alert, DiskUsage, HostSnapshot, HostState, Sample};
+use crate::settings_blocks::TeamSettings;
+
+const CAPACITY: usize = 720;
+const TICK: Duration = Duration::from_secs(5);
+const LEASE: Duration = Duration::from_secs(30);
+
+/// Called only for ticks after the sampler's baseline collect.
+fn pdh_should_reopen(failures: &mut u8, has_reading: bool) -> bool {
+    *failures = if has_reading {
+        0
+    } else {
+        failures.saturating_add(1)
+    };
+    if *failures >= 3 {
+        *failures = 0;
+        true
+    } else {
+        false
+    }
+}
+
+/// One hour of samples, oldest first, with storage allocated once.
+pub struct Ring(VecDeque<Sample>);
+
+impl Default for Ring {
+    fn default() -> Self {
+        Self(VecDeque::with_capacity(CAPACITY))
+    }
+}
+
+impl Ring {
+    pub fn push(&mut self, sample: Sample) {
+        if self.0.len() == CAPACITY {
+            self.0.pop_front();
+        }
+        self.0.push_back(sample);
+    }
+
+    pub fn to_vec(&self) -> Vec<Sample> {
+        self.0.iter().cloned().collect()
+    }
+}
+
+/// Resource thresholds of zero are disabled; an unknown resource never alerts.
+pub fn alerts(history: &[Sample], free_disk_gb: Option<f32>, team: &TeamSettings) -> Vec<Alert> {
+    alerts_from(history.iter(), history.last(), free_disk_gb, team)
+}
+
+fn alerts_from<'a>(
+    history: impl Iterator<Item = &'a Sample>,
+    newest: Option<&Sample>,
+    free_disk_gb: Option<f32>,
+    team: &TeamSettings,
+) -> Vec<Alert> {
+    let mut result = Vec::new();
+    if let Some(newest) = newest {
+        let mut oldest = newest.at_ms;
+        let mut sum = 0.0f64;
+        let mut count = 0u64;
+        for sample in
+            history.filter(|s| s.at_ms <= newest.at_ms && newest.at_ms - s.at_ms <= 60_000)
+        {
+            oldest = oldest.min(sample.at_ms);
+            sum += f64::from(sample.cpu_pct);
+            count += 1;
+        }
+        if newest.at_ms - oldest >= 55_000 && count > 0 && sum / count as f64 >= 90.0 {
+            result.push(Alert::HighCpu);
+        }
+        if team.min_free_ram_mb > 0
+            && newest.ram_total_mb.saturating_sub(newest.ram_used_mb)
+                < u64::from(team.min_free_ram_mb)
+        {
+            result.push(Alert::LowRam);
+        }
+    }
+    if team.min_free_disk_gb > 0
+        && free_disk_gb.is_some_and(|free| f64::from(free) < f64::from(team.min_free_disk_gb))
+    {
+        result.push(Alert::LowDisk);
+    }
+    result
+}
+
+#[derive(Default)]
+pub struct WatchLeases(BTreeMap<String, Instant>);
+
+impl WatchLeases {
+    pub fn watch(&mut self, host_id: &str, now: Instant) {
+        self.0
+            .retain(|_, last| now.saturating_duration_since(*last) < LEASE);
+        self.0.insert(host_id.into(), now);
+    }
+
+    pub fn watched(&mut self, now: Instant) -> Vec<String> {
+        self.0
+            .retain(|_, last| now.saturating_duration_since(*last) < LEASE);
+        self.0.keys().cloned().collect()
+    }
+}
+
+/// A remote host: its newest snapshot (only while it is watched) and its hour of samples (kept for the sparkline).
+#[derive(Default)]
+struct RemoteEntry {
+    ring: Ring,
+    snapshot: Option<HostSnapshot>,
+}
+
+#[derive(Default)]
+struct State {
+    ring: Ring,
+    latest: Option<HostSnapshot>,
+    leases: WatchLeases,
+    /// By host id (`wsl:<distro>`).
+    remote: BTreeMap<String, RemoteEntry>,
+}
+
+impl State {
+    /// What a probe's reader found: the host runs, these are its numbers. A reading without a CPU percentage
+    /// (the first block, a counter that did not move) keeps the last sample on show.
+    fn publish_remote(&mut self, host_id: &str, reading: RemoteReading) {
+        let entry = self.remote.entry(host_id.into()).or_default();
+        if let Some(sample) = &reading.sample {
+            entry.ring.push(sample.clone());
+        }
+        let sample = reading
+            .sample
+            .or_else(|| entry.snapshot.as_ref().and_then(|s| s.sample.clone()));
+        entry.snapshot = Some(HostSnapshot {
+            host_id: host_id.into(),
+            state: HostState::Running,
+            sample,
+            per_core: reading.per_core,
+            disks: reading.disks,
+            net_rx_bps: reading.net_rx_bps,
+            net_tx_bps: reading.net_tx_bps,
+            uptime_s: reading.uptime_s,
+            alerts: Vec::new(),
+        });
+    }
+
+    /// The `--running` reads say the distro is stopped: no numbers, "stopped".
+    fn set_remote_stopped(&mut self, host_id: &str) {
+        let entry = self.remote.entry(host_id.into()).or_default();
+        entry.snapshot = Some(HostSnapshot {
+            host_id: host_id.into(),
+            state: HostState::Stopped,
+            sample: None,
+            per_core: Vec::new(),
+            disks: Vec::new(),
+            net_rx_bps: None,
+            net_tx_bps: None,
+            uptime_s: None,
+            alerts: Vec::new(),
+        });
+    }
+
+    /// The host runs again: a snapshot that says "stopped" is no longer true (numbers follow with the first block).
+    fn clear_remote_stopped(&mut self, host_id: &str) {
+        if let Some(entry) = self.remote.get_mut(host_id) {
+            if entry
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.state == HostState::Stopped)
+            {
+                entry.snapshot = None;
+            }
+        }
+    }
+
+    /// Nobody watches the host any more: its numbers are old, drop them (the hour of samples stays).
+    fn clear_remote(&mut self, host_id: &str) {
+        if let Some(entry) = self.remote.get_mut(host_id) {
+            entry.snapshot = None;
+        }
+    }
+
+    fn tick(
+        &mut self,
+        prev: &mut Option<local::CpuTimes>,
+        source: impl FnOnce(local::CpuTimes) -> Option<(Sample, local::CpuTimes)>,
+        pdh: Option<PdhReading>,
+        disks: Vec<DiskUsage>,
+        uptime_s: u64,
+        (team, mount): (TeamSettings, Option<String>),
+    ) {
+        let reading = pdh.unwrap_or_else(|| {
+            self.latest
+                .as_ref()
+                .map(|snapshot| PdhReading {
+                    per_core: snapshot.per_core.clone(),
+                    net_rx_bps: snapshot.net_rx_bps,
+                    net_tx_bps: snapshot.net_tx_bps,
+                    page_file_pct: None,
+                })
+                .unwrap_or_default()
+        });
+        let sample = prev.and_then(source).map(|(mut sample, next)| {
+            *prev = Some(next);
+            if let Some(pct) = reading.page_file_pct {
+                sample.swap_used_mb =
+                    (sample.swap_total_mb as f64 * f64::from(pct.clamp(0.0, 100.0)) / 100.0) as u64;
+            }
+            self.ring.push(sample.clone());
+            sample
+        });
+        let free_disk = mount.and_then(|mount| {
+            disks
+                .iter()
+                .find(|d| d.mount.eq_ignore_ascii_case(&mount))
+                .map(|d| d.free_gb)
+        });
+        let alerts = alerts_from(self.ring.0.iter(), self.ring.0.back(), free_disk, &team);
+        let sample = sample.or_else(|| self.latest.as_ref().and_then(|s| s.sample.clone()));
+        self.latest = Some(HostSnapshot {
+            host_id: "local".into(),
+            state: HostState::Running,
+            sample,
+            per_core: reading.per_core,
+            disks,
+            net_rx_bps: reading.net_rx_bps,
+            net_tx_bps: reading.net_tx_bps,
+            uptime_s: Some(uptime_s),
+            alerts,
+        });
+    }
+}
+
+/// How often `wsl.exe -l -q --running` is read while a WSL host is watched.
+const READ_EVERY: Duration = Duration::from_secs(10);
+/// A `--running` read older than this is not trusted to start a process (the reads keep failing).
+const READ_FRESH: Duration = Duration::from_secs(30);
+/// How long ending a probe waits for its reader thread; after that the thread is left to end with its pipe.
+const JOIN_LIMIT: Duration = Duration::from_secs(2);
+
+/// Unix epoch milliseconds now: the clock of every sample, remote ones too.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+type ReadRunning = Box<dyn FnMut() -> Option<Vec<String>> + Send>;
+type SpawnProbe = Box<dyn FnMut(&str) -> io::Result<ProbeChild> + Send>;
+
+/// What the probes ask of the outside world; tests put a pretend host here, so no WSL is ever started by a test.
+struct Env {
+    /// `wsl.exe -l -q --running`; `None` when it could not be read.
+    running: ReadRunning,
+    /// The probe process of one distro. Called only for a distro that the latest `--running` read lists.
+    spawn: SpawnProbe,
+    now_ms: fn() -> u64,
+    /// The monotonic clock of the readers (how far apart two blocks arrived).
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
+}
+
+impl Env {
+    fn wsl() -> Self {
+        Self {
+            running: Box::new(remote::read_wsl_running),
+            spawn: Box::new(remote::spawn_wsl_probe),
+            now_ms,
+            clock: Arc::new(Instant::now),
+        }
+    }
+}
+
+/// A probe process and the thread that reads its blocks.
+struct Running {
+    reader: JoinHandle<()>,
+    child: ProbeChild,
+    /// Set when the probe is ended: a reader that could not be joined in time (and so outlives it) publishes nothing
+    /// after that.
+    ended: Arc<AtomicBool>,
+}
+
+impl Running {
+    /// Ends the process (and what it started) and waits for the reader to see the end of its pipe.
+    fn stop(self, limit: Duration) {
+        let Self {
+            reader,
+            child,
+            ended,
+        } = self;
+        ended.store(true, Ordering::SeqCst);
+        drop(child);
+        remote::join_within(reader, limit);
+    }
+}
+
+struct Host {
+    distro: String,
+    debounce: Debounce,
+    /// A `--running` read has been put through the debounce: before that nothing is known about the host.
+    fed: bool,
+    probe: Option<Running>,
+    /// A probe starts only after more `--running` reads than this: set when one ended or could not start.
+    restart_after: u64,
+}
+
+impl Host {
+    fn new(distro: &str) -> Self {
+        Self {
+            distro: distro.into(),
+            debounce: Debounce::default(),
+            fed: false,
+            probe: None,
+            restart_after: 0,
+        }
+    }
+
+    fn end_probe(&mut self, reads: u64, limit: Duration) {
+        if let Some(running) = self.probe.take() {
+            running.stop(limit);
+        }
+        self.restart_after = reads;
+    }
+}
+
+/// Starts the probe process of a distro and the reader thread `ac-probe-<distro>` that turns its blocks into
+/// snapshots of `host_id`. The first block gives no CPU percentage yet; every later one is compared with the block
+/// before it and stamped with OUR clock.
+fn start_probe(
+    state: &Arc<Mutex<State>>,
+    env: &mut Env,
+    host_id: &str,
+    distro: &str,
+) -> io::Result<Running> {
+    let mut child = (env.spawn)(distro)?;
+    let stdout = child
+        .take_stdout()
+        .ok_or_else(|| io::Error::other("the probe has no stdout"))?;
+    let (shared, id, now_ms) = (Arc::clone(state), host_id.to_string(), env.now_ms);
+    let ended = Arc::new(AtomicBool::new(false));
+    let (flag, clock) = (Arc::clone(&ended), Arc::clone(&env.clock));
+    let reader = thread::Builder::new()
+        .name(format!("ac-probe-{distro}"))
+        .spawn(move || {
+            remote::read_probe(
+                stdout,
+                || clock(),
+                now_ms,
+                |reading| {
+                    // `Running::stop` sets the flag before `forget` clears the numbers, and both look at the state
+                    // under its lock: a reader that outlived its probe cannot bring old numbers back
+                    let mut state = lock(&shared);
+                    if !flag.load(Ordering::SeqCst) {
+                        state.publish_remote(&id, reading);
+                    }
+                },
+            );
+        })?;
+    Ok(Running {
+        reader,
+        child,
+        ended,
+    })
+}
+
+/// The probe processes of the watched WSL hosts: one per host, started and ended by [`RemoteProbes::pass`], which
+/// the sampler thread calls on every tick. Owned by that thread; dropping it ends every probe.
+struct RemoteProbes {
+    state: Arc<Mutex<State>>,
+    env: Env,
+    hosts: BTreeMap<String, Host>,
+    /// The names of the latest successful `--running` read.
+    running_now: Vec<String>,
+    /// When the last SCHEDULED read was made (every 10 s); a read forced by a new host does not move it.
+    last_scheduled: Option<Instant>,
+    /// A host was added that no read has judged yet.
+    force_read: bool,
+    last_ok: Option<Instant>,
+    /// Successful reads since something was last watched.
+    reads: u64,
+    /// How long ending a probe waits for its reader.
+    join_limit: Duration,
+}
+
+impl RemoteProbes {
+    fn new(state: Arc<Mutex<State>>, env: Env) -> Self {
+        Self {
+            state,
+            env,
+            hosts: BTreeMap::new(),
+            running_now: Vec::new(),
+            last_scheduled: None,
+            force_read: false,
+            last_ok: None,
+            reads: 0,
+            join_limit: JOIN_LIMIT,
+        }
+    }
+
+    /// One look at what is watched, with `now` as the clock. `wanted` is `(host id, distro)` of every WSL host whose
+    /// lease is alive.
+    ///
+    /// - A host that nobody watches any more: its probe is ended and its numbers are dropped. Nothing watched at all:
+    ///   no process and no `--running` read.
+    /// - While something is watched, `wsl.exe -l -q --running` is read every 10 s (it starts nothing) and each read
+    ///   goes through the host's [`Debounce`]. A host that is new gets one more read at once, which judges that host
+    ///   only; a failed read judges nobody.
+    /// - A distro that the debounce calls Running AND that the latest read lists gets ONE probe process. Nothing is
+    ///   ever started for a distro that the latest read lacks, however the debounce stands: `wsl.exe -d` would boot it.
+    /// - A probe that ends by itself most likely means the distro stopped. It is not restarted before a `--running`
+    ///   read that is newer than its end lists the distro again, and the host becomes Stopped only through the
+    ///   debounce. A probe that cannot start waits for the next read too, so a failing one cannot spin.
+    fn pass(&mut self, now: Instant, wanted: &[(String, String)]) {
+        let gone: Vec<String> = self
+            .hosts
+            .keys()
+            .filter(|id| !wanted.iter().any(|(w, _)| w == *id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.forget(&id);
+        }
+        if wanted.is_empty() {
+            self.last_scheduled = None;
+            self.force_read = false;
+            self.last_ok = None;
+            self.running_now.clear();
+            self.reads = 0;
+            return;
+        }
+        for (id, distro) in wanted {
+            if !self.hosts.contains_key(id) {
+                self.hosts.insert(id.clone(), Host::new(distro));
+                // a host that no read has judged yet: read now, not at the next 10 s mark
+                self.force_read = true;
+            }
+        }
+        let reads = self.reads;
+        let join_limit = self.join_limit;
+        for host in self.hosts.values_mut() {
+            if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
+                host.end_probe(reads, join_limit);
+            }
+        }
+        let scheduled = self
+            .last_scheduled
+            .is_none_or(|t| now.saturating_duration_since(t) >= READ_EVERY);
+        if scheduled || self.force_read {
+            if scheduled {
+                self.last_scheduled = Some(now);
+            }
+            self.force_read = false;
+            if let Some(list) = (self.env.running)() {
+                for host in self.hosts.values_mut() {
+                    // a read that a new host forced judges that host only. The others are judged by the scheduled
+                    // reads, so that watching more hosts cannot make a running one reach Stopped sooner.
+                    if scheduled || !host.fed {
+                        host.debounce.feed(remote::is_running(&list, &host.distro));
+                        host.fed = true;
+                    }
+                }
+                self.running_now = list;
+                self.last_ok = Some(now);
+                self.reads += 1;
+            }
+        }
+        let fresh = self
+            .last_ok
+            .is_some_and(|t| now.saturating_duration_since(t) < READ_FRESH);
+        let Self {
+            state,
+            env,
+            hosts,
+            running_now,
+            reads,
+            join_limit,
+            ..
+        } = self;
+        for (id, host) in hosts.iter_mut() {
+            if !host.fed {
+                continue;
+            }
+            if !host.debounce.is_running() {
+                host.end_probe(*reads, *join_limit);
+                lock(state).set_remote_stopped(id);
+                continue;
+            }
+            lock(state).clear_remote_stopped(id);
+            if host.probe.is_none()
+                && fresh
+                && *reads > host.restart_after
+                && remote::may_probe(&host.distro, running_now)
+            {
+                match start_probe(state, env, id, &host.distro) {
+                    Ok(running) => host.probe = Some(running),
+                    Err(error) => {
+                        tracing::debug!(%error, host = %id, "could not start the probe process");
+                        host.restart_after = *reads;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Ends the probe of a host that is no longer watched and drops its numbers.
+    fn forget(&mut self, host_id: &str) {
+        if let Some(mut host) = self.hosts.remove(host_id) {
+            if let Some(running) = host.probe.take() {
+                running.stop(self.join_limit);
+            }
+        }
+        lock(&self.state).clear_remote(host_id);
+    }
+}
+
+impl Drop for RemoteProbes {
+    fn drop(&mut self) {
+        self.pass(Instant::now(), &[]);
+    }
+}
+
+/// One pass of the sampler thread over the leases: which WSL hosts are watched right now, and what their probes do.
+fn remote_pass(
+    state: &Mutex<State>,
+    probes: &mut RemoteProbes,
+    wsl_hosts: &dyn Fn() -> Vec<(String, String)>,
+    now: Instant,
+) {
+    let watched = lock(state).leases.watched(now);
+    // the hosts list is asked for only when a WSL host is watched at all
+    let wanted: Vec<(String, String)> = if watched.iter().any(|id| id.starts_with("wsl:")) {
+        wsl_hosts()
+            .into_iter()
+            .filter(|(id, _)| watched.contains(id))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    probes.pass(now, &wanted);
+}
+
+/// A single local sampler. Dropping it wakes and joins its thread.
+pub struct MonitorService {
+    state: Arc<Mutex<State>>,
+    stop: mpsc::Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl MonitorService {
+    /// `deps` supplies current Team settings and the worktree-root drive mount (e.g. `C:`),
+    /// or `None` when the drive is unknown. It runs once per tick on the sampler thread.
+    /// `wsl_hosts` lists the WSL hosts as `(host id "wsl:<distro>", distro)`; it runs on the same thread, and only
+    /// while a `wsl:` host is watched. A watched WSL host gets a probe process (see `RemoteProbes`).
+    /// Neither may take a lock the caller holds while dropping the service: Drop joins that thread.
+    pub fn start(
+        deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
+        wsl_hosts: impl Fn() -> Vec<(String, String)> + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::start_with(deps, wsl_hosts, Env::wsl(), TICK)
+    }
+
+    fn start_with(
+        deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
+        wsl_hosts: impl Fn() -> Vec<(String, String)> + Send + 'static,
+        env: Env,
+        tick: Duration,
+    ) -> std::io::Result<Self> {
+        let state = Arc::new(Mutex::new(State::default()));
+        let shared = Arc::clone(&state);
+        let (stop, receiver) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("ac-monitor".into())
+            .spawn(move || {
+                // dropped when this thread ends: that ends every probe process and joins its reader
+                let mut probes = RemoteProbes::new(Arc::clone(&shared), env);
+                // PDH handles are not Send: create, use and drop them on this thread.
+                let mut pdh = pdh::PdhSampler::open();
+                let _ = pdh.collect();
+                let mut pdh_failures = 0;
+                let mut prev = local::cpu_times();
+                let disks = local::disks();
+                let uptime_s = local::uptime_s();
+                lock(&shared).latest = Some(HostSnapshot {
+                    host_id: "local".into(),
+                    state: HostState::Running,
+                    sample: None,
+                    per_core: Vec::new(),
+                    disks,
+                    net_rx_bps: None,
+                    net_tx_bps: None,
+                    uptime_s: Some(uptime_s),
+                    alerts: Vec::new(),
+                });
+                while matches!(
+                    receiver.recv_timeout(tick),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ) {
+                    if prev.is_none() {
+                        prev = local::cpu_times();
+                    }
+                    let sample = prev.and_then(local::sample);
+                    let reading = pdh.collect();
+                    if pdh_should_reopen(&mut pdh_failures, reading.is_some()) {
+                        pdh = pdh::PdhSampler::open();
+                        let _ = pdh.collect();
+                    }
+                    let disks = local::disks();
+                    let uptime = local::uptime_s();
+                    let deps = deps();
+                    lock(&shared).tick(&mut prev, |_| sample, reading, disks, uptime, deps);
+                    remote_pass(&shared, &mut probes, &wsl_hosts, Instant::now());
+                }
+            })?;
+        Ok(Self {
+            state,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    /// This computer, then every remote host that has numbers to show or is known to be stopped.
+    pub fn snapshot(&self) -> Vec<HostSnapshot> {
+        let state = lock(&self.state);
+        state
+            .latest
+            .iter()
+            .cloned()
+            .chain(state.remote.values().filter_map(|r| r.snapshot.clone()))
+            .collect()
+    }
+
+    pub fn history(&self, host_id: &str) -> Vec<Sample> {
+        let state = lock(&self.state);
+        if host_id == "local" {
+            state.ring.to_vec()
+        } else {
+            state
+                .remote
+                .get(host_id)
+                .map(|r| r.ring.to_vec())
+                .unwrap_or_default()
+        }
+    }
+
+    pub fn watch(&self, host_id: &str) {
+        self.watch_at(host_id, Instant::now());
+    }
+
+    pub fn watched(&self) -> Vec<String> {
+        self.watched_at(Instant::now())
+    }
+
+    pub(crate) fn watch_at(&self, host_id: &str, now: Instant) {
+        lock(&self.state).leases.watch(host_id, now);
+    }
+
+    pub(crate) fn watched_at(&self, now: Instant) -> Vec<String> {
+        lock(&self.state).leases.watched(now)
+    }
+}
+
+impl Drop for MonitorService {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::HostState;
+    use super::*;
+
+    fn sample(at_ms: u64, cpu_pct: f32) -> Sample {
+        Sample {
+            at_ms,
+            cpu_pct,
+            ram_used_mb: 700,
+            ram_total_mb: 1000,
+            swap_used_mb: 900,
+            swap_total_mb: 1000,
+        }
+    }
+
+    fn team() -> TeamSettings {
+        TeamSettings {
+            min_free_ram_mb: 200,
+            min_free_disk_gb: 4,
+            ..TeamSettings::default()
+        }
+    }
+
+    // S-VM-7
+    #[test]
+    fn watch_lease_expires() {
+        // Exercise the service boundary without a sampler or a real remote process.
+        let (stop, _receiver) = mpsc::channel();
+        let service = MonitorService {
+            state: Arc::new(Mutex::new(State::default())),
+            stop,
+            thread: None,
+        };
+        let t0 = Instant::now();
+        service.watch_at("wsl:Ubuntu", t0);
+        assert_eq!(service.watched(), ["wsl:Ubuntu"]);
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(29)),
+            ["wsl:Ubuntu"]
+        );
+        service.watch_at("wsl:Ubuntu", t0 + Duration::from_secs(29));
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(30)),
+            ["wsl:Ubuntu"]
+        );
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(58)),
+            ["wsl:Ubuntu"]
+        );
+        assert!(service.watched_at(t0 + Duration::from_secs(59)).is_empty());
+        service.watch("local");
+        assert_eq!(service.watched(), ["local"]);
+
+        let t0 = Instant::now() + Duration::from_secs(30);
+        service.watch_at("wsl:Debian", t0);
+        assert_eq!(
+            service.watched_at(t0 + Duration::from_secs(29)),
+            ["wsl:Debian"]
+        );
+        assert!(service.watched_at(t0 + Duration::from_secs(30)).is_empty());
+    }
+
+    #[test]
+    fn ring_keeps_last_hour() {
+        let mut ring = Ring::default();
+        for i in 0..721 {
+            ring.push(sample(i * 5000, 0.0));
+        }
+        let history = ring.to_vec();
+        assert_eq!(history.len(), 720);
+        assert_eq!(history.first().unwrap().at_ms, 5000);
+        assert_eq!(history.last().unwrap().at_ms, 3_600_000);
+        assert!(history.windows(2).all(|w| w[0].at_ms < w[1].at_ms));
+    }
+
+    // S-VM-6
+    #[test]
+    fn alerts_cpu_60s_avg() {
+        let mut history: Vec<_> = (0..=12).map(|i| sample(i * 5000, 90.0)).collect();
+        assert_eq!(alerts(&history, None, &team()), [Alert::HighCpu]);
+        assert_eq!(alerts(&history[1..], None, &team()), [Alert::HighCpu]);
+        assert!(alerts(&history[2..], None, &team()).is_empty());
+        for s in &mut history {
+            s.cpu_pct = 50.0;
+        }
+        history.last_mut().unwrap().cpu_pct = 100.0;
+        assert!(alerts(&history, None, &team()).is_empty());
+        for s in &mut history {
+            s.cpu_pct = 89.9;
+        }
+        assert!(alerts(&history, None, &team()).is_empty());
+        history.insert(0, sample(0, 100.0));
+        for s in &mut history[1..] {
+            s.at_ms += 65_000;
+        }
+        assert!(alerts(&history, None, &team()).is_empty());
+        assert!(alerts(&[], None, &team()).is_empty());
+    }
+
+    // S-VM-6
+    #[test]
+    fn alerts_ram_disk_use_team_thresholds() {
+        let mut s = sample(0, 0.0);
+        s.ram_used_mb = 801;
+        assert_eq!(
+            alerts(&[s.clone()], Some(3.9), &team()),
+            [Alert::LowRam, Alert::LowDisk]
+        );
+        assert_eq!(alerts(&[s.clone()], None, &team()), [Alert::LowRam]);
+        s.ram_used_mb = 800;
+        assert!(alerts(&[s.clone()], Some(4.0), &team()).is_empty());
+        s.ram_used_mb = u64::MAX;
+        assert_eq!(alerts(&[s], Some(100.0), &team()), [Alert::LowRam]);
+        assert_eq!(alerts(&[], Some(0.0), &team()), [Alert::LowDisk]);
+    }
+
+    // S-VM-6
+    #[test]
+    fn zero_threshold_off() {
+        let mut s = sample(0, 0.0);
+        s.ram_used_mb = s.ram_total_mb;
+        assert_eq!(
+            alerts(&[s.clone()], Some(0.0), &team()),
+            [Alert::LowRam, Alert::LowDisk]
+        );
+        let off = TeamSettings {
+            min_free_ram_mb: 0,
+            min_free_disk_gb: 0,
+            ..team()
+        };
+        assert!(alerts(&[s], Some(0.0), &off).is_empty());
+    }
+
+    #[test]
+    fn lease_ends_30s_after_last_watch() {
+        let now = Instant::now();
+        let mut leases = WatchLeases::default();
+        assert!(leases.watched(now).is_empty());
+        leases.watch("a", now);
+        leases.watch("b", now);
+        leases.watch("a", now + Duration::from_secs(20));
+        assert_eq!(leases.watched(now + Duration::from_secs(30)), ["a"]);
+        assert_eq!(leases.watched(now + Duration::from_secs(49)), ["a"]);
+        assert!(leases.watched(now + Duration::from_secs(50)).is_empty());
+    }
+
+    #[test]
+    fn tick_builds_local_snapshot() {
+        let baseline = local::CpuTimes {
+            idle: 1,
+            kernel: 2,
+            user: 3,
+        };
+        let next = local::CpuTimes {
+            idle: 2,
+            kernel: 3,
+            user: 4,
+        };
+        let mut prev = Some(baseline);
+        let mut state = State::default();
+        let disk = DiskUsage {
+            mount: "D:".into(),
+            free_gb: 2.0,
+            total_gb: 100.0,
+        };
+        state.tick(
+            &mut prev,
+            |p| {
+                assert_eq!(p, baseline);
+                Some((sample(123, 12.0), next))
+            },
+            Some(PdhReading {
+                per_core: vec![10.0, 14.0],
+                net_rx_bps: Some(1234),
+                net_tx_bps: Some(5678),
+                page_file_pct: Some(25.0),
+            }),
+            vec![disk.clone()],
+            42,
+            (team(), Some("d:".into())),
+        );
+        let snapshot = state.latest.as_ref().expect("tick must publish a snapshot");
+        assert_eq!(snapshot.host_id, "local");
+        assert_eq!(snapshot.state, HostState::Running);
+        assert_eq!(snapshot.sample.as_ref().unwrap().at_ms, 123);
+        assert_eq!(snapshot.sample.as_ref().unwrap().swap_used_mb, 250);
+        assert_eq!(snapshot.per_core, [10.0, 14.0]);
+        assert_eq!(snapshot.net_rx_bps, Some(1234));
+        assert_eq!(snapshot.net_tx_bps, Some(5678));
+        assert_eq!(snapshot.disks, [disk]);
+        assert_eq!(snapshot.uptime_s, Some(42));
+        assert_eq!(snapshot.alerts, [Alert::LowDisk]);
+        assert_eq!(prev, Some(next));
+        assert_eq!(state.ring.to_vec(), [snapshot.sample.clone().unwrap()]);
+        state.tick(&mut prev, |_| None, None, vec![], 43, (team(), None));
+        assert_eq!(prev, Some(next), "failed sample must keep baseline");
+        assert_eq!(
+            state.ring.to_vec().len(),
+            1,
+            "failed tick must not invent history"
+        );
+        let snapshot = state.latest.as_ref().unwrap();
+        assert_eq!(snapshot.sample, state.ring.0.back().cloned());
+        assert_eq!(snapshot.per_core, [10.0, 14.0]);
+        assert_eq!(snapshot.net_rx_bps, Some(1234));
+        assert_eq!(snapshot.net_tx_bps, Some(5678));
+        state.tick(
+            &mut prev,
+            |_| Some((sample(456, 0.0), baseline)),
+            None,
+            vec![],
+            44,
+            (team(), None),
+        );
+        let snapshot = state.latest.as_ref().unwrap();
+        assert_eq!(snapshot.sample.as_ref().unwrap().swap_used_mb, 900);
+        assert_eq!(snapshot.per_core, [10.0, 14.0]);
+        assert_eq!(snapshot.net_rx_bps, Some(1234));
+        assert_eq!(snapshot.net_tx_bps, Some(5678));
+
+        // A failed local sample still uses the newest history for resource alerts.
+        state.ring.push(sample(60_000, 95.0));
+        for i in 1..=12 {
+            let mut s = sample(60_000 + i * 5000, 95.0);
+            s.ram_used_mb = 950;
+            state.ring.push(s);
+        }
+        state.tick(&mut prev, |_| None, None, vec![], 45, (team(), None));
+        assert_eq!(
+            state.latest.as_ref().unwrap().alerts,
+            [Alert::HighCpu, Alert::LowRam]
+        );
+    }
+
+    #[test]
+    fn tick_clamps_page_file_percent() {
+        let baseline = local::CpuTimes {
+            idle: 1,
+            kernel: 2,
+            user: 3,
+        };
+        for (pct, expected) in [(-10.0, 0), (150.0, 1000), (25.0, 250)] {
+            let mut state = State::default();
+            state.tick(
+                &mut Some(baseline),
+                |_| Some((sample(0, 0.0), baseline)),
+                Some(PdhReading {
+                    page_file_pct: Some(pct),
+                    ..PdhReading::default()
+                }),
+                vec![],
+                0,
+                (team(), None),
+            );
+            assert_eq!(
+                state.latest.unwrap().sample.unwrap().swap_used_mb,
+                expected,
+                "page-file percent {pct}"
+            );
+        }
+    }
+
+    #[test]
+    fn pdh_reopens_after_3_failures() {
+        let mut failures = 0;
+        for _ in 0..2 {
+            assert!(!pdh_should_reopen(&mut failures, false));
+        }
+        assert_eq!(failures, 2);
+        assert!(!pdh_should_reopen(&mut failures, true));
+        assert_eq!(failures, 0, "a reading breaks the failure streak");
+        for _ in 0..2 {
+            assert!(!pdh_should_reopen(&mut failures, false));
+        }
+        assert!(pdh_should_reopen(&mut failures, false));
+        assert_eq!(failures, 0, "reopening starts a new failure streak");
+        assert!(!pdh_should_reopen(&mut failures, false));
+    }
+
+    #[test]
+    fn service_is_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<MonitorService>();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn service_starts_and_stops() {
+        let service = MonitorService::start(|| (team(), None), Vec::new).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let first = loop {
+            let snapshots = service.snapshot();
+            if !snapshots.is_empty() {
+                break snapshots;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "gave up waiting for the first snapshot"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].state, HostState::Running);
+        assert!(first[0].sample.is_none());
+        assert!(first[0].uptime_s.is_some());
+        assert!(first[0].alerts.is_empty());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while service.history("local").is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!service.history("local").is_empty());
+        assert!(service.history("missing").is_empty());
+        service.watch("remote");
+        assert_eq!(service.watched(), ["remote"]);
+        let stop = Instant::now();
+        drop(service);
+        assert!(
+            stop.elapsed() < Duration::from_secs(1),
+            "drop must wake and join the thread"
+        );
+    }
+
+    // --- the probe processes of watched WSL hosts, against a pretend host: no process and no WSL in these tests
+
+    use std::io::Read;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
+
+    /// The pretend host: what `--running` says and the pipes of the probe processes it was asked to start.
+    #[derive(Default)]
+    struct Fake {
+        running: Mutex<Option<Vec<String>>>,
+        reads: AtomicUsize,
+        spawned: Mutex<Vec<String>>,
+        /// One sender per started probe; `None` once that process ended (killed, or by itself).
+        pipes: Mutex<Vec<Option<mpsc::Sender<Vec<u8>>>>>,
+        /// Pipes that a reader thread still holds.
+        readers: AtomicUsize,
+        /// A process that does not end when it is told to: its pipe stays open.
+        stubborn: AtomicBool,
+    }
+
+    impl Fake {
+        fn new(running: &[&str]) -> Arc<Fake> {
+            let fake = Arc::new(Fake::default());
+            fake.set_running(Some(running));
+            fake
+        }
+
+        fn set_running(&self, running: Option<&[&str]>) {
+            *self.running.lock().unwrap() =
+                running.map(|names| names.iter().map(|n| n.to_string()).collect());
+        }
+
+        fn spawned(&self) -> Vec<String> {
+            self.spawned.lock().unwrap().clone()
+        }
+
+        /// Probe `n` prints `text`.
+        fn print(&self, n: usize, text: &str) {
+            self.pipes.lock().unwrap()[n]
+                .as_ref()
+                .expect("the probe still runs")
+                .send(text.as_bytes().to_vec())
+                .unwrap();
+        }
+
+        /// Probe `n` ends: killed, or by itself because its distro stopped.
+        fn end(&self, n: usize) {
+            self.pipes.lock().unwrap()[n] = None;
+        }
+    }
+
+    /// The read end of a pretend probe's stdout; its end of file is the end of the process.
+    struct Pipe {
+        rx: mpsc::Receiver<Vec<u8>>,
+        pending: Vec<u8>,
+        fake: Arc<Fake>,
+    }
+
+    impl Read for Pipe {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            if self.pending.is_empty() {
+                match self.rx.recv() {
+                    Ok(chunk) => self.pending = chunk,
+                    Err(_) => return Ok(0),
+                }
+            }
+            let n = out.len().min(self.pending.len());
+            out[..n].copy_from_slice(&self.pending[..n]);
+            self.pending.drain(..n);
+            Ok(n)
+        }
+    }
+
+    impl Drop for Pipe {
+        fn drop(&mut self) {
+            self.fake.readers.fetch_sub(1, SeqCst);
+        }
+    }
+
+    fn fake_env(fake: &Arc<Fake>) -> Env {
+        let (for_read, for_spawn) = (Arc::clone(fake), Arc::clone(fake));
+        Env {
+            running: Box::new(move || {
+                for_read.reads.fetch_add(1, SeqCst);
+                for_read.running.lock().unwrap().clone()
+            }),
+            spawn: Box::new(move |distro| {
+                let (tx, rx) = mpsc::channel();
+                let n = {
+                    let mut pipes = for_spawn.pipes.lock().unwrap();
+                    pipes.push(Some(tx));
+                    pipes.len() - 1
+                };
+                for_spawn.spawned.lock().unwrap().push(distro.to_string());
+                for_spawn.readers.fetch_add(1, SeqCst);
+                let killer = Arc::clone(&for_spawn);
+                Ok(ProbeChild::new(
+                    Box::new(Pipe {
+                        rx,
+                        pending: Vec::new(),
+                        fake: Arc::clone(&for_spawn),
+                    }),
+                    // killing the process closes its pipe, unless it is a stubborn one
+                    Box::new(move || {
+                        if !killer.stubborn.load(SeqCst) {
+                            killer.end(n);
+                        }
+                    }),
+                ))
+            }),
+            now_ms: || 1_800_000_000_000,
+            // every look at the clock is 10 s after the one before: blocks are never too close together
+            clock: {
+                let (base, ticks) = (Instant::now(), AtomicU64::new(0));
+                Arc::new(move || base + Duration::from_secs(10 * ticks.fetch_add(1, SeqCst)))
+            },
+        }
+    }
+
+    fn new_probes(fake: &Arc<Fake>) -> (Arc<Mutex<State>>, RemoteProbes) {
+        let state = Arc::new(Mutex::new(State::default()));
+        let probes = RemoteProbes::new(Arc::clone(&state), fake_env(fake));
+        (state, probes)
+    }
+
+    /// The WSL hosts the app knows.
+    fn wsl_hosts() -> Vec<(String, String)> {
+        ["Ubuntu", "Debian", "Ubuntu-22.04", "docker-desktop"]
+            .iter()
+            .map(|d| (format!("wsl:{d}"), d.to_string()))
+            .collect()
+    }
+
+    /// A pass `secs` seconds after `t0`, after the leases of `watch` were renewed at that moment.
+    fn pass_at(
+        state: &Arc<Mutex<State>>,
+        probes: &mut RemoteProbes,
+        t0: Instant,
+        secs: u64,
+        watch: &[&str],
+    ) {
+        let now = t0 + Duration::from_secs(secs);
+        for id in watch {
+            lock(state).leases.watch(id, now);
+        }
+        remote_pass(state, probes, &wsl_hosts, now);
+    }
+
+    fn remote(state: &Arc<Mutex<State>>, id: &str) -> Option<HostSnapshot> {
+        lock(state)
+            .remote
+            .get(id)
+            .and_then(|entry| entry.snapshot.clone())
+    }
+
+    fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(found) = check() {
+                return found;
+            }
+            assert!(Instant::now() < deadline, "gave up waiting for {what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits until the reader of the probe of `id` has seen the end of its pipe.
+    fn wait_for_end(probes: &RemoteProbes, id: &str) {
+        wait_for("the reader to end", || {
+            probes
+                .hosts
+                .get(id)
+                .and_then(|h| h.probe.as_ref())
+                .filter(|p| p.reader.is_finished())
+                .map(|_| ())
+        });
+    }
+
+    /// A block of the pretend host, `n` counts 10 s steps: one core, 20 % busy per step, 1000 of 2000 MiB used.
+    fn block(n: u64) -> String {
+        format!(
+            "@@begin {}\n@@stat\ncpu  {u} 0 {u} {i} 0 0 0 0 0 0\ncpu0 {u} 0 {u} {i} 0 0 0 0 0 0\n@@meminfo\nMemTotal: 2048000 kB\nMemAvailable: 1024000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n@@net\n@@uptime\n{}.50 1.00\n@@df\n@@ss\n@@end\n",
+            1_000 + 10 * n,
+            60 + 10 * n,
+            u = 100 * n,
+            i = 800 * n,
+        )
+    }
+
+    // S-VM-7
+    #[test]
+    fn probe_starts_on_lease_and_stops_after() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        // nobody watches: no read, no process
+        pass_at(&state, &mut probes, t0, 0, &[]);
+        assert_eq!((fake.reads.load(SeqCst), fake.spawned().len()), (0, 0));
+        // a lease on one WSL host: one read, one probe, for that host and no other
+        pass_at(&state, &mut probes, t0, 1, &["wsl:Ubuntu"]);
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        assert_eq!(fake.readers.load(SeqCst), 1);
+        // the first block has no CPU percentage yet, the second has; both say the host runs
+        fake.print(0, &block(1));
+        let first = wait_for("the first snapshot", || remote(&state, "wsl:Ubuntu"));
+        assert_eq!(first.state, HostState::Running);
+        assert!(first.sample.is_none() && first.per_core.is_empty());
+        fake.print(0, &block(2));
+        let second = wait_for("a sample", || {
+            remote(&state, "wsl:Ubuntu").filter(|s| s.sample.is_some())
+        });
+        let sample = second.sample.clone().unwrap();
+        assert_eq!(sample.at_ms, 1_800_000_000_000, "stamped with our clock");
+        assert!((sample.cpu_pct - 20.0).abs() < 0.01, "{sample:?}");
+        assert_eq!((sample.ram_used_mb, sample.ram_total_mb), (1_000, 2_000));
+        assert_eq!(second.per_core.len(), 1);
+        assert!(second.alerts.is_empty());
+        assert_eq!(lock(&state).remote["wsl:Ubuntu"].ring.to_vec(), [sample]);
+        // passes between two reads read nothing and keep the one probe; the next read is 10 s after the last
+        pass_at(&state, &mut probes, t0, 6, &[]);
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        pass_at(&state, &mut probes, t0, 11, &[]);
+        assert_eq!(fake.reads.load(SeqCst), 2);
+        // a renewed lease lives 30 s from its renewal
+        pass_at(&state, &mut probes, t0, 21, &["wsl:Ubuntu"]);
+        pass_at(&state, &mut probes, t0, 50, &[]);
+        assert_eq!((fake.spawned().len(), fake.readers.load(SeqCst)), (1, 1));
+        assert_eq!(fake.reads.load(SeqCst), 4);
+        // 30 s after the last renewal the probe is ended and joined, and the old numbers are gone
+        pass_at(&state, &mut probes, t0, 51, &[]);
+        assert_eq!(fake.readers.load(SeqCst), 0, "the reader thread has ended");
+        assert!(
+            fake.pipes.lock().unwrap()[0].is_none(),
+            "the process was ended"
+        );
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        assert_eq!(lock(&state).remote["wsl:Ubuntu"].ring.to_vec().len(), 1);
+        // unwatched again: no reads, no process
+        for secs in [61, 71, 81] {
+            pass_at(&state, &mut probes, t0, secs, &[]);
+        }
+        assert_eq!((fake.reads.load(SeqCst), fake.spawned().len()), (4, 1));
+        // watched later: a new probe
+        pass_at(&state, &mut probes, t0, 100, &["wsl:Ubuntu"]);
+        assert_eq!(fake.spawned(), ["Ubuntu", "Ubuntu"]);
+        assert_eq!(fake.readers.load(SeqCst), 1);
+        // dropping the probes (the service ends) leaves nothing behind
+        drop(probes);
+        assert_eq!(fake.readers.load(SeqCst), 0);
+        assert!(fake.pipes.lock().unwrap().iter().all(Option::is_none));
+    }
+
+    // S-VM-2, S-VM-7
+    #[test]
+    fn probe_not_restarted_while_not_running() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let watch = ["wsl:Ubuntu"];
+        pass_at(&state, &mut probes, t0, 0, &watch);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // the probe ends by itself and the distro is gone: it must not be started again, that would boot it
+        fake.end(0);
+        wait_for_end(&probes, "wsl:Ubuntu");
+        fake.set_running(Some(&[]));
+        pass_at(&state, &mut probes, t0, 5, &watch);
+        // two reads without it: the debounce still says Running, the latest read lacks it
+        pass_at(&state, &mut probes, t0, 10, &watch);
+        pass_at(&state, &mut probes, t0, 20, &watch);
+        assert_eq!(
+            fake.spawned(),
+            ["Ubuntu"],
+            "no process for a distro that is not running"
+        );
+        assert!(
+            remote(&state, "wsl:Ubuntu").is_none(),
+            "not stopped yet: one or two reads are not an answer"
+        );
+        // the third read in a row says Stopped
+        pass_at(&state, &mut probes, t0, 30, &watch);
+        assert_eq!(
+            remote(&state, "wsl:Ubuntu").unwrap().state,
+            HostState::Stopped
+        );
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        assert_eq!(fake.readers.load(SeqCst), 0);
+        // it runs again (the user started it): at once Running, and only now a probe
+        fake.set_running(Some(&["Ubuntu"]));
+        pass_at(&state, &mut probes, t0, 40, &watch);
+        assert_eq!(fake.spawned(), ["Ubuntu", "Ubuntu"]);
+        assert!(
+            remote(&state, "wsl:Ubuntu").is_none(),
+            "the stopped mark is gone, numbers follow the first block"
+        );
+    }
+
+    // S-VM-7
+    #[test]
+    fn probe_restarts_only_after_a_read_that_lists_the_distro() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let watch = ["wsl:Ubuntu"];
+        pass_at(&state, &mut probes, t0, 0, &watch);
+        fake.end(0);
+        wait_for_end(&probes, "wsl:Ubuntu");
+        // the read that listed the distro is older than the end of its probe: no restart on it
+        pass_at(&state, &mut probes, t0, 5, &watch);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // a newer read lists it again: a glitch of the probe, not of the distro
+        pass_at(&state, &mut probes, t0, 10, &watch);
+        assert_eq!(fake.spawned(), ["Ubuntu", "Ubuntu"]);
+    }
+
+    // S-VM-7
+    #[test]
+    fn probe_that_cannot_start_waits_for_the_next_read() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let tries = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&tries);
+        probes.env.spawn = Box::new(move |_| {
+            counted.fetch_add(1, SeqCst);
+            Err(io::Error::other("no wsl.exe"))
+        });
+        let t0 = Instant::now();
+        let watch = ["wsl:Ubuntu"];
+        pass_at(&state, &mut probes, t0, 0, &watch);
+        assert_eq!(tries.load(SeqCst), 1);
+        // not again on the passes between two reads, so a probe that fails at once cannot spin
+        pass_at(&state, &mut probes, t0, 5, &watch);
+        assert_eq!(tries.load(SeqCst), 1);
+        pass_at(&state, &mut probes, t0, 10, &watch);
+        assert_eq!(tries.load(SeqCst), 2);
+        assert!(fake.spawned().is_empty());
+    }
+
+    // S-VM-2
+    #[test]
+    fn host_watched_later_is_judged_by_a_fresh_read() {
+        let fake = Fake::new(&["Ubuntu", "Debian"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // 3 s later a second host is watched: its state is not guessed from a read that never asked about it, and a
+        // process is not started on a read that is older than the host's first pass
+        pass_at(&state, &mut probes, t0, 3, &["wsl:Debian"]);
+        assert_eq!(
+            fake.reads.load(SeqCst),
+            2,
+            "a new host is judged by a read of its own"
+        );
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+        assert!(remote(&state, "wsl:Debian").is_none());
+        // the read fails for a third host: nothing is known about it, so it is not said to be stopped
+        fake.set_running(None);
+        pass_at(&state, &mut probes, t0, 5, &["wsl:Ubuntu-22.04"]);
+        assert_eq!(fake.reads.load(SeqCst), 3);
+        assert!(remote(&state, "wsl:Ubuntu-22.04").is_none());
+        // the next read that works judges it
+        fake.set_running(Some(&["Ubuntu", "Debian"]));
+        pass_at(&state, &mut probes, t0, 15, &[]);
+        assert_eq!(
+            remote(&state, "wsl:Ubuntu-22.04").unwrap().state,
+            HostState::Stopped
+        );
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+    }
+
+    // S-VM-2
+    #[test]
+    fn forced_read_judges_only_new_hosts() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let both = ["wsl:Ubuntu", "wsl:Debian"];
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+        // Debian is watched 3 s later, and Ubuntu is not in the read that this forces: that read judges Debian only
+        fake.set_running(Some(&["Debian"]));
+        pass_at(&state, &mut probes, t0, 3, &both);
+        assert_eq!(fake.spawned(), ["Ubuntu", "Debian"]);
+        // the scheduled reads, 10 s apart, are the ones that count a miss: Ubuntu has had one at 13 s and one at 23 s
+        pass_at(&state, &mut probes, t0, 13, &both);
+        pass_at(&state, &mut probes, t0, 23, &both);
+        assert!(
+            remote(&state, "wsl:Ubuntu").is_none(),
+            "Ubuntu stays Running: two misses are not an answer"
+        );
+        assert!(
+            fake.pipes.lock().unwrap()[0].is_some(),
+            "its probe lives on"
+        );
+        // the third scheduled read says Stopped
+        pass_at(&state, &mut probes, t0, 33, &both);
+        assert_eq!(
+            remote(&state, "wsl:Ubuntu").unwrap().state,
+            HostState::Stopped
+        );
+        assert!(fake.pipes.lock().unwrap()[0].is_none());
+        assert!(fake.pipes.lock().unwrap()[1].is_some(), "Debian runs on");
+    }
+
+    // S-VM-7
+    #[test]
+    fn detached_reader_does_not_publish_after_forget() {
+        let fake = Fake::new(&["Ubuntu"]);
+        // a process that does not end when it is told to: its pipe stays open and its reader cannot be joined
+        fake.stubborn.store(true, SeqCst);
+        let (state, mut probes) = new_probes(&fake);
+        probes.join_limit = Duration::from_millis(50);
+        let t0 = Instant::now();
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        fake.print(0, &block(1));
+        wait_for("the first snapshot", || remote(&state, "wsl:Ubuntu"));
+        // the lease ends: the probe is forgotten and its numbers dropped, the reader is left behind
+        pass_at(&state, &mut probes, t0, 31, &[]);
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        assert_eq!(fake.readers.load(SeqCst), 1, "the reader is still there");
+        // it reads one more block, which would give a sample: nothing may be published any more
+        fake.print(0, &block(2));
+        thread::sleep(Duration::from_millis(150));
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        assert!(lock(&state).remote["wsl:Ubuntu"].ring.to_vec().is_empty());
+        // let the pretend process end, and the reader with it
+        fake.end(0);
+        wait_for("the reader to end", || {
+            (fake.readers.load(SeqCst) == 0).then_some(())
+        });
+    }
+
+    // S-VM-2
+    #[test]
+    fn stopped_distro_never_spawned() {
+        let fake = Fake::new(&["Ubuntu", "docker-desktop"]);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        let watch = ["wsl:Ubuntu-22.04", "wsl:docker-desktop", "wsl:Debian"];
+        for secs in [0, 10, 20, 30] {
+            pass_at(&state, &mut probes, t0, secs, &watch);
+        }
+        // not in the read: never started, shown as stopped; Docker Desktop's distro is never probed even when listed
+        assert!(fake.spawned().is_empty(), "{:?}", fake.spawned());
+        for id in ["wsl:Ubuntu-22.04", "wsl:Debian"] {
+            assert_eq!(
+                remote(&state, id).unwrap().state,
+                HostState::Stopped,
+                "{id}"
+            );
+        }
+        assert!(remote(&state, "wsl:docker-desktop").is_none());
+        // a host that is not in the app's list is not watched at all
+        pass_at(&state, &mut probes, t0, 40, &["wsl:Gone"]);
+        assert!(fake.spawned().is_empty());
+        assert!(remote(&state, "wsl:Gone").is_none());
+    }
+
+    // S-VM-7
+    #[test]
+    fn failed_running_read_starts_nothing() {
+        let fake = Fake::new(&[]);
+        fake.set_running(None);
+        let (state, mut probes) = new_probes(&fake);
+        let t0 = Instant::now();
+        pass_at(&state, &mut probes, t0, 0, &["wsl:Ubuntu"]);
+        // the read failed: nothing is known, so nothing is started and nothing is said to be stopped
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        assert!(fake.spawned().is_empty());
+        assert!(remote(&state, "wsl:Ubuntu").is_none());
+        // a failed read is not repeated on every pass
+        pass_at(&state, &mut probes, t0, 5, &[]);
+        assert_eq!(fake.reads.load(SeqCst), 1);
+        fake.set_running(Some(&["Ubuntu"]));
+        pass_at(&state, &mut probes, t0, 10, &[]);
+        assert_eq!(fake.spawned(), ["Ubuntu"]);
+    }
+
+    // S-VM-7
+    #[cfg(windows)]
+    #[test]
+    fn service_runs_probes_on_its_tick() {
+        let fake = Fake::new(&["Ubuntu"]);
+        let service = MonitorService::start_with(
+            || (team(), None),
+            || vec![("wsl:Ubuntu".to_string(), "Ubuntu".to_string())],
+            fake_env(&fake),
+            Duration::from_millis(30),
+        )
+        .unwrap();
+        assert!(service.snapshot().iter().all(|s| s.host_id == "local"));
+        service.watch("wsl:Ubuntu");
+        wait_for("the probe", || (!fake.spawned().is_empty()).then_some(()));
+        fake.print(0, &block(1));
+        fake.print(0, &block(2));
+        let found = wait_for("numbers of the remote host", || {
+            service
+                .snapshot()
+                .into_iter()
+                .find(|s| s.host_id == "wsl:Ubuntu" && s.sample.is_some())
+        });
+        assert_eq!(found.state, HostState::Running);
+        assert_eq!(service.history("wsl:Ubuntu").len(), 1);
+        assert_eq!(service.snapshot()[0].host_id, "local");
+        // dropping the service ends the probe and joins its reader
+        drop(service);
+        assert_eq!(fake.readers.load(SeqCst), 0);
+    }
+}

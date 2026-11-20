@@ -1,5 +1,5 @@
 import { FakeApi } from "./fake";
-import { fakeDbTable } from "./seed";
+import { fakeDbTable, teamSeed } from "./seed";
 
 function slowPreview(fake: FakeApi): FakeApi {
   return new Proxy(fake, {
@@ -28,7 +28,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
 export function previewFake(scenario = new URLSearchParams(location.search).get("scenario")): FakeApi {
-  const fake = new FakeApi();
+  const fake = new FakeApi(scenario === "team" ? teamSeed() : undefined);
   const seed = fake.seed;
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");

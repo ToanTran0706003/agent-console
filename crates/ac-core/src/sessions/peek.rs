@@ -125,12 +125,14 @@ pub(crate) fn truncate_summary(text: &str) -> String {
 /// What a split view pane shows of a session, from the tail of its transcript (pure).
 /// - the pending permission is the newest request with no answer after it;
 /// - `last_agent_text` is the newest text of the agent;
-/// - `last_error` is the newest error, unless the user wrote after it (a retry has been sent).
+/// - `last_error` is the newest error, unless the user wrote after it (a retry has been sent);
+/// - `last_notice` is the text of the newest notice, whatever came after it.
 pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -> SessionPeek {
     let mut answered = HashSet::new();
     let mut pending_permission = None;
     let mut last_agent_text = None;
     let mut last_error = None;
+    let mut last_notice = None;
     let mut user_spoke_after = false; // a `UserMessage` is newer than the item being looked at
     for item in items.iter().rev() {
         match &item.event {
@@ -158,6 +160,9 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
             AgentEvent::Error { message } if last_error.is_none() && !user_spoke_after => {
                 last_error = Some(message.clone());
             }
+            AgentEvent::Notice { text } if last_notice.is_none() => {
+                last_notice = Some(text.clone());
+            }
             AgentEvent::UserMessage { .. } => user_spoke_after = true,
             _ => {}
         }
@@ -167,6 +172,7 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
         pending_permission,
         last_agent_text,
         last_error,
+        last_notice,
     }
 }
 
@@ -539,7 +545,87 @@ mod tests {
         let p = peek_from_items("s", Path::new(r"C:\W"), &[]);
         assert_eq!(p.session_id, "s");
         assert!(
-            p.pending_permission.is_none() && p.last_agent_text.is_none() && p.last_error.is_none()
+            p.pending_permission.is_none()
+                && p.last_agent_text.is_none()
+                && p.last_error.is_none()
+                && p.last_notice.is_none()
+        );
+    }
+
+    // S-TEAM-10
+    #[test]
+    fn peek_reports_newest_notice() {
+        let notice = |text: &str| AgentEvent::Notice { text: text.into() };
+        let text = |t: &str| AgentEvent::AssistantText {
+            id: "m".into(),
+            text: t.into(),
+        };
+        // the newest notice wins, whatever follows it (text, a message of the user, an error) and whatever precedes it
+        let p = peek_from_items(
+            "s",
+            Path::new(r"C:\W"),
+            &[
+                item(1, notice("notice.team_budget_80")),
+                item(2, notice("notice.team_app_closed")),
+                item(3, text("hello")),
+                item(
+                    4,
+                    AgentEvent::UserMessage {
+                        text: "go on".into(),
+                        attachments: vec![],
+                        steered: false,
+                    },
+                ),
+                item(
+                    5,
+                    AgentEvent::Error {
+                        message: "boom".into(),
+                    },
+                ),
+            ],
+        );
+        assert_eq!(p.last_notice.as_deref(), Some("notice.team_app_closed"));
+        // the notice does not take the place of the agent's text or of its error
+        assert_eq!(p.last_agent_text.as_deref(), Some("hello"));
+        assert_eq!(p.last_error.as_deref(), Some("boom"));
+        // a notice with its parameter keeps it: the part after `|` is the UI's `{handle}`
+        let p = peek_from_items(
+            "s",
+            Path::new(r"C:\W"),
+            &[item(1, notice("notice.team_worker_start_failed|w3"))],
+        );
+        assert_eq!(
+            p.last_notice.as_deref(),
+            Some("notice.team_worker_start_failed|w3")
+        );
+    }
+
+    // S-TEAM-10
+    #[test]
+    fn peek_has_no_notice_when_the_transcript_has_none() {
+        let p = peek_from_items(
+            "s",
+            Path::new(r"C:\W"),
+            &[
+                item(
+                    1,
+                    AgentEvent::AssistantText {
+                        id: "m".into(),
+                        text: "hi".into(),
+                    },
+                ),
+                item(
+                    2,
+                    AgentEvent::Error {
+                        message: "boom".into(),
+                    },
+                ),
+            ],
+        );
+        assert_eq!(p.last_notice, None);
+        assert_eq!(
+            peek_from_items("s", Path::new(r"C:\W"), &[]).last_notice,
+            None
         );
     }
 
