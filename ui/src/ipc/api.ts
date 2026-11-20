@@ -175,6 +175,13 @@ export interface Api {
   portForward(id: string, port: number): Promise<number>;
   /** Ends the forward of `port` on a host. Resolves when there is none (and for an unknown host). */
   portForwardStop(id: string, port: number): Promise<void>;
+  /**
+   * Opens `path` of a remote host in VS Code Remote (S-VM-13): WSL (`wsl+`), SSH (`ssh-remote+`) or, best effort (VS Code does not officially support it), an attached
+   * container. `path` is an absolute path on the host that is the host's work folder or under it. Resolves once the `code` command has started: it cannot tell whether VS Code
+   * then connects, and VS Code (not this app) starts a stopped WSL distro, so offer it for a running host only. Rejects for an unknown host, this computer, a host that is
+   * switched off, a host with no work folder, a path outside the work folder, and when `code` is not on the PATH.
+   */
+  hostOpenVscode(id: string, path: string): Promise<void>;
   /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
   sshAliases(): Promise<string[]>;
   /** Every session with its worktree; `unread` is already worked out. */

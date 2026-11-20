@@ -225,3 +225,50 @@ test("fake_port_forward_loopback", async () => {
   expect(await api.portForward("ssh:box", 3000)).not.toBe(b);
   expect(api.calls.filter(c => c.name === "portForwardStop")).toHaveLength(3);
 });
+
+// S-VM-13
+// "Mở trong VS Code": the core's refusals that need no process (an unknown host, this computer, a host that is switched off, no
+// work folder, a path that is not the work folder or under it) and a resolved promise for everything else. Nothing is opened.
+test("fake_host_open_vscode", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  await api.hostsAddDocker("web.1");
+
+  // no work folder yet: there is nothing for the path to be under
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).rejects.toThrow(/work folder/);
+  await api.hostUpdate("ssh:box", { work_root: "/srv/w" });
+
+  // the work folder itself and what is under it, compared as normalized segments
+  for (const ok of ["/srv/w", "/srv/w/", "/srv/w/a", "/srv/w//a/./b/", "/srv/w/a b", "/srv/w/w", "/srv/w/..b"]) {
+    await expect(api.hostOpenVscode("ssh:box", ok), ok).resolves.toBeUndefined();
+  }
+  // next to it, above it
+  for (const outside of ["/srv/w2", "/srv/w2/a", "/srv/ww", "/srv/W", "/srv/./w2", "/srv", "/etc/passwd"]) {
+    await expect(api.hostOpenVscode("ssh:box", outside), outside).rejects.toThrow(/work folder/);
+  }
+  // not an absolute path of the host, a `..`, a control character, too long
+  for (const bad of ["", "srv/w/a", "./srv/w", "~", "~/w", "$HOME/w", "C:\srv\w", "/", "//", "/srv/w/..", "/srv/w/../w2", "/srv/w/a\nb", "/srv/w/a\0b", "/srv/w/\u007f", `/srv/w/${"a".repeat(4090)}`]) {
+    await expect(api.hostOpenVscode("ssh:box", bad), JSON.stringify(bad.slice(0, 40))).rejects.toThrow(/absolute/);
+  }
+  // the text never repeats the path (a control character must not travel back)
+  const error = await api.hostOpenVscode("ssh:box", "/srv/zzpath\n").catch((e: Error) => e.message);
+  expect(error).not.toMatch(/zzpath|[\u0000-\u001f]/);
+
+  // an unknown host, this computer, a host that is switched off
+  await expect(api.hostOpenVscode("ssh:nope", "/srv/w")).rejects.toThrow(/not found/);
+  await expect(api.hostOpenVscode("local", "/srv/w")).rejects.toThrow(/remote/);
+  await api.hostUpdate("ssh:box", { enabled: false });
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("ssh:box", { enabled: true });
+  await expect(api.hostOpenVscode("ssh:box", "/srv/w")).resolves.toBeUndefined();
+
+  // a WSL distro (the seed one is switched off until it is set up) and a container are hosts too
+  await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac")).rejects.toThrow(/switched off/);
+  await api.hostUpdate("wsl:Ubuntu", { enabled: true, work_root: "/home/dev/ac" });
+  await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac/proj")).resolves.toBeUndefined();
+  await api.hostUpdate("docker:web.1", { work_root: "/workspace" });
+  await expect(api.hostOpenVscode("docker:web.1", "/workspace")).resolves.toBeUndefined();
+
+  // every call is a command of its own, with the host and the path as they were given
+  expect(api.calls.at(-1)).toEqual({ name: "hostOpenVscode", args: ["docker:web.1", "/workspace"] });
+});

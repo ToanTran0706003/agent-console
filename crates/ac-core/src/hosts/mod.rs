@@ -358,6 +358,11 @@ impl HostService {
         self.get(id)
     }
 
+    /// Red stub (M11-T20, S-VM-13): opens `path` of the host `id` in VS Code Remote.
+    pub fn open_vscode(&self, _id: &str, _path: &str) -> Result<()> {
+        Err(CoreError::Invalid("not implemented".into()))
+    }
+
     /// [`HostService::detect`] on output already in hand (`None`: `wsl.exe` was not available).
     pub fn detect_with(&self, output: Option<Vec<u8>>) -> Result<Vec<Host>> {
         let distros = output.map(|b| parse_wsl_list(&b)).unwrap_or_default();
@@ -749,6 +754,24 @@ mod tests {
         assert!(!svc.update("wsl:Ubuntu", off.clone()).unwrap().enabled);
         svc.add_ssh("box").unwrap();
         assert!(!svc.update("ssh:box", off).unwrap().enabled);
+    }
+
+    // S-VM-13
+    // "Mở trong VS Code" names its host by id: an id that is no host is not found, and this computer is no remote host. Both
+    // are answered before `code` is looked for. No row of this test may be one that VS Code could be started for.
+    #[test]
+    fn open_vscode_looks_the_host_up_by_id() {
+        let svc = service();
+        let err = svc.open_vscode("ssh:nope", "/srv/w").unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+        let err = svc.open_vscode("local", "/srv/w").unwrap_err();
+        let CoreError::Invalid(text) = &err else {
+            panic!("expected Invalid, got {err:?}");
+        };
+        assert!(
+            text.contains("remote") && !text.contains("not implemented"),
+            "{text}"
+        );
     }
 
     // The patch crosses IPC as JSON: only an explicit `null` clears the folder.

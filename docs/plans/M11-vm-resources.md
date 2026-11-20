@@ -635,6 +635,7 @@ WSL only. A remote worktree is deleted only under the host's `work_root`.
 
 ### Task M11-T18 (R): Remote Terminal session, tmux and reconnect
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (wsl exit 0 ended, 1 terminated; has-session reconnect, never new-session -A; remain-on-exit).
+> NOTE (lead): "Terminal nhanh" moves to M11-T18 (it is a remote Terminal session; T20 has no remote spawn).
 
 **Files:** `crates/ac-core/src/sessions/terminal.rs`, `crates/ac-core/src/sessions/hooks/lifecycle.rs`,
 `src-tauri/src/commands/sessions.rs` (`session_reconnect`), `src-tauri/src/main.rs`,
@@ -696,14 +697,24 @@ S-VM-12: the host panel lists listening TCP ports; "Mở" opens `http://localhos
 
 ### Task M11-T20 (R): Open in VS Code Remote and quick terminal
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (absolute paths only; attached-container spelling open, best effort; forms only believed).
+> NOTE (lead): "Terminal nhanh" moves to M11-T18 (it is a remote Terminal session; T20 has no remote spawn).
 
 **Files:** `crates/ac-core/src/open.rs`.
 
 **Depends:** T15. **∥M10:** no. **Flags:** security review.
 
-**Interfaces:** S-VM-13: "Mở trong VS Code" opens the worktree with VS Code Remote (WSL / SSH / attached container); "Terminal
-nhanh" opens a Blank Terminal session on the host. The accessor names are the planner's proposals; the dev reads `open.rs`
-first.
+**Interfaces:** S-VM-13: "Mở trong VS Code" opens the worktree with VS Code Remote (WSL / SSH / attached container). "Terminal
+nhanh" is not in this task (the NOTE above). The accessor names below are the ones the dev settled on, after reading `open.rs`:
+- `open::vscode_remote_uri(host: &Host, path: &str) -> Result<String>`: `vscode-remote://<authority><path>`, the authority
+  `wsl+<distro>`, `ssh-remote+<alias>` or `attached-container+<hex of {"containerName":"/<name>"}>` (the last one is best effort:
+  not officially supported, PROTOCOLS answer 8), the path percent-encoded outside `A-Z a-z 0-9 - . _ ~ /`. The row is checked
+  again on every call: this computer and a host that is switched off are refused, the name passes the rules of `host_argv`, and
+  `path` is an absolute POSIX path that is the host's `work_root` or under it (normalized `/` segments: `/srv/w` is not under
+  `/srv/w2`; `..` is refused).
+- `open::open_remote_in_editor(host: &Host, path: &str) -> Result<()>`: `code --folder-uri <uri>`, the URI one argument, through
+  the same `code` launcher and the same wait as `open_in_editor`.
+- IPC `host_open_vscode(id: String, path: String) -> ()` and `Api.hostOpenVscode(id, path)` with its FakeApi
+  (`fake_host_open_vscode`); no new ts-rs type. `HostService::open_vscode(id, path)` looks the host up by id.
 
 - [ ] **Failing tests:** `// S-VM-13` `vscode_remote_uri_table` (rows for `wsl+`, `ssh-remote+`, `attached-container+<hex>`).
 - [ ] **Verify:** `cargo test -p ac-core --all-features vscode_remote_uri_table`; `npm run check`.

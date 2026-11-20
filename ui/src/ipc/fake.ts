@@ -781,6 +781,12 @@ export class FakeApi implements Api {
     this.forwards.get(id)?.delete(port);
   }
 
+  /** Red stub (M11-T20, S-VM-13). */
+  async hostOpenVscode(id: string, path: string): Promise<void> {
+    this.log("hostOpenVscode", id, path);
+    throw new Error("not implemented");
+  }
+
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */
   async sshAliases(): Promise<string[]> {
     this.log("sshAliases");
