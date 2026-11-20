@@ -1065,10 +1065,11 @@ pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> // "state=working" | "st
   more accurate state, with no cost beyond the existing byte scan.
 - **`/notify`** body = Codex's JSON → `AssistantText{last-assistant-message}` on the worker's transcript.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `osc7501_states` (from `codex-osc7501.bin`, split at every byte as `tracker_reads_cut_anywhere…` does);
   - `notify_sets_last_message`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`; `npm run check`.
+  Done 20/11/2026: terminal_runtime 28, lib team:: 99, sessions:: 67, team_hooks 22, team_service 82; code-reviewer + security-reviewer APPROVE (1 fix round). Lead decisions: a Codex worker's done is held until its notify (3 s fallback, T27 measures the order); `kind` of a blocked OSC is not kept (no consumer; add when T26 needs it).
 
 ### Task M10-T26 (U): Meeting view, terminal form
 
