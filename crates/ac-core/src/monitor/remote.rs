@@ -1,18 +1,22 @@
 //! Remote hosts, read through one long-lived `sh` loop per host (S-VM-7; PROTOCOLS "Remote hosts" answers 4 and 9):
-//! the constant probe script, the pure parsers of what it prints, the WSL state of a distro, and the private argv
-//! builder of the probe process for WSL and Docker (ARCHITECTURE §13.4).
+//! the constant probe script, the pure parsers of what it prints, the WSL state of a distro, and the probe command of a
+//! host, which `hosts::exec::host_argv` builds (ARCHITECTURE §13.4): this module has no argv builder of its own.
 //!
-//! Nothing here starts a process. The probe process belongs to `service` (M11-T06 part B), which runs the argv built
-//! here through `proc::cmd`. M11-T15 replaces the builders with `host_argv`.
+//! The pure parts start nothing. The probe process belongs to `service` (M11-T06 part B), which starts it through
+//! [`spawn_host_probe`].
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read};
-use std::process::Stdio;
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::local::{cpu_percent, CpuTimes};
 use super::{DiskUsage, Sample};
+use crate::hosts::exec::host_argv;
+use crate::model::Host;
 use crate::proc::{self, JobGuard};
 
 /// The probe loop, run as `sh -c <this> sh <interval>`: one block per interval, the first one at once.
@@ -25,7 +29,9 @@ use crate::proc::{self, JobGuard};
 ///   so a host without `ss` gives an empty section, not a lost block.
 /// - It cannot spin: `sleep` is its only pause and the loop exits when `sleep` fails. It also exits when the write of
 ///   `@@end` fails (a closed stdout; the default SIGPIPE usually ends it sooner). Not proved on Linux: a killed
-///   `wsl.exe` was measured to leave no loop behind (PROTOCOLS answer 9), a killed `docker exec` was not.
+///   `wsl.exe` was measured to leave no loop behind (PROTOCOLS answer 9), a killed `docker exec` or `ssh` was not: the
+///   loop of a host then ends at its next failed write, at most one interval later, and until then it only reads
+///   four files and prints.
 /// - Written with explicit `\n`: the line endings of this source file cannot reach `sh`.
 ///
 /// The block format is that of `fixtures/protocol/remote/probe-block.txt`, without its `@@self` section.
@@ -51,9 +57,6 @@ pub const PROBE_SCRIPT: &str = concat!(
     "done\n",
 );
 
-/// The longest interval a builder accepts (an hour). 0 is refused: `sleep 0` would make the loop a busy loop.
-const MAX_INTERVAL_S: u32 = 3_600;
-
 /// What a block may hold, however much a host prints: at most this many cores, disks and listeners are read from one
 /// block, and no memory figure goes above this many MiB (2^40 MiB is one EiB). The text of a host is data: it gets no
 /// say over how much we keep or over numbers that no machine has.
@@ -62,73 +65,18 @@ const MAX_MB: u64 = 1 << 40;
 /// A mount point longer than this many characters is cut: it is a label to show, never a path to use.
 const MAX_MOUNT_CHARS: usize = 256;
 
-/// A target (distro, container, SSH alias) is `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (ARCHITECTURE §13.4), written by
-/// hand. The first character is a letter or a digit, so a target is never read as an option (`-oProxyCommand=x`), and
-/// nothing in the set means anything to a shell, to `wsl.exe` or to `docker`.
-pub(crate) fn valid_target(s: &str) -> bool {
-    let b = s.as_bytes();
-    (1..=64).contains(&b.len())
-        && b[0].is_ascii_alphanumeric()
-        && b[1..]
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'@' | b'-'))
-}
-
-/// A target that passed [`valid_target`] and an interval that is a real pause: the only inputs a builder accepts.
-fn probe_ok(target: &str, interval_s: u32) -> bool {
-    valid_target(target) && (1..=MAX_INTERVAL_S).contains(&interval_s)
-}
-
-/// The arguments of `wsl.exe` for the probe process of one distro: `-d D --exec sh -c <script> sh <interval>`.
+/// The command of the probe process of `host`: `sh -c <PROBE_SCRIPT> sh <interval>` on the host, built by
+/// [`host_argv`], the only builder of a remote command line (ARCHITECTURE §13.4). WSL: `wsl.exe -d D --exec sh -c ...`;
+/// Docker: `docker exec NAME sh -c ...`; SSH: `ssh.exe -o BatchMode=yes ... -- ALIAS 'sh' '-c' '<script>' ...`. The
+/// script is the constant above and the interval is [`PROBE_INTERVAL_S`], printed in decimal: no host, user or agent
+/// text reaches the script. A row that `host_argv` refuses (a name that fails `valid_target`, no target) gives an
+/// error, so nothing is built and nothing can reach a process.
 ///
-/// Where every element comes from: `-d`, `--exec`, `sh`, `-c` and the second `sh` (argv[0] of the script) are
-/// constants; [`PROBE_SCRIPT`] is a constant; `D` is the distro, an argv element of its own that matched
-/// [`valid_target`]; the interval is a number printed in decimal. No shell of ours is between `wsl.exe` and `sh`
-/// (`--exec`), and no text but the interval reaches the script (PROTOCOLS answers 1 and 9: the script arrived
-/// intact). `None` for a bad target or interval: nothing is built, so nothing can reach a process.
-///
-/// `wsl.exe -d` BOOTS a stopped distro. Call this only for a distro that [`may_probe`] allows.
-// ponytail: M11-T15 replaces this builder with `host_argv`.
-pub(crate) fn probe_argv_wsl(distro: &str, interval_s: u32) -> Option<Vec<OsString>> {
-    probe_ok(distro, interval_s).then(|| {
-        [
-            "-d",
-            distro,
-            "--exec",
-            "sh",
-            "-c",
-            PROBE_SCRIPT,
-            "sh",
-            interval_s.to_string().as_str(),
-        ]
-        .map(OsString::from)
-        .to_vec()
-    })
-}
-
-/// The arguments of `docker` for the probe process of one container: `exec NAME sh -c <script> sh <interval>`.
-/// Same rules as [`probe_argv_wsl`]; no `-i`, `-t`, `-u`, `-e`, `-w` or `--privileged`, and `docker exec` has no
-/// shell of ours either. A stopped container fails the `exec`; a stopped engine is never started by it.
-///
-/// Ending the probe means killing the `docker` client, and that may NOT signal the loop inside the container
-/// (believed, not measured: PROTOCOLS answer 6). The loop then ends at its next failed write, which is at most one
-/// interval later (see [`PROBE_SCRIPT`]); until then it is a harmless orphan that reads four files and prints.
-// ponytail: no Docker host kind exists before M11-T14, so nothing calls this yet; M11-T15 replaces it with `host_argv`.
-#[allow(dead_code)]
-pub(crate) fn probe_argv_docker(name: &str, interval_s: u32) -> Option<Vec<OsString>> {
-    probe_ok(name, interval_s).then(|| {
-        [
-            "exec",
-            name,
-            "sh",
-            "-c",
-            PROBE_SCRIPT,
-            "sh",
-            interval_s.to_string().as_str(),
-        ]
-        .map(OsString::from)
-        .to_vec()
-    })
+/// `wsl.exe -d` BOOTS a stopped distro: ask for a WSL probe only for a distro that [`may_probe`] allows. A stopped
+/// container fails the `docker exec`, and a stopped engine is never started by it.
+pub(crate) fn probe_argv(host: &Host) -> crate::Result<(PathBuf, Vec<OsString>)> {
+    let interval = PROBE_INTERVAL_S.to_string();
+    host_argv(host, None, "sh", &["-c", PROBE_SCRIPT, "sh", &interval])
 }
 
 /// The `cpu` and `cpuN` lines of `/proc/stat`, every counter mapped to the `GetSystemTimes` shape of
@@ -626,10 +574,14 @@ pub(crate) fn read_probe(
 /// The seconds between two blocks of a probe process.
 pub(crate) const PROBE_INTERVAL_S: u32 = 10;
 
+/// How a probe process is asked what it exited with.
+type AskExit = Box<dyn FnMut(Duration) -> Option<i32> + Send>;
+
 /// A running probe process: its stdout and the way to end it. Dropping it ends the process and what it started.
 pub(crate) struct ProbeChild {
     stdout: Option<Box<dyn Read + Send>>,
     stop: Option<Box<dyn FnOnce() + Send>>,
+    exit: Option<AskExit>,
 }
 
 impl ProbeChild {
@@ -637,7 +589,20 @@ impl ProbeChild {
         Self {
             stdout: Some(stdout),
             stop: Some(stop),
+            exit: None,
         }
+    }
+
+    /// The way to ask the process what it exited with (`ssh` exits 255 when it could not connect).
+    pub(crate) fn with_exit(mut self, exit: AskExit) -> Self {
+        self.exit = Some(exit);
+        self
+    }
+
+    /// What the process exited with, asked for up to `wait`: `None` when it still runs after that, and for a process
+    /// that cannot tell.
+    pub(crate) fn exit_code(&mut self, wait: Duration) -> Option<i32> {
+        self.exit.as_mut().and_then(|ask| ask(wait))
     }
 
     /// The pipe to read the blocks from; once.
@@ -657,7 +622,7 @@ impl Drop for ProbeChild {
 /// Starts `program args` as a probe: through `proc::cmd` (no console window, stdin closed), stdout piped, stderr
 /// dropped, inside a job so that ending it ends what it started too. It streams, so it does not go through
 /// `run_capture`.
-pub(crate) fn spawn_probe(program: &str, args: &[OsString]) -> io::Result<ProbeChild> {
+pub(crate) fn spawn_probe(program: impl AsRef<OsStr>, args: &[OsString]) -> io::Result<ProbeChild> {
     let mut child = proc::cmd(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -668,9 +633,12 @@ pub(crate) fn spawn_probe(program: &str, args: &[OsString]) -> io::Result<ProbeC
         proc::kill_tree(&mut child);
         return Err(io::Error::other("the probe has no stdout"));
     };
+    let child = Arc::new(Mutex::new(child));
+    let asked = Arc::clone(&child);
     Ok(ProbeChild::new(
         Box::new(stdout),
         Box::new(move || {
+            let mut child = child.lock().unwrap_or_else(PoisonError::into_inner);
             // closing the job ends the process and what it started; without a job, `taskkill /T` does
             if job.close() {
                 let _ = child.wait();
@@ -678,15 +646,36 @@ pub(crate) fn spawn_probe(program: &str, args: &[OsString]) -> io::Result<ProbeC
                 proc::kill_tree(&mut child);
             }
         }),
-    ))
+    )
+    .with_exit(Box::new(move |wait| exit_code_of(&asked, wait))))
 }
 
-/// The probe process of one WSL distro. Starts the distro if it is stopped: only for a distro that [`may_probe`]
-/// allowed.
-pub(crate) fn spawn_wsl_probe(distro: &str) -> io::Result<ProbeChild> {
-    let argv = probe_argv_wsl(distro, PROBE_INTERVAL_S)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a usable distro name"))?;
-    spawn_probe("wsl.exe", &argv)
+/// What a probe process exited with. The pipe of a process that ended closes a moment before Windows says so, so a
+/// process that is still there is asked again every 10 ms for up to `wait` (at least once); after that it is taken to
+/// run on (`None`).
+fn exit_code_of(child: &Mutex<Child>, wait: Duration) -> Option<i32> {
+    let deadline = Instant::now() + wait;
+    loop {
+        let asked = child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_wait();
+        match asked {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            _ => return None,
+        }
+    }
+}
+
+/// The probe process of `host` (see [`probe_argv`]). Starts a WSL distro if it is stopped: only for a distro that
+/// [`may_probe`] allowed. An SSH host is reached with `BatchMode=yes`: ssh never asks for a password or a passphrase,
+/// and this app reads no credential file. A row that `host_argv` refuses is an `InvalidInput` error and starts nothing.
+pub(crate) fn spawn_host_probe(host: &Host) -> io::Result<ProbeChild> {
+    let (program, args) = probe_argv(host).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "not a host that can be probed")
+    })?;
+    spawn_probe(&program, &args)
 }
 
 /// The distros that an answer of `wsl.exe -l -q --running` names. A non-zero exit is believed to be what WSL answers
@@ -798,7 +787,7 @@ pub fn is_running(running_now: &[String], distro: &str) -> bool {
 /// enough: a distro that the [`Debounce`] still calls Running for two more reads but that the latest read lacks is
 /// refused.
 pub fn may_probe(distro: &str, running_now: &[String]) -> bool {
-    valid_target(distro)
+    crate::hosts::valid_target(distro)
         && !crate::hosts::is_hidden_distro(distro)
         && is_running(running_now, distro)
 }
@@ -861,7 +850,7 @@ pub fn parse_docker_stats(text: &str) -> Vec<DockerStat> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::*;
     use crate::hosts::parse_wsl_list;
@@ -1430,141 +1419,105 @@ mod tests {
     }
 
     // S-VM-7
+    // The probe of a WSL distro, a Docker container and an SSH host is `sh -c <the constant script> sh <interval>`
+    // through `host_argv`, and `monitor::remote` and `monitor::service` hold no other builder of a remote command line.
     #[test]
-    fn probe_argv_wsl_no_shell() {
-        let argv = probe_argv_wsl("Ubuntu-22.04", 10).expect("a valid distro");
-        let want: Vec<OsString> = [
-            "-d",
-            "Ubuntu-22.04",
-            "--exec",
-            "sh",
-            "-c",
-            PROBE_SCRIPT,
-            "sh",
-            "10",
-        ]
-        .map(OsString::from)
-        .to_vec();
-        assert_eq!(argv, want);
-        no_text_in_the_shell_string(&argv, 5, "Ubuntu-22.04");
-        assert_eq!(probe_argv_wsl("Ubuntu", 1).unwrap().last().unwrap(), "1");
+    fn probe_uses_host_argv() {
+        use crate::hosts::exec::{host_argv, rows, sh_quote};
+        let interval = PROBE_INTERVAL_S.to_string();
+        for host in [
+            rows::wsl("Ubuntu-22.04"),
+            rows::docker("web.1"),
+            rows::ssh("build-box"),
+        ] {
+            let want =
+                host_argv(&host, None, "sh", &["-c", PROBE_SCRIPT, "sh", &interval]).unwrap();
+            assert_eq!(probe_argv(&host).unwrap(), want, "{:?}", host.kind);
+        }
+        // the three shapes, spelled out: the script is one argument, the interval the only other variable text
+        let os = |items: &[&str]| -> Vec<OsString> { items.iter().map(OsString::from).collect() };
+        let (program, argv) = probe_argv(&rows::wsl("Ubuntu-22.04")).unwrap();
+        assert_eq!(program, Path::new("wsl.exe"));
         assert_eq!(
-            probe_argv_wsl("Ubuntu", 3_600).unwrap().last().unwrap(),
-            "3600"
+            argv,
+            os(&[
+                "-d",
+                "Ubuntu-22.04",
+                "--exec",
+                "sh",
+                "-c",
+                PROBE_SCRIPT,
+                "sh",
+                "10"
+            ])
         );
-        // refused: nothing is built, so nothing can reach a process
-        for bad in [
-            "",
-            "-oProxyCommand=x",
-            "--exec",
-            "a b",
-            "Ubuntu;rm",
-            "Ubuntu\n",
-            "$(id)",
-            "`id`",
-            "a|b",
-            "../x",
-        ] {
-            assert_eq!(probe_argv_wsl(bad, 10), None, "{bad:?}");
-        }
-        // `sleep 0` would be a busy loop on the host
-        assert_eq!(probe_argv_wsl("Ubuntu", 0), None);
-        assert_eq!(probe_argv_wsl("Ubuntu", 3_601), None);
-    }
-
-    // S-VM-7
-    #[test]
-    fn probe_argv_docker_no_shell() {
-        let argv = probe_argv_docker("my-ctr_1", 5).expect("a valid container");
-        let want: Vec<OsString> = ["exec", "my-ctr_1", "sh", "-c", PROBE_SCRIPT, "sh", "5"]
-            .map(OsString::from)
-            .to_vec();
-        // no -i, -t, -u, -e, --privileged or -w: nothing but the target and the constant
-        assert_eq!(argv, want);
-        no_text_in_the_shell_string(&argv, 4, "my-ctr_1");
-        for bad in [
-            "",
-            "-it",
-            "--privileged",
-            "a b",
-            "x;y",
-            "x$y",
-            "x\ny",
-            "ctr:latest/../x",
-        ] {
-            assert_eq!(probe_argv_docker(bad, 10), None, "{bad:?}");
-        }
-        assert_eq!(probe_argv_docker("ctr", 0), None);
-        assert_eq!(probe_argv_docker("ctr", 3_601), None);
-    }
-
-    /// The argument at `script_at` is the constant script; the target is an argument of its own and appears
-    /// nowhere else; no other argument holds a character a shell or a command line would act on.
-    fn no_text_in_the_shell_string(argv: &[OsString], script_at: usize, target: &str) {
-        assert_eq!(argv[script_at], OsString::from(PROBE_SCRIPT));
+        let (program, argv) = probe_argv(&rows::docker("my-ctr_1")).unwrap();
+        assert_eq!(program, Path::new("docker"));
         assert_eq!(
-            argv.iter().filter(|a| a.to_str() == Some(target)).count(),
-            1
+            argv,
+            os(&["exec", "my-ctr_1", "sh", "-c", PROBE_SCRIPT, "sh", "10"])
         );
-        assert!(
-            !PROBE_SCRIPT.contains(target),
-            "the script never names a target"
+        let (program, argv) = probe_argv(&rows::ssh("box")).unwrap();
+        assert_eq!(program, Path::new("ssh.exe"));
+        let remote = format!("'sh' '-c' {} 'sh' '10'", sh_quote(PROBE_SCRIPT));
+        assert_eq!(
+            argv,
+            os(&[
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=8",
+                "-o",
+                "ServerAliveInterval=10",
+                "-o",
+                "ServerAliveCountMax=3",
+                "--",
+                "box",
+                &remote
+            ])
         );
-        for (n, arg) in argv.iter().enumerate().filter(|(n, _)| *n != script_at) {
-            let arg = arg.to_str().expect("arguments are UTF-8");
-            assert!(
-                !arg.contains([
-                    '\n', '\r', ';', '$', '`', '|', '&', '<', '>', '"', '\'', '\\', ' '
-                ]),
-                "argument {n}: {arg:?}"
-            );
-        }
-    }
-
-    // S-VM-7
-    #[test]
-    fn probe_target_regex() {
-        let long = "a".repeat(64);
-        for ok in [
-            "Ubuntu",
-            "Ubuntu-22.04",
-            "a@b.c",
-            "A",
-            "0",
-            "a_b",
-            "docker-desktop-data",
-            long.as_str(),
+        // a row that `host_argv` refuses never reaches a process
+        let mut bad = rows::ssh("box");
+        bad.target = Some("-oProxyCommand=x".into());
+        assert!(probe_argv(&bad).is_err());
+        assert_eq!(
+            spawn_host_probe(&bad).err().map(|e| e.kind()),
+            Some(io::ErrorKind::InvalidInput)
+        );
+        // no other builder is left: the words of a remote command line are written in `hosts/exec.rs`, and the code
+        // (comments left out) of this file and of `service.rs` holds none of them
+        let code_of = |source: &str| -> String {
+            let code = source.split("#[cfg(test)]").next().unwrap();
+            code.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join(
+                    "
+",
+                )
+        };
+        for (file, source) in [
+            ("remote.rs", include_str!("remote.rs")),
+            ("service.rs", include_str!("service.rs")),
         ] {
-            assert!(valid_target(ok), "{ok:?}");
+            let code = code_of(source);
+            for word in [
+                "\"--exec\"",
+                "BatchMode",
+                "ConnectTimeout",
+                "ServerAlive",
+                "\"ssh.exe\"",
+                "\"docker\"",
+                "\"exec\"",
+                "\"-d\"",
+            ] {
+                assert!(!code.contains(word), "{file} holds {word}");
+            }
         }
-        let too_long = "a".repeat(65);
-        for bad in [
-            "",
-            "-oProxyCommand=x",
-            "-",
-            "a b",
-            "a;b",
-            "a$b",
-            "ä",
-            "Ubuntu-é",
-            ".x",
-            "_x",
-            "@x",
-            "Ubuntu\n",
-            "Ubuntu\r",
-            "a\0b",
-            "a/b",
-            "a\\b",
-            "a:b",
-            "a'b",
-            "a\"b",
-            "a`b",
-            "a b ",
-            " a",
-            too_long.as_str(),
-        ] {
-            assert!(!valid_target(bad), "{bad:?}");
-        }
+        // the one `wsl.exe` of this file lists the running distros (`-l -q --running`): no host text goes into it
+        let code = code_of(include_str!("remote.rs"));
+        assert_eq!(code.matches("\"wsl.exe\"").count(), 1);
+        assert!(code.contains(r#"command.args(["-l", "-q", "--running"]);"#));
     }
 
     // S-VM-7
@@ -1773,6 +1726,47 @@ mod tests {
     }
 
     // S-VM-7
+    // ssh exits 255 when it could not connect or lost the connection: that code is how the service tells "unreachable"
+    // from any other end of a probe. A harmless real child ends by itself with 255.
+    #[cfg(windows)]
+    #[test]
+    fn probe_child_reports_its_exit_code() {
+        let argv: Vec<OsString> = ["/d", "/c", "echo up& exit 255"]
+            .map(OsString::from)
+            .to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        let mut stdout = child.take_stdout().expect("a pipe");
+        let mut text = String::new();
+        stdout.read_to_string(&mut text).unwrap();
+        assert!(text.contains("up"), "{text:?}");
+        // the end of the pipe comes a moment before Windows says the process ended: the code is asked for up to 2 s
+        assert_eq!(child.exit_code(Duration::from_secs(2)), Some(255));
+    }
+
+    // S-VM-7
+    // How long the code is waited for is the caller's: a process that still runs when `wait` is over has no code yet,
+    // one that ends within `wait` is waited for. ping waits a second between its two requests, so this child cannot
+    // end within the first 20 ms (and dropping it ends it and what it started).
+    #[cfg(windows)]
+    #[test]
+    fn probe_child_exit_code_waits_as_long_as_it_is_told() {
+        let argv: Vec<OsString> = ["/d", "/c", "ping -n 2 127.0.0.1 >nul & exit 3"]
+            .map(OsString::from)
+            .to_vec();
+        let mut child = spawn_probe("cmd.exe", &argv).expect("cmd.exe starts");
+        assert_eq!(
+            child.exit_code(Duration::from_millis(20)),
+            None,
+            "still running"
+        );
+        assert_eq!(
+            child.exit_code(Duration::from_secs(10)),
+            Some(3),
+            "waited for its end"
+        );
+    }
+
+    // S-VM-7
     #[cfg(windows)]
     #[test]
     fn probe_child_drop_ends_the_process() {
@@ -1940,21 +1934,28 @@ mod tests {
             return;
         };
         eprintln!("live_probe_argv_roundtrip_wsl: through the running distro {distro}");
-        let mut command = proc::cmd("wsl.exe");
-        command.args([
-            "-d",
-            &distro,
-            "--exec",
-            "sh",
-            "-c",
-            "printf %s \"$1\"",
-            "sh",
-            PROBE_SCRIPT,
-        ]);
-        let out = proc::run_capture(command, Duration::from_secs(20)).expect("wsl.exe answered");
-        assert!(out.success, "{}", out.stderr);
-        // the script went through Rust's command line, `wsl.exe` and `sh` unchanged
-        assert_eq!(out.stdout, PROBE_SCRIPT);
+        // through `host_argv`, like every remote command: the probe script, every row of the exec-arg table, and the
+        // words that look like options of `wsl.exe` itself. Each one is the `$1` of `printf %s "$1"`, without a work
+        // folder (`--exec` only) and with one (the same words behind the constant `sh -c` guard).
+        use crate::hosts::exec::rows;
+        let host = rows::wsl(&distro);
+        let mut words = vec![PROBE_SCRIPT.to_string()];
+        words.extend(rows::table().into_iter().map(|(_, arg, _)| arg));
+        words.extend(["--cd", "-d", "--exec", "-e"].map(String::from));
+        for word in &words {
+            for cwd in [None, Some("/tmp")] {
+                let (program, args) =
+                    host_argv(&host, cwd, "sh", &["-c", "printf %s \"$1\"", "sh", word])
+                        .expect("a valid distro");
+                let mut command = proc::cmd(&program);
+                command.args(&args);
+                let out =
+                    proc::run_capture(command, Duration::from_secs(20)).expect("wsl.exe answered");
+                assert!(out.success, "{cwd:?}: {}", out.stderr);
+                // the word went through Rust's command line, `wsl.exe` and `sh` unchanged
+                assert_eq!(&out.stdout, word, "{cwd:?}");
+            }
+        }
     }
 
     #[test]

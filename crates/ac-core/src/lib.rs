@@ -115,16 +115,7 @@ impl Core {
                         }
                     },
                     move || match hosts.list() {
-                        Ok(hosts) => hosts
-                            .into_iter()
-                            .filter_map(|host| {
-                                if host.kind == model::HostKind::Wsl {
-                                    host.distro.map(|distro| (format!("wsl:{distro}"), distro))
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect(),
+                        Ok(rows) => monitor::service::probe_candidates(rows),
                         Err(error) => {
                             tracing::warn!("could not read monitor hosts: {error}");
                             Vec::new()

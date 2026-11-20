@@ -570,14 +570,14 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
   `probe_argv_docker_no_shell` and `probe_target_regex` go with the builder: `wsl_uses_exec_no_shell`, `docker_exec_no_shell`
   and T14's `target_rejects_dash_space_meta` cover the same rules.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `sh_quote_injection_table`;
   - `wsl_uses_exec_no_shell`;
   - `ssh_batchmode_and_double_dash`;
   - `docker_exec_no_shell`;
   - `probe_uses_host_argv` (the probe argv of a WSL, a Docker and an SSH host equal the output of `host_argv`; no other
     builder is left in `monitor/remote.rs`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::exec probe_uses_host_argv`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::exec probe_uses_host_argv`; `npm run check`.
 
 **Review:** security (remote argv); a grep shows `host_argv` is the only builder of a remote argv.
 

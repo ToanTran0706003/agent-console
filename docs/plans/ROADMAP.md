@@ -166,7 +166,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T12 Spike S3: WSL/SSH/Docker trong ConPTY, tmux, kiểm tra đăng nhập, URI VS Code, chuyển cổng
 - M11-T13 (chỗ trống, giữ số, không có việc)
 - [x] M11-T14 Migration (số kế tiếp, không phải 0018): loại máy chủ ssh/docker, thư mục làm việc, bí danh ssh (review bảo mật)
-- [ ] M11-T15 `hosts::exec`: `host_argv`, `sh_quote` (review bảo mật)
+- [x] M11-T15 `hosts::exec`: `host_argv`, `sh_quote` (review bảo mật)
 - [ ] M11-T16 Preflight theo máy chủ
 - [ ] M11-T17 Git + worktree trên máy chủ (`git::Runner`)
 - [ ] M11-T18 Phiên Terminal từ xa trong tmux + Kết nối lại (review bảo mật)
