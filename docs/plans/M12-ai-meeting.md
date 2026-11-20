@@ -491,7 +491,8 @@ measured.
 
 > BLOCKED: Codex CLI 0.171.0 accepts `-s read-only` before `app-server` and rejects it after. The initial thread
 > returned `approvalPolicy: "never"` and `sandbox.type: "readOnly"`. A complete read-only turn through a loopback
-> model actually called `exec_command` but got access denied reading a synthetic repository canary. A direct
+> model called `exec_command`. The same explicit CMD shell successfully ran an `echo` control but returned
+> access denied when reading an absolute path to a synthetic repository canary. A direct
 > `command/exec` check reproduced that refusal and also could not create the write-capable control sentinel.
 > The file-access proof cannot pass on this host with the measured settings. Resume, apply_patch, hooks and MCP
 > elicitation remain open. The fixture runs used an isolated profile and did not start the Windows setup flow.
