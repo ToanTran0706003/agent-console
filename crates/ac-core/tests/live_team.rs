@@ -2509,10 +2509,13 @@ fn terminal_codex_worker_with_a_long_task_is_submitted() {
 }
 
 /// Check (a): the same worker in a folder that Codex does not trust yet, so that its trust prompt shows (the wrapper's
-/// `projects` override is what makes the other test's folder trusted). No model is ever asked: Codex stops at the prompt.
+/// `projects` override is what makes the other test's folder trusted). The app types nothing at the prompt and the
+/// session says the terminal needs the user; the test then presses Enter, as the user would, and the task runs (one
+/// task, about 27K Codex tokens). Codex itself writes the trust decision into the user's Codex config: the entry names
+/// the run's temp folder.
 #[test]
-#[ignore = "needs AC_LIVE=1 and a logged-in codex CLI; costs no tokens (Codex stops at its trust prompt)"]
-fn terminal_check_a_codex_trust_prompt_against_the_20s_fallback() {
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; one Codex task; Codex saves the trust of the temp folder in the user's Codex config"]
+fn terminal_check_a_codex_trust_prompt_is_left_to_the_user() {
     codex_worker(false, TASK);
 }
 
@@ -2538,6 +2541,18 @@ type PostRow = (
     u16,
     Vec<String>,
 );
+
+/// What check (a) saw 24 s after the start of a Codex worker whose folder it does not trust yet, before the user's answer.
+#[derive(Debug)]
+struct QuietPhase {
+    /// the trust prompt is still the last thing on the screen (nothing was typed at it)
+    prompt_still_up: bool,
+    osc_before_answer: usize,
+    open_terminal_notices: usize,
+    trust_notices: usize,
+    state: SessionState,
+    answered: f64,
+}
 
 fn codex_worker(trust: bool, task: &str) {
     if !live() {
@@ -2593,14 +2608,17 @@ fn codex_worker(trust: bool, task: &str) {
         cases.finish();
         return;
     };
-    // check (a): what the worker's screen shows before, at and after the app's 20 s fallback (the last lines of its output)
+    // check (a): Codex's trust prompt. The app types nothing at it (the blind keystroke of the 20 s mark is gone): what the
+    // worker's screen shows before, at and after that mark, and then the user's answer, as he would give it: Enter on
+    // "Trust and continue" (the cursor is there)
+    let mut quiet: Option<QuietPhase> = None;
     if !trust {
         let born = t
             .screens
             .screen(&worker.id)
             .map(|s| s.lock().unwrap_or_else(PoisonError::into_inner).born)
             .unwrap_or_else(Instant::now);
-        for mark in [8.0, 19.0, 21.0, 23.0, 26.0, 32.0, 45.0] {
+        for mark in [8.0, 19.0, 21.0, 24.0] {
             let until = born + Duration::from_secs_f64(mark);
             std::thread::sleep(until.saturating_duration_since(Instant::now()));
             if let Some(screen) = t.screens.screen(&worker.id) {
@@ -2612,10 +2630,39 @@ fn codex_worker(trust: bool, task: &str) {
                 );
             }
         }
+        let (screen_text, osc_before) = t
+            .screens
+            .screen(&worker.id)
+            .map(|s| {
+                let sc = s.lock().unwrap_or_else(PoisonError::into_inner);
+                (excerpt(&sc.raw, 14).to_lowercase(), sc.osc.len())
+            })
+            .unwrap_or_default();
+        let notices = |key: &str| {
+            rows(&t.live, &worker.id)
+                .iter()
+                .filter(|i| matches!(&i.event, AgentEvent::Notice { text } if text == key))
+                .count()
+        };
+        let phase = QuietPhase {
+            prompt_still_up: screen_text.contains("trust and continue")
+                && !screen_text.contains("working directory")
+                && !screen_text.contains("resume"),
+            osc_before_answer: osc_before,
+            open_terminal_notices: notices("notice.team_open_terminal"),
+            trust_notices: notices("notice.team_trust"),
+            state: t.live.core.sessions.get(&worker.id).unwrap().state,
+            answered: t.line.secs(Instant::now()),
+        };
+        t.mark(format!(
+            "24 s after the start: {phase:?}; the test now presses Enter on \"Trust and continue\", as the user would"
+        ));
+        t.live.core.pty.write(&worker.id, "\r").unwrap();
+        quiet = Some(phase);
     }
     // the worker's turn: wait for what the endpoint says, as the lead's team_wait does
     let mut told = String::new();
-    let deadline = Instant::now() + Duration::from_secs(if trust { 240 } else { 1 });
+    let deadline = Instant::now() + Duration::from_secs(240);
     let mut waited_done = false;
     // every change of what team_wait answers (state word + whether a last message came with it), to see an early `done`
     let mut answers: Vec<(f64, String)> = vec![];
@@ -2763,11 +2810,8 @@ fn codex_worker(trust: bool, task: &str) {
             .unwrap_or(0)
     );
 
-    // ---- check (a): the trust prompt against the app's 20 s fallback, and nothing else (the case is not asserted)
-    if !trust {
-        let accepted = osc
-            .iter()
-            .any(|(_, p)| p.starts_with("state=idle") || p.starts_with("state=working"));
+    // ---- check (a): the app types nothing at Codex's trust prompt; the user answers it and the task runs
+    if let Some(phase) = quiet {
         let exited = states
             .iter()
             .find(|(_, s)| *s == SessionState::Exited)
@@ -2781,27 +2825,37 @@ fn codex_worker(trust: bool, task: &str) {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let remembered = codex_remembers(&temp_name);
-        println!(
-            "live_team: check (a) {}: the worker's PTY showed the trust prompt at t+{:.1}s ({:?} after the start at t+{started:.1}s); the app's fallback is 20 s and writes a bracketed paste (it starts with ESC), then CR; Codex printed {} OSC 7501 state(s) {:?} (a state OSC after the fallback is {}); the worker's states {}; the process exited at t+{:?}; the folder is {} in the user's Codex config (the run's own temp folder name looked up); the screens around the fallback are printed above; screen at the end: {final_screen}",
-            match (trust_text.is_some(), remembered) {
-                (false, _) => "NOT MEASURED (the prompt never showed)",
-                (true, Some(true)) => "PROVED (the folder is remembered as trusted afterwards)",
-                (true, Some(false)) => "DISPROVED (the prompt was shown and the folder was not trusted afterwards: the fallback's bytes are not an Enter on it)",
-                (true, None) => "NOT SETTLED (the config could not be read)",
-            },
-            trust_text.unwrap_or_default(),
-            trust_text.map(|at| format!("{:.1}s", at - started)),
-            osc.len(),
-            osc,
-            if accepted { "present" } else { "absent" },
-            arrow(&states),
-            exited,
-            match remembered {
-                Some(true) => "now remembered as trusted",
-                Some(false) => "not remembered",
-                None => "unknown (the config could not be read)",
-            },
-        );
+        let first_osc = osc.first().map(|(at, p)| (*at, p.clone()));
+        cases.check("check (a)", (|| {
+            if trust_text.is_none() {
+                return Err("NOT MEASURED: the trust prompt never showed".to_owned());
+            }
+            if !phase.prompt_still_up || phase.osc_before_answer != 0 {
+                return Err(format!("something was typed at the prompt, or Codex moved on by itself: {phase:?}; screen {final_screen}"));
+            }
+            if phase.open_terminal_notices != 1 || phase.trust_notices != 0 || phase.state != SessionState::NeedsPermission {
+                return Err(format!("the session did not say, once, that the terminal needs the user: {phase:?}"));
+            }
+            if !waited_done {
+                return Err(format!("the task did not run after the user's answer: team_wait said {told}; states {}; screen {final_screen}", arrow(&states)));
+            }
+            let told: Value = serde_json::from_str(&told).map_err(|e| e.to_string())?;
+            if told["state"] != "done" || !told["last_message"].as_str().unwrap_or_default().to_lowercase().contains(WORD) {
+                return Err(format!("team_wait did not return done + the message: {told}"));
+            }
+            let ran = pasted.map(|at| at - phase.answered);
+            Ok(format!(
+                "no keystroke at the prompt (still on the screen at 24 s, {} OSC 7501 before the answer), the session said once that the terminal needs the user (state {:?}, no trust notice); the test's Enter at t+{:.1}s on \"Trust and continue\" let Codex go on: its first OSC {first_osc:?}, the task text on the screen {ran:?}s after the answer, team_wait w1 -> {told}; the process exited at t+{exited:?}; the folder is {} in the user's Codex config",
+                phase.osc_before_answer,
+                phase.state,
+                phase.answered,
+                match remembered {
+                    Some(true) => "now remembered as trusted (Codex wrote that entry, the test did not)",
+                    Some(false) => "not remembered",
+                    None => "unknown (the config could not be read)",
+                },
+            ))
+        })());
         cases.finish();
         return;
     }

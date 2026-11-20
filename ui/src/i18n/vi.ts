@@ -311,6 +311,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "notice.team_budget_80": "Nhóm đã dùng 80% ngân sách token",
   "notice.team_budget_paused": "Nhóm tạm dừng: hết ngân sách token",
   "notice.team_trust": "Cần bạn: mở để xác nhận thư mục",
+  "notice.team_open_terminal": "Cần bạn: mở terminal để trả lời",
   "notice.cli_missing": "Không tìm thấy CLI của agent. Cài đặt rồi chọn đường dẫn trong Cài đặt › Agent.",
   "notice.codex_permissions_unsupported": "Codex xin một hồ sơ quyền mà bản này chưa hỗ trợ. Yêu cầu đã bị từ chối.",
   "composer.placeholder": "Nhắn cho {agent}…",

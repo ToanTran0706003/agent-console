@@ -16,6 +16,16 @@ test("notice and agent errors split only the first pipe", () => {
   }
 });
 
+test("team terminal notices translate in both languages", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLanguage(lang);
+    for (const key of ["notice.team_trust", "notice.team_open_terminal"]) {
+      expect(noticeText(key, t)).toBe(t(key));
+      expect(t(key)).not.toBe(key);
+    }
+  }
+});
+
 test("team MCP agent errors translate in both languages", () => {
   for (const lang of ["vi", "en"] as const) {
     setLanguage(lang);

@@ -645,6 +645,17 @@ impl TeamService {
         );
     }
 
+    /// A Codex terminal that has not said idle by now shows something that needs the user (its trust prompt, an update, a
+    /// panel): nothing is typed at it, the session says so and the task waits for Codex's own idle.
+    pub(crate) fn terminal_open_terminal(&self, id: &str) {
+        let _ = self.sessions.append_event(
+            id,
+            AgentEvent::Notice {
+                text: "notice.team_open_terminal".into(),
+            },
+        );
+    }
+
     pub(crate) fn terminal_delivered(&self, id: &str) {
         self.lock().delivering.remove(id);
     }

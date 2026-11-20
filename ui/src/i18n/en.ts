@@ -325,6 +325,7 @@ export const en = {
   "notice.team_budget_80": "The team has used 80% of its token budget",
   "notice.team_budget_paused": "Team paused: token budget used up",
   "notice.team_trust": "Needs you: open to trust the folder",
+  "notice.team_open_terminal": "Needs you: open the terminal to answer",
   "notice.cli_missing": "Agent CLI not found. Install it, then set its path in Settings › Agents.",
   "notice.codex_permissions_unsupported": "Codex asked for a permission profile, which this version does not support. The request was refused.",
   "composer.placeholder": "Message {agent}…",

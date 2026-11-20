@@ -32,7 +32,8 @@ fn validate_team_task(task: &str) -> Result<()> {
 pub struct TeamTerminalTiming {
     pub paste_gap: Duration,
     pub codex_quiet: Duration,
-    pub codex_fallback: Duration,
+    /// How long a Codex worker may go without its own idle before the session says it needs the user (nothing is typed).
+    pub codex_notice_after: Duration,
     pub trust_wait: Duration,
     pub submit_cap: Duration,
     /// How long a Codex worker's `done`/`idle` waits for the `notify` that brings its last words, before the worker
@@ -45,7 +46,7 @@ impl Default for TeamTerminalTiming {
         Self {
             paste_gap: Duration::from_millis(300),
             codex_quiet: Duration::from_millis(1500),
-            codex_fallback: Duration::from_secs(20),
+            codex_notice_after: Duration::from_secs(20),
             trust_wait: Duration::from_secs(8),
             submit_cap: Duration::from_secs(30),
             notify_wait: Duration::from_secs(3),
@@ -127,21 +128,27 @@ impl WorkerStartup {
         ready: bool,
         mut write: impl FnMut(&str) -> Result<()>,
     ) -> Result<bool> {
-        // ponytail: Codex readiness is a quiet-after-idle / startup-deadline heuristic, not a CLI
-        // handshake. T27 checks it live. The first idle alone must never submit the task.
+        // Codex is ready when it has said idle and been quiet for a while (T27 measured it: 10.4 to 11.9 s after the
+        // start). There is no deadline that types anyway: Codex's trust prompt, its update prompt and its hooks panel take
+        // whatever is typed (T27, live), so a terminal that never says idle is left to the user (the notice below).
         self.ready |= match self.agent {
             AgentKind::Claude => ready,
             AgentKind::Codex => {
-                (self.idle
-                    && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet)
-                    || now.saturating_duration_since(self.started) >= self.timing.codex_fallback
+                self.idle
+                    && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet
             }
             AgentKind::Blank => false,
         };
-        let warn = self.agent == AgentKind::Claude
-            && !self.ready
+        // One notice per start: Claude's trust dialog after 8 s, a Codex that has not said idle after 20 s.
+        let notice_after = match self.agent {
+            AgentKind::Claude => Some(self.timing.trust_wait),
+            AgentKind::Codex => Some(self.timing.codex_notice_after),
+            AgentKind::Blank => None,
+        };
+        let warn = !self.ready
             && !self.warned
-            && now.saturating_duration_since(self.started) >= self.timing.trust_wait;
+            && notice_after
+                .is_some_and(|after| now.saturating_duration_since(self.started) >= after);
         self.warned |= warn;
         if let Some(pasted) = self.pasted {
             if now.saturating_duration_since(pasted) >= self.timing.paste_gap {
@@ -542,6 +549,8 @@ impl TerminalRuntime {
             }
         }
         match startup.advance(Instant::now(), ready, |text| self.pty.write(id, text)) {
+            // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
+            Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
             Ok(false) => {}
             Err(_) => {
@@ -1489,6 +1498,82 @@ mod tests {
 
     // S-TEAM-12
     #[test]
+    fn codex_worker_without_an_idle_gets_one_open_the_terminal_notice() {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    agent: AgentKind::Codex,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let notices = |key: &str| {
+            core.sessions
+                .transcript_tail(&worker.id, 100)
+                .unwrap()
+                .iter()
+                .filter(|row| matches!(&row.event, AgentEvent::Notice { text } if text == key))
+                .count()
+        };
+        let state = || core.sessions.get(&worker.id).unwrap().state;
+        let mut tracker = ActivityTracker::for_session(
+            AgentKind::Codex,
+            Some(WorkerStartup::new(
+                AgentKind::Codex,
+                Instant::now(),
+                TeamTerminalTiming {
+                    codex_notice_after: Duration::ZERO,
+                    ..Default::default()
+                },
+            )),
+        );
+        // No idle OSC and the 20 s are up (the seam): the session needs the user, once, and no trust notice besides it
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        core.terminal.advance_worker(&worker.id, &mut tracker);
+        assert_eq!(state(), SessionState::NeedsPermission);
+        assert_eq!(notices("notice.team_open_terminal"), 1);
+        assert_eq!(notices("notice.team_trust"), 0, "one notice, not two");
+        // The user answers the prompt in the terminal; Codex says idle
+        core.terminal.on_output(
+            &worker.id,
+            &mut tracker,
+            b"\x1b]7501;state=idle:app=codex\x1b\\",
+        );
+        assert_eq!(state(), SessionState::WaitingInput);
+        assert_eq!(notices("notice.team_open_terminal"), 1);
+    }
+
+    // S-TEAM-12
+    #[test]
     fn task_is_pasted_not_passed_as_argument() {
         let now = Instant::now();
         let mut startup = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
@@ -1587,20 +1672,55 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
-        let mut fallback = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
-        fallback.task = Some("fallback".into());
-        fallback
-            .advance(now + Duration::from_millis(19999), false, |_| {
-                panic!("too early")
-            })
-            .unwrap();
-        fallback
-            .advance(now + Duration::from_secs(20), false, |s| {
-                writes.push(s.to_owned());
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(writes.len(), 2);
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn codex_without_an_idle_is_never_typed_at() {
+        // T27, live: Codex's trust prompt, its update prompt and its hooks panel take whatever is typed, so the blind
+        // keystroke of the 20 s mark is gone: the app says the terminal needs the user (once) and types nothing until
+        // the terminal itself reports idle and has been quiet.
+        fn step(startup: &mut WorkerStartup, at: Instant, writes: &mut Vec<String>) -> bool {
+            startup
+                .advance(at, false, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap()
+        }
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        assert!(!step(&mut startup, now + ms(19_999), &mut writes));
+        assert!(
+            step(&mut startup, now + ms(20_000), &mut writes),
+            "the notice is due at the 20 s mark"
+        );
+        assert!(!step(&mut startup, now + ms(20_500), &mut writes), "once");
+        assert!(!step(&mut startup, now + ms(60_000), &mut writes));
+        assert!(writes.is_empty(), "no keystroke at all: {writes:?}");
+        assert!(startup.task.is_some(), "the task waits");
+
+        // the user answers the prompt; Codex says idle and goes quiet: now the task is pasted
+        for byte in b"\x1b]7501;state=idle:app=codex\x1b\\" {
+            startup.output(now + ms(61_000), &[*byte]);
+        }
+        assert!(!step(&mut startup, now + ms(62_499), &mut writes));
+        assert!(writes.is_empty(), "not quiet yet");
+        assert!(!step(&mut startup, now + ms(62_500), &mut writes));
+        assert_eq!(writes, ["\x1b[200~work\x1b[201~"]);
+
+        // Claude has its own 8 s notice and no 20 s one
+        let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
+        let mut none = Vec::new();
+        assert!(!step(&mut claude, now + ms(7_999), &mut none));
+        assert!(step(&mut claude, now + ms(8_000), &mut none));
+        assert!(
+            !step(&mut claude, now + ms(20_000), &mut none),
+            "one notice"
+        );
     }
 
     // S-TEAM-13
