@@ -77,6 +77,8 @@ impl LineProcess {
             .args(args)
             .current_dir(cwd)
             .envs(env.iter().cloned())
+            // after the user's environment: it does not take this back (names are not case-sensitive on Windows)
+            .env(proc::NO_CWD_SEARCH, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -223,6 +225,57 @@ mod tests {
                 stdout.write_all(&[b'x'; 1024]).unwrap();
             }
             stdout.write_all(b"\nvalid\n").unwrap();
+        }
+    }
+
+    // S-TEAM-12 (M10-T27 review round 2, C): a chat agent runs in a worktree too, and its program may be npm's `codex.cmd`,
+    // which runs `node` through cmd.exe, which looks in the current folder first. The user's own environment (the launch
+    // settings of the agent) does not take the variable back.
+    #[test]
+    fn a_chat_agent_never_looks_in_its_own_folder_for_programs() {
+        let exe = std::env::current_exe().unwrap();
+        let args = [
+            "--exact",
+            "agents::process::tests::env_fixture",
+            "--nocapture",
+        ]
+        .map(String::from);
+        let dir = tempfile::tempdir().unwrap();
+        // the launch settings of the user say 0 (this process may carry the variable itself: the user's own is what counts)
+        let env = [
+            (
+                "nodefaultcurrentdirectoryinexepath".to_owned(),
+                "0".to_owned(),
+            ),
+            ("AC_ENV_FIXTURE".to_owned(), "1".to_owned()),
+        ];
+        let (tx, rx) = mpsc::channel();
+        let _process = LineProcess::spawn(
+            &exe,
+            &args,
+            dir.path(),
+            &env,
+            Box::new(move |line| {
+                let _ = tx.send(line);
+            }),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let mut lines = Vec::new();
+        while let Ok(line) = rx.recv_timeout(Duration::from_secs(30)) {
+            lines.push(line);
+        }
+        assert!(
+            lines.iter().any(|line| line.trim() == "no-cwd-search=1"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn env_fixture() {
+        if std::env::var_os("AC_ENV_FIXTURE").is_some() {
+            let value = std::env::var("NoDefaultCurrentDirectoryInExePath").unwrap_or_default();
+            println!("\nno-cwd-search={value}");
         }
     }
 
