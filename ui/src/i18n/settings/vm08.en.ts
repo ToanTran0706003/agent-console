@@ -1,0 +1,16 @@
+export default {
+  "settings.vm08.monitor": "Machine resources",
+  "settings.vm08.monitorDescription": "Show CPU, RAM and free disk space in the status bar.",
+  "monitor.cpu": "CPU {value}%",
+  "monitor.ram": "RAM {used}/{total} GB",
+  "monitor.disk": "Disk {value} GB free",
+  "monitor.reason.high_cpu": "Average CPU over 60 seconds is at least 90%",
+  "monitor.reason.low_ram": "Free RAM is below the minimum in Team settings",
+  "monitor.reason.low_disk": "Free disk space is below the minimum in Team settings",
+  "monitor.history": "Machine resources over the last hour",
+  "monitor.cpuHistory": "CPU usage (%)",
+  "monitor.ramHistory": "RAM usage (%)",
+  "monitor.loading": "Loading history…",
+  "monitor.empty": "No resource history yet.",
+  "monitor.failed": "Could not load resource history.",
+};
