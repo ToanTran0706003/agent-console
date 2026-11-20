@@ -418,9 +418,12 @@ impl ChatRuntime {
 
     /// What each running agent's whole process tree uses now, by session id (S-VM-4), and apart the ids of the agents
     /// that could not be read because their handle was busy. An agent that does not run, or whose process is in no job,
-    /// is in neither list. The registry lock is held to copy the list only. A busy handle is skipped for this reading,
-    /// never waited for: a send holds it for up to 30 s while a Codex thread starts, and one slow session must not stall
-    /// the reading of all the others. The caller keeps the CPU marks of the busy ones: they exist, they were not read.
+    /// is in neither list: whether it runs (`state.active`, as `is_running` reads it) is asked before its handle is
+    /// tried, because `release_handle` takes the handle of an agent that has just exited, and that is not "busy". The
+    /// registry lock is held to copy the list only, and an agent's `state` lock to read that flag only, never together
+    /// with its handle. A busy handle is skipped for this reading, never waited for: a send holds it for up to 30 s
+    /// while a Codex thread starts, and one slow session must not stall the reading of all the others. The caller keeps
+    /// the CPU marks of the busy ones: they exist, they were not read.
     pub(crate) fn usage_all(&self) -> (Vec<(String, crate::proc::JobUsage)>, Vec<String>) {
         let agents: Vec<_> = self
             .handles
@@ -433,6 +436,14 @@ impl ChatRuntime {
         let read = agents
             .into_iter()
             .filter_map(|(id, agent)| {
+                if !agent
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .active
+                {
+                    return None;
+                }
                 let handle = match agent.handle.try_lock() {
                     Ok(handle) => handle,
                     Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
