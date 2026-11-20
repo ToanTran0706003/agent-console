@@ -475,8 +475,8 @@ session shows "—".
 **Behaviour (S-VM-6):** while a warning is on (CPU ≥ 90 % over 60 s, free RAM or free disk below the Team thresholds), the
 dialog shows it and Create takes two presses. Create is never blocked (S-TEAM-8: never refused); workers keep queuing.
 
-- [ ] **Failing tests:** `CreateWorktreeDialog.lowres.test.tsx` (new; `// S-VM-6`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+- [x] **Failing tests:** `CreateWorktreeDialog.lowres.test.tsx` (new; `// S-VM-6`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
 
 ---
 
