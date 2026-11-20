@@ -257,10 +257,15 @@ pub struct AddProjectInput {
 pub enum HostKind {
     Local,
     Wsl,
+    Ssh,
+    Docker,
 }
 
-/// A machine sessions can run on: this computer (`id` `local`) or a WSL distro (`wsl:<distro>`).
-/// v1 runs sessions on the local host only; WSL hosts exist so the list is ready for later.
+/// A machine sessions can run on: this computer (`id` `local`), a WSL distro (`wsl:<distro>`), an SSH host from
+/// `~/.ssh/config` (`ssh:<alias>`) or a running Docker container (`docker:<name>`; M11-T14, S-VM-8).
+/// `target` is the SSH alias or the container name (it always passes `hosts::valid_target`) and is `None` for this
+/// computer and for WSL hosts (they use `distro`); `work_root` is the absolute folder on the host that holds the
+/// worktrees of its sessions, `None` until one is chosen (and always `None` for this computer).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Host {
@@ -269,6 +274,22 @@ pub struct Host {
     pub name: String,
     pub distro: Option<String>,
     pub enabled: bool,
+    pub target: Option<String>,
+    pub work_root: Option<String>,
+}
+
+/// A partial update of a [`Host`]: a key that is absent leaves the field alone, and `work_root: null` clears the
+/// folder (`Some(None)`, like the path settings of [`SettingsPatch`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct HostPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string | null")]
+    pub work_root: Option<Option<String>>,
 }
 
 /// A partial update of a [`Project`]: a key that is absent leaves the field alone.

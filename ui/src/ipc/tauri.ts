@@ -18,6 +18,7 @@ import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
@@ -224,6 +225,22 @@ export class TauriApi implements Api {
 
   hostsDetect(): Promise<Host[]> {
     return invoke<Host[]>("hosts_detect");
+  }
+
+  hostsAddSsh(alias: string): Promise<Host> {
+    return invoke<Host>("hosts_add_ssh", { alias });
+  }
+
+  hostsAddDocker(container: string): Promise<Host> {
+    return invoke<Host>("hosts_add_docker", { container });
+  }
+
+  hostUpdate(id: string, patch: HostPatch): Promise<Host> {
+    return invoke<Host>("host_update", { id, patch });
+  }
+
+  sshAliases(): Promise<string[]> {
+    return invoke<string[]>("ssh_aliases");
   }
 
   sessionsList(): Promise<Session[]> {
