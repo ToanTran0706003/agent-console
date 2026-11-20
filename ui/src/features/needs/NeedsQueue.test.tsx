@@ -485,7 +485,7 @@ async function queueApp(requests: SpawnRequest[], { shell = false, ownItem = fal
   return { ...view, answer, open, setRequests, lead };
 }
 const spawn = (edit = true, request_id = "sr-1") => mkSpawn({ request_id, lead_id: "s-wait", title: edit ? "Sửa API" : "Đọc log", agent: edit ? "codex" : "claude", edit });
-const spawnRow = (id = "sr-1") => screen.getAllByRole("group").find(row => row.dataset.requestId === id)!;
+const spawnRow = (id = "sr-1") => screen.queryAllByRole("group").find(row => row.dataset.requestId === id)!;
 const allowSpawn = (id = "sr-1") => within(spawnRow(id)).getByRole("button", { name: /Cho phép|Bấm lần nữa để cho phép/ });
 const key = (value: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key: value });
 
@@ -597,7 +597,7 @@ test("spawn_item_is_counted_everywhere_the_queue_is", async () => {
     expect(screen.getByRole("button", { name: `Cần bạn · ${n}` })).toBeInTheDocument();
     const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
     expect(status.querySelector(".sbi.static")).toHaveAttribute("aria-label", expect.stringMatching(new RegExp(`${n} cần bạn`)));
-    expect(document.querySelector(".splitview-badge")).toHaveTextContent("1");
+    expect(document.querySelector('[data-testid="splitview-badge"]')).toHaveTextContent("1");
   };
   counts(3); await view.open(3);
   await view.user.click(allowSpawn());

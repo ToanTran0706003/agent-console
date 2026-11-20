@@ -110,7 +110,7 @@ test.each(["header", "menu"])("stop_dialog_escape_and_x_cancel_everything: %s", 
     const before = useSessions.getState().byId["s-wait"]!.state;
     await openStop(view, route);
     if (action === "escape") await view.user.keyboard("{Escape}");
-    else await view.user.click(screen.getByRole("button", { name: "Đóng" }));
+    else await view.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Đóng" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     for (const name of ["teamStopAll", "sessionSleep", "sessionStop"]) expect(calls(view.api, name)).toEqual([]);
     expect(useSessions.getState().byId["s-wait"]!.state).toBe(before);
