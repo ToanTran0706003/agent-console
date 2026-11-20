@@ -979,4 +979,11 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "team.resume": "Chạy tiếp",
   "team.openToConfirm": "Mở để xác nhận",
   "team.actionFor": "{action}: {worker}",
+  // M10-T18: spawn requests in the queue, stopping a lead
+  "needs.spawn.edit": "Tạo {title} ({agent}, được sửa, worktree mới)?",
+  "needs.spawn.readOnly": "Tạo {title} ({agent}, chỉ đọc)?",
+  "team.stopLead.title": "Dừng luôn {n} worker?",
+  "team.stopLead.description": "Các worker đang chạy sẽ dừng cùng phiên chính. Chọn Không để chỉ dừng phiên chính.",
+  "team.stopLead.yes": "Có",
+  "team.stopLead.no": "Không",
 };

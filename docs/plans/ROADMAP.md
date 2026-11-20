@@ -135,7 +135,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [x] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
 - [x] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
 - [x] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
-- [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
+- [x] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
 - [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
 - [x] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
 - [x] M10-T21 Spike S2: hooks qua curl.exe, trust thư mục, dán task, OSC 7501, notify
@@ -161,7 +161,7 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
 - [x] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
 - [x] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
-- [ ] M11-T10 UI mức dùng của phiên trong Chi tiết
+- [x] M11-T10 UI mức dùng của phiên trong Chi tiết
 - [ ] M11-T11 UI cảnh báo tài nguyên thấp trong hộp thoại tạo, bấm hai lần
 - [x] M11-T12 Spike S3: WSL/SSH/Docker trong ConPTY, tmux, kiểm tra đăng nhập, URI VS Code, chuyển cổng
 - M11-T13 (chỗ trống, giữ số, không có việc)

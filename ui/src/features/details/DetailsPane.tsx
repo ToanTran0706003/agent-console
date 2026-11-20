@@ -6,6 +6,7 @@ import { errorText } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { useHosts } from "../../state/hosts";
 import { useLedger } from "../../state/ledger";
+import { formatRam, useMonitor, useMonitorPolling } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi, type DetailsTab } from "../../state/ui";
@@ -56,7 +57,9 @@ export function DetailsPane(props: { sessionId: string }) {
   const api = useApi();
   const byId = useSessions(s => s.byId);
   const session = byId[props.sessionId];
+  const usage = useMonitor(s => s.sessions[props.sessionId]);
   const tab = useUi(s => s.detailsTab);
+  useMonitorPolling({ sessions: tab === "details" && session?.host_id === "local" });
   const changed = useChanges(s => s.bySession[props.sessionId]?.status?.files.length) ?? 0;
   const project = useProjects(s => s.projects.find(p => p.id === session?.project_id));
   const host = useHosts(s => s.hosts.find(h => h.id === session?.host_id));
@@ -147,6 +150,11 @@ export function DetailsPane(props: { sessionId: string }) {
         ]
       : []),
     { term: t("details.host"), value: value(host ? (host.kind === "local" ? t("host.local") : host.name) : session.host_id) },
+    { term: t("vm10.resources"), value: value(session.host_id === "local" && usage ? t("vm10.usage", {
+      cpu: Math.round(usage.cpu_pct),
+      ram: formatRam(t, usage.ram_mb),
+      n: usage.processes,
+    }) : t("vm10.unknown")) },
     { term: t("details.agent"), value: value(t(`agent.${session.agent}`)) },
     { term: t("details.account"), value: value(account) },
     { term: t("details.ticket"), value: value(session.ticket) },

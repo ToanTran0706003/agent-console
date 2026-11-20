@@ -12,6 +12,12 @@ import { TitleBar } from "../../app/TitleBar";
 import { StatusBar } from "../statusbar/StatusBar";
 import type { SessionPeek } from "../../bindings/SessionPeek";
 import { en, setLanguage, vi as viLocale } from "../../i18n";
+import App from "../../app/App";
+import type { SpawnRequest } from "../../bindings/SpawnRequest";
+import { mkSpawn, mkView } from "../../test/factories";
+import { wireStores } from "../../state/wire";
+import { Sidebar } from "../sidebar/Sidebar";
+import permissionCss from "../chat/permission.css?raw";
 
 let unsubscribe: (() => void) | undefined;
 afterEach(() => { unsubscribe?.(); vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -449,4 +455,268 @@ test("titlebar_places_queue_before_theme", async () => {
   await act(() => useSessions.getState().load(view.api));
   const right = document.querySelector(".tb-right")!;
   expect(right.firstElementChild).toHaveClass("needs-trigger");
+});
+
+// QA: only spawn requests need attention. Mock IPC reads/answers, then deliver core events explicitly;
+// this does not assume a private FakeApi request-seeding representation from T16.
+async function queueApp(requests: SpawnRequest[], { shell = false, ownItem = false, leadId = "s-wait" } = {}) {
+  const api = new FakeApi();
+  api.sessions.forEach(s => { s.state = "done"; s.unread = false; });
+  const lead = api.sessions.find(s => s.id === leadId)!;
+  lead.team = { role: "lead" };
+  lead.state = ownItem ? "needs_permission" : "waiting_input";
+  let pending = [...requests];
+  vi.spyOn(api, "teamRequests").mockImplementation(async () => [...pending]);
+  vi.spyOn(api, "teamView").mockImplementation(async id => mkView({ lead_id: id, spawn_requests: pending.filter(r => r.lead_id === id) }));
+  const answer = vi.spyOn(api, "teamSpawnAnswer").mockResolvedValue(undefined);
+  const view = renderWithApi(shell ? <><TitleBar /><StatusBar /><Sidebar /></> : <NeedsQueue />, api);
+  unsubscribe = wireStores(api);
+  await act(async () => { await useProjects.getState().load(api); await useSessions.getState().load(api); });
+  const { useTeam } = await import("../../state/team");
+  // Standalone queue fixtures do not mount App's startup; use the public T17 hydration boundary.
+  await act(async () => useTeam.getState().hydrate(api));
+  const setRequests = (next: SpawnRequest[]) => {
+    pending = next;
+    act(() => api.emit("team-changed", mkView({ lead_id: leadId, spawn_requests: next.filter(r => r.lead_id === leadId) })));
+  };
+  const open = async (count = requests.length + Number(ownItem)) => {
+    await view.user.click(screen.getByRole("button", { name: `Cần bạn · ${count}` }));
+  };
+  return { ...view, answer, open, setRequests, lead };
+}
+const spawn = (edit = true, request_id = "sr-1") => mkSpawn({ request_id, lead_id: "s-wait", title: edit ? "Sửa API" : "Đọc log", agent: edit ? "codex" : "claude", edit });
+const spawnRow = (id = "sr-1") => screen.queryAllByRole("group").find(row => row.dataset.requestId === id)!;
+const allowSpawn = (id = "sr-1") => within(spawnRow(id)).getByRole("button", { name: /Cho phép|Bấm lần nữa để cho phép/ });
+const key = (value: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key: value });
+
+// T18-01
+// S-TEAM-7
+test("spawn_request_in_queue_edit_two_press", async () => {
+  const requests = [spawn(), spawn(false, "sr-2")];
+  const view = await queueApp(requests);
+  await view.open();
+  expect(within(spawnRow()).getByText("Tạo Sửa API (Codex, được sửa, worktree mới)?")).toBeInTheDocument();
+  const button = allowSpawn();
+  expect(button).toHaveClass("btn-destructive");
+  await view.user.keyboard("a");
+  expect(view.answer).not.toHaveBeenCalled();
+  expect(allowSpawn()).toBe(button);
+  expect(button).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  expect(button).toHaveClass("btn-outline", "perm-armed");
+  expect(button).not.toHaveClass("btn-destructive");
+  expect(document.querySelector('[aria-live="polite"].sr-only')).toHaveTextContent("Bấm lần nữa để cho phép");
+  await view.user.keyboard("a");
+  expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", true);
+  view.setRequests([requests[1]!]);
+  expect(spawnRow()).toBeUndefined();
+  expect(within(spawnRow("sr-2")).getByText("Tạo Đọc log (Claude Code, chỉ đọc)?")).toBeInTheDocument();
+  expect(allowSpawn("sr-2")).not.toHaveClass("btn-destructive");
+  await view.user.keyboard("a");
+  expect(view.answer.mock.calls).toEqual([["sr-1", true], ["sr-2", true]]);
+});
+
+// T18-04 / S-TEAM-7
+test.each([
+  [false, "a", true], [false, "click-allow", true], [false, "d", false],
+  [false, "click-deny", false], [true, "d", false], [true, "click-deny", false],
+] as const)("read_only_spawn_allow_deny_one_press: edit=%s %s", async (edit, action, allow) => {
+  const view = await queueApp([spawn(edit)]);
+  await view.open();
+  if (action.startsWith("click")) await view.user.click(within(spawnRow()).getByRole("button", { name: allow ? "Cho phép" : "Từ chối" }));
+  else await view.user.keyboard(action === "a" ? "aa" : "dd");
+  expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", allow);
+  expect(screen.queryByRole("button", { name: "Bấm lần nữa để cho phép" })).toBeNull();
+});
+
+// T18-05 / S-TEAM-7
+test.each(["click-click", "a-a", "a-click", "click-a"])("edit_spawn_mixed_click_and_key_share_one_armed_state: %s", async path => {
+  const view = await queueApp([spawn()]);
+  await view.open();
+  for (const [i, press] of path.split("-").entries()) {
+    if (press === "a") await view.user.keyboard("a"); else await view.user.click(allowSpawn());
+    expect(view.answer).toHaveBeenCalledTimes(i);
+  }
+  expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", true);
+});
+
+// T18-06 / S-TEAM-7
+test("edit_spawn_arm_expires_after_five_seconds", async () => {
+  const view = await queueApp([spawn()]); await view.open();
+  vi.useFakeTimers();
+  act(() => key("a"));
+  await act(() => vi.advanceTimersByTimeAsync(4999));
+  expect(allowSpawn()).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(allowSpawn()).toHaveAccessibleName("Cho phép");
+  act(() => key("a"));
+  expect(allowSpawn()).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  expect(view.answer).not.toHaveBeenCalled();
+});
+
+// T18-07 / S-TEAM-7
+test.each(["n", "deny", "window-blur", "button-blur", "popover-closed"])("edit_spawn_disarms_on_next_deny_blur: %s", async action => {
+  const requests = [spawn(), spawn(true, "sr-2")];
+  const view = await queueApp(requests); await view.open();
+  await view.user.keyboard("a");
+  expect(allowSpawn()).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  if (action === "n") { await view.user.keyboard("nn"); }
+  else if (action === "deny") {
+    await view.user.keyboard("d");
+    expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", false);
+    view.setRequests([requests[1]!]);
+  } else if (action === "window-blur") act(() => window.dispatchEvent(new Event("blur")));
+  else if (action === "button-blur") act(() => within(spawnRow()).getByRole("button", { name: "Mở" }).focus());
+  else { await view.user.keyboard("{Escape}"); await view.open(); }
+  const id = action === "deny" ? "sr-2" : "sr-1";
+  expect(allowSpawn(id)).toHaveAccessibleName("Cho phép");
+  await view.user.click(allowSpawn(id));
+  expect(allowSpawn(id)).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  expect(view.answer.mock.calls.filter(([, allow]) => allow)).toHaveLength(0);
+});
+
+// T18-08 / S-TEAM-7
+test.each(["a", "Enter", " "])("holding_a_or_enter_on_edit_allow_does_not_confirm: %s", async pressed => {
+  const view = await queueApp([spawn()]); await view.open();
+  const button = allowSpawn();
+  act(() => button.focus());
+  await view.user.keyboard(pressed === "Enter" ? "{Enter}" : pressed);
+  expect(button).toHaveAccessibleName("Bấm lần nữa để cho phép");
+  if (pressed === "a") fireEvent.keyDown(document.body, { key: pressed, repeat: true });
+  else if (fireEvent.keyDown(button, { key: pressed, repeat: true })) fireEvent.click(button);
+  expect(view.answer).not.toHaveBeenCalled();
+  fireEvent.keyUp(button, { key: pressed });
+  await view.user.keyboard(pressed === "Enter" ? "{Enter}" : pressed);
+  expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", true);
+});
+
+// T18-09 / S-TEAM-4: Split opens sessions, so its badge deliberately excludes spawn requests.
+test("spawn_item_is_counted_everywhere_the_queue_is", async () => {
+  const requests = [spawn(false), spawn(false, "sr-2")];
+  const view = await queueApp(requests, { shell: true, ownItem: true });
+  const counts = (n: number) => {
+    expect(screen.getByRole("button", { name: `Cần bạn · ${n}` })).toBeInTheDocument();
+    const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
+    expect(status.querySelector(".sbi.static")).toHaveAttribute("aria-label", expect.stringMatching(new RegExp(`${n} cần bạn`)));
+    expect(document.querySelector('[data-testid="splitview-badge"]')).toHaveTextContent("1");
+  };
+  counts(3); await view.open(3);
+  await view.user.click(allowSpawn());
+  expect(view.answer).toHaveBeenCalledExactlyOnceWith("sr-1", true);
+  view.setRequests([requests[1]!]); counts(2);
+});
+
+// T18-10
+test("spawn_items_do_not_collide_with_their_leads_own_item", async () => {
+  const requests = [mkSpawn({ request_id: "sr-1", lead_id: "s-perm", edit: false }), mkSpawn({ request_id: "sr-2", lead_id: "s-perm", edit: false })];
+  const view = await queueApp(requests, { ownItem: true, leadId: "s-perm" }); await view.open(3);
+  const rows = screen.getAllByRole("group"); expect(rows).toHaveLength(3);
+  for (const attr of ["aria-labelledby", "aria-describedby"]) {
+    const ids = rows.map(row => row.getAttribute(attr)); expect(new Set(ids).size).toBe(3);
+    ids.forEach(id => expect(document.getElementById(id!)).not.toBeNull());
+  }
+  expect(current()).not.toHaveAttribute("data-request-id", "sr-1");
+  await view.user.keyboard("n"); expect(current()).toHaveAttribute("data-request-id", "sr-1");
+  await view.user.keyboard("n"); expect(current()).toHaveAttribute("data-request-id", "sr-2");
+  await view.user.keyboard("n"); expect(current()).not.toHaveAttribute("data-request-id", "sr-2");
+  await view.user.click(allowSpawn()); view.setRequests([requests[1]!]);
+  expect(screen.getAllByRole("group")).toHaveLength(2); expect(current()).toBeInTheDocument();
+  act(() => useSessions.getState().remove("s-perm"));
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  expect(screen.queryByText(/undefined/)).toBeNull();
+  const orphan = spawnRow("sr-2");
+  if (orphan) expect(orphan.querySelector(".needs-from")).toHaveTextContent(useProjects.getState().projects.find(p => p.id === view.lead.project_id)!.name);
+});
+
+// T18-12
+test.each(["o", "Enter", "click"])("spawn_item_open_goes_to_the_lead: %s", async action => {
+  const view = await queueApp([spawn()]); await view.open();
+  if (action === "click") await view.user.click(within(spawnRow()).getByRole("button", { name: "Mở" }));
+  else await view.user.keyboard(action === "Enter" ? "{Enter}" : action);
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  expect(screen.queryByRole("menu")).toBeNull(); expect(view.answer).not.toHaveBeenCalled();
+});
+
+// T18-13: reject at the mocked IPC boundary; FakeApi's private request storage is not a fixture API.
+test.each([false, true])("failed_spawn_answer_flashes_and_can_retry: edit=%s", async edit => {
+  const view = await queueApp([spawn(edit)]); await view.open();
+  view.answer.mockRejectedValueOnce(new Error("boom"));
+  await view.user.keyboard(edit ? "aa" : "a");
+  await waitFor(() => expect(useFlash.getState().text).toBe("boom"));
+  expect(spawnRow()).toBeInTheDocument(); expect(allowSpawn()).toHaveAccessibleName("Cho phép");
+  await view.user.keyboard("a"); expect(view.answer).toHaveBeenCalledTimes(edit ? 1 : 2);
+  if (edit) await view.user.keyboard("a");
+  expect(view.answer.mock.calls).toEqual([["sr-1", true], ["sr-1", true]]);
+});
+
+// T18-14
+test("spawn_request_arriving_and_leaving_while_open", async () => {
+  const first = spawn(); const second = spawn(true, "sr-2");
+  const view = await queueApp([first]); await view.open();
+  const original = current(); view.setRequests([first, second]);
+  expect(spawnRow("sr-2")).toBeInTheDocument(); expect(current()).toBe(original);
+  await view.user.keyboard("a"); view.setRequests([second]);
+  expect(current()).toHaveAttribute("data-request-id", "sr-2");
+  expect(allowSpawn("sr-2")).toHaveAccessibleName("Cho phép");
+  await view.user.keyboard("a"); expect(view.answer).not.toHaveBeenCalled();
+  view.setRequests([]);
+  expect(screen.getByText("Không có gì cần bạn")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Cần bạn · 0" })).toBeInTheDocument();
+  await view.user.keyboard("{Escape}");
+  expect(screen.queryByRole("button", { name: /Cần bạn ·/ })).toBeNull();
+});
+
+// T18-15 / S-TEAM-13: real startup, without manually hydrating useTeam.
+test("queue_hydrates_spawn_requests_only_when_a_team_exists", async () => {
+  for (const team of [true, false]) {
+    const api = new FakeApi();
+    api.sessions.forEach(s => { s.state = "done"; s.unread = false; s.team = null; });
+    const lead = api.sessions.find(s => s.id === "s-wait")!;
+    if (team) { lead.team = { role: "lead" }; lead.state = "waiting_input"; }
+    const requests = vi.spyOn(api, "teamRequests").mockResolvedValue(team ? [spawn(false)] : []);
+    const viewCall = vi.spyOn(api, "teamView");
+    const view = renderWithApi(<App />, api);
+    await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+    if (team) {
+      expect(await screen.findByRole("button", { name: "Cần bạn · 1" })).toHaveAttribute("aria-expanded", "false");
+      expect(requests).toHaveBeenCalledTimes(1);
+      await act(async () => Promise.resolve()); expect(requests).toHaveBeenCalledTimes(1);
+    } else {
+      expect(requests).not.toHaveBeenCalled(); expect(viewCall).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /Cần bạn ·/ })).toBeNull();
+      const { useTeam } = await import("../../state/team"); expect(useTeam.getState().requests()).toEqual([]);
+    }
+    view.unmount();
+  }
+});
+
+// T18-16
+test.each(['<img src=x onerror=alert(1)> Sửa', "x".repeat(200), "Dòng một\nDòng hai"])("spawn_item_text_is_plain_and_clipped: %s", async title => {
+  const view = await queueApp([mkSpawn({ request_id: "sr-1", title, edit: false, agent: "claude" })]); await view.open();
+  const detail = spawnRow().querySelector(".needs-detail")!;
+  expect(detail.textContent).toBe(`Tạo ${title} (Claude Code, chỉ đọc)?`);
+  expect(detail).toHaveAttribute("title", `Tạo ${title} (Claude Code, chỉ đọc)?`);
+  expect(spawnRow().querySelector("img")).toBeNull();
+  const rule = css.match(/[^{}]*\.needs-detail[^{}]*\{([^}]*)\}/)![1]!;
+  for (const declaration of ["min-width: 0", "overflow-x: clip", "text-overflow: ellipsis", "white-space: nowrap"]) expect(rule).toContain(declaration);
+});
+
+// T18-26: jsdom cannot prove geometry; the 960px screenshot belongs to the lead's manual pass.
+test("queue_popover_fits_960", async () => {
+  expect(css).toMatch(/\.needs-actions\s*\{[^}]*flex-wrap:\s*wrap/);
+  const spawnRules = [...css.matchAll(/[^{}]*\.needs-spawn[^{}]*\{([^}]*)\}/g)];
+  expect(spawnRules.length).toBeGreaterThan(0);
+  for (const [, rule] of spawnRules) {
+    for (const declaration of ["min-width: 0", "overflow-x: clip", "text-overflow: ellipsis"]) expect(rule).toContain(declaration);
+  }
+  const view = await queueApp([spawn()]); await view.open(); await view.user.keyboard("a");
+  const button = allowSpawn();
+  expect(button.querySelector(".perm-label")).not.toBeNull();
+  expect(button.querySelector(".perm-sizer")).toHaveTextContent("Bấm lần nữa để cho phép");
+  // PermissionCard-only selectors do not style a queue button. Accept global or queue-scoped rules.
+  const styles = [...(css + permissionCss).matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(([, selector]) => !selector!.includes(".permcard")).map(match => match[0]).join("\n");
+  expect(styles).toMatch(/\.perm-label\s*\{[^}]*display:\s*grid/);
+  expect(styles).toMatch(/\.perm-label\s*>\s*span\s*\{[^}]*grid-area:\s*1\s*\/\s*1/);
+  expect(styles).toMatch(/\.perm-sizer\s*\{[^}]*visibility:\s*hidden/);
+  expect(styles).toMatch(/\.perm-armed\s*\{[^}]*color:\s*var\(--destructive-text\)/);
 });

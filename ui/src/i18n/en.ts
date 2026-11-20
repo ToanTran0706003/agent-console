@@ -1002,4 +1002,12 @@ export const en = {
   "team.resume": "Resume",
   "team.openToConfirm": "Open to confirm",
   "team.actionFor": "{action}: {worker}",
+  // M10-T18: spawn requests in the queue, stopping a lead
+  "needs.spawn.edit": "Create {title} ({agent}, can edit, new worktree)?",
+  "needs.spawn.readOnly": "Create {title} ({agent}, read-only)?",
+  "team.stopLead.title": "Stop {n} workers too?",
+  "team.stopLead.title.one": "Stop {n} worker too?",
+  "team.stopLead.description": "Running workers stop with the main session. Choose No to stop only the main session.",
+  "team.stopLead.yes": "Yes",
+  "team.stopLead.no": "No",
 } as const;
