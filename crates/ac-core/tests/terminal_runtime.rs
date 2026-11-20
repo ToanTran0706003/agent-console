@@ -8,6 +8,11 @@ use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::*;
 use ac_core::sessions::router::RuntimeRouter;
 use ac_core::sessions::runtime::{RuntimeReporter, SessionRuntime};
+use ac_core::sessions::terminal::TeamTerminalTiming;
+use ac_core::team::{
+    hooks,
+    mcp::{CreateWorkerArgs, TeamOps},
+};
 use ac_core::testing::TestRepo;
 use ac_core::{Core, CoreError, Result};
 
@@ -91,6 +96,282 @@ fn wait_until(timeout: Duration, condition: impl Fn() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+fn terminal_team(trust_wait: Duration) -> (TestCore, Session, Session, std::path::PathBuf) {
+    let t = test_core(false);
+    let fixture = t._data.path().join("terminal-gate.jsonl");
+    std::fs::write(&fixture, r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#).unwrap();
+    let mut launch = t.core.settings.get().unwrap().agents_launch;
+    launch.claude.env = vec![("AC_FAKE_FIXTURE".into(), fixture.to_string_lossy().into())];
+    let mut team = t.core.settings.get().unwrap().team;
+    team.min_free_ram_mb = 0;
+    team.min_free_disk_gb = 0;
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+            agents_launch: Some(launch.clone()),
+            team: Some(team),
+            ..Default::default()
+        })
+        .unwrap();
+    let mut config = t.project.config.clone();
+    config.workflow.team_skip_spawn_confirm = true;
+    t.core
+        .projects
+        .update(
+            &t.project.id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    t.core.terminal.set_team_timing(TeamTerminalTiming {
+        paste_gap: Duration::from_millis(800),
+        trust_wait,
+        ..Default::default()
+    });
+    let lead = t
+        .core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.project.id.clone(),
+            agent: AgentKind::Claude,
+            mode: SessionMode::Terminal,
+            team: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        t.core.terminal.is_running(&lead.id),
+        "fake terminal lead must start: {:?}",
+        t.core
+            .sessions
+            .transcript_tail(&lead.id, 100)
+            .unwrap()
+            .iter()
+            .filter_map(|row| match &row.event {
+                AgentEvent::Error { message } => Some(message.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    );
+    let log = t._data.path().join("terminal-input.log");
+    launch
+        .claude
+        .env
+        .push(("AC_FAKE_LOG".into(), log.to_string_lossy().into()));
+    t.core
+        .settings
+        .set(SettingsPatch {
+            agents_launch: Some(launch),
+            ..Default::default()
+        })
+        .unwrap();
+    t.core
+        .team
+        .create_worker(
+            &lead.id,
+            CreateWorkerArgs {
+                title: "Test worker".into(),
+                agent: AgentKind::Claude,
+                task: "terminal-task-marker".into(),
+                edit: false,
+            },
+        )
+        .unwrap();
+    let worker = t
+        .core
+        .sessions
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|s| matches!(&s.team, Some(TeamRole::Worker { lead_id }) if lead_id == &lead.id))
+        .unwrap();
+    assert!(t.core.terminal.is_running(&worker.id));
+    assert!(!t.core.chat.is_running(&worker.id));
+    (t, lead, worker, log)
+}
+
+fn hook(t: &TestCore, worker: &Session, event: &str) {
+    let payload = serde_json::json!({"hook_event_name": event});
+    assert_eq!(
+        hooks::on_hook(
+            &t.core.team,
+            &worker.id,
+            &serde_json::to_vec(&payload).unwrap()
+        )
+        .status,
+        200
+    );
+}
+
+fn authenticated_hook(port: u16, auth: &str, id: &str) -> u16 {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let body = r#"{"hook_event_name":"SessionStart"}"#;
+    write!(stream, "POST /hook/{id} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    reply.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+fn round1_fake_terminal_fixture_receives_paste_and_separate_submit() {
+    let t = test_core(false);
+    let fixture = t._data.path().join("gate.jsonl");
+    let log = t._data.path().join("input.log");
+    std::fs::write(&fixture, r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#).unwrap();
+    let mut launch = t.core.settings.get().unwrap().agents_launch;
+    launch.claude.env = vec![
+        ("AC_FAKE_FIXTURE".into(), fixture.to_string_lossy().into()),
+        ("AC_FAKE_LOG".into(), log.to_string_lossy().into()),
+    ];
+    t.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+            agents_launch: Some(launch),
+            ..Default::default()
+        })
+        .unwrap();
+    let session = create(&t, AgentKind::Claude, SessionMode::Terminal);
+    wait_until(Duration::from_secs(5), || log.exists());
+    t.core
+        .pty
+        .write(&session.id, "\x1b[200~fixture-task-marker\x1b[201~")
+        .unwrap();
+    wait_until(Duration::from_secs(5), || {
+        t.core
+            .pty
+            .subscribe(&session.id, Box::new(|_| {}))
+            .unwrap()
+            .contains("fixture-task-marker")
+    });
+    assert!(std::fs::read_to_string(&log).unwrap().is_empty());
+    t.core.pty.write(&session.id, "\r").unwrap();
+    wait_until(Duration::from_secs(5), || {
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("fixture-task-marker")
+    });
+}
+
+// S-TEAM-12
+#[test]
+fn round1_real_terminal_stop_revokes_worker_token_and_files() {
+    let (t, lead, worker, _) = terminal_team(Duration::from_secs(30));
+    let dir = t._data.path().join("team").join(&worker.id);
+    let config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("mcp.json")).unwrap()).unwrap();
+    let url = config["mcpServers"]["ac_team"]["url"].as_str().unwrap();
+    let port = url
+        .strip_prefix("http://127.0.0.1:")
+        .unwrap()
+        .strip_suffix("/mcp")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let auth = std::fs::read_to_string(dir.join("auth.txt")).unwrap();
+    assert_eq!(authenticated_hook(port, &auth, &worker.id), 200);
+    t.core.team.stop(&lead.id, "w1").unwrap();
+    wait_until(Duration::from_secs(5), || {
+        !t.core.terminal.is_running(&worker.id)
+    });
+    assert!(!dir.exists());
+    assert_eq!(authenticated_hook(port, &auth, &worker.id), 401);
+    assert_eq!(
+        t.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!hooks::is_ready(&t.core.team, &worker.id));
+    assert!(t
+        ._data
+        .path()
+        .join("team")
+        .join(&lead.id)
+        .join("auth.txt")
+        .exists());
+}
+
+// S-TEAM-12
+#[test]
+fn round1_real_terminal_ready_pastes_then_submits_and_output_preserves_stop() {
+    let (t, lead, worker, log) = terminal_team(Duration::from_secs(30));
+    wait_until(Duration::from_secs(5), || log.exists());
+    hook(&t, &worker, "SessionStart");
+    assert_eq!(
+        t.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::WaitingInput
+    );
+    let start = Instant::now();
+    wait_until(Duration::from_secs(5), || {
+        t.core
+            .pty
+            .subscribe(&worker.id, Box::new(|_| {}))
+            .unwrap()
+            .contains("terminal-task-marker")
+    });
+    // The fake program has echoed the pasted task, but its line reader has not
+    // received the separate submit CR yet. This exercises the actual PTY writer.
+    assert!(std::fs::read_to_string(&log).unwrap().is_empty());
+    wait_until(Duration::from_secs(5), || {
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("terminal-task-marker")
+    });
+    assert!(start.elapsed() >= Duration::from_millis(800));
+    assert_ne!(
+        t.core.team.status(&lead.id).unwrap()["workers"][0]["state"],
+        "done",
+        "CR alone must not report a worker done before UserPromptSubmit"
+    );
+    hook(&t, &worker, "UserPromptSubmit");
+    assert_eq!(
+        t.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::Working
+    );
+    hook(&t, &worker, "Stop");
+    assert_eq!(
+        t.core.team.status(&lead.id).unwrap()["workers"][0]["state"],
+        "done"
+    );
+    assert_eq!(
+        t.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::WaitingInput
+    );
+    t.core.pty.write(&worker.id, "redraw-marker").unwrap();
+    wait_until(Duration::from_secs(5), || {
+        t.core
+            .pty
+            .subscribe(&worker.id, Box::new(|_| {}))
+            .unwrap()
+            .contains("redraw-marker")
+    });
+    assert_eq!(
+        t.core.sessions.get(&worker.id).unwrap().state,
+        SessionState::WaitingInput
+    );
+}
+
+// S-TEAM-12
+#[test]
+fn round1_real_terminal_trust_timeout_and_late_session_start() {
+    let (t, _lead, worker, _) = terminal_team(Duration::from_millis(40));
+    wait_until(Duration::from_secs(5), || {
+        t.core.sessions.get(&worker.id).unwrap().state == SessionState::NeedsPermission
+    });
+    let rows = t.core.sessions.transcript_tail(&worker.id, 100).unwrap();
+    assert_eq!(rows.iter().filter(|row| matches!(&row.event, AgentEvent::Notice { text } if text == "notice.team_trust")).count(), 1);
+    hook(&t, &worker, "SessionStart");
+    wait_until(Duration::from_secs(5), || {
+        t.core.sessions.get(&worker.id).unwrap().state == SessionState::WaitingInput
+    });
 }
 
 // S-TM-2, S-NT-2

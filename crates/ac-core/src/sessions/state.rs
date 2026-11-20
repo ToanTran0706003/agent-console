@@ -4,6 +4,7 @@ use crate::model::SessionState;
 #[derive(Debug)]
 pub enum StateInput<'a> {
     Spawned,
+    TerminalReady,
     Agent(&'a AgentEvent),
     UserSent,
     UserStopped,
@@ -16,11 +17,17 @@ pub enum StateInput<'a> {
 pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
     use SessionState::*;
     match (current, ev) {
+        (Starting | Working | WaitingInput, StateInput::Agent(AgentEvent::Notice { text }))
+            if text == "notice.team_trust" =>
+        {
+            NeedsPermission
+        }
         (_, StateInput::Spawned) => Starting,
         (_, StateInput::Slept) => Sleeping,
         (_, StateInput::MarkedDone) => Done,
         (Starting | WaitingInput | Done, StateInput::UserSent) => Working,
         (Starting, StateInput::Agent(AgentEvent::SessionStarted { .. })) => WaitingInput,
+        (Starting, StateInput::TerminalReady) => WaitingInput,
         (
             Working,
             StateInput::Agent(
@@ -36,7 +43,7 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
         (Working | NeedsPermission, StateInput::Agent(AgentEvent::TurnCompleted { .. })) => {
             WaitingInput
         }
-        (Working | NeedsPermission, StateInput::UserStopped) => WaitingInput,
+        (Starting | Working | NeedsPermission, StateInput::UserStopped) => WaitingInput,
         (state, StateInput::Agent(AgentEvent::Error { .. })) if state != Exited => Error,
         (Error, StateInput::UserSent) => Working,
         (Sleeping, StateInput::Woke) => Starting,
@@ -121,11 +128,16 @@ mod tests {
             (WaitingInput, StateInput::UserSent, Working),
             (Done, StateInput::UserSent, Working),
             (Starting, StateInput::Agent(&started), WaitingInput),
+            (Starting, StateInput::TerminalReady, WaitingInput),
+            (Working, StateInput::TerminalReady, Working),
+            (NeedsPermission, StateInput::TerminalReady, NeedsPermission),
+            (Sleeping, StateInput::TerminalReady, Sleeping),
             (Working, StateInput::Agent(&perm), NeedsPermission),
             (NeedsPermission, StateInput::Agent(&resolved), Working),
             (Working, StateInput::Agent(&done), WaitingInput),
             (NeedsPermission, StateInput::Agent(&done), WaitingInput),
             (Working, StateInput::UserStopped, WaitingInput),
+            (Starting, StateInput::UserStopped, WaitingInput),
             (NeedsPermission, StateInput::UserStopped, WaitingInput),
             (Working, StateInput::Agent(&err), Error),
             (Exited, StateInput::Agent(&err), Exited),

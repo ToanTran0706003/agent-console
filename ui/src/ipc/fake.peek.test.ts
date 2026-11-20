@@ -71,6 +71,7 @@ test("sessionPeek of the session that waits for a permission: the request, its c
     pending_permission: { request_id: "req-1", tool: "Bash", input_summary: "git push", deadline: expect.any(String), risky: true },
     last_agent_text: "Mình sẽ chạy git push.",
     last_error: null,
+    last_notice: null,
   });
   expect(Date.parse(peek.pending_permission!.deadline)).toBeGreaterThan(Date.now());
   expect(api.calls.at(-1)).toEqual({ name: "sessionPeek", args: ["s-perm"] });
@@ -88,7 +89,7 @@ test("sessionPeek follows the transcript: an answered request is no longer pendi
 
 test("a session with no transcript, or none that says anything, peeks at nothing; an unknown one rejects", async () => {
   const api = new FakeApi();
-  expect(await api.sessionPeek("s-start")).toEqual({ session_id: "s-start", pending_permission: null, last_agent_text: null, last_error: null });
+  expect(await api.sessionPeek("s-start")).toEqual({ session_id: "s-start", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null });
   await expect(api.sessionPeek("nope")).rejects.toThrow("not found: session nope");
   api.failNext("sessionPeek", "database is locked");
   await expect(api.sessionPeek("s-run")).rejects.toThrow("database is locked");

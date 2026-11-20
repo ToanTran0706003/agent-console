@@ -102,6 +102,7 @@ mod tests {
             pending_permission: None,
             last_agent_text: text.map(str::to_owned),
             last_error: error.map(str::to_owned),
+            last_notice: None,
         }
     }
 

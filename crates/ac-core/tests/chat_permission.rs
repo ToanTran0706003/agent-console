@@ -165,7 +165,6 @@ async fn user_allow_resolves_and_turn_finishes() {
     let t = setup("claude-stream-json-permission.jsonl", 600);
     let (id, input, _) = ask(&t).await;
     t.core
-        .chat
         .answer_permission(&t.session.id, &id, PermissionDecision::Allow)
         .unwrap();
     wait_until(|| t.core.sessions.get(&t.session.id).unwrap().state == SessionState::WaitingInput)
@@ -196,7 +195,6 @@ async fn deny_with_reason_reaches_cli() {
         reason: Some("not now".into()),
     };
     t.core
-        .chat
         .answer_permission(&t.session.id, &id, deny.clone())
         .unwrap();
     wait_until(|| {
