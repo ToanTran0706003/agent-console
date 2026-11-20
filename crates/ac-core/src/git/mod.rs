@@ -167,6 +167,53 @@ pub fn user_name(repo: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    // S-VM-10. Green API: Runner::Local; run_git(&self, &Path, &[&str]) ->
+    // Result<String, GitError>; run_git_stdin(&self, &Path, &[&str], &str) ->
+    // Result<String, GitError>; run_git_allow_codes(&self, &Path, &[&str], &[i32])
+    // -> Result<String, GitError>. The absent Runner is the intended red boundary.
+    #[test]
+    fn runner_local_unchanged() {
+        let repo = crate::testing::TestRepo::new();
+        let runner = super::Runner::Local;
+        for args in [
+            vec!["status", "--porcelain=v2", "--branch"],
+            vec!["rev-parse", "HEAD"],
+            vec!["log", "-1", "--format=%s"],
+        ] {
+            let expected = run_git(&repo.path, &args).unwrap();
+            assert!(runner.run_git(&repo.path, &args).unwrap() == expected);
+            // Inspect only: do not print command lines, even on assertion failure.
+            let cmd = command(&repo.path, &args);
+            assert!(cmd.get_program() == "git");
+            assert!(cmd.get_current_dir() == Some(repo.path.as_path()));
+            assert!(cmd.get_args().eq(args.iter().map(std::ffi::OsStr::new)));
+        }
+        let args = ["hash-object", "--stdin"];
+        let input = "private temp repository\n";
+        assert!(
+            runner.run_git_stdin(&repo.path, &args, input).unwrap()
+                == run_git_stdin(&repo.path, &args, input).unwrap()
+        );
+        let args = ["show-ref", "--verify", "--quiet", "refs/heads/absent"];
+        assert!(
+            runner
+                .run_git_allow_codes(&repo.path, &args, &[0, 1])
+                .unwrap()
+                == run_git_allow_codes(&repo.path, &args, &[0, 1]).unwrap()
+        );
+        assert!(runner.run_git(&repo.path, &args).is_err());
+        let worktree = repo.dir.path().join("local-worktree");
+        worktree::add_worktree(&repo.path, &worktree, "local-test", "main", true).unwrap();
+        assert!(
+            runner
+                .run_git(&worktree, &["branch", "--show-current"])
+                .unwrap()
+                == "local-test\n"
+        );
+        worktree::remove_worktree(&repo.path, &worktree, false).unwrap();
+        assert!(!worktree.exists());
+    }
+
     // S-SE-5: Git diagnostics used by branch deletion must not depend on the UI locale.
     #[test]
     fn r8_git_pins_diagnostic_locale() {

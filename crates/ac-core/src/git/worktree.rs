@@ -277,6 +277,304 @@ pub fn list_branches(repo: &Path) -> Result<Vec<String>, GitError> {
 
 #[cfg(test)]
 mod tests {
+    use crate::git::{GitError, Runner};
+    use crate::hosts::exec::host_argv;
+    use crate::model::{Host, HostKind};
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+
+    // S-VM-10. Assumed green seam (no implementation in this red package):
+    // Runner::Host(Host)
+    // add_worktree_with<F>(&self, repo: &str, slug: &str, branch: &str, base: &str,
+    //   new_branch: bool, capture: &mut F) -> Result<String, GitError>
+    // remove_worktree_with<F>(&self, repo: &str, path: &str, force: bool,
+    //   capture: &mut F) -> Result<(), GitError>
+    // where F: FnMut(&Path, &[OsString]) -> Result<String, GitError>.
+    // The callback is the ONLY execution boundary: synthetic responses, never a host process.
+    // Success returns the normalized absolute Linux target, not a Windows PathBuf.
+    struct HostCall {
+        program: PathBuf,
+        argv: Vec<OsString>,
+    }
+
+    fn host(kind: HostKind) -> Host {
+        Host {
+            id: "synthetic-host".into(),
+            kind,
+            name: "Synthetic".into(),
+            distro: Some("Ubuntu".into()),
+            enabled: true,
+            target: Some("test-box".into()),
+            work_root: Some("/srv//work/./".into()),
+        }
+    }
+
+    fn record(calls: &mut Vec<HostCall>, program: &Path, argv: &[OsString]) {
+        calls.push(HostCall {
+            program: program.to_path_buf(),
+            argv: argv.to_vec(),
+        });
+    }
+
+    fn expect_call(call: &HostCall, host: &Host, program: &str, args: &[&str]) {
+        let expected = host_argv(host, Some("/srv/repos/project"), program, args).unwrap();
+        // Never dump program/argv in diagnostics.
+        assert!(call.program == expected.0, "transport executable differs");
+        assert!(call.argv == expected.1, "transport arguments differ");
+    }
+
+    // S-VM-10: create from the project's host repo, never its local checkout.
+    #[test]
+    fn remote_worktree_under_work_root_only() {
+        for kind in [HostKind::Wsl, HostKind::Docker, HostKind::Ssh] {
+            let h = host(kind);
+            for new_branch in [true, false] {
+                let mut calls = Vec::new();
+                let result = Runner::Host(h.clone())
+                    .add_worktree_with(
+                        "/srv//repos/./project/",
+                        "session-17",
+                        "topic/test",
+                        "main",
+                        new_branch,
+                        &mut |program: &Path, argv: &[OsString]| {
+                            record(&mut calls, program, argv);
+                            Ok(String::new())
+                        },
+                    )
+                    .unwrap();
+                assert!(
+                    result == "/srv/work/session-17",
+                    "normalized confined target"
+                );
+                assert!(calls.len() == 1, "one create, no unrelated probe");
+                let args = if new_branch {
+                    vec![
+                        "worktree",
+                        "add",
+                        "-b",
+                        "topic/test",
+                        "/srv/work/session-17",
+                        "main",
+                    ]
+                } else {
+                    vec!["worktree", "add", "/srv/work/session-17", "topic/test"]
+                };
+                expect_call(&calls[0], &h, "git", &args);
+            }
+            // All refusals happen before the injected executor is reached.
+            let mut cases = Vec::new();
+            for slug in [
+                "",
+                ".",
+                "..",
+                "../escape",
+                "a/b",
+                "/outside",
+                "a\\b",
+                "a b",
+                "a;b",
+                "a\nb",
+                "a\tb",
+                "a\0b",
+                "-option",
+            ] {
+                cases.push((h.clone(), "/srv/repos/project", slug, "topic", "main"));
+            }
+            for repo in [
+                "",
+                "relative/repo",
+                "/",
+                "/srv/../repo",
+                "/srv/repo\n",
+                "/srv/repo\0",
+            ] {
+                cases.push((h.clone(), repo, "session-17", "topic", "main"));
+            }
+            for root in [
+                None,
+                Some("/"),
+                Some("relative"),
+                Some("/srv/../work"),
+                Some("/srv/work\n"),
+            ] {
+                let mut invalid = h.clone();
+                invalid.work_root = root.map(str::to_owned);
+                cases.push((invalid, "/srv/repos/project", "session-17", "topic", "main"));
+            }
+            let mut disabled = h.clone();
+            disabled.enabled = false;
+            cases.push((
+                disabled,
+                "/srv/repos/project",
+                "session-17",
+                "topic",
+                "main",
+            ));
+            cases.push((
+                h.clone(),
+                "/srv/repos/project",
+                "session-17",
+                "-branch",
+                "main",
+            ));
+            cases.push((
+                h.clone(),
+                "/srv/repos/project",
+                "session-17",
+                "topic",
+                "-base",
+            ));
+            for (invalid, repo, slug, branch, base) in cases {
+                let mut calls = Vec::new();
+                let result = Runner::Host(invalid).add_worktree_with(
+                    repo,
+                    slug,
+                    branch,
+                    base,
+                    true,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok(String::new())
+                    },
+                );
+                assert!(result.is_err(), "invalid create must fail closed");
+                assert!(calls.is_empty(), "refused create must not execute");
+            }
+        }
+    }
+
+    // S-VM-10: strict descendant before AND after realpath, including symlink escape.
+    #[test]
+    fn remote_delete_outside_root_refused() {
+        for kind in [HostKind::Wsl, HostKind::Docker, HostKind::Ssh] {
+            let h = host(kind);
+            let mut invalid_hosts = Vec::new();
+            let mut disabled = h.clone();
+            disabled.enabled = false;
+            invalid_hosts.push((disabled, "/srv/repos/project"));
+            for repo in ["", "relative/repo", "/", "/srv/../repo", "/srv/repo\n"] {
+                invalid_hosts.push((h.clone(), repo));
+            }
+            for root in [
+                None,
+                Some("/"),
+                Some("relative"),
+                Some("/srv/../work"),
+                Some("/srv/work\0"),
+            ] {
+                let mut invalid = h.clone();
+                invalid.work_root = root.map(str::to_owned);
+                invalid_hosts.push((invalid, "/srv/repos/project"));
+            }
+            for (invalid, repo) in invalid_hosts {
+                let mut calls = Vec::new();
+                let result = Runner::Host(invalid).remove_worktree_with(
+                    repo,
+                    "/srv/work/session-17",
+                    true,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok("/srv/work/session-17\n".into())
+                    },
+                );
+                assert!(result.is_err(), "invalid host or repo must fail closed");
+                assert!(calls.is_empty(), "invalid delete must not execute");
+            }
+            let forbidden = [
+                "/outside/session-17",
+                "/srv/work-sibling/session-17",
+                "/srv/work",
+                "/srv/work/",
+                "/srv/work/.",
+                "/srv/work/../outside",
+                "relative/session-17",
+                "",
+                "/",
+                "/srv/work/a\nb",
+                "/srv/work/a\rb",
+                "/srv/work/a\tb",
+                "/srv/work/a\0b",
+            ];
+            for path in forbidden {
+                let mut calls = Vec::new();
+                let result = Runner::Host(h.clone()).remove_worktree_with(
+                    "/srv/repos/project",
+                    path,
+                    true,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok("/srv/work/session-17\n".into())
+                    },
+                );
+                assert!(result.is_err(), "lexical escape must be refused");
+                assert!(
+                    calls.is_empty(),
+                    "lexical refusal must not execute even realpath"
+                );
+            }
+            for resolved in forbidden.into_iter().chain([
+                "/srv/work/session-17\n/extra",
+                "  /srv/work/session-17",
+                "/srv/work/session-17\n\n",
+            ]) {
+                let mut calls = Vec::new();
+                let result = Runner::Host(h.clone()).remove_worktree_with(
+                    "/srv/repos/project",
+                    "/srv/work/session-17",
+                    true,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok(format!("{resolved}\n"))
+                    },
+                );
+                assert!(result.is_err(), "resolved escape must be refused");
+                assert!(calls.len() == 1, "no delete after unsafe realpath output");
+                expect_call(&calls[0], &h, "realpath", &["--", "/srv/work/session-17"]);
+            }
+            for force in [false, true] {
+                let mut calls = Vec::new();
+                let result = Runner::Host(h.clone()).remove_worktree_with(
+                    "/srv//repos/./project/",
+                    "/srv//work/./session-17/",
+                    force,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok(if calls.len() == 1 {
+                            "/srv/work/session-17\n".into()
+                        } else {
+                            String::new()
+                        })
+                    },
+                );
+                assert!(result.is_ok(), "confined delete must succeed");
+                assert!(calls.len() == 2, "realpath then one delete");
+                expect_call(&calls[0], &h, "realpath", &["--", "/srv/work/session-17"]);
+                let args = if force {
+                    vec!["worktree", "remove", "--force", "/srv/work/session-17"]
+                } else {
+                    vec!["worktree", "remove", "/srv/work/session-17"]
+                };
+                expect_call(&calls[1], &h, "git", &args);
+            }
+            let mut calls = Vec::new();
+            let result = Runner::Host(h).remove_worktree_with(
+                "/srv/repos/project",
+                "/srv/work/session-17",
+                true,
+                &mut |program: &Path, argv: &[OsString]| {
+                    record(&mut calls, program, argv);
+                    Err(GitError::Invalid("synthetic realpath failure".into()))
+                },
+            );
+            assert!(result.is_err(), "realpath failure must fail closed");
+            assert!(
+                calls.len() == 1,
+                "no delete or prune after realpath failure"
+            );
+        }
+    }
+
     // S-SE-5: an accepting but silent HTTP remote cannot hold the worktree lock indefinitely.
     #[test]
     fn g2_refresh_dead_remote_is_bounded() {
