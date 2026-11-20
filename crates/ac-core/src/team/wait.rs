@@ -28,7 +28,7 @@ pub fn lead_state(state: SessionState) -> &'static str {
         Starting | Working => "running",
         WaitingInput | Done => "done",
         Error => "error",
-        NeedsPermission => "needs_you",
+        NeedsPermission | Disconnected => "needs_you",
         Sleeping | Exited => "stopped",
     }
 }

@@ -952,6 +952,7 @@ export class FakeApi implements Api {
       cost_usd: null,
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
+    if (this.isRemoteTerminal(session)) this.startRemotePty(session);
     this.seed.sessions.push(session);
     this.sessionsCreated++;
     this.emit("session-changed", structuredClone(session));
@@ -1121,11 +1122,55 @@ export class FakeApi implements Api {
   /** `starting` at once, `waiting_input` after 300 ms (the agent answering its handshake), unless the session was put to sleep or removed meanwhile. */
   async sessionWake(id: string): Promise<Session> {
     this.log("sessionWake", id);
+    const session = this.sessionById(id);
+    if (session.state === "disconnected") throw new Error("Session cannot wake");
+    if (this.isRemoteTerminal(session)) this.startRemotePty(session);
     const woke = this.moveTo(id, "starting");
     setTimeout(() => {
       if (this.seed.sessions.find(s => s.id === id)?.state === "starting") this.moveTo(id, "waiting_input");
     }, 300);
     return woke;
+  }
+
+  /** Explicitly reattaches an offline remote terminal; it never creates a session or worktree. */
+  async sessionReconnect(id: string): Promise<void> {
+    this.log("sessionReconnect", id);
+    const session = this.sessionById(id);
+    const host = this.seed.hosts.find(h => h.id === session.host_id);
+    if (session.mode !== "terminal" || session.state !== "disconnected"
+      || !host?.enabled || host.kind === "local" || !session.worktree) {
+      throw new Error("Session cannot reconnect");
+    }
+    this.startRemotePty(session);
+    this.moveTo(id, "waiting_input");
+  }
+
+  private isRemoteTerminal(session: Session): boolean {
+    return session.mode === "terminal" && this.seed.hosts.some(h => h.id === session.host_id && h.kind !== "local");
+  }
+
+  private startRemotePty(session: Session): void {
+    const host = this.seed.hosts.find(h => h.id === session.host_id);
+    if (!host?.enabled) throw new Error("Remote terminal operation refused");
+    const limit = this.seed.settings.terminal.max_terminals;
+    if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title });
+    this.ptys.set(session.id, () => {});
+  }
+
+  async hostQuickTerminal(id: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    this.log("hostQuickTerminal", id, cols, rows, onData);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host?.enabled || host.kind === "local" || !host.work_root || !validWorkRoot(host.work_root)) {
+      throw new Error("Remote terminal operation refused");
+    }
+    const key = `host-quick:${crypto.randomUUID()}`;
+    const limit = this.seed.settings.terminal.max_terminals;
+    if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    this.ptys.set(key, onData);
+    onData("fake shell\r\n> ");
+    return key;
   }
 
   async repoBranches(repoId: string, hostId?: string): Promise<string[]> {
@@ -1185,8 +1230,18 @@ export class FakeApi implements Api {
   }
 
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
-  async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
+  async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<void> {
     this.log("ptyOpen", sessionId, cols, rows, onData);
+    const session = this.seed.sessions.find(s => s.id === sessionId);
+    if (session && this.isRemoteTerminal(session) && restart) {
+      if ((session.state !== "exited" && session.state !== "error") || !session.worktree) {
+        throw new Error("Remote terminal operation refused");
+      }
+      this.startRemotePty(session);
+      this.moveTo(sessionId, "waiting_input");
+    }
+    if (session && this.isRemoteTerminal(session) && !this.ptys.has(sessionId)) return;
+    if (session?.mode === "terminal" && session.state === "disconnected") return;
     if (!this.ptys.has(sessionId)) {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);

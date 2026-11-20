@@ -317,6 +317,16 @@ export class TauriApi implements Api {
     return invoke<Session>("session_wake", { id });
   }
 
+  sessionReconnect(id: string): Promise<void> {
+    return invoke<void>("session_reconnect", { id });
+  }
+
+  hostQuickTerminal(id: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke<string>("host_quick_terminal", { id, cols, rows, onData: channel });
+  }
+
   repoBranches(repoId: string, hostId?: string): Promise<string[]> {
     return invoke<string[]>("repo_branches", { repoId, hostId });
   }
@@ -341,10 +351,10 @@ export class TauriApi implements Api {
     return invoke<AvailableShells>("terminal_available_shells");
   }
 
-  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void> {
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<void> {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
-    return invoke<void>("pty_open", { sessionId, cols, rows, onData: channel });
+    return invoke<void>("pty_open", { sessionId, cols, rows, onData: channel, restart });
   }
 
   ptyWrite(sessionId: string, data: string): Promise<void> {

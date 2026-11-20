@@ -183,6 +183,8 @@ fn main() {
             commands::sessions::session_focus,
             commands::sessions::session_sleep,
             commands::sessions::session_wake,
+            commands::sessions::session_reconnect,
+            commands::pty::host_quick_terminal,
             commands::sessions::repo_branches,
             commands::sessions::session_branch_plan,
             commands::sessions::session_send,

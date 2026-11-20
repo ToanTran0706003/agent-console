@@ -176,6 +176,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "state.done": "Xong",
   "state.sleeping": "Đang ngủ",
   "state.exited": "Đã thoát",
+  "state.disconnected": "Mất kết nối",
   "workStatus.todo": "Cần làm",
   "workStatus.in_progress": "Đang làm",
   "workStatus.in_review": "Đang review",

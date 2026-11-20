@@ -41,7 +41,7 @@ pub struct SessionService {
     projects: Arc<ProjectService>,
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
-    worktrees: Mutex<()>,
+    pub(crate) worktrees: Mutex<()>,
     first_message_prefixes: Mutex<HashMap<String, String>>,
     weak_self: Weak<SessionService>,
     lifecycle_stopped: AtomicBool,
@@ -61,6 +61,55 @@ fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&
 }
 
 impl RuntimeReporter for SessionService {
+    fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
+        Ok(self.db.host_operation(id))
+    }
+    fn terminal_host(&self, id: &str) -> Result<crate::model::Host> {
+        crate::hosts::HostService::new(self.db.clone()).get(id)
+    }
+    fn remote_ended(&self, id: &str, state: SessionState) {
+        if state == SessionState::Exited {
+            if let Err(error) = self.append_event(
+                id,
+                AgentEvent::Exited {
+                    code: None,
+                    run_id: None,
+                },
+            ) {
+                tracing::warn!(session_id = %id, %error, "cannot append remote terminal exit");
+            }
+        }
+        self.report(id, StateInput::RemoteEnded(state));
+    }
+    fn terminal_session(&self, id: &str) -> Result<Option<Session>> {
+        match self.get(id) {
+            Ok(session) => Ok(Some(session)),
+            Err(CoreError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn remote_terminal(&self, session: &Session) -> Result<Option<runtime::RemoteTerminalContext>> {
+        let Some(repo) = self.remote_worktree_repo(session)? else {
+            return Ok(None);
+        };
+        let persisted = self.get(&session.id)?;
+        if persisted.cwd != session.cwd
+            || persisted.host_id != session.host_id
+            || persisted.worktree != session.worktree
+            || persisted.mode != session.mode
+        {
+            return Err(git::remote_refusal().into());
+        }
+        let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
+        let (_, _, root) = git::Runner::Host(host.clone()).host_context(&repo)?;
+        let worktree = session.worktree.as_ref().ok_or_else(git::remote_refusal)?;
+        if session.cwd != worktree.path || worktree.path != format!("{root}/ac-wt-{}", worktree.id)
+        {
+            return Err(git::remote_refusal().into());
+        }
+        Ok(Some(runtime::RemoteTerminalContext { host, repo }))
+    }
     fn bind_account(&self, session_id: &str, account_id: Option<&str>) -> Result<()> {
         self.bind_launch_account(session_id, account_id)
     }
@@ -235,7 +284,13 @@ impl SessionService {
                     "Remote terminal startup is unavailable".into(),
                 ));
             }
-            if !crate::hosts::preflight::preflight(host)?.ok {
+            let preflight = crate::hosts::preflight::preflight(host)?;
+            let native = match input.agent {
+                AgentKind::Blank => true,
+                AgentKind::Claude => preflight.claude.is_some(),
+                AgentKind::Codex => preflight.codex.is_some(),
+            };
+            if !preflight.ok || !native {
                 return Err(CoreError::Invalid("Remote host preflight failed".into()));
             }
         }
@@ -314,6 +369,22 @@ impl SessionService {
             .worktrees
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        // Removal shares this reservation. Re-read after waiting, before any
+        // filesystem mutation, while retaining legitimate project edits.
+        let mut current_project = self.projects.get(&input.project_id)?;
+        current_project.config.workflow = current_project.config.workflow.normalized()?;
+        let current_repo = pick_repo(&current_project, repo.map(|repo| repo.id.as_str()))?;
+        if project.kind != current_project.kind
+            || repo.map(|repo| (&repo.id, &repo.path))
+                != current_repo.map(|repo| (&repo.id, &repo.path))
+        {
+            return Err(CoreError::Conflict(
+                "Project repository changed while creating session".into(),
+            ));
+        }
+        let repo_id = current_repo.map(|repo| repo.id.clone());
+        let project = current_project;
+        let repo = pick_repo(&project, repo_id.as_deref())?;
         let mut taken: HashSet<String> = self
             .list()?
             .into_iter()

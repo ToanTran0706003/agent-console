@@ -1,20 +1,270 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
 use crate::agents::event::AgentEvent;
-use crate::model::{Account, AgentKind, Provider, Session, SessionMode, TeamRole};
+use crate::model::{
+    Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
+};
 use crate::pty::{PtyHooks, PtyManager, PtySpec};
 use crate::settings::SettingsService;
 use crate::team::{launch::TerminalTeamArgs, TeamService};
 use crate::{CoreError, Result};
 
-use super::runtime::{RuntimeReporter, SessionRuntime};
+use super::runtime::{RemoteTerminalContext, RuntimeReporter, SessionRuntime};
 use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RemoteTerminalAction {
+    New,
+    Has,
+    Attach,
+    Kill,
+    List,
+}
+
+fn remote_refused() -> CoreError {
+    CoreError::Invalid("Remote terminal operation refused".into())
+}
+
+fn remote_pty_error(error: CoreError) -> CoreError {
+    match error {
+        CoreError::Invalid(ref text) if text.starts_with("Too many terminals open (limit ") => {
+            error
+        }
+        _ => remote_refused(),
+    }
+}
+
+// No login/config files and no Windows interop. Only the fixed selected CLI is resolved on the host.
+const NATIVE_EXEC: &str = r#"tool=$1; shift; case "$tool" in sh) exec /bin/sh "$@";; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
+
+fn remote_words(
+    host: &Host,
+    session: &Session,
+    action: RemoteTerminalAction,
+) -> Result<Vec<String>> {
+    let uuid = uuid::Uuid::parse_str(&session.id).map_err(|_| remote_refused())?;
+    let worktree = session.worktree.as_ref().ok_or_else(remote_refused)?;
+    if uuid.hyphenated().to_string() != session.id
+        || !host.enabled
+        || host.kind == HostKind::Local
+        || session.mode != SessionMode::Terminal
+        || session.host_id != host.id
+        || session.cwd != worktree.path
+        || crate::git::posix_path(&session.cwd)? != session.cwd
+        || uuid::Uuid::parse_str(&worktree.id).is_err()
+        || session.team.is_some()
+    {
+        return Err(remote_refused());
+    }
+    let socket = format!("ac-{}", session.id);
+    let name = format!("ac-{}", &uuid.simple().to_string()[24..]);
+    let mut words = vec!["-L".into(), socket];
+    match action {
+        RemoteTerminalAction::New => {
+            words.extend(["-f", "/dev/null", "new-session", "-d", "-s"].map(String::from));
+            words.push(name);
+            words.extend(
+                [
+                    "sh",
+                    "-c",
+                    NATIVE_EXEC,
+                    "sh",
+                    match session.agent {
+                        AgentKind::Blank => "sh",
+                        AgentKind::Claude => "claude",
+                        AgentKind::Codex => "codex",
+                    },
+                ]
+                .map(String::from),
+            );
+        }
+        _ => {
+            words.push(
+                match action {
+                    RemoteTerminalAction::Has => "has-session",
+                    RemoteTerminalAction::Attach => "attach-session",
+                    RemoteTerminalAction::Kill => "kill-session",
+                    RemoteTerminalAction::List => "list-sessions",
+                    RemoteTerminalAction::New => unreachable!(),
+                }
+                .into(),
+            );
+            if action != RemoteTerminalAction::List {
+                words.extend(["-t".into(), format!("={name}")]);
+            }
+        }
+    }
+    Ok(words)
+}
+
+fn interactive_transport(host: &Host, action: RemoteTerminalAction, args: &mut Vec<OsString>) {
+    if action == RemoteTerminalAction::Attach {
+        match host.kind {
+            HostKind::Ssh => args.insert(0, "-tt".into()),
+            HostKind::Docker => args.insert(1, "-it".into()),
+            _ => {}
+        }
+    }
+}
+
+fn remote_terminal_argv(
+    host: &Host,
+    session: &Session,
+    action: RemoteTerminalAction,
+) -> Result<(PathBuf, Vec<OsString>)> {
+    let words = remote_words(host, session, action)?;
+    let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+    // tmux 3.2a inherits this guarded cwd. Never pass a configured path through tmux's -c format expansion.
+    let cwd = (action == RemoteTerminalAction::New).then_some(session.cwd.as_str());
+    let (program, mut args) = crate::hosts::exec::host_argv(host, cwd, "tmux", &refs)?;
+    interactive_transport(host, action, &mut args);
+    Ok((program, args))
+}
+
+fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState {
+    if code.is_none()
+        || (host == HostKind::Ssh && code == Some(255))
+        || (host == HostKind::Wsl && code != Some(0))
+        || (host == HostKind::Docker && code != Some(0))
+    {
+        SessionState::Disconnected
+    } else {
+        SessionState::Exited
+    }
+}
+
+fn remote_capture(
+    program: &Path,
+    args: &[OsString],
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    let program = program
+        .to_str()
+        .and_then(crate::proc::resolve_program)
+        .ok_or_else(remote_refused)?;
+    let mut command = crate::proc::cmd(program);
+    command
+        .args(args)
+        .current_dir(std::env::temp_dir())
+        .stdin(std::process::Stdio::null());
+    crate::proc::run_capture_with_code(command, Duration::from_secs(30)).ok_or_else(remote_refused)
+}
+
+fn guarded_remote_argv(
+    context: &RemoteTerminalContext,
+    session: &Session,
+    action: RemoteTerminalAction,
+) -> Result<(PathBuf, Vec<OsString>)> {
+    // Pure builder is also the common row/UUID validation for all operations.
+    let _ = remote_terminal_argv(&context.host, session, action)?;
+    let words = remote_words(&context.host, session, action)?;
+    if matches!(
+        action,
+        RemoteTerminalAction::Has | RemoteTerminalAction::Kill | RemoteTerminalAction::List
+    ) {
+        let (_, repo, root) =
+            crate::git::Runner::Host(context.host.clone()).host_context(&context.repo)?;
+        let worktree = session.worktree.as_ref().ok_or_else(remote_refused)?;
+        if session.cwd != format!("{root}/ac-wt-{}", worktree.id) {
+            return Err(remote_refused());
+        }
+        let script = format!(
+            r#"{}{}
+trusted_work_root "$1" || exit 97
+if [ ! -e "$2" ] && [ ! -L "$2" ]; then
+    ls -A -- "$root" >/dev/null || exit 97
+    cd -- "$root" || exit 97
+else
+    verify_worktree "$1" "$2" "$3" || exit 97
+    cd -- "$2" || exit 97
+fi
+shift 3
+exec sh -c "$@"
+"#,
+            crate::git::TRUSTED_WORK_ROOT,
+            crate::git::WORKTREE_GUARD
+        );
+        let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+        let argv = [
+            [
+                "-c",
+                &script,
+                "sh",
+                &root,
+                &session.cwd,
+                &repo,
+                NATIVE_EXEC,
+                "sh",
+                "tmux",
+            ]
+            .as_slice(),
+            refs.as_slice(),
+        ]
+        .concat();
+        return crate::hosts::exec::host_argv(&context.host, None, "sh", &argv)
+            .map_err(|_| remote_refused());
+    }
+    let runner = crate::git::Runner::HostWorktree {
+        host: context.host.clone(),
+        repo: context.repo.clone(),
+        path: session.cwd.clone(),
+    };
+    let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+    let native = [
+        ["-c", NATIVE_EXEC, "sh", "tmux"].as_slice(),
+        refs.as_slice(),
+    ]
+    .concat();
+    let (program, mut args) = runner.host_argv(&session.cwd, "sh", &native)?;
+    interactive_transport(&context.host, action, &mut args);
+    Ok((program, args))
+}
+
+fn remote_has(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
+    let (has_program, has_args) = guarded_remote_argv(context, session, RemoteTerminalAction::Has)?;
+    // The guarded invocation fails closed (97) before tmux for invalid or inaccessible paths.
+    let (output, code) = remote_capture(&has_program, &has_args)?;
+    match code {
+        Some(0) => Ok(true),
+        Some(1)
+            if output.stderr.starts_with("can't find session:")
+                || output.stderr.starts_with("no server running on ")
+                || (output.stderr.starts_with("error connecting to ")
+                    && output
+                        .stderr
+                        .trim_end()
+                        .ends_with("(No such file or directory)")) =>
+        {
+            Ok(false)
+        }
+        _ => Err(remote_refused()),
+    }
+}
+
+fn remote_server_empty(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
+    let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::List)?;
+    let (output, code) = remote_capture(&program, &args)?;
+    match code {
+        Some(0) => Ok(false),
+        Some(1)
+            if output.stderr.starts_with("no server running on ")
+                || (output.stderr.starts_with("error connecting to ")
+                    && output
+                        .stderr
+                        .trim_end()
+                        .ends_with("(No such file or directory)")) =>
+        {
+            Ok(true)
+        }
+        _ => Err(remote_refused()),
+    }
+}
 
 fn validate_team_task(task: &str) -> Result<()> {
     // Same Unicode-character limit as team_create_worker's MCP task schema.
@@ -467,6 +717,9 @@ pub struct TerminalRuntime {
     operations: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
+    remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
+    quick: Mutex<HashSet<String>>,
+    shutting_down: std::sync::atomic::AtomicBool,
 }
 
 impl TerminalRuntime {
@@ -478,6 +731,9 @@ impl TerminalRuntime {
             team: OnceLock::new(),
             team_timing: Mutex::new(TeamTerminalTiming::default()),
             reporter: OnceLock::new(),
+            remote_runs: Mutex::new(HashMap::new()),
+            quick: Mutex::new(HashSet::new()),
+            shutting_down: std::sync::atomic::AtomicBool::new(false),
             trackers: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
             exited: Condvar::new(),
@@ -752,6 +1008,44 @@ impl TerminalRuntime {
     }
 
     fn process_exited(&self, id: &str, run: &Arc<()>, team_session: bool, code: Option<i32>) {
+        if !self
+            .trackers
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(|t| Arc::ptr_eq(&t.run, run))
+        {
+            return;
+        }
+        let remote = self.remote_runs.lock().unwrap().get(id).cloned();
+        let remote_state = remote.as_ref().map(|(kind, session)| {
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return SessionState::Disconnected;
+            }
+            let state = remote_terminal_exit_state(*kind, code);
+            if state == SessionState::Exited {
+                // A clean attach exit can be a detach. Missing is the only evidence of completion.
+                match self
+                    .remote_context(session)
+                    .and_then(|c| c.ok_or_else(remote_refused))
+                    .and_then(|c| remote_server_empty(&c, session))
+                {
+                    Ok(true)
+                        if !self
+                            .shutting_down
+                            .load(std::sync::atomic::Ordering::Acquire) =>
+                    {
+                        SessionState::Exited
+                    }
+                    _ => SessionState::Disconnected,
+                }
+            } else {
+                state
+            }
+        });
         let mut trackers = self.trackers.lock().unwrap();
         if !trackers
             .get(id)
@@ -760,13 +1054,18 @@ impl TerminalRuntime {
             return;
         }
         trackers.remove(id);
+        self.remote_runs.lock().unwrap().remove(id);
         if team_session {
             if let Some(team) = self.team() {
                 team.terminal_exited(id);
             }
         }
         if let Some(r) = self.reporter() {
-            r.exited(id, code);
+            if let Some(state) = remote_state {
+                r.remote_ended(id, state);
+            } else {
+                r.exited(id, code);
+            }
         }
         self.exited.notify_all();
     }
@@ -806,6 +1105,348 @@ impl TerminalRuntime {
         }
     }
 
+    fn remote_context(&self, session: &Session) -> Result<Option<RemoteTerminalContext>> {
+        self.reporter()
+            .map(|r| r.remote_terminal(session))
+            .transpose()
+            .map(Option::flatten)
+    }
+
+    pub fn begin_shutdown(&self) {
+        let _quick = self.quick.lock().unwrap();
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn reconnect(&self, session: &Session) -> Result<()> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let reporter = self.reporter().ok_or_else(remote_refused)?;
+        let session = reporter
+            .terminal_session(&session.id)?
+            .ok_or_else(remote_refused)?;
+        if session.state != SessionState::Disconnected {
+            return Err(remote_refused());
+        }
+        let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
+        self.start_remote_locked(&session, &context, false)
+    }
+
+    pub fn restart_remote(&self, session: &Session) -> Result<()> {
+        if self.remote_context(session)?.is_some() {
+            if !matches!(session.state, SessionState::Exited | SessionState::Error) {
+                return Err(remote_refused());
+            }
+            self.start(session)?;
+        }
+        Ok(())
+    }
+
+    fn start_remote_locked(
+        &self,
+        session: &Session,
+        context: &RemoteTerminalContext,
+        create: bool,
+    ) -> Result<()> {
+        let _ = guarded_remote_argv(
+            context,
+            session,
+            if create {
+                RemoteTerminalAction::New
+            } else {
+                RemoteTerminalAction::Has
+            },
+        )?;
+        if self
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(remote_refused());
+        }
+        let mut trackers = self.trackers.lock().unwrap();
+        if self.pty.is_alive(&session.id) {
+            return Err(CoreError::Conflict("Terminal is already attached".into()));
+        }
+        while trackers.contains_key(&session.id) {
+            trackers = self.exited.wait(trackers).unwrap();
+        }
+        drop(trackers);
+        let validate = || -> Result<()> {
+            let fresh = self.remote_context(session)?.ok_or_else(remote_refused)?;
+            if fresh.host != context.host
+                || fresh.repo != context.repo
+                || self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            Ok(())
+        };
+        if create {
+            let preflight = crate::hosts::preflight::preflight(&context.host)?;
+            if !preflight.ok
+                || match session.agent {
+                    AgentKind::Blank => false,
+                    AgentKind::Claude => preflight.claude.is_none(),
+                    AgentKind::Codex => preflight.codex.is_none(),
+                }
+            {
+                return Err(remote_refused());
+            }
+        }
+        // Preflight can be slow. Fence updates only after it, then reload the host
+        // and keep the fence through create/attach registration, without holding SQLite.
+        let host_operation = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_host_operation(&context.host.id)?;
+        let _host_operation = host_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        validate()?;
+        if create {
+            if !remote_server_empty(context, session)? {
+                return Err(remote_refused());
+            }
+            validate()?;
+            let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::New)?;
+            // Session -> host -> shutdown, after preflight. Keep the check and
+            // dispatch atomic with begin_shutdown; release before PTY callbacks.
+            let _shutdown_fence = self.quick.lock().unwrap();
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            // An uncertain create may already own a workload. Keep explicit reconnect available,
+            // including a wake from Sleeping, without weakening the stop callback fence.
+            if let Some(r) = self.reporter() {
+                r.report(&session.id, StateInput::RemoteLaunchUncertain);
+            }
+            let (_, code) = remote_capture(&program, &args)?;
+            if code != Some(0) {
+                return Err(remote_refused());
+            }
+        } else if !remote_has(context, session)? {
+            validate()?;
+            if !remote_server_empty(context, session)? {
+                return Err(remote_refused());
+            }
+            validate()?;
+            if let Some(r) = self.reporter() {
+                r.remote_ended(&session.id, SessionState::Exited);
+            }
+            return Ok(());
+        }
+        if self
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(remote_refused());
+        }
+        validate()?;
+        let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::Attach)?;
+        let program = program
+            .to_str()
+            .and_then(crate::proc::resolve_program)
+            .ok_or_else(remote_refused)?;
+        let spec = PtySpec {
+            program: program.to_string_lossy().into_owned(),
+            args: args
+                .into_iter()
+                .map(|a| a.into_string().map_err(|_| remote_refused()))
+                .collect::<Result<Vec<_>>>()?,
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        let tracker = ActivityTracker::for_session(session.agent, None);
+        let run = tracker.run.clone();
+        let bytes_run = run.clone();
+        let bytes_runtime = self.weak_self.clone();
+        let exit_runtime = self.weak_self.clone();
+        let bytes_id = session.id.clone();
+        let exit_id = session.id.clone();
+        let mut trackers = self.trackers.lock().unwrap();
+        validate()?;
+        trackers.insert(session.id.clone(), tracker);
+        self.remote_runs
+            .lock()
+            .unwrap()
+            .insert(session.id.clone(), (context.host.kind, session.clone()));
+        let result = self
+            .pty
+            .open(
+                &session.id,
+                spec,
+                PtyHooks {
+                    on_bytes: Box::new(move |bytes| {
+                        if let Some(runtime) = bytes_runtime.upgrade() {
+                            let mut trackers = runtime.trackers.lock().unwrap();
+                            if let Some(tracker) = trackers.get_mut(&bytes_id) {
+                                if Arc::ptr_eq(&tracker.run, &bytes_run) {
+                                    runtime.on_output(&bytes_id, tracker, bytes);
+                                }
+                            }
+                        }
+                    }),
+                    on_exit: Box::new(move |code| {
+                        if let Some(runtime) = exit_runtime.upgrade() {
+                            runtime.process_exited(&exit_id, &run, false, code);
+                        }
+                    }),
+                },
+            )
+            .map_err(remote_pty_error);
+        if result.is_err() {
+            trackers.remove(&session.id);
+            self.remote_runs.lock().unwrap().remove(&session.id);
+            self.exited.notify_all();
+            if let Some(r) = self.reporter() {
+                r.report(
+                    &session.id,
+                    StateInput::RemoteEnded(SessionState::Disconnected),
+                );
+            }
+        } else if self
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            self.pty.kill(&session.id)?;
+            if let Some(r) = self.reporter() {
+                r.report(
+                    &session.id,
+                    StateInput::RemoteEnded(SessionState::Disconnected),
+                );
+            }
+        } else if let Some(r) = self.reporter() {
+            r.report(&session.id, StateInput::Spawned);
+        }
+        result
+    }
+
+    /// T22 opens this returned PTY key in its host panel and closes it with pty_kill.
+    /// It is a direct interactive shell: no worktree, durable session, or tmux server.
+    /// Core's PTY shutdown kills the transport and its local job.
+    pub fn host_quick_terminal(
+        &self,
+        host: &Host,
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(String) + Send>,
+    ) -> Result<String> {
+        let host_operation = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_host_operation(&host.id)?;
+        let _host_operation = host_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let validate = || -> Result<()> {
+            let fresh = self
+                .reporter()
+                .ok_or_else(remote_refused)?
+                .terminal_host(&host.id)?;
+            if fresh != *host
+                || !fresh.enabled
+                || self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            Ok(())
+        };
+        validate()?;
+        if !host.enabled
+            || self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(remote_refused());
+        }
+        let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
+        if crate::git::posix_path(cwd)? != cwd {
+            return Err(remote_refused());
+        }
+        let script = format!(
+            "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nexec /bin/sh -i",
+            crate::git::TRUSTED_WORK_ROOT
+        );
+        let (program, mut args) =
+            crate::hosts::exec::host_argv(host, None, "sh", &["-c", &script, "sh", cwd])?;
+        interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+        let program = program
+            .to_str()
+            .and_then(crate::proc::resolve_program)
+            .ok_or_else(remote_refused)?;
+        let id = format!("host-quick:{}", uuid::Uuid::new_v4());
+        let spec = PtySpec {
+            program: program.to_string_lossy().into_owned(),
+            args: args
+                .into_iter()
+                .map(|a| a.into_string().map_err(|_| remote_refused()))
+                .collect::<Result<Vec<_>>>()?,
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols,
+            rows,
+        };
+        {
+            let mut quick = self.quick.lock().unwrap();
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            validate()?;
+            let runtime = self.weak_self.clone();
+            let exit_id = id.clone();
+            self.pty
+                .open(
+                    &id,
+                    spec,
+                    PtyHooks {
+                        on_bytes: Box::new(|_| {}),
+                        on_exit: Box::new(move |_| {
+                            if let Some(runtime) = runtime.upgrade() {
+                                runtime.quick.lock().unwrap().remove(&exit_id);
+                                let _ = runtime.pty.forget(&exit_id);
+                            }
+                        }),
+                    },
+                )
+                .map_err(remote_pty_error)?;
+            quick.insert(id.clone());
+        }
+        if let Err(error) = self.pty.watch(&id, on_data) {
+            self.quick.lock().unwrap().remove(&id);
+            let _ = self.pty.forget(&id);
+            return Err(error);
+        }
+        Ok(id)
+    }
+
+    pub fn owns_quick(&self, key: &str) -> bool {
+        self.quick.lock().unwrap().contains(key)
+    }
+    pub fn quick_write(&self, key: &str, data: &str) -> Result<()> {
+        if !self.owns_quick(key) {
+            return Err(remote_refused());
+        }
+        self.pty.write(key, data)
+    }
+    pub fn quick_resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
+        if !self.owns_quick(key) {
+            return Err(remote_refused());
+        }
+        self.pty.resize(key, cols, rows)
+    }
+
     pub fn open_shell(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -836,6 +1477,10 @@ impl TerminalRuntime {
     ) -> Result<()> {
         let key = terminal_key(session);
         if !self.pty.is_alive(&key) {
+            // Viewing any owned remote session is offline. Only explicit create/wake/reconnect may spawn.
+            if self.remote_context(session)?.is_some() {
+                return Ok(());
+            }
             let started = match session.mode {
                 SessionMode::Terminal => self.start(session),
                 SessionMode::Chat => self.open_shell(session, cols, rows),
@@ -861,6 +1506,21 @@ impl TerminalRuntime {
     /// "Dừng" in Settings › Terminal: a PTY that runs a terminal session is put to sleep (a user stop, so no error
     /// state and no toast, S-NT-2); any other PTY (a chat session's shell, a sign-in) is just killed.
     pub fn kill(&self, key: &str) -> Result<()> {
+        if self.owns_quick(key) {
+            self.pty.forget(key)?;
+            self.quick.lock().unwrap().remove(key);
+            return Ok(());
+        }
+        if let Some(session) = self
+            .reporter()
+            .map(|r| r.terminal_session(key))
+            .transpose()?
+            .flatten()
+        {
+            if self.remote_context(&session)?.is_some() {
+                return self.sleep(key);
+            }
+        }
         let session_pty = self.trackers.lock().unwrap().contains_key(key);
         if session_pty {
             self.sleep(key)
@@ -883,7 +1543,25 @@ impl TerminalRuntime {
         for entry in entries {
             let operation = self.operation(&entry.id);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.quick.lock().unwrap().remove(&entry.id) {
+                match self.pty.forget(&entry.id) {
+                    Ok(()) => ended += 1,
+                    Err(failure) => {
+                        error.get_or_insert(failure);
+                    }
+                }
+                continue;
+            }
             if !self.pty.is_alive(&entry.id) {
+                continue;
+            }
+            if self.remote_runs.lock().unwrap().contains_key(&entry.id) {
+                match self.sleep_locked(&entry.id) {
+                    Ok(()) => ended += 1,
+                    Err(failure) => {
+                        error.get_or_insert(failure);
+                    }
+                }
                 continue;
             }
             if self.trackers.lock().unwrap().contains_key(&entry.id) {
@@ -911,13 +1589,84 @@ impl TerminalRuntime {
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
+        let remote = self
+            .reporter()
+            .map(|r| r.terminal_session(session_id))
+            .transpose()?
+            .flatten()
+            .map(|s| self.remote_context(&s))
+            .transpose()?
+            .flatten()
+            .is_some();
+        if remote {
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            self.stop_locked(session_id)?;
+        }
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);
         }
-        self.stop_locked(session_id)
+        if remote {
+            Ok(())
+        } else {
+            self.stop_locked(session_id)
+        }
     }
 
     fn stop_locked(&self, session_id: &str) -> Result<()> {
+        if let Some(reporter) = self.reporter() {
+            if let Some(session) = reporter.terminal_session(session_id)? {
+                if let Some(context) = self.remote_context(&session)? {
+                    if self
+                        .shutting_down
+                        .load(std::sync::atomic::Ordering::Acquire)
+                    {
+                        reporter.report(
+                            session_id,
+                            StateInput::RemoteEnded(SessionState::Disconnected),
+                        );
+                    } else {
+                        if remote_has(&context, &session)? {
+                            if self
+                                .shutting_down
+                                .load(std::sync::atomic::Ordering::Acquire)
+                            {
+                                return Err(remote_refused());
+                            }
+                            let (program, args) = guarded_remote_argv(
+                                &context,
+                                &session,
+                                RemoteTerminalAction::Kill,
+                            )?;
+                            let (_, code) = remote_capture(&program, &args)?;
+                            if code != Some(0) || remote_has(&context, &session)? {
+                                return Err(remote_refused());
+                            }
+                        }
+                        // A renamed session or extra panes/sessions in this UUID's server must not outlive deletion.
+                        // Refuse rather than killing a different target or claiming the task was stopped.
+                        if !remote_server_empty(&context, &session)? {
+                            return Err(remote_refused());
+                        }
+                        if self
+                            .shutting_down
+                            .load(std::sync::atomic::Ordering::Acquire)
+                        {
+                            return Err(remote_refused());
+                        }
+                        reporter.report(session_id, StateInput::Slept);
+                    }
+                    // Fence the attach callback before closing its local client or deleting the worktree.
+                    self.trackers.lock().unwrap().remove(session_id);
+                    self.remote_runs.lock().unwrap().remove(session_id);
+                    self.exited.notify_all();
+                }
+            }
+        }
         if let Some(tracker) = self.trackers.lock().unwrap().get_mut(session_id) {
             tracker.worker = None;
         }
@@ -944,6 +1693,9 @@ impl TerminalRuntime {
 }
 
 impl SessionRuntime for TerminalRuntime {
+    fn supports_remote_terminal(&self) -> bool {
+        true
+    }
     fn sleep_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
         let operation = self.operation(id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -968,6 +1720,21 @@ impl SessionRuntime for TerminalRuntime {
     fn start(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(context) = self.remote_context(session)? {
+            if session.state == SessionState::Disconnected {
+                return Err(remote_refused());
+            }
+            let result = self.start_remote_locked(session, &context, true);
+            if result.is_err() && !self.pty.is_alive(&session.id) {
+                if let Some(r) = self.reporter() {
+                    r.report(
+                        &session.id,
+                        StateInput::RemoteEnded(SessionState::Disconnected),
+                    );
+                }
+            }
+            return result;
+        }
         // The per-session operation serializes starts/stops. Wait for the preceding
         // exit before preparing launch files, without holding the global tracker lock.
         let mut trackers = self.trackers.lock().unwrap();
@@ -1096,7 +1863,32 @@ impl SessionRuntime for TerminalRuntime {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         // An exit callback can run while deletion is still removing the worktree.
-        if self.is_running(session_id) {
+        let remote = self
+            .reporter()
+            .map(|r| r.terminal_session(session_id))
+            .transpose()?
+            .flatten()
+            .map(|s| self.remote_context(&s))
+            .transpose()?
+            .flatten()
+            .is_some();
+        // Serialize durable deletion with begin_shutdown; shutdown itself still only detaches.
+        let _shutdown_fence = remote.then(|| self.quick.lock().unwrap());
+        if remote {
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            self.stop_locked(session_id)?;
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+        } else if self.is_running(session_id) {
             self.sleep_locked(session_id)?;
         }
         change()
@@ -1202,6 +1994,209 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.
+    // Proposed production seam: remote_terminal_argv(&Host, &Session, RemoteTerminalAction)
+    // -> Result<(PathBuf, Vec<OsString>)>; New / Has / Attach are separate operations.
+    #[test]
+    fn remote_terminal_argv_tmux() {
+        use crate::model::{Host, HostKind, Worktree};
+        use std::ffi::OsString;
+        let id = "019a9c20-1234-7000-8000-12345678abcd";
+        let socket = format!("ac-{id}");
+        let target = "=ac-5678abcd";
+        let mut host = Host {
+            id: "fixture".into(),
+            kind: HostKind::Wsl,
+            name: "Fixture".into(),
+            distro: Some("FixtureDistro".into()),
+            enabled: true,
+            target: Some("fixture".into()),
+            work_root: Some("/srv/work".into()),
+        };
+        let mut session = mk_session(id, SessionMode::Terminal);
+        session.host_id = host.id.clone();
+        session.cwd = format!("/srv/work/ac-wt-{id}");
+        session.worktree = Some(Worktree {
+            id: id.into(),
+            repo_id: "repo".into(),
+            path: session.cwd.clone(),
+            branch: "fixture".into(),
+            base_ref: "main".into(),
+        });
+        let os = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
+        for kind in [HostKind::Wsl, HostKind::Ssh, HostKind::Docker] {
+            let mut guarded_host = host.clone();
+            guarded_host.kind = kind;
+            let context = RemoteTerminalContext {
+                host: guarded_host,
+                repo: "/srv/repo".into(),
+            };
+            for action in [
+                RemoteTerminalAction::New,
+                RemoteTerminalAction::Attach,
+                RemoteTerminalAction::List,
+            ] {
+                let (_, argv) = guarded_remote_argv(&context, &session, action).unwrap();
+                assert!(
+                    argv.iter()
+                        .any(|word| word.to_string_lossy().contains("verify_worktree")),
+                    "production ownership guard retained"
+                );
+                assert!(
+                    argv.iter()
+                        .any(|word| word.to_string_lossy().contains(&socket)),
+                    "exact UUID socket retained"
+                );
+                if action == RemoteTerminalAction::List {
+                    assert!(
+                        argv.iter()
+                            .any(|word| word.to_string_lossy().contains("ls -A")),
+                        "absent checkout requires readable guarded root"
+                    );
+                }
+            }
+        }
+        for (action, verb) in [
+            (RemoteTerminalAction::Has, "has-session"),
+            (RemoteTerminalAction::Attach, "attach-session"),
+        ] {
+            let (program, args) = remote_terminal_argv(&host, &session, action).unwrap();
+            assert!(program == Path::new("wsl.exe"), "WSL transport");
+            assert!(
+                args == os(&[
+                    "-d",
+                    "FixtureDistro",
+                    "--exec",
+                    "tmux",
+                    "-L",
+                    &socket,
+                    verb,
+                    "-t",
+                    target
+                ]),
+                "exact WSL operation and isolated target"
+            );
+        }
+        // New has a guarded cwd, a detached session and only the allowlisted native CLI.
+        // Inputs remain positional words; a cwd containing tmux-format/shell syntax
+        // must never be interpolated into an inline script or used as a tmux format.
+        for agent in [AgentKind::Blank, AgentKind::Claude, AgentKind::Codex] {
+            session.agent = agent;
+            session.cwd = format!("/srv/work/space #{{pane_id}} $(false) ' /ac-wt-{id}");
+            session.worktree.as_mut().unwrap().path = session.cwd.clone();
+            let (_, args) =
+                remote_terminal_argv(&host, &session, RemoteTerminalAction::New).unwrap();
+            assert!(
+                args.iter()
+                    .any(|a| a.as_os_str() == std::ffi::OsStr::new(&session.cwd)),
+                "cwd is one positional word"
+            );
+            assert!(
+                args.windows(2).any(|w| w == os(&["-L", &socket])),
+                "isolated server"
+            );
+            assert!(
+                args.windows(2).any(|w| w == os(&["-f", "/dev/null"])),
+                "no tmux user config"
+            );
+            assert!(args.iter().any(|a| a == "new-session"), "creation only");
+            assert!(args.iter().any(|a| a == "-d"), "detached creation");
+            assert!(
+                args.windows(2).any(|w| w == os(&["-s", "ac-5678abcd"])),
+                "exact session name"
+            );
+            assert!(
+                args.iter()
+                    .position(|a| a == "new-session")
+                    .is_some_and(|at| {
+                        // The transport's sh -c is legitimate; inspect only tmux's options before its command.
+                        let command =
+                            args[at + 1..].iter().position(|a| a == "sh").unwrap() + at + 1;
+                        !args[at + 1..command].iter().any(|a| a == "-c")
+                    })
+                    && args
+                        .iter()
+                        .any(|a| a == r#"cd -- "$1" || exit 97; shift; exec "$@""#),
+                "tmux inherits the guarded cwd without format expansion"
+            );
+            let executable = match agent {
+                AgentKind::Blank => "sh",
+                AgentKind::Claude => "claude",
+                AgentKind::Codex => "codex",
+            };
+            assert!(
+                args.last().is_some_and(|a| a == executable),
+                "fixed native executable"
+            );
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a == "-A" || a == "attach-session" || a == "has-session"),
+                "creation is separate"
+            );
+        }
+        host.kind = HostKind::Ssh;
+        // SSH differs only for the interactive attach; has-session is non-interactive.
+        for (action, verb, interactive) in [
+            (RemoteTerminalAction::Has, "has-session", false),
+            (RemoteTerminalAction::Attach, "attach-session", true),
+        ] {
+            let (program, args) = remote_terminal_argv(&host, &session, action).unwrap();
+            assert!(program == Path::new("ssh.exe"), "SSH transport");
+            assert!(
+                args.iter().any(|a| a == "-tt") == interactive,
+                "only attach allocates a tty"
+            );
+            let delimiter = args.iter().position(|a| a == "--").unwrap();
+            assert!(
+                args[delimiter + 1] == "fixture",
+                "validated alias after delimiter"
+            );
+            let command = format!("'tmux' '-L' '{socket}' '{verb}' '-t' '{target}'");
+            assert!(
+                args[delimiter + 2..] == [OsString::from(command)],
+                "exact SSH operation, no reconnect creation"
+            );
+        }
+        for bad in [
+            "",
+            "12345678",
+            "-L",
+            "019a9c20-1234-7000-8000-12345678abcd;true",
+        ] {
+            session.id = bad.into();
+            assert!(
+                remote_terminal_argv(&host, &session, RemoteTerminalAction::Attach).is_err(),
+                "invalid whole UUID refused"
+            );
+        }
+        session.id = id.into();
+        host.enabled = false;
+        assert!(
+            remote_terminal_argv(&host, &session, RemoteTerminalAction::Attach).is_err(),
+            "disabled host refused"
+        );
+    }
+
+    // S-VM-11. Exit is a transport result, never an inferred remote agent exit code.
+    // Proposed pure seam: remote_terminal_exit_state(HostKind, Option<i32>) -> SessionState.
+    #[test]
+    fn ssh_255_is_disconnected() {
+        use crate::model::HostKind;
+        for (host, code, expected) in [
+            (HostKind::Ssh, Some(255), "disconnected"),
+            (HostKind::Ssh, Some(0), "exited"),
+            (HostKind::Wsl, Some(1), "disconnected"),
+            (HostKind::Wsl, Some(0xC000013Au32 as i32), "disconnected"),
+            (HostKind::Wsl, Some(0), "exited"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(remote_terminal_exit_state(host, code)).unwrap(),
+                expected
+            );
+        }
+    }
 
     // S-TEAM-12: a Codex terminal that has sent an OSC 7501 state is not judged by the quiet of its output any more;
     // a Codex terminal that has not, and any other terminal that prints the same bytes, still are

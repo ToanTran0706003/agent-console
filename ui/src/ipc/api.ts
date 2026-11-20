@@ -207,6 +207,8 @@ export interface Api {
   sessionSleep(id: string): Promise<Session>;
   /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */
   sessionWake(id: string): Promise<Session>;
+  sessionReconnect(id: string): Promise<void>;
+  hostQuickTerminal(id: string, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
   repoBranches(repoId: string, hostId?: string): Promise<string[]>;
   /**
@@ -227,7 +229,7 @@ export interface Api {
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
    * `onData` gets the output so far, then everything the PTY prints, until the next `ptyOpen` of the session replaces it.
    */
-  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void): Promise<void>;
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart?: boolean): Promise<void>;
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;

@@ -118,7 +118,7 @@ export function TerminalView(props: { session: Session }) {
   const attached = useRef<{
     term: Terminal;
     fit(): void;
-    open(): Promise<void>;
+    open(restart?: boolean): Promise<void>;
     find(query: string, previous?: boolean, incremental?: boolean): void;
     clearFind(): void;
     refreshFindTheme(): void;
@@ -131,6 +131,7 @@ export function TerminalView(props: { session: Session }) {
   // the exit the user restarted over: a later exit is another item, so the banner can come back
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
+  const previousState = useRef(session.state);
 
   useEffect(() => {
     const el = host.current!;
@@ -188,12 +189,12 @@ export function TerminalView(props: { session: Session }) {
     let resizeTimer: number | undefined;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
     const write = (data: string) => void api.ptyWrite(id, data).catch(() => {});
-    const open = () => {
+    const open = (restart = false) => {
       const { cols, rows } = term;
       return api
         .ptyOpen(id, cols, rows, data => {
           if (live) term.write(data);
-        })
+        }, restart)
         .then(
           () => {
             // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
@@ -402,6 +403,17 @@ export function TerminalView(props: { session: Session }) {
   }, [api, id]);
 
   useEffect(() => {
+    const before = previousState.current;
+    previousState.current = session.state;
+    // Reconnect can finish while this offline view remains mounted. Subscribe to the explicit new attachment.
+    const remote = session.host_id !== "local" && /^\/(?!\/)/.test(session.worktree?.path ?? "");
+    if ((before === "disconnected" || (remote && ["sleeping", "exited", "error"].includes(before)))
+      && (session.state === "starting" || session.state === "waiting_input")) {
+      void attached.current?.open();
+    }
+  }, [session.state, session.host_id, session.worktree?.path]);
+
+  useEffect(() => {
     const instance = attached.current;
     if (!instance || applied.current === settings) return;
     applied.current = settings;
@@ -447,7 +459,7 @@ export function TerminalView(props: { session: Session }) {
     setRestartedOver(exit.seq);
     // a clean screen, and no mode (mouse, alternate screen) left on by the program that died
     attached.current?.term.reset();
-    void attached.current?.open();
+    void attached.current?.open(true);
     // the click left the focus on the button, and the next thing to do is type into the new shell
     attached.current?.term.focus();
   }

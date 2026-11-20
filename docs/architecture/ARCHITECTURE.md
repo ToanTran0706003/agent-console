@@ -683,6 +683,12 @@ The fields of `HostState`, `Virt`, `WslConfig`, `DockerInfo` (with `DockerContai
 
 Remote hosts (CEO ruling B in `docs/plans/M11-vm-resources.md`): `hosts_add_ssh(alias) -> Host`, `hosts_add_docker(container) -> Host`, `host_update(id, patch) -> Host`, `host_remove(id) -> ()`, `ssh_aliases() -> Vec<String>`, `host_preflight(id) -> Preflight`, `host_ports(id) -> Vec<ListeningPort>`, `port_forward(id, port) -> u16`, `port_forward_stop(id, port) -> ()`, `host_open_vscode(id, path) -> ()`, `session_reconnect(id) -> ()`.
 
+T18 also exposes `host_quick_terminal(id, cols, rows, on_data: Channel<PtyChunk>) -> String`, returning an ephemeral
+PTY key. Api (`hostQuickTerminal`), Tauri and FakeApi support it. Output streams through `on_data`; existing `pty_write`,
+`pty_resize` and `pty_kill` accept the key. This opens a direct interactive shell at the validated host work root, with no
+durable Session, worktree or tmux server. T22 owns the host-panel renderer and controls, along with the create host picker,
+host chip and reconnect controls. The backend reconnect IPC is available; viewing a remote terminal alone stays offline.
+
 Repository mappings: `host_repo_path(id, repo_id) -> Option<String>` and
 `host_set_repo_path(id, repo_id, path: Option<String>) -> ()` (null clears the mapping).
 `repo_branches(repo_id, host_id: Option<String>) -> Vec<String>` uses the local repository when
@@ -699,6 +705,21 @@ No new event: the UI pulls every 5 s, only while visible (`window-visible` + `do
 - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -- alias <each arg single-quoted>`. The subprocess owns its connection and exits with code 255 after 30 seconds of link silence. SSH hosts must use a POSIX login shell (sh/bash/dash/zsh); words containing a backslash are refused.
 - A host target (SSH alias, container name) must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`.
 - The probe script is a constant; user or agent text is never spliced into a script.
+
+Remote Terminal lifecycle (T18):
+- Each durable session uses a tmux session named `ac-<last8>` (last eight hexadecimal digits of its UUID) and an isolated
+  socket named `ac-<full-session-UUID>`. Every tmux operation selects that socket and uses an exact session target;
+  a new server ignores user tmux configuration. Launch checks preflight and persisted ownership before creating and
+  attaching the workload. Reconnect checks existence and attaches only; it never creates a replacement workload.
+- `worktrees.remote_repo_path` persists ownership of remote worktrees. Recovery uses this marker rather than a host
+  label: owned remote sessions become `disconnected` and never auto-attach. SSH exit 255 means disconnected.
+- Remote deletion stops the owned workload before removing its worktree, requires the expected worktree path under
+  `work_root` and retains the remote Git confinement guards. Host removal refuses references from sessions or repository
+  mappings; changing `work_root` is refused while persisted remote worktrees use it. Host updates and launches are fenced
+  against each other, and deletion is fenced against shutdown.
+- Shutdown closes local transports and jobs only, without remote tmux cleanup; the durable remote workload stays alive.
+  Quick-terminal transports are ephemeral and close with the app. T18 has no live-host verification; real WSL/SSH/Docker
+  verification remains for T24, and the remaining renderer work is T22.
 
 ## 14. AI meeting room (S-MEET-*, decided 2026-11-20)
 

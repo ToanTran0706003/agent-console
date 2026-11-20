@@ -263,7 +263,7 @@ impl HostService {
         Ok(hosts)
     }
 
-    pub(crate) fn get(&self, id: &str) -> Result<Host> {
+    pub fn get(&self, id: &str) -> Result<Host> {
         let row = self
             .db
             .conn()
@@ -327,6 +327,10 @@ impl HostService {
     /// it: it is checked before anything is written, and written by one statement. Switching a host off also ends its
     /// port forwards (M11-T19).
     pub fn update(&self, id: &str, patch: HostPatch) -> Result<Host> {
+        let operation = self.db.host_operation(id);
+        let _operation = operation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let HostPatch { enabled, work_root } = patch;
         if let Some(Some(folder)) = &work_root {
             if !valid_work_root(folder) {
@@ -369,6 +373,10 @@ impl HostService {
 
     /// Removes host configuration only. Related sessions and project mappings keep their host.
     pub fn remove(&self, id: &str) -> Result<()> {
+        let operation = self.db.host_operation(id);
+        let _operation = operation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let conn = self.db.conn();
         let kind: String = conn
             .query_row("SELECT kind FROM hosts WHERE id = ?1", [id], |row| {

@@ -126,6 +126,12 @@ pub async fn session_wake(app: AppHandle, id: String) -> Result<Session, String>
     blocking(move || core.wake_session(&id)).await
 }
 
+#[tauri::command]
+pub async fn session_reconnect(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal.reconnect(&core.sessions.get(&id)?)).await
+}
+
 /// What `session_create` would do about the branch of this input, for the Create dialog's "Branch for this worktree" choice.
 /// Reads git (`for-each-ref`, `worktree list`): off the async workers.
 #[tauri::command]

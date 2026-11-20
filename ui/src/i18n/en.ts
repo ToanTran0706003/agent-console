@@ -185,6 +185,7 @@ export const en = {
   "state.done": "Done",
   "state.sleeping": "Sleeping",
   "state.exited": "Exited",
+  "state.disconnected": "Disconnected",
   "workStatus.todo": "Todo",
   "workStatus.in_progress": "In progress",
   "workStatus.in_review": "In review",

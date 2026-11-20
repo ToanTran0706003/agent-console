@@ -34,7 +34,20 @@ pub(crate) fn recover_after_restart(
                     | SessionState::NeedsPermission
                     | SessionState::Starting
                     | SessionState::WaitingInput,
-                ) => SessionState::Exited,
+                ) => {
+                    let owned = session
+                        .worktree
+                        .as_ref()
+                        .map(|worktree| queries::worktree_remote_repo(&tx, &worktree.id))
+                        .transpose()?
+                        .flatten()
+                        .is_some();
+                    if owned {
+                        SessionState::Disconnected
+                    } else {
+                        SessionState::Exited
+                    }
+                }
                 _ => continue,
             };
             session.state = state;
@@ -180,4 +193,114 @@ pub(crate) fn tick(
         }
     }
     Ok(slept)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        events::RecordingSink, model::Session, sessions::runtime::SessionRuntime, Core, Result,
+    };
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct LaunchProbe(Mutex<Vec<String>>);
+
+    impl SessionRuntime for LaunchProbe {
+        fn start(&self, session: &Session) -> Result<()> {
+            self.0.lock().unwrap().push(session.id.clone());
+            Err(crate::CoreError::Process(
+                "unexpected recovery launch".into(),
+            ))
+        }
+        fn stop(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn is_running(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    // S-VM-11: persisted T17 ownership, not the host label, decides recovery.
+    // Core::open_with_runtime runs the real startup recovery against a temp SQLite DB;
+    // LaunchProbe replaces every runtime start, so no host/agent can be contacted.
+    #[test]
+    fn restart_never_reattaches() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = Arc::new(LaunchProbe::default());
+        let core =
+            Core::open_with_runtime(dir.path(), RecordingSink::new(), launch.clone()).unwrap();
+        core.settings
+            .set(
+                serde_json::from_value(serde_json::json!({
+                    "worktree": { "auto_resume_on_restart": true }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        core.db
+            .conn()
+            .execute_batch(
+                "INSERT INTO projects(id,name,root_path,kind,color,created_at)
+             VALUES ('p','Fixture','C:/fixture','repo','blue','now');
+             INSERT INTO repos(id,project_id,name,path,default_branch)
+             VALUES ('r','p','Fixture','C:/fixture','main');
+             INSERT INTO hosts(id,kind,name,target,enabled,work_root)
+             VALUES ('ssh:fixture','ssh','Fixture','fixture',1,'/srv/work');",
+            )
+            .unwrap();
+        for (index, state) in ["starting", "working", "needs_permission", "waiting_input"]
+            .into_iter()
+            .enumerate()
+        {
+            for owned in [false, true] {
+                let id = format!(
+                    "019a9c20-1234-7000-8000-{:012x}",
+                    index * 2 + usize::from(owned)
+                );
+                let path = if owned {
+                    format!("/srv/work/ac-wt-{id}")
+                } else {
+                    format!("C:/fixture/{id}")
+                };
+                let remote_repo: Option<&str> = owned.then_some("/srv/repo");
+                core.db.conn().execute(
+                    "INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path)
+                     VALUES (?1,'r',?2,?1,'main','now',?3)",
+                    rusqlite::params![id, path, remote_repo],
+                ).unwrap();
+                core.db.conn().execute(
+                    "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+                     VALUES (?1,'p',?1,'ssh:fixture','Fixture','triton','blank','terminal',?2,'now','now')",
+                    rusqlite::params![id, state],
+                ).unwrap();
+            }
+        }
+        drop(core);
+        // Open twice: recovery is persisted and idempotent, even with auto-resume on.
+        for _ in 0..2 {
+            let reopened =
+                Core::open_with_runtime(dir.path(), RecordingSink::new(), launch.clone()).unwrap();
+            assert!(
+                launch.0.lock().unwrap().is_empty(),
+                "startup must never call the host launch callback"
+            );
+            let sessions = reopened.sessions.list().unwrap();
+            assert_eq!(sessions.len(), 8);
+            for session in sessions {
+                let owned: bool = reopened
+                    .db
+                    .conn()
+                    .query_row(
+                        "SELECT remote_repo_path IS NOT NULL FROM worktrees WHERE id=?1",
+                        [&session.id],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    serde_json::to_value(session.state).unwrap(),
+                    if owned { "disconnected" } else { "exited" }
+                );
+            }
+        }
+    }
 }
