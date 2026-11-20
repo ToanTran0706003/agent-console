@@ -12,6 +12,7 @@ import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useMonitor, useMonitorPolling } from "../../state/monitor";
 import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
@@ -57,6 +58,13 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const filtered = useUi(s => s.hostFilter);
   const agentSelect = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
+  useMonitorPolling();
+  const alerts = useMonitor(s => s.local?.alerts.join(",") ?? "");
+  const resourceWarning = alerts !== "";
+  const [resourceArmed, setResourceArmed] = useState(false);
+  useEffect(() => {
+    if (!resourceWarning) setResourceArmed(false);
+  }, [resourceWarning]);
 
   // A choice the user has made is kept here; until then the form shows what the settings and the data say,
   // so settings or lists that arrive late still apply.
@@ -210,6 +218,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   async function submit() {
     if (inFlight.current || !project || blocked || cliBlocked) return;
+    if (resourceWarning && !resourceArmed) {
+      setResourceArmed(true);
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -241,6 +253,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   // Ctrl+Enter anywhere in the dialog. React hands it the keys of the portal's content (not of a dialog stacked on top).
   function onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Enter" && e.repeat) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !composing(e)) {
       e.preventDefault();
       void submit();
@@ -256,6 +272,13 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const footer = (
     <div className="cw-foot">
+      <div className="cw-warn" role="status">{resourceWarning ? <>
+        <Icon name="alert" size={14} />
+        <div>
+          <div>{t("vm11.warning")}</div>
+          {alerts.split(",").map(alert => <div key={alert}>{t(`monitor.reason.${alert}`)}</div>)}
+        </div>
+      </> : null}</div>
       {error ? (
         <div className="modal-error" role="alert">
           <Icon name="alert" size={16} />{error}
@@ -263,7 +286,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       ) : null}
       <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked} onClick={() => void submit()}>
         <Icon name="plus" size={16} />
-        {busy ? t("create.creating") : t("create.submit")}
+        {busy ? t("create.creating") : resourceWarning && resourceArmed ? t("vm11.createAnyway") : t("create.submit")}
         <kbd className="kbd" aria-hidden="true">Ctrl Enter</kbd>
       </button>
     </div>
@@ -350,7 +373,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               onChange={e => setText(e.target.value)}
               onKeyDown={e => {
                 // Enter goes on to the Agent picker (Orca), it does not submit
-                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !composing(e)) {
+                if (e.key === "Enter" && !e.repeat && !e.ctrlKey && !e.metaKey && !composing(e)) {
                   e.preventDefault();
                   agentSelect.current?.focus();
                 }
@@ -482,7 +505,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 }}
                 onKeyDown={e => {
                   // Enter on the Agent picker creates (Orca)
-                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !composing(e)) {
+                  if (e.key === "Enter" && !e.repeat && !e.ctrlKey && !e.metaKey && !composing(e)) {
                     e.preventDefault();
                     void submit();
                   }
