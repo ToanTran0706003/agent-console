@@ -463,8 +463,8 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 **Behaviour (S-VM-4):** the session's CPU % and RAM over its whole process tree, in Details (and in the host panel). A remote
 session shows "—".
 
-- [ ] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
-- [ ] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
+- [x] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
+- [x] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
 
 ### Task M11-T11 (U): Low-resource warning in the create dialog, two presses
 

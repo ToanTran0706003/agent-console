@@ -6,6 +6,8 @@ import { useState } from "react";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { HostPanel } from "./HostPanel";
+import { useSessions } from "../../state/sessions";
+import { useMonitor } from "../../state/monitor";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -13,6 +15,56 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const flush = () => act(async () => { await Promise.resolve(); });
+
+// S-VM-3
+test("top sessions use store titles, sort by RAM, exclude other hosts and missing sessions, and cap at five", async () => {
+  const api = new FakeApi();
+  const base = api.sessions[0]!;
+  const sizes = [100, 500, 300, 600, 200, 400, 9999];
+  api.seed.monitorSessions = sizes.map((ram_mb, i) => ({ session_id: `usage-${i}`, ram_mb, cpu_pct: i + 0.6, processes: 1 }));
+  api.seed.monitorSessions.push({ session_id: "deleted", ram_mb: 99999, cpu_pct: 99, processes: 1 });
+  renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
+  act(() => sizes.forEach((_, i) => useSessions.getState().upsert({ ...base, id: `usage-${i}`, title: `Store title ${i}`, host_id: i === 6 ? "wsl:Ubuntu" : "local" })));
+  await flush();
+  const list = screen.getByRole("list", { name: "Phiên dùng nhiều RAM nhất" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows).toHaveLength(5);
+  expect(rows.map(row => row.textContent)).toEqual([
+    "Store title 3RAM 600 MB · CPU 4%", "Store title 1RAM 500 MB · CPU 2%",
+    "Store title 5RAM 400 MB · CPU 6%", "Store title 2RAM 300 MB · CPU 3%",
+    "Store title 4RAM 200 MB · CPU 5%",
+  ]);
+  act(() => useSessions.getState().upsert({ ...base, id: "usage-3", host_id: "local", title: "Renamed in store" }));
+  expect(rows[0]).toHaveTextContent("Renamed in store");
+});
+
+// S-VM-3
+test("empty local usage shows a short empty state", async () => {
+  const api = new FakeApi();
+  api.seed.monitorSessions = [];
+  renderWithApi(<HostPanel hostId="local" name="Desktop" onClose={() => {}} />, api);
+  await flush();
+  expect(screen.getByText("Chưa có số liệu tài nguyên của phiên.")).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Phiên dùng nhiều RAM nhất" })).toBeNull();
+});
+
+// S-VM-3
+test("remote host has no top sessions section", async () => {
+  const api = new FakeApi();
+  const hostId = "wsl:Ubuntu-22.04";
+  api.seed.monitorSnapshots = [{ ...api.seed.monitorSnapshots[0]!, host_id: hostId, state: "running" }];
+  api.seed.monitorSessions = [{ session_id: "remote", ram_mb: 512, cpu_pct: 10, processes: 1 }];
+  renderWithApi(<HostPanel hostId={hostId} name="Ubuntu" onClose={() => {}} />, api);
+  act(() => {
+    useSessions.getState().upsert({ ...api.sessions[0]!, id: "remote", host_id: hostId });
+    useMonitor.setState({ sessions: { remote: api.seed.monitorSessions[0]! } });
+  });
+  await flush();
+  expect(screen.getByRole("heading", { name: "Ổ đĩa (trống / tổng)" })).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Phiên dùng nhiều RAM nhất" })).toBeNull();
+  expect(screen.queryByText("Phiên dùng nhiều RAM nhất")).toBeNull();
+  expect(screen.queryByText("Chưa có số liệu tài nguyên của phiên.")).toBeNull();
+});
 
 // S-VM-3
 test("per-core bars, all disks, rates, uptime, local info and history on open", async () => {
