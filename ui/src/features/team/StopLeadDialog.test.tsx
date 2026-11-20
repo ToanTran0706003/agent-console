@@ -110,7 +110,7 @@ test.each(["header", "menu"])("stop_dialog_escape_and_x_cancel_everything: %s", 
     const before = useSessions.getState().byId["s-wait"]!.state;
     await openStop(view, route);
     if (action === "escape") await view.user.keyboard("{Escape}");
-    else await view.user.click(screen.getByRole("button", { name: "Đóng", exact: true }));
+    else await view.user.click(screen.getByRole("button", { name: "Đóng" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     for (const name of ["teamStopAll", "sessionSleep", "sessionStop"]) expect(calls(view.api, name)).toEqual([]);
     expect(useSessions.getState().byId["s-wait"]!.state).toBe(before);
@@ -232,10 +232,10 @@ test("stop_dialog_a11y_and_english", async () => {
   const description = document.getElementById(dialog.getAttribute("aria-describedby")!)!;
   expect(description).toHaveTextContent("Các worker đang chạy sẽ dừng cùng phiên chính. Chọn Không để chỉ dừng phiên chính.");
   expect(dialog).toHaveAccessibleDescription(description.textContent!);
-  for (const name of ["Có", "Không", "Đóng"]) expect(within(dialog).getByRole("button", { name, exact: true })).toBeInTheDocument();
+  for (const name of ["Có", "Không", "Đóng"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
   const ids = [...document.querySelectorAll("[id]")].map(el => el.id); expect(new Set(ids).size).toBe(ids.length);
   act(() => setLanguage("en")); expect(dialog).toHaveAccessibleName("Stop 2 workers too?");
   expect(dialog).toHaveAccessibleDescription("Running workers stop with the main session. Choose No to stop only the main session.");
-  for (const name of ["Yes", "No", "Close"]) expect(within(dialog).getByRole("button", { name, exact: true })).toBeInTheDocument();
+  for (const name of ["Yes", "No", "Close"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
   expect(nativeConfirm).not.toHaveBeenCalled();
 });

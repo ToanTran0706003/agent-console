@@ -7,11 +7,13 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
+import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { BUSY, SleepConfirm } from "./SleepConfirm";
 import { flash } from "../../ui/flash";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { EditDetails } from "./EditDetails";
 import { workStatusKey } from "./status";
@@ -22,6 +24,11 @@ export const CAN_SLEEP: SessionState[] = ["starting", "working", "needs_permissi
 const CAN_WAKE: SessionState[] = ["sleeping", "exited"];
 /** A turn is in flight: sleeping now stops it. */
 
+/** The workers that stopping the team ends (S-TEAM-9): the lead's own worker sessions that can be put to sleep. A queued worker is no session yet. */
+export function runningWorkers(byId: Record<string, Session>, leadId: string): Session[] {
+  return Object.values(byId).filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && CAN_SLEEP.includes(s.state));
+}
+
 /**
  * The right-click menu of a session card (S-SB-7), opened at (x, y) and closed with `onClose`. Edit details… and
  * Delete… leave the menu and open their own dialog, which takes over until it closes; only then is `onClose` called.
@@ -31,8 +38,9 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
   const t = useT();
   const api = useApi();
   const [menuOpen, setMenuOpen] = useState(true);
-  const [dialog, setDialog] = useState<"edit" | "delete" | "sleep" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "delete" | "sleep" | "stop" | null>(null);
   const general = useSettings(s => s.settings?.general) ?? SETTINGS_BLOCK_DEFAULTS.general;
+  const workers = useSessions(s => runningWorkers(s.byId, session.id).length);
   // an item that opens a dialog closes the menu, but the menu's owner must not be told yet
   const opening = useRef(false);
   // the card the menu belongs to: Esc gives the focus back to it
@@ -100,8 +108,10 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     { kind: "sep" },
     ...(CAN_SLEEP.includes(session.state)
       ? [{ kind: "item", label: t("menu.sleep"), icon: "moon", onSelect: () => {
+          // S-TEAM-9: a lead with running workers asks about them, and that one question replaces the next
+          if (workers > 0) { opening.current = true; setDialog("stop"); }
           // S-SE-10: stopping a turn in flight asks first (Settings › General), an idle agent sleeps at once
-          if (general.confirm_close_running && BUSY.includes(session.state)) { opening.current = true; setDialog("sleep"); }
+          else if (general.confirm_close_running && BUSY.includes(session.state)) { opening.current = true; setDialog("sleep"); }
           else void api.sessionSleep(session.id).catch(fail);
         } } satisfies MenuItem]
       : CAN_WAKE.includes(session.state)
@@ -141,6 +151,7 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       {dialog === "edit" ? <EditDetails session={session} onClose={onClose} /> : null}
       {dialog === "delete" ? <DeleteSessionDialog session={session} onClose={onClose} /> : null}
       {dialog === "sleep" ? <SleepConfirm onClose={onClose} onConfirm={() => { void api.sessionSleep(session.id).catch(fail); }} /> : null}
+      {dialog === "stop" ? <StopLeadDialog n={workers} onClose={onClose} onChoose={stopWorkers => { void sleepLead(api, session.id, stopWorkers).catch(fail); }} /> : null}
     </>
   );
 }

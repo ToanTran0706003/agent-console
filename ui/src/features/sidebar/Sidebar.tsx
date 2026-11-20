@@ -22,8 +22,9 @@ import { EditDetails } from "./EditDetails";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
-import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
+import { CAN_SLEEP, SessionMenu, runningWorkers } from "./SessionMenu";
 import { BUSY, SleepConfirm } from "./SleepConfirm";
+import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { needsYou, workStatusKey } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
@@ -94,6 +95,8 @@ export function Sidebar() {
   const keyboardFocus = useRef<{ dialog: KeyboardDialog; cards: HTMLButtonElement[]; deletedIds: string[] } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [sleepBatch, setSleepBatch] = useState<Session[] | null>(null);
+  // a Sleep that includes leads with running workers: the selection, and the leads to ask about
+  const [stopBatch, setStopBatch] = useState<{ sessions: Session[]; leads: string[] } | null>(null);
   const confirmRunning = useSettings(s => s.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
@@ -205,6 +208,12 @@ export function Sidebar() {
   }
 
   async function runBulk(action: "sleep" | "read", sessions: Session[]) {
+    const leads = action === "sleep" ? sessions.filter(s => runningWorkers(byId, s.id).length > 0).map(s => s.id) : [];
+    // S-TEAM-9: leads with running workers ask about them, and that one question replaces the next
+    if (leads.length) {
+      setStopBatch({ sessions, leads });
+      return;
+    }
     if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state))) {
       setSleepBatch(sessions);
       return;
@@ -212,11 +221,12 @@ export function Sidebar() {
     await executeBulk(action, sessions);
   }
 
-  async function executeBulk(action: "sleep" | "read", sessions: Session[]) {
+  /** `stopFirst`: the leads whose workers are stopped before the lead sleeps; a lead whose stop fails stays running and counts as a failure. */
+  async function executeBulk(action: "sleep" | "read", sessions: Session[], stopFirst = new Set<string>()) {
     const ids = sessions.map(s => s.id);
     setBulkBusy(true);
     try {
-      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? api.sessionSleep(id) : api.sessionMarkRead(id)));
+      const results = await Promise.allSettled(ids.map(id => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
       if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
@@ -384,6 +394,8 @@ export function Sidebar() {
         }} />}
       {sleepBatch && <SleepConfirm runningCount={sleepBatch.filter(s => BUSY.includes(s.state)).length}
         onClose={() => setSleepBatch(null)} onConfirm={() => { void executeBulk("sleep", sleepBatch); }} />}
+      {stopBatch && <StopLeadDialog n={stopBatch.leads.reduce((sum, id) => sum + runningWorkers(byId, id).length, 0)}
+        onClose={() => setStopBatch(null)} onChoose={stopWorkers => { void executeBulk("sleep", stopBatch.sessions, new Set(stopWorkers ? stopBatch.leads : [])); }} />}
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">
           <div className="session-bulk-heading">

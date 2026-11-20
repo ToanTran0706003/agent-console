@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { Session } from "../../bindings/Session";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { BUSY, SleepConfirm } from "../sidebar/SleepConfirm";
-import { CAN_SLEEP } from "../sidebar/SessionMenu";
+import { CAN_SLEEP, runningWorkers } from "../sidebar/SessionMenu";
+import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
@@ -33,6 +34,8 @@ export function ChatHeader(props: { session: Session }) {
   const defaultAgent = useSettings(x => x.settings?.default_agent) ?? "claude";
   const confirmRunning = useSettings(x => x.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const [confirmSleep, setConfirmSleep] = useState<Session | null>(null);
+  const [askWorkers, setAskWorkers] = useState(false);
+  const workers = useSessions(x => runningWorkers(x.byId, s.id).length);
   const confirmedSession = useSessions(x => confirmSleep ? x.byId[confirmSleep.id] : undefined)
     ?? (confirmSleep?.id === s.id ? s : confirmSleep);
   useEffect(() => {
@@ -41,6 +44,8 @@ export function ChatHeader(props: { session: Session }) {
   const worktree = s.worktree;
   // a running agent can be put to sleep; one that is not running (asleep, exited, failed) can be woken. Starting and done offer neither.
   const sleeps = s.state === "working" || s.state === "needs_permission" || s.state === "waiting_input";
+  // the question about the workers goes with the Sleep button: once that is gone, so is the question
+  useEffect(() => { if (!sleeps) setAskWorkers(false); }, [sleeps]);
   const wakes = s.state === "sleeping" || s.state === "exited" || s.state === "error";
   const restLabel = sleeps ? "header.sleep" : s.state === "sleeping" ? "header.wake" : "a2a.restart";
   const rest = () =>
@@ -79,7 +84,9 @@ export function ChatHeader(props: { session: Session }) {
       {sleeps || wakes ? (
         <Tooltip content={t(restLabel)}>
         <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(restLabel)} onClick={() => {
-          if (sleeps && confirmRunning && BUSY.includes(s.state)) setConfirmSleep(s);
+          // S-TEAM-9: a lead with running workers asks about them, and that one question replaces the next
+          if (sleeps && workers > 0) setAskWorkers(true);
+          else if (sleeps && confirmRunning && BUSY.includes(s.state)) setConfirmSleep(s);
           else void rest();
         }}>
           <Icon name={sleeps ? "moon" : s.state === "sleeping" ? "play" : "refresh"} size={16} />
@@ -95,6 +102,9 @@ export function ChatHeader(props: { session: Session }) {
       </Tooltip>
       {confirmSleep && confirmedSession && CAN_SLEEP.includes(confirmedSession.state) ? <SleepConfirm onClose={() => setConfirmSleep(null)} onConfirm={() => {
         void api.sessionSleep(confirmSleep.id).then(session => useSessions.getState().upsert(session), e => flash(errorText(e)));
+      }} /> : null}
+      {askWorkers && sleeps ? <StopLeadDialog n={workers} onClose={() => setAskWorkers(false)} onChoose={stopWorkers => {
+        void sleepLead(api, s.id, stopWorkers).then(session => useSessions.getState().upsert(session), e => flash(errorText(e)));
       }} /> : null}
     </header>
   );
