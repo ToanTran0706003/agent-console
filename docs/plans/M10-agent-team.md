@@ -841,13 +841,13 @@ Event `team-changed: TeamView`. TS:
   - Done: dimmed.
 - **Permission on a worker tile:** Allow/Deny inline only when `!risky`; otherwise "Mở để xác nhận".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-9` `limit_line_and_stop_all_two_step`;
   - `// S-TEAM-11` `failed_worker_card_retry_switch_skip`;
   - `// S-TEAM-10` `stopped_by_app_close_tile_offers_resume`;
   - `queued_tile_shows_position`;
   - `risky_tile_has_no_allow`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T18 (U): Spawn requests in the queue; stopping the lead
 

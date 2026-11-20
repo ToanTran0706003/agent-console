@@ -134,7 +134,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [x] M10-T14 `TeamService`: phiên chính Chat, xin phép tạo worker, hàng chờ, tạo, dừng
 - [x] M10-T15 send/wait/status/stop, ngân sách token, worker xong thì tắt process
 - [x] M10-T16 Lệnh IPC nhóm + sự kiện `team-changed` + FakeApi
-- [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
+- [x] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
 - [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
 - [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
 - [x] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)

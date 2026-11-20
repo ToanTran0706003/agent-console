@@ -14,6 +14,7 @@ export function TeamStrip({ members, chips, sessions, tasks, peeks, taskTimes, o
     {members.length ? members.map((member, index) => {
       const task = member.taskId ? tasks.find(b => b.id === member.taskId) : undefined;
       return <TeamTile key={member.key} member={member} index={index} task={task}
+        session={member.sessionId ? sessions[member.sessionId] : undefined}
         peek={member.sessionId ? peeks[member.sessionId] : undefined}
         updatedAt={task ? taskTimes[task.latestSeq] : member.sessionId ? sessions[member.sessionId]?.updated_at : undefined}
         onSelect={() => onSelect(member)} />;
