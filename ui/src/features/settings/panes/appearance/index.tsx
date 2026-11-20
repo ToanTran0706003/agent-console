@@ -70,6 +70,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
       {row("statusbar.usage", "settings.u.usage", <Segmented label={t("settings.u.usage")} value={statusbar.usage_display} options={(["used", "remaining"] as const).map(value => ({ value, label: t(`settings.u.${value}`) }))} onChange={usage_display => void saveStatusbar("statusbar.usage", { usage_display })} />)}
       {row("statusbar.claude", "settings.u.claude", <Switch id="statusbar.claude" aria-label={t("settings.u.claude")} checked={statusbar.show_claude} onCheckedChange={show_claude => void saveStatusbar("statusbar.claude", { show_claude })} />)}
       {row("statusbar.codex", "settings.u.codex", <Switch id="statusbar.codex" aria-label={t("settings.u.codex")} checked={statusbar.show_codex} onCheckedChange={show_codex => void saveStatusbar("statusbar.codex", { show_codex })} />)}
+      {row("statusbar.monitor", "settings.vm08.monitor", <Switch id="statusbar.monitor" aria-label={t("settings.vm08.monitor")} checked={statusbar.show_monitor} onCheckedChange={show_monitor => void saveStatusbar("statusbar.monitor", { show_monitor })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.cards")}>
       {row("appearance.cache", "settings.u.cache", <Switch id="appearance.cache" aria-label={t("settings.u.cache")} checked={appearance.cache_timer} onCheckedChange={cache_timer => void saveAppearance("appearance.cache", { cache_timer })} />)}
@@ -95,6 +96,7 @@ export const pane = {
     { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },
     { id: "statusbar.claude", titleKey: "settings.u.claude", descKey: "settings.u.claudeDescription", keywords: ["Claude", "status bar", "thanh trạng thái"] },
     { id: "statusbar.codex", titleKey: "settings.u.codex", descKey: "settings.u.codexDescription", keywords: ["Codex", "status bar", "thanh trạng thái"] },
+    { id: "statusbar.monitor", titleKey: "settings.vm08.monitor", descKey: "settings.vm08.monitorDescription", keywords: ["resources", "CPU", "RAM", "disk", "tài nguyên", "đĩa"] },
     { id: "appearance.cache", titleKey: "settings.u.cache", descKey: "settings.u.cacheDescription", keywords: ["cache", "timer", "bộ nhớ", "đếm ngược"] },
     { id: "appearance.ttl", titleKey: "settings.u.ttl", descKey: "settings.u.ttlDescription", keywords: ["TTL", "duration", "thời hạn", "5 phút", "1 giờ"] },
     { id: "appearance.tray", titleKey: "settings.u.tray", descKey: "settings.u.trayDescription", keywords: ["tray", "khay", "close", "đóng", "minimize", "thu nhỏ", "background", "chạy nền"] },

@@ -58,7 +58,7 @@ it("orders appearance rows by frequency and describes every row, including the c
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
     "general.theme", "general.language", "general.scale", "appearance.font", "background.image",
     "appearance.cardLayout", "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
-    "appearance.cache", "appearance.ttl", "appearance.tray",
+    "statusbar.monitor", "appearance.cache", "appearance.ttl", "appearance.tray",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
   expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
@@ -82,7 +82,8 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   await user.click(screen.getByRole("radio", { name: "Remaining" }));
   await user.click(screen.getByRole("switch", { name: "Show Claude chip" }));
   await user.click(screen.getByRole("switch", { name: "Show Codex chip" }));
-  expect(api.seed.settings.statusbar).toEqual({ usage_display: "remaining", show_claude: false, show_codex: false, show_monitor: true });
+  await user.click(screen.getByRole("switch", { name: "Machine resources" }));
+  expect(api.seed.settings.statusbar).toEqual({ usage_display: "remaining", show_claude: false, show_codex: false, show_monitor: false });
   for (const call of api.calls.filter(call => call.name === "settingsSet")) {
     const patch = call.args[0] as Record<string, object>;
     for (const key of Object.keys(patch)) expect(Object.keys(patch[key]!)).toHaveLength(key === "appearance" ? 6 : 4);
@@ -124,8 +125,8 @@ it("preserves two edits to the same block while the first save is still pending"
 // S-BG-3: seven search entries for the Background group, with bilingual keywords
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(20);
-  expect(pane.entries.slice(13).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
+  expect(pane.entries).toHaveLength(21);
+  expect(pane.entries.slice(14).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);

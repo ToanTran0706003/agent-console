@@ -14,7 +14,7 @@ use crate::ids::new_id;
 use crate::sessions::state::StateInput;
 use crate::{CoreError, Result};
 
-const BODY_LIMIT: usize = 1024 * 1024;
+pub(super) const BODY_LIMIT: usize = 1024 * 1024;
 const TOOL_INPUT_LIMIT: usize = 64 * 1024;
 const MAX_SESSION_HELD_WAITS: usize = 8;
 const MAX_HELD_WAITS: usize = 24;
@@ -622,6 +622,226 @@ mod tests {
         (core, dir, lead)
     }
 
+    /// A terminal worker of `agent` that waits for its task: in the lead's team as `w<n>`, and guarded as `deliver` does.
+    fn terminal_worker(
+        core: &Core,
+        lead: &Session,
+        agent: crate::model::AgentKind,
+        n: u32,
+    ) -> Session {
+        use crate::model::{PermissionMode, SessionMode};
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id.clone(),
+                    agent,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let mut state = core.team.lock();
+        state
+            .teams
+            .entry(lead.id.clone())
+            .or_default()
+            .workers
+            .insert(format!("w{n}"), worker.id.clone());
+        state.delivering.insert(worker.id.clone());
+        worker
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn codex_worker_working_osc_ends_delivering() {
+        use crate::model::{AgentKind, SessionState};
+        const WORKING: &[u8] = b"\x1b]7501;state=working:app=codex\x1b\\";
+        let (core, _dir, lead) = core_lead();
+        let codex = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        let claude = terminal_worker(&core, &lead, AgentKind::Claude, 2);
+        let delivering = |id: &str| core.team.lock().delivering.contains(id);
+        let state = |id: &str| core.sessions.get(id).unwrap().state;
+        let word = |at: usize| core.team.roster(&lead).unwrap()[at].word();
+
+        // Codex's start-up, before the task's CR: its states are reported, but that is not the task
+        core.terminal
+            .test_terminal_worker(&codex.id, AgentKind::Codex, false);
+        core.terminal.test_output(&codex.id, WORKING);
+        assert_eq!(state(&codex.id), SessionState::Working);
+        assert!(
+            delivering(&codex.id),
+            "a working before the CR is not the task"
+        );
+
+        // The CR is out: an idle is not the task taken up either
+        core.terminal
+            .test_terminal_worker(&codex.id, AgentKind::Codex, true);
+        core.terminal
+            .test_output(&codex.id, b"\x1b]7501;state=idle:app=codex\x1b\\");
+        assert_eq!(state(&codex.id), SessionState::WaitingInput);
+        assert!(
+            delivering(&codex.id),
+            "an idle before the first working must keep the guard"
+        );
+        assert_eq!(word(0), "running", "a guarded worker is not done");
+
+        // The first working after the CR is, however the reads are cut
+        for byte in WORKING {
+            core.terminal.test_output(&codex.id, &[*byte]);
+        }
+        assert!(!delivering(&codex.id));
+        assert_eq!(state(&codex.id), SessionState::Working);
+        assert_eq!(word(0), "running");
+
+        // Its turn: blocked, answered in the terminal, then done (the worker is done once its last words are in:
+        // `codex_worker_done_waits_for_notify`)
+        for (signal, expected) in [
+            (
+                "blocked:app=codex:kind=permission",
+                SessionState::NeedsPermission,
+            ),
+            ("working:app=codex", SessionState::Working),
+            ("done:app=codex", SessionState::Working),
+            ("idle:app=codex", SessionState::Working),
+        ] {
+            core.terminal.test_output(
+                &codex.id,
+                format!("\x1b]7501;state={signal}\x1b\\").as_bytes(),
+            );
+            assert_eq!(state(&codex.id), expected, "{signal}");
+        }
+        assert_eq!(word(0), "running");
+        core.terminal.notified(&codex.id);
+        assert_eq!(state(&codex.id), SessionState::WaitingInput);
+        assert_eq!(word(0), "done");
+
+        // A Claude terminal that prints the same bytes moves nothing
+        core.terminal
+            .test_terminal_worker(&claude.id, AgentKind::Claude, true);
+        let before = state(&claude.id);
+        core.terminal.test_output(&claude.id, WORKING);
+        assert_eq!(state(&claude.id), before);
+        assert!(delivering(&claude.id));
+    }
+
+    // S-TEAM-12: Codex's `done`/`idle` can reach the app before the `notify` that has the turn's last words. Claude's
+    // Stop hook writes the words first and the state after; a Codex worker is not done for `team_wait` or the roster
+    // before its words are in, or before the fallback.
+    #[test]
+    fn codex_worker_done_waits_for_notify() {
+        use crate::model::{AgentKind, SessionState};
+        use crate::sessions::terminal::TeamTerminalTiming;
+        use crate::team::mcp::TeamOps;
+        const WORKING: &[u8] = b"\x1b]7501;state=working:app=codex\x1b\\";
+        // a turn's end as Codex prints it: done, then idle
+        const ENDS: &[u8] =
+            b"\x1b]7501;state=done:app=codex\x1b\\\x1b]7501;state=idle:app=codex\x1b\\";
+        let turn = |text: &str| {
+            json!({"type": "agent-turn-complete", "last-assistant-message": text}).to_string()
+        };
+        let lead_live = |core: &Core, lead: &Session| {
+            core.team.lock().live.insert(lead.id.clone());
+        };
+        // `n`: a Codex worker that took its task up and whose turn ended, as far as the terminal says
+        let ended = |core: &Core, lead: &Session, n: u32| {
+            let worker = terminal_worker(core, lead, AgentKind::Codex, n);
+            core.terminal
+                .test_terminal_worker(&worker.id, AgentKind::Codex, true);
+            core.terminal.test_output(&worker.id, WORKING);
+            core.terminal.test_output(&worker.id, ENDS);
+            worker
+        };
+
+        // The words come after the end: by name
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let state = |id: &str| core.sessions.get(id).unwrap().state;
+        let worker = ended(&core, &lead, 1);
+        assert_eq!(state(&worker.id), SessionState::Working, "done, no words");
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(
+            core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
+            "running"
+        );
+        assert_eq!(
+            core.team
+                .on_notify(&worker.id, turn("Wrote hello.txt").as_bytes())
+                .status,
+            200
+        );
+        assert_eq!(state(&worker.id), SessionState::WaitingInput);
+        let done = core.team.wait(&lead.id, "w1", 0).unwrap();
+        assert_eq!(done["state"], "done");
+        assert_eq!(done["last_message"], "Wrote hello.txt");
+
+        // `any` is told once, with the words
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let worker = ended(&core, &lead, 1);
+        assert_eq!(
+            core.team.wait(&lead.id, "any", 0).unwrap()["state"],
+            "running"
+        );
+        core.team
+            .on_notify(&worker.id, turn("Wrote hello.txt").as_bytes());
+        let any = core.team.wait(&lead.id, "any", 0).unwrap();
+        assert_eq!(any["worker"], "w1");
+        assert_eq!(any["state"], "done");
+        assert_eq!(any["last_message"], "Wrote hello.txt");
+        assert_eq!(
+            core.team.wait(&lead.id, "any", 0).unwrap()["state"],
+            "running"
+        );
+
+        // No words: done without them at the fallback, and not before it
+        let (core, _dir, lead) = core_lead();
+        lead_live(&core, &lead);
+        let state = |id: &str| core.sessions.get(id).unwrap().state;
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            notify_wait: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        let slow = ended(&core, &lead, 1);
+        core.terminal.test_tick(&slow.id);
+        assert_eq!(
+            state(&slow.id),
+            SessionState::Working,
+            "the fallback is not due"
+        );
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            notify_wait: Duration::ZERO,
+            ..Default::default()
+        });
+        let fast = ended(&core, &lead, 2);
+        assert_eq!(state(&fast.id), SessionState::Working, "nothing looked yet");
+        core.terminal.test_tick(&fast.id);
+        assert_eq!(state(&fast.id), SessionState::WaitingInput);
+        let done = core.team.wait(&lead.id, "w2", 0).unwrap();
+        assert_eq!(done["state"], "done");
+        assert!(done["last_message"].is_null());
+        // the slow one's words come at last: it is done too
+        core.team.on_notify(&slow.id, turn("late").as_bytes());
+        assert_eq!(state(&slow.id), SessionState::WaitingInput);
+
+        // The working and the end in one read still take the task up, and the end waits for the words
+        let (core, _dir, lead) = core_lead();
+        let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        core.terminal
+            .test_terminal_worker(&worker.id, AgentKind::Codex, true);
+        core.terminal
+            .test_output(&worker.id, &[WORKING, ENDS].concat());
+        assert!(!core.team.lock().delivering.contains(&worker.id));
+        assert_eq!(
+            core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Working
+        );
+        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+    }
+
     #[test]
     fn worker_token_is_its_own_and_revoked_on_exit() {
         let (core, _dir, lead) = core_lead();
@@ -887,10 +1107,14 @@ mod tests {
     }
 
     async fn exchange(port: u16, token: &str, sid: &str, body: &str) -> Vec<u8> {
+        exchange_route(port, token, "hook", sid, body).await
+    }
+
+    async fn exchange_route(port: u16, token: &str, route: &str, sid: &str, body: &str) -> Vec<u8> {
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .unwrap();
-        let request = format!("POST /hook/{sid} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let request = format!("POST /{route}/{sid} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut reply = vec![];
         tokio::time::timeout(
@@ -901,6 +1125,129 @@ mod tests {
         .unwrap()
         .unwrap();
         reply
+    }
+
+    /// The `AssistantText` rows of a session's transcript, oldest first.
+    fn texts(core: &Core, id: &str) -> Vec<String> {
+        core.sessions
+            .transcript_tail(id, 100)
+            .unwrap()
+            .into_iter()
+            .filter_map(|row| match row.event {
+                AgentEvent::AssistantText { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_sets_last_message() {
+        let (core, _dir, lead) = core_lead();
+        let port = core.team.ensure_server().unwrap();
+        let token = core.team.tokens.issue(&lead.id, true);
+        let notify = |body: String| {
+            let (token, id) = (token.clone(), lead.id.clone());
+            async move { exchange_route(port, &token, "notify", &id, &body).await }
+        };
+        let last_words = || core.sessions.peek(&lead.id).unwrap().last_agent_text;
+        // Codex's JSON for a turn (hand-written: no real payload was recorded, T27 checks it live)
+        let turn = json!({"type": "agent-turn-complete", "thread-id": "t1", "turn-id": "1", "cwd": "C:/work",
+            "input-messages": ["do it"], "last-assistant-message": "Wrote hello.txt"});
+        assert!(notify(turn.to_string()).await.starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("Wrote hello.txt"));
+
+        // Not the task's turn (another type), or no message to keep (missing, null, not a string, empty or blank): ignored
+        for body in [
+            r#"{"type":"thread-title","last-assistant-message":"Create hello.txt"}"#,
+            r#"{"type":"agent-turn-complete"}"#,
+            r#"{"type":"agent-turn-complete","last-assistant-message":null}"#,
+            r#"{"last-assistant-message":42}"#,
+            r#"{"type":"agent-turn-complete","last-assistant-message":""}"#,
+            r#"{"last-assistant-message":" \n\t "}"#,
+            "{}",
+        ] {
+            assert!(
+                notify(body.into()).await.starts_with(b"HTTP/1.1 200 "),
+                "{body}"
+            );
+            assert_eq!(last_words().as_deref(), Some("Wrote hello.txt"), "{body}");
+        }
+
+        // Two POSTs that qualify (the title thread's is the first): the later one is the last words. The
+        // transcript only grows, so the earlier one stays above it.
+        assert!(notify(r#"{"last-assistant-message":"second"}"#.into())
+            .await
+            .starts_with(b"HTTP/1.1 200 "));
+        assert_eq!(last_words().as_deref(), Some("second"));
+        assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+
+        // Not JSON, or not an object: refused, and nothing is written
+        for body in ["", "{", "[]", "null", r#""text""#] {
+            assert!(
+                notify(body.into()).await.starts_with(b"HTTP/1.1 400 "),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            core.team
+                .on_notify(&lead.id, &vec![b' '; BODY_LIMIT + 1])
+                .status,
+            413
+        );
+        assert_eq!(
+            core.team
+                .on_notify("no-such-session", turn.to_string().as_bytes())
+                .status,
+            404
+        );
+        assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+
+        // A team that is closing writes nothing
+        core.team.shutdown();
+        assert_eq!(
+            core.team
+                .on_notify(&lead.id, turn.to_string().as_bytes())
+                .status,
+            503
+        );
+        assert_eq!(texts(&core, &lead.id), ["Wrote hello.txt", "second"]);
+    }
+
+    // S-TEAM-12
+    #[tokio::test]
+    async fn notify_rejects_wrong_session_token() {
+        use crate::model::AgentKind;
+        let (core, _dir, lead) = core_lead();
+        let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
+        let port = core.team.ensure_server().unwrap();
+        let lead_token = core.team.tokens.issue(&lead.id, true);
+        let worker_token = core.team.tokens.issue(&worker.id, false);
+        let body = r#"{"last-assistant-message":"from codex"}"#;
+
+        // A token writes its own session only: not another one, with that one's id in the path
+        for (token, sid) in [(&lead_token, &worker.id), (&worker_token, &lead.id)] {
+            let reply = exchange_route(port, token, "notify", sid, body).await;
+            assert!(reply.starts_with(b"HTTP/1.1 403 "));
+        }
+        // and no token that is not issued, nor a revoked one, writes any
+        let wrong = "0".repeat(64);
+        for token in [wrong.as_str(), "invalid"] {
+            let reply = exchange_route(port, token, "notify", &lead.id, body).await;
+            assert!(reply.starts_with(b"HTTP/1.1 401 "));
+        }
+        assert!(texts(&core, &lead.id).is_empty() && texts(&core, &worker.id).is_empty());
+
+        // Its own session: a worker's hook-only token reaches /notify too (Codex workers notify with it)
+        for (token, sid) in [(&worker_token, &worker.id), (&lead_token, &lead.id)] {
+            let reply = exchange_route(port, token, "notify", sid, body).await;
+            assert!(reply.starts_with(b"HTTP/1.1 200 "));
+            assert_eq!(texts(&core, sid), ["from codex"]);
+        }
+        core.team.tokens.revoke(&worker.id);
+        let reply = exchange_route(port, &worker_token, "notify", &worker.id, body).await;
+        assert!(reply.starts_with(b"HTTP/1.1 401 "));
+        assert_eq!(texts(&core, &worker.id), ["from codex"]);
     }
 
     #[tokio::test]
