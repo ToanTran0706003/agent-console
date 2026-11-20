@@ -882,6 +882,30 @@ pub(crate) mod tests {
         );
     }
 
+    // S-AC-6 (SEC, review of the spawns): an explicit path is a full path. A relative one is read against the folder of the
+    // process, a checkout's for a worker, as an empty or relative entry of PATH is: it names no program (`app_command_check`
+    // holds to the same rule).
+    #[test]
+    fn resolve_in_refuses_an_explicit_relative_path() {
+        let cwd = std::env::current_dir().unwrap();
+        let dir = tempfile::tempdir_in(&cwd).unwrap();
+        let file = dir.path().join("agent.exe");
+        std::fs::write(&file, "").unwrap();
+        let relative = file.strip_prefix(&cwd).unwrap();
+        for explicit in [
+            relative.display().to_string(),
+            format!(".{}{}", std::path::MAIN_SEPARATOR, relative.display()),
+        ] {
+            assert!(Path::new(&explicit).is_file(), "{explicit} is a file");
+            assert_eq!(resolve_in(&explicit, None, None), None, "{explicit}");
+        }
+        assert_eq!(
+            resolve_in(file.to_str().unwrap(), None, None),
+            Some(file.clone()),
+            "the same file by its full path is found"
+        );
+    }
+
     // S-AC-6
     #[cfg(windows)]
     #[test]
@@ -950,7 +974,13 @@ pub(crate) mod tests {
             assert_eq!(cmd(&path).get_program(), path.as_os_str());
             let (program, args) = pty_cli_argv(&path, &["login"]);
             if cfg!(windows) && name != "codex.exe" {
-                assert_eq!(program, "cmd.exe");
+                // SEC: by its full path (as the diagnostics start it): portable-pty looks a bare name up in every entry of
+                // PATH, an empty or relative one too, which is the folder of the app
+                let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+                    .join("System32")
+                    .join("cmd.exe");
+                assert_eq!(Path::new(&program), system);
+                assert!(system.is_file(), "the system's cmd.exe is a file");
                 assert_eq!(args, vec!["/D", "/C", path.to_str().unwrap(), "login"]);
             } else {
                 assert_eq!(program, path.to_string_lossy());
