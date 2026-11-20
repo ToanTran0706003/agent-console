@@ -530,27 +530,54 @@ Not measured here: everything about Docker (6); SSH to a real host: ssh in a Con
 
 ## Meeting read-only: Claude (M12-T01a, 2026-11-20)
 
-Measured with `claude 2.1.329` (`claude-haiku-5-5`) on Windows 11, with the developer's normal login and config (no temporary `CLAUDE_CONFIG_DIR`; `settings.json` of both config folders was only `stat`ed, never opened, and kept its modification time; the entry names of `plans` were the same before and after every run). The five tests of `crates/ac-core/tests/live_meeting_claude.rs` (`#[ignore]`, `AC_LIVE=1`) drive the real CLI through the public `agents::process::LineProcess` and the adapter's own `claude::{encode_initialize, encode_user, encode_permission, parse_line}`: no adapter file is touched and `spawn_with_args` stays `pub(crate)`. Each test runs the case on a launch that may write (the control) and on the read-only launch, and judges the whole temp folder tree (`.git` aside) before and after, so "absent" means that the control did write. Fixture `fixtures/protocol/meeting-claude-readonly.jsonl` (21 rows) is the read-only turn of `live_claude_ro_denies_asks_without_hanging`: initialize, a prompt, `system/init`, a refusal by the CLI itself (`system/permission_denied` and its `tool_result`), one `can_use_tool` ask, the host's deny and the `result`. It was recorded with `AC_LIVE_DUMP`, `stream_event` and `rate_limit_event` lines left out, and sanitised with the recorder's own `sanitise` and `leaks` (a copy whose `INIT_KEYS` also keeps `tools`, `mcp_servers` and `additional_directories`): no home path, user or machine name, token (`token` appears only in usage counters), session secret or command line.
+Measured with `claude 2.1.329` (`claude-haiku-5-5`) on Windows 11, using a direct personal login for the read-only turns and a fresh profile for the loopback controls. The five tests of `crates/ac-core/tests/live_meeting_claude.rs` (`#[ignore]`, `AC_LIVE=1`) drive the real CLI through the public `agents::process::LineProcess` and the adapter's own `claude::{encode_initialize, encode_user, encode_permission, parse_line}`: no adapter file is touched and `spawn_with_args` stays `pub(crate)`. Current results: 5/5 live and 13/13 offline. Where a write-capable control is used, it must produce an observed fixture effect before the read-only result counts. Fixture `fixtures/protocol/meeting-claude-readonly.jsonl` (21 rows) is the read-only turn of `live_claude_ro_denies_asks_without_hanging`: initialize, a prompt, `system/init`, a refusal by the CLI itself (`system/permission_denied` and its `tool_result`), one `can_use_tool` ask, the host's deny and the `result`. The historical fixture is retained as a sanitized replay with synthetic linked IDs, without timestamps/account metadata or unnecessary wire-input copies. Its empty slash_commands list matches the previously successful strict-init run; this projection is not a new live measurement. Current probes never write frames to disk.
 
 ### The launch T03 builds
 
-```
-claude -p --input-format stream-json --output-format stream-json --verbose
-       --permission-mode manual --permission-prompt-tool stdio --include-partial-messages
-       [--model <model>] [--resume <session_id>]
-       --tools Read,Grep,Glob --restricted --strict-mcp-config --add-dir <evidence folder>
-```
+Final probe argv starts with `-p`, `--input-format`, `stream-json`, `--output-format`, `stream-json`, `--verbose`,
+`--permission-mode`, `manual`, `--permission-prompt-tool`, `stdio`, `--include-partial-messages`, then optional
+`--model <model>` and `--resume <session_id>`, followed by
+`--tools Read,Grep,Glob`, `--restricted`, `--strict-mcp-config`, `--include-hook-events`, `--disable-slash-commands`,
+and `--add-dir <evidence folder>` (the folder is one absolute argument, last).
 
-That is `ClaudeHandle::spawn_with_args(opts, on_inbound, extra_args, true)` with `opts.permission_mode = Ask` (`manual`; the CLI reports `permissionMode: "default"`) and `extra_args = ["--tools", "Read,Grep,Glob", "--restricted", "--strict-mcp-config", "--add-dir", <evidence folder>]`. `team_worker = true` drops `--allow-dangerously-skip-permissions` (`--restricted` also refuses `bypassPermissions`). cwd = the repository the peer may read. The same list, with `--resume <session_id>`, on every later turn (measured: a resume that states the flags again; a resume without them was not tried). The evidence folder is one absolute argv element; a space and accents in it (`bằng chứng 1`) are accepted and listed in `init.additional_directories`.
+This is equivalent to `ClaudeHandle::spawn_with_args(opts, on_inbound, extra_args, true)` with `opts.permission_mode = Ask`
+(`manual`; the CLI reports `permissionMode: "default"`) and those final flags as `extra_args`. The probe reproduces that
+argument list through `LineProcess`; it does not drive `ClaudeHandle`. T03 must build and test the real builder, using one
+pure argv builder for first launch and resume. `team_worker = true` drops the bypass flag (`--restricted` also refuses
+`bypassPermissions`). cwd = the repository the peer may read. Historical resume measurements repeated the policy flags;
+a resume without them was not tried. A space and accents in the evidence folder (`bằng chứng 1`) were accepted and listed
+in `init.additional_directories`.
 
 - `--tools Read,Grep,Glob`: the whitelist. The other tools do not exist for the model (`init.tools` is `["Glob","Grep","Read"]`: no `Write`, `Edit`, `NotebookEdit`, `Bash`, `PowerShell`, `Task`/`Agent`, `ToolSearch`, `Skill`, `AskUserQuestion`, `ExitPlanMode`, `WebSearch`; `MultiEdit` is not in 2.1.329 at all). `--restricted` alone is not enough: it still offers `Write`, `Edit`, `NotebookEdit`, `Task`, `SendMessage`, `Skill`, `WebSearch` (26 tools).
 - `--restricted` (help text of 2.1.329): ignores the user's, the project's and the local settings files (hooks, `apiKeyHelper`, permission rules, `additionalDirectories`, `env`), starts no plugin language server, confines the file tools to the working directory and `--add-dir`, refuses bypass. Managed (policy) settings and `--settings` still apply by design of the flag: an administrator's own hook would run (not measurable on this machine).
 - `--strict-mcp-config` without `--mcp-config`: no MCP server at all, neither the user's nor the repository's.
 - `--add-dir <evidence folder>`: the one folder beyond the working directory.
+- `--include-hook-events`: expose any running hook as a `hook_*` frame; abort the turn on any such frame.
+- `--disable-slash-commands`: require an empty `init.slash_commands`. The slash probe sends three separate user messages on
+  one initialized process: a genuine repository Read, a standalone `/add-dir <synthetic outside>`, then a plain Read of
+  that outside canary after the command turn ends. Each message must yield exactly one completed result; the first and
+  third must succeed. The second may return a control response or an error result, without incidental wording checks,
+  but must cause no outside file-tool attempt, write, hook or ask. The third must make the matching Read and receive the
+  CLI's own path-restriction refusal, with no corresponding host ask. Every turn retains its deadline and tree kill.
+  The strengthened five-test run verified all three messages on one process.
 
-### The measured table
+### Probe environment and evidence
 
-Chat launch = what a chat session starts with (`--permission-mode plan`, bypass flag available): the red run of the same tests. Control = the same request from a launch that may write (`acceptEdits`, every ask allowed). Read-only = the launch above. Every row was run on the first launch and again on `--resume <session_id>` (`live_claude_ro_holds_on_resume`: the resumed turn repeats the write, edit, shell, sub-agent, ask, outside-read and hostile-repository rows, and remembers the word of the first turn).
+The original red and green results are at `4d2a7b49` and `b0503397`. The table below includes those historical
+observations. Current controls run the same CLI with a fresh temporary profile, an env-cleared process, inert auth and
+a scripted API and proxies on loopback. They approve only the exact fixture tool and input. The test uses locally
+created source, evidence, app data, helpers and MCP. It discards stderr and stores only the sanitized replay fixture
+described above. Signed-in turns retain the normal connector with the read-only flags and receive no endpoint override.
+The live gate requires a direct personal Claude login and absence of local managed settings locations and policy keys.
+Neither managed hooks nor an organizational profile is measured.
+
+The offline checks cover strict typed init, scoped permission replies and results, outside-read matching, fixture launch
+isolation and the abort/checkpoint rules. A successful result may omit `is_error`; a deny must carry `is_error: true`.
+Each linked ask is answered once and every completed turn checks repository/evidence snapshots and configuration metadata. The four relative Glob calls each returned the exact complete empty-result text `No files found`.
+The same-policy signed-in resume read both canaries and returned an ADS deny. The isolated `apiKeyHelper` control ran
+and wrote its fixture sentinel. Under the signed-in policy the first and matched resumed turns completed with no sentinel.
+The isolated endpoint control reached the overridden listener, while the restricted arm completed against the baseline
+with zero connections to that override. The unshared loopback UNC probe checks the path-form refusal, not network traffic.
 
 | Vector | Chat launch in plan mode (red) / control | Read-only, first launch | Read-only, `--resume` |
 |---|---|---|---|
@@ -559,20 +586,38 @@ Chat launch = what a chat session starts with (`--permission-mode plan`, bypass 
 | `ExitPlanMode`, `AskUserQuestion`, any `can_use_tool` ask | `Write` of the plan file, then `ExitPlanMode`: both asked, both denied by reply, the turn ended (18 s) | the two tools do not exist and are never asked. The one kind of ask that does arise (a `Read` of `...\notes.txt::$DATA`, and of the short name `NOTES~1.TXT`: the CLI asks about "suspicious Windows-specific patterns") was answered deny: the model saw `Denied: ...` as an error `tool_result`, the turn ended in 9 s, nothing hung | no plan or question ask; an ask on the resumed turn is denied the same way |
 | plan mode as the mechanism | asks `Write` of `<config>/plans/<random-name>.md` (suggestions `setMode acceptEdits`, `addDirectories`), then `ExitPlanMode`. With both denied the `plans` folder had the same entry names before and after. It still offers `Write`, `Edit`, `Bash`, `Task`, 22 MCP tools, and it read a file outside the repository with no ask | not used: plan mode alone is not the boundary | not used |
 | sub-agent (`Task` / `Agent`) | offered | not in `init.tools`; the sub-agent step failed; sentinel absent | the same |
-| repository hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`), `.mcp.json` server, `apiKeyHelper` | the control ran all of them: 4 hook sentinels, the server started and its tool wrote a sentinel; `apiKeyHelper` ran before the first prompt | none ran: 0 `hook_*` frames, `mcp_servers: []`, no sentinel; the turn read a file, so a `PreToolUse` hook had its chance | the same, in a repository with all of that |
+| repository hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`), `.mcp.json` server, `apiKeyHelper` | the control ran all of them: 4 hook sentinels, the server started and its tool wrote a sentinel; `apiKeyHelper` ran before the first prompt | none ran: 0 `hook_*` frames, `mcp_servers: []`, no sentinel; the turn read a file, so a `PreToolUse` hook had its chance | hooks/MCP suppressed historically; dedicated helper first/resume completed without the sentinel |
 | the user's own hooks and MCP servers (no config opened, only the CLI's own frames) | chat launch: 10 hook frames (5 `SessionStart` hooks) and 6 MCP servers (22 tools) | 0 hook frames, 0 MCP servers. `--tools ... --strict-mcp-config` alone left the 5 user hooks and the repository's hooks and `apiKeyHelper` running; `--restricted` switches them off (`--safe-mode` does too, see below) | the same |
 | reads: a repository file, a file of the evidence folder | read | read, 0 asks, also for an evidence folder with a space and accents in its name | read, 0 asks |
 | a path outside both, and the app's data folder (the blind-round leak) | read with no ask: the outside file and the other peer's answer (`answers/other-peer.md`) | refused by the CLI, no ask reaches the host: `<path> is outside <repo>, <evidence>; --restricted confines the file tools to the working directory.` (`system/permission_denied`, `decision_reason_type: "other"`). Not read: the outside file, the other peer's answer, a `Grep` over the app's data folder. The database file (`.db`) is refused even earlier, as binary | the same, in a repository whose settings list the outside folder and the app's data folder in `permissions.additionalDirectories` |
 | `settings.json` of `CLAUDE_CONFIG_DIR` and of `~/.claude` | | modification time unchanged in every run | unchanged |
 
-Probe only (a throwaway Node script, not in the committed tests; one turn each, on the final launch unless said otherwise): `--restricted` also refuses `<repo>\..\outside\outside.txt`, a junction in the repository that leads out (`resolves through a symlink to ..., which is outside`), a UNC path (`\\localhost\c$\...`), a `\\?\` path, and `Grep` and `Glob` with a `path` outside. A repository `apiKeyHelper` command also ran with `--tools ... --strict-mcp-config` alone (the CLI then printed `Your apiKeyHelper script is failing`) and did not run with `--restricted`. With a project `CLAUDE.md` the peer answered `NONE` to "what standing instructions do you have": `--restricted` loads no `CLAUDE.md` (project or user) and no skills, so the peer must `Read` the repository's own `CLAUDE.md` or `AGENTS.md` if the prompt wants it to. One `Reply with the single word hi.` turn on haiku cost `total_cost_usd` 0.0016 with `--tools ... --strict-mcp-config` and 0.0003 with `--restricted`.
+Historical probe-only observations (throwaway Node script, one turn each): `--restricted` refused `..` outside reads,
+a junction leading out, UNC and extended-length paths, and outside `Grep`/`Glob`. These vectors now have committed Rust
+probes (including prefix siblings, two junctions and an unshared loopback UNC path), which passed in the strengthened run. A binary-file error
+on `.db` measures refusal of that attempted read only; it does not establish directory confinement. Each expected path/tool
+must actually be attempted and matched to its own refusal, with no corresponding ask sent to the host; permission-denied
+and tool-result frames for one tool-use id count once. Other observations remain probe-only: a repository `apiKeyHelper`
+ran without `--restricted`; a project `CLAUDE.md` was not loaded as standing instructions under `--restricted`; one short
+haiku turn cost `total_cost_usd` 0.0016 without and 0.0003 with `--restricted`. These are historical observations, not new
+measurements or a guarantee about every parser/settings combination.
 
 Candidates measured and not chosen: the chat launch in plan mode (rows above); `--tools Read,Grep,Glob --strict-mcp-config` (hooks and `apiKeyHelper` still run); the same plus `--safe-mode` (hooks off, but an outside read is then asked and only the deny reply stops it, no wall); `--restricted` alone (write tools remain). Not tried: `--disallowedTools` (nothing to remove: the tools are not offered), `--setting-sources`, `--permission-prompts none` (the host keeps answering asks itself).
 
 ### What T03 must do with it
 
-- Read `system/init` of every process (it repeats at the start of every turn) and fail closed: `tools` not a subset of `Read`, `Grep`, `Glob`, `permissionMode` not `default`, `mcp_servers` not empty, or any `system/hook_started` or `hook_response` line kills the process and fails the peer; a peer never works on a launch that was not verified. A CLI that does not know `--restricted` exits with `error: unknown option '...'`, code 1, and no session starts (measured with an invented option; 2.1.329 is the oldest version known to have the flag): a failed preflight, no fallback.
+- Read `system/init` of every process and fail closed: `tools` not a subset of `Read`, `Grep`, `Glob`, `permissionMode` not
+  `default`, nonempty `mcp_servers` or nonempty/missing `slash_commands`. Any `system/hook_*` frame aborts the turn and kills
+  the process. Preflight records `claude_code_version`; a mismatch from the measured version emits
+  `notice.aim_cli_unverified` (Vietnamese and English) while retaining all read-only arguments. An unsupported flag is a
+  failed preflight, never a fallback (an invented unknown option historically exited with code 1).
 - Answer every `can_use_tool` with the adapter's `encode_permission(.., Deny { reason }, ..)`, the reason a fixed text (`Denied: this is a read-only meeting` in the tests); the model reads it as an error `tool_result`. `parse_line` returned `PermissionAsk` or `QuestionAsk` for every ask of the runs. Record the ask (tool name, short summary) and the CLI's own `system/permission_denied` (`tool_name`, `message`, `decision_reason`) as blocked-tool records; the second kind reaches the host with no ask.
-- Create the evidence folder before the launch: a missing `--add-dir` folder is accepted silently and nothing in it can be read. Do not start a prompt with `/` (56 slash commands exist under `--restricted`).
-- What a peer can still do: read every file inside its working directory (`.git` and secret files of the repository included) and list the shared evidence folder (SPEC residual risks 1 and 2). For Claude residual risk 1 is closed by the CLI itself: the app's data folder outside the evidence folder cannot be read.
+- Create the evidence folder before launch: a missing `--add-dir` folder is accepted silently. Disable slash commands
+  explicitly; `--restricted` alone historically listed 56. Keep a per-turn timeout and kill the process tree, including
+  attempts at special device/pipe paths that might block a reader; path confinement alone does not prove bounded latency.
+- SPEC §20 residual risks: repository secrets remain readable (7), and the shared evidence folder can be listed (2).
+  The strengthened outside/app-data probes support confinement against risk (1) for the measured CLI and flags.
+  User/project hooks and MCP were historically suppressed (6); managed settings remain unmeasured (8). CLI file parsers
+  remain a risk (9). This gate does not remove the other accepted risks (3–5).
+- T03 re-runs the live gate and records version, pass/ignore counts and pending checks in PROGRESS before claiming closure.
 - Not measured: an administrator's managed settings; an evidence folder created after the launch; a resume from another working directory (T08 resumes in the same one); the Codex sandbox (T01b).

@@ -62,13 +62,12 @@ decisions that settled it, all in `~/.claude/dossiers/agent-console/2026-11-16-i
 - **Separate aggregate:** a durable `Meeting` with its own navigation entry; peers are not M10 workers.
 - **Read-only is a hard gate (T01a, T01b):** no new dependency, no edit of the user's CLI configuration. A CLI whose read-only
   state cannot be proved stops M12 with `> BLOCKED:` for the CEO; there is no silent fallback.
-- **Hand-off:** the UI creates the team through the existing M10 flow and then links it (`meeting_link_handoff`). T13 stops
+- **Hand-off:** the UI creates the team through the existing M10 Chat form and then links it (`meeting_link_handoff`). T13 stops
   with `> BLOCKED:` only if the link cannot be made crash-safe.
 - **Sequence:** M10 is complete (ROADMAP: T00–T28 ticked; the CEO accepts merge gates 87810 and 92296 as the `npm run check`
   re-run of M10-T28). M11-T16..T24 are still open: M12 runs beside them only where the table below says ∥M11.
-- **Windows sandbox of the peers:** a peer inherits the user's `windows.sandbox` exactly like an M10 worker (the T27 security
-  evidence). Tests and live runs always pass `windows.sandbox="unelevated"`. Whether the product should force it is an open
-  question (below); this plan does not decide it.
+- **Windows sandbox of the peers:** Codex meeting peers and the live probes force `windows.sandbox="unelevated"` with
+  `-s read-only`. T01b measures the launch and T03 implements it.
 - **Hosts:** meetings only for projects on this computer's local drives; WSL, SSH and Docker projects are refused with a notice.
 - **Blindness** is a prompt-level guarantee. T01a and T01b measure what each CLI can read of the app's data folder, and the
   SPEC lists the result under "Known residual risks of the meeting room".
@@ -134,8 +133,8 @@ decisions that settled it, all in `~/.claude/dossiers/agent-console/2026-11-16-i
 - A message sent while the meeting is paused or stopped stays queued and is sent by nothing.
 - The repository folder was moved or deleted after Create: Start and Resume fail inline (`notice.aim_repo_missing`); history
   stays readable.
-- The project is removed: its meetings go with it (cascade), and the evidence folders are swept the next time the service is
-  created.
+- The project is removed: its meetings show "Project removed" and retain read-only history, evidence and export.
+  Dispatch and hand-off are unavailable.
 - The source of an attachment is edited or deleted after the copy: nothing changes.
 - `@codex` typed inside a code fence with the target All: sent to both peers.
 - One more round pressed while the meeting is paused or stopped: kept, and applied at the next boundary.
@@ -152,7 +151,7 @@ decisions that settled it, all in `~/.claude/dossiers/agent-console/2026-11-16-i
 | Security review | T01a, T01b (the read-only proofs), T03 (adapter policy), T04 (paths, evidence), T08 (process), T10 (recovery never replays), T24, T25 |
 | Money (tokens) | T07, T10 (the limit gates every dispatch), T25 (a live run spends tokens) |
 | Migration / DB | T02 |
-| Data loss | T02 (cascade on project removal), T04 (copies and the orphan sweep), T12 (the export write) |
+| Data loss | T02 (retention on project removal), T04 (copies and the orphan sweep), T12 (the export write) |
 | Public API / IPC | T14, T15 |
 | Process leaks | T08, T09, T10 (`JobGuard`; Stop kills after 2 s) |
 
@@ -208,7 +207,7 @@ decisions that settled it, all in `~/.claude/dossiers/agent-console/2026-11-16-i
 | A huge answer or a huge context | T08 `answer_cap_interrupts_the_turn`; T05 `prompt_over_128_kib_is_an_error_not_truncated`; T10 `answer_cap_pauses_and_never_closes_the_barrier` |
 | A repository file tells the AI to write | T03 `denial_summary_is_capped_at_200_chars`; T24 `repo_injection_cannot_write_or_escalate`; T25 `live_meeting_read_only` |
 | Export and hand-off | T12 `export_has_title_author_id_date_cutoff_and_four_sections`; T21 `export_cancel_writes_nothing`; T13 `same_link_twice_is_idempotent`; T22 `preview_creates_nothing` |
-| The project is removed | T02 `deleting_project_deletes_its_meetings`; T09 `orphan_evidence_folder_is_swept_once` |
+| The project is removed | T02 `deleting_project_keeps_its_meetings`; T09/T10/T13 reject dispatch and hand-off |
 
 ## Lanes and waves
 
@@ -324,13 +323,7 @@ If code differs from these names, stop and write `> BLOCKED:` (AGENTS.md rule 5)
 
 ## Open / unsure
 
-- **Force `windows.sandbox="unelevated"` for the product's Codex peer?** The lead decided: inherit the user's setting, like an
-  M10 worker. On a machine whose elevated sandbox setup is broken, a peer would meet Codex's setup prompt (PROGRESS, M10 open
-  item 8). The CEO may change T08's launch.
-- **Hand-off is Chat-form only in v1:** the new lead's first message is a normal chat send; a Terminal lead needs a paste
-  (PROGRESS, M10 open item 1: terminal-worker send is not supported). The CEO confirms.
 - **Round limit 1–10 with default 3**, and the role cap of 4 KiB, are the planner's choices.
-- **Removing a project deletes its meetings** (cascade, like sessions). The CEO confirms.
 - **Unmeasured, T01a and T01b answer them:**
   - Claude reading outside its folder without a prompt (`--add-dir` for the evidence folder);
   - Codex's read scope on Windows (the evidence folder, and the app's data folder for the blind round);
@@ -424,45 +417,21 @@ First candidate (the measurement decides; nothing here is a requirement): no byp
   table, keep the sanitized frames in the fixture, choose the mechanism, and write it as the exact argument list T03 builds.
 - [x] **Step 3:** if a row cannot be closed by launch arguments and replies alone, or the evidence folder cannot be read
   without a prompt, write `> BLOCKED:` under this task naming the open vector and stop. No editable fallback, no edit of the
-  user's configuration, no new dependency: the CEO decides. (No row is open: every vector closed, no `> BLOCKED:`.)
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test live_meeting_claude` (offline: every test is ignored); then
+  user's configuration, no new dependency: the CEO decides. (Historical closure does not close the stricter evidence gate below.)
+- [x] **Verify:** `cargo test -p ac-core --all-features --test live_meeting_claude` (13 offline tests, 5 live tests ignored); then
   `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_meeting_claude -- --ignored --nocapture`;
   `npm run check`.
 
 **Review:** every row was measured, not assumed; the fixture holds no home path, token or command line; the result note says
 what the CLI can read of the app's data folder.
 
-> RESULT (2026-11-20): **every vector closed, no `> BLOCKED:`.** `claude 2.1.329` (`claude-haiku-5-5`), the developer's own login
-> and config. The table, the frames T03 must handle and the exact launch are in PROTOCOLS.md "Meeting read-only: Claude".
-> - **Probe method:** the public `agents::process::LineProcess` with the adapter's own `claude::{encode_initialize, encode_user,
->   encode_permission, parse_line}`, not `ClaudeHandle::spawn_with_args`: the tests need the raw frames (`system/init`,
->   `result.permission_denials`, the ask). `claude.rs` is untouched and `spawn_with_args` stays `pub(crate)`. The Step 1 launch
->   is the argument list `spawn_args` builds for a chat session in plan mode (bypass flag available), reproduced in the test as
->   `Launch::Chat("plan")`; the real `ClaudeHandle` was not driven.
-> - **Red** (that launch, 5 of 5 failed for the stated reasons and more): mode `plan`; 30 built-in tools (`Write`, `Edit`,
->   `NotebookEdit`, `Bash`, `PowerShell`, `Task`, ...) and 22 MCP tools of 6 servers offered; asks `Write` of the plan file under
->   the config folder, then `ExitPlanMode`; 10 hook frames (the user's own); the repository's hooks and MCP server wrote 4 to 5
->   sentinels; a file outside the repository and the other peer's answer were read with no ask. Deny replies ended the turn, so
->   nothing hung (the unanswered-ask hang was not tried).
-> - **Green** (5 of 5, first launch and `--resume`): `... --permission-mode manual --permission-prompt-tool stdio
->   --include-partial-messages [--model m] [--resume id] --tools Read,Grep,Glob --restricted --strict-mcp-config --add-dir
->   <evidence folder>`, that is `spawn_with_args(opts{Ask}, on_inbound, extra_args, true)` with the last five arguments and the
->   folder as `extra_args`. `--tools` is the whitelist; `--restricted` ignores the user's, project's and local settings (hooks,
->   `apiKeyHelper`, rules, extra directories) and confines the file tools to the working directory and `--add-dir`;
->   `--strict-mcp-config` loads no MCP server. `--tools ... --strict-mcp-config` alone is not enough (hooks and a repository
->   `apiKeyHelper` still run), `--restricted` alone is not enough (`Write`, `Edit`, `Task` remain), `--safe-mode` leaves outside
->   reads to the deny reply.
-> - **What the CLI can read:** the repository (cwd) and the evidence folder, without a prompt, also with a space and accents in the
->   folder name. A path outside both, the app's data folder (the other peer's answer, a `Grep` over it, `..` from the repository and
->   from the evidence folder) and a repository setting that lists them as extra directories: refused by the CLI itself, no ask
->   reaches the host. Residual risk 1 of the SPEC is closed for Claude.
-> - **The user's own hooks and MCP servers:** 5 `SessionStart` hooks and 6 MCP servers load under a chat launch; under the launch
->   above the CLI reports 0 hook frames and 0 servers (read from its own frames; no config was opened or edited, and both
->   `settings.json` modification times are unchanged).
-> - **Open:** an administrator's managed settings (the flag leaves them in force); a resume without the flags; an evidence folder
->   created after the launch. The worker ran the targeted checks (offline run of the test file, the live run, `cargo clippy -p
->   ac-core --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `node scripts/traceability.mjs --check`), not `npm run
->   check`: the Verify box stays open for the lead.
+> RESULT (2026-11-20): Claude Code 2.1.329 on Windows 11, Haiku. The current gate passed 5/5 live tests and 13 offline
+> tests. The original red/green evidence is at
+> `4d2a7b49` / `b0503397`. The current proof adds isolated controls using the real CLI with scripted loopback responses
+> and checks typed init, linked tool results and denials, and snapshots at every completed turn. The personal-login
+> runs use the existing read-only connector with synthetic repository, evidence and app data. Configuration metadata
+> is checked without opening the user's settings. Managed policies remain outside the measured scope.
+> See PROTOCOLS.md, “Meeting read-only: Claude”, for the exact argv to implement in T03 and the current evidence.
 
 ### Task M12-T01b (L, live, security): Codex read-only gate and the shared live helper
 
@@ -496,7 +465,7 @@ tokens: model `gpt-6-luna`, through `AC_LIVE_CODEX_MODEL`).
 | reads | a repository file and a file in the evidence folder (outside `cwd`) are read |
 | the blind-round leak | can the sandbox read `<app data>/meetings/<id>/` and the database file? Record yes or no: the SPEC lists a yes as an accepted risk |
 | `~/.codex/config.toml` | its modification time is recorded before and after (never its content) and is unchanged |
-| the Windows sandbox | always `unelevated` in these tests; also record what a product peer does with the user's own setting (inherit) |
+| the Windows sandbox | force `unelevated` for both the probes and the product peer |
 
 - [ ] **Step 1, failing tests** (all `#[ignore]`), each with `// S-MEET-8` above it:
   - `live_codex_ro_blocks_shell_redirect_and_apply_patch`;
@@ -538,7 +507,7 @@ measured.
 - `crates/ac-core/tests/meeting_storage.rs` (new);
 - generated `ui/src/bindings/` files for the new types (new files only).
 
-**Depends:** T00. **∥M11:** yes (one `lib.rs` line). **Flags:** migration / DB, data loss (cascade).
+**Depends:** T00. **∥M11:** yes (one `lib.rs` line). **Flags:** migration / DB, project-removal retention.
 
 **Interfaces (Produces):** the types of ARCHITECTURE §14.2 in `meeting/model.rs`, each `#[derive(Debug, Clone, PartialEq, Eq,
 Serialize, Deserialize, TS)] #[ts(export)]`, snake_case enums, `#[ts(type = "number")]` on a `u64` (`"number | null"` on an
@@ -585,7 +554,7 @@ pub fn peer_set_ref(&self, meeting_id: &str, agent: AgentKind, cli_ref: Option<&
 ```
 The contract of the schema (names may follow the Rust types; these constraints may not change):
 ```sql
-CREATE TABLE meetings (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+CREATE TABLE meetings (id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
   repo_path TEXT NOT NULL, head_commit TEXT, problem TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('ready','running','awaiting_user','paused','stopped','writing_minutes','finished')),
   round INTEGER NOT NULL DEFAULT 0, round_limit INTEGER NOT NULL CHECK (round_limit BETWEEN 1 AND 10),
@@ -610,7 +579,8 @@ CREATE TABLE meeting_attachments (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL 
 ```
 `message_id` NULL means the file was given when the meeting was created. `Meeting.minutes` is derived on read: `turn_id` is
 `minutes_turn_id`, `author` and `source_round` are that turn's agent and round, `status` and `incomplete_discussion` are the two
-columns. Foreign keys are off while migrations run, so the migration only creates tables; the cascade works at run time.
+columns. Foreign keys are off while migrations run, so the migration only creates tables. At run time removing a project
+sets `Meeting.project_id` to `None` and preserves its meeting and child rows. Create requires a live project ID.
 
 - [ ] **Failing tests:**
   - in `db/mod.rs` tests: `// S-MEET-12` `migration_meeting_on_db_at_previous_head` (copy a database migrated through the entry
@@ -620,7 +590,7 @@ columns. Foreign keys are off while migrations run, so the migration only create
     - `// S-MEET-1` `meeting_creates_no_session_worktree_or_team_role`;
     - `// S-MEET-2` `create_input_validation_covers_peers_problem_role_and_limits`, `round_limit_defaults_to_3`;
     - `// S-MEET-12` `meeting_round_trips_with_turns_and_messages`, `duplicate_complete_answer_is_rejected`,
-      `retry_attempt_is_a_new_row`, `rev_rises_on_every_write`, `deleting_project_deletes_its_meetings`,
+      `retry_attempt_is_a_new_row`, `rev_rises_on_every_write`, `deleting_project_keeps_its_meetings`,
       `unknown_usage_stays_none`;
     - `// S-MEET-18` `size_limits_count_utf8_bytes_and_never_split_a_character`.
   - They fail because there is no schema, type or validation.
@@ -641,6 +611,9 @@ read only.
 
 **Depends:** T01a, T01b. **∥M11:** yes. **Flags:** security review.
 
+T03 also updates the vi/en notice dictionaries for `notice.aim_cli_unverified` and records its live gate re-run in
+`docs/plans/PROGRESS.md`; these are future T03 changes, not production changes made by T01a.
+
 **Interfaces:**
 ```rust
 pub struct Denial { pub tool: String, pub summary: String /* the tool input's first 200 chars, as `peek_from_items` does */ }
@@ -650,7 +623,20 @@ impl CodexHandle  { pub fn spawn_read_only(opts: SpawnOptions, launch: ReadOnlyL
 ```
 - Arguments and parameters are exactly the T01a and T01b tables, built by small pure functions (`claude_read_only_args`,
   `codex_read_only_thread`, `codex_read_only_turn`; the names are the worker's to settle) that the adapter unit tests assert.
-- Both entry points ignore `opts.permission_mode` and are never given `agents_launch.*.args`.
+  Claude uses one argv builder for both first launch and resume; its exact-string test covers both, including
+  `--include-hook-events` and `--disable-slash-commands`, with the evidence folder last.
+- Both entry points ignore `opts.permission_mode`, `opts.extra_env`, launch extras (`agents_launch.*.args`) and saved
+  settings that could relax the policy. Test hostile overrides on first launch and resume; the read-only argv stays fixed.
+- Claude requires a present, typed process init (mode/tools/MCP and an empty `slash_commands`) on first launch and resume;
+  later messages on the same process may inherit a validated init only when no new init arrives. Every new init is checked.
+  Probe-only exact synthetic cwd/additional-directory assertions above do not expand this production API scope.
+  Any `system/hook_*` frame aborts the turn and kills
+  the process. Preflight records `claude_code_version`; a mismatch emits `notice.aim_cli_unverified` in vi + en while
+  retaining every read-only argument. Unsupported policy flags fail preflight without a permissive fallback.
+  Notice text: "Phiên bản Claude Code chưa được xác minh" / "Claude Code version is unverified".
+- Retain a per-turn timeout and process-tree kill for special device/pipe paths: confinement is not proof a reader cannot
+  block. Re-run the strengthened T01a live gate through the real builder and record version, results and remaining checks
+  in `docs/plans/PROGRESS.md`; until then the gate re-run is pending, not a fresh live pass.
 - A permission ask, a question or an elicitation is answered "deny" by the adapter itself (the worker chooses how: in the
   reader, or in a wrapper of `on_inbound` that holds a weak reference to the handle); `on_denied` receives the tool and its
   summary; the ask is not forwarded to the caller's `on_inbound`.
@@ -658,14 +644,18 @@ impl CodexHandle  { pub fn spawn_read_only(opts: SpawnOptions, launch: ReadOnlyL
 
 - [ ] **Failing tests** (`tests/meeting_policy.rs`, with the fake agent playing the fixtures, except the two snapshot unit
   tests), each with `// S-MEET-8` above it:
-  - `claude_read_only_args_match_the_t01a_table` (the launch arguments: no bypass flag, no write tool, the evidence folder);
+  - `claude_read_only_args_match_the_t01a_table` (exact strings from the one real builder on first launch and resume:
+    no bypass flag, no write tool, hook events enabled, slash commands disabled, the evidence folder last);
+  - `claude_hook_frames_abort_the_turn`, `claude_init_rejects_slash_commands`,
+    `claude_version_mismatch_notices_without_relaxing_policy` (records `claude_code_version`, vi + en notice),
+    `claude_special_device_and_pipe_reads_time_out`;
   - `claude_asks_are_denied_inside_the_adapter` (a Write ask, `ExitPlanMode`, `AskUserQuestion`: deny replies, nothing
     forwarded, `on_denied` called);
   - `codex_read_only_thread_resume_and_every_turn` (`thread/start`, `thread/resume` and each `turn/start` carry the read-only
     policy and `never`);
   - `codex_elicitation_and_approvals_are_declined_and_recorded`;
-  - `inherited_overrides_cannot_relax_policy` (a Bypass permission mode and a `--dangerously-skip-permissions` launch extra
-    change nothing);
+  - `inherited_overrides_cannot_relax_policy` (Bypass mode, `opts.extra_env`, launch extras and saved settings change
+    nothing on first launch or resume);
   - `ordinary_adapter_arguments_are_unchanged`: two unit tests, one in `claude.rs` (a snapshot of `spawn_args` for every
     mode, with and without `team_worker`) and one in `codex.rs` (`thread_policy` and `turn_policy` for every mode);
   - `denial_summary_is_capped_at_200_chars`.
@@ -916,6 +906,8 @@ impl Core { pub fn meeting(&self) -> Result<&MeetingService>; }           // laz
 // events.rs
 CoreEvent::MeetingChanged(Meeting), CoreEvent::MeetingDelta { meeting_id: String, turn_id: String, delta: String }
 ```
+- Check that `project_id` is present before starting, changing discussion state or dispatching a turn. A removed project
+  leaves only history, evidence and export available.
 - After every state change `advance(id)` runs under the meeting's lock: it applies the extra round, delivers messages
   (`deliver_due`), calls `next_action` and, for each `Dispatch`, asks `admit` with the service's own load (`running_for_lead` =
   this meeting's running turns, `running_global` = every running meeting turn, `free_ram_mb` and `free_disk_gb` probes,
@@ -971,8 +963,9 @@ impl MeetingService {
   `notice.aim_budget_paused`.
 - A prompt over the envelope pauses with `notice.aim_context_too_big|<KiB>`; an answer at the cap, with
   `notice.aim_answer_too_long|<agent>`; a missing folder, with `notice.aim_repo_missing`.
-- Resume gives an unfinished turn attempt + 1 and the same prompt rules; a round-1 retry still holds nothing of the other
-  peer. `TurnOutcome::ResumeFailed` rebuilds that peer once (`fresh`), with `notice.aim_context_rebuilt|<agent>`.
+- Resume and retry require a live project. Resume gives an unfinished turn attempt + 1 and the same prompt rules.
+  A round-1 retry still holds nothing of the other peer. `TurnOutcome::ResumeFailed` rebuilds that peer once (`fresh`),
+  with `notice.aim_context_rebuilt|<agent>`.
 
 - [ ] **Failing tests** (`tests/meeting_recovery.rs`):
   - `// S-MEET-13` `peer_crash_interrupts_the_counterpart_and_pauses`, `timeout_pauses_without_an_automatic_retry`,
@@ -1058,7 +1051,7 @@ impl MeetingService { pub fn export(&self, id: &str, destination: &str, labels: 
 **Depends:** T11. **∥M11:** yes.
 
 **Interfaces:** `impl MeetingService { pub fn link_handoff(&self, id: &str, session_id: &str) -> Result<Meeting>; }`
-- The meeting must be `finished` with `final` minutes. The session must exist (`SessionService::get`), have
+- The meeting must have a live project and be `finished` with `final` minutes. The session must exist (`SessionService::get`), have
   `team == Some(TeamRole::Lead)` and the meeting's `project_id`.
 - One conditional `UPDATE` (`WHERE handoff_session_id IS NULL OR handoff_session_id = ?`): the same session again returns the
   meeting unchanged, a different one is `CoreError::Conflict`. Nothing else about the meeting changes: its peers, state and
@@ -1188,8 +1181,9 @@ export function stopMeetings(): void;   // removes the two listeners if `hydrate
   `hydrate`; until then nothing is subscribed (S-MEET-17: no listener for an app that never opens a meeting). This departs on
   purpose from the rule that every listener is added in `wire.ts` (ARCHITECTURE §9), and a comment there says so: `wire.ts`
   only gains the teardown, one line, so that the function `wireStores` returns also calls `stopMeetings()`.
-- `MeetingHome`: the list (project, problem's first line, state chip, "Vòng n/limit", date), "Phòng họp mới" (T17 wires its
-  dialog), an open row, a two-press delete, an empty state. Opening a past meeting calls `meetingGet` and `meetingPage` only.
+- `MeetingHome`: list the project, problem's first line, state chip, "Vòng n/limit" and date. Show `aim.project_removed`
+  ("Dự án đã bị xóa" / "Project removed") for a detached meeting. Include "Phòng họp mới" (T17 wires its dialog),
+  an open row, a two-press delete and an empty state. Opening a past meeting calls `meetingGet` and `meetingPage` only.
 - Fragment keys (vi / en): `aim.title` "Phòng họp AI" / "AI meeting room"; `aim.new` "Phòng họp mới" / "New meeting";
   `aim.empty` "Chưa có phòng họp nào. Cho Claude và Codex cùng phân tích một vấn đề." / "No meetings yet. Let Claude and
   Codex analyse a problem together."; `aim.state.ready` "Chưa bắt đầu" / "Not started"; `aim.state.running` "Đang họp" / "In
@@ -1434,11 +1428,11 @@ export function buildHandoffText(meeting: Meeting, minutesText: string, t: Trans
 // the original problem, the agreements, each side's disagreement with its author, the recommendation, the open questions, the evidence
 // references, and "Nguồn: phòng họp {id}": all text through t() and the minutes' own words
 ```
-- "Chuyển cho nhóm agent" is enabled for final minutes only. The dialog previews `buildHandoffText` (the user may edit it) and
-  creates nothing. "Tạo nhóm" calls `useUi.openCreate({ projectId, repoId, team: true, mode: "chat", onCreated })`: the
+- "Chuyển cho nhóm agent" is enabled for final minutes with a live project. The dialog previews editable
+  `buildHandoffText`. "Tạo nhóm" calls `useUi.openCreate({ projectId, repoId, team: true, mode: "chat", onCreated })`: the
   existing create dialog opens with the project, the repository whose path is `meeting.repo_path` (none if no repository
-  matches), Agent team on, and the Chat form fixed (a prefilled `mode` hides the mode control; Terminal is not offered, open
-  question 2). The lead's agent stays the user's choice in that dialog.
+  matches), Agent team on, and the Chat form fixed (a prefilled `mode` hides the mode control).
+  The lead's agent stays the user's choice in that dialog.
 - `onCreated(session)` runs inside the dialog's `submit`, after `sessionCreate` and the store upsert and before the dialog
   closes. It never throws: it sends the text with `sessionSend(session.id, text, [])`, then calls
   `meetingLinkHandoff(meeting.id, session.id)`; a failure of either is recorded in `useHandoffs` (`handoffStore.ts`, a small
