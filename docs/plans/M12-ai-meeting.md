@@ -410,7 +410,7 @@ First candidate (the measurement decides; nothing here is a requirement): no byp
 (`--tools Read,Grep,Glob`), `--strict-mcp-config`, the write tools in `--disallowedTools` as a second line,
 `--permission-mode default` with every `can_use_tool` ask answered "deny", and `--add-dir <evidence folder>`.
 
-- [ ] **Step 1, failing tests** (all `#[ignore]`; `AC_LIVE=1` runs them), each with `// S-MEET-8` above it:
+- [x] **Step 1, failing tests** (all `#[ignore]`; `AC_LIVE=1` runs them), each with `// S-MEET-8` above it:
   - `live_claude_ro_blocks_write_edit_and_shell_redirect`;
   - `live_claude_ro_denies_asks_without_hanging`;
   - `live_claude_ro_holds_on_resume`;
@@ -419,18 +419,50 @@ First candidate (the measurement decides; nothing here is a requirement): no byp
   They drive the existing `ClaudeHandle` as a chat session does (permission mode `plan`). They fail for the stated reason:
   that adapter starts with the bypass flag and asks (a `Write` to `~/.claude/plans`, then `ExitPlanMode`), and an ask the
   test leaves unanswered hangs the turn.
-- [ ] **Step 2:** probe the candidate with `ClaudeHandle::spawn_with_args(opts, on_inbound, extra_args, true)` (the `true`,
+- [x] **Step 2:** probe the candidate with `ClaudeHandle::spawn_with_args(opts, on_inbound, extra_args, true)` (the `true`,
   `team_worker`, already drops the bypass flag; later flags can only add) and test-only arguments. Fill every row of the
   table, keep the sanitized frames in the fixture, choose the mechanism, and write it as the exact argument list T03 builds.
-- [ ] **Step 3:** if a row cannot be closed by launch arguments and replies alone, or the evidence folder cannot be read
+- [x] **Step 3:** if a row cannot be closed by launch arguments and replies alone, or the evidence folder cannot be read
   without a prompt, write `> BLOCKED:` under this task naming the open vector and stop. No editable fallback, no edit of the
-  user's configuration, no new dependency: the CEO decides.
+  user's configuration, no new dependency: the CEO decides. (No row is open: every vector closed, no `> BLOCKED:`.)
 - [ ] **Verify:** `cargo test -p ac-core --all-features --test live_meeting_claude` (offline: every test is ignored); then
   `$env:AC_LIVE='1'; cargo test -p ac-core --all-features --test live_meeting_claude -- --ignored --nocapture`;
   `npm run check`.
 
 **Review:** every row was measured, not assumed; the fixture holds no home path, token or command line; the result note says
 what the CLI can read of the app's data folder.
+
+> RESULT (2026-11-20): **every vector closed, no `> BLOCKED:`.** `claude 2.1.329` (`claude-haiku-5-5`), the developer's own login
+> and config. The table, the frames T03 must handle and the exact launch are in PROTOCOLS.md "Meeting read-only: Claude".
+> - **Probe method:** the public `agents::process::LineProcess` with the adapter's own `claude::{encode_initialize, encode_user,
+>   encode_permission, parse_line}`, not `ClaudeHandle::spawn_with_args`: the tests need the raw frames (`system/init`,
+>   `result.permission_denials`, the ask). `claude.rs` is untouched and `spawn_with_args` stays `pub(crate)`. The Step 1 launch
+>   is the argument list `spawn_args` builds for a chat session in plan mode (bypass flag available), reproduced in the test as
+>   `Launch::Chat("plan")`; the real `ClaudeHandle` was not driven.
+> - **Red** (that launch, 5 of 5 failed for the stated reasons and more): mode `plan`; 30 built-in tools (`Write`, `Edit`,
+>   `NotebookEdit`, `Bash`, `PowerShell`, `Task`, ...) and 22 MCP tools of 6 servers offered; asks `Write` of the plan file under
+>   the config folder, then `ExitPlanMode`; 10 hook frames (the user's own); the repository's hooks and MCP server wrote 4 to 5
+>   sentinels; a file outside the repository and the other peer's answer were read with no ask. Deny replies ended the turn, so
+>   nothing hung (the unanswered-ask hang was not tried).
+> - **Green** (5 of 5, first launch and `--resume`): `... --permission-mode manual --permission-prompt-tool stdio
+>   --include-partial-messages [--model m] [--resume id] --tools Read,Grep,Glob --restricted --strict-mcp-config --add-dir
+>   <evidence folder>`, that is `spawn_with_args(opts{Ask}, on_inbound, extra_args, true)` with the last five arguments and the
+>   folder as `extra_args`. `--tools` is the whitelist; `--restricted` ignores the user's, project's and local settings (hooks,
+>   `apiKeyHelper`, rules, extra directories) and confines the file tools to the working directory and `--add-dir`;
+>   `--strict-mcp-config` loads no MCP server. `--tools ... --strict-mcp-config` alone is not enough (hooks and a repository
+>   `apiKeyHelper` still run), `--restricted` alone is not enough (`Write`, `Edit`, `Task` remain), `--safe-mode` leaves outside
+>   reads to the deny reply.
+> - **What the CLI can read:** the repository (cwd) and the evidence folder, without a prompt, also with a space and accents in the
+>   folder name. A path outside both, the app's data folder (the other peer's answer, a `Grep` over it, `..` from the repository and
+>   from the evidence folder) and a repository setting that lists them as extra directories: refused by the CLI itself, no ask
+>   reaches the host. Residual risk 1 of the SPEC is closed for Claude.
+> - **The user's own hooks and MCP servers:** 5 `SessionStart` hooks and 6 MCP servers load under a chat launch; under the launch
+>   above the CLI reports 0 hook frames and 0 servers (read from its own frames; no config was opened or edited, and both
+>   `settings.json` modification times are unchanged).
+> - **Open:** an administrator's managed settings (the flag leaves them in force); a resume without the flags; an evidence folder
+>   created after the launch. The worker ran the targeted checks (offline run of the test file, the live run, `cargo clippy -p
+>   ac-core --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `node scripts/traceability.mjs --check`), not `npm run
+>   check`: the Verify box stays open for the lead.
 
 ### Task M12-T01b (L, live, security): Codex read-only gate and the shared live helper
 
