@@ -6,7 +6,8 @@
 //! - WSL: `wsl.exe -d D --exec <words>`. `--exec` puts no shell between us and the program (PROTOCOLS answer 1: 0 of 28
 //!   awkward arguments changed).
 //! - Docker: `docker exec [-w C] NAME <words>`. No shell either.
-//! - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -- ALIAS
+//! - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
+//!   -o ControlMaster=no -o ControlPath=none -- ALIAS
 //!   <command>`. ssh hands what follows the alias to the remote shell as one string, so `<command>` is every word
 //!   through [`sh_quote`], joined by spaces. The login shell of the host must be a POSIX one (sh, bash, dash, zsh): a
 //!   word with a backslash is refused.
@@ -89,9 +90,11 @@ pub(crate) fn remote_name(host: &Host) -> Result<&str> {
 /// A refusal is `CoreError::Invalid` with a fixed text. Otherwise:
 /// - WSL: `wsl.exe -d D --exec <words>`;
 /// - Docker: `docker exec [-w C] NAME <words>` (`docker exec -w` fails on a missing folder by itself);
-/// - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -- ALIAS
+/// - SSH: `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
+///   -o ControlMaster=no -o ControlPath=none -- ALIAS
 ///   <every word through sh_quote, joined by spaces>`: `--` stands right before the alias, so nothing after it is an
 ///   option, BatchMode means ssh never prompts, and a link that is silent for 30 s ends ssh with exit code 255.
+///   The two control options keep the connection owned by the subprocess the app supervises.
 ///
 /// `<words>` are `program args...`; with a `cwd` (WSL and SSH) they are `sh -c <CWD_GUARD> sh <cwd> program args...`,
 /// where the guard is a constant and `cwd` is only its `$1`: a missing folder ends with exit code 97 and nothing runs.
@@ -159,6 +162,10 @@ pub fn host_argv(
                 "ServerAliveInterval=10",
                 "-o",
                 "ServerAliveCountMax=3",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
                 "--",
                 alias,
             ];
@@ -497,7 +504,11 @@ mod tests {
                         "-o",
                         "ServerAliveInterval=10",
                         "-o",
-                        "ServerAliveCountMax=3"
+                        "ServerAliveCountMax=3",
+                        "-o",
+                        "ControlMaster=no",
+                        "-o",
+                        "ControlPath=none"
                     ]
                 );
                 assert_eq!(argv[dashes + 1], alias, "`--` immediately before the alias");
@@ -561,12 +572,12 @@ mod tests {
                     (program.clone(), argv.clone()),
                     "{name}"
                 );
-                assert_eq!(
-                    argv.len(),
-                    11,
-                    "{name}: the remote command is ONE argument, after the alias"
-                );
-                let remote = argv[10].to_str().unwrap();
+                let dashes = argv.iter().position(|arg| arg == "--").unwrap();
+                let [alias, remote] = &argv[dashes + 1..] else {
+                    panic!("{name}: expected the alias and one remote command argument");
+                };
+                assert_eq!(alias, "box");
+                let remote = remote.to_str().unwrap();
                 let mut want: Vec<&str> = Vec::new();
                 if let Some(folder) = cwd {
                     want.extend(["sh", "-c", DOCUMENTED_GUARD, "sh", folder]);
@@ -805,9 +816,9 @@ mod tests {
     #[test]
     fn forward_binds_loopback_only() {
         let (_, plain) = host_argv(&ssh("box"), None, "true", &[]).unwrap();
-        let common = &plain[..8];
+        let dashes = plain.iter().position(|arg| arg == "--").unwrap();
+        let (common, own_connection) = plain[..dashes].split_at(8);
         assert_eq!(common[1], "BatchMode=yes");
-        assert_eq!(plain[8], "--");
 
         // an alias and a `user@host`; the ends of the range, and a usual pair
         for alias in ["box", "user@build-box.lan"] {
@@ -817,19 +828,9 @@ mod tests {
                 assert_eq!(program, Path::new("ssh.exe"), "{what}");
                 let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
                 let mut want = common.to_vec();
-                want.extend(os(&[
-                    "-o",
-                    "ExitOnForwardFailure=yes",
-                    "-o",
-                    "ControlMaster=no",
-                    "-o",
-                    "ControlPath=none",
-                    "-N",
-                    "-L",
-                    &spec,
-                    "--",
-                    alias,
-                ]));
+                want.extend(os(&["-o", "ExitOnForwardFailure=yes"]));
+                want.extend_from_slice(own_connection);
+                want.extend(os(&["-N", "-L", &spec, "--", alias]));
                 assert_eq!(argv, want, "{what}");
                 assert_eq!(
                     through_cmd(&program, &argv),
