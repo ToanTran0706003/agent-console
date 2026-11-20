@@ -140,6 +140,14 @@ pub fn read_file(root: &Path, path: &str) -> Result<FileRead> {
     if !meta.is_file() {
         return Err(CoreError::Invalid(format!("{path} is not a file")));
     }
+    read_open_file(fs::File::open(at)?, path)
+}
+
+pub(crate) fn read_open_file(file: fs::File, path: &str) -> Result<FileRead> {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(CoreError::Invalid(format!("{path} is not a file")));
+    }
     let too_large = |size| FileRead {
         path: path.to_string(),
         size,
@@ -149,9 +157,7 @@ pub fn read_file(root: &Path, path: &str) -> Result<FileRead> {
         return Ok(too_large(meta.len()));
     }
     let mut bytes = Vec::new();
-    fs::File::open(&at)?
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
     let size = bytes.len() as u64;
     if size > MAX_FILE_BYTES {
         return Ok(too_large(size));

@@ -693,7 +693,7 @@ pub fn sweep_orphans(data_dir: &Path, known_meeting_ids: &[String]) -> Result<u3
 An image goes through `Attachment::from_path` rules (over 5 MB refused). A text file is `Text`; anything else that is not an
 image is stored as `Text` only if it is valid UTF-8, otherwise refused as unsupported.
 
-- [ ] **Failing tests** (`tests/meeting_evidence.rs`):
+- [x] **Failing tests** (`tests/meeting_evidence.rs`):
   - `// S-MEET-9` `attachment_source_edit_does_not_change_the_copy`, `stage_is_all_or_nothing_and_leaves_no_orphan`,
     `evidence_prefix_reads_the_evidence_folder_only`, `source_cannot_escape_repo_via_dotdot_absolute_or_link` (a junction or
     symlink; skipped with a message where the test cannot create one), `safe_name_blocks_reserved_and_stream_names` (CON,
@@ -705,7 +705,7 @@ image is stored as `Text` only if it is valid UTF-8, otherwise refused as unsupp
     `\\wsl.localhost\d\p`, `C:foo`, a relative path), `data_dir_inside_the_repo_is_refused`;
   - `// S-MEET-12` `sweep_removes_only_folders_without_a_row`.
   They fail because the module is empty.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_evidence`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_evidence`; `npm run check`.
 
 **Review:** every path comes from the app's own ids; nothing is executed; no meeting file is created inside a repository.
 
