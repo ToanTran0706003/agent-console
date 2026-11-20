@@ -981,6 +981,8 @@ impl SessionRuntime for TerminalRuntime {
             };
             if let Some(path) = override_path {
                 program = path;
+            } else {
+                program = pty_program(session.agent, program, crate::proc::resolve_program);
             }
             let mut spec = PtySpec {
                 program,
@@ -1082,6 +1084,21 @@ impl SessionRuntime for TerminalRuntime {
 
 fn on_path(program: &str) -> bool {
     crate::proc::resolve_program(program).is_some()
+}
+
+/// The program a PTY starts for an agent that has no path in the settings. portable-pty looks a bare name up on PATH by
+/// that exact name, so on Windows `codex` finds npm's extensionless shell shim (a text file that CreateProcess cannot
+/// start: os error 193) before `codex.cmd`; the core's own lookup knows PATHEXT. Found by the live team check (M10-T27).
+/// A name that is not found stays as it is, and the PTY says so itself.
+fn pty_program(
+    agent: AgentKind,
+    program: String,
+    resolve: impl Fn(&str) -> Option<PathBuf>,
+) -> String {
+    if agent == AgentKind::Blank {
+        return program;
+    }
+    resolve(&program).map_or(program, |found| found.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -1800,6 +1817,27 @@ mod tests {
         assert_eq!(
             terminal_command(AgentKind::Blank, None, None, |_| false).0,
             "powershell.exe"
+        );
+    }
+
+    // S-TEAM-12 (M10-T27, live): `codex` on this machine is `codex.cmd` plus an extensionless shim; the PTY must be given
+    // the path the core's PATHEXT-aware lookup finds, never the bare name it would search for by its exact name.
+    #[test]
+    fn a_bare_agent_name_is_resolved_before_the_pty_searches_for_it() {
+        let found = |name: &str| (name == "codex").then(|| PathBuf::from(r"C:\npm\codex.cmd"));
+        assert_eq!(
+            pty_program(AgentKind::Codex, "codex".into(), found),
+            r"C:\npm\codex.cmd"
+        );
+        // not found: the PTY reports it, as before
+        assert_eq!(
+            pty_program(AgentKind::Claude, "claude".into(), found),
+            "claude"
+        );
+        // a shell is never looked up here
+        assert_eq!(
+            pty_program(AgentKind::Blank, "codex".into(), found),
+            "codex"
         );
     }
 
