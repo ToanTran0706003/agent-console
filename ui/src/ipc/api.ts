@@ -17,6 +17,7 @@ import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
+import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
@@ -153,6 +154,12 @@ export interface Api {
   hostsAddDocker(container: string): Promise<Host>;
   /** Enables or disables a host, sets (`work_root: "/abs/path"`) or clears (`null`) its work folder; a key left out stays. Rejects a work folder that is not an absolute POSIX path, any folder for this computer, and switching this computer off (it is always on). */
   hostUpdate(id: string, patch: HostPatch): Promise<Host>;
+  /**
+   * What a host has to offer a session (S-VM-9): reachable, git, claude, codex, tmux and the free room of the work folder; `reason` is a stable code, never text
+   * (`local_host`, `no_work_root`, `timeout`, `unreachable`, `bad_output`, `work_missing`, `no_git`, `no_tmux`). User action only: a stopped WSL distro is started by it.
+   * Rejects for an unknown host. A failed check is an answer (`ok: false`), not a rejection.
+   */
+  hostPreflight(id: string): Promise<Preflight>;
   /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
   sshAliases(): Promise<string[]>;
   /** Every session with its worktree; `unread` is already worked out. */

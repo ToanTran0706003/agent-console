@@ -231,6 +231,51 @@ pub struct DiskUsage {
     pub total_gb: f32,
 }
 
+/// Whether the agents are signed in on a host. Neither is checked yet (M11-T16, PROTOCOLS "Remote hosts" answer 3: no
+/// `claude` or `codex` ran inside a distro), so a value that is absent means "not checked", never "signed out".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SignedIn {
+    pub claude: Option<bool>,
+    pub codex: Option<bool>,
+}
+
+/// What a host has to offer a session (S-VM-9), from `hosts::preflight`. It runs on the user's action only (a Stopped
+/// WSL distro is started by it), never from the monitor.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Preflight {
+    /// Every check that a session needs passed: the host answered, `git` and `tmux` are there and the work folder
+    /// exists. A missing `claude` or `codex` does not fail it: the agent of a session is checked when it is created.
+    pub ok: bool,
+    /// The preflight script ran on the host and printed its answer.
+    pub reachable: bool,
+    /// The first line of `git --version`; absent when the host has no Linux `git`.
+    pub git: Option<String>,
+    /// The first line of `claude --version`; absent when the host has no native `claude` (a Windows install seen through
+    /// WSL interop does not count).
+    pub claude: Option<String>,
+    /// The first line of `codex --version`; absent like `claude`.
+    pub codex: Option<String>,
+    /// Not checked yet: both values are absent.
+    pub signed_in: SignedIn,
+    /// The first line of `tmux -V`; absent when the host has no `tmux`.
+    pub tmux: Option<String>,
+    /// GiB free for the work folder; absent when it is unknown or the folder is missing. On WSL it is the smaller of
+    /// what `df` says in the distro (a virtual disk that claims up to a terabyte) and the free room of the Windows drive.
+    pub free_disk_gb: Option<f32>,
+    /// Why `ok` is false (the first check that failed): a stable code, never text for the user (the UI translates it).
+    /// - `local_host`: this computer has no preflight; nothing was run;
+    /// - `no_work_root`: the host has no valid work folder set; nothing was run;
+    /// - `timeout`: no answer in time, or the command could not start;
+    /// - `unreachable`: the command ran and failed (ssh exit 255, a distro or container that is not there);
+    /// - `bad_output`: the command ended well but its answer cannot be read;
+    /// - `work_missing`: the work folder does not exist on the host;
+    /// - `no_git`: no `git`;
+    /// - `no_tmux`: no `tmux`.
+    pub reason: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

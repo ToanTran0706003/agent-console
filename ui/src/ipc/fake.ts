@@ -22,6 +22,7 @@ import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
+import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
 import type { Repo } from "../bindings/Repo";
 import type { ProjectKind } from "../bindings/ProjectKind";
@@ -700,6 +701,12 @@ export class FakeApi implements Api {
     if (patch.enabled !== undefined) host.enabled = patch.enabled;
     if (folder !== undefined) host.work_root = folder;
     return structuredClone(host);
+  }
+
+  async hostPreflight(id: string): Promise<Preflight> {
+    this.log("hostPreflight", id);
+    // red stub
+    throw new Error("not implemented");
   }
 
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */

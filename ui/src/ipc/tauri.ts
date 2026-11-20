@@ -24,6 +24,7 @@ import type { Sample } from "../bindings/Sample";
 import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
+import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
@@ -237,6 +238,10 @@ export class TauriApi implements Api {
 
   hostUpdate(id: string, patch: HostPatch): Promise<Host> {
     return invoke<Host>("host_update", { id, patch });
+  }
+
+  hostPreflight(id: string): Promise<Preflight> {
+    return invoke<Preflight>("host_preflight", { id });
   }
 
   sshAliases(): Promise<string[]> {

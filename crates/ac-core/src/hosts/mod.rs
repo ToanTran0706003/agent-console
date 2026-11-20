@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod preflight;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

@@ -103,6 +103,45 @@ test("fake_host_update_keeps_this_computer_on", async () => {
   await expect(api.hostUpdate("wsl:Ubuntu", { enabled: false })).resolves.toMatchObject({ id: "wsl:Ubuntu", enabled: false });
 });
 
+// S-VM-9
+// The shape of ARCHITECTURE §13.2, and the core's answers that need no process: an unknown host is an error, this computer
+// has no preflight, a host with no work folder is not asked.
+test("fake_host_preflight_shape", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("box");
+  const failed = (reason: string) => ({
+    ok: false, reachable: false, git: null, claude: null, codex: null,
+    signed_in: { claude: null, codex: null }, tmux: null, free_disk_gb: null, reason,
+  });
+  expect(await api.hostPreflight("ssh:box")).toEqual(failed("no_work_root"));
+  expect(await api.hostPreflight("local")).toEqual(failed("local_host"));
+  await expect(api.hostPreflight("ssh:nope")).rejects.toThrow(/not found/);
+
+  await api.hostUpdate("ssh:box", { work_root: "/home/dev/work" });
+  const p = await api.hostPreflight("ssh:box");
+  // every field of the type, and no other
+  expect(Object.keys(p).sort()).toEqual(["claude", "codex", "free_disk_gb", "git", "ok", "reachable", "reason", "signed_in", "tmux"]);
+  expect(Object.keys(p.signed_in).sort()).toEqual(["claude", "codex"]);
+  expect(p.ok).toBe(true);
+  expect(p.reachable).toBe(true);
+  expect(p.reason).toBeNull();
+  expect(typeof p.git).toBe("string");
+  expect(typeof p.tmux).toBe("string");
+  expect(typeof p.free_disk_gb).toBe("number");
+  // the demo host has Claude and no Codex: a version where the agent is there, null where it is not; sign-in is not checked
+  expect(p.claude).toEqual(expect.any(String));
+  expect(p.codex).toBeNull();
+  expect(p.signed_in).toEqual({ claude: null, codex: null });
+
+  // a copy: changing the answer does not change the next one
+  p.git = "x";
+  expect((await api.hostPreflight("ssh:box")).git).not.toBe("x");
+  // the seed is what a test changes to see another answer
+  api.seed.hostPreflight = { ...api.seed.hostPreflight, ok: false, reason: "no_git", git: null };
+  expect(await api.hostPreflight("ssh:box")).toMatchObject({ ok: false, reason: "no_git", git: null });
+  expect(api.calls.filter(c => c.name === "hostPreflight")).toHaveLength(6);
+});
+
 // S-VM-8
 test("fake_ssh_aliases", async () => {
   const api = new FakeApi();
