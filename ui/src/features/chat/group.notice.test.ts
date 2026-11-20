@@ -35,3 +35,12 @@ test("team MCP agent errors translate in both languages", () => {
     }
   }
 });
+
+// M10-T27 review (S3): a terminal start that is refused for the characters of its arguments says so in the transcript
+test("a refused launch translates in both languages", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLanguage(lang);
+    expect(agentError("notice.launch_arg_refused", t)).toEqual({ title: t("notice.launch_arg_refused"), detail: null });
+    expect(t("notice.launch_arg_refused")).not.toBe("notice.launch_arg_refused");
+  }
+});
