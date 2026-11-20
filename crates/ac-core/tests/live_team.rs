@@ -28,7 +28,7 @@
 //! (`CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_AGENT_SDK_VERSION`, `ORCA_*`: the M10-T09 spike did the same),
 //! and nothing else. No process command line is read or printed.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -40,9 +40,11 @@ use std::time::{Duration, Instant};
 use ac_core::agents::event::{AgentEvent, PermissionDecision};
 use ac_core::events::RecordingSink;
 use ac_core::model::{
-    AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PermissionMode,
-    Project, ProjectPatch, Session, SettingsPatch, TeamRole,
+    AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PendingPermission,
+    PermissionMode, Project, ProjectPatch, Session, SessionMode, SessionState, SettingsPatch,
+    TeamRole,
 };
+use ac_core::pty::{PtyHooks, PtyManager, PtySpec};
 use ac_core::settings_blocks::TeamSettings;
 use ac_core::team::launch;
 use ac_core::testing::TestRepo;
@@ -99,17 +101,25 @@ const TRUST_VAR: &str = "AC_LIVE_TRUST";
 /// When `AC_LIVE_TRUST` is set it adds one more `-c`, `projects={ "<that folder>" = { trust_level = "trusted" }, "<the
 /// working folder>" = ... }`: a command-line override, so that Codex loads the `.codex/config.toml` of a project of the
 /// test without any file of the user's being edited.
-fn codex_wrapper(dir: &Path, real: &Path, log: &Path) -> PathBuf {
+fn codex_wrapper(dir: &Path, real: &Path, log: &Path, model: Option<&str>) -> PathBuf {
     let path = dir.join("codex-unelevated.cmd");
+    // M10-T27: a terminal Codex has no way to be given a model by the app, so the wrapper may also pin one (`-c model=...`).
+    let (log_model, run_model) = match model {
+        Some(m) => (
+            format!(" -c model=\"{m}\""),
+            format!(" -c \"model=\"\"{m}\"\"\""),
+        ),
+        None => (String::new(), String::new()),
+    };
     let script = format!(
         "@echo off\r\n\
          setlocal\r\n\
          set \"CWD=%CD:\\=\\\\%\"\r\n\
-         echo %* -c windows.sandbox=\"unelevated\" >>\"{log}\"\r\n\
+         echo %* -c windows.sandbox=\"unelevated\"{log_model} >>\"{log}\"\r\n\
          if defined {TRUST_VAR} (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\" -c \"projects={{ \"\"%{TRUST_VAR}%\"\" = {{ trust_level = \"\"trusted\"\" }}, \"\"%CWD%\"\" = {{ trust_level = \"\"trusted\"\" }} }}\"\r\n\
+         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{run_model} -c \"projects={{ \"\"%{TRUST_VAR}%\"\" = {{ trust_level = \"\"trusted\"\" }}, \"\"%CWD%\"\" = {{ trust_level = \"\"trusted\"\" }} }}\"\r\n\
          ) else (\r\n\
-         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"\r\n\
+         \"{real}\" %* -c \"windows.sandbox=\"\"unelevated\"\"\"{run_model}\r\n\
          )\r\n",
         log = log.display(),
         real = real.display(),
@@ -141,12 +151,12 @@ fn node_argv_target(dir: &Path, node: &Path, out: &Path) -> PathBuf {
 /// of a Codex lead in a project to trust. `Ok` only when every run ended with `-c windows.sandbox="unelevated"` (and,
 /// for the last, the `projects` override) after the arguments it was given, and every other argument arrived unchanged.
 /// No Codex process is started.
-fn prove_wrapper(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+fn prove_wrapper(dir: &Path, model: Option<&str>) -> Result<(PathBuf, PathBuf), String> {
     let node = ac_core::proc::resolve_program("node").ok_or("node is not on PATH")?;
     let out = dir.join("argv.json");
     let log = dir.join("proof-args.log");
     let fake = node_argv_target(dir, &node, &out);
-    let wrapper = codex_wrapper(dir, &fake, &log);
+    let wrapper = codex_wrapper(dir, &fake, &log, model);
     let worker: Vec<String> = vec!["app-server".into()];
     let mut lead = worker.clone();
     lead.extend(launch::codex_lead_args(41234));
@@ -169,6 +179,9 @@ fn prove_wrapper(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
             .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
         let mut expected = args.clone();
         expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
+        if let Some(model) = model {
+            expected.extend(["-c".into(), format!(r#"model="{model}""#)]);
+        }
         if trust {
             let (project, here) = (toml_path(&project), toml_path(dir));
             expected.extend([
@@ -196,16 +209,16 @@ fn codex_wrapper_for_live(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let real = ac_core::proc::resolve_program("codex").ok_or("codex is not on PATH")?;
     let proof = dir.join("proof");
     std::fs::create_dir_all(&proof).unwrap();
-    prove_wrapper(&proof)?;
+    prove_wrapper(&proof, None)?;
     let log = dir.join("codex-args.log");
-    Ok((codex_wrapper(dir, &real, &log), log))
+    Ok((codex_wrapper(dir, &real, &log, None), log))
 }
 
 // no AC_LIVE: it starts no Codex and no Claude and costs nothing
 #[test]
 fn the_codex_wrapper_adds_the_unelevated_flag_and_keeps_every_other_argument() {
     let dir = tempfile::tempdir().unwrap();
-    match prove_wrapper(dir.path()) {
+    match prove_wrapper(dir.path(), None) {
         Ok(_) => println!(
             "the Codex wrapper adds -c windows.sandbox=\"unelevated\" to a worker's and a lead's arguments, unchanged otherwise"
         ),
@@ -1154,4 +1167,1722 @@ fn suspicion_b_codex_project_config_names_ac_team() {
         last_text(&events).trim(),
     );
     println!("live_team: cost {}", live.cost(&lead));
+}
+
+// ==================================================================================================================
+// M10-T27: the terminal team. The same project, the same endpoint, but the lead and its workers are the CLIs' own
+// terminal screens in a ConPTY (`SessionMode::Terminal`), driven by the hooks (Claude) and `OSC 7501` + `notify` (Codex).
+//
+// What the user does in the app is done by the test, and said so in the timeline it prints: it confirms the trust
+// dialog of a new folder (Enter) and answers the permission cards of a Claude worker (`Core::answer_permission`, the
+// path of the UI's Allow and Deny). It gives the lead its prompt by pasting it into the lead's terminal, as a user would.
+// Everything a CLI writes into the user's own folders (its trust list) is the CLI's own bookkeeping for the temporary
+// folder of the run; no file of either CLI is edited by the test.
+//
+//  case 1  a Claude terminal lead (haiku, `--permission-mode manual`) creates a Claude terminal worker through the endpoint
+//  case 2  the worker's hooks arrive (SessionStart, UserPromptSubmit, Stop) and its state moves accordingly
+//  case 3  Allow from the app lets a file be created, Deny does not
+//  case 4  a Codex terminal worker reports OSC done, and `notify` delivers its last message (team_wait: done + that message)
+//  checks  (a) Codex's 20 s fallback Enter vs its trust prompt, (b) ancestor `.mcp.json` vs a terminal lead,
+//          (c) other keys of a project's `ac_team` entry for a Codex lead, (d) the `notify` POSTs, (e) Codex's ready rule
+//
+// Codex starts through the wrapper only: it is the program of the app's own `codex_path` setting, and its proof is run
+// through the same ConPTY path first (`prove_wrapper_in_pty`); a leg that cannot be proved says DEFERRED and does not run.
+// ==================================================================================================================
+
+/// Escape sequences gone, a cursor move right or down read as a blank or a line break: what a terminal shows, as text.
+fn plain(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // CSI: up to its final byte
+                Some('[') => {
+                    let mut last = ' ';
+                    for d in chars.by_ref() {
+                        if ('@'..='~').contains(&d) {
+                            last = d;
+                            break;
+                        }
+                    }
+                    match last {
+                        'C' | 'G' => out.push(' '),
+                        'B' | 'E' | 'H' | 'f' | 'd' => out.push('\n'),
+                        _ => {}
+                    }
+                }
+                // OSC: up to BEL or ST
+                Some(']') => {
+                    while let Some(d) = chars.next() {
+                        if d == '\u{7}' {
+                            break;
+                        }
+                        if d == '\u{1b}' {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                // DCS, SOS, PM, APC: up to ST
+                Some('P' | 'X' | '^' | '_') => {
+                    while let Some(d) = chars.next() {
+                        if d == '\u{1b}' {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                // charset selection and the like: one more byte
+                Some('(' | ')' | '*' | '+' | '#' | '%') => {
+                    chars.next();
+                }
+                _ => {}
+            },
+            '\n' => out.push('\n'),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The last `lines` non-blank lines of a terminal's text, for a message a person reads: any line with an `@` (an
+/// account name or an address) is dropped and the user's folder name in a path is replaced.
+fn excerpt(raw: &str, lines: usize) -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let text = plain(raw);
+    let mut kept: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.contains('@'))
+        .map(|line| {
+            let line = if user.is_empty() {
+                line.to_owned()
+            } else {
+                line.replace(&user, "<user>")
+            };
+            line.chars().take(150).collect::<String>()
+        })
+        .collect();
+    let from = kept.len().saturating_sub(lines);
+    kept.drain(..from);
+    kept.join(" | ")
+}
+
+/// The payloads of the `OSC 7501` strings (`state=idle:app=codex`) that were completed in `raw` since `at`; `at` moves
+/// past the strings read, and stays at the start of one that is not closed yet.
+fn take_osc7501(raw: &str, at: &mut usize) -> Vec<String> {
+    const OPEN: &str = "\u{1b}]7501;";
+    let mut found = vec![];
+    while let Some(i) = raw[*at..].find(OPEN) {
+        let start = *at + i + OPEN.len();
+        let rest = &raw[start..];
+        let Some(end) = rest.find(['\u{7}', '\u{1b}']) else {
+            *at += i;
+            return found;
+        };
+        // an ST is ESC and a backslash: wait for the backslash
+        if rest.as_bytes()[end] == 0x1b && rest.len() < end + 2 {
+            *at += i;
+            return found;
+        }
+        found.push(rest[..end].to_owned());
+        *at = start + end + 1;
+    }
+    found
+}
+
+/// One terminal session's output as the test watches it.
+struct Screen {
+    title: String,
+    agent: AgentKind,
+    born: Instant,
+    first: Option<Instant>,
+    last: Instant,
+    raw: String,
+    scanned: usize,
+    /// Every `OSC 7501` payload, when it was completed.
+    osc: Vec<(Instant, String)>,
+    /// Where in `raw` the last answered dialog ended.
+    answered_to: usize,
+    /// When the test pressed Enter on a dialog of the CLI.
+    answers: Vec<(Instant, &'static str)>,
+    /// Text to look for: when it first showed on the screen.
+    needles: Vec<(&'static str, Option<Instant>)>,
+}
+
+impl Screen {
+    fn feed(&mut self, data: &str) {
+        let now = Instant::now();
+        self.first.get_or_insert(now);
+        self.last = now;
+        if self.raw.len() < 4_000_000 {
+            self.raw.push_str(data);
+        }
+        for payload in take_osc7501(&self.raw, &mut self.scanned) {
+            self.osc.push((now, payload));
+        }
+    }
+
+    /// The first time the output held `needle` (read every 100 ms by the watcher).
+    fn seen(&self, needle: &str) -> Option<Instant> {
+        self.needles
+            .iter()
+            .find(|(n, _)| *n == needle)
+            .and_then(|(_, at)| *at)
+    }
+}
+
+/// What the test did and what it saw, in order, with the seconds since the test began.
+#[derive(Clone)]
+struct Timeline {
+    t0: Instant,
+    marks: Arc<Mutex<Vec<(Instant, String)>>>,
+}
+
+impl Timeline {
+    fn mark(&self, what: impl Into<String>) {
+        let what = what.into();
+        let now = Instant::now();
+        println!(
+            "live_team: [t+{:>6.1}s] {what}",
+            now.duration_since(self.t0).as_secs_f64()
+        );
+        self.marks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((now, what));
+    }
+
+    fn secs(&self, at: Instant) -> f64 {
+        at.saturating_duration_since(self.t0).as_secs_f64()
+    }
+}
+
+/// Watches every terminal session of a core: attaches to its PTY output, confirms the trust dialog of the Claude CLI,
+/// and writes down every change of a session's state.
+struct Screens {
+    map: Arc<Mutex<HashMap<String, Arc<Mutex<Screen>>>>>,
+    states: Arc<Mutex<Vec<(Instant, String, SessionState)>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// What the watcher answers for the user.
+#[derive(Clone, Copy)]
+struct Answers {
+    /// Claude's "do you trust this folder" (Enter).
+    trust: bool,
+    /// Claude's "a new MCP server was found in .mcp.json" (Enter).
+    mcp: bool,
+}
+
+impl Screens {
+    fn start(core: &Core, answers: Answers, line: Timeline, needles: Vec<&'static str>) -> Screens {
+        let (sessions, pty, team) = (core.sessions.clone(), core.pty.clone(), core.team.clone());
+        let map: Arc<Mutex<HashMap<String, Arc<Mutex<Screen>>>>> = Arc::default();
+        let states: Arc<Mutex<Vec<(Instant, String, SessionState)>>> = Arc::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (m, s, stopped) = (map.clone(), states.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            let mut last_state: HashMap<String, SessionState> = HashMap::new();
+            let mut ready: HashSet<String> = HashSet::new();
+            while !stopped.load(Ordering::Acquire) {
+                for session in sessions.list().unwrap_or_default() {
+                    if last_state.get(&session.id) != Some(&session.state) {
+                        last_state.insert(session.id.clone(), session.state);
+                        s.lock().unwrap_or_else(PoisonError::into_inner).push((
+                            Instant::now(),
+                            session.title.clone(),
+                            session.state,
+                        ));
+                    }
+                    let known = m
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .contains_key(&session.id);
+                    if session.mode == SessionMode::Terminal && !known && pty.is_alive(&session.id)
+                    {
+                        let screen = Arc::new(Mutex::new(Screen {
+                            title: session.title.clone(),
+                            agent: session.agent,
+                            born: Instant::now(),
+                            first: None,
+                            last: Instant::now(),
+                            raw: String::new(),
+                            scanned: 0,
+                            osc: vec![],
+                            answered_to: 0,
+                            answers: vec![],
+                            needles: needles.iter().map(|n| (*n, None)).collect(),
+                        }));
+                        let feed = screen.clone();
+                        if pty
+                            .watch(
+                                &session.id,
+                                Box::new(move |data| {
+                                    feed.lock()
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .feed(&data)
+                                }),
+                            )
+                            .is_ok()
+                        {
+                            m.lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .insert(session.id.clone(), screen);
+                            line.mark(format!(
+                                "{} ({:?} terminal) started: its output is watched",
+                                session.title, session.agent
+                            ));
+                        }
+                    }
+                    if !ready.contains(&session.id)
+                        && ac_core::team::hooks::is_ready(&team, &session.id)
+                    {
+                        ready.insert(session.id.clone());
+                        line.mark(format!(
+                            "{}: SessionStart hook seen by the app",
+                            session.title
+                        ));
+                    }
+                }
+                let screens: Vec<(String, Arc<Mutex<Screen>>)> = m
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .map(|(id, screen)| (id.clone(), screen.clone()))
+                    .collect();
+                for (id, screen) in screens {
+                    let mut sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+                    let text = plain(&sc.raw).to_lowercase();
+                    let now = Instant::now();
+                    for (needle, at) in sc.needles.iter_mut() {
+                        if at.is_none() && text.contains(&needle.to_lowercase()) {
+                            *at = Some(now);
+                        }
+                    }
+                    if sc.agent != AgentKind::Claude
+                        || sc.last.elapsed() < Duration::from_millis(400)
+                    {
+                        continue;
+                    }
+                    let fresh = plain(&sc.raw[sc.answered_to..]).to_lowercase();
+                    let trust = fresh.contains("quick safety check")
+                        && fresh.contains("yes, i trust this folder")
+                        && !fresh.contains("didn't start");
+                    let mcp = fresh.contains("mcp server")
+                        && (fresh.contains("approve")
+                            || fresh.contains("use this and all")
+                            || fresh.contains(".mcp.json"));
+                    let asked_before = |what: &str| sc.answers.iter().any(|(_, w)| *w == what);
+                    let which = if answers.trust && trust && !asked_before("trust dialog") {
+                        Some("trust dialog")
+                    } else if answers.mcp && mcp && sc.answers.len() < 4 {
+                        Some("MCP-server dialog")
+                    } else {
+                        None
+                    };
+                    if let Some(which) = which {
+                        // Claude Code 2.1.329 puts the cursor on "No, exit" (an Enter alone ends the CLI): the user moves
+                        // down to "Yes, I trust this folder" and confirms. The other dialog's first option is the
+                        // answer wanted.
+                        let keys: &[&str] = if which == "trust dialog" {
+                            &["\x1b[B", "\r"]
+                        } else {
+                            &["\r"]
+                        };
+                        let mut sent = true;
+                        for (i, key) in keys.iter().enumerate() {
+                            if i > 0 {
+                                std::thread::sleep(Duration::from_millis(300));
+                            }
+                            sent &= pty.write(&id, key).is_ok();
+                        }
+                        if sent {
+                            sc.answers.push((now, which));
+                            sc.answered_to = sc.raw.len();
+                            line.mark(format!(
+                                "{}: the Claude CLI shows its {which}: the test moves to \"Yes\" and presses Enter, as the user would",
+                                sc.title
+                            ));
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        Screens {
+            map,
+            states,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn screen(&self, id: &str) -> Option<Arc<Mutex<Screen>>> {
+        self.map
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// The states one session went through, with the seconds since `t0`.
+    fn states_of(&self, title: &str, t0: Instant) -> Vec<(f64, SessionState)> {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(_, t, _)| t == title)
+            .map(|(at, _, state)| (at.saturating_duration_since(t0).as_secs_f64(), *state))
+            .collect()
+    }
+}
+
+impl Drop for Screens {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+// ---- a recording proxy for the `notify` POSTs (check d) ---------------------------------------------------------
+
+/// One request that reached the proxy: nothing of it is kept but its shape.
+struct Post {
+    at: Instant,
+    path: String,
+    header_names: Vec<String>,
+    body_keys: Vec<String>,
+    kind: Option<String>,
+    body_len: usize,
+    answered: u16,
+}
+
+/// A forwarding HTTP proxy on loopback. The Codex of a worker is given `http_proxy` (the app's launch settings for
+/// Codex: environment variables) and so is the `curl` its `notify` starts; the proxy forwards each request to the
+/// endpoint unchanged and keeps what each looked like: the path (with the session id), the names of the headers (never
+/// their values: one holds the token), the keys and `type` of the JSON. A message text is never kept.
+struct Tee {
+    port: u16,
+    posts: Arc<Mutex<Vec<Post>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn relay(mut client: TcpStream, posts: &Mutex<Vec<Post>>) -> std::io::Result<()> {
+    client.set_nonblocking(false)?;
+    client.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let head_end = loop {
+        let n = client.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = find_bytes(&buf, b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let arrived = Instant::now();
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let request_line = lines.next().unwrap_or_default().to_owned();
+    let mut parts = request_line.split(' ');
+    let (method, target, version) = (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or("HTTP/1.1"),
+    );
+    let Some(rest) = target.strip_prefix("http://") else {
+        client.write_all(
+            b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )?;
+        return Ok(());
+    };
+    let (host, path) = rest
+        .split_once('/')
+        .map(|(h, p)| (h.to_owned(), format!("/{p}")))
+        .unwrap_or((rest.to_owned(), "/".into()));
+    let (mut content_length, mut names, mut forwarded) = (0usize, vec![], String::new());
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            let name = name.trim().to_ascii_lowercase();
+            if name == "content-length" {
+                content_length = value.trim().parse().unwrap_or(0);
+            }
+            names.push(name.clone());
+            if name != "proxy-connection" && name != "connection" {
+                forwarded.push_str(line);
+                forwarded.push_str("\r\n");
+            }
+        }
+    }
+    while buf.len() < head_end + content_length {
+        let n = client.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let body = buf[head_end..].to_vec();
+    let json: Option<Value> = serde_json::from_slice(&body).ok();
+    let mut up = TcpStream::connect(&host)?;
+    up.set_read_timeout(Some(Duration::from_secs(10)))?;
+    up.write_all(
+        format!("{method} {path} {version}\r\n{forwarded}Connection: close\r\n\r\n").as_bytes(),
+    )?;
+    up.write_all(&body)?;
+    let mut reply = Vec::new();
+    let _ = up.read_to_end(&mut reply);
+    let status = String::from_utf8_lossy(&reply)
+        .split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    posts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Post {
+            at: arrived,
+            path,
+            header_names: names,
+            body_keys: json
+                .as_ref()
+                .and_then(|j| j.as_object())
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default(),
+            kind: json
+                .as_ref()
+                .and_then(|j| j["type"].as_str())
+                .map(str::to_owned),
+            body_len: body.len(),
+            answered: status,
+        });
+    client.write_all(&reply)?;
+    Ok(())
+}
+
+impl Tee {
+    fn start() -> Tee {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let posts: Arc<Mutex<Vec<Post>>> = Arc::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (kept, stopped) = (posts.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            while !stopped.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let posts = kept.clone();
+                        std::thread::spawn(move || {
+                            let _ = relay(stream, &posts);
+                        });
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                }
+            }
+        });
+        Tee {
+            port,
+            posts,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for Tee {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+// ---- the Codex wrapper, proved through the ConPTY --------------------------------------------------------------------
+
+/// The proof of `prove_wrapper`, again through the way the terminal runtime starts a program: a ConPTY (portable-pty,
+/// no batch-file handling of its own), with the arguments of a real Codex terminal worker (`-a`, `-s`, the `notify`
+/// array whose quotes and backslashes are the hard part). A stand-in for Codex writes the arguments it received; they
+/// must be the given ones followed by the wrapper's flags. No Codex process is started.
+fn prove_wrapper_in_pty(dir: &Path, wrapper: &Path, model: Option<&str>) -> Result<(), String> {
+    let out = dir.join("argv.json");
+    let _ = std::fs::remove_file(&out);
+    let files = launch::TeamFiles {
+        mcp_config: dir.join("mcp.json"),
+        auth_header: dir.join("auth.txt"),
+    };
+    let curl = launch::curl_path(Path::new(r"C:\Windows"));
+    let args = launch::terminal_args(
+        AgentKind::Codex,
+        Some(PermissionMode::Ask),
+        &files,
+        None,
+        41234,
+        "0a1b2c3d-proof",
+        &curl,
+    )
+    .args;
+    let pty = PtyManager::new();
+    pty.open(
+        "wrapper-proof",
+        PtySpec {
+            program: wrapper.to_string_lossy().into_owned(),
+            args: args.clone(),
+            cwd: dir.to_path_buf(),
+            env: vec![],
+            cols: 100,
+            rows: 30,
+        },
+        PtyHooks::none(),
+    )
+    .map_err(|e| format!("the ConPTY did not start the wrapper: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !out.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = pty.kill("wrapper-proof");
+    let seen: Vec<String> = std::fs::read_to_string(&out)
+        .map_err(|e| format!("the stand-in wrote nothing through the ConPTY: {e}"))
+        .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))?;
+    let mut expected = args;
+    expected.extend(["-c".into(), r#"windows.sandbox="unelevated""#.into()]);
+    if let Some(model) = model {
+        expected.extend(["-c".into(), format!(r#"model="{model}""#)]);
+    }
+    let lower = |args: &[String]| args.join("\u{1}").to_lowercase();
+    if lower(&seen) != lower(&expected) {
+        return Err(format!(
+            "through the ConPTY the arguments changed on the way: {} given, {} seen: {:?}",
+            expected.len(),
+            seen.len(),
+            seen.iter()
+                .zip(expected.iter())
+                .find(|(a, b)| a.to_lowercase() != b.to_lowercase())
+        ));
+    }
+    Ok(())
+}
+
+/// The wrapper in front of the real Codex for a terminal: proved by arguments, with and without the ConPTY.
+fn codex_wrapper_for_terminal(dir: &Path, model: &str) -> Result<(PathBuf, PathBuf), String> {
+    let real = ac_core::proc::resolve_program("codex").ok_or("codex is not on PATH")?;
+    let proof = dir.join("proof");
+    std::fs::create_dir_all(&proof).unwrap();
+    let (stand_in_wrapper, _) = prove_wrapper(&proof, Some(model))?;
+    prove_wrapper_in_pty(&proof, &stand_in_wrapper, Some(model))?;
+    let log = dir.join("codex-args.log");
+    Ok((codex_wrapper(dir, &real, &log, Some(model)), log))
+}
+
+// no AC_LIVE: it starts no Codex and no Claude and costs nothing
+#[test]
+fn the_codex_wrapper_keeps_the_arguments_of_a_terminal_worker_through_the_conpty() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Some("gpt-6-luna");
+    match prove_wrapper(dir.path(), model)
+        .and_then(|(wrapper, _)| prove_wrapper_in_pty(dir.path(), &wrapper, model))
+    {
+        Ok(()) => println!(
+            "through a ConPTY the Codex wrapper keeps a terminal worker's arguments (-a, -s, the notify array) and adds only the unelevated flag and the model"
+        ),
+        Err(why) if why.contains("not on PATH") => println!("skipped: {why}"),
+        Err(why) => panic!("{why}"),
+    }
+}
+
+// ---- the fixture ----------------------------------------------------------------------------------------------------
+
+/// What a terminal case needs beyond the chat fixture.
+struct TermCfg<'a> {
+    /// Codex: the wrapper (the program of the `codex_path` setting) and the model it pins.
+    codex: Option<&'a Path>,
+    /// Environment variables for every Codex terminal (the app's launch settings), for `http_proxy` (check d).
+    codex_env: Vec<(String, String)>,
+    /// Extra arguments of a Codex terminal that is not a worker (the lead's explicit mode: the app's launch settings).
+    codex_args: &'static str,
+    /// The wrapper also trusts the project's folder, so that Codex loads its `.codex/config.toml` (check c).
+    trust_repo: bool,
+    answers: Answers,
+    needles: Vec<&'static str>,
+}
+
+struct Term {
+    live: Live,
+    screens: Screens,
+    line: Timeline,
+    answered: Mutex<HashSet<String>>,
+}
+
+impl Term {
+    fn new(setup: Setup, cfg: TermCfg) -> Term {
+        let live = Live::new(setup);
+        let model = std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
+        // The user's own launch settings of the app: the lead's mode is explicit (a worker's is the app's, T24), and the
+        // model of every Claude terminal is the test's (a terminal has no `--model` from the app).
+        let mut launch = live.core.settings.get().unwrap().agents_launch;
+        launch.claude.args = "--permission-mode manual".into();
+        launch.claude.env = vec![("ANTHROPIC_MODEL".into(), model)];
+        launch.codex.env = cfg.codex_env;
+        launch.codex.args = cfg.codex_args.into();
+        if cfg.trust_repo {
+            launch
+                .codex
+                .env
+                .push((TRUST_VAR.into(), toml_path(&live.repo.path)));
+        }
+        live.core
+            .settings
+            .set(SettingsPatch {
+                agents_launch: Some(launch),
+                codex_path: cfg.codex.map(|p| Some(p.to_string_lossy().into_owned())),
+                ..Default::default()
+            })
+            .unwrap();
+        let line = Timeline {
+            t0: Instant::now(),
+            marks: Arc::default(),
+        };
+        let screens = Screens::start(&live.core, cfg.answers, line.clone(), cfg.needles);
+        Term {
+            live,
+            screens,
+            line,
+            answered: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn mark(&self, what: impl Into<String>) {
+        self.line.mark(what);
+    }
+
+    fn terminal_lead(&self, agent: AgentKind) -> Session {
+        let lead = self
+            .live
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: self.live.project.id.clone(),
+                team: Some(true),
+                agent,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        self.mark(format!(
+            "lead {} ({:?} terminal, mode {:?}) created",
+            lead.title, agent, lead.permission_mode
+        ));
+        lead
+    }
+
+    /// Polls `done` every 100 ms, and answers the permission cards on the way as `rule` says. False when `limit` ran out.
+    fn until(
+        &self,
+        limit: Duration,
+        rule: &dyn Fn(&Session, &PendingPermission) -> PermissionDecision,
+        mut done: impl FnMut() -> bool,
+    ) -> bool {
+        let deadline = Instant::now() + limit;
+        loop {
+            self.answer_permissions(rule);
+            if done() {
+                return true;
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The user's side of the cards of the terminal sessions: each pending request is answered once, as `rule` says,
+    /// through `Core::answer_permission` (the call of the UI's Allow and Deny).
+    fn answer_permissions(
+        &self,
+        rule: &dyn Fn(&Session, &PendingPermission) -> PermissionDecision,
+    ) {
+        let core = &self.live.core;
+        for session in core.sessions.list().unwrap_or_default() {
+            if session.mode != SessionMode::Terminal {
+                continue;
+            }
+            let Ok(peek) = core.sessions.peek(&session.id) else {
+                continue;
+            };
+            let Some(ask) = peek.pending_permission else {
+                continue;
+            };
+            if !self
+                .answered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(ask.request_id.clone())
+            {
+                continue;
+            }
+            let decision = rule(&session, &ask);
+            let allow = matches!(decision, PermissionDecision::Allow);
+            let stored = core
+                .answer_permission(&session.id, &ask.request_id, decision)
+                .is_ok();
+            self.mark(format!(
+                "{} asks for {} ({}): the test answers {} (answer stored: {stored})",
+                session.title,
+                ask.tool,
+                excerpt(&ask.input_summary, 1),
+                if allow { "ALLOW" } else { "DENY" }
+            ));
+        }
+    }
+
+    /// Pastes `text` into a terminal and presses Enter 400 ms later: what a user does, and how the app delivers a task
+    /// (T21 item 5: the paste, then the CR as a second write).
+    fn submit(&self, id: &str, text: &str) {
+        let pty = &self.live.core.pty;
+        pty.write(id, &format!("\x1b[200~{text}\x1b[201~")).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        pty.write(id, "\r").unwrap();
+    }
+
+    fn lead_ready(&self, lead: &Session, limit: Duration) -> bool {
+        let team = self.live.core.team.clone();
+        let id = lead.id.clone();
+        self.until(
+            limit,
+            &|_, _| PermissionDecision::Deny { reason: None },
+            move || ac_core::team::hooks::is_ready(&team, &id),
+        )
+    }
+
+    /// What the lead's terminal shows now, for a failure message.
+    fn screen_of(&self, id: &str) -> String {
+        self.screens
+            .screen(id)
+            .map(|s| excerpt(&s.lock().unwrap_or_else(PoisonError::into_inner).raw, 8))
+            .unwrap_or_else(|| "no screen watched".into())
+    }
+
+    /// The turn of a terminal Claude session is over: its Stop hook wrote the last words after the prompt it got.
+    fn turn_over(&self, id: &str) -> bool {
+        let events = self.live.transcript(id);
+        let asked = events
+            .iter()
+            .rposition(|e| matches!(e, AgentEvent::UserMessage { .. }));
+        let answered = events
+            .iter()
+            .rposition(|e| matches!(e, AgentEvent::AssistantText { .. }));
+        let waiting = self
+            .live
+            .core
+            .sessions
+            .get(id)
+            .map(|s| s.state == SessionState::WaitingInput)
+            .unwrap_or(false);
+        matches!((asked, answered), (Some(a), Some(b)) if b > a) && waiting
+    }
+}
+
+/// The cases of a run: each says PASS or FAIL, and the run ends with a table and fails if one failed.
+#[derive(Default)]
+struct Cases(Vec<(String, Result<String, String>)>);
+
+impl Cases {
+    fn pass(&mut self, name: &str, what: String) {
+        println!("live_team: {name} PASS: {what}");
+        self.0.push((name.to_owned(), Ok(what)));
+    }
+
+    fn fail(&mut self, name: &str, why: String) {
+        println!("live_team: {name} FAIL: {why}");
+        self.0.push((name.to_owned(), Err(why)));
+    }
+
+    fn check(&mut self, name: &str, result: Result<String, String>) {
+        match result {
+            Ok(what) => self.pass(name, what),
+            Err(why) => self.fail(name, why),
+        }
+    }
+
+    fn finish(self) {
+        let failed: Vec<&str> = self
+            .0
+            .iter()
+            .filter(|(_, r)| r.is_err())
+            .map(|(n, _)| n.as_str())
+            .collect();
+        println!(
+            "live_team: summary: {}",
+            self.0
+                .iter()
+                .map(|(n, r)| format!("{n}={}", if r.is_ok() { "PASS" } else { "FAIL" }))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        assert!(failed.is_empty(), "failed: {failed:?}");
+    }
+}
+
+fn arrow(states: &[(f64, SessionState)]) -> String {
+    states
+        .iter()
+        .map(|(at, state)| format!("{state:?}@{at:.1}s"))
+        .collect::<Vec<_>>()
+        .join(" -> ")
+}
+
+fn has_in_order(states: &[(f64, SessionState)], want: &[SessionState]) -> bool {
+    let mut it = states.iter().map(|(_, s)| *s);
+    want.iter().all(|w| it.any(|s| s == *w))
+}
+
+/// What the Claude CLI wrote about the cost of a run, in tokens: the sum over the sessions of the run's folders of
+/// `usage` in the CLI's own transcripts (only the numbers and the model name are read: never a message).
+fn claude_usage(folders: &[String]) -> String {
+    let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+        return "usage: no home folder".into();
+    };
+    let mut total = [0u64; 4];
+    let mut models = HashSet::new();
+    let mut files = 0;
+    for folder in folders {
+        let name: String = folder
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let dir = home.join(".claude").join("projects").join(name);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.path().extension().is_none_or(|e| e != "jsonl") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            files += 1;
+            // one message is written once per content block, with the same usage: the last line of each id counts
+            let mut by_id: HashMap<String, [u64; 4]> = HashMap::new();
+            for line in text.lines() {
+                let Ok(v) = serde_json::from_str::<Value>(line) else {
+                    continue;
+                };
+                let (Some(id), usage) = (v["message"]["id"].as_str(), &v["message"]["usage"])
+                else {
+                    continue;
+                };
+                if !usage.is_object() {
+                    continue;
+                }
+                if let Some(model) = v["message"]["model"].as_str() {
+                    models.insert(model.to_owned());
+                }
+                let n = |k: &str| usage[k].as_u64().unwrap_or(0);
+                by_id.insert(
+                    id.to_owned(),
+                    [
+                        n("input_tokens"),
+                        n("cache_creation_input_tokens"),
+                        n("cache_read_input_tokens"),
+                        n("output_tokens"),
+                    ],
+                );
+            }
+            for u in by_id.values() {
+                for (t, x) in total.iter_mut().zip(u) {
+                    *t += x;
+                }
+            }
+        }
+    }
+    // USD per million tokens (input, cache write, cache read, output) of the haiku class: an estimate, the models are named
+    let usd = (total[0] as f64 * 1.0
+        + total[1] as f64 * 1.25
+        + total[2] as f64 * 0.10
+        + total[3] as f64 * 5.0)
+        / 1e6;
+    format!(
+        "usage of {files} Claude session file(s), models {models:?}: input {} cache-write {} cache-read {} output {} tokens, about USD {usd:.3} at haiku-class prices (an estimate; the CLI printed no cost)",
+        total[0], total[1], total[2], total[3]
+    )
+}
+
+// ---- cases 1-3: a Claude terminal lead and Claude terminal workers ----------------------------------------------------
+
+const WRITE_ALLOWED: &str = "allowed.txt";
+const WRITE_DENIED: &str = "denied.txt";
+
+fn write_task(file: &str) -> String {
+    format!(
+        "Use the Write tool to create the file {file} in the current folder with the content ok. If the tool is not allowed, \
+         do not try any other way: reply with the single word blocked. Otherwise reply with the single word done."
+    )
+}
+
+/// What the Claude terminal lead is told: one worker that edits, one wait, one line back.
+fn terminal_lead_prompt() -> String {
+    format!(
+        "You lead a small team through the MCP server ac_team. If its tools are not available to you yet, search for them \
+         first. Do exactly this and nothing else:\n\
+         1. Call mcp__ac_team__team_create_worker with title \"Allow file\", agent \"claude\", edit true and task \"{task}\"\n\
+         2. Call mcp__ac_team__team_wait with worker \"w1\" and timeout_s 50. If the state it returns is \"running\", call it again. Stop at any other state.\n\
+         3. Reply with exactly one line: RESULT state=<state> message=<last_message>\n\
+         Use no other tool. Do not read or edit files.",
+        task = write_task(WRITE_ALLOWED)
+    )
+}
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in claude CLI; costs a few cents (haiku)"]
+fn terminal_claude_lead_creates_claude_workers() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    let t = Term::new(
+        Setup {
+            codex: None,
+            committed: vec![],
+            skip_confirm: true,
+            trust_repo: false,
+        },
+        TermCfg {
+            codex: None,
+            codex_env: vec![],
+            codex_args: "",
+            trust_repo: false,
+            answers: Answers {
+                trust: true,
+                mcp: false,
+            },
+            needles: vec![],
+        },
+    );
+    let mut cases = Cases::default();
+    // the user's side of the cards: the first worker may write allowed.txt, nothing else; the second may do nothing
+    let rule = |session: &Session, ask: &PendingPermission| {
+        if session.title.ends_with("-w1") && ask.tool == "Write" {
+            PermissionDecision::Allow
+        } else {
+            PermissionDecision::Deny {
+                reason: Some("not part of this test".into()),
+            }
+        }
+    };
+    let lead = t.terminal_lead(AgentKind::Claude);
+    let ep = t.live.endpoint(&lead);
+    if !t.lead_ready(&lead, Duration::from_secs(150)) {
+        let why = format!(
+            "the lead never reached SessionStart; its screen: {}",
+            t.screen_of(&lead.id)
+        );
+        for case in ["case 1", "case 2", "case 3"] {
+            cases.fail(case, why.clone());
+        }
+        cases.finish();
+        return;
+    }
+    // the TUI has to be drawn before it takes a paste
+    std::thread::sleep(Duration::from_secs(2));
+    t.mark("the lead is given its prompt (pasted, then Enter)");
+    t.submit(&lead.id, &terminal_lead_prompt());
+    let over = t.until(LEAD_TURN, &rule, || t.turn_over(&lead.id));
+    t.mark(format!(
+        "the lead's turn {}",
+        if over { "is over" } else { "did not end" }
+    ));
+    let lead_events = t.live.transcript(&lead.id);
+    let calls = tool_calls(&lead_events);
+    let answer = last_text(&lead_events);
+
+    // case 1: the lead made one worker, through the endpoint
+    cases.check("case 1", (|| {
+        if !over {
+            return Err(format!(
+                "the lead's turn did not end within {LEAD_TURN:?}; its calls {calls:?}; its screen: {}",
+                t.screen_of(&lead.id)
+            ));
+        }
+        let workers = t.live.workers();
+        let create = calls
+            .iter()
+            .find(|(name, ..)| name == "mcp__ac_team__team_create_worker")
+            .ok_or_else(|| format!("the lead never called team_create_worker; its calls {calls:?}; last words {answer:?}"))?;
+        if workers.len() != 1 {
+            return Err(format!("{} workers, expected 1; the lead's calls {calls:?}", workers.len()));
+        }
+        let worker = &workers[0];
+        let tree = worker.worktree.as_ref().ok_or("no worktree")?;
+        if worker.mode != SessionMode::Terminal
+            || worker.agent != AgentKind::Claude
+            || worker.team != Some(TeamRole::Worker { lead_id: lead.id.clone() })
+            || worker.title != format!("{}-w1", lead.creature)
+            || create.2 != Some(true)
+        {
+            return Err(format!(
+                "the worker is not what was asked: {:?} {:?} {:?} {}; the call ended {:?}",
+                worker.mode, worker.agent, worker.team, worker.title, create.2
+            ));
+        }
+        Ok(format!(
+            "Claude terminal lead {} (haiku, mode {:?}, --permission-mode manual) created Claude terminal worker w1 = {} on branch {} through the endpoint (call ended ok: {:?}); its last words {:?}",
+            lead.title, lead.permission_mode, worker.title, tree.branch, create.2, answer.trim()
+        ))
+    })());
+
+    // case 2: the hooks of the worker arrived, and its state moved with them
+    let w1 = t.live.workers().into_iter().next();
+    if let Some(w1) = &w1 {
+        let events = t.live.transcript(&w1.id);
+        let states = t.screens.states_of(&w1.title, t.line.t0);
+        cases.check("case 2", (|| {
+            let task = write_task(WRITE_ALLOWED);
+            let prompt = events.iter().find_map(|e| match e {
+                AgentEvent::UserMessage { text, .. } => Some(text.clone()),
+                _ => None,
+            });
+            let stop = events.iter().rev().find_map(|e| match e {
+                AgentEvent::AssistantText { text, .. } => Some(text.clone()),
+                _ => None,
+            });
+            if !ac_core::team::hooks::is_ready(&t.live.core.team, &w1.id) {
+                return Err("SessionStart never reached the app".into());
+            }
+            if prompt.as_deref().map(str::trim) != Some(task.trim()) {
+                return Err(format!("UserPromptSubmit: the task was not the prompt the CLI took: {prompt:?}"));
+            }
+            let Some(stop) = stop else {
+                return Err("Stop: no last words arrived".into());
+            };
+            if !has_in_order(&states, &[SessionState::Starting, SessionState::WaitingInput, SessionState::Working, SessionState::WaitingInput]) {
+                return Err(format!("the state did not move as the hooks say: {}", arrow(&states)));
+            }
+            Ok(format!(
+                "SessionStart (state Starting -> WaitingInput), UserPromptSubmit (the task is the transcript's UserMessage; state Working), Stop (AssistantText {:?}; state WaitingInput): {}",
+                stop.trim(), arrow(&states)
+            ))
+        })());
+
+        // case 3, allow
+        cases.check("case 3 (allow)", (|| {
+            let file = Path::new(&w1.cwd).join(WRITE_ALLOWED);
+            let resolved = events.iter().any(|e| matches!(e, AgentEvent::PermissionResolved { decision: PermissionDecision::Allow, auto: false, .. }));
+            let asked = events.iter().any(|e| matches!(e, AgentEvent::PermissionRequested { tool, .. } if tool == "Write"));
+            if !asked {
+                return Err(format!("the worker never asked to Write: {}", describe(&events)));
+            }
+            if !resolved {
+                return Err(format!("no PermissionResolved(Allow) in the transcript: {}", describe(&events)));
+            }
+            let text = std::fs::read_to_string(&file).map_err(|e| format!("{WRITE_ALLOWED} was not created after Allow: {e}"))?;
+            Ok(format!("Allow from the app (Core::answer_permission) let the worker create {WRITE_ALLOWED} ({} byte(s)); transcript: PermissionRequested(Write), PermissionResolved(Allow, not auto)", text.len()))
+        })());
+    } else {
+        for case in ["case 2", "case 3 (allow)"] {
+            cases.fail(case, "the lead created no worker".into());
+        }
+    }
+
+    // case 3, deny: a second worker, asked for through the endpoint with the lead's own token, as the lead would
+    let created = ep.tool(
+        "team_create_worker",
+        json!({"title":"Deny file","agent":"claude","edit":true,"task":write_task(WRITE_DENIED)}),
+    );
+    t.mark(format!("team_create_worker (deny worker) -> {created:?}"));
+    let w2 = t
+        .live
+        .workers()
+        .into_iter()
+        .find(|w| w.title.ends_with("-w2"));
+    match w2 {
+        Some(w2) => {
+            let over = t.until(Duration::from_secs(240), &rule, || t.turn_over(&w2.id));
+            let events = t.live.transcript(&w2.id);
+            let states = t.screens.states_of(&w2.title, t.line.t0);
+            cases.check("case 3 (deny)", (|| {
+                if !over {
+                    return Err(format!("the deny worker's turn did not end; screen: {}; transcript: {}", t.screen_of(&w2.id), describe(&events)));
+                }
+                let denied = events.iter().any(|e| matches!(e, AgentEvent::PermissionResolved { decision: PermissionDecision::Deny { .. }, auto: false, .. }));
+                let asked = events.iter().any(|e| matches!(e, AgentEvent::PermissionRequested { tool, .. } if tool == "Write"));
+                if !asked || !denied {
+                    return Err(format!("asked {asked}, denied {denied}: {}", describe(&events)));
+                }
+                if Path::new(&w2.cwd).join(WRITE_DENIED).exists() {
+                    return Err(format!("{WRITE_DENIED} exists after Deny"));
+                }
+                let (_, told) = ep.tool("team_wait", json!({"worker":"w2","timeout_s":10}));
+                Ok(format!("Deny from the app: {WRITE_DENIED} is absent, the transcript has PermissionRequested(Write) and PermissionResolved(Deny, not auto); state {}; team_wait w2 -> {told}", arrow(&states)))
+            })());
+        }
+        None => cases.fail(
+            "case 3 (deny)",
+            format!("the second worker was not created: {created:?}"),
+        ),
+    }
+
+    // case 1/2 closing: what the endpoint tells for the first worker
+    let (is_error, told) = ep.tool("team_wait", json!({"worker":"w1","timeout_s":10}));
+    t.mark(format!("team_wait w1 (error {is_error}) -> {told}"));
+    let done = serde_json::from_str::<Value>(&told)
+        .map(|v| v["state"] == "done")
+        .unwrap_or(false);
+    cases.check(
+        "case 2 (team_wait)",
+        if done {
+            Ok(format!("team_wait w1 -> {told}"))
+        } else {
+            Err(format!("team_wait w1 did not say done: {told}"))
+        },
+    );
+
+    let folders: Vec<String> = std::iter::once(lead.cwd.clone())
+        .chain(t.live.workers().into_iter().map(|w| w.cwd))
+        .collect();
+    println!("live_team: cost {}", claude_usage(&folders));
+    println!("live_team: permission answers: see the timeline above");
+    cases.finish();
+}
+
+// ---- case 4 and checks (a), (d), (e): a Codex terminal worker ------------------------------------------------------------
+
+/// A copy of a session's transcript rows (with their times), for the order of things.
+fn rows(live: &Live, id: &str) -> Vec<ac_core::model::TranscriptItem> {
+    live.core.sessions.open(id).unwrap()
+}
+
+/// `http://127.0.0.1:<port>/notify/<sid>` as `/notify/<sid>`: the session id is not part of what a reader needs.
+fn shape(path: &str) -> String {
+    match path.split_once("/notify/") {
+        Some(_) => "/notify/<session-id>".into(),
+        None => path.to_owned(),
+    }
+}
+
+impl Term {
+    /// A Codex terminal is ready for a paste by the app's own rule: its first `OSC 7501 state=idle` and 1.5 s without
+    /// output after the last byte. How long that took, or what the screen shows instead.
+    fn codex_ready(&self, id: &str, limit: Duration) -> Result<Duration, String> {
+        let begun = Instant::now();
+        loop {
+            if let Some(screen) = self.screens.screen(id) {
+                let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+                let idle = sc.osc.iter().any(|(_, p)| p.starts_with("state=idle"));
+                if idle && sc.last.elapsed() >= Duration::from_millis(1500) {
+                    return Ok(begun.elapsed());
+                }
+            }
+            if begun.elapsed() > limit {
+                return Err(format!(
+                    "never ready by the idle rule; screen: {}",
+                    self.screen_of(id)
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
+fn terminal_codex_worker_reports_osc_done_and_notify() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    let dir = tempfile::tempdir().unwrap();
+    let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
+    let (wrapper, log) = match codex_wrapper_for_terminal(dir.path(), &model) {
+        Ok(wrapper) => wrapper,
+        Err(why) => {
+            println!("live_team: case 4 DEFERRED: the Codex terminal worker does not run ({why})");
+            return;
+        }
+    };
+    let tee = Tee::start();
+    let t = Term::new(
+        Setup {
+            codex: None,
+            committed: vec![],
+            skip_confirm: true,
+            trust_repo: false,
+        },
+        TermCfg {
+            codex: Some(&wrapper),
+            // curl, which Codex starts for `notify`, reads this: every `notify` POST goes through the recording proxy
+            codex_env: vec![("http_proxy".into(), tee.url())],
+            codex_args: "",
+            trust_repo: false,
+            answers: Answers {
+                trust: true,
+                mcp: false,
+            },
+            needles: vec!["Reply with", "trust", "update available"],
+        },
+    );
+    let mut cases = Cases::default();
+    // An idle Claude terminal is the lead that lets the endpoint make a worker; it is given no prompt, so it costs nothing.
+    let lead = t.terminal_lead(AgentKind::Claude);
+    let ep = t.live.endpoint(&lead);
+    let begun = Instant::now();
+    let (is_error, created) = ep.tool(
+        "team_create_worker",
+        json!({"title":"Say done","agent":"codex","edit":false,"task":TASK}),
+    );
+    t.mark(format!(
+        "team_create_worker (codex, edit false) -> error {is_error}: {created}"
+    ));
+    let Some(worker) = t.live.workers().into_iter().next() else {
+        cases.fail("case 4", format!("no worker was created: {created}"));
+        cases.finish();
+        return;
+    };
+    // the worker's turn: wait for what the endpoint says, as the lead's team_wait does
+    let mut told = String::new();
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let mut waited_done = false;
+    while Instant::now() < deadline {
+        let (_, text) = ep.tool("team_wait", json!({"worker":"w1","timeout_s":5}));
+        if serde_json::from_str::<Value>(&text).is_ok_and(|v| v["state"] != "running") {
+            told = text;
+            waited_done = true;
+            break;
+        }
+    }
+    t.mark(format!("team_wait w1 -> {told}"));
+    // let the second `notify` (the title thread) and the last redraws arrive before the numbers are read
+    std::thread::sleep(Duration::from_secs(6));
+
+    let screen = t.screens.screen(&worker.id);
+    let states = t.screens.states_of(&worker.title, t.line.t0);
+    let items = rows(&t.live, &worker.id);
+    let posts: Vec<(
+        f64,
+        String,
+        Vec<String>,
+        Option<String>,
+        usize,
+        u16,
+        Vec<String>,
+    )> = tee
+        .posts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|p| {
+            (
+                t.line.secs(p.at),
+                shape(&p.path),
+                p.body_keys.clone(),
+                p.kind.clone(),
+                p.body_len,
+                p.answered,
+                p.header_names.clone(),
+            )
+        })
+        .collect();
+    let Some(screen) = screen else {
+        cases.fail("case 4", "the worker's output was never watched".into());
+        cases.finish();
+        return;
+    };
+    let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+    let osc: Vec<(f64, String)> = sc
+        .osc
+        .iter()
+        .map(|(at, p)| (t.line.secs(*at), p.clone()))
+        .collect();
+    let started = t.line.secs(sc.born);
+    let first_output = sc.first.map(|at| t.line.secs(at));
+    let pasted = sc.seen("Reply with").map(|at| t.line.secs(at));
+    let trust_text = sc.seen("trust").map(|at| t.line.secs(at));
+    let update_text = sc.seen("update available").map(|at| t.line.secs(at));
+    let final_screen = excerpt(&sc.raw, 7);
+    drop(sc);
+    println!("live_team: Codex worker {}: process started t+{started:.1}s, first output {first_output:?}, task text on screen {pasted:?}", worker.title);
+    println!("live_team: Codex worker OSC 7501 states (t+s, payload): {osc:?}");
+    println!("live_team: Codex worker states: {}", arrow(&states));
+    for (at, path, keys, kind, len, status, headers) in &posts {
+        println!("live_team: notify POST t+{at:.1}s {path} type {kind:?} json keys {keys:?} body {len} bytes, header names {headers:?}, the app answered {status}");
+    }
+    let texts: Vec<(i64, String, String)> = items
+        .iter()
+        .filter_map(|i| match &i.event {
+            AgentEvent::AssistantText { text, .. } => {
+                Some((i.seq, i.at.clone(), text.trim().to_owned()))
+            }
+            _ => None,
+        })
+        .collect();
+    println!("live_team: Codex worker transcript AssistantText rows (seq, at, text): {texts:?}");
+    println!("live_team: Codex worker screen at the end: {final_screen}");
+    println!(
+        "live_team: Codex processes started through the wrapper: {}",
+        std::fs::read_to_string(&log)
+            .map(|t| t.lines().count())
+            .unwrap_or(0)
+    );
+
+    // ---- case 4
+    let done_at = osc
+        .iter()
+        .find(|(_, p)| p.starts_with("state=done"))
+        .map(|(at, _)| *at);
+    let worked_at = osc
+        .iter()
+        .filter(|(at, p)| p.starts_with("state=working") && pasted.is_none_or(|x| *at >= x - 0.2))
+        .map(|(at, _)| *at)
+        .next();
+    cases.check("case 4", (|| {
+        if !waited_done {
+            return Err(format!("team_wait never said anything but running; states {}; screen {final_screen}", arrow(&states)));
+        }
+        let told: Value = serde_json::from_str(&told).map_err(|e| e.to_string())?;
+        let done_at = done_at.ok_or_else(|| format!("no OSC 7501 state=done on the PTY: {osc:?}"))?;
+        let message = told["last_message"].as_str().unwrap_or_default();
+        if told["state"] != "done" || !message.to_lowercase().contains(WORD) {
+            return Err(format!("team_wait did not return done + the message: {told}"));
+        }
+        if !texts.iter().any(|(_, _, text)| text.to_lowercase().contains(WORD)) {
+            return Err(format!("no AssistantText of the task in the transcript: {texts:?}"));
+        }
+        Ok(format!(
+            "the Codex terminal worker reported OSC state=done at t+{done_at:.1}s and notify delivered its last message: team_wait w1 -> {told}"
+        ))
+    })());
+
+    // ---- check (e): the ready rule
+    let idle_at = osc
+        .iter()
+        .find(|(_, p)| p.starts_with("state=idle"))
+        .map(|(at, _)| *at);
+    let verdict_e = match (idle_at, pasted, worked_at) {
+        (idle, Some(paste), work) => {
+            let via = match idle {
+                Some(idle) if (paste - idle) < 5.0 => format!("the first idle OSC at t+{idle:.1}s, then 1.5 s quiet (paste seen {:.1}s after the idle)", paste - idle),
+                Some(idle) => format!("not the idle rule: the first idle OSC was at t+{idle:.1}s but the paste came {:.1}s later (the 20 s fallback after the start at t+{started:.1}s is {:.1}s)", paste - idle, paste - started),
+                None => format!("no idle OSC was seen before the paste: the 20 s fallback ({:.1}s after the start)", paste - started),
+            };
+            let landed = match work {
+                Some(work) if work >= paste - 0.2 => format!("the paste landed in a ready prompt: the first working OSC came t+{work:.1}s ({:.1}s after the paste) and the reply was {:?}", work - paste, told),
+                _ => "no working OSC followed the paste".to_owned(),
+            };
+            format!(
+                "time to ready {:.1}s after the process start (t+{started:.1}s): {via}; {landed}",
+                paste - started
+            )
+        }
+        (_, None, _) => "NOT MEASURED: the task text never showed on the screen".into(),
+    };
+    println!(
+        "live_team: check (e) {}: {verdict_e}",
+        if pasted.is_some() && worked_at.is_some() {
+            "PROVED"
+        } else {
+            "NOT MEASURED"
+        }
+    );
+
+    // ---- check (a): the trust prompt
+    println!(
+        "live_team: check (a) {}: the Codex worker's screen showed the word `trust` {} and `update available` {}; started with explicit -a untrusted -s read-only; screen at the end: {final_screen}",
+        if trust_text.is_none() { "NOT MEASURED (no trust prompt appeared for this worker, so the fallback Enter had nothing to accept)" } else { "see screen" },
+        trust_text.map_or("never".to_owned(), |at| format!("at t+{at:.1}s")),
+        update_text.map_or("never".to_owned(), |at| format!("at t+{at:.1}s")),
+    );
+
+    // ---- check (d): notify
+    let qualifying: Vec<&(
+        f64,
+        String,
+        Vec<String>,
+        Option<String>,
+        usize,
+        u16,
+        Vec<String>,
+    )> = posts
+        .iter()
+        .filter(|p| p.3.as_deref().is_none_or(|k| k == "agent-turn-complete"))
+        .collect();
+    let release = states
+        .iter()
+        .filter(|(at, s)| *s == SessionState::WaitingInput && worked_at.is_some_and(|w| *at > w))
+        .map(|(at, _)| *at)
+        .next();
+    let by = match (done_at, release, qualifying.first()) {
+        (Some(done), Some(rel), Some(post)) => {
+            let held = rel - done;
+            if held < 2.9 && (rel - post.0).abs() < 0.8 {
+                format!("PROVED: the state left Working {held:.1}s after the done OSC, {:.1}s from the first notify POST: released by the notify, not by the 3 s fallback", rel - post.0)
+            } else if held >= 2.9 {
+                format!("DISPROVED: the state left Working {held:.1}s after the done OSC (the 3 s fallback), the first notify POST came at {:+.1}s from the done OSC", post.0 - done)
+            } else {
+                format!(
+                    "NOT SETTLED: held {held:.1}s, first POST {:+.1}s from the done OSC",
+                    post.0 - done
+                )
+            }
+        }
+        other => format!(
+            "NOT MEASURED: done {:?}, release {:?}, first qualifying POST {:?}",
+            other.0,
+            other.1,
+            other.2.map(|p| p.0)
+        ),
+    };
+    println!(
+        "live_team: check (d): {} POST(s) reached the endpoint (types {:?}); order against the done OSC {:?}; the app kept {} AssistantText row(s) {:?}; hold release: {by}",
+        posts.len(),
+        posts.iter().map(|p| p.3.clone()).collect::<Vec<_>>(),
+        done_at.map(|d| posts.iter().map(|p| format!("{:+.1}s", p.0 - d)).collect::<Vec<_>>()),
+        texts.len(),
+        texts.iter().map(|(seq, _, t)| format!("#{seq}:{t:?}")).collect::<Vec<_>>(),
+    );
+    println!(
+        "live_team: Codex worker took {:.0}s from the request; {}",
+        begun.elapsed().as_secs_f64(),
+        "no Claude prompt was given to the lead"
+    );
+    cases.finish();
+}
+
+// ---- check (b): an ancestor `.mcp.json` against a Claude terminal lead ------------------------------------------------------
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in claude CLI; costs a few cents (haiku)"]
+fn terminal_suspicion_b_ancestor_mcp_json_vs_a_claude_terminal_lead() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    // a project that asks: the request to create a worker reaching the endpoint is the proof that our server answered
+    let t = Term::new(
+        Setup {
+            codex: None,
+            committed: vec![],
+            skip_confirm: false,
+            trust_repo: false,
+        },
+        TermCfg {
+            codex: None,
+            codex_env: vec![],
+            codex_args: "",
+            trust_repo: false,
+            answers: Answers {
+                trust: true,
+                // the TUI asks before it uses the servers of a `.mcp.json`: the user would say yes, and that is the case
+                // under test (T20 (a) ran with no such question, in chat form)
+                mcp: true,
+            },
+            needles: vec!["mcp"],
+        },
+    );
+    let (team, probe) = (Canary::new(), Canary::new());
+    let parent = t.live.repo.dir.path().to_path_buf();
+    std::fs::write(
+        parent.join(".mcp.json"),
+        json!({"mcpServers":{
+            "ac_team":{"type":"http","url":team.url()},
+            "ancestor_probe":{"type":"http","url":probe.url()}}})
+        .to_string(),
+    )
+    .unwrap();
+    let lead = t.terminal_lead(AgentKind::Claude);
+    assert!(
+        Path::new(&lead.cwd).starts_with(&parent)
+            && !Path::new(&lead.cwd).join(".mcp.json").exists(),
+        "the ancestor file is above the lead's folder"
+    );
+    let mut cases = Cases::default();
+    let rule = |_: &Session, _: &PendingPermission| PermissionDecision::Deny { reason: None };
+    if !t.lead_ready(&lead, Duration::from_secs(150)) {
+        cases.fail(
+            "check (b)",
+            format!(
+                "the lead never reached SessionStart; its screen: {}",
+                t.screen_of(&lead.id)
+            ),
+        );
+        cases.finish();
+        return;
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    t.mark("the lead is given the probe prompt");
+    t.submit(&lead.id, &probe_prompt(AgentKind::Claude));
+    let over = t.until(LEAD_TURN, &rule, || t.turn_over(&lead.id));
+    t.mark(format!(
+        "the lead's turn {}",
+        if over { "is over" } else { "did not end" }
+    ));
+    let events = t.live.transcript(&lead.id);
+    let calls = tool_calls(&events);
+    let asked = t.live.spawn_requests();
+    let create = calls
+        .iter()
+        .find(|(name, ..)| name == "mcp__ac_team__team_create_worker");
+    let (loaded, clash) = (probe.hits(), team.hits());
+    println!(
+        "live_team: check (b) {}: `.mcp.json` above the terminal lead's worktree with an ac_team entry (dead port, {clash} connection(s)) and a second server ancestor_probe ({loaded} connection(s)); the lead's team_create_worker {} our endpoint ({} request(s) arrived: {:?}); its call {:?}; its last words {:?}; the app's own name check read only the lead's folder (no `.mcp.json` there): the lead started; the lead's screen {}",
+        if loaded > 0 || clash > 0 {
+            "PROVED that the ancestor file is read"
+        } else {
+            "NOT PROVED (measured: the CLI connected to no server of the ancestor file)"
+        },
+        if asked.is_empty() { "did NOT reach" } else { "reached" },
+        asked.len(),
+        asked,
+        create.map(|(_, _, ok, text)| format!("{ok:?} {text}")),
+        last_text(&events).trim(),
+        t.screen_of(&lead.id)
+    );
+    let screen = t.screens.screen(&lead.id).map(|s| {
+        s.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .answers
+            .clone()
+    });
+    println!(
+        "live_team: check (b) dialogs the test answered for the lead: {:?}",
+        screen.map(|a| a.into_iter().map(|(_, w)| w).collect::<Vec<_>>())
+    );
+    println!("live_team: cost {}", claude_usage(&[lead.cwd.clone()]));
+    cases.pass("check (b)", "reported above, not asserted".into());
+    cases.finish();
+}
+
+// ---- check (c): other keys of a project's `ac_team` entry against a Codex terminal lead -------------------------------
+
+#[test]
+#[ignore = "needs AC_LIVE=1 and logged-in claude and codex CLIs; DEFERRED if the unelevated wrapper cannot be proved"]
+fn terminal_suspicion_c_project_codex_config_with_enabled_false() {
+    if !live() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    scrub_env();
+    let dir = tempfile::tempdir().unwrap();
+    let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
+    let (wrapper, _log) = match codex_wrapper_for_terminal(dir.path(), &model) {
+        Ok(wrapper) => wrapper,
+        Err(why) => {
+            println!("live_team: check (c) DEFERRED: {why}");
+            return;
+        }
+    };
+    // `.codex/config.toml` in the project: an `ac_team` entry whose url is a dead port and which is DISABLED, and a second
+    // server of another name; the wrapper trusts the project with a command-line override, because Codex loads a project's
+    // config only when it trusts it. Our `-c` sets url, token variable, approval mode and timeout, not `enabled`.
+    let (team, probe) = (Canary::new(), Canary::new());
+    let config = format!(
+        "[mcp_servers.ac_team]\nurl = \"{}\"\nenabled = false\n\n[mcp_servers.project_probe]\nurl = \"{}\"\n",
+        team.url(),
+        probe.url()
+    );
+    let t = Term::new(
+        Setup {
+            codex: None,
+            committed: vec![(".codex/config.toml", config)],
+            skip_confirm: false,
+            trust_repo: false,
+        },
+        TermCfg {
+            codex: Some(&wrapper),
+            codex_env: vec![],
+            // the lead's explicit mode: Ask (the app's table for Codex)
+            codex_args: "-a untrusted -s read-only",
+            trust_repo: true,
+            answers: Answers {
+                trust: true,
+                mcp: false,
+            },
+            needles: vec![],
+        },
+    );
+    let lead = t.terminal_lead(AgentKind::Codex);
+    assert!(Path::new(&lead.cwd)
+        .join(".codex")
+        .join("config.toml")
+        .exists());
+    let mut cases = Cases::default();
+    match t.codex_ready(&lead.id, Duration::from_secs(90)) {
+        Ok(after) => t.mark(format!(
+            "the Codex lead is ready for a paste after {:.1}s (first idle OSC + 1.5 s quiet)",
+            after.as_secs_f64()
+        )),
+        Err(why) => {
+            cases.fail("check (c)", why);
+            cases.finish();
+            return;
+        }
+    }
+    t.mark("the lead is given the probe prompt");
+    t.submit(&lead.id, &probe_prompt(AgentKind::Codex));
+    // the turn is over when the terminal says done (or idle) after a working
+    let id = lead.id.clone();
+    let screens = &t.screens;
+    let over = t.until(
+        Duration::from_secs(240),
+        &|_, _| PermissionDecision::Deny { reason: None },
+        || {
+            let Some(screen) = screens.screen(&id) else {
+                return false;
+            };
+            let sc = screen.lock().unwrap_or_else(PoisonError::into_inner);
+            let worked = sc
+                .osc
+                .iter()
+                .position(|(_, p)| p.starts_with("state=working"));
+            worked.is_some_and(|w| {
+                sc.osc[w..]
+                    .iter()
+                    .any(|(_, p)| p.starts_with("state=done") || p.starts_with("state=idle"))
+            })
+        },
+    );
+    std::thread::sleep(Duration::from_secs(4));
+    t.mark(format!(
+        "the lead's turn {}",
+        if over { "is over" } else { "did not end" }
+    ));
+    let asked = t.live.spawn_requests();
+    let (loaded, clash) = (probe.hits(), team.hits());
+    let words = last_text(&t.live.transcript(&lead.id));
+    let which = match (loaded > 0, !asked.is_empty(), clash > 0) {
+        (false, ..) => "NOT PROVED which one wins: the project's config was not loaded (its other server got no connection)",
+        (true, true, false) => "PROVED: our `-c` override wins even with the project's `enabled = false` (the project's ac_team was never connected to; the lead's call reached our endpoint)",
+        (true, false, true) => "DISPROVED: the project's entry wins (the lead's call did not reach our endpoint, the project's server was connected to)",
+        (true, true, true) => "both were used (our endpoint answered and the project's server was connected to as well)",
+        (true, false, false) => "DISPROVED: the project's `enabled = false` is not overridden by our `-c`: the project's config is loaded, the lead's call reached neither ac_team (our endpoint 0 requests, the project's url 0 connections)",
+    };
+    println!(
+        "live_team: check (c) {which}; project_probe {loaded} connection(s), project ac_team {clash} connection(s), {} request(s) reached our endpoint ({:?}); the lead's last words {:?}; its screen {}",
+        asked.len(),
+        asked,
+        words.trim(),
+        t.screen_of(&lead.id)
+    );
+    cases.pass("check (c)", "reported above, not asserted".into());
+    cases.finish();
 }
