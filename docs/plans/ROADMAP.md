@@ -137,7 +137,7 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 - [ ] M10-T17 UI worker trong kiểu cuộc họp, Dừng cả nhóm, thẻ lỗi/hết hạn mức
 - [ ] M10-T18 UI xin tạo worker trong hàng "Cần bạn", hỏi dừng worker khi dừng phiên chính
 - [ ] M10-T19 UI thanh bên, Xem song song, cảnh báo nhóm thứ hai
-- [ ] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
+- [x] M10-T20 Test chạy thật nhóm dạng Chat (AC_LIVE)
 - [x] M10-T21 Spike S2: hooks qua curl.exe, trust thư mục, dán task, OSC 7501, notify
 - [x] M10-T22 `team::hooks`: file --settings của Claude + sự kiện hook
 - [x] M10-T23 Duyệt quyền Claude Terminal từ app
@@ -157,8 +157,8 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T03 PDH: CPU từng lõi, tốc độ mạng (feature `Win32_System_Performance`)
 - [x] M11-T04 `MonitorService`: luồng 5 s, vòng 720 điểm, cảnh báo thuần
 - [ ] M11-T05 CPU/RAM theo cả cây tiến trình của phiên (job object)
-- [ ] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
-- [ ] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
+- [x] M11-T06 `monitor::remote`: bộ phân tích `/proc`/`df`/`ss`/docker, script dò, `wsl -l -v` (review bảo mật)
+- [x] M11-T07 Lệnh IPC giám sát + `Core.monitor` + cài đặt `show_monitor`
 - [ ] M11-T08 UI chip tài nguyên trên thanh trạng thái + popover sparkline
 - [ ] M11-T09 UI hàng Máy chủ có số liệu + bảng máy chủ (HostPanel)
 - [ ] M11-T10 UI mức dùng của phiên trong Chi tiết

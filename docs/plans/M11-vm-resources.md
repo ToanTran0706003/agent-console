@@ -360,14 +360,27 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   - Its lifetime follows the 30 s watch leases of T04 (S-VM-7): started on the first lease, stopped 30 s after the last one.
   - **SSH is not in this task.** M11-T15 adds SSH probing and replaces this builder with `host_argv`.
 
-- [ ] **Failing tests:**
-  - `parse_proc_stat/meminfo/df/net_dev/uptime/ss` (one test per parser);
+- [x] **Failing tests:**
+  - `parse_proc_stat`, `parse_proc_meminfo`, `parse_df`, `parse_net_dev`, `parse_uptime`, `parse_ss` (one test per parser);
+  - `probe_block_reading`, `probe_block_incomplete_is_none` (`parse_block`, `reading`);
   - `wsl_lv_states_utf16`;
+  - `running_debounced_over_3_reads`;
   - `stopped_distro_never_probed`;
   - `docker_stats_json`;
-  - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex` (names proposed by T00; the dev may rename
-    them in this block before the red tests).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
+  - `probe_argv_wsl_no_shell`, `probe_argv_docker_no_shell`, `probe_target_regex`, `probe_script_reads_only_proc_df_ss`
+    (names proposed by T00; the dev may rename them in this block before the red tests);
+  - part B (`monitor/service.rs`, a pretend host, no WSL): `probe_starts_on_lease_and_stops_after`,
+    `probe_not_restarted_while_not_running`, `probe_restarts_only_after_a_read_that_lists_the_distro`,
+    `probe_that_cannot_start_waits_for_the_next_read`, `stopped_distro_never_spawned`,
+    `failed_running_read_starts_nothing`, `service_runs_probes_on_its_tick`; `probe_child_drop_ends_the_process`
+    (a real cmd + ping tree, Windows);
+  - security review: `read_blocks_splits_stream_and_resyncs`, `oversize_block_dropped`, `parsers_take_at_most_256`,
+    `host_numbers_are_clamped`, `list_hides_docker_desktop_rows_already_in_the_db` (`tests/hosts.rs`); the live
+    `live_probe_argv_roundtrip_wsl` is `#[ignore]` (`AC_LIVE=1`, a distro that already runs);
+  - fix round 1: `read_blocks_from_a_real_pipe` (Windows), `host_watched_later_is_judged_by_a_fresh_read`,
+    `forced_read_judges_only_new_hosts`, `detached_reader_does_not_publish_after_forget`,
+    `blocks_faster_than_1s_are_dropped`, `failed_running_read_is_an_empty_list`, `df_mount_is_cut_at_256_chars`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- monitor::remote hosts`; `npm run check`.
 
 **Review:** security (remote argv): no shell in the probe argv; a target that fails the regex never reaches a process.
 
@@ -389,11 +402,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 - `host_info(host_id) -> HostInfo`;
 - `monitor_watch(host_id) -> ()`: a 30 s lease.
 
-- [ ] **Failing tests:**
+> NOTE (lead): `monitor_sessions` / `SessionUsage` are outside T07; M11-T05 adds the type, command, FakeApi implementation and test.
+> NOTE (lead): `Core.monitor` starts lazily on the first monitor call. Sampler callbacks capture independent `Arc<SettingsService>` / `Arc<HostService>` handles, never a Core lock: settings supply current Team limits and the worktree-root drive mount (`PathBuf` prefix, unknown → `None`); `HostService::list()` supplies every WSL row as (`wsl:<distro>`, distro), including disabled rows (Docker Desktop rows are already hidden).
+
+- [x] **Failing tests:**
   - `fake_monitor_snapshot_shape`;
   - `statusbar_defaults_include_show_monitor`;
   - `// S-VM-7` `watch_lease_expires`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- statusbar_defaults_include_show_monitor watch_lease_expires`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- statusbar_defaults_include_show_monitor watch_lease_expires`;
   `npm --prefix ui test -- src/ipc`; `npm run check`.
 
 ### Task M11-T08 (U): Status bar chips and the sparkline popover

@@ -18,6 +18,9 @@ import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostSnapshot } from "../bindings/HostSnapshot";
+import type { Sample } from "../bindings/Sample";
+import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -196,6 +199,22 @@ export class TauriApi implements Api {
 
   hostsList(): Promise<Host[]> {
     return invoke<Host[]>("hosts_list");
+  }
+
+  monitorSnapshot(): Promise<HostSnapshot[]> {
+    return invoke<HostSnapshot[]>("monitor_snapshot");
+  }
+
+  monitorHistory(hostId: string): Promise<Sample[]> {
+    return invoke<Sample[]>("monitor_history", { hostId });
+  }
+
+  hostInfo(hostId: string): Promise<HostInfo> {
+    return invoke<HostInfo>("host_info", { hostId });
+  }
+
+  monitorWatch(hostId: string): Promise<void> {
+    return invoke<void>("monitor_watch", { hostId });
   }
 
   hostsDetect(): Promise<Host[]> {

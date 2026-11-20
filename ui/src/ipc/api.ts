@@ -11,6 +11,9 @@ import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostSnapshot } from "../bindings/HostSnapshot";
+import type { Sample } from "../bindings/Sample";
+import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -131,6 +134,11 @@ export interface Api {
   projectUpdate(id: string, patch: ProjectPatch): Promise<Project>;
   /** Removes the project from the app, with its sessions. The folders stay on disk. */
   projectRemove(id: string): Promise<void>;
+  monitorSnapshot(): Promise<HostSnapshot[]>;
+  monitorHistory(hostId: string): Promise<Sample[]>;
+  hostInfo(hostId: string): Promise<HostInfo>;
+  /** Renews a 30 second watch lease. */
+  monitorWatch(hostId: string): Promise<void>;
   /** The machines sessions can run on: this computer first, then WSL distros (disabled until set up). */
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */
