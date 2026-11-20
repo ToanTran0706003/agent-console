@@ -1,17 +1,26 @@
 import { useEffect, type RefObject } from "react";
 import { create } from "zustand";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { Api } from "../ipc/api";
 import { useApi } from "../ipc/context";
 import { resetters } from "./registry";
+import { locales, type t as translate } from "../i18n";
+import { useUi } from "./ui";
 
-export const useMonitor = create<{ local: HostSnapshot | null; snapshots: Record<string, HostSnapshot>; windowVisible: boolean }>()(() => ({ local: null, snapshots: {}, windowVisible: true }));
-resetters.push(() => useMonitor.setState({ local: null, snapshots: {}, windowVisible: true }));
+export function formatRam(t: typeof translate, mb: number): string {
+  return Math.round(mb) >= 1024
+    ? t("vm10.gb", { value: new Intl.NumberFormat(locales[useUi.getState().language], { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024) })
+    : t("vm10.mb", { value: Math.round(mb) });
+}
 
-const pollers = new WeakMap<Api, { users: number; stop: () => void }>();
+export const useMonitor = create<{ local: HostSnapshot | null; snapshots: Record<string, HostSnapshot>; sessions: Record<string, SessionUsage>; windowVisible: boolean }>()(() => ({ local: null, snapshots: {}, sessions: {}, windowVisible: true }));
+resetters.push(() => useMonitor.setState({ local: null, snapshots: {}, sessions: {}, windowVisible: true }));
+
+const pollers = new WeakMap<Api, { users: number; sessionUsers: number; poll: () => void; stop: () => void }>();
 
 /** One visible-only poller per API, shared by every mounted consumer. */
-export function useMonitorPolling(): void {
+export function useMonitorPolling({ sessions = false }: { sessions?: boolean } = {}): void {
   const api = useApi();
   useEffect(() => {
     let shared = pollers.get(api);
@@ -19,19 +28,41 @@ export function useMonitorPolling(): void {
       let live = true;
       let windowVisible = useMonitor.getState().windowVisible;
       let timer: ReturnType<typeof setInterval> | undefined;
-      let pending = false;
+      let snapshotPending = false;
+      let sessionsPending = false;
       let generation = 0;
       const visible = () => windowVisible && !document.hidden;
-      const poll = async () => {
-        if (!live || !visible() || pending) return;
-        pending = true;
+      const poll = () => {
+        if (!live || !visible()) return;
         const started = generation;
-        try {
-          const snapshots = await api.monitorSnapshot();
-          if (live && visible() && started === generation) useMonitor.setState({ local: snapshots.find(s => s.host_id === "local") ?? null, snapshots: Object.fromEntries(snapshots.map(s => [s.host_id, s])) });
-        } catch {
-          // Keep the last reading; the next visible tick retries.
-        } finally { if (started === generation) pending = false; }
+        let queued = false;
+        let patch: Partial<ReturnType<typeof useMonitor.getState>> = {};
+        const merge = (result: typeof patch) => {
+          Object.assign(patch, result);
+          if (queued) return;
+          queued = true;
+          void Promise.resolve().then(() => {
+            queued = false;
+            if (live && visible() && started === generation) useMonitor.setState(patch);
+            patch = {};
+          });
+        };
+        if (!snapshotPending) {
+          snapshotPending = true;
+          void api.monitorSnapshot().then(value => {
+            merge({ local: value.find(s => s.host_id === "local") ?? null, snapshots: Object.fromEntries(value.map(s => [s.host_id, s])) });
+          }, () => { /* Keep the last reading until the next tick. */ }).finally(() => {
+            if (started === generation) snapshotPending = false;
+          });
+        }
+        if (shared!.sessionUsers > 0 && !sessionsPending) {
+          sessionsPending = true;
+          void api.monitorSessions().then(value => {
+            merge({ sessions: Object.fromEntries(value.map(s => [s.session_id, s])) });
+          }, () => { /* Keep the last reading until the next tick. */ }).finally(() => {
+            if (started === generation) sessionsPending = false;
+          });
+        }
       };
       const update = () => {
         if (visible() && timer === undefined) {
@@ -39,28 +70,31 @@ export function useMonitorPolling(): void {
           timer = setInterval(() => void poll(), 5000);
         } else if (!visible()) {
           generation++;
-          pending = false;
+          snapshotPending = false;
+          sessionsPending = false;
           clearInterval(timer);
           timer = undefined;
         }
       };
       const off = api.on("window-visible", value => { windowVisible = value; useMonitor.setState({ windowVisible: value }); update(); });
       document.addEventListener("visibilitychange", update);
-      update();
-      shared = { users: 0, stop: () => {
+      shared = { users: 0, sessionUsers: 0, poll: () => { update(); poll(); }, stop: () => {
         live = false;
         clearInterval(timer);
         off();
         document.removeEventListener("visibilitychange", update);
-        useMonitor.setState({ local: null, snapshots: {}, windowVisible: true });
+        useMonitor.setState({ local: null, snapshots: {}, sessions: {}, windowVisible: true });
       } };
       pollers.set(api, shared);
     }
     shared.users++;
+    if (sessions) shared.sessionUsers++;
+    if (shared.users === 1 || (sessions && shared.sessionUsers === 1)) shared.poll();
     return () => {
+      if (sessions) shared.sessionUsers--;
       if (--shared.users === 0) { shared.stop(); pollers.delete(api); }
     };
-  }, [api]);
+  }, [api, sessions]);
 }
 
 /** Renew remote leases only while the consumer is on screen and the app is visible. */
