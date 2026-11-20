@@ -1,7 +1,8 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use crate::db::Db;
 use crate::model::{Host, HostKind, HostPatch};
@@ -59,38 +60,157 @@ fn looks_like_utf16le(bytes: &[u8]) -> bool {
             || bytes.iter().take(8).skip(1).step_by(2).all(|&b| b == 0))
 }
 
-/// RED STUB (M11-T14): `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` for an SSH alias or a container name.
-pub fn valid_target(_s: &str) -> bool {
-    false
+/// Whether `s` may name a host that is reached through a command line: an SSH alias or a container name. It is
+/// `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`, written out by hand (no regex crate): 1 to 64 ASCII letters, digits and
+/// `.` `_` `@` `-`, and the first one a letter or digit. An alias that starts with `-` would become an ssh option
+/// (`-oProxyCommand=...`), and a space, a quote or a shell character has no place in a name that ends up in an
+/// argument list (ARCHITECTURE §13.4). Anything outside ASCII fails, and so does a trailing newline: the check is on
+/// every byte, not on lines.
+pub fn valid_target(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'@' | b'-'))
 }
 
-/// RED STUB (M11-T14): an absolute POSIX path for a host's work folder.
-fn valid_work_root(_s: &str) -> bool {
-    false
+/// Whether `s` may be the work folder of a remote host: an absolute POSIX path (starts with `/`) of at most 4096
+/// bytes (Linux `PATH_MAX`), with no control character (NUL, newline, tab, ...) and no `..` segment. The root itself
+/// (`/`, `//`, `/.`) is refused too: M11-T17 deletes worktrees only "under" the work folder, and everything is under `/`.
+fn valid_work_root(s: &str) -> bool {
+    s.starts_with('/')
+        && s.len() <= 4096
+        && !s.chars().any(char::is_control)
+        && !s.split('/').any(|segment| segment == "..")
+        && s.split('/')
+            .any(|segment| !segment.is_empty() && segment != ".")
 }
 
-/// RED STUB (M11-T14): the `Host` aliases of an OpenSSH config text.
-pub fn parse_ssh_config(_text: &str) -> Vec<String> {
-    Vec::new()
+/// The names on the `Host` lines of an OpenSSH client config, each once, in file order (M11-T14, S-VM-8).
+///
+/// The keyword is read case-insensitively and may be followed by spaces, tabs or one `=`; a name that starts a `#`
+/// comment ends the line. Only names that pass [`valid_target`] are kept, so a wildcard (`*`, `?`), a negation (`!`),
+/// an option-shaped name (`-o...`), a quoted name and anything outside ASCII are dropped, and so is every other
+/// keyword (`HostName`, `Match`, ...). A `Host` line inside a `Match` block still counts.
+///
+/// ponytail: `Include` is not followed (that would read other files of `.ssh`, which this app never does) and nothing
+/// but `Host` is looked at; add `Include` here only if someone's aliases live in an included file.
+pub fn parse_ssh_config(text: &str) -> Vec<String> {
+    let mut aliases: Vec<String> = Vec::new();
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim_start_matches([' ', '\t']);
+        let Some(end) = line.find([' ', '\t', '=']) else {
+            continue;
+        };
+        let (keyword, rest) = line.split_at(end);
+        if !keyword.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        let rest = rest.trim_start_matches([' ', '\t']);
+        let rest = rest.strip_prefix('=').unwrap_or(rest);
+        let names = rest
+            .split([' ', '\t'])
+            .filter(|name| !name.is_empty())
+            .take_while(|name| !name.starts_with('#'));
+        for name in names {
+            if valid_target(name) && !aliases.iter().any(|known| known == name) {
+                aliases.push(name.to_string());
+            }
+        }
+    }
+    aliases
 }
 
-/// RED STUB (M11-T14): `<home>/.ssh/config`.
+/// The user's home folder: `USERPROFILE`, else `HOME` (the order [`crate::usage_analytics`] uses to find the agents'
+/// folders); `None` when neither is an absolute path, so a bad environment never reads a file relative to the
+/// current folder.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+/// The one file of `.ssh` this app reads. Never another (keys, `known_hosts`, an included file).
 fn ssh_config_path(home: &Path) -> PathBuf {
-    home.join("config")
+    home.join(".ssh").join("config")
 }
 
-/// RED STUB (M11-T14): the aliases of one config file; no file or no access is an empty list.
-fn read_ssh_aliases(_path: &Path) -> Vec<String> {
-    Vec::new()
+/// How much of the config is read: far more than any real one, so a huge or endless file (a link to a device) cannot
+/// fill the memory. ponytail: a longer file loses its tail, and its last line may be cut; nobody's config is that long.
+const SSH_CONFIG_LIMIT: u64 = 1 << 20;
+
+/// The aliases of the config file at `path`. A file that is not there (the normal case on a machine that never used
+/// ssh aliases) or that cannot be read is an empty list, not an error; bytes that are not UTF-8 cost only their line.
+fn read_ssh_aliases(path: &Path) -> Vec<String> {
+    let mut bytes = Vec::new();
+    let read =
+        std::fs::File::open(path).and_then(|f| f.take(SSH_CONFIG_LIMIT).read_to_end(&mut bytes));
+    match read {
+        Ok(_) => parse_ssh_config(&String::from_utf8_lossy(&bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            tracing::debug!("the ssh config was not read: {}", e.kind());
+            Vec::new()
+        }
+    }
 }
 
-/// RED STUB (M11-T14): the aliases of `~/.ssh/config`.
+/// The `Host` aliases of `~/.ssh/config`, for the "add an SSH host" picker (S-VM-8). Reads that one file only.
 pub fn ssh_aliases() -> Vec<String> {
-    Vec::new()
+    home_dir()
+        .map(|home| read_ssh_aliases(&ssh_config_path(&home)))
+        .unwrap_or_default()
 }
 
-/// The machines sessions run on. `local` always exists; WSL distros are added by [`HostService::detect`]
-/// and start disabled (v1 does not run sessions on them).
+const HOST_COLUMNS: &str = "id, kind, name, distro, enabled, target, work_root";
+
+type HostRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    bool,
+    Option<String>,
+    Option<String>,
+);
+
+fn read_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+    ))
+}
+
+fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) -> Result<Host> {
+    let kind = match kind.as_str() {
+        "local" => HostKind::Local,
+        "wsl" => HostKind::Wsl,
+        "ssh" => HostKind::Ssh,
+        "docker" => HostKind::Docker,
+        other => return Err(CoreError::Invalid(format!("unknown host kind {other:?}"))),
+    };
+    Ok(Host {
+        id,
+        kind,
+        name,
+        distro,
+        enabled,
+        target,
+        work_root,
+    })
+}
+
+/// The machines sessions run on. `local` always exists; WSL distros are added by [`HostService::detect`] and start
+/// disabled; an SSH host or a Docker container is added by the user (M11-T14) and starts enabled, because the user named
+/// it on purpose. Nothing here starts a process: `ssh`, `docker` and `wsl` are never run by the code of this module
+/// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
 }
@@ -118,41 +238,32 @@ impl HostService {
     /// app stored stay in the database but are not listed.
     pub fn list(&self) -> Result<Vec<Host>> {
         let conn = self.db.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, kind, name, distro, enabled FROM hosts \
-             ORDER BY kind != 'local', name COLLATE NOCASE, id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, bool>(4)?,
-            ))
-        })?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {HOST_COLUMNS} FROM hosts ORDER BY kind != 'local', name COLLATE NOCASE, id"
+        ))?;
+        let rows = stmt.query_map([], read_host_row)?;
         let mut hosts = Vec::new();
         for row in rows {
-            let (id, kind, name, distro, enabled) = row?;
-            let kind = match kind.as_str() {
-                "local" => HostKind::Local,
-                "wsl" => HostKind::Wsl,
-                other => return Err(CoreError::Invalid(format!("unknown host kind {other:?}"))),
-            };
-            if kind == HostKind::Wsl && distro.as_deref().is_some_and(is_hidden_distro) {
+            let host = host_from_row(row?)?;
+            if host.kind == HostKind::Wsl && host.distro.as_deref().is_some_and(is_hidden_distro) {
                 continue;
             }
-            hosts.push(Host {
-                id,
-                kind,
-                name,
-                distro,
-                enabled,
-                target: None,
-                work_root: None,
-            });
+            hosts.push(host);
         }
         Ok(hosts)
+    }
+
+    fn get(&self, id: &str) -> Result<Host> {
+        let row = self
+            .db
+            .conn()
+            .query_row(
+                &format!("SELECT {HOST_COLUMNS} FROM hosts WHERE id = ?1"),
+                [id],
+                read_host_row,
+            )
+            .optional()?;
+        host_from_row(row.ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?)
     }
 
     /// Asks `wsl.exe -l -q` which distros exist and adds the unseen ones as disabled hosts. A missing
@@ -167,19 +278,64 @@ impl HostService {
         self.detect_with(output)
     }
 
-    /// RED STUB (M11-T14): adds an SSH host by its alias.
-    pub fn add_ssh(&self, _alias: &str) -> Result<Host> {
-        Err(CoreError::Invalid("not implemented".into()))
+    /// Adds an SSH host by its alias (`ssh:<alias>`, enabled, no work folder yet). The alias must pass [`valid_target`];
+    /// an alias that is already a host is a conflict and changes nothing. Nothing is run or contacted.
+    pub fn add_ssh(&self, alias: &str) -> Result<Host> {
+        self.add_remote("ssh", "SSH alias", alias)
     }
 
-    /// RED STUB (M11-T14): adds a Docker container as a host.
-    pub fn add_docker(&self, _container: &str) -> Result<Host> {
-        Err(CoreError::Invalid("not implemented".into()))
+    /// Adds a Docker container as a host (`docker:<name>`), under the same rules as [`HostService::add_ssh`].
+    pub fn add_docker(&self, container: &str) -> Result<Host> {
+        self.add_remote("docker", "container name", container)
     }
 
-    /// RED STUB (M11-T14): enables or disables a host, sets or clears its work folder.
-    pub fn update(&self, _id: &str, _patch: HostPatch) -> Result<Host> {
-        Err(CoreError::Invalid("not implemented".into()))
+    /// `kind` is the stored kind and the id prefix; `what` names the target in the messages, which never repeat the input
+    /// when it is refused (it may hold a control character).
+    fn add_remote(&self, kind: &str, what: &str, target: &str) -> Result<Host> {
+        if !valid_target(target) {
+            return Err(CoreError::Invalid(format!(
+                "not a valid {what}: use 1 to 64 letters, digits, '.', '_', '@' or '-', starting with a letter or digit"
+            )));
+        }
+        let id = format!("{kind}:{target}");
+        let added = self.db.conn().execute(
+            "INSERT INTO hosts(id, kind, name, distro, enabled, target, work_root) VALUES (?1, ?2, ?3, NULL, 1, ?3, NULL) \
+             ON CONFLICT(id) DO NOTHING",
+            params![id, kind, target],
+        )?;
+        if added == 0 {
+            return Err(CoreError::Conflict(format!(
+                "{what} {target} is already a host"
+            )));
+        }
+        self.get(&id)
+    }
+
+    /// Enables or disables a host and sets (`Some(Some(path))`) or clears (`Some(None)`) its work folder; a field the
+    /// patch leaves out stays. The folder must be an absolute POSIX path (`valid_work_root`), and this computer has none.
+    /// All of the patch or none of it: it is checked before anything is written, and written by one statement.
+    pub fn update(&self, id: &str, patch: HostPatch) -> Result<Host> {
+        let HostPatch { enabled, work_root } = patch;
+        if let Some(Some(folder)) = &work_root {
+            if !valid_work_root(folder) {
+                return Err(CoreError::Invalid(
+                    "a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes"
+                        .into(),
+                ));
+            }
+        }
+        let host = self.get(id)?;
+        if host.kind == HostKind::Local && matches!(work_root, Some(Some(_))) {
+            return Err(CoreError::Invalid(
+                "this computer has no work folder".into(),
+            ));
+        }
+        self.db.conn().execute(
+            "UPDATE hosts SET enabled = COALESCE(?2, enabled), \
+             work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1",
+            params![id, enabled, work_root.is_some(), work_root.flatten()],
+        )?;
+        self.get(id)
     }
 
     /// [`HostService::detect`] on output already in hand (`None`: `wsl.exe` was not available).

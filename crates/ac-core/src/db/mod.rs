@@ -42,12 +42,21 @@ impl Db {
     }
 }
 
-/// Brings the schema to the latest version.
+/// Brings the schema to the latest version, with foreign keys off while the migrations run and on again after.
+///
+/// SQLite ignores `PRAGMA foreign_keys` inside a transaction, and every migration runs in one. Changing a table that
+/// others refer to (`hosts` in 0019: its `kind` CHECK) means dropping and recreating it, which is only safe with
+/// foreign keys off (sqlite.org/lang_altertable.html, "Making Other Kinds Of Table Schema Changes"; the
+/// `rusqlite_migration` docs advise the same). So a migration that deletes rows must delete their children itself:
+/// `ON DELETE` actions do not fire here.
 fn migrate(conn: &mut Connection) -> Result<()> {
-    migrations().to_latest(conn).map_err(|e| match e {
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let migrated = migrations().to_latest(conn).map_err(|e| match e {
         rusqlite_migration::Error::RusqliteError { err, .. } => CoreError::Db(err),
         other => CoreError::Invalid(format!("database migration failed: {other}")),
-    })
+    });
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    migrated
 }
 
 fn migrations() -> Migrations<'static> {
@@ -68,6 +77,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0014_lifetime_counters.sql")),
         M::up(include_str!("migrations/0015_search_status.sql")),
         M::up(include_str!("migrations/0017_team.sql")),
+        M::up(include_str!("migrations/0019_hosts_remote.sql")),
     ])
 }
 
@@ -199,7 +209,7 @@ mod tests {
             .is_err());
     }
 
-    // `project_hosts`: the repo path of a project on a host (S-VM-10), one per project and host.
+    // `project_hosts`: the repo path of a project on a host, one per project and host (M11-T17 reads it).
     #[test]
     fn project_hosts_follow_their_project_and_host() {
         let db = Db::open_in_memory().unwrap();

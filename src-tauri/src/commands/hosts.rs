@@ -1,4 +1,4 @@
-use ac_core::model::Host;
+use ac_core::model::{Host, HostPatch};
 use tauri::AppHandle;
 
 use crate::state;
@@ -17,4 +17,30 @@ pub async fn hosts_detect(app: AppHandle) -> Result<Vec<Host>, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+/// The core checks the alias (`hosts::valid_target`); nothing is run or contacted.
+#[tauri::command]
+pub async fn hosts_add_ssh(app: AppHandle, alias: String) -> Result<Host, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.add_ssh(&alias)).await
+}
+
+/// The core checks the container name (`hosts::valid_target`); Docker is not asked whether it exists.
+#[tauri::command]
+pub async fn hosts_add_docker(app: AppHandle, container: String) -> Result<Host, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.add_docker(&container)).await
+}
+
+#[tauri::command]
+pub async fn host_update(app: AppHandle, id: String, patch: HostPatch) -> Result<Host, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.hosts.update(&id, patch)).await
+}
+
+/// The `Host` aliases of `~/.ssh/config`; `[]` when there is none. It reads one file, so it stays off the async workers.
+#[tauri::command]
+pub async fn ssh_aliases() -> Result<Vec<String>, String> {
+    super::blocking(|| Ok(ac_core::hosts::ssh_aliases())).await
 }
