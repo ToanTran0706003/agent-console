@@ -1,9 +1,33 @@
-use crate::model::Session;
+use crate::model::{Host, Session, SessionState};
 use crate::Result;
 
 use super::state::StateInput;
 
+pub struct RemoteTerminalContext {
+    pub host: Host,
+    pub repo: String,
+}
+
 pub trait RuntimeReporter: Send + Sync {
+    fn terminal_host_operation(&self, _id: &str) -> Result<std::sync::Arc<std::sync::Mutex<()>>> {
+        Err(crate::CoreError::Invalid(
+            "Remote terminal operation refused".into(),
+        ))
+    }
+    fn terminal_host(&self, _id: &str) -> Result<Host> {
+        Err(crate::CoreError::Invalid(
+            "Remote terminal operation refused".into(),
+        ))
+    }
+    fn remote_ended(&self, id: &str, state: SessionState) {
+        self.report(id, StateInput::RemoteEnded(state));
+    }
+    fn terminal_session(&self, _id: &str) -> Result<Option<Session>> {
+        Ok(None)
+    }
+    fn remote_terminal(&self, _session: &Session) -> Result<Option<RemoteTerminalContext>> {
+        Ok(None)
+    }
     fn bind_account(&self, _session_id: &str, _account_id: Option<&str>) -> Result<()> {
         Ok(())
     }

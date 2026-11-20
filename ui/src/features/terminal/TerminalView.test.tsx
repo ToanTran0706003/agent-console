@@ -81,6 +81,24 @@ const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, a
 /** The handler the component gave `attachCustomKeyEventHandler`. */
 const keyHandler = () => term.attachCustomKeyEventHandler.mock.calls[0]![0] as (e: object) => boolean;
 
+test("explicit wake rewatches the mounted terminal without opening on sleep", async () => {
+  const remoteSession = (state: Session["state"] = "waiting_input") => terminalSession({
+    state, host_id: "ssh:box", cwd: "/work/repo/wt",
+    worktree: { id: "wt1", repo_id: "a-api", path: "/work/repo/wt", branch: "me/triton", base_ref: "main" },
+  });
+  const view = renderWithApi(<TerminalView session={remoteSession()} />);
+  await waitFor(() => expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(1));
+  view.rerender(<TerminalView session={remoteSession("sleeping")} />);
+  expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(1);
+  view.rerender(<TerminalView session={remoteSession("starting")} />);
+  await waitFor(() => expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(2));
+  const opens = view.api.calls.filter(c => c.name === "ptyOpen");
+  act(() => (opens[1]!.args[3] as (data: string) => void)("after wake"));
+  expect(term.write).toHaveBeenCalledWith("after wake");
+  view.rerender(<TerminalView session={remoteSession()} />);
+  expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(2);
+});
+
 // S-TM-1
 test("mount opens pty with fitted size and writes output", async () => {
   const { api } = renderWithApi(<TerminalView session={terminalSession()} />);

@@ -37,6 +37,9 @@ impl RuntimeRouter {
 }
 
 impl SessionRuntime for RuntimeRouter {
+    fn supports_remote_terminal(&self) -> bool {
+        self.terminal.supports_remote_terminal()
+    }
     fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
         self.chat().sleep_if(session_id, prepare)
     }

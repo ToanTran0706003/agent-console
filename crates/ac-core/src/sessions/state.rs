@@ -6,6 +6,8 @@ use crate::model::SessionState;
 pub enum StateInput<'a> {
     Spawned,
     TerminalReady,
+    RemoteEnded(SessionState),
+    RemoteLaunchUncertain,
     Agent(&'a AgentEvent),
     UserSent,
     UserStopped,
@@ -19,6 +21,8 @@ pub enum StateInput<'a> {
 pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
     use SessionState::*;
     match (current, ev) {
+        (_, StateInput::RemoteLaunchUncertain) => Disconnected,
+        (state, StateInput::RemoteEnded(next)) if state != Sleeping => *next,
         // A Codex terminal's own word on what it does (`OSC 7501`). Working and Blocked come from wherever the session
         // is awake, as the first output of a Done or Error one does (`UserSent`); Done and Idle end a turn only, so a
         // session the user marked done, or that failed, stays so, as it did when the quiet of the output said Idle.
@@ -61,7 +65,11 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
             WaitingInput
         }
         (Starting | Working | NeedsPermission, StateInput::UserStopped) => WaitingInput,
-        (state, StateInput::Agent(AgentEvent::Error { .. })) if state != Exited => Error,
+        (state, StateInput::Agent(AgentEvent::Error { .. }))
+            if state != Exited && state != Disconnected =>
+        {
+            Error
+        }
         (Error, StateInput::UserSent) => Working,
         (Sleeping, StateInput::Woke) => Starting,
         (state, StateInput::ProcessExited { code, terminal }) if state != Sleeping => {

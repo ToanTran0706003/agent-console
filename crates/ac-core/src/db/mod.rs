@@ -1,8 +1,9 @@
 pub mod meeting;
 pub(crate) mod sessions;
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use rusqlite::Connection;
 use rusqlite_migration::{Migrations, M};
@@ -11,7 +12,9 @@ use crate::{CoreError, Result};
 
 /// The SQLite database: one connection behind a mutex, shared by every service.
 #[derive(Clone)]
-pub struct Db(Arc<Mutex<Connection>>);
+pub struct Db(Arc<Mutex<Connection>>, Arc<Mutex<HostOperations>>);
+
+type HostOperations = HashMap<String, Weak<Mutex<()>>>;
 
 impl Db {
     /// Opens (creating it if needed) the database file and brings the schema up to date.
@@ -28,7 +31,7 @@ impl Db {
         let mut conn = Connection::open(path).unwrap();
         migrations().to_version(&mut conn, version).unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        Db(Arc::new(Mutex::new(conn)))
+        Db(Arc::new(Mutex::new(conn)), Arc::default())
     }
 
     fn init(mut conn: Connection) -> Result<Db> {
@@ -42,12 +45,24 @@ impl Db {
         tx.execute("INSERT INTO settings(key, value_json) SELECT 'onboarding_done', 'true' WHERE EXISTS(SELECT 1 FROM accounts WHERE config_dir IS NULL) ON CONFLICT(key) DO UPDATE SET value_json = 'true'", [])?;
         tx.execute("DELETE FROM accounts WHERE config_dir IS NULL", [])?;
         tx.commit()?;
-        Ok(Db(Arc::new(Mutex::new(conn))))
+        Ok(Db(Arc::new(Mutex::new(conn)), Arc::default()))
     }
 
     /// The connection. Keep the guard short-lived: every service shares it.
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Serialize host updates with launch registration. Acquire before any connection guard.
+    pub(crate) fn host_operation(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut operations = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        operations.retain(|_, operation| operation.strong_count() > 0);
+        if let Some(operation) = operations.get(id).and_then(Weak::upgrade) {
+            return operation;
+        }
+        let operation = Arc::new(Mutex::new(()));
+        operations.insert(id.into(), Arc::downgrade(&operation));
+        operation
     }
 }
 

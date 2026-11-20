@@ -674,21 +674,36 @@ test; named after the command, as `fake.send.test.ts`, `fake.sleep.test.ts` and 
 
 **Depends:** T16, T17, M10-T24. **∥M10:** no. **Flags:** security review.
 
-**Interfaces:** `session_reconnect(id) -> ()` (ARCHITECTURE §13.3). S-VM-11:
-- a remote Terminal session runs inside tmux named `ac-<id8>`;
-- a dropped connection shows "Mất kết nối" with "Kết nối lại", which re-attaches;
-- after the app restarts, such a session offers "Kết nối lại" and is never re-attached by itself;
-- an `ssh` exit code of 255 counts as disconnected.
+**Interfaces implemented:** `session_reconnect(id) -> ()` and
+`host_quick_terminal(id, cols, rows, on_data: Channel<PtyChunk>) -> String` (the ephemeral PTY key;
+ARCHITECTURE §13.3–13.4). S-VM-11:
+- a remote Terminal session runs inside tmux named `ac-<last8>` (the last eight hexadecimal digits of the session UUID),
+  in an isolated socket named `ac-<full-session-UUID>`; all operations use that socket and exact session targets;
+- explicit launch checks preflight, persisted worktree ownership and the remote work root before creating the workload;
+  reconnect checks the existing session and attaches only, never creates a replacement;
+- a dropped SSH connection (exit 255) becomes `disconnected`; opening/listing a session stays offline, and restart recovery
+  uses persisted `worktrees.remote_repo_path` ownership rather than the host label and never auto-attaches;
+- host quick terminal is a direct ephemeral interactive shell under the validated host work root, with no durable session,
+  worktree or tmux server. Api, Tauri and FakeApi expose it; T22 supplies the host-panel renderer and controls;
+- persisted ownership also guards remote worktree deletion. Deletion stops the owned workload first and refuses unsafe
+  paths; host removal is blocked while referenced, and its work root cannot change while remote worktrees use it;
+- app shutdown stops local transports/jobs only, leaves remote tmux alive and sends no remote cleanup operation.
 
-- [ ] **Failing tests:** (`// S-VM-11`)
+**Accepted follow-up:** T22 owns the create host picker, host chip, reconnect controls and host quick-terminal renderer.
+No live WSL/SSH/Docker host verification was performed for T18; T24 retains real-host verification. The historical T12
+`remain-on-exit` note is not a claim of live-verified T18 behavior.
+
+- [x] **Failing tests:** (`// S-VM-11`)
   - `remote_terminal_argv_tmux`;
   - `ssh_255_is_disconnected`;
   - `restart_never_reattaches`;
   - `fake_session_reconnect` (`ui/src/ipc/fake.reconnect.test.ts`: the FakeApi `session_reconnect(id)` resolves).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- remote_terminal_argv_tmux ssh_255_is_disconnected restart_never_reattaches`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- remote_terminal_argv_tmux ssh_255_is_disconnected restart_never_reattaches`;
   `npm --prefix ui test -- src/ipc/fake.reconnect.test.ts`; `npm run check`.
 
-**Review:** security (remote spawn, tmux name).
+**Review:** security (remote spawn, isolated tmux socket and exact target, persisted ownership and deletion guards).
+T18 completion records the lead-authorized backend/review checks; this documentation pass does not rerun Cargo or claim
+live-host verification.
 
 ### Task M11-T19 (R): Listening ports and port forward
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (ss -ltnH formats; Mở via localhost, default config only; ssh -L unmeasured).

@@ -414,6 +414,11 @@ impl Core {
 
     /// Remove only project metadata, ending its processes and releasing session memory first.
     pub fn remove_project(&self, id: &str) -> Result<()> {
+        let _reservation = self
+            .sessions
+            .worktrees
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.projects.get(id)?;
         let sessions: Vec<_> = self
             .sessions
@@ -421,6 +426,13 @@ impl Core {
             .into_iter()
             .filter(|s| s.project_id == id)
             .collect();
+        for session in &sessions {
+            if self.sessions.remote_worktree_repo(session)?.is_some() {
+                return Err(CoreError::Invalid(
+                    "Delete owned remote sessions before removing the project".into(),
+                ));
+            }
+        }
         for session in &sessions {
             if session.mode == SessionMode::Chat && self.chat.is_running(&session.id) {
                 self.chat.sleep(&session.id)?;
@@ -539,6 +551,7 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        self.terminal.begin_shutdown();
         self.pg.close_all();
         self.cleanup.stop();
         // First: nothing new starts and every waiting team call is released while the agents are stopped.

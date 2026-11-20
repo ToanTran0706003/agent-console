@@ -423,6 +423,7 @@ pub enum SessionState {
     Done,
     Sleeping,
     Exited,
+    Disconnected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
