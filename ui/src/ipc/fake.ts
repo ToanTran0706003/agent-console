@@ -140,6 +140,11 @@ function validWorkRoot(folder: string): boolean {
   );
 }
 
+/** Mirror of `segments` in `crates/ac-core/src/open.rs`: the segments of an absolute POSIX path as the host reads it; an empty segment (`//`, a trailing `/`) and `.` are nothing. */
+function pathSegments(path: string): string[] {
+  return path.split("/").filter(segment => segment !== "" && segment !== ".");
+}
+
 /** A preflight that ended before it asked the host (`failed` in `hosts/preflight.rs`): nothing was reached, nothing is known. */
 function preflightFailed(reason: string): Preflight {
   return {
@@ -779,6 +784,32 @@ export class FakeApi implements Api {
   async portForwardStop(id: string, port: number): Promise<void> {
     this.log("portForwardStop", id, port);
     this.forwards.get(id)?.delete(port);
+  }
+
+  /**
+   * The core's `HostService::open_vscode` for the cases that need no process, with the same checks in the same order: an unknown
+   * host, a host that is switched off, this computer, an unusable remote name, a host with no usable work folder, a path that is not an absolute path
+   * (`validWorkRoot`), a path that is not the work folder or under it (normalized segments). Anything else resolves; nothing is
+   * opened, and no text repeats the path.
+   */
+  async hostOpenVscode(id: string, path: string): Promise<void> {
+    this.log("hostOpenVscode", id, path);
+    const host = this.seed.hosts.find(h => h.id === id);
+    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (!host.enabled) throw new Error("the host is switched off");
+    if (host.kind === "local") throw new Error("not run on this host: this computer is not a remote host");
+    const name = host.kind === "wsl" ? host.distro : host.target;
+    if (name == null || !validTarget(name) || name.includes("@-") || (host.kind === "docker" && name.includes("@"))) {
+      throw new Error("not run on this host: unusable remote name");
+    }
+    const root = host.work_root;
+    if (root === null || !validWorkRoot(root)) throw new Error("not opened in VS Code Remote: the host has no usable work folder");
+    if (!validWorkRoot(path)) throw new Error("not opened in VS Code Remote: the path is not an absolute path on the host");
+    const base = pathSegments(root);
+    const wanted = pathSegments(path);
+    if (wanted.length < base.length || base.some((segment, i) => wanted[i] !== segment)) {
+      throw new Error("not opened in VS Code Remote: the path is not in the work folder of the host");
+    }
   }
 
   /** The `Host` names of a pretend `~/.ssh/config`: `seed.sshAliases`. */

@@ -257,6 +257,10 @@ export class TauriApi implements Api {
     return invoke<void>("port_forward_stop", { id, port });
   }
 
+  hostOpenVscode(id: string, path: string): Promise<void> {
+    return invoke<void>("host_open_vscode", { id, path });
+  }
+
   sshAliases(): Promise<string[]> {
     return invoke<string[]>("ssh_aliases");
   }

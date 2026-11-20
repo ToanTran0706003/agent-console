@@ -82,7 +82,8 @@ pub fn valid_target(s: &str) -> bool {
 /// Whether `s` may be the work folder of a remote host: an absolute POSIX path (starts with `/`) of at most 4096
 /// bytes (Linux `PATH_MAX`), with no control character (NUL, newline, tab, ...) and no `..` segment. The root itself
 /// (`/`, `//`, `/.`) is refused too: M11-T17 deletes worktrees only "under" the work folder, and everything is under `/`.
-fn valid_work_root(s: &str) -> bool {
+/// A path to open on a host passes the same rule (M11-T20, `open::vscode_remote_uri`), so `pub(crate)`.
+pub(crate) fn valid_work_root(s: &str) -> bool {
     s.starts_with('/')
         && s.len() <= 4096
         && !s.chars().any(char::is_control)
@@ -356,6 +357,13 @@ impl HostService {
             self.forwards.stop_host(id);
         }
         self.get(id)
+    }
+
+    /// Opens `path` of the host `id` in VS Code Remote (S-VM-13, [`crate::open::open_remote_in_editor`]); `NotFound` when
+    /// there is no such host. Blocking, for up to five seconds (the wait for `code`): call it off the UI thread. It starts
+    /// `code` only; VS Code connects by itself afterwards, and `wsl+` BOOTS a stopped distro, so offer it for a running host.
+    pub fn open_vscode(&self, id: &str, path: &str) -> Result<()> {
+        crate::open::open_remote_in_editor(&self.get(id)?, path)
     }
 
     /// [`HostService::detect`] on output already in hand (`None`: `wsl.exe` was not available).
@@ -749,6 +757,24 @@ mod tests {
         assert!(!svc.update("wsl:Ubuntu", off.clone()).unwrap().enabled);
         svc.add_ssh("box").unwrap();
         assert!(!svc.update("ssh:box", off).unwrap().enabled);
+    }
+
+    // S-VM-13
+    // "Mở trong VS Code" names its host by id: an id that is no host is not found, and this computer is no remote host. Both
+    // are answered before `code` is looked for. No row of this test may be one that VS Code could be started for.
+    #[test]
+    fn open_vscode_looks_the_host_up_by_id() {
+        let svc = service();
+        let err = svc.open_vscode("ssh:nope", "/srv/w").unwrap_err();
+        assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+        let err = svc.open_vscode("local", "/srv/w").unwrap_err();
+        let CoreError::Invalid(text) = &err else {
+            panic!("expected Invalid, got {err:?}");
+        };
+        assert!(
+            text.contains("remote") && !text.contains("not implemented"),
+            "{text}"
+        );
     }
 
     // The patch crosses IPC as JSON: only an explicit `null` clears the folder.

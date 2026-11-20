@@ -162,6 +162,7 @@ fn main() {
             commands::hosts::host_ports,
             commands::hosts::port_forward,
             commands::hosts::port_forward_stop,
+            commands::hosts::host_open_vscode,
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
             commands::monitor::monitor_history,
