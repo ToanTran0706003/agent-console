@@ -28,6 +28,17 @@ fn validate_team_task(task: &str) -> Result<()> {
     Ok(())
 }
 
+/// A task is pasted into a worker's terminal as if the user had typed it. A first character `!` makes the TUI of Claude
+/// and of Codex run the rest as a shell command, outside the worker's approval mode, and `/` makes it a slash command:
+/// such a task is pasted as `Task: ...` (it is not refused).
+fn shield_task(task: &str) -> std::borrow::Cow<'_, str> {
+    if task.trim_start().starts_with(['!', '/']) {
+        format!("Task: {task}").into()
+    } else {
+        task.into()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct TeamTerminalTiming {
     pub paste_gap: Duration,
@@ -61,14 +72,17 @@ struct WorkerStartup {
     agent: AgentKind,
     started: Instant,
     last_output: Instant,
-    idle: bool,
+    /// The last state a Codex terminal said in its `OSC 7501` strings, as the tracker parsed it (`codex_state`): Codex is
+    /// ready for its task while this is `idle` (and quiet), so a later `working` or `blocked` takes the readiness back.
+    state: Option<CodexOsc>,
     ready: bool,
     warned: bool,
     task: Option<String>,
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
-    /// The one more CR of a Codex task that was not taken up has gone out (once per task, `advance`).
+    /// No more CR for this task: the one more CR of a Codex task that was not taken up has gone out (once per task,
+    /// `advance`), or Codex said something since the CR that an Enter could answer (`codex_state`). Reset by the CR.
     retried: bool,
     /// The agent took the task up: Codex's first `working` after the CR (or, failing that, the cap). Its next `done` or
     /// `idle` ends the turn.
@@ -77,7 +91,6 @@ struct WorkerStartup {
     /// `notify`, before it is reported.
     ended: Option<(Instant, CodexOsc)>,
     timing: TeamTerminalTiming,
-    osc: Vec<u8>,
 }
 
 impl WorkerStartup {
@@ -86,7 +99,7 @@ impl WorkerStartup {
             agent,
             started: now,
             last_output: now,
-            idle: false,
+            state: None,
             ready: false,
             warned: false,
             task: None,
@@ -96,35 +109,26 @@ impl WorkerStartup {
             taken: false,
             ended: None,
             timing,
-            osc: vec![],
         }
     }
 
+    /// What the `OSC 7501` states of one read of a Codex terminal said, as the tracker parsed them (`process_codex`):
+    /// `state` is the last of them (the one that counts for readiness: a `working` or `blocked` after an `idle` takes it
+    /// back), `worked` and `blocked` whether a `working` or a `blocked` came among them.
+    ///
+    /// An Enter that was not asked for answers whatever Codex asks, so once Codex has said anything but `idle` since the
+    /// task's CR (`blocked`, `done`, ...) the one more CR of `advance` is not sent for that task.
+    fn codex_state(&mut self, state: CodexOsc, worked: bool, blocked: bool) {
+        self.state = Some(state);
+        if self.submitted.is_some() && (worked || blocked || state != CodexOsc::Idle) {
+            self.retried = true;
+        }
+    }
+
+    /// Bytes of the terminal's output: whatever it prints counts as Codex still drawing.
     fn output(&mut self, now: Instant, bytes: &[u8]) {
-        if bytes.is_empty() || self.ready {
-            return;
-        }
-        self.last_output = now;
-        if self.agent != AgentKind::Codex || self.idle {
-            return;
-        }
-        for byte in bytes {
-            if self.osc.len() == 64 {
-                self.osc.remove(0);
-            }
-            self.osc.push(*byte);
-            for end in [b"\x07".as_slice(), b"\x1b\\".as_slice()] {
-                for payload in [
-                    b"\x1b]7501;state=idle".as_slice(),
-                    b"\x1b]7501;state=idle:app=codex".as_slice(),
-                ] {
-                    if self.osc.ends_with(end)
-                        && self.osc[..self.osc.len() - end.len()].ends_with(payload)
-                    {
-                        self.idle = true;
-                    }
-                }
-            }
+        if !bytes.is_empty() && !self.ready {
+            self.last_output = now;
         }
     }
 
@@ -134,13 +138,13 @@ impl WorkerStartup {
         ready: bool,
         mut write: impl FnMut(&str) -> Result<()>,
     ) -> Result<bool> {
-        // Codex is ready when it has said idle and been quiet for a while (T27 measured it: 10.4 to 11.9 s after the
-        // start). There is no deadline that types anyway: Codex's trust prompt, its update prompt and its hooks panel take
-        // whatever is typed (T27, live), so a terminal that never says idle is left to the user (the notice below).
+        // Codex is ready when its latest state is idle and it has been quiet for a while (T27 measured it: 10.4 to 11.9 s
+        // after the start). There is no deadline that types anyway: Codex's trust prompt, its update prompt and its hooks
+        // panel take whatever is typed (T27, live), so a terminal that never says idle is left to the user (the notice below).
         self.ready |= match self.agent {
             AgentKind::Claude => ready,
             AgentKind::Codex => {
-                self.idle
+                self.state == Some(CodexOsc::Idle)
                     && now.saturating_duration_since(self.last_output) >= self.timing.codex_quiet
             }
             AgentKind::Blank => false,
@@ -166,15 +170,20 @@ impl WorkerStartup {
         } else if self.ready {
             if let Some(task) = self.task.as_ref() {
                 validate_team_task(task)?;
-                write(&format!("\x1b[200~{task}\x1b[201~"))?;
+                write(&format!("\x1b[200~{}\x1b[201~", shield_task(task)))?;
                 self.task = None;
                 self.pasted = Some(now);
             }
         }
         // Codex 0.171.0 left a task of 461 characters in its composer after that CR (T27, live: 2 of 2 runs; an Enter a few
         // seconds later submitted it). A Codex that has not said `working` (`process_codex` clears `submitted`) by
-        // `submit_retry` after the CR gets one more CR, once per task. An Enter on an empty composer does nothing.
-        if self.agent == AgentKind::Codex && !self.retried && self.pasted.is_none() {
+        // `submit_retry` after the CR gets one more CR, once per task, while its latest state is still idle (an Enter on an
+        // empty composer does nothing; an Enter on a question of Codex answers it: `codex_state`).
+        if self.agent == AgentKind::Codex
+            && !self.retried
+            && self.pasted.is_none()
+            && self.state == Some(CodexOsc::Idle)
+        {
             if let Some(submitted) = self.submitted {
                 if now.saturating_duration_since(submitted) >= self.timing.submit_retry {
                     write("\r")?;
@@ -647,17 +656,21 @@ impl TerminalRuntime {
         let activities = tracker.on_bytes(Instant::now(), bytes);
         // A read can hold hundreds of `OSC 7501` states (8 KB of them is about 420), and each report is a database read
         // and write made while the reader holds the trackers lock: of the states of a read the last is what the terminal
-        // says now, and that one is reported (`process_codex`), with whether a `working` came among them.
+        // says now, and that one is reported (`process_codex`), with whether a `working` and whether a `blocked` came
+        // among them.
         let last = activities
             .iter()
             .rposition(|activity| matches!(activity, Activity::Codex(_)));
-        let worked = activities
-            .iter()
-            .any(|activity| matches!(activity, Activity::Codex(CodexOsc::Working)));
+        let among = |wanted: CodexOsc| {
+            activities
+                .iter()
+                .any(|activity| matches!(activity, Activity::Codex(state) if *state == wanted))
+        };
+        let (worked, blocked) = (among(CodexOsc::Working), among(CodexOsc::Blocked));
         for (at, activity) in activities.into_iter().enumerate() {
             match activity {
                 Activity::Codex(state) if Some(at) == last => {
-                    self.process_codex(id, tracker, state, worked)
+                    self.process_codex(id, tracker, state, worked, blocked)
                 }
                 Activity::Codex(_) => {}
                 activity => self.report_activity(id, activity),
@@ -665,15 +678,16 @@ impl TerminalRuntime {
         }
     }
 
-    /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` whether one of them was
-    /// `working`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they say nothing
-    /// there.
+    /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` and `blocked` whether one of them
+    /// was `working` or `blocked`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they
+    /// say nothing there.
     fn process_codex(
         &self,
         id: &str,
         tracker: &mut ActivityTracker,
         state: CodexOsc,
         worked: bool,
+        blocked: bool,
     ) {
         if !tracker.codex {
             return;
@@ -681,6 +695,7 @@ impl TerminalRuntime {
         let mut report = Some(state);
         let mut took_up = false;
         if let Some(worker) = tracker.worker.as_mut() {
+            worker.codex_state(state, worked, blocked);
             // Codex's first `working` after the task's CR is it taking the task up, as UserPromptSubmit is for Claude.
             // An earlier `working` (its start-up) or any `idle` is not: T24's cap stays the fallback.
             took_up = worked && worker.submitted.take().is_some();
@@ -1670,9 +1685,9 @@ mod tests {
         let now = Instant::now();
         let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
         startup.task = Some("work".into());
-        for byte in b"\x1b]7501;state=idle\x07" {
-            startup.output(now, &[*byte]);
-        }
+        // the idle state the tracker parsed, and the bytes that carried it
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now, b"\x1b]7501;state=idle\x07");
         startup
             .advance(now, false, |_| panic!("first idle is not ready"))
             .unwrap();
@@ -1708,9 +1723,16 @@ mod tests {
         }
         let ms = Duration::from_millis;
         let now = Instant::now();
-        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
-        startup.ready = true;
-        startup.task = Some("a long task".into());
+        // a Codex that has said idle and is ready for its task
+        let idle_worker = |task: &str| {
+            let mut worker =
+                WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+            worker.ready = true;
+            worker.codex_state(CodexOsc::Idle, false, false);
+            worker.task = Some(task.into());
+            worker
+        };
+        let mut startup = idle_worker("a long task");
         let mut writes = Vec::new();
         step(&mut startup, now, &mut writes);
         step(&mut startup, now + ms(300), &mut writes);
@@ -1724,10 +1746,24 @@ mod tests {
         }
         assert_eq!(writes.len(), 3, "once per task: {writes:?}");
 
+        // A second task of the same worker gets its own one more Enter (the flag is the task's, not the worker's)
+        startup.task = Some("another long task".into());
+        step(&mut startup, now + ms(30_000), &mut writes);
+        step(&mut startup, now + ms(30_300), &mut writes);
+        assert_eq!(writes[3], "\x1b[200~another long task\x1b[201~");
+        assert_eq!(writes[4], "\r");
+        step(&mut startup, now + ms(33_299), &mut writes);
+        assert_eq!(writes.len(), 5, "not yet, for the second task");
+        step(&mut startup, now + ms(33_300), &mut writes);
+        assert_eq!(
+            writes.len(),
+            6,
+            "one more Enter for the second task: {writes:?}"
+        );
+        assert_eq!(writes[5], "\r");
+
         // A working OSC within the 3 s is the task taken up (`submitted` is cleared): no more Enter
-        let mut taken = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
-        taken.ready = true;
-        taken.task = Some("task".into());
+        let mut taken = idle_worker("task");
         let mut writes = Vec::new();
         step(&mut taken, now, &mut writes);
         step(&mut taken, now + ms(300), &mut writes);
@@ -1735,6 +1771,38 @@ mod tests {
         taken.taken = true;
         step(&mut taken, now + ms(9_000), &mut writes);
         assert_eq!(writes.len(), 2, "taken up: {writes:?}");
+
+        // An Enter on a question of Codex answers it: after the CR, a blocked OSC (alone or with an idle after it in the
+        // same read), or any state but idle, means no second Enter, whatever comes later
+        for (name, state, worked, blocked) in [
+            ("blocked", CodexOsc::Blocked, false, true),
+            (
+                "blocked, then idle in one read",
+                CodexOsc::Idle,
+                false,
+                true,
+            ),
+            ("done", CodexOsc::Done, false, false),
+        ] {
+            let mut asked = idle_worker("task");
+            let mut writes = Vec::new();
+            step(&mut asked, now, &mut writes);
+            step(&mut asked, now + ms(300), &mut writes);
+            asked.codex_state(state, worked, blocked);
+            step(&mut asked, now + ms(9_000), &mut writes);
+            // the user answers it and Codex is idle again: still no second Enter
+            asked.codex_state(CodexOsc::Idle, false, false);
+            step(&mut asked, now + ms(12_000), &mut writes);
+            assert_eq!(writes.len(), 2, "{name}: {writes:?}");
+        }
+        // the state is the latest one: a Codex whose last word is not idle is not sent it either
+        let mut busy = idle_worker("task");
+        let mut writes = Vec::new();
+        step(&mut busy, now, &mut writes);
+        step(&mut busy, now + ms(300), &mut writes);
+        busy.state = Some(CodexOsc::Blocked);
+        step(&mut busy, now + ms(9_000), &mut writes);
+        assert_eq!(writes.len(), 2, "blocked now: {writes:?}");
 
         // Claude says UserPromptSubmit through its hook: it is not sent a second Enter
         let mut claude = WorkerStartup::new(AgentKind::Claude, now, TeamTerminalTiming::default());
@@ -1744,6 +1812,122 @@ mod tests {
         step(&mut claude, now + ms(300), &mut writes);
         step(&mut claude, now + ms(9_000), &mut writes);
         assert_eq!(writes.len(), 2, "{writes:?}");
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn a_task_that_starts_like_a_command_is_pasted_with_a_label_for_both_agents() {
+        // A task is pasted as if the user typed it. A first character `!` is shell mode (the command runs outside the
+        // worker's approval mode) and `/` a slash command, in Claude and in Codex: such a task is pasted as `Task: ...`,
+        // never refused.
+        for agent in [AgentKind::Claude, AgentKind::Codex] {
+            for (task, pasted) in [
+                ("!del x", "Task: !del x"),
+                ("/clear", "Task: /clear"),
+                ("  !ls", "Task:   !ls"),
+                ("\n/model", "Task: \n/model"),
+                ("\t!x\nmore", "Task: \t!x\nmore"),
+                ("Do !x", "Do !x"),
+                ("see /tmp", "see /tmp"),
+                ("a/b", "a/b"),
+                ("Task: !x", "Task: !x"),
+            ] {
+                let now = Instant::now();
+                let mut startup = WorkerStartup::new(agent, now, TeamTerminalTiming::default());
+                startup.ready = true;
+                startup.task = Some(task.into());
+                let mut writes = Vec::new();
+                startup
+                    .advance(now, true, |text| {
+                        writes.push(text.to_owned());
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(
+                    writes,
+                    [format!("\x1b[200~{pasted}\x1b[201~")],
+                    "{agent:?} {task:?}"
+                );
+            }
+        }
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn codex_readiness_is_the_latest_state_the_tracker_parsed() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        let worker = WorkerStartup::new(
+            AgentKind::Codex,
+            Instant::now(),
+            TeamTerminalTiming::default(),
+        );
+        runtime.trackers.lock().unwrap().insert(
+            "codex".into(),
+            ActivityTracker::for_session(AgentKind::Codex, Some(worker)),
+        );
+        let state = || {
+            runtime.trackers.lock().unwrap()["codex"]
+                .worker
+                .as_ref()
+                .unwrap()
+                .state
+        };
+        // an idle that carries more than the two payloads the old byte match knew, ended by BEL
+        runtime.test_output("codex", b"\x1b]7501;state=idle:app=codex:note=1\x07");
+        assert_eq!(state(), Some(CodexOsc::Idle));
+        // a later working or blocked takes the idle back: the latch does not stick
+        runtime.test_output("codex", b"\x1b]7501;state=working:app=codex\x1b\\");
+        assert_eq!(state(), Some(CodexOsc::Working));
+        runtime.test_output("codex", b"\x1b]7501;state=idle\x07");
+        runtime.test_output(
+            "codex",
+            b"\x1b]7501;state=blocked:app=codex:kind=permission\x07",
+        );
+        assert_eq!(state(), Some(CodexOsc::Blocked));
+        // of several states in one read the last is the state
+        runtime.test_output(
+            "codex",
+            b"\x1b]7501;state=working\x07\x1b]7501;state=idle\x07",
+        );
+        assert_eq!(state(), Some(CodexOsc::Idle));
+    }
+
+    // S-TEAM-12
+    #[test]
+    fn a_working_or_blocked_state_after_an_idle_takes_the_readiness_back() {
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut startup = WorkerStartup::new(AgentKind::Codex, now, TeamTerminalTiming::default());
+        startup.task = Some("work".into());
+        let mut writes = Vec::new();
+        let mut step = |startup: &mut WorkerStartup, at: Instant| {
+            startup
+                .advance(at, false, |text| {
+                    writes.push(text.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+            writes.len()
+        };
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now, b"redraw");
+        // Codex goes to work again, or asks something, before the quiet is over: quiet alone is not readiness
+        startup.codex_state(CodexOsc::Working, true, false);
+        assert_eq!(step(&mut startup, now + ms(5_000)), 0, "working");
+        startup.codex_state(CodexOsc::Blocked, false, true);
+        assert_eq!(step(&mut startup, now + ms(6_000)), 0, "blocked");
+        // idle again, then the quiet counts from its output
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now + ms(7_000), b"redraw");
+        assert_eq!(step(&mut startup, now + ms(8_499)), 0, "not quiet yet");
+        assert_eq!(step(&mut startup, now + ms(8_500)), 1, "idle and quiet");
     }
 
     // S-TEAM-12
@@ -1776,9 +1960,8 @@ mod tests {
         assert!(startup.task.is_some(), "the task waits");
 
         // the user answers the prompt; Codex says idle and goes quiet: now the task is pasted
-        for byte in b"\x1b]7501;state=idle:app=codex\x1b\\" {
-            startup.output(now + ms(61_000), &[*byte]);
-        }
+        startup.codex_state(CodexOsc::Idle, false, false);
+        startup.output(now + ms(61_000), b"\x1b]7501;state=idle:app=codex\x1b\\");
         assert!(!step(&mut startup, now + ms(62_499), &mut writes));
         assert!(writes.is_empty(), "not quiet yet");
         assert!(!step(&mut startup, now + ms(62_500), &mut writes));
