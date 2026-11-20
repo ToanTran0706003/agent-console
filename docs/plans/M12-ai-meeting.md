@@ -818,12 +818,12 @@ pub fn crossing(before: Level, after: Level, warned_80: bool) -> Crossing;
 ```
 `team::budget_level` is private and `team/mod.rs` stays untouched: about ten lines are copied, with a comment saying where from.
 
-- [ ] **Failing tests** (`tests/meeting_budget.rs`), each with `// S-MEET-10` above it: `warns_once_at_80`,
+- [x] **Failing tests** (`tests/meeting_budget.rs`), each with `// S-MEET-10` above it: `warns_once_at_80`,
   `pauses_at_100_even_for_the_first_report`, `unlimited_never_warns_or_pauses`, `u64_max_does_not_overflow`,
   `unknown_usage_is_none_not_zero`, `each_attempt_counts_once`, `raising_the_limit_changes_the_level_but_resumes_nothing`,
   `minutes_turns_count`, `overshoot_is_kept` (130 used of 100 shows 130), `usage_equals_meeting_tokens_used` (the same sum as
   `Db::meeting_get`). They fail because the module is empty.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test meeting_budget`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test meeting_budget`; `npm run check`.
 
 ### Task M12-T08 (R, security): Runtime: one CLI process per turn
 

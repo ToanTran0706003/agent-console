@@ -192,7 +192,7 @@ Song song với M11 (∥M11, không chung file và không chờ task M11 nào đ
 - [ ] M12-T04 Thư mục bằng chứng, bản sao, giới hạn, tên an toàn, chỉ ổ đĩa cục bộ, đọc trích dẫn (review bảo mật)
 - [x] M12-T05 Người điều phối và prompt (hàm thuần): vòng 1 mù, ảnh chụp chung, rào chắn, vòng thêm
 - [ ] M12-T06 Tin nhắn của người dùng: kiểm tra, xếp hàng, giao ở ranh giới vòng
-- [ ] M12-T07 Giới hạn token: mức, mức dùng, cảnh báo 80% một lần
+- [x] M12-T07 Giới hạn token: mức, mức dùng, cảnh báo 80% một lần
 - [ ] M12-T08 Runtime: mỗi lượt một tiến trình CLI, preflight, tài khoản/proxy/đường dẫn CLI, hết giờ, dừng cây tiến trình (review bảo mật)
 - [ ] M12-T09 `MeetingService`: tạo, bắt đầu, hai bên chạy song song, Dừng ngay, sự kiện, `Core::meeting()`
 - [ ] M12-T10 Lỗi, khởi động lại, chạy tiếp, thử lại, giới hạn chặn mọi lần chạy (review bảo mật)
