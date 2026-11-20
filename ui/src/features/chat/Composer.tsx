@@ -49,7 +49,7 @@ const withFiles = (have: string[], files: string[]) => [...have, ...files.filter
  * A message that is one slash word (`/com`) opens the list of the agent's commands above the box (S-CH-10): ↑ ↓ move, Tab
  * (or Enter, unless the word is a whole command) completes, Esc closes the list and nothing else. The text is sent as typed.
  */
-export function Composer(props: { sessionId: string; onSend?: () => void }) {
+export function Composer(props: { sessionId: string; onSend?: () => void; label?: string }) {
   const { sessionId: id } = props;
   const t = useT();
   const api = useApi();
@@ -226,7 +226,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void }) {
   };
 
   const agent = t(`agent.${session?.agent ?? "claude"}`);
-  const label = t("composer.placeholder", { agent });
+  const label = props.label ?? t("composer.placeholder", { agent }); // a team worker's box says whose it is (M10-T17)
   return (
     <div className="composer">
       <QueueCards sessionId={id} onEdit={edit} />

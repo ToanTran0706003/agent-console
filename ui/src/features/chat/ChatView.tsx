@@ -22,9 +22,10 @@ const GRACE_MS = 600;
  * One session's view: the header, then what the session was created as: a chat session its conversation with the message
  * box under it, a terminal session its terminal. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
  * or one file of the folder opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
- * otherwise it shows the open session. With none (or one that is gone) it shows the empty message.
+ * otherwise it shows the open session. With none (or one that is gone) it shows the empty message. `composerLabel` names the
+ * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…").
  */
-export function ChatView(props: { sessionId?: string }) {
+export function ChatView(props: { sessionId?: string; composerLabel?: string }) {
   const open = useUi(s => s.currentSessionId);
   const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
@@ -88,7 +89,7 @@ export function ChatView(props: { sessionId?: string }) {
           <div className="chat-body" data-testid="chat-body">
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
             {/* a blank session has no agent: there is nobody to message */}
-            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} onSend={() => setSendCount(n => n + 1)} /> : null}
+            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /> : null}
           </div>
         )}
       </div>

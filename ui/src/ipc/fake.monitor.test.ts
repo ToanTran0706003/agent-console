@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
 import type { HostInfo } from "../bindings/HostInfo";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import { FakeApi } from "./fake";
 
 afterEach(() => vi.useRealTimers());
@@ -19,7 +20,7 @@ it('fake_monitor_snapshot_shape', async () => {
   expect(local.net_tx_bps).toEqual(expect.any(Number));
   expect(local.uptime_s).toBeGreaterThan(0);
   expect(local.alerts).toEqual([]);
-  const stopped = snapshots.find(s => s.host_id === "wsl:Ubuntu-22.04")!;
+  const stopped = snapshots.find(s => s.host_id === "wsl:Ubuntu")!;
   expect(stopped).toMatchObject({ state: "stopped", sample: null, per_core: [], disks: [] });
   const history: Sample[] = await api.monitorHistory("local");
   expect(history).toHaveLength(720);
@@ -41,16 +42,37 @@ it('fake_monitor_snapshot_shape', async () => {
   expect((await api.hostInfo("local")).cores).toBe(12);
 });
 
+// S-VM-4
+it("fake_monitor_sessions_shape", async () => {
+  const api = new FakeApi();
+  const usage: SessionUsage[] = await api.monitorSessions();
+  expect(api.calls.at(-1)).toEqual({ name: "monitorSessions", args: [] });
+  expect(usage.map(u => u.session_id)).toEqual(["s-a1", "s-run", "s-wait", "s-perm"]);
+  const states = new Map(api.sessions.map(s => [s.id, s.state]));
+  for (const u of usage) {
+    // only a session with a live process has usage
+    expect(["starting", "working", "waiting_input", "needs_permission"]).toContain(states.get(u.session_id));
+    expect(u.cpu_pct).toBeGreaterThanOrEqual(0);
+    expect(u.cpu_pct).toBeLessThanOrEqual(100);
+    expect(u.ram_mb).toBeGreaterThan(0);
+    expect(u.processes).toBeGreaterThanOrEqual(1);
+  }
+  // a sleeping, exited, failed or finished session has no usage
+  for (const id of ["s-sleep", "s-exit", "s-a2", "s-a3"]) expect(usage.some(u => u.session_id === id)).toBe(false);
+  usage.length = 0;
+  expect(await api.monitorSessions()).toHaveLength(4);
+});
+
 it("records_and_renews_monitor_lease_without_starting_a_host", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const api = new FakeApi();
-  await api.monitorWatch("wsl:Ubuntu-22.04");
-  expect(api.monitorLeases.get("wsl:Ubuntu-22.04")).toBe(30_000);
+  await api.monitorWatch("wsl:Ubuntu");
+  expect(api.monitorLeases.get("wsl:Ubuntu")).toBe(30_000);
   vi.setSystemTime(29_000);
-  await api.monitorWatch("wsl:Ubuntu-22.04");
-  expect(api.monitorLeases.get("wsl:Ubuntu-22.04")).toBe(59_000);
-  expect((await api.monitorSnapshot()).find(s => s.host_id === "wsl:Ubuntu-22.04")?.state).toBe("stopped");
+  await api.monitorWatch("wsl:Ubuntu");
+  expect(api.monitorLeases.get("wsl:Ubuntu")).toBe(59_000);
+  expect((await api.monitorSnapshot()).find(s => s.host_id === "wsl:Ubuntu")?.state).toBe("stopped");
 });
 
 it("monitor_methods_support_fail_next", async () => {
@@ -58,6 +80,7 @@ it("monitor_methods_support_fail_next", async () => {
   const calls = {
     monitorSnapshot: () => api.monitorSnapshot(), monitorHistory: () => api.monitorHistory("local"),
     hostInfo: () => api.hostInfo("local"), monitorWatch: () => api.monitorWatch("local"),
+    monitorSessions: () => api.monitorSessions(),
   };
   for (const method of Object.keys(calls) as (keyof typeof calls)[]) {
     api.failNext(method, "Unavailable");

@@ -18,8 +18,10 @@ import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -209,6 +211,10 @@ export class TauriApi implements Api {
     return invoke<Sample[]>("monitor_history", { hostId });
   }
 
+  monitorSessions(): Promise<SessionUsage[]> {
+    return invoke<SessionUsage[]>("monitor_sessions");
+  }
+
   hostInfo(hostId: string): Promise<HostInfo> {
     return invoke<HostInfo>("host_info", { hostId });
   }
@@ -219,6 +225,22 @@ export class TauriApi implements Api {
 
   hostsDetect(): Promise<Host[]> {
     return invoke<Host[]>("hosts_detect");
+  }
+
+  hostsAddSsh(alias: string): Promise<Host> {
+    return invoke<Host>("hosts_add_ssh", { alias });
+  }
+
+  hostsAddDocker(container: string): Promise<Host> {
+    return invoke<Host>("hosts_add_docker", { container });
+  }
+
+  hostUpdate(id: string, patch: HostPatch): Promise<Host> {
+    return invoke<Host>("host_update", { id, patch });
+  }
+
+  sshAliases(): Promise<string[]> {
+    return invoke<string[]>("ssh_aliases");
   }
 
   sessionsList(): Promise<Session[]> {

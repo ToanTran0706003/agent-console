@@ -11,8 +11,10 @@ import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
+import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -136,6 +138,8 @@ export interface Api {
   projectRemove(id: string): Promise<void>;
   monitorSnapshot(): Promise<HostSnapshot[]>;
   monitorHistory(hostId: string): Promise<Sample[]>;
+  /** What each running session's whole process tree uses now (S-VM-4). A session with no process in a job is not listed. */
+  monitorSessions(): Promise<SessionUsage[]>;
   hostInfo(hostId: string): Promise<HostInfo>;
   /** Renews a 30 second watch lease. */
   monitorWatch(hostId: string): Promise<void>;
@@ -143,6 +147,14 @@ export interface Api {
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */
   hostsDetect(): Promise<Host[]>;
+  /** Adds an SSH host (`ssh:<alias>`, enabled, no work folder). Rejects an alias that is not `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` or is already a host (S-VM-8). */
+  hostsAddSsh(alias: string): Promise<Host>;
+  /** Adds a Docker container as a host (`docker:<name>`); the same rules as the alias. */
+  hostsAddDocker(container: string): Promise<Host>;
+  /** Enables or disables a host, sets (`work_root: "/abs/path"`) or clears (`null`) its work folder; a key left out stays. Rejects a work folder that is not an absolute POSIX path, any folder for this computer, and switching this computer off (it is always on). */
+  hostUpdate(id: string, patch: HostPatch): Promise<Host>;
+  /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
+  sshAliases(): Promise<string[]>;
   /** Every session with its worktree; `unread` is already worked out. */
   sessionsList(): Promise<Session[]>;
   /** Makes the worktree and the session. Rejects with git's message, creating nothing, when git refuses (the branch exists, a bad base…). */

@@ -15,6 +15,8 @@ import { Menu } from "../../ui/Menu";
 import { Sparkline } from "../../ui/Sparkline";
 import { Tooltip } from "../../ui/Tooltip";
 import type { ChipLevel } from "./chips";
+import { HostPanel } from "../hosts/HostPanel";
+import { useHosts } from "../../state/hosts";
 
 export function monitorLevel(metric: Alert, snapshot: HostSnapshot, team: TeamSettings, disk: DiskUsage | undefined): ChipLevel {
   if (!snapshot.alerts.includes(metric)) return "ok";
@@ -34,6 +36,8 @@ export function MonitorChips() {
   const team = useSettings(s => s.settings?.team) ?? SETTINGS_BLOCK_DEFAULTS.team;
   const root = useSettings(s => s.settings?.worktree_root);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [panel, setPanel] = useState(false);
+  const localName = useHosts(s => s.hosts.find(h => h.kind === "local")?.name);
   useMonitorPolling();
   if (!snapshot?.sample) return null;
   const { sample } = snapshot;
@@ -49,16 +53,17 @@ export function MonitorChips() {
   const description = [label, ...reasons].join(" · ");
   return <>
     <Tooltip content={description} side="top"><button type="button" className="btn btn-ghost btn-xs sbi sbi-monitor" aria-label={description} aria-haspopup="menu" aria-expanded={!!anchor} onClick={e => { const target = e.currentTarget; setAnchor(current => current ? null : target); }}>
-      <Icon name="activity" size={12} />
+      <Icon name={reasons.length > 0 ? "alert" : "activity"} size={12} />
       {metrics.map((metric, index) => <span key={metric.alert} className={`monitor-metric ${monitorLevel(metric.alert, snapshot, team, disk)}`}>
         {index > 0 && <span aria-hidden="true"> · </span>}<ChipLabel value={metric.text} options={[metric.longest]} />
       </span>)}
     </button></Tooltip>
-    {anchor && <MonitorPopover anchor={anchor} onClose={() => setAnchor(null)} />}
+    {anchor && <MonitorPopover anchor={anchor} onClose={() => setAnchor(null)} onDetails={() => setPanel(true)} />}
+    {panel && <HostPanel hostId="local" name={localName ?? t("host.local")} onClose={() => setPanel(false)} />}
   </>;
 }
 
-function MonitorPopover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
+function MonitorPopover({ anchor, onClose, onDetails }: { anchor: HTMLElement; onClose: () => void; onDetails: () => void }) {
   const api = useApi();
   const t = useT();
   const [history, setHistory] = useState<Sample[] | null>(null);
@@ -78,9 +83,10 @@ function MonitorPopover({ anchor, onClose }: { anchor: HTMLElement; onClose: () 
     { kind: "head", label: t("monitor.history") },
     { kind: "custom", node: <div className="usg monitor-history">
       {failed ? <p role="alert">{t("monitor.failed")}</p> : history === null ? <small>{t("monitor.loading")}</small> : history.length === 0 ? <small>{t("monitor.empty")}</small> : <>
-        <span>{t("monitor.cpuHistory")}</span><Sparkline values={history.map(s => s.cpu_pct)} max={100} aria-label={t("monitor.cpuHistory")} />
+        <span>{t("monitor.cpuHistory")}</span><Sparkline values={history.map(s => s.cpu_pct)} max={100} bucket="max" aria-label={t("monitor.cpuHistory")} />
         <span>{t("monitor.ramHistory")}</span><Sparkline values={history.map(s => s.ram_total_mb > 0 ? s.ram_used_mb / s.ram_total_mb * 100 : 0)} max={100} aria-label={t("monitor.ramHistory")} />
       </>}
     </div> },
+    { kind: "item", label: t("vm09.details"), onSelect: onDetails },
   ]} />;
 }

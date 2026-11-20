@@ -313,6 +313,7 @@ S-VM-5 says what they hold:
 - [x] **Verify:** `cargo test -p ac-core --all-features monitor::service`; `npm run check`.
 
 ### Task M11-T05 (R): Per-tree usage (job accounting)
+> NOTE (Step 0): windows-sys 0.61.2 (the version `ac-core` builds with; sources in `D:\dev\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-sys-0.61.2\`) was searched whole for `JobObjectMemoryUsageInformation` and `JOBOBJECT_MEMORY_USAGE_INFORMATION`: 0 files match. In `src\Windows\Win32\System\JobObjects\mod.rs` information class 28 exists only as `JobObjectReserved11Information` (line 491). So D2 applies: the feature `Win32_System_ProcessStatus` is added to `crates/ac-core/Cargo.toml` (its ARCHITECTURE §1 row came first, commit `ec8e44a7`), and a session's RAM is the sum of the working sets (`K32GetProcessMemoryInfo`) of the processes in `JobObjectBasicProcessIdList`.
 
 **Files:** `crates/ac-core/src/proc.rs` (`JobGuard::usage`), `crates/ac-core/src/pty.rs` (`usage_all`),
 `crates/ac-core/src/agents/process.rs`, `crates/ac-core/src/sessions/runtime_chat/mod.rs` (accessor),
@@ -330,10 +331,10 @@ S-VM-5 says what they hold:
 **Interfaces:** `SessionUsage { session_id, cpu_pct, ram_mb, processes }` (ARCHITECTURE §13.2). A session's CPU % and RAM
 count its whole process tree (S-VM-4); a session whose process is not assigned to a job has no usage.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-VM-4` `proc::tests::job_usage_counts_descendants` (`tree_fixture`; a real Windows test);
   - `usage_none_when_unassigned`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- job_usage_counts_descendants usage_none_when_unassigned`; `npm run check`.
 
 **Review:** `SAFETY` comments on the job-object calls and structs; no new process leaks.
 
@@ -444,12 +445,14 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
   second, uptime, a 1-hour CPU and RAM sparkline and the top sessions by RAM on that host. No temperatures.
 - The panel renews its `monitor_watch` lease while it is open.
 
-- [ ] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
+> NOTE (lead): "top sessions by RAM" in the host panel moved to M11-T10 (needs monitor_sessions from T05).
+
+- [x] **Failing tests:** `HostPanel.test.tsx` (new; `// S-VM-2`, `// S-VM-3`):
   - per core;
   - disks;
   - "đã dừng";
   - the `monitor_watch` lease.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
 
 ### Task M11-T10 (U): Per-session usage in Details
 
@@ -460,8 +463,8 @@ count its whole process tree (S-VM-4); a session whose process is not assigned t
 **Behaviour (S-VM-4):** the session's CPU % and RAM over its whole process tree, in Details (and in the host panel). A remote
 session shows "—".
 
-- [ ] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
-- [ ] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
+- [x] **Failing tests:** `DetailsPane.usage.test.tsx` (new): a remote session shows "—".
+- [x] **Verify:** `npm --prefix ui test -- src/features/details`; `npm run check`.
 
 ### Task M11-T11 (U): Low-resource warning in the create dialog, two presses
 
@@ -472,8 +475,8 @@ session shows "—".
 **Behaviour (S-VM-6):** while a warning is on (CPU ≥ 90 % over 60 s, free RAM or free disk below the Team thresholds), the
 dialog shows it and Create takes two presses. Create is never blocked (S-TEAM-8: never refused); workers keep queuing.
 
-- [ ] **Failing tests:** `CreateWorktreeDialog.lowres.test.tsx` (new; `// S-VM-6`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
+- [x] **Failing tests:** `CreateWorktreeDialog.lowres.test.tsx` (new; `// S-VM-6`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/create`; `npm run check`.
 
 ---
 
@@ -516,6 +519,7 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 **Depends:** T12; after M10-T23. **∥M10:** no. **Flags:** security review, migration / DB.
 
 > NOTE (T00, read at 363dc33): the highest migration on `main` is 0017.
+> NOTE (lead): migration took 0019; the 0018 reservation is released (CEO 13:01): a revived rust/db-r3-tools takes the next free number and appends at the end.
 
 **Interfaces:**
 - The migration adds: host kind ssh / docker, `target`, `work_root`, and `project_hosts`.
@@ -532,13 +536,13 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
 - A `target` (SSH alias, container name) matches `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`. An alias that starts with `-` would
   become `-oProxyCommand`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `target_rejects_dash_space_meta`;
   - `ssh_config_aliases_only`;
   - `migration_keeps_rows`;
   - `fake_hosts_add_ssh_and_docker` (`ui/src/ipc/fake.hosts.test.ts`: the FakeApi `hosts_add_ssh` and `hosts_add_docker`
     each add a host of the right kind and return it).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- target_rejects_dash_space_meta ssh_config_aliases_only migration_keeps_rows`;
   `npm --prefix ui test -- src/ipc/fake.hosts.test.ts`; `npm run check`.
 
 **Review:** security (alias / container name); migration on a database that has rows.
@@ -566,14 +570,14 @@ No task. The id stays unused so that the numbers keep their meaning (CEO ruling,
   `probe_argv_docker_no_shell` and `probe_target_regex` go with the builder: `wsl_uses_exec_no_shell`, `docker_exec_no_shell`
   and T14's `target_rejects_dash_space_meta` cover the same rules.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `sh_quote_injection_table`;
   - `wsl_uses_exec_no_shell`;
   - `ssh_batchmode_and_double_dash`;
   - `docker_exec_no_shell`;
   - `probe_uses_host_argv` (the probe argv of a WSL, a Docker and an SSH host equal the output of `host_argv`; no other
     builder is left in `monitor/remote.rs`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::exec probe_uses_host_argv`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::exec probe_uses_host_argv`; `npm run check`.
 
 **Review:** security (remote argv); a grep shows `host_argv` is the only builder of a remote argv.
 

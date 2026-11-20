@@ -841,13 +841,13 @@ Event `team-changed: TeamView`. TS:
   - Done: dimmed.
 - **Permission on a worker tile:** Allow/Deny inline only when `!risky`; otherwise "Mở để xác nhận".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-9` `limit_line_and_stop_all_two_step`;
   - `// S-TEAM-11` `failed_worker_card_retry_switch_skip`;
   - `// S-TEAM-10` `stopped_by_app_close_tile_offers_resume`;
   - `queued_tile_shows_position`;
   - `risky_tile_has_no_allow`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T18 (U): Spawn requests in the queue; stopping the lead
 
@@ -861,11 +861,11 @@ Event `team-changed: TeamView`. TS:
 - **StopLeadDialog** (`Modal`): "Dừng luôn {n} worker?", default **Có** (stops all, then the lead), **Không** (lead only),
   Esc cancels.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-7` `spawn_request_in_queue_edit_two_press`;
   - `// S-TEAM-9` `stopping_lead_asks_to_stop_workers_default_yes`;
   - `no_dialog_when_no_running_workers`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
 
 ### Task M10-T19 (U): Sidebar, Split view, second-team warning
 
@@ -877,12 +877,12 @@ Event `team-changed: TeamView`. TS:
 - A Split view pane of a lead shows the same counts.
 - Create dialog, team on, the project already has a running team: `create.otherTeam` "Dự án này đang có 1 nhóm khác chạy".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-14` `lead_card_counts`;
   - `worker_rows_collapse_over_three`;
   - `split_pane_counts`;
   - `second_team_in_project_warns`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/sidebar src/features/grid src/features/create`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/sidebar src/features/grid src/features/create`; `npm run check`.
 
 ### Task M10-T20 (L/R, live, costs tokens): Live chat team
 
@@ -1081,12 +1081,12 @@ pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> // "state=working" | "st
 - **Codex terminal tiles:** "Cần bạn · mở ô lớn để trả lời"; the trust notice shows "Mở để xác nhận thư mục".
 - The strip stays ≤ 96 px tall at 768 px window height (CSS rule test, like `windows.test.ts`).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `codex_tile_says_open_big`;
   - `claude_tile_allows_low_risk`;
   - `// S-TEAM-3` `terminal_tiles_fit_768`;
   - `trust_tile_text`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T27 (L/R, live): Live terminal team
 

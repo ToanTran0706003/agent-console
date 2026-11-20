@@ -426,6 +426,37 @@ impl ChatRuntime {
             .cloned()
     }
 
+    /// What each running agent's whole process tree uses now, by session id (S-VM-4), and apart the ids of the agents
+    /// that could not be read because their handle was busy. An agent that does not run, or whose process is in no job,
+    /// is in neither list. The registry lock is held to copy the list only. A busy handle is skipped for this reading,
+    /// never waited for: a send holds it for up to 30 s while a Codex thread starts, and one slow session must not stall
+    /// the reading of all the others. The caller keeps the CPU marks of the busy ones: they exist, they were not read.
+    pub(crate) fn usage_all(&self) -> (Vec<(String, crate::proc::JobUsage)>, Vec<String>) {
+        let agents: Vec<_> = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, agent)| (id.clone(), agent.clone()))
+            .collect();
+        let mut busy = Vec::new();
+        let read = agents
+            .into_iter()
+            .filter_map(|(id, agent)| {
+                let handle = match agent.handle.try_lock() {
+                    Ok(handle) => handle,
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        busy.push(id);
+                        return None;
+                    }
+                };
+                Some((id, handle.as_ref()?.usage()?))
+            })
+            .collect();
+        (read, busy)
+    }
+
     pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
         self.existing_agent(id)?
             .state
@@ -1338,6 +1369,100 @@ mod lifecycle_tests {
     use super::*;
     use crate::{events::RecordingSink, model::*, Core};
     use std::time::{Duration, Instant};
+
+    // S-VM-4: a running chat agent is read through its handle, whichever agent it is; a stopped one has no usage.
+    #[cfg(windows)]
+    #[test]
+    fn usage_all_reads_the_process_tree_of_a_running_agent() {
+        for kind in [AgentKind::Claude, AgentKind::Codex] {
+            let dir = tempfile::tempdir().unwrap();
+            let core = Arc::new(Core::open(dir.path(), RecordingSink::new()).unwrap());
+            let project = core
+                .projects
+                .add(AddProjectInput {
+                    path: dir.path().to_string_lossy().into(),
+                    mode: AddMode::Folder,
+                })
+                .unwrap()
+                .remove(0);
+            // Not a busy loop: ping waits about 30 s without using the CPU.
+            let program = dir.path().join("agent.cmd");
+            std::fs::write(&program, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n").unwrap();
+            core.chat.set_test_program(kind, program, vec![]);
+            let session = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id,
+                    agent: kind,
+                    ..Default::default()
+                })
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let usage = loop {
+                let found = core
+                    .chat
+                    .usage_all()
+                    .0
+                    .into_iter()
+                    .find(|(id, _)| *id == session.id);
+                if let Some((_, usage)) = found {
+                    break usage;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{kind:?}: no usage for its agent"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert!(
+                usage.processes >= 1 && usage.ram_bytes > 0,
+                "{kind:?}: {usage:?}"
+            );
+
+            // A send can hold the handle for up to 30 s (it waits for a Codex thread): the reading skips that agent, it
+            // does not wait for it, and names it, so that its CPU mark is kept (it exists, it was just not read).
+            core.monitor_sessions();
+            assert!(
+                core.session_cpu.lock().unwrap().contains_key(&session.id),
+                "{kind:?}: no mark after a reading"
+            );
+            let busy = core.chat.agent(&session.id);
+            let held = busy.handle.lock().unwrap();
+            let (done, listed) = std::sync::mpsc::channel();
+            let reader = core.clone();
+            std::thread::spawn(move || {
+                let _ = done.send((reader.chat.usage_all(), reader.monitor_sessions()));
+            });
+            let ((read, skipped), rows) = listed
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{kind:?}: the reading waited for a busy agent"));
+            assert!(
+                read.iter().all(|(id, _)| *id != session.id),
+                "{kind:?}: {read:?}"
+            );
+            assert_eq!(
+                skipped,
+                std::slice::from_ref(&session.id),
+                "{kind:?}: the busy agent is named"
+            );
+            assert!(
+                rows.iter().all(|row| row.session_id != session.id),
+                "{kind:?}: {rows:?}"
+            );
+            assert!(
+                core.session_cpu.lock().unwrap().contains_key(&session.id),
+                "{kind:?}: the busy agent lost its mark"
+            );
+            drop(held);
+
+            core.chat.sleep(&session.id).unwrap();
+            let (read, skipped) = core.chat.usage_all();
+            assert!(
+                read.is_empty() && skipped.is_empty(),
+                "{kind:?}: a stopped agent has no usage: {read:?} {skipped:?}"
+            );
+        }
+    }
 
     // S-SB-7, S-CH-10
     #[test]

@@ -87,6 +87,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
 export type Seed = {
   monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
   monitorHistory: Record<string, import("../bindings/Sample").Sample[]>;
+  /** What `monitorSessions` returns: usage of some running sessions (S-VM-4); the others have none. */
+  monitorSessions: import("../bindings/SessionUsage").SessionUsage[];
   localHostInfo: import("../bindings/HostInfo").HostInfo;
   teamQueued?: QueuedWorker[];
   teamRequests?: SpawnRequest[];
@@ -98,6 +100,8 @@ export type Seed = {
   projects: Project[];
   scans: Record<string, ScanResult>;
   hosts: Host[];
+  /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
+  sshAliases: string[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
@@ -367,11 +371,17 @@ export function defaultSeed(): Seed {
         net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
       },
       {
-        host_id: "wsl:Ubuntu-22.04", state: "stopped", sample: null, per_core: [], disks: [],
+        host_id: "wsl:Ubuntu", state: "stopped", sample: null, per_core: [], disks: [],
         net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
       },
     ],
     monitorHistory: { local: history },
+    monitorSessions: [
+      { session_id: "s-a1", cpu_pct: 1.2, ram_mb: 305, processes: 4 },
+      { session_id: "s-run", cpu_pct: 8.5, ram_mb: 612, processes: 7 },
+      { session_id: "s-wait", cpu_pct: 0.3, ram_mb: 248, processes: 3 },
+      { session_id: "s-perm", cpu_pct: 0.4, ram_mb: 231, processes: 3 },
+    ],
     localHostInfo: {
       os: "Windows 11 Pro (build 26200)", kernel: null, cpu_model: "12-core desktop CPU", cores: 12,
       ram_total_mb: 32_768, ip: "192.0.2.10", virt: "bare_metal", wsl_version: "2.7.8.0",
@@ -414,9 +424,10 @@ export function defaultSeed(): Seed {
       c: "# Ledger\n\n## TICKET-12 — Duplicate gift line\n\n- **Retest** 2026-11-16. Commit `abc123`.\n- **Tried, rejected**:\n  - merge by product code — same bug\n  - round in the view — export still differs\n",
     },
     hosts: [
-      { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true },
-      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false },
+      { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
+    sshAliases: ["build-box", "staging"],
     sessions: seedSessions(projects),
     // System default is virtual; only explicitly added isolated logins are stored.
     accounts: [],

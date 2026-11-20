@@ -724,6 +724,10 @@ impl super::AgentHandle for ClaudeHandle {
         self.process.kill_tree();
     }
 
+    fn usage(&self) -> Option<crate::proc::JobUsage> {
+        self.process.usage()
+    }
+
     fn set_model_settings(
         &mut self,
         model: Option<String>,

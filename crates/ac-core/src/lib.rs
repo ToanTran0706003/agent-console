@@ -69,6 +69,8 @@ use usage::UsageTracker;
 /// and other services can hold clones of the ones they need.
 pub struct Core {
     monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
+    /// The CPU total of each job at the last `monitor_sessions` call that measured it, and the percent it showed.
+    session_cpu: Mutex<monitor::CpuMarks>,
     pub db: Arc<Db>,
     pub accounts: Arc<AccountService>,
     pub settings: Arc<SettingsService>,
@@ -113,16 +115,7 @@ impl Core {
                         }
                     },
                     move || match hosts.list() {
-                        Ok(hosts) => hosts
-                            .into_iter()
-                            .filter_map(|host| {
-                                if host.kind == model::HostKind::Wsl {
-                                    host.distro.map(|distro| (format!("wsl:{distro}"), distro))
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect(),
+                        Ok(rows) => monitor::service::probe_candidates(rows),
                         Err(error) => {
                             tracing::warn!("could not read monitor hosts: {error}");
                             Vec::new()
@@ -145,6 +138,30 @@ impl Core {
     pub fn monitor_watch(&self, host_id: &str) -> Result<()> {
         self.monitor()?.watch(host_id);
         Ok(())
+    }
+
+    /// What each session's whole process tree uses now (S-VM-4): every terminal and every chat agent whose process sits
+    /// in a job; a session without one is not listed. Computed on the call, there is no sampler thread: the UI asks every
+    /// 5 s while it is visible. The registries are read first, and the CPU marks are locked only for the arithmetic, so no
+    /// terminal, agent or Core lock is held across a job query.
+    pub fn monitor_sessions(&self) -> Vec<monitor::SessionUsage> {
+        let mut raw = self.pty.usage_all();
+        let (agents, busy) = self.chat.usage_all();
+        raw.extend(agents);
+        // taken after the readings: a mark is never dated before the total it holds was read
+        let now = std::time::Instant::now();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+        let rows = monitor::session_usage(
+            &mut self
+                .session_cpu
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            now,
+            cores,
+            raw,
+            &busy,
+        );
+        monitor::by_session(rows)
     }
 
     /// Blocking: callers must keep the local OS probes off async workers.
@@ -347,6 +364,7 @@ impl Core {
         );
         let core = Core {
             monitor: OnceLock::new(),
+            session_cpu: Mutex::new(Default::default()),
             cleanup,
             db,
             accounts,
@@ -590,6 +608,38 @@ mod monitor_tests {
             .all(|s| s.host_id == "local"));
         core.shutdown();
         drop(core);
+    }
+
+    // S-VM-4: Core reads each terminal through its job. A chat session's shell counts for the session, a sign-in
+    // terminal for none; the call starts no sampler.
+    #[cfg(windows)]
+    #[test]
+    fn monitor_sessions_reads_terminals_and_folds_the_shell() {
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
+        assert!(core.monitor_sessions().is_empty());
+        let spec = || pty::PtySpec {
+            program: "cmd.exe".into(),
+            args: vec!["/D".into(), "/Q".into()],
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        // `t1` is a terminal session's key, `c1:shell` the shell of chat session `c1`, `login:x` a sign-in.
+        for key in ["t1", "c1:shell", "login:x"] {
+            core.pty.open(key, spec(), pty::PtyHooks::none()).unwrap();
+        }
+        let first = core.monitor_sessions();
+        let ids: Vec<_> = first.iter().map(|u| u.session_id.as_str()).collect();
+        assert_eq!(ids, ["c1", "t1"]);
+        // the first sight of a session reads 0.0
+        assert!(first.iter().all(|u| u.processes >= 1 && u.cpu_pct == 0.0));
+        let second = core.monitor_sessions();
+        assert_eq!(second.len(), 2);
+        assert!(second.iter().all(|u| (0.0..=100.0).contains(&u.cpu_pct)));
+        assert!(core.monitor.get().is_none(), "no sampler thread is started");
+        core.shutdown();
     }
 
     #[cfg(windows)]

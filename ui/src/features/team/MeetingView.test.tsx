@@ -98,7 +98,8 @@ test("esc_goes_back_after_viewer_reopens_composer", async () => {
 test("esc_inside_empty_running_worker_composer_still_stops", async () => {
   const { api } = await ready({ onWorker: true });
   const stop = vi.spyOn(api, "sessionStop");
-  const box = screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" });
+  // T17-13: the selected worker has its own private composer label.
+  const box = screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" });
   box.focus();
   fireEvent.keyDown(box, { key: "Escape" });
   expect(stop).toHaveBeenCalledWith("worker0");
@@ -163,7 +164,8 @@ test("click_tile_brings_it_up_and_back", async () => {
 test("keys_1_to_9_and_esc", async () => {
   const { lead } = await ready({ workers: 9, tasks: false });
   for (let n = 1; n <= 9; n++) {
-    const target = within(strip()).getAllByRole("button")[n - 1]!.getAttribute("data-member-key");
+    // G01: actions are siblings of the member select button and do not get number shortcuts.
+    const target = strip().querySelectorAll("[data-member-key]")[n - 1]!.getAttribute("data-member-key");
     fireEvent.keyDown(document.body, { key: String(n) });
     expect(useUi.getState().currentSessionId).toBe(target);
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -179,7 +181,8 @@ test("keys_1_to_9_and_esc", async () => {
 
 test("needs_you_tile_comes_first", async () => {
   await ready();
-  expect(within(strip()).getAllByRole("button")[0]).toHaveAccessibleName(/Worker 1/);
+  // G01: only member select buttons participate in tile ordering.
+  expect(strip().querySelectorAll("[data-member-key]")[0]).toHaveAccessibleName(/Worker 1/);
 });
 
 // S-TEAM-3

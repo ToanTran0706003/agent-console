@@ -4,18 +4,36 @@
 .team-stage > .chat { flex: 1; min-height: 0; }
 .team-stage-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--border); }
 .team-task { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.team-header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.team-limit { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.team-paused { flex: 1 1 auto; min-width: 0; color: var(--destructive-text); font-size: 12.5px; line-height: 20px; }
+.team-stop { flex: none; margin-inline-start: auto; color: var(--destructive-text); border-color: var(--destructive-text); }
+.team-stop-label { display: grid; }
+.team-stop-label > span { grid-area: 1 / 1; white-space: nowrap; }
+.team-stop-sizer { visibility: hidden; }
+.team-stop.team-stop-armed, .team-stop.team-stop-armed:hover { background: var(--destructive); color: var(--destructive-foreground); border-color: var(--destructive); }
+.team-decision-stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted); }
+.team-decision-text { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; }
+.team-decision-stage[data-kind="failed"] .team-decision-text { color: var(--destructive-text); }
 .subnote { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 12px; border-top: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground); font-size: 12.5px; line-height: 20px; }
 .team-strip { flex: none; display: flex; gap: 8px; height: 164px; min-height: 164px; padding: 12px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--sidebar); align-items: center; }
 .team-strip-empty { margin: auto; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
-.team-tile { flex: none; display: flex; flex-direction: column; gap: 4px; width: 236px; height: 140px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); text-align: left; cursor: pointer; transition: background-color 150ms, border-color 150ms, opacity 150ms; }
-.team-tile:hover { background: var(--hover-fill); }
-.team-tile:active { background: var(--active-fill); }
-.team-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: 0 0 0 3px var(--ring-halo); }
-.team-tile:disabled { opacity: .5; pointer-events: none; }
+.team-tile { flex: none; display: flex; flex-direction: column; width: 236px; height: 140px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); text-align: left; transition: background-color 150ms, border-color 150ms, opacity 150ms; }
+.team-tile:not([data-status="queued"]):hover { background: var(--hover-fill); }
+.team-tile-select { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.team-tile-select:not([aria-disabled="true"]):active { background: var(--active-fill); }
+.team-tile-select:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: 0 0 0 3px var(--ring-halo); }
+.team-tile-select[aria-disabled="true"] { cursor: default; }
 .team-tile.needs-you { border-color: var(--agent-question); }
 .team-tile[data-status="failed"] { border-color: var(--destructive); }
+.team-tile[data-status="queued"] { border-style: dashed; }
 .team-tile[data-status="done"], .team-tile[data-status="stopped"] { opacity: .55; }
 .team-tile[data-status="done"]:hover, .team-tile[data-status="stopped"]:hover { opacity: .9; }
+.team-tile.has-actions { opacity: 1; }
+.team-tile-actions { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; min-width: 0; }
+.team-tile-actions .btn { flex: none; white-space: nowrap; }
+/* A terminal worker's tile has no buttons: this line says the big tile answers it. It wraps (never cut), like the buttons' row. */
+.team-tile-ask { margin: 0; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--agent-question-text); overflow-wrap: anywhere; }
 .team-tile-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .team-avatar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--muted); }
 .team-tile-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -29,19 +47,27 @@
 .team-tile[data-status="done"] .team-status { color: var(--status-success); }
 .team-tile-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); font-size: 12px; line-height: 18px; }
 .team-tile-feed > span { flex: none; white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
+.team-tile[data-status="queued"] .team-tile-feed { justify-content: flex-start; }
+.team-tile-feed > .team-queue-position { font-weight: 600; }
+.team-tile-feed > .team-queue-reason { white-space: normal; overflow-wrap: anywhere; color: var(--muted-foreground); }
 .team-tile-foot { flex: none; display: flex; justify-content: flex-end; min-height: 16px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+/* The tile keeps its height; the buttons wrap to a second line instead of losing their label, and the time line and all but the first line of the feed give way for it. */
+.team-tile.has-actions .team-tile-foot { display: none; }
+.team-tile.has-actions .team-tile-feed { justify-content: flex-start; }
 .team-chip-number { display: none; font-variant-numeric: tabular-nums; }
 .team-strip-chips { height: 56px; min-height: 56px; }
-.team-strip-chips .team-tile { flex-direction: row; align-items: center; width: 236px; height: 32px; padding: 0 8px; gap: 8px; }
+.team-strip-chips .team-tile { flex-direction: row; align-items: center; width: 236px; height: 32px; }
+.team-strip-chips .team-tile-select { flex-direction: row; align-items: center; height: 100%; padding: 0 8px; gap: 8px; }
 .team-strip-chips .team-chip-number { display: inline; font-size: 12px; }
 .team-strip-chips .team-tile-head { flex: 1; }
-.team-strip-chips .team-tile-name > span, .team-strip-chips .team-avatar, .team-strip-chips .team-tile-feed, .team-strip-chips .team-tile-foot, .team-strip-chips .team-status > span { display: none; }
+.team-strip-chips .team-tile-name > span, .team-strip-chips .team-avatar, .team-strip-chips .team-tile-feed, .team-strip-chips .team-tile-foot, .team-strip-chips .team-status > span, .team-strip-chips .team-tile-actions { display: none; }
 .team-strip-chips .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
 @media (max-height: 799px) {
   .team-strip { height: 56px; min-height: 56px; }
-  .team-tile { flex-direction: row; align-items: center; height: 32px; padding: 0 8px; gap: 8px; }
+  .team-tile { flex-direction: row; align-items: center; height: 32px; }
+  .team-tile-select { flex-direction: row; align-items: center; height: 100%; padding: 0 8px; gap: 8px; }
   .team-chip-number { display: inline; font-size: 12px; }
   .team-tile-head { flex: 1; }
-  .team-tile-name > span, .team-avatar, .team-tile-feed, .team-tile-foot, .team-status > span { display: none; }
+  .team-tile-name > span, .team-avatar, .team-tile-feed, .team-tile-foot, .team-status > span, .team-tile-actions { display: none; }
   .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
 }

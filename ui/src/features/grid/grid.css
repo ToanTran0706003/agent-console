@@ -141,6 +141,17 @@
 .gp-chip.done {
   color: var(--status-success);
 }
+/* a lead's "n worker · m cần bạn": one more 16 px line under the state, which ellipsizes instead of wrapping */
+.gp-team {
+  min-width: 0;
+  padding: 0 8px;
+  overflow-x: clip;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .gp-need {
   min-height: 0;
   padding: 0 12px; /* the text clamps at three lines (.gp-text): the cap; the rest is in the session */
