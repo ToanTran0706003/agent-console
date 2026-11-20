@@ -7,6 +7,7 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useTeam } from "../../state/team";
 import { useUsage } from "../../state/usage";
 import { flash } from "../../ui/flash";
 import { ChipLabel } from "../../ui/ChipLabel";
@@ -14,6 +15,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
+import { MonitorChips } from "./MonitorChips";
 import "./statusbar.css";
 
 /** What a click on the keep-awake button sets next: Auto → On → Off → Auto. */
@@ -42,7 +44,8 @@ export function StatusBar() {
   }, [api]);
 
   const chips = useMemo(() => providerChip(Object.values(byKey)), [byKey]);
-  const counts = useMemo(() => sessionCounts(Object.values(byId)), [byId]);
+  const requests = useTeam(s => s.pending);
+  const counts = useMemo(() => sessionCounts(Object.values(byId), requests), [byId, requests]);
   const awakeValue = t(`status.p8.awake.${mode}`);
   const awakeLabel = t("status.p8.awakeLabel", { value: awakeValue });
 
@@ -93,6 +96,7 @@ export function StatusBar() {
             <ChipLabel value={awakeValue} options={(["auto", "on", "off"] as const).map(value => t(`status.p8.awake.${value}`))} />
           </button>
         </Tooltip>
+        {statusbar.show_monitor && <MonitorChips />}
         {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
       </div>
       {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}

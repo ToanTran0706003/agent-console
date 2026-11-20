@@ -20,6 +20,7 @@ import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -207,6 +208,10 @@ export class TauriApi implements Api {
 
   monitorHistory(hostId: string): Promise<Sample[]> {
     return invoke<Sample[]>("monitor_history", { hostId });
+  }
+
+  monitorSessions(): Promise<SessionUsage[]> {
+    return invoke<SessionUsage[]>("monitor_sessions");
   }
 
   hostInfo(hostId: string): Promise<HostInfo> {

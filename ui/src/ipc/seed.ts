@@ -87,6 +87,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
 export type Seed = {
   monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
   monitorHistory: Record<string, import("../bindings/Sample").Sample[]>;
+  /** What `monitorSessions` returns: usage of some running sessions (S-VM-4); the others have none. */
+  monitorSessions: import("../bindings/SessionUsage").SessionUsage[];
   localHostInfo: import("../bindings/HostInfo").HostInfo;
   teamQueued?: QueuedWorker[];
   teamRequests?: SpawnRequest[];
@@ -372,6 +374,12 @@ export function defaultSeed(): Seed {
       },
     ],
     monitorHistory: { local: history },
+    monitorSessions: [
+      { session_id: "s-a1", cpu_pct: 1.2, ram_mb: 305, processes: 4 },
+      { session_id: "s-run", cpu_pct: 8.5, ram_mb: 612, processes: 7 },
+      { session_id: "s-wait", cpu_pct: 0.3, ram_mb: 248, processes: 3 },
+      { session_id: "s-perm", cpu_pct: 0.4, ram_mb: 231, processes: 3 },
+    ],
     localHostInfo: {
       os: "Windows 11 Pro (build 26200)", kernel: null, cpu_model: "12-core desktop CPU", cores: 12,
       ram_total_mb: 32_768, ip: "192.0.2.10", virt: "bare_metal", wsl_version: "2.7.8.0",

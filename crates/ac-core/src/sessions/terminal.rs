@@ -35,6 +35,9 @@ pub struct TeamTerminalTiming {
     pub codex_fallback: Duration,
     pub trust_wait: Duration,
     pub submit_cap: Duration,
+    /// How long a Codex worker's `done`/`idle` waits for the `notify` that brings its last words, before the worker
+    /// counts as done without them.
+    pub notify_wait: Duration,
 }
 
 impl Default for TeamTerminalTiming {
@@ -45,6 +48,7 @@ impl Default for TeamTerminalTiming {
             codex_fallback: Duration::from_secs(20),
             trust_wait: Duration::from_secs(8),
             submit_cap: Duration::from_secs(30),
+            notify_wait: Duration::from_secs(3),
         }
     }
 }
@@ -58,8 +62,14 @@ struct WorkerStartup {
     warned: bool,
     task: Option<String>,
     pasted: Option<Instant>,
-    delivered: bool,
+    /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
+    /// The agent took the task up: Codex's first `working` after the CR (or, failing that, the cap). Its next `done` or
+    /// `idle` ends the turn.
+    taken: bool,
+    /// A Codex turn that has ended (`done` or `idle`, and since when) and waits for its last words, which come with
+    /// `notify`, before it is reported.
+    ended: Option<(Instant, CodexOsc)>,
     timing: TeamTerminalTiming,
     osc: Vec<u8>,
 }
@@ -75,8 +85,9 @@ impl WorkerStartup {
             warned: false,
             task: None,
             pasted: None,
-            delivered: false,
             submitted: None,
+            taken: false,
+            ended: None,
             timing,
             osc: vec![],
         }
@@ -136,7 +147,6 @@ impl WorkerStartup {
             if now.saturating_duration_since(pasted) >= self.timing.paste_gap {
                 write("\r")?;
                 self.pasted = None;
-                self.delivered = true;
                 self.submitted = Some(now);
             }
         } else if self.ready {
@@ -151,6 +161,28 @@ impl WorkerStartup {
     }
 }
 
+/// What a Codex terminal says about itself in its `OSC 7501` strings (PROTOCOLS.md, "Terminal team").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodexOsc {
+    Working,
+    Blocked,
+    Done,
+    Idle,
+}
+
+/// Reads the payload of an `OSC 7501` string, what follows `7501;`: `state=<name>`, then `:`-separated fields
+/// (`state=working:app=codex`, `state=blocked:app=codex:kind=permission`). Only the part before the first `:` is read.
+/// The bare `state=clear` Codex sends at its exit, and any other name, say nothing.
+pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> {
+    match payload.split(':').next() {
+        Some("state=working") => Some(CodexOsc::Working),
+        Some("state=blocked") => Some(CodexOsc::Blocked),
+        Some("state=done") => Some(CodexOsc::Done),
+        Some("state=idle") => Some(CodexOsc::Idle),
+        _ => None,
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Activity {
     Busy,
@@ -159,11 +191,14 @@ pub enum Activity {
     Bell,
     /// A BEL that rings (see `tracker_the_bel_that_ends_a_title_does_not_ring`): what a toast is for.
     Ring,
+    /// An `OSC 7501` state, whatever program printed it: only a Codex terminal's counts (`process_codex`).
+    Codex(CodexOsc),
 }
 
 /// Where the output is, as far as a bell goes. ConPTY ends the window title it sends (`ESC ] 0 ; title BEL`) with a BEL
 /// that rings nothing, and so do the OSC strings a shell writes (prompt marks, the working folder); a BEL inside a DCS,
-/// SOS, PM or APC string is payload. The terminal on screen reads them the same way. Fixed state: no payload is kept.
+/// SOS, PM or APC string is payload. The terminal on screen reads them the same way. Fixed state: no payload is kept
+/// (the tracker keeps the one of `OSC 7501` itself).
 /// (CAN and SUB end a string on screen too; here only ST, an ESC and, for OSC, a BEL do.)
 #[derive(Clone, Copy)]
 enum Escape {
@@ -194,6 +229,10 @@ impl Escape {
     }
 }
 
+/// The opening of the OSC strings the tracker keeps, and the most it keeps of one (a real one is under 50 bytes).
+const OSC_7501: &[u8] = b"7501;";
+const OSC_7501_LIMIT: usize = 256;
+
 pub struct ActivityTracker {
     run: Arc<()>,
     idle_after: Duration,
@@ -202,6 +241,13 @@ pub struct ActivityTracker {
     escape: Escape,
     /// The last byte was C2, the first of a C1 control in UTF-8.
     c2: bool,
+    /// The OSC string being read, while it can still be `7501;...`: any other string is dropped at its first byte, so
+    /// the window titles around Codex's states cost nothing.
+    osc: Option<Vec<u8>>,
+    /// This is a Codex terminal: its OSC 7501 states count.
+    codex: bool,
+    /// An OSC 7501 state has come.
+    codex_signalled: bool,
     worker: Option<WorkerStartup>,
 }
 
@@ -214,7 +260,20 @@ impl ActivityTracker {
             busy: false,
             escape: Escape::Text,
             c2: false,
+            osc: None,
+            codex: false,
+            codex_signalled: false,
             worker: None,
+        }
+    }
+
+    /// The tracker of the terminal session of an `agent`, with its start-up when it is a team worker: what `start` makes
+    /// and what the tests' seam makes, so that both follow one rule (only a Codex terminal reads `OSC 7501`).
+    fn for_session(agent: AgentKind, worker: Option<WorkerStartup>) -> Self {
+        Self {
+            codex: agent == AgentKind::Codex,
+            worker,
+            ..Self::new(IDLE_AFTER)
         }
     }
 
@@ -223,8 +282,8 @@ impl ActivityTracker {
             return Vec::new();
         }
         let mut activities = Vec::new();
-        // Team worker state is hook-driven; Codex workers get OSC state in T25.
-        if !self.busy && self.worker.is_none() {
+        // A team worker's state is hook-driven (Claude) or OSC-driven (Codex), not guessed from its output.
+        if !self.busy && self.worker.is_none() && !self.osc_leads() {
             activities.push(Activity::Busy);
             self.busy = true;
         }
@@ -235,10 +294,16 @@ impl ActivityTracker {
                 // A C1 control is U+0080..U+009F, `C2 80..C2 9F` in UTF-8, and means the ESC sequence of the same
                 // letter: U+009D is ESC ], U+009C is ESC \. A lone 0x9D or 0x9C ends some other character (ờ is
                 // E1 BB 9D).
-                self.escape.step(0x1b);
-                self.escape.step(byte - 0x40);
+                if let Some(osc) = &mut self.osc {
+                    // The C2 was read as a byte of the string; it is the start of its ST.
+                    if osc.last() == Some(&0xc2) {
+                        osc.pop();
+                    }
+                }
+                self.scan(0x1b, &mut activities);
+                self.scan(byte - 0x40, &mut activities);
             } else {
-                rang |= self.escape.step(byte);
+                rang |= self.scan(byte, &mut activities);
             }
             self.c2 = byte == 0xc2;
         }
@@ -251,8 +316,67 @@ impl ActivityTracker {
         activities
     }
 
+    /// A Codex terminal that has sent an OSC 7501 state: those states say what it does, and the quiet of its output
+    /// (`Busy`, then `Idle` two seconds later) no longer does.
+    fn osc_leads(&self) -> bool {
+        self.codex && self.codex_signalled
+    }
+
+    /// Moves the escape state over one byte (true: a bell that rings) and reads the `OSC 7501` strings on the way.
+    /// Nothing says who printed them: any program that runs in the PTY can. A Codex terminal's state is therefore only
+    /// as true as what runs in it, and a faked `done` or `idle` can make `team_wait` report that worker done, after
+    /// which `sleep_if_idle` ends its process (`IDLE_SLEEP`). That reaches the one session whose PTY printed it and
+    /// the team that session belongs to; no other session, token or file.
+    fn scan(&mut self, byte: u8, activities: &mut Vec<Activity>) -> bool {
+        let before = self.escape;
+        let rings = self.escape.step(byte);
+        match (before, byte) {
+            // ESC ] opens a string, and a new one when it cuts another short.
+            (Escape::Esc, b']') => self.osc = Some(Vec::new()),
+            // BEL or ST (ESC \) closes it.
+            (Escape::Osc, 0x07) | (Escape::Esc, b'\\') => {
+                if let Some(string) = self.osc.take() {
+                    self.codex_state(&string, activities);
+                }
+            }
+            // An ESC inside the string: its ST follows, or the string is cut short.
+            (Escape::Osc, 0x1b) => {}
+            (Escape::Osc, _) => self.keep(byte),
+            // Anything after an ESC but those cuts the string short; outside a string none is open.
+            _ => self.osc = None,
+        }
+        rings
+    }
+
+    fn keep(&mut self, byte: u8) {
+        let Some(string) = self.osc.as_mut() else {
+            return;
+        };
+        let at = string.len();
+        if at < OSC_7501_LIMIT && (at >= OSC_7501.len() || OSC_7501[at] == byte) {
+            string.push(byte);
+        } else {
+            self.osc = None;
+        }
+    }
+
+    fn codex_state(&mut self, string: &[u8], activities: &mut Vec<Activity>) {
+        let Some(payload) = string
+            .strip_prefix(OSC_7501)
+            .and_then(|payload| std::str::from_utf8(payload).ok())
+        else {
+            return;
+        };
+        let Some(state) = parse_osc7501(payload) else {
+            return;
+        };
+        self.codex_signalled = true;
+        activities.push(Activity::Codex(state));
+    }
+
     pub fn tick(&mut self, now: Instant) -> Option<Activity> {
-        if self.busy
+        if !self.osc_leads()
+            && self.busy
             && self
                 .last_bytes
                 .is_some_and(|last| now.saturating_duration_since(last) >= self.idle_after)
@@ -379,7 +503,29 @@ impl TerminalRuntime {
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
         startup.task = Some(task.into());
         startup.submitted = None;
+        startup.taken = false;
+        startup.ended = None;
         Ok(())
+    }
+
+    /// The team service wrote the last words Codex's `notify` brought: a worker whose turn ended before them waits for
+    /// them no more, and is reported (done) now. Nothing happens to any other session.
+    pub(crate) fn notified(&self, id: &str) {
+        let mut trackers = self.trackers.lock().unwrap();
+        if let Some(worker) = trackers
+            .get_mut(id)
+            .and_then(|tracker| tracker.worker.as_mut())
+        {
+            self.release_end(id, worker);
+        }
+    }
+
+    /// Reports the end of a Codex worker's turn that was held back for its last words (`process_codex`).
+    fn release_end(&self, id: &str, worker: &mut WorkerStartup) {
+        if let Some((_, state)) = worker.ended.take() {
+            worker.taken = false;
+            self.report_activity(id, Activity::Codex(state));
+        }
     }
 
     fn advance_worker(&self, id: &str, tracker: &mut ActivityTracker) {
@@ -413,16 +559,24 @@ impl TerminalRuntime {
                 team.terminal_delivered(id);
             }
         }
-        // Claude acknowledges submission only after UserPromptSubmit has applied its state.
-        // ponytail: Codex has no working-state signal here until T25; retain CR delivery for it.
-        let delivered = std::mem::take(&mut startup.delivered);
-        if (delivered && startup.agent != AgentKind::Claude)
-            || startup
-                .submitted
-                .is_some_and(|submitted| submitted.elapsed() >= startup.timing.submit_cap)
+        // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
+        // state after the CR (`process_codex`); a CLI that sends neither is let go at the cap, and what it says after
+        // that is its turn.
+        if startup
+            .submitted
+            .is_some_and(|submitted| submitted.elapsed() >= startup.timing.submit_cap)
         {
             startup.submitted = None;
+            startup.taken = true;
             team.terminal_delivered(id);
+        }
+        // ponytail: Codex's `done`/`idle` and its `notify` reach the app on two paths and their order was not measured
+        // (T27 does): a turn that ended waits for its last words this long, then the worker counts as done without them.
+        if startup
+            .ended
+            .is_some_and(|(since, _)| since.elapsed() >= startup.timing.notify_wait)
+        {
+            self.release_end(id, startup);
         }
     }
 
@@ -456,6 +610,99 @@ impl TerminalRuntime {
 
     fn reporter(&self) -> Option<Arc<dyn RuntimeReporter>> {
         self.reporter.get().and_then(Weak::upgrade)
+    }
+
+    /// What the output of a session's PTY does, as the reader thread sees it.
+    fn on_output(&self, id: &str, tracker: &mut ActivityTracker, bytes: &[u8]) {
+        if let Some(startup) = tracker.worker.as_mut() {
+            startup.output(Instant::now(), bytes);
+        }
+        let activities = tracker.on_bytes(Instant::now(), bytes);
+        // A read can hold hundreds of `OSC 7501` states (8 KB of them is about 420), and each report is a database read
+        // and write made while the reader holds the trackers lock: of the states of a read the last is what the terminal
+        // says now, and that one is reported (`process_codex`), with whether a `working` came among them.
+        let last = activities
+            .iter()
+            .rposition(|activity| matches!(activity, Activity::Codex(_)));
+        let worked = activities
+            .iter()
+            .any(|activity| matches!(activity, Activity::Codex(CodexOsc::Working)));
+        for (at, activity) in activities.into_iter().enumerate() {
+            match activity {
+                Activity::Codex(state) if Some(at) == last => {
+                    self.process_codex(id, tracker, state, worked)
+                }
+                Activity::Codex(_) => {}
+                activity => self.report_activity(id, activity),
+            }
+        }
+    }
+
+    /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` whether one of them was
+    /// `working`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they say nothing
+    /// there.
+    fn process_codex(
+        &self,
+        id: &str,
+        tracker: &mut ActivityTracker,
+        state: CodexOsc,
+        worked: bool,
+    ) {
+        if !tracker.codex {
+            return;
+        }
+        let mut report = Some(state);
+        let mut took_up = false;
+        if let Some(worker) = tracker.worker.as_mut() {
+            // Codex's first `working` after the task's CR is it taking the task up, as UserPromptSubmit is for Claude.
+            // An earlier `working` (its start-up) or any `idle` is not: T24's cap stays the fallback.
+            took_up = worked && worker.submitted.take().is_some();
+            worker.taken |= took_up;
+            if worker.taken && matches!(state, CodexOsc::Done | CodexOsc::Idle) {
+                // The turn ended, but its last words come with `notify`, which may be behind: the worker is not done
+                // before they are in (`notified`) or before the fallback (`advance_worker`), as Claude's Stop hook writes
+                // the words first and the state after. A `working` that came with the end is still reported.
+                worker.ended.get_or_insert((Instant::now(), state));
+                report = worked.then_some(CodexOsc::Working);
+            } else {
+                worker.ended = None;
+            }
+        }
+        // The state goes first: a worker that stops being guarded must already read as working.
+        if let Some(state) = report {
+            self.report_activity(id, Activity::Codex(state));
+        }
+        if took_up {
+            if let Some(team) = self.team() {
+                team.terminal_delivered(id);
+            }
+        }
+    }
+
+    /// Test seam: the tracker of a terminal worker of `agent`, made the way `start` makes it, ready for its task, whose CR
+    /// went out (`cr_sent`) or not.
+    #[cfg(test)]
+    pub(crate) fn test_terminal_worker(&self, id: &str, agent: AgentKind, cr_sent: bool) {
+        let now = Instant::now();
+        let mut worker = WorkerStartup::new(agent, now, *self.team_timing.lock().unwrap());
+        worker.ready = true;
+        worker.submitted = cr_sent.then_some(now);
+        let tracker = ActivityTracker::for_session(agent, Some(worker));
+        self.trackers.lock().unwrap().insert(id.into(), tracker);
+    }
+
+    /// Test seam: one look of the tick thread at a tracker `test_terminal_worker` made (it skips the live-PTY check).
+    #[cfg(test)]
+    pub(crate) fn test_tick(&self, id: &str) {
+        let mut trackers = self.trackers.lock().unwrap();
+        self.advance_worker(id, trackers.get_mut(id).unwrap());
+    }
+
+    /// Test seam: PTY output for a tracker `test_terminal_worker` made, by the path of the reader thread.
+    #[cfg(test)]
+    pub(crate) fn test_output(&self, id: &str, bytes: &[u8]) {
+        let mut trackers = self.trackers.lock().unwrap();
+        self.on_output(id, trackers.get_mut(id).unwrap(), bytes);
     }
 
     fn process_exited(&self, id: &str, run: &Arc<()>, team_session: bool, code: Option<i32>) {
@@ -509,6 +756,7 @@ impl TerminalRuntime {
             ),
             Activity::Bell => reporter.bell(id),
             Activity::Ring => reporter.ring(id),
+            Activity::Codex(state) => reporter.report(id, StateInput::Codex(state)),
         }
     }
 
@@ -751,14 +999,14 @@ impl SessionRuntime for TerminalRuntime {
             if let Some(team) = team {
                 spec.env.extend(team.env);
             }
-            let mut tracker = ActivityTracker::new(IDLE_AFTER);
-            if matches!(session.team, Some(TeamRole::Worker { .. })) {
-                tracker.worker = Some(WorkerStartup::new(
+            let worker = matches!(session.team, Some(TeamRole::Worker { .. })).then(|| {
+                WorkerStartup::new(
                     session.agent,
                     Instant::now(),
                     *self.team_timing.lock().unwrap(),
-                ));
-            }
+                )
+            });
+            let tracker = ActivityTracker::for_session(session.agent, worker);
             let run = tracker.run.clone();
             let bytes_run = run.clone();
             // Serialize registration/spawn with bytes and exit, but never slow
@@ -783,12 +1031,7 @@ impl SessionRuntime for TerminalRuntime {
                             if !Arc::ptr_eq(&tracker.run, &bytes_run) {
                                 return;
                             }
-                            if let Some(startup) = tracker.worker.as_mut() {
-                                startup.output(Instant::now(), bytes);
-                            }
-                            for activity in tracker.on_bytes(Instant::now(), bytes) {
-                                runtime.report_activity(&bytes_id, activity);
-                            }
+                            runtime.on_output(&bytes_id, tracker, bytes);
                         }
                     }),
                     on_exit: Box::new(move |code| {
@@ -845,6 +1088,88 @@ fn on_path(program: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-TEAM-12: a Codex terminal that has sent an OSC 7501 state is not judged by the quiet of its output any more;
+    // a Codex terminal that has not, and any other terminal that prints the same bytes, still are
+    #[test]
+    fn codex_osc_state_replaces_the_quiet_time_guess() {
+        let t0 = Instant::now();
+        let working = b"\x1b]7501;state=working:app=codex\x1b\\";
+        let mut codex = ActivityTracker::for_session(AgentKind::Codex, None);
+        assert_eq!(codex.on_bytes(t0, b"start"), vec![Activity::Busy]);
+        assert_eq!(
+            codex.on_bytes(t0, working),
+            vec![Activity::Codex(CodexOsc::Working)]
+        );
+        assert_eq!(codex.tick(t0 + Duration::from_secs(60)), None);
+        assert!(codex
+            .on_bytes(t0 + Duration::from_secs(61), b"redraw")
+            .is_empty());
+
+        let mut silent = ActivityTracker::for_session(AgentKind::Codex, None);
+        silent.on_bytes(t0, b"no state yet");
+        assert_eq!(silent.tick(t0 + IDLE_AFTER), Some(Activity::Idle));
+
+        for agent in [AgentKind::Claude, AgentKind::Blank] {
+            let mut other = ActivityTracker::for_session(agent, None);
+            assert_eq!(
+                other.on_bytes(t0, working),
+                vec![Activity::Busy, Activity::Codex(CodexOsc::Working)]
+            );
+            assert_eq!(other.tick(t0 + IDLE_AFTER), Some(Activity::Idle));
+        }
+    }
+
+    // S-TEAM-12: a read can hold hundreds of OSC 7501 states (8 KB of them: about 420), and the reader holds the
+    // trackers lock while it reports. A read makes one report, of its last state.
+    #[test]
+    fn one_read_of_many_osc_states_makes_one_report() {
+        struct Count(Mutex<Vec<CodexOsc>>);
+        impl RuntimeReporter for Count {
+            fn report(&self, _: &str, input: StateInput<'_>) {
+                if let StateInput::Codex(state) = input {
+                    self.0.lock().unwrap().push(state);
+                }
+            }
+            fn bell(&self, _: &str) {}
+            fn exited(&self, _: &str, _: Option<i32>) {}
+        }
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        let count = Arc::new(Count(Mutex::new(vec![])));
+        runtime.set_reporter(count.clone());
+        runtime.trackers.lock().unwrap().insert(
+            "codex".into(),
+            ActivityTracker::for_session(AgentKind::Codex, None),
+        );
+        let states = |n: usize| -> Vec<u8> {
+            (0..n)
+                .flat_map(|at| {
+                    let state: &[u8] = if at % 2 == 0 {
+                        b"\x1b]7501;state=working\x07"
+                    } else {
+                        b"\x1b]7501;state=idle\x07"
+                    };
+                    state.iter().copied()
+                })
+                .collect()
+        };
+        let read = states(420);
+        assert!(read.len() <= 8192);
+        runtime.test_output("codex", &read);
+        assert_eq!(*count.0.lock().unwrap(), [CodexOsc::Idle]);
+        runtime.test_output("codex", &states(419));
+        assert_eq!(
+            *count.0.lock().unwrap(),
+            [CodexOsc::Idle, CodexOsc::Working]
+        );
+    }
 
     #[test]
     fn round1_launch_preparation_does_not_lock_other_trackers() {
@@ -1164,7 +1489,7 @@ mod tests {
         empty
             .advance(now, true, |_| panic!("there is no task"))
             .unwrap();
-        assert!(!empty.delivered);
+        assert!(empty.submitted.is_none());
         startup
             .advance(now, true, |s| {
                 writes.push((now, s.to_owned()));
@@ -1172,7 +1497,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes, [(now, format!("\x1b[200~{task}\x1b[201~"))]);
-        assert!(!startup.delivered, "paste alone must not clear delivering");
+        assert!(
+            startup.submitted.is_none(),
+            "paste alone must not clear delivering"
+        );
         let early = now + Duration::from_millis(299);
         startup
             .advance(early, true, |s| {
@@ -1181,7 +1509,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes.len(), 1);
-        assert!(!startup.delivered, "delivery must wait for submit CR");
+        assert!(
+            startup.submitted.is_none(),
+            "delivery must wait for submit CR"
+        );
         let submit = now + Duration::from_millis(300);
         startup
             .advance(submit, true, |s| {
@@ -1190,7 +1521,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(writes[1], (submit, "\r".into()));
-        assert!(startup.delivered);
+        assert_eq!(startup.submitted, Some(submit));
         assert!(writes[1].0.duration_since(writes[0].0) >= Duration::from_millis(300));
         startup
             .advance(submit, true, |_| panic!("task delivered twice"))

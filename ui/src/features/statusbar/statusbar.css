@@ -47,6 +47,10 @@
 .statusbar .sbi.no-data, .statusbar .sbi.static { color: var(--muted-foreground); }
 .statusbar .sbi.static { cursor: default; }
 .statusbar .sbi.static:hover { background: transparent; }
+.monitor-metric { display: inline-flex; align-items: center; gap: 4px; }
+.monitor-metric.warn { color: var(--status-warning-text); }
+.monitor-metric.bad { color: var(--destructive-text); }
+.monitor-history svg { width: 100%; color: var(--foreground); }
 .usage-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--status-success); }
 .usage-dot.warn { background: var(--status-warning); }
 .usage-dot.bad { background: var(--destructive); }

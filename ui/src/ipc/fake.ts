@@ -18,6 +18,7 @@ import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
 import type { Sample } from "../bindings/Sample";
+import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Project } from "../bindings/Project";
@@ -254,6 +255,11 @@ export class FakeApi implements Api {
   async monitorHistory(hostId: string): Promise<Sample[]> {
     this.log("monitorHistory", hostId);
     return structuredClone(this.seed.monitorHistory[hostId] ?? []);
+  }
+
+  async monitorSessions(): Promise<SessionUsage[]> {
+    this.log("monitorSessions");
+    return structuredClone(this.seed.monitorSessions);
   }
 
   async hostInfo(hostId: string): Promise<HostInfo> {

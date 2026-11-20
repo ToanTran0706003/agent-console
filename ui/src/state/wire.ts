@@ -3,6 +3,7 @@ import { useProjects } from "./projects";
 import { useQueue } from "./queue";
 import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
+import { subscribeTeam } from "./team";
 import { subscribeTranscript, useTranscript } from "./transcript";
 import { useUi } from "./ui";
 import { subscribeUsage } from "./usage";
@@ -33,6 +34,8 @@ export function wireStores(api: Api): () => void {
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
     subscribeUsage(api),
+    // a team lead's view and its pending spawn requests
+    subscribeTeam(api),
     // what the agent of a session offers as slash commands, each time its process starts
     api.on("commands-changed", ({ session_id, commands }) => useCommands.getState().set(session_id, commands)),
   ];

@@ -1,10 +1,11 @@
 import type { UiLanguage } from "../../i18n";
 import type { Provider } from "../../bindings/Provider";
 import type { Session } from "../../bindings/Session";
+import type { SpawnRequest } from "../../bindings/SpawnRequest";
 import type { UsageSnapshot } from "../../bindings/UsageSnapshot";
 import { en } from "../../i18n/en";
 import { vi } from "../../i18n/vi";
-import { needsYouCount } from "../../state/sessions";
+import { needsCount } from "../needs/needs";
 
 export type ChipLevel = "ok" | "warn" | "bad";
 
@@ -29,9 +30,9 @@ export function providerChip(snaps: UsageSnapshot[]): { provider: Provider; perc
   });
 }
 
-/** Sessions that are working, and sessions that need the user (the same rule as the Split view badge). */
-export function sessionCounts(sessions: Session[]): { working: number; needYou: number } {
-  return { working: sessions.filter(s => s.state === "working").length, needYou: needsYouCount(sessions) };
+/** Sessions that are working, and what needs the user: the number the title bar's queue shows (sessions and spawn requests). */
+export function sessionCounts(sessions: Session[], requests: SpawnRequest[] = []): { working: number; needYou: number } {
+  return { working: sessions.filter(s => s.state === "working").length, needYou: needsCount(sessions, requests) };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

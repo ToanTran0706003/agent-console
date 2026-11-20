@@ -157,6 +157,7 @@ fn main() {
             commands::hosts::hosts_detect,
             commands::monitor::monitor_snapshot,
             commands::monitor::monitor_history,
+            commands::monitor::monitor_sessions,
             commands::monitor::host_info,
             commands::monitor::monitor_watch,
             commands::sessions::sessions_list,

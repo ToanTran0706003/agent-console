@@ -841,13 +841,13 @@ Event `team-changed: TeamView`. TS:
   - Done: dimmed.
 - **Permission on a worker tile:** Allow/Deny inline only when `!risky`; otherwise "Mở để xác nhận".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-9` `limit_line_and_stop_all_two_step`;
   - `// S-TEAM-11` `failed_worker_card_retry_switch_skip`;
   - `// S-TEAM-10` `stopped_by_app_close_tile_offers_resume`;
   - `queued_tile_shows_position`;
   - `risky_tile_has_no_allow`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team`; `npm run check`.
 
 ### Task M10-T18 (U): Spawn requests in the queue; stopping the lead
 
@@ -861,11 +861,11 @@ Event `team-changed: TeamView`. TS:
 - **StopLeadDialog** (`Modal`): "Dừng luôn {n} worker?", default **Có** (stops all, then the lead), **Không** (lead only),
   Esc cancels.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-7` `spawn_request_in_queue_edit_two_press`;
   - `// S-TEAM-9` `stopping_lead_asks_to_stop_workers_default_yes`;
   - `no_dialog_when_no_running_workers`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/needs src/features/team`; `npm run check`.
 
 ### Task M10-T19 (U): Sidebar, Split view, second-team warning
 
@@ -1065,10 +1065,11 @@ pub fn parse_osc7501(payload: &str) -> Option<CodexOsc> // "state=working" | "st
   more accurate state, with no cost beyond the existing byte scan.
 - **`/notify`** body = Codex's JSON → `AssistantText{last-assistant-message}` on the worker's transcript.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `// S-TEAM-12` `osc7501_states` (from `codex-osc7501.bin`, split at every byte as `tracker_reads_cut_anywhere…` does);
   - `notify_sets_last_message`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`; `npm run check`.
+  Done 20/11/2026: terminal_runtime 28, lib team:: 99, sessions:: 67, team_hooks 22, team_service 82; code-reviewer + security-reviewer APPROVE (1 fix round). Lead decisions: a Codex worker's done is held until its notify (3 s fallback, T27 measures the order); `kind` of a blocked OSC is not kept (no consumer; add when T26 needs it).
 
 ### Task M10-T26 (U): Meeting view, terminal form
 
