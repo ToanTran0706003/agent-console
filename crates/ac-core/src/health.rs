@@ -101,10 +101,13 @@ pub fn detect_system(claude_path: Option<&str>, codex_path: Option<&str>) -> Hea
     )
 }
 
-/// What a version probe starts: `command --version` with its output piped. Nothing starts here.
+/// What a version probe starts: `command --version` with its output piped. Nothing starts here. A CLI shim runs `node`
+/// through cmd.exe, which looks in the current folder first: the variable (set after the caller's own environment, which
+/// does not take it back) stops that.
 fn version_command(mut command: Command) -> Command {
     command
         .arg("--version")
+        .env(crate::proc::NO_CWD_SEARCH, "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     command

@@ -276,13 +276,15 @@ pub fn cmd(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
-/// Set to `1` in the environment of an agent that runs in a worktree: cmd.exe and the program search of Windows then leave
-/// the current folder (the checkout) out of the search for a bare program name. The npm shim of an agent is a `.cmd` that
-/// runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own environment, which
-/// does not take it back, and the agent's child processes inherit it.
+/// Set to `1` in the environment of every agent CLI the core starts (a chat or terminal agent, the commit message, ledger
+/// draft and branch name recipes, the sign-in, the status and version probes): cmd.exe and the program search of Windows then
+/// leave the current folder (a worker's checkout) out of the search for a bare program name. The npm shim of an agent is a
+/// `.cmd` that runs `node` through cmd.exe, which looks in the current folder first. It is set after the user's own
+/// environment, which does not take it back, and the agent's child processes inherit it.
 pub(crate) const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
 
-/// Finds a file on PATH, including npm's `.cmd` shims on Windows. Explicit paths are never searched on PATH.
+/// Finds a file on PATH, including npm's `.cmd` shims on Windows. An explicit path is never searched on PATH, and only a full
+/// path is one: a relative path finds nothing.
 pub fn resolve_program(program: &str) -> Option<PathBuf> {
     resolve_in(
         program,
@@ -333,7 +335,10 @@ pub fn app_command_check(command: &str, path: Option<&OsStr>, pathext: Option<&O
 
 fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> Option<PathBuf> {
     if program.contains(['\\', '/']) {
-        return Path::new(program).is_file().then(|| PathBuf::from(program));
+        // A relative path is read against the folder of the process (a checkout, for a worker), as an empty or relative
+        // entry of PATH is: it names no program (the same rule as `app_command_check`).
+        let program = Path::new(program);
+        return (program.is_absolute() && program.is_file()).then(|| program.to_path_buf());
     }
     if program.is_empty() {
         return None;
@@ -391,7 +396,9 @@ pub(crate) fn cli_not_found(program: &str) -> std::io::Error {
     )
 }
 
-/// portable-pty does not use std's batch-file handling. Only PTY login, with fixed literal arguments, needs a shell.
+/// portable-pty does not use std's batch-file handling. Only PTY login, with fixed literal arguments, needs a shell: the
+/// system's `cmd.exe` by its full path, as the diagnostics start it, because portable-pty looks a bare name up in every entry
+/// of PATH, an empty or relative one too (a folder read against the folder of the app).
 pub fn pty_cli_argv(program: &Path, args: &[&str]) -> (String, Vec<String>) {
     let program = program.to_string_lossy().into_owned();
     let batch = cfg!(windows)
@@ -399,8 +406,13 @@ pub fn pty_cli_argv(program: &Path, args: &[&str]) -> (String, Vec<String>) {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     if batch {
+        let root = std::env::var_os("SystemRoot")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         (
-            "cmd.exe".into(),
+            root.join("System32")
+                .join("cmd.exe")
+                .to_string_lossy()
+                .into_owned(),
             ["/D", "/C", &program]
                 .into_iter()
                 .chain(args.iter().copied())

@@ -176,14 +176,18 @@ pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>
     }
 }
 
-/// The question `args` to the CLI at `program` under `env`. Nothing starts here.
+/// The question `args` to the CLI at `program` under `env`. Nothing starts here. A CLI shim runs `node` through cmd.exe,
+/// which looks in the current folder first: the variable (set after `env`, which does not take it back) stops that.
 fn status_command(
     program: &Path,
     args: [&str; 2],
     env: &[(String, String)],
 ) -> std::process::Command {
     let mut command = proc::cmd(program);
-    command.args(args).envs(env.iter().cloned());
+    command
+        .args(args)
+        .envs(env.iter().cloned())
+        .env(proc::NO_CWD_SEARCH, "1");
     command
 }
 
