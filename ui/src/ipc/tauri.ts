@@ -245,6 +245,14 @@ export class TauriApi implements Api {
     return invoke<void>("host_remove", { id });
   }
 
+  hostRepoPath(id: string, repoId: string): Promise<string | null> {
+    return invoke<string | null>("host_repo_path", { id, repoId });
+  }
+
+  hostSetRepoPath(id: string, repoId: string, path: string | null): Promise<void> {
+    return invoke<void>("host_set_repo_path", { id, repoId, path });
+  }
+
   hostPreflight(id: string): Promise<Preflight> {
     return invoke<Preflight>("host_preflight", { id });
   }
@@ -309,8 +317,8 @@ export class TauriApi implements Api {
     return invoke<Session>("session_wake", { id });
   }
 
-  repoBranches(repoId: string): Promise<string[]> {
-    return invoke<string[]>("repo_branches", { repoId });
+  repoBranches(repoId: string, hostId?: string): Promise<string[]> {
+    return invoke<string[]>("repo_branches", { repoId, hostId });
   }
 
   sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {

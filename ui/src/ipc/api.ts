@@ -157,6 +157,9 @@ export interface Api {
   hostUpdate(id: string, patch: HostPatch): Promise<Host>;
   /** Removes a configured host with no sessions or project mappings. */
   hostRemove(id: string): Promise<void>;
+  /** The path of a repository on a particular remote host. */
+  hostRepoPath(id: string, repoId: string): Promise<string | null>;
+  hostSetRepoPath(id: string, repoId: string, path: string | null): Promise<void>;
   /**
    * What a host has to offer a session (S-VM-9): reachable, git, claude, codex, tmux and the free room of the work folder; `reason` is a stable code, never text
    * (`local_host`, `no_work_root`, `timeout`, `unreachable`, `bad_output`, `work_missing`, `no_git`, `no_tmux`). User action only: a stopped WSL distro is started by it.
@@ -205,7 +208,7 @@ export interface Api {
   /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */
   sessionWake(id: string): Promise<Session>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */
-  repoBranches(repoId: string): Promise<string[]>;
+  repoBranches(repoId: string, hostId?: string): Promise<string[]>;
   /**
    * What `sessionCreate` would do about the branch of this input (only `project_id`, `repo_id`, `name` and `branch` count):
    * the branch it uses, whether that exists, where it is checked out, and the first free name beside it. `null` when there is

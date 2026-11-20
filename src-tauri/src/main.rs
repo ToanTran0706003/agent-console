@@ -159,6 +159,8 @@ fn main() {
             commands::hosts::hosts_add_docker,
             commands::hosts::host_update,
             commands::hosts::host_remove,
+            commands::hosts::host_repo_path,
+            commands::hosts::host_set_repo_path,
             commands::hosts::host_preflight,
             commands::hosts::host_ports,
             commands::hosts::port_forward,

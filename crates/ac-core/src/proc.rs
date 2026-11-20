@@ -443,7 +443,14 @@ pub struct Captured {
 
 /// Runs a command for at most `timeout` and captures up to 16 MiB per stream.
 /// Startup failure, timeout, pipe errors and oversized output return `None`.
-pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option<Captured> {
+pub fn run_capture(command: Command, timeout: std::time::Duration) -> Option<Captured> {
+    run_capture_with_code(command, timeout).map(|(captured, _)| captured)
+}
+
+pub(crate) fn run_capture_with_code(
+    mut command: Command,
+    timeout: std::time::Duration,
+) -> Option<(Captured, Option<i32>)> {
     use std::io::Read;
 
     const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
@@ -497,11 +504,12 @@ pub fn run_capture(mut command: Command, timeout: std::time::Duration) -> Option
                 None
             })
     };
-    Some(Captured {
+    let captured = Captured {
         success: status.success(),
         stdout: collect(stdout)?,
         stderr: collect(stderr)?,
-    })
+    };
+    Some((captured, status.code()))
 }
 
 #[cfg(test)]

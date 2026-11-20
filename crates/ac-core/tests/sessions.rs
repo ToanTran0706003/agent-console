@@ -1016,6 +1016,44 @@ fn delete_clean_removes_row_and_dir() {
         .any(|e| matches!(e, CoreEvent::SessionRemoved { .. })));
 }
 
+// S-VM-10
+#[test]
+fn legacy_remote_host_id_does_not_redirect_a_local_worktree() {
+    let repo = TestRepo::new();
+    let (sessions, _, projects, db) = services(Arc::new(NoopRuntime));
+    let project = projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into_owned(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let session = sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let hosts = HostService::new(db.clone());
+    let host = hosts.add_ssh("unused-fixture").unwrap();
+    db.conn()
+        .execute(
+            "UPDATE sessions SET host_id = ?2 WHERE id = ?1",
+            [&session.id, &host.id],
+        )
+        .unwrap();
+    assert!(matches!(
+        sessions.git_context(&session.id).unwrap().0,
+        ac_core::git::Runner::Local
+    ));
+    assert_eq!(
+        sessions.worktree_path(&session.id).unwrap(),
+        Path::new(&session.cwd)
+    );
+    sessions.delete(&session.id, false).unwrap();
+    assert!(!Path::new(&session.cwd).exists());
+}
+
 #[test]
 fn append_event_bumps_seq_state_and_unread() {
     let r = TestRepo::new();

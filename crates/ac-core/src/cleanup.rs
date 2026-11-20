@@ -413,6 +413,14 @@ impl Service {
         now: i64,
     ) -> std::result::Result<Vec<Reason>, Cause> {
         let w = session.worktree.as_ref().ok_or(Cause::MainCheckout)?;
+        if self
+            .sessions
+            .remote_worktree_repo(session)
+            .map_err(|_| Cause::GitError)?
+            .is_some()
+        {
+            return Err(Cause::GitError);
+        }
         if session.pinned || rules.pinned.contains(&session.id) {
             return Err(Cause::Pinned);
         }

@@ -138,9 +138,17 @@ pub async fn session_branch_plan(
 }
 
 #[tauri::command]
-pub async fn repo_branches(app: AppHandle, repo_id: String) -> Result<Vec<String>, String> {
+pub async fn repo_branches(
+    app: AppHandle,
+    repo_id: String,
+    host_id: Option<String>,
+) -> Result<Vec<String>, String> {
     let core = state::core(&app)?;
-    blocking(move || core.projects.repo_branches(&repo_id)).await
+    blocking(move || match host_id.as_deref() {
+        None | Some("local") => core.projects.repo_branches(&repo_id),
+        Some(id) => core.hosts.repo_branches(&repo_id, id),
+    })
+    .await
 }
 
 /// Gives the session's agent a message: at once, queued behind the turn that is running (Enter), or injected into

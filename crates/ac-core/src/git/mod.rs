@@ -8,6 +8,175 @@ use std::process::Stdio;
 
 use crate::{proc, CoreError};
 
+/// Selects the execution machine; remote paths are POSIX strings, never local filesystem paths.
+pub enum Runner {
+    Local,
+    Host(crate::model::Host),
+    HostWorktree {
+        host: crate::model::Host,
+        repo: String,
+        path: String,
+    },
+}
+
+// Fixed shell text; all paths and command arguments arrive as positional parameters.
+pub(crate) const TRUSTED_WORK_ROOT: &str = r#"
+    trusted_work_root() {
+        root=$(cd -- "$1" && pwd -P) && [ "$root" = "$1" ] && [ -r "$root" ] && [ -x "$root" ] || return 97
+        trusted_uid=$(id -u) || return 97
+        case "$trusted_uid" in ''|*[!0-9]*) return 97 ;; esac
+        ancestor=$root
+        while :; do
+            owner=$(stat -c %u -- "$ancestor") && mode=$(stat -c %a -- "$ancestor") || return 97
+            case "$owner" in ''|*[!0-9]*) return 97 ;; esac
+            case "$mode" in ''|*[!0-7]*) return 97 ;; esac
+            [ "${#mode}" -le 4 ] || return 97
+            [ "$owner" = "$trusted_uid" ] || [ "$owner" = 0 ] || return 97
+            permissions=$((0$mode))
+            if [ "$ancestor" = "$root" ]; then
+                [ $((permissions & 0022)) -eq 0 ] || return 97
+            else
+                [ $((permissions & 0022)) -eq 0 ] || [ $((permissions & 01000)) -ne 0 ] || return 97
+            fi
+            [ "$ancestor" != / ] || break
+            ancestor=${ancestor%/*}
+            [ -n "$ancestor" ] || ancestor=/
+        done
+    }
+"#;
+
+pub(crate) const WORKTREE_GUARD: &str = r#"
+    verify_worktree() {
+        trusted_work_root "$1" || return 97
+        [ "${2%/*}" = "$root" ] && [ ! -L "$2" ] || return 97
+        actual=$(cd -- "$2" && pwd -P) && [ "$actual" = "$2" ] || return 97
+        top=$(git -C "$actual" rev-parse --show-toplevel) && physical=$(cd -- "$top" && pwd -P) && [ "$physical" = "$actual" ] || return 97
+        common=$(git -C "$3" rev-parse --path-format=absolute --git-common-dir) && common=$(realpath -e -- "$common") || return 97
+        owned=$(git -C "$actual" rev-parse --path-format=absolute --git-common-dir) && owned=$(realpath -e -- "$owned") && [ "$owned" = "$common" ] || return 97
+        admin=$(git -C "$actual" rev-parse --absolute-git-dir) && admin=$(realpath -e -- "$admin") || return 97
+        [ "${admin%/*}" = "$common/worktrees" ] || return 97
+        [ -f "$actual/.git" ] && [ ! -L "$actual/.git" ] || return 97
+        backlink=$(cat -- "$admin/gitdir") && [ "$(basename -- "$backlink")" = .git ] || return 97
+        backlink_dir=$(cd -- "$admin" && cd -- "$(dirname -- "$backlink")" && pwd -P) && [ "$backlink_dir" = "$actual" ] || return 97
+        registration=$(git -C "$3" worktree list --porcelain) || return 97
+        printf '%s' "$registration" | grep -Fx -- "worktree $top" >/dev/null || return 97
+    }
+"#;
+
+pub(crate) fn remote_refusal() -> GitError {
+    GitError::Invalid("Remote Git operation refused".into())
+}
+
+pub(crate) fn posix_path(path: &str) -> Result<String, GitError> {
+    if !crate::hosts::valid_work_root(path) {
+        return Err(remote_refusal());
+    }
+    Ok(format!(
+        "/{}",
+        path.split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .collect::<Vec<_>>()
+            .join("/")
+    ))
+}
+
+impl Runner {
+    pub(crate) fn host_argv(
+        &self,
+        cwd: &str,
+        program: &str,
+        args: &[&str],
+    ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
+        if let Self::HostWorktree { host, repo, path } = self {
+            let (_, repo, root) = Self::Host(host.clone()).host_context(repo)?;
+            if cwd != path || posix_path(path)? != *path {
+                return Err(remote_refusal());
+            }
+            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" || exit 97\nshift 3\nexec \"$@\"");
+            let argv = [
+                ["-c", &script, "sh", &root, path, &repo, program].as_slice(),
+                args,
+            ]
+            .concat();
+            return crate::hosts::exec::host_argv(host, None, "sh", &argv)
+                .map_err(|_| remote_refusal());
+        }
+        let (host, cwd, _) = self.host_context(cwd)?;
+        crate::hosts::exec::host_argv(host, Some(&cwd), program, args).map_err(|_| remote_refusal())
+    }
+
+    pub(crate) fn host_context(
+        &self,
+        repo: &str,
+    ) -> Result<(&crate::model::Host, String, String), GitError> {
+        let Self::Host(host) = self else {
+            return Err(remote_refusal());
+        };
+        if !host.enabled {
+            return Err(remote_refusal());
+        }
+        let repo = posix_path(repo)?;
+        let root = posix_path(host.work_root.as_deref().ok_or_else(remote_refusal)?)?;
+        crate::hosts::exec::host_argv(host, Some(&repo), "git", &[])
+            .map_err(|_| remote_refusal())?;
+        Ok((host, repo, root))
+    }
+
+    pub fn run_git(&self, cwd: &Path, args: &[&str]) -> Result<String, GitError> {
+        self.run_git_allow_codes(cwd, args, &[0])
+    }
+
+    pub fn run_git_allow_codes(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        codes: &[i32],
+    ) -> Result<String, GitError> {
+        match self {
+            Self::Local => run_git_allow_codes(cwd, args, codes),
+            Self::Host(_) | Self::HostWorktree { .. } => {
+                let args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
+                let (program, argv) =
+                    self.host_argv(cwd.to_str().ok_or_else(remote_refusal)?, "git", &args)?;
+                Self::capture_allow_codes(&program, &argv, codes)
+            }
+        }
+    }
+
+    pub fn run_git_stdin(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        input: &str,
+    ) -> Result<String, GitError> {
+        match self {
+            Self::Local => run_git_stdin(cwd, args, input),
+            // Existing bounded proc API has no stdin writer. Do not silently drop input or use an unbounded spawn.
+            Self::Host(_) | Self::HostWorktree { .. } => Err(remote_refusal()),
+        }
+    }
+
+    pub(crate) fn capture(program: &Path, argv: &[std::ffi::OsString]) -> Result<String, GitError> {
+        Self::capture_allow_codes(program, argv, &[0])
+    }
+
+    pub(super) fn capture_allow_codes(
+        program: &Path,
+        argv: &[std::ffi::OsString],
+        codes: &[i32],
+    ) -> Result<String, GitError> {
+        let mut command = proc::cmd(program);
+        command.args(argv).stdin(Stdio::null());
+        let (output, code) =
+            proc::run_capture_with_code(command, std::time::Duration::from_secs(30))
+                .ok_or_else(remote_refusal)?;
+        if !code.is_some_and(|code| codes.contains(&code)) {
+            return Err(remote_refusal());
+        }
+        Ok(output.stdout)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("git is not installed or not on PATH")]
@@ -135,7 +304,11 @@ pub fn is_repo(path: &Path) -> bool {
 }
 
 pub fn default_branch(repo: &Path) -> Result<String, GitError> {
-    if let Ok(head) = run_git(
+    default_branch_with_runner(&Runner::Local, repo)
+}
+
+pub(crate) fn default_branch_with_runner(runner: &Runner, repo: &Path) -> Result<String, GitError> {
+    if let Ok(head) = runner.run_git(
         repo,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
     ) {
@@ -145,14 +318,18 @@ pub fn default_branch(repo: &Path) -> Result<String, GitError> {
     }
     for branch in ["main", "master"] {
         let reference = format!("refs/heads/{branch}");
-        if run_git(repo, &["show-ref", "--verify", "--quiet", &reference]).is_ok() {
+        if runner
+            .run_git(repo, &["show-ref", "--verify", "--quiet", &reference])
+            .is_ok()
+        {
             return Ok(branch.to_string());
         }
     }
     // symbolic-ref also names the branch of a repository without commits, where rev-parse fails; a detached HEAD
     // still falls back to rev-parse.
-    run_git(repo, &["symbolic-ref", "--short", "HEAD"])
-        .or_else(|_| run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]))
+    runner
+        .run_git(repo, &["symbolic-ref", "--short", "HEAD"])
+        .or_else(|_| runner.run_git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]))
         .map(|branch| branch.trim().to_string())
 }
 
@@ -166,6 +343,53 @@ pub fn user_name(repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-VM-10. Green API: Runner::Local; run_git(&self, &Path, &[&str]) ->
+    // Result<String, GitError>; run_git_stdin(&self, &Path, &[&str], &str) ->
+    // Result<String, GitError>; run_git_allow_codes(&self, &Path, &[&str], &[i32])
+    // -> Result<String, GitError>. The absent Runner is the intended red boundary.
+    #[test]
+    fn runner_local_unchanged() {
+        let repo = crate::testing::TestRepo::new();
+        let runner = super::Runner::Local;
+        for args in [
+            vec!["status", "--porcelain=v2", "--branch"],
+            vec!["rev-parse", "HEAD"],
+            vec!["log", "-1", "--format=%s"],
+        ] {
+            let expected = run_git(&repo.path, &args).unwrap();
+            assert!(runner.run_git(&repo.path, &args).unwrap() == expected);
+            // Inspect only: do not print command lines, even on assertion failure.
+            let cmd = command(&repo.path, &args);
+            assert!(cmd.get_program() == "git");
+            assert!(cmd.get_current_dir() == Some(repo.path.as_path()));
+            assert!(cmd.get_args().eq(args.iter().map(std::ffi::OsStr::new)));
+        }
+        let args = ["hash-object", "--stdin"];
+        let input = "private temp repository\n";
+        assert!(
+            runner.run_git_stdin(&repo.path, &args, input).unwrap()
+                == run_git_stdin(&repo.path, &args, input).unwrap()
+        );
+        let args = ["show-ref", "--verify", "--quiet", "refs/heads/absent"];
+        assert!(
+            runner
+                .run_git_allow_codes(&repo.path, &args, &[0, 1])
+                .unwrap()
+                == run_git_allow_codes(&repo.path, &args, &[0, 1]).unwrap()
+        );
+        assert!(runner.run_git(&repo.path, &args).is_err());
+        let worktree = repo.dir.path().join("local-worktree");
+        worktree::add_worktree(&repo.path, &worktree, "local-test", "main", true).unwrap();
+        assert!(
+            runner
+                .run_git(&worktree, &["branch", "--show-current"])
+                .unwrap()
+                == "local-test\n"
+        );
+        worktree::remove_worktree(&repo.path, &worktree, false).unwrap();
+        assert!(!worktree.exists());
+    }
 
     // S-SE-5: Git diagnostics used by branch deletion must not depend on the UI locale.
     #[test]

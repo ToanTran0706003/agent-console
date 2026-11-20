@@ -92,6 +92,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0017_team.sql")),
         M::up(include_str!("migrations/0019_hosts_remote.sql")),
         M::up(include_str!("migrations/0020_meeting.sql")),
+        M::up(include_str!("migrations/0021_repo_hosts.sql")),
     ])
 }
 
@@ -198,7 +199,9 @@ mod tests {
         let schema = schema_but_hosts(&conn);
         let host_indexes = number(&conn, "SELECT count(*) FROM pragma_index_list('hosts')");
 
-        migrate(&mut conn).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        migrations().to_version(&mut conn, THROUGH_0019).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
 
         assert_eq!(
             host_rows(&conn),
@@ -264,10 +267,62 @@ mod tests {
             .is_err());
     }
 
-    // `project_hosts`: the repo path of a project on a host, one per project and host (M11-T17 reads it).
+    // S-VM-10
+    #[test]
+    fn remote_repo_paths_migrate_only_unambiguous_mappings() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join("agent-console.db");
+        {
+            let db = Db::open_at_version(&path, THROUGH_0019 + 1);
+            db.conn()
+                .execute_batch(
+                    "INSERT INTO hosts(id, kind, name) VALUES ('ssh:box', 'ssh', 'box');
+                 INSERT INTO projects(id, name, root_path, kind, color, created_at) VALUES
+                    ('single', 'Single', 'C:/single', 'repo', 'red', 't'),
+                    ('group', 'Group', 'C:/group', 'group', 'blue', 't');
+                 INSERT INTO repos(id, project_id, name, path, default_branch) VALUES
+                    ('a', 'single', 'a', 'C:/single', 'main'),
+                    ('b', 'group', 'b', 'C:/group/b', 'main'),
+                    ('c', 'group', 'c', 'C:/group/c', 'main');
+                 INSERT INTO project_hosts VALUES
+                    ('single', 'ssh:box', '/repo/a'), ('group', 'ssh:box', '/unknown');
+                 INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at) VALUES
+                    ('old', 'a', 'C:/local', 'test', 'main', 't');",
+                )
+                .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let conn = db.conn();
+        let inherited: String = conn
+            .query_row(
+                "SELECT repo_path FROM repo_hosts WHERE repo_id = 'a' AND host_id = 'ssh:box'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(inherited, "/repo/a");
+        assert_eq!(number(&conn, "SELECT count(*) FROM repo_hosts"), 1);
+        conn.execute_batch(
+            "INSERT INTO repo_hosts VALUES ('b', 'ssh:box', '/repo/b'), ('c', 'ssh:box', '/repo/c');",
+        ).unwrap();
+        assert_eq!(number(&conn, "SELECT count(*) FROM repo_hosts"), 3);
+        assert_eq!(
+            number(
+                &conn,
+                "SELECT count(*) FROM worktrees WHERE remote_repo_path IS NULL"
+            ),
+            1
+        );
+        conn.execute("DELETE FROM repos WHERE id = 'b'", [])
+            .unwrap();
+        assert_eq!(number(&conn, "SELECT count(*) FROM repo_hosts"), 2);
+    }
+
+    // `project_hosts` was the schema introduced by the migration for M11-T14.
     #[test]
     fn project_hosts_follow_their_project_and_host() {
-        let db = Db::open_in_memory().unwrap();
+        let dir = crate::testing::temp_dir();
+        let db = Db::open_at_version(&dir.path().join("agent-console.db"), THROUGH_0019);
         let conn = db.conn();
         assert_eq!(
             number(&conn, "PRAGMA foreign_keys"),

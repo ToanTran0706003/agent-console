@@ -1,9 +1,53 @@
 import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 import { defaultSeed } from "./seed";
+import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 
 // `s-run` is the seed's session with changes: one staged, one modified and one untracked file.
 const SEEDED = "s-run";
+
+// S-VM-10: both branch readers follow the backend's remote-context prerequisites.
+test("remote branch readers require an enabled host, work root and repository mapping", async () => {
+  const api = new FakeApi();
+  const project = api.seed.projects.find(p => p.repos.length > 0)!;
+  const repo = project.repos[0]!;
+  const host = await api.hostsAddSsh("fixture");
+  const input: CreateSessionInput = {
+    project_id: project.id, repo_id: repo.id, host_id: host.id, name: "fixture",
+    base_ref: null, branch: null, agent: "claude", mode: "terminal",
+    account_id: null, parent_id: null, note: null,
+  };
+  const refused = async () => {
+    await expect(api.repoBranches(repo.id, host.id)).rejects.toThrow();
+    await expect(api.sessionBranchPlan(input)).rejects.toThrow();
+  };
+  await refused();
+  await api.hostSetRepoPath(host.id, repo.id, "/srv/repo");
+  await refused();
+  await api.hostUpdate(host.id, { work_root: "/srv/work", enabled: false });
+  await refused();
+  await api.hostUpdate(host.id, { enabled: true });
+  await expect(api.repoBranches(repo.id, host.id)).resolves.toEqual(expect.any(Array));
+  await expect(api.sessionBranchPlan(input)).resolves.toMatchObject({ exists: false });
+  await api.hostSetRepoPath(host.id, repo.id, null);
+  await refused();
+  await expect(api.repoBranches(repo.id)).resolves.toEqual(expect.any(Array));
+  await expect(api.sessionBranchPlan({ ...input, host_id: "local" })).resolves.toMatchObject({ exists: false });
+});
+
+test("project removal cascades repository host mappings without removing other projects' mappings", async () => {
+  const api = new FakeApi();
+  const projects = api.seed.projects.filter(p => p.repos.length > 0);
+  const project = projects[0]!;
+  const other = projects[1]!;
+  const host = await api.hostsAddSsh("fixture");
+  for (const p of [project, other]) {
+    for (const repo of p.repos) await api.hostSetRepoPath(host.id, repo.id, "/srv/repo");
+  }
+  await api.projectRemove(project.id);
+  for (const repo of project.repos) expect(await api.hostRepoPath(host.id, repo.id)).toBeNull();
+  for (const repo of other.repos) expect(await api.hostRepoPath(host.id, repo.id)).toBe("/srv/repo");
+});
 
 // S-SE-12
 test("commit message suggestions use staged filenames and keep the worktree untouched", async () => {

@@ -223,6 +223,22 @@ impl SessionService {
         settings.worktree.validate()?;
         let repo = pick_repo(&project, input.repo_id.as_deref())?;
         let host_id = input.host_id.unwrap_or_else(|| "local".into());
+        let remote = hooks::worktree::remote_context(self, repo, &host_id)?;
+        if let Some((git::Runner::Host(host), _)) = &remote {
+            if input.mode != SessionMode::Terminal || team.is_some() {
+                return Err(CoreError::Invalid(
+                    "This session requires a local host".into(),
+                ));
+            }
+            if !self.runtime.supports_remote_terminal() {
+                return Err(CoreError::Invalid(
+                    "Remote terminal startup is unavailable".into(),
+                ));
+            }
+            if !crate::hosts::preflight::preflight(host)?.ok {
+                return Err(CoreError::Invalid("Remote host preflight failed".into()));
+            }
+        }
         // Reject missing foreign keys before creating anything on disk.
         {
             let conn = self.db.conn();
@@ -255,7 +271,28 @@ impl SessionService {
         }
         // Fetch and pin the base before reserving paths: a slow remote must not block create/delete.
         let mut refresh_warning = None;
-        let prepared_base = if let Some(repo) = repo {
+        let prepared_base = if let Some((runner, path)) = &remote {
+            let path = Path::new(path);
+            let base = match input
+                .base_ref
+                .as_ref()
+                .or(project.config.workflow.base_ref.as_ref())
+            {
+                Some(base) => base.clone(),
+                None => git::default_branch_with_runner(runner, path)?,
+            };
+            git::validate_ref_argument(&base)?;
+            let object = format!("{base}^{{commit}}");
+            let commit = runner.run_git(
+                path,
+                &["rev-parse", "--verify", "--end-of-options", &object],
+            )?;
+            let commit = commit.trim();
+            if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(git::remote_refusal().into());
+            }
+            Some((base, commit.to_owned()))
+        } else if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
             let base_ref = match input.base_ref.as_ref().or(project
                 .config
@@ -289,7 +326,7 @@ impl SessionService {
             .as_nanos() as u64;
         let mut creature = pick_creature(&taken, seed);
         // A deleted session leaves its branch behind: an auto name must not reuse a branch that exists.
-        if let (Some(repo), None, None) = (repo, &input.name, &input.branch) {
+        if let (None, Some(repo), None, None) = (&remote, repo, &input.name, &input.branch) {
             let repo_path = Path::new(&repo.path);
             let branches = worktree::list_branches(repo_path)?;
             let user = git::user_name(repo_path);
@@ -312,7 +349,44 @@ impl SessionService {
             .unwrap_or_else(|| creature.clone());
         let mut cwd = project.root_path.clone();
         let mut base_commit = None;
-        let worktree = if let Some(repo) = repo {
+        let worktree = if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
+            let (base_ref, commit) =
+                prepared_base.expect("repository base was resolved before locking");
+            let branches = worktree::list_branches_with_runner(runner, Path::new(remote_repo))?;
+            let user = runner
+                .run_git(Path::new(remote_repo), &["config", "user.name"])
+                .ok();
+            let branch = input.branch.clone().unwrap_or_else(|| {
+                branch_name(
+                    &project.config.branch_prefix,
+                    user.as_deref().map(str::trim),
+                    &slug,
+                )
+            });
+            let existing = branches.contains(&branch);
+            let id = new_id();
+            cwd = runner
+                .add_worktree_with(
+                    remote_repo,
+                    &format!("ac-wt-{id}"),
+                    &branch,
+                    &commit,
+                    !existing,
+                    &mut git::Runner::capture,
+                )
+                .inspect_err(|_| {
+                    tracing::warn!(host_id = %host_id.escape_default(), worktree_id = %id,
+                    "remote worktree add result uncertain; reconciliation required");
+                })?;
+            base_commit = Some(commit);
+            Some(Worktree {
+                id,
+                repo_id: repo.id.clone(),
+                path: cwd.clone(),
+                branch,
+                base_ref,
+            })
+        } else if let Some(repo) = repo {
             let repo_path = Path::new(&repo.path);
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
@@ -393,13 +467,48 @@ impl SessionService {
                 SessionMode::Terminal => PermissionMode::Ask,
             }),
         };
-        queries::insert(&mut self.db.conn(), &session, base_commit.as_deref())?;
+        let remote_repo = remote.as_ref().map(|(_, path)| path.as_str());
+        // No database mutex spans a remote process, including compensating removal.
+        let inserted = (|| -> Result<()> {
+            let mut conn = self.db.conn();
+            if let Some((git::Runner::Host(host), path)) = &remote {
+                let current: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM hosts h JOIN repo_hosts r ON r.host_id = h.id
+                     WHERE h.id = ?1 AND h.enabled AND h.work_root IS ?2
+                       AND r.repo_id = ?3 AND r.repo_path IS ?4)",
+                    rusqlite::params![
+                        host.id,
+                        host.work_root,
+                        repo.expect("remote repository").id,
+                        path
+                    ],
+                    |row| row.get(0),
+                )?;
+                if !current {
+                    return Err(git::remote_refusal().into());
+                }
+            }
+            queries::insert(&mut conn, &session, base_commit.as_deref(), remote_repo)
+        })();
+        if let Err(error) = inserted {
+            if let Some((runner, repo)) = &remote {
+                if runner
+                    .remove_worktree_with(repo, &session.cwd, false, &mut git::Runner::capture)
+                    .is_err()
+                {
+                    tracing::warn!(host_id = %session.host_id.escape_default(),
+                        worktree_id = %session.worktree.as_ref().expect("remote worktree").id,
+                        "could not remove unrecorded remote worktree; reconciliation required");
+                }
+            }
+            return Err(error);
+        }
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         if let Some(text) = refresh_warning {
             self.append_event(&session.id, AgentEvent::Notice { text })?;
         }
-        if let Some(repo) = repo {
+        if let (None, Some(repo)) = (&remote, repo) {
             if let Err(error) = hooks::worktree::after_create(
                 self,
                 &project,
@@ -446,17 +555,30 @@ impl SessionService {
         let Some(repo) = pick_repo(&project, input.repo_id.as_deref())? else {
             return Ok(None);
         };
-        let repo_path = Path::new(&repo.path);
+        let remote = hooks::worktree::remote_context(
+            self,
+            Some(repo),
+            input.host_id.as_deref().unwrap_or("local"),
+        )?;
+        let (runner, path) = remote
+            .as_ref()
+            .map(|(runner, path)| (runner, path.as_str()))
+            .unwrap_or((&git::Runner::Local, &repo.path));
+        let repo_path = Path::new(path);
         let branch = match (&input.branch, input.name.as_deref().map(slugify)) {
             (Some(branch), _) => branch.clone(),
             (None, Some(slug)) if !slug.is_empty() => branch_name(
                 &project.config.branch_prefix,
-                git::user_name(repo_path).as_deref(),
+                runner
+                    .run_git(repo_path, &["config", "user.name"])
+                    .ok()
+                    .as_deref()
+                    .map(str::trim),
                 &slug,
             ),
             _ => return Ok(None),
         };
-        let branches = worktree::list_branches(repo_path)?;
+        let branches = worktree::list_branches_with_runner(runner, repo_path)?;
         let mut free_name = branch.clone();
         for n in 2u64.. {
             if !branches.contains(&free_name) {
@@ -466,7 +588,7 @@ impl SessionService {
         }
         Ok(Some(BranchPlan {
             exists: branches.contains(&branch),
-            checked_out_at: worktree::checked_out_at(repo_path, &branch)?,
+            checked_out_at: worktree::checked_out_at_with_runner(runner, repo_path, &branch)?,
             branch,
             free_name,
         }))
@@ -598,10 +720,102 @@ impl SessionService {
     }
 
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
-        self.get(id)?
+        let session = self.get(id)?;
+        if self.remote_worktree_repo(&session)?.is_some() {
+            return Err(CoreError::Invalid(
+                "This operation requires a local worktree".into(),
+            ));
+        }
+        session
             .worktree
             .map(|worktree| PathBuf::from(worktree.path))
             .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))
+    }
+
+    pub(crate) fn remote_worktree_repo(&self, session: &Session) -> Result<Option<String>> {
+        match &session.worktree {
+            Some(worktree) => queries::worktree_remote_repo(&self.db.conn(), &worktree.id),
+            None => Ok(None),
+        }
+    }
+
+    pub fn files_path(&self, id: &str) -> Result<PathBuf> {
+        let session = self.get(id)?;
+        if self.remote_worktree_repo(&session)?.is_none() {
+            return Ok(PathBuf::from(session.cwd));
+        }
+        let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
+        let distro = host
+            .distro
+            .as_deref()
+            .filter(|d| crate::hosts::valid_target(d));
+        if let (crate::model::HostKind::Wsl, true, Some(distro)) = (host.kind, host.enabled, distro)
+        {
+            let path = git::posix_path(&session.cwd)?;
+            if !path.contains(['\\', ':'])
+                && crate::monitor::remote::read_wsl_running()
+                    .is_some_and(|running| crate::monitor::remote::is_running(&running, distro))
+            {
+                let (runner, verified_path) = self.git_context(id)?;
+                if verified_path != path
+                    || session.worktree.as_ref().map(|w| w.path.as_str()) != Some(path.as_str())
+                {
+                    return Err(git::remote_refusal().into());
+                }
+                runner.run_git(Path::new(&path), &["rev-parse", "--show-toplevel"])?;
+                let mut root = PathBuf::from(format!(r"\\wsl.localhost\{distro}"));
+                root.extend(path.trim_start_matches('/').split('/'));
+                return Ok(root);
+            }
+        }
+        Err(CoreError::Invalid(
+            "Files require a running WSL host".into(),
+        ))
+    }
+
+    /// Git reads may use a remote worktree; local-only mutation helpers keep using worktree_path.
+    pub fn git_context(&self, id: &str) -> Result<(git::Runner, String)> {
+        let session = self.get(id)?;
+        let path = session
+            .worktree
+            .as_ref()
+            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))?
+            .path
+            .clone();
+        if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
+            let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
+            if host.kind == crate::model::HostKind::Wsl
+                && !crate::monitor::remote::read_wsl_running().is_some_and(|running| {
+                    host.distro
+                        .as_deref()
+                        .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
+                })
+            {
+                return Err(CoreError::Invalid(
+                    "Changes require a running WSL host".into(),
+                ));
+            }
+            let (_, _, root) = git::Runner::Host(host.clone()).host_context(&remote_repo)?;
+            if git::posix_path(&path)? != path {
+                return Err(git::remote_refusal().into());
+            }
+            let id = &session
+                .worktree
+                .as_ref()
+                .expect("worktree resolved above")
+                .id;
+            if path != format!("{root}/ac-wt-{id}") {
+                return Err(git::remote_refusal().into());
+            }
+            let runner = git::Runner::HostWorktree {
+                host,
+                repo: remote_repo,
+                path: path.clone(),
+            };
+            Ok((runner, path))
+        } else {
+            Ok((git::Runner::Local, path))
+        }
     }
 
     pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {
@@ -789,22 +1003,36 @@ impl SessionService {
                     .iter()
                     .find(|r| r.id == w.repo_id)
                     .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
-                let path = Path::new(&w.path);
-                if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
-                    return Err(CoreError::Git(
-                        "Worktree has modified or untracked files".into(),
-                    ));
-                }
-                hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
-                worktree::remove_worktree(Path::new(&repo.path), Path::new(&w.path), false)?;
-                if delete_branch {
-                    branch_deleted = match worktree::delete_branch(Path::new(&repo.path), &w.branch) {
-                        Ok(deleted) => deleted,
-                        Err(error) => {
-                            tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
-                            false
-                        }
-                    };
+                if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
+                    let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
+                    let runner = git::Runner::Host(host);
+                    let (_, _, root) = runner.host_context(&remote_repo)?;
+                    if w.path != format!("{root}/ac-wt-{}", w.id) {
+                        return Err(git::remote_refusal().into());
+                    }
+                    git::validate_ref_argument(&w.branch)?;
+                    let removed = runner.remove_worktree_with(&remote_repo, &w.path, false, &mut git::Runner::capture)?;
+                    if delete_branch && removed {
+                        branch_deleted = runner.run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch]).is_ok();
+                    }
+                } else {
+                    let path = Path::new(&w.path);
+                    if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
+                        return Err(CoreError::Git(
+                            "Worktree has modified or untracked files".into(),
+                        ));
+                    }
+                    hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
+                    worktree::remove_worktree(Path::new(&repo.path), path, false)?;
+                    if delete_branch {
+                        branch_deleted = match worktree::delete_branch(Path::new(&repo.path), &w.branch) {
+                            Ok(deleted) => deleted,
+                            Err(error) => {
+                                tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
+                                false
+                            }
+                        };
+                    }
                 }
             }
             {
@@ -1024,6 +1252,9 @@ impl SessionService {
     /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
     /// manual names win and the live worktree directory stays in place.
     pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
+        if self.remote_worktree_repo(&self.get(id)?)?.is_some() {
+            return Ok(());
+        }
         hooks::first_prompt::rename_from_first_message(
             &self.db,
             self.sink.as_ref(),

@@ -21,6 +21,9 @@ pub trait RuntimeReporter: Send + Sync {
 
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
+    fn supports_remote_terminal(&self) -> bool {
+        false
+    }
     fn start(&self, session: &Session) -> Result<()>;
     fn stop(&self, session_id: &str) -> Result<()>;
     /// Lifecycle checks again immediately before sleep. Stateful runtimes serialize this with sends.

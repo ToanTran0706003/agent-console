@@ -72,17 +72,22 @@ pub fn parse_porcelain_v2(z_output: &str) -> GitStatus {
 }
 
 pub fn status(worktree: &Path) -> Result<GitStatus, GitError> {
-    run_git(
-        worktree,
-        &[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--untracked-files=all",
-        ],
-    )
-    .map(|output| parse_porcelain_v2(&output))
+    status_with_runner(&super::Runner::Local, worktree)
+}
+
+pub fn status_with_runner(runner: &super::Runner, worktree: &Path) -> Result<GitStatus, GitError> {
+    runner
+        .run_git(
+            worktree,
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+            ],
+        )
+        .map(|output| parse_porcelain_v2(&output))
 }
 
 /// None preserves today's index/worktree diff. Prefer the actual full upstream

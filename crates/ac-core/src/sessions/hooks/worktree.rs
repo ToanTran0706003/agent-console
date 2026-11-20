@@ -4,10 +4,31 @@ use std::time::Duration;
 
 use crate::agents::event::AgentEvent;
 use crate::git::{run_git, worktree};
-use crate::model::{Project, Session, Settings};
+use crate::model::{Project, Repo, Session, Settings};
 use crate::sessions::SessionService;
 use crate::settings_blocks::ProjectWorkflow;
 use crate::{CoreError, Result};
+
+/// Resolve the persisted pair, never substitute a local checkout for an absent remote mapping.
+pub(crate) fn remote_context(
+    service: &SessionService,
+    repo: Option<&Repo>,
+    host_id: &str,
+) -> Result<Option<(crate::git::Runner, String)>> {
+    let hosts = crate::hosts::HostService::new(service.db.clone());
+    let host = hosts.get(host_id)?;
+    if host.kind == crate::model::HostKind::Local {
+        return Ok(None);
+    }
+    let repo =
+        repo.ok_or_else(|| CoreError::Invalid("Remote sessions require a repository".into()))?;
+    let repo = hosts
+        .repo_path(&repo.id, host_id)?
+        .ok_or_else(|| CoreError::Invalid("Remote repository path is missing".into()))?;
+    let runner = crate::git::Runner::Host(host);
+    runner.host_context(&repo)?;
+    Ok(Some((runner, repo)))
+}
 
 pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> Result<PathBuf> {
     let root = project

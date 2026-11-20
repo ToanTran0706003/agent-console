@@ -13,8 +13,8 @@ use crate::state;
 pub async fn git_status(app: AppHandle, session_id: String) -> Result<GitStatus, String> {
     let core = state::core(&app)?;
     blocking(move || {
-        let worktree = core.sessions.worktree_path(&session_id)?;
-        Ok(status::status(&worktree)?)
+        let (runner, worktree) = core.sessions.git_context(&session_id)?;
+        Ok(status::status_with_runner(&runner, Path::new(&worktree))?)
     })
     .await
 }
@@ -29,10 +29,10 @@ pub async fn git_diff(
 ) -> Result<String, String> {
     let core = state::core(&app)?;
     blocking(move || {
-        let worktree = core.sessions.worktree_path(&session_id)?;
+        let (runner, worktree) = core.sessions.git_context(&session_id)?;
         let preference = core.settings.get()?.source_control.compare_base;
-        Ok(diff::diff_file_with_base(
-            &worktree, &path, staged, preference,
+        Ok(diff::diff_file_with_runner(
+            &runner, &worktree, &path, staged, preference,
         )?)
     })
     .await

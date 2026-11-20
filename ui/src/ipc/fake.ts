@@ -724,9 +724,33 @@ export class FakeApi implements Api {
     const host = this.seed.hosts.find(h => h.id === id);
     if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
     if (host.kind === "local") throw new Error("this computer is always on");
-    if (this.sessions.some(session => session.host_id === id)) throw new Error("this host is used by sessions or projects");
+    if (this.sessions.some(session => session.host_id === id) || this.remoteRepoPaths.get(id)?.size) {
+      throw new Error("this host is used by sessions or projects");
+    }
     this.seed.hosts = this.seed.hosts.filter(h => h.id !== id);
     this.forwards.delete(id);
+  }
+
+  private readonly remoteRepoPaths = new Map<string, Map<string, string>>();
+
+  async hostRepoPath(id: string, repoId: string): Promise<string | null> {
+    this.log("hostRepoPath", id, repoId);
+    return this.remoteRepoPaths.get(id)?.get(repoId) ?? null;
+  }
+
+  async hostSetRepoPath(id: string, repoId: string, path: string | null): Promise<void> {
+    this.log("hostSetRepoPath", id, repoId, path);
+    if (!this.seed.hosts.some(host => host.id === id && host.kind !== "local")) throw new Error("Remote host required");
+    if (path === null) {
+      this.remoteRepoPaths.get(id)?.delete(repoId);
+      return;
+    }
+    if (!validWorkRoot(path) || !this.seed.projects.some(project => project.repos.some(repo => repo.id === repoId))) {
+      throw new Error("Invalid remote repository path");
+    }
+    const paths = this.remoteRepoPaths.get(id) ?? new Map<string, string>();
+    paths.set(repoId, "/" + path.split("/").filter(part => part && part !== ".").join("/"));
+    this.remoteRepoPaths.set(id, paths);
   }
 
   /**
@@ -852,7 +876,11 @@ export class FakeApi implements Api {
   /** The project's sessions go with it, as the core's foreign keys drop them (and, like the core, it says nothing about them). */
   async projectRemove(id: string): Promise<void> {
     this.log("projectRemove", id);
-    this.seed.projects.splice(this.seed.projects.indexOf(this.projectById(id)), 1);
+    const project = this.projectById(id);
+    for (const mappings of this.remoteRepoPaths.values()) {
+      for (const repo of project.repos) mappings.delete(repo.id);
+    }
+    this.seed.projects.splice(this.seed.projects.indexOf(project), 1);
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
   }
@@ -1100,9 +1128,25 @@ export class FakeApi implements Api {
     return woke;
   }
 
-  async repoBranches(repoId: string): Promise<string[]> {
-    this.log("repoBranches", repoId);
+  async repoBranches(repoId: string, hostId?: string): Promise<string[]> {
+    this.log("repoBranches", repoId, ...(hostId ? [hostId] : []));
+    this.requireRepoHost(repoId, hostId);
     return this.branchesOf(repoId);
+  }
+
+  private requireRepoHost(repoId: string, hostId = "local"): void {
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error("Remote Git operation refused");
+    if (host.kind === "local") return;
+    const path = this.remoteRepoPaths.get(hostId)?.get(repoId);
+    const name = host.kind === "wsl" ? host.distro : host.target;
+    if (!host.enabled || !host.work_root || !validWorkRoot(host.work_root)
+      || !path || !validWorkRoot(path)
+      || name == null || !validTarget(name) || name.includes("@-")
+      || (host.kind === "docker" && name.includes("@"))
+      || (host.kind === "ssh" && (path.includes("\\") || host.work_root.includes("\\")))) {
+      throw new Error("Remote Git operation refused");
+    }
   }
 
   /** The core's `branch_plan`: `<prefix>/<slug>` of the name (or the branch asked for), whether it exists, where it is checked out, the first free name. */
@@ -1110,6 +1154,7 @@ export class FakeApi implements Api {
     this.log("sessionBranchPlan", input);
     const project = this.projectById(input.project_id);
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
+    if (repo) this.requireRepoHost(repo.id, input.host_id ?? "local");
     const slug = slugify(input.name ?? "");
     const branch = input.branch ?? (slug ? branchName(project.config.branch_prefix, slug) : null);
     if (!repo || !branch) return null;
