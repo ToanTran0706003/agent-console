@@ -421,7 +421,7 @@ export function defaultSeed(): Seed {
       claude_defaults: { permission_mode: "ask" },
       codex_defaults: { permission_mode: "ask" },
       // settings blocks (S-SE-2): each package fills its own; empty until then
-      ...SETTINGS_BLOCK_DEFAULTS,
+      ...structuredClone(SETTINGS_BLOCK_DEFAULTS),
     },
     appInfo: {
       version: "0.1.0",

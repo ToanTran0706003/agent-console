@@ -2,6 +2,17 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
 
+test("default settings are isolated between FakeApi instances", () => {
+  const first = new FakeApi();
+  const second = new FakeApi();
+  expect(first.seed.settings.worktree.default_model).not.toBe(second.seed.settings.worktree.default_model);
+  expect(first.seed.settings.cleanup.pinned).not.toBe(second.seed.settings.cleanup.pinned);
+  first.seed.settings.worktree.default_model.claude = "haiku";
+  first.seed.settings.cleanup.pinned.push("fixture");
+  expect(second.seed.settings.worktree.default_model.claude).toBeNull();
+  expect(second.seed.settings.cleanup.pinned).toEqual([]);
+});
+
 // S-SE-5, S-MD-1
 test("agentModels offers offline defaults and merges each agent's reported models once", async () => {
   const api = new FakeApi();
