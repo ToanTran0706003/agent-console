@@ -81,7 +81,7 @@ export const en = {
   "sidebar.label": "Sidebar",
   "sidebar.splitView": "Split view",
   "sidebar.hosts": "Hosts",
-  "sidebar.workspaces": "Workspaces",
+  "sidebar.workspaces": "Projects",
   "sidebar.settings": "Settings",
   "sidebar.collapse": "Collapse",
   "sidebar.expand": "Expand",

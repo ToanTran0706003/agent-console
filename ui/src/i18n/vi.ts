@@ -82,7 +82,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sidebar.label": "Thanh bên",
   "sidebar.splitView": "Xem song song",
   "sidebar.hosts": "Máy chủ",
-  "sidebar.workspaces": "Phiên làm việc",
+  "sidebar.workspaces": "Dự án",
   "sidebar.settings": "Cài đặt",
   "sidebar.collapse": "Thu gọn",
   "sidebar.expand": "Mở rộng",
