@@ -859,6 +859,8 @@ export const en = {
   "status.p8.level.warn": "nearly used up",
   "status.p8.level.bad": "almost exhausted",
   "status.p8.windowAria": "{account}, {window}: {percent}%, {level}",
+  "status.p8.noUsageMark": "—",
+  "status.p8.noUsage": "No {provider} usage reading yet — it appears once a {provider} Chat session runs",
   // --- P3 shell ---
   "palette.switchLanguage": "Switch to Vietnamese",
   "shell.emptyTitle": "Ready for your next session",
