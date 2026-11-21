@@ -29,10 +29,6 @@ html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar, .settings-sidebar) { bac
 html[data-bg="on"] :is(.main, .settings-main) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] :is(.details) { background: var(--bg-panel-card); }
 html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell) { background: transparent; }
-html[data-bg="on"] .main:has(> .chat-column) { background: transparent; }
-html[data-bg="on"] .settings-main { background: transparent; }
-html[data-bg="on"] .chat-column :is(.ch, .tr-list, .composer) { background: var(--bg-panel-canvas); }
-html[data-bg="on"] :is(.settings-header, .settings-column) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] .chat-column .tr-list,
 html[data-bg="on"] .chat-column .composer { padding-inline: 12px; }
 
