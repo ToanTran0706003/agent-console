@@ -85,6 +85,7 @@ export const en = {
   "sidebar.settings": "Settings",
   "sidebar.collapse": "Collapse",
   "sidebar.expand": "Expand",
+  "sidebar.resize": "Sidebar width",
   "sidebar.hiddenProjects": "Show {n} hidden projects",
   "sidebar.hiddenProjects.one": "Show {n} hidden project",
   "sidebar.hiddenProject": "Show 1 hidden project",

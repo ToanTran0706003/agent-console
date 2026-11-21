@@ -13,6 +13,7 @@ import { SplitView } from "../features/grid/SplitView";
 import { AddProjectDialog } from "../features/projects/AddProjectDialog";
 import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
+import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { setLanguage, useT } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -180,6 +181,7 @@ function AppBody() {
       <SettingsEffects />
       {(view !== "settings" || settingsFailed) && <TitleBar />}
       {(view !== "settings" || settingsFailed) && <Sidebar />}
+      {(view !== "settings" || settingsFailed) && !collapsed && <SidebarResizeHandle />}
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
         {view === "chat" && <ErrorBoundary key="chat">{openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
