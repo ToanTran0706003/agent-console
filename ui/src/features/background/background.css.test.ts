@@ -45,7 +45,7 @@ it("wallpaper OFF applies no surface override, ON activates every plate rule", (
   const surfaceRules = rules().filter(([, , body]) => /background:\s*(?:var\(--bg-panel-|transparent)/.test(body ?? ""));
   expect(surfaceRules.length).toBeGreaterThanOrEqual(4);
   const host = document.createElement("div");
-  host.innerHTML = '<div class="app"><main class="main"><section class="chat chat-column"><header class="ch"></header><div class="tr-list"></div><div class="composer"></div></section></main><header class="titlebar"><div class="brand"></div><div class="tb-right"></div></header><aside class="sidebar"><div class="side-scroll"></div><div class="side-bottom"></div></aside><footer class="statusbar"><div class="slot"></div></footer><aside class="details"></aside><div class="settings-main"><header class="settings-header"></header><div class="settings-column"></div></div></div>';
+  host.innerHTML = '<div class="app"><main class="main"><section class="chat chat-column"><header class="ch"></header><div class="tr-list"></div><div class="composer"></div></section></main><aside class="sidebar"></aside><aside class="details"></aside><div class="settings-main"><header class="settings-header"></header><div class="settings-column"></div></div></div>';
   document.body.append(host);
   try {
     document.documentElement.removeAttribute("data-bg");

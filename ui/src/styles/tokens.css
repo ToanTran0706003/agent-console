@@ -72,9 +72,9 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-alpha-canvas: 80%;
-  --bg-alpha-shell: 92%;
-  --bg-alpha-card: 84%;
+  --bg-alpha-canvas: 90%;
+  --bg-alpha-shell: 90%;
+  --bg-alpha-card: 90%;
   --background: #0a0a0a;
   --foreground: #f0f0f0;
   --card: #171717;
