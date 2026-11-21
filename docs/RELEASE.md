@@ -1,4 +1,4 @@
-# Release 0.1.0 — Agent Console
+# Release 0.2.0 beta — Agent Console
 
 From the repository root on Windows, with the prepared dependencies and NSIS tooling available:
 
@@ -12,7 +12,7 @@ The build runs `npm --prefix ui run build` before bundling. Versions in
 `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` must match;
 `npm run check` checks them first.
 
-Installer: `target/release/bundle/nsis/Agent Console_0.1.0_x64-setup.exe`.
+Installer: `target/release/bundle/nsis/Agent Console_0.2.0_x64-setup.exe`.
 The NSIS installer installs for the current user (`com.agentconsole.app`).
 
 To regenerate icons from the source SVG:
