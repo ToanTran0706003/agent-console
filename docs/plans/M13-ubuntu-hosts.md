@@ -616,6 +616,8 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 ### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
 
+> PAUSED 22/11: branch m13/t10-team-restore HEAD c9eda88e (dev + 2 security fix rounds; migration 0023). Not merged: the acceptance review (dossier work/codex-m13-t10-rev3.json) still lists 7 race/durability blockers (sending marker vs exit callback, restore vs drain double hand-off, session_sleep vs drain wake, sleep before the task link, self-exit with only messages, linked task behind the last slot, lead token revoked on a notice-write failure). Review rounds are used up, so the CEO decides the next step. The full check outside the sandbox after round 2 is still to run.
+
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
 normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
 `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
