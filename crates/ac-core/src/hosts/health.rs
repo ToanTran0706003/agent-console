@@ -33,6 +33,7 @@ pub struct HostHealth {
 
 // No backslash in a remote shell word: host_argv deliberately refuses it for SSH.
 // Files are read as text, never sourced. No host-supplied value is executed.
+// No /var/run/reboot-required file means no reboot is pending (Ubuntu writes it when one is): 0, not unknown.
 pub const HEALTH_SCRIPT: &str = concat!(
     "export LC_ALL=C\n",
     "echo @@boot\n",
@@ -40,7 +41,7 @@ pub const HEALTH_SCRIPT: &str = concat!(
     "echo; echo @@os\n",
     "if [ -r /etc/os-release ]; then cat /etc/os-release; else echo @@missing; fi\n",
     "echo; echo @@reboot\n",
-    "if [ -r /var/run/reboot-required ]; then echo 1; if [ -r /var/run/reboot-required.pkgs ]; then cat /var/run/reboot-required.pkgs; fi; else echo @@missing; fi\n",
+    "if [ -r /var/run/reboot-required ]; then echo 1; if [ -r /var/run/reboot-required.pkgs ]; then cat /var/run/reboot-required.pkgs; fi; else echo 0; fi\n",
     "echo; echo @@updates\n",
     "if [ -r /var/lib/update-notifier/updates-available ]; then cat /var/lib/update-notifier/updates-available; else echo @@missing; fi\n",
     "echo; echo @@failed\n",
