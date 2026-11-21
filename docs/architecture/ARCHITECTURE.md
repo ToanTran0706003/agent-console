@@ -803,3 +803,100 @@ Events: `meeting-changed: Meeting` = `CoreEvent::MeetingChanged(Meeting)` (`Meet
 
 ### 14.7 UI
 `ui/src/features/meeting/`, `ui/src/state/meeting.ts` (fed by `meeting-changed` and `meeting-delta`, subscribed after the view is first opened), a new view `"meeting"` (`View` in `state/ui.ts` gains it next to `"db"`; it is rendered lazily by `App.tsx`) with a sidebar button and a Ctrl K action, i18n keys `aim.*` in fragments `ui/src/i18n/settings/aim<nn>.{vi,en}.ts`. It does not reuse `features/team/MeetingView` (the M10 lead/worker view).
+
+## 15. Ubuntu hosts: recovery & safety (S-UB-*, decided 2026-11-21)
+
+Plan: `docs/plans/M13-ubuntu-hosts.md` (CEO rulings 21/11/2026). No new dependency: §1 is unchanged. `ssh-keygen.exe` is Windows OpenSSH, found the way `ssh.exe` is.
+
+### 15.1 Core layout
+- `crates/ac-core/src/recovery/mod.rs`: `RecoveryService` (lost sessions, session restore, team restore). `Core::recovery()` creates it on first use, with the `OnceLock` pattern of `Core::monitor()`.
+- `crates/ac-core/src/hosts/`:
+  - `gate.rs`: `HostGate`. It runs at most 4 one-shot remote commands per host, `Priority::User` before `Background`, and skips a background read that has gone stale. It also holds `ops_log` (target `ac::ops`).
+  - `boot.rs`: `BootId`, `BootVerdict`, `windows_boot_part()` (M13-T01 chooses the source).
+  - `health.rs`: `HEALTH_SCRIPT`, `parse_health`, `read_now`.
+  - `conversation.rs`: `FIND_CONVERSATION_SCRIPT`, `find_conversation`, `valid_conversation_id`.
+  - `reboot.rs`: `reboot_check`, `parse_sudo_l`, the reboot runner and its follow.
+  - `maintenance.rs`: the pure state machine `step` and `held(host_id)`.
+  - `watchdog.rs`: `SCAN_SCRIPT`, `SIGNAL_SCRIPT`, the rules, `owner_of`, the limits, the actions.
+  - `sshkey.rs`: create, list and delete a key; `INSTALL_SCRIPT`.
+- `crates/ac-core/src/settings_blocks/hosts_ops.rs`: `auto_reconnect` (default on) and `watchdog` (the rules and the per-host off list). `settings_blocks/terminal.rs` gains `select_without_shift` (default on).
+- IPC commands live in `src-tauri/src/commands/ubuntu.rs`.
+
+### 15.2 Data
+M13 takes one migration, with the next free number when M13-T02 runs.
+- `host_boots(host_id, boot_id, read_at)`.
+- `sessions` gains `boot_id`, `lost_boot_id`, `lost_reason` (`host_rebooted|wsl_restarted|wsl_stopped|app_stopped`), `lost_dismissed`, `ram_limit_mb`, `cpu_limit_pct`, `team_ram_limit_mb` and `team_cpu_limit_pct`.
+- `team_pending(id, lead_id, kind worker|message, worker_id, ord, payload, created_at)`. `TeamService` writes it through, and deletes a row only after the start or the delivery succeeded.
+
+### 15.3 Types
+ts-rs, each in the module that owns it. The fields are planner-level: a task may refine them in its Interfaces block before its red tests.
+```rust
+pub struct HostHealth { pub read_at_ms: u64, pub boot_id: Option<String>, pub os: Option<String>, pub reboot_required: Option<bool>, pub reboot_packages: Vec<String>, pub updates: Option<u32>, pub security_updates: Option<u32>, pub failed_units: Option<Vec<String>>, pub disks: Vec<DiskUsage> }   // HostSnapshot.health
+pub enum LostReason { HostRebooted, WslRestarted, WslStopped, AppStopped }
+pub struct LostEntry { pub session_id: String, pub host_id: String, pub team_lead_id: Option<String>, pub reason: LostReason, pub found_at: String, pub conversation: Option<bool> }
+pub enum RestoreOutcome { Restored, AlreadyRunning, NoConversation, Waiting, Failed { reason: String } }
+pub struct RestoreResult { pub session_id: String, pub outcome: RestoreOutcome }
+pub enum MemberOutcome { Restored, Queued, NotRestored { reason: String }, LeftStopped }
+pub struct TeamRestoreReport { pub lead_id: String, pub members: Vec<(String, MemberOutcome)>, pub queue_restored: u32, pub queue_total: u32, pub messages_delivered: u32, pub messages_total: u32 }
+pub enum ScrollOp { Up, Down, Top, Bottom, Exit }
+pub struct ScrollState { pub in_copy_mode: bool, pub alternate: bool }
+pub struct ReconnectPlan { pub attempt: u32, pub next_in_s: u32 }   // Session.reconnect, not persisted
+pub enum RebootPermission { Root, Sudo, SudoNeedsPassword, Denied, Unknown }
+pub struct DirtyWorktree { pub session_id: Option<String>, pub path: String, pub uncommitted: u32, pub not_on_remote: Option<u32> }
+pub struct RebootCheck { pub host_id: String, pub allowed: bool, pub reason: Option<String>, pub permission: RebootPermission, pub sudoers_hint: Option<String>, pub sessions: Vec<String>, pub working: Vec<String>, pub live_tmux: u32, pub dirty: Vec<DirtyWorktree>, pub reboot_required: Option<bool>, pub updates: Option<u32>, pub security_updates: Option<u32>, pub checked_at_ms: u64 }
+pub enum WaitMode { AfterTurns { max_wait_min: u32 }, Now { confirmed_cut: u32 } }
+pub enum Phase { Waiting, Sending, Following, Back, NotRebooted, NotBack, Cancelled, Failed }
+pub struct Maintenance { pub host_id: String, pub phase: Phase, pub mode: WaitMode, pub working: Vec<String>, pub waited_s: u32, pub since_send_s: Option<u32>, pub error: Option<String> }
+pub struct ProcInfo { pub pid: u32, pub ppid: u32, pub uid: u32, pub start_ticks: u64, pub rss_mb: u64, pub cpu_pct: f32, pub elapsed_s: u64, pub comm: String, pub args: String }
+pub struct Finding { pub rule: Rule, pub pids: Vec<u32>, pub session_id: Option<String>, pub first_seen_ms: u64 }
+pub struct WatchdogReport { pub host_id: String, pub ok: bool, pub procs: Vec<ProcInfo>, pub owner: Vec<(u32, String)>, pub findings: Vec<Finding> }
+pub struct SessionLimits { pub ram_mb: Option<u32>, pub cpu_pct: Option<u32> }
+pub enum WatchTarget { Process { pid: u32 }, Session { session_id: String } }
+pub enum WatchAction { Freeze, Continue, Stop, ForceStop }
+pub struct ActReport { pub signalled: Vec<u32>, pub skipped_changed: Vec<u32>, pub refused: Vec<u32>, pub still_alive_after_stop: Option<bool> }
+pub struct SshKey { pub name: String, pub path: String, pub public_key: String, pub fingerprint: String, pub install_command: String, pub config_snippet: String, pub used_by: Vec<String> }
+```
+`HostState` gains `NoData` (S-UB-13).
+
+### 15.4 IPC
+Every command has a FakeApi implementation.
+- Recovery:
+  - `lost_list() -> Vec<LostEntry>`;
+  - `lost_dismiss(session_ids) -> ()`;
+  - `lost_restore(session_ids, fresh_agent) -> Vec<RestoreResult>`;
+  - `team_restore(lead_id) -> TeamRestoreReport`;
+  - `team_pending_discard(lead_id) -> ()`.
+- Terminal and resilience:
+  - `session_scroll(id, op, lines) -> ScrollState`;
+  - `session_clear_history(id) -> ()`;
+  - `session_reconnect_stop(id) -> ()`;
+  - `monitor_reopen(host_id) -> ()`.
+- Reboot:
+  - `reboot_check(host_id) -> RebootCheck`;
+  - `reboot_start(host_id, typed_name, mode) -> Maintenance`;
+  - `reboot_cancel(host_id) -> ()`;
+  - `reboot_status(host_id) -> Option<Maintenance>`.
+- Watchdog and limits:
+  - `watchdog_report(host_id) -> WatchdogReport`;
+  - `watchdog_act(host_id, target, action) -> ActReport`;
+  - `session_set_limits(id, limits) -> Session`;
+  - `team_set_limits(lead_id, limits) -> Session`.
+- SSH keys:
+  - `ssh_key_create(name, alias, host_name, user) -> SshKey`;
+  - `ssh_key_list() -> Vec<SshKey>`;
+  - `ssh_key_delete(name) -> ()`;
+  - `ssh_key_install_terminal(target, name, cols, rows, on_data: Channel<PtyChunk>) -> String`: an ephemeral PTY key, like `host_quick_terminal`.
+
+There is no new event. The UI pulls as in §13.3, and a changed session arrives as `session-changed`.
+
+### 15.5 Rules
+- **Scripts.** Every remote script is a constant sent through `host_argv` (§13.4): `HEALTH_SCRIPT`, `FIND_CONVERSATION_SCRIPT`, the reboot check, `SCAN_SCRIPT`, `SIGNAL_SCRIPT` and `INSTALL_SCRIPT`. Paths, ids, pids, start times and public keys are only `$1…`. Every one-shot remote command passes through `HostGate`; terminal attaches do not.
+- **Data from a host.** A conversation id from a host must be a UUID before it enters a launch argv. A signal goes only to a pid whose start time and command line equal the core's last scan and that belongs to the SSH user. Never pid 1, never with `sudo`.
+- **Reboot.** It exists only for SSH hosts, never for this computer, a WSL distro or a container (CEO ruling Q1). It needs the typed host name to match, and runs only as root or with `sudo -n`. The app never sends a password and never edits sudoers. The follow loop uses `Instant`; no host time is compared with the Windows clock.
+- **Nothing acts by itself.** On this computer the only watchdog action is Stop, the existing session stop. Freezing Windows processes is not built, and no windows-sys feature is added (Q2). M13 has no automatic restore (Q5) and no automatic watchdog action, and the limits only warn.
+- **SSH keys** (Q3, Q4).
+  - The key is an ed25519 key without a passphrase in `<data_dir>/ssh/`. It is refused and deleted unless only the current user (plus SYSTEM and Administrators) can read it.
+  - The app never writes `~/.ssh/config` (Copy only) and reads no `.ssh` file other than the M11 alias list.
+  - The password install runs ssh in an app PTY, where the user types into ssh's own prompt; PTY input is never logged.
+- **Logs.** An `ops_log` line holds the time, host id, session id, action and a fixed outcome key. It never holds a password, key material, typed text, a command line or terminal output.
+- **Stopped distros.** A stopped WSL distro is started only by an explicit Khôi phục (S-UB-3).
