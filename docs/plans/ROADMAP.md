@@ -19,6 +19,8 @@ Chữ D: M11 song song với M10, chỉ ở các task đánh dấu ∥M10 trong 
 
 Chữ E: M12 song song với M11, chỉ ở các task đánh dấu ∥M11 trong plan (không chung file, không chờ task M11 nào).
 
+Chữ F: M13 song song với M12, chỉ ở các task đánh dấu ∥M12 trong plan (không chung file, không chờ task M12 nào đang mở).
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -34,6 +36,7 @@ Chữ E: M12 song song với M11, chỉ ở các task đánh dấu ∥M11 trong 
 | M10 | Nhóm agent: sub-agent sống, kiểu cuộc họp, hàng "Cần bạn", worker qua MCP loopback, dạng Terminal | M9 | – | [M10-agent-team.md](M10-agent-team.md) |
 | M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (T05, T23); phần đo (T01–T04, T06) song song M10; phần máy từ xa sau M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
 | M12 | Phòng họp AI: Claude và Codex phân tích một vấn đề như hai bên ngang hàng, chỉ đọc; vòng 1 mù, phản biện, chen lời @Claude/@Codex, biên bản do một bên viết, xuất Markdown, chuyển cho nhóm agent | M10 (đã xong); song song M11 ở các task ∥M11 | E | [M12-ai-meeting.md](M12-ai-meeting.md) |
+| M13 | Máy Ubuntu: khôi phục & an toàn: mã boot, sổ phiên đã mất + khôi phục đúng hội thoại, khôi phục cả nhóm agent, sức khoẻ Ubuntu, khởi động lại máy SSH an toàn (chờ lượt agent xong), watchdog theo host và theo phiên, giới hạn chỉ cảnh báo, tinh chỉnh terminal tmux, tự nối lại SSH, trợ giúp khoá SSH | M11 (T06, T09, T15–T19, T22; khôi phục nhóm trên máy từ xa chờ M11-T23); song song M12 ở các task ∥M12 | F | [M13-ubuntu-hosts.md](M13-ubuntu-hosts.md) |
 
 ## TODO theo task
 
@@ -212,6 +215,39 @@ Song song với M11 (∥M11, không chung file và không chờ task M11 nào đ
 - [ ] M12-T24 Cổng kiểm thử đối kháng, không dùng CLI thật (review bảo mật)
 - [ ] M12-T25 Test chạy thật (AC_LIVE) với cả hai CLI (review bảo mật)
 - [ ] M12-T26 Đóng milestone
+
+### M13 — Máy Ubuntu: khôi phục & an toàn
+
+Song song với M12 (∥M12, không chung file và không chờ task M12 nào đang mở): T01, T02, T03, T05, T07, T09, T14. Các task còn lại dùng chung `src-tauri/src/main.rs`, `ui/src/ipc/*` hoặc bindings với M12-T14/T15: gộp sau các task đó. Migration của T02 lấy số trống kế tiếp lúc gộp. Test chạy thật chỉ trên máy dùng một lần ghi trong `AC_LIVE_UB_HOST` (alias SSH hoặc distro `ac-test-*`), không bao giờ trên WSL Ubuntu của người dùng; test khởi động lại cần thêm `AC_LIVE_UB_REBOOT`. Ngoài phạm vi: thả file vào terminal từ xa, sao lưu chat mã hoá, vòng đời VM, tự cài bản cập nhật; đề xuất M14 "Vận hành máy Ubuntu" nằm cuối plan.
+
+- [x] M13-T00 Docs: SPEC §21 S-UB, ARCHITECTURE §15, plan (CEO rulings 21/11/2026, Q1–Q5), roadmap, accepted gaps
+- [ ] M13-T01 Spike S4 trên máy dùng một lần: mã boot, file sức khoẻ, sudo, chỗ lưu hội thoại, tuỳ chọn tmux, ps, tín hiệu, ssh-keygen, ssh mật khẩu trong ConPTY
+- [ ] M13-T02 Migration (số trống kế tiếp): mã boot, cờ phiên đã mất, giới hạn, `team_pending`
+- [ ] M13-T03 Cổng theo máy: tối đa 4 lệnh, ưu tiên thao tác người dùng, bỏ đọc nền đã cũ; `ops_log` (review bảo mật)
+- [ ] M13-T04 Sức khoẻ Ubuntu: script nhiều đoạn, bộ phân tích, nhịp 60 s, `HostSnapshot.health` + FakeApi
+- [ ] M13-T05 Mã boot ghép Windows/WSL, phán định Same/Changed/Unknown, ghi theo máy và phiên
+- [ ] M13-T06 Sổ phiên đã mất: luật, dò lúc mở app, `lost_list`, `lost_dismiss` + FakeApi
+- [ ] M13-T07 Tìm đúng hội thoại Claude/Codex của worktree, argv resume trong tmux (review bảo mật)
+- [ ] M13-T08 Khôi phục: `lost_restore`, 2 phiên/máy, kết quả từng phiên, một lần mỗi boot (review bảo mật)
+- [ ] M13-T09 Lưu hàng chờ worker và tin nhắn chưa giao của nhóm (`team_pending`) (mất dữ liệu)
+- [ ] M13-T10 Khôi phục cả nhóm: `team_restore`, báo cáo từng thành viên (review bảo mật, mất dữ liệu)
+- [ ] M13-T11 tmux: window-size latest, tắt dòng trạng thái, lịch sử 50 000; `session_scroll`, `session_clear_history` (review bảo mật)
+- [ ] M13-T12 Tự nối lại 5/15/30/60 s, thẻ "đã kết nối nhưng không có dữ liệu", `monitor_reopen`, khối cài đặt `hosts_ops`
+- [ ] M13-T13 Kiểm tra trước khi khởi động lại: phiên, tmux, git chưa commit/push, `sudo -n -l reboot` (review bảo mật)
+- [ ] M13-T14 Bảo trì biết agent: máy trạng thái thuần, chặn tạo/gõ/khôi phục/worker, dừng hàng chờ nhóm (review bảo mật, mất dữ liệu)
+- [ ] M13-T15 Khởi động lại và theo dõi đến khi mã boot đổi: `reboot_start`, `reboot_cancel`, `reboot_status` (review bảo mật, mất dữ liệu)
+- [ ] M13-T16 Watchdog: quét process, luật, process thuộc phiên nào, `watchdog_report` (review bảo mật)
+- [ ] M13-T17 Giới hạn theo phiên và theo nhóm, chỉ cảnh báo (review bảo mật, mất dữ liệu)
+- [ ] M13-T18 Hành động watchdog: đóng băng / chạy tiếp / dừng / buộc dừng, khớp pid + giờ chạy + dòng lệnh (review bảo mật, mất dữ liệu)
+- [ ] M13-T19 Trợ giúp khoá SSH: tạo ed25519, lệnh cài, khối config, terminal cài bằng mật khẩu một lần (review bảo mật)
+- [ ] M13-T20 UI bảng máy chủ: sức khoẻ, huy hiệu, thẻ không có dữ liệu
+- [ ] M13-T21 UI phiên đã mất, khôi phục, báo cáo khôi phục nhóm
+- [ ] M13-T22 UI hộp thoại khởi động lại, băng chờ, theo dõi
+- [ ] M13-T23 UI watchdog, xác nhận hai lần, luật, giới hạn trong Chi tiết và ô phiên chính
+- [ ] M13-T24 UI terminal: lọc báo cáo chuột, cuộn tmux, xoá lịch sử cuộn, thẻ tự nối lại
+- [ ] M13-T25 UI Cài đặt › Máy chủ › Khoá SSH
+- [ ] M13-T26 Test chạy thật (AC_LIVE) trên máy dùng một lần; khởi động lại cần opt-in riêng
+- [ ] M13-T27 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
