@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Session } from "../../bindings/Session";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { BUSY, SleepConfirm } from "../sidebar/SleepConfirm";
@@ -8,6 +8,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
+import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -29,6 +30,12 @@ export function ChatHeader(props: { session: Session }) {
   const { session: s } = props;
   const t = useT();
   const api = useApi();
+  const hosts = useHosts(x => x.hosts);
+  const host = hosts.find(h => h.id === s.host_id);
+  const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
+  const [pendingReconnects, setPendingReconnects] = useState<Set<string>>(() => new Set());
+  const reconnectingRef = useRef(new Set<string>());
+  const reconnecting = pendingReconnects.has(s.id);
   const detailsOpen = useUi(u => u.detailsOpen);
   const setDetailsOpen = useUi(u => u.setDetailsOpen);
   const defaultAgent = useSettings(x => x.settings?.default_agent) ?? "claude";
@@ -67,6 +74,7 @@ export function ChatHeader(props: { session: Session }) {
           </span>
         </div>
         <div className="cst">
+          {hostLabel && <span className="agpill" title={s.host_id}>{hostLabel}</span>}
           {worktree ? (
             <Tooltip content={`${s.cwd} · ${t("chat.from", { base: worktree.base_ref })}`}><span className="brpill" aria-label={`${worktree.branch} · ${s.cwd} · ${t("chat.from", { base: worktree.base_ref })}`}>
               <Icon name="branch" size={12} />
@@ -81,6 +89,11 @@ export function ChatHeader(props: { session: Session }) {
           {s.agent !== defaultAgent ? <span className="agpill">{t(`agent.${s.agent}`)}</span> : null}
         </div>
       </div>
+      {s.state === "disconnected" && s.mode === "terminal" && s.host_id !== "local" && <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")} disabled={reconnecting || !host?.enabled} aria-busy={reconnecting} onClick={() => {
+        if (reconnectingRef.current.has(s.id)) return;
+        reconnectingRef.current.add(s.id); setPendingReconnects(new Set(reconnectingRef.current));
+        void api.sessionReconnect(s.id).catch(e => flash(errorText(e))).finally(() => { reconnectingRef.current.delete(s.id); setPendingReconnects(new Set(reconnectingRef.current)); });
+      }}><Icon name="refresh" size={16} /><span className="ch-action-label">{t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")}</span></button>}
       {sleeps || wakes ? (
         <Tooltip content={t(restLabel)}>
         <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(restLabel)} onClick={() => {

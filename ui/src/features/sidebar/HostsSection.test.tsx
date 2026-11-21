@@ -11,7 +11,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = "running") {
   const api = new FakeApi();
   const local = api.seed.monitorSnapshots[0]!;
-  api.seed.monitorSnapshots[1] = { ...local, host_id: "wsl:Ubuntu", state, sample: { ...local.sample!, cpu_pct: 37, ram_used_mb: 4096, ram_total_mb: 8192 } };
+  api.seed.monitorSnapshots[1] = { ...local, host_id: "database-id", state, sample: { ...local.sample!, cpu_pct: 37, ram_used_mb: 4096, ram_total_mb: 8192 } };
   const watch = vi.spyOn(api, "monitorWatch");
   const view = renderWithApi(<HostsSection />, api);
   await act(async () => { useHosts.setState({ hosts: [
@@ -21,10 +21,10 @@ async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = 
   return { api, watch, view };
 }
 // S-VM-2
-test("maps distro to monitor id, shows CPU/RAM and info opens panel", async () => {
+test("monitor and registry share the host id, shows CPU/RAM and info opens panel", async () => {
   const { watch } = await setup();
   expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ })).toHaveTextContent("CPU 37% · RAM 50%");
-  expect(watch).toHaveBeenCalledWith("wsl:Ubuntu");
+  expect(watch).toHaveBeenCalledWith("database-id");
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Ubuntu" }));
   expect(screen.getByRole("dialog", { name: "Ubuntu" })).toBeInTheDocument();
   await act(async () => { await Promise.resolve(); });
@@ -71,7 +71,7 @@ test("row lease renews only in the viewport, and stops when removed", async () =
     expect(watch).not.toHaveBeenCalled();
     const remote = observers.find(observer => observer.target?.textContent?.includes("Ubuntu"))!;
     act(() => remote.notify(true));
-    expect(watch).toHaveBeenCalledWith("wsl:Ubuntu");
+    expect(watch).toHaveBeenCalledWith("database-id");
     await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
     expect(watch).toHaveBeenCalledTimes(2);
     expect(watch).not.toHaveBeenCalledWith("local");
