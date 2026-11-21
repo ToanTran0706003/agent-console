@@ -415,6 +415,19 @@ test("an Enter that confirms an IME composition is not a send", async () => {
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });
 
+// User 21/11/2026: a terminal whose program is running is answered from its pane too: the line goes to the terminal with Enter.
+test("a running terminal session's pane types the line into its terminal", async () => {
+  const api = new FakeApi();
+  api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
+  const { user } = await renderGrid(api);
+  const box = within(paneOf(await panes(), "s-sleep")).getByRole("textbox");
+  expect(box).toHaveAttribute("placeholder", "Gõ vào terminal…");
+  await user.type(box, "ls -la{Enter}");
+  expect(api.calls.filter(c => c.name === "ptyWrite").map(c => c.args)).toEqual([["s-sleep", "ls -la\r"]]);
+  expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
+  expect(box).toHaveValue("");
+});
+
 // User 21/11/2026: a terminal pane and a chat pane side by side must have the same shape: the reply box's row holds an
 // "Open terminal" button of the same size, and a pane with nothing to show has no empty block above it.
 test("a terminal session has an Open terminal button in the reply row and no empty preview block", async () => {
