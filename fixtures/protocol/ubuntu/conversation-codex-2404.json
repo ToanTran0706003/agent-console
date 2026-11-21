@@ -9,6 +9,9 @@
     {"path": "$HOME/.codex/sessions/2026/11/20/rollout-demo.jsonl", "lines": [
       {"type": "session_meta", "payload": {"id": "019a9c20-1234-7000-8000-12345678abcd", "cwd": "/home/demo/wt/a.b"}},
       {"type": "event_msg", "payload": {"type": "user_message", "message": "later lines are never read"}}
+    ]},
+    {"path": "$HOME/.codex/sessions/2026/11/19/rollout-demo-older.jsonl", "lines": [
+      {"type": "session_meta", "payload": {"id": "0000aaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "cwd": "/home/demo/wt/a.b"}}
     ]}
   ],
   "stdout": "019a9c20-1234-7000-8000-12345678abcd\n"

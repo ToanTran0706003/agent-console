@@ -7,6 +7,9 @@
       {"type": "summary", "summary": "newest file of the shared folder, but it belongs to the colliding path"},
       {"type": "user", "cwd": "/home/demo/wt/a-b", "sessionId": "bbbbbbbb-1111-4222-8333-444444444444"}
     ]},
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/019a9c20-1234-7000-8000-1234567-abcd.jsonl", "lines": [
+      {"type": "user", "cwd": "/home/demo/wt/a.b"}
+    ]},
     {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/not-a-uuid.jsonl", "lines": [
       {"type": "user", "cwd": "/home/demo/wt/a.b"}
     ]},
@@ -17,7 +20,7 @@
       {"type": "file-history-snapshot", "snapshot": {"cwd": "/home/demo/wt/a-b"}},
       {"type": "user", "cwd": "/home/demo/wt/a.b", "sessionId": "019a9c20-1234-7000-8000-12345678abcd"}
     ]},
-    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl", "lines": [
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/0000aaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl", "lines": [
       {"type": "user", "cwd": "/home/demo/wt/a.b"}
     ]}
   ],

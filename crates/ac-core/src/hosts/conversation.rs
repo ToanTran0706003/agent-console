@@ -14,7 +14,8 @@ pub const CODEX_ROLLOUT_LAYOUT: &str = "$HOME/.codex/sessions/YYYY/MM/DD/rollout
 // The path is only ever "$2": compared as a whole string, never expanded, globbed, matched as a pattern or run.
 // The small awk reader (one copy, `verify`) decodes a JSON line strictly and reads one string key:
 // - codex: line 1 only, payload.cwd of a session_meta, and payload.id;
-// - claude: the first line (of at most 50) with a top-level cwd, which must equal the path exactly.
+// - claude: the first line with a top-level cwd (read to the end of the file if need be) must equal the path exactly;
+//   a later line never rescues a file whose first cwd differs.
 // The Claude folder name only finds the candidates: `/` and `.` both encode to `-`, so `a.b` and `a-b` share a folder.
 pub const FIND_CONVERSATION_SCRIPT: &str = r#"
 case "$2" in /*) ;; *) exit 0;; esac
@@ -112,7 +113,6 @@ verify() {
     }
     BEGIN { mode=ENVIRON["AC_FIND_MODE"] }
     {
-        if(mode=="claude" && NR>50) exit
         s=$0; p=1; cwd=""; cwds=0; bs=sprintf("%c",92); quote=sprintf("%c",34)
         value(0); ws()
         if(p<=length(s) || kind!="object") fail()
@@ -128,6 +128,7 @@ verify() {
         exit
     }' "$2"
 }
+h='[0123456789abcdefABCDEF]'; h4=$h$h$h$h
 case "$1" in
 claude)
     encoded=$(printf '%s' "$2" | tr '/.' '-')
@@ -137,10 +138,9 @@ claude)
         [ -f "$file" ] || continue
         id=${file##*/}; id=${id%.jsonl}
         case "$id" in
-        ????????-????-????-????-????????????) ;;
+        $h4$h4-$h4-$h4-$h4-$h4$h4$h4) ;;
         *) continue;;
         esac
-        case "$id" in *[!0123456789abcdefABCDEF-]*) continue;; esac
         case $(verify claude "$file") in found:) printf '%s' "$id"; break;; esac
     done
     ;;
@@ -434,8 +434,10 @@ mod tests {
         assert_eq!(args[args.len() - 2], "claude");
         assert_eq!(args.last().unwrap(), cwd);
 
-        // The real script over the fixture tree: skips the newer transcript of the colliding path, the file that
-        // is not named by a UUID and the file without a cwd, and reads only a top-level cwd (not the nested one).
+        // The real script over the fixture tree: skips the newer transcript of the colliding path, the two names that
+        // are not a full UUID (one has a dash where a hex digit belongs) and the file without a cwd, reads only a
+        // top-level cwd (not the nested one), and takes the newest matching file although it sorts last by name
+        // (`0000aaaa-...` is older and matches too): the answer follows mtime, not the name order of a glob.
         let home = tempfile::TempDir::new().unwrap();
         build_tree(home.path(), &fixture, "files_newest_first");
         assert_eq!(
@@ -491,6 +493,74 @@ mod tests {
         );
     }
 
+    // S-UB-4: the first top-level cwd of a transcript decides, wherever in the file it is.
+    #[test]
+    fn claude_cwd_read_to_the_first_top_level_cwd_only() {
+        const CWD: &str = "/home/demo/wt/a.b";
+        const OTHER: &str = "/home/demo/wt/a-b";
+        const FOLDER: &str = ".claude/projects/-home-demo-wt-a-b";
+        let user = |cwd: &str| json!({"type": "user", "cwd": cwd});
+        // No line cap: the first cwd may come after any number of lines without one (50 was the old cap).
+        for before in [50, 2000] {
+            let home = tempfile::TempDir::new().unwrap();
+            let mut lines = vec![json!({"type": "progress", "step": 1}); before];
+            lines.push(user(CWD));
+            put(home.path(), &format!("{FOLDER}/{ID}.jsonl"), &lines, 0);
+            assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{before}");
+        }
+        // The first top-level cwd is another path, a later line has the right one: not accepted, the older file is.
+        let home = tempfile::TempDir::new().unwrap();
+        put(
+            home.path(),
+            &format!("{FOLDER}/{ID}.jsonl"),
+            &[user(OTHER), user(CWD)],
+            0,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), "");
+        put(
+            home.path(),
+            &format!("{FOLDER}/{DECOY_ID}.jsonl"),
+            &[user(CWD)],
+            1,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), DECOY_ID);
+    }
+
+    // S-UB-4: a transcript name counts only as a full UUID; any other name goes on to the next (older) file.
+    #[test]
+    fn claude_transcript_name_must_be_a_full_uuid() {
+        const CWD: &str = "/home/demo/wt/a.b";
+        for bad in [
+            "019a9c20-1234-7000-8000-1234567-abcd",
+            "019a9c20-1234-7000-8000-12345678abc-",
+            "-19a9c20-1234-7000-8000-12345678abcd",
+            "019a9c20-1234-7000-8000-12345678abcg",
+            "019a9c201-234-7000-8000-12345678abcd",
+            "019a9c20-1234-7000-8000-12345678abc",
+            "019a9c20-1234-7000-8000-12345678abcde",
+            "019a9c20_1234-7000-8000-12345678abcd",
+            "not-a-uuid",
+        ] {
+            let home = tempfile::TempDir::new().unwrap();
+            let line = [json!({"type": "user", "cwd": CWD})];
+            let file = |name: &str| format!(".claude/projects/-home-demo-wt-a-b/{name}.jsonl");
+            put(home.path(), &file(bad), &line, 0);
+            assert_eq!(run_finder(home.path(), "claude", CWD), "", "{bad}");
+            put(home.path(), &file(ID), &line, 1);
+            assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{bad}");
+        }
+        // Upper case hex is a UUID too.
+        let home = tempfile::TempDir::new().unwrap();
+        let upper = ID.to_uppercase();
+        put(
+            home.path(),
+            &format!(".claude/projects/-home-demo-wt-a-b/{upper}.jsonl"),
+            &[json!({"type": "user", "cwd": CWD})],
+            0,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), upper);
+    }
+
     // S-UB-4
     #[test]
     fn find_codex_rollout_by_cwd() {
@@ -515,7 +585,8 @@ mod tests {
         }
 
         // The real script over the fixture tree: the newest rollout has another cwd on line 1 (and a matching
-        // session_meta on line 2, which is never read), so the older one is the answer.
+        // session_meta on line 2, which is never read); of the two matching rollouts the newer one wins although its
+        // path sorts after the older one's (mtime, not name order).
         let home = tempfile::TempDir::new().unwrap();
         build_tree(home.path(), &fixture, "rollouts_newest_first");
         assert_eq!(
