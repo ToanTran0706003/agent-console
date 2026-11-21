@@ -170,18 +170,40 @@ impl Runner {
         argv: &[std::ffi::OsString],
         codes: &[i32],
     ) -> Result<String, GitError> {
+        self.capture_allow_codes_on(
+            crate::hosts::gate::HostGate::global(),
+            program,
+            argv,
+            codes,
+            || match self {
+                Self::Host(host) | Self::HostWorktree { host, .. } => {
+                    crate::recovery::wsl_running(host)
+                }
+                Self::Local => false,
+            },
+        )
+    }
+
+    pub(crate) fn capture_allow_codes_on(
+        &self,
+        gate: &crate::hosts::gate::HostGate,
+        program: &Path,
+        argv: &[std::ffi::OsString],
+        codes: &[i32],
+        ready: impl FnOnce() -> bool,
+    ) -> Result<String, GitError> {
         let mut command = proc::cmd(program);
         command.args(argv).stdin(Stdio::null());
         let host = match self {
             Self::Host(host) | Self::HostWorktree { host, .. } => host,
             Self::Local => return Err(remote_refusal()),
         };
-        let (output, code) = crate::hosts::gate::HostGate::global()
+        let (output, code) = gate
             .run_if_with_code(
                 &host.id,
                 crate::hosts::gate::Priority::User,
                 None,
-                || crate::recovery::wsl_running(host),
+                ready,
                 command,
                 std::time::Duration::from_secs(30),
             )

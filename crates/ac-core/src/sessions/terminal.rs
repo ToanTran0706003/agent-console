@@ -21,11 +21,18 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 
 /// Only I/O is replaceable; ownership, conversation validation and slot admission stay in the restore path.
 trait RestoreTransport {
+    fn read_boot(&self, host: &Host) -> Result<crate::hosts::boot::BootId> {
+        let health = crate::hosts::health::read_now(host)?;
+        Ok(crate::hosts::boot::BootId::from_health(
+            host.kind,
+            health.as_ref(),
+        ))
+    }
     fn running(&self, host: &Host) -> Option<bool> {
         crate::recovery::running(host)
     }
-    fn boot(&self, runtime: &TerminalRuntime, host: &Host) -> Result<()> {
-        runtime.start_stopped_distro_for_restore(host)
+    fn boot(&self, start: impl FnOnce() -> Result<()>) -> Result<()> {
+        start()
     }
     fn preflight(&self, host: &Host) -> Result<crate::monitor::Preflight> {
         crate::hosts::preflight::preflight(host)
@@ -328,7 +335,7 @@ fn tmux_capture(
     )
 }
 
-fn tmux_capture_on(
+pub(crate) fn tmux_capture_on(
     gate: &crate::hosts::gate::HostGate,
     host: &Host,
     program: &Path,
@@ -371,7 +378,10 @@ fn remote_capture_result(
     result: Result<Option<(crate::proc::Captured, Option<i32>)>>,
 ) -> Result<(crate::proc::Captured, Option<i32>)> {
     result
-        .map_err(|_| remote_refused())?
+        .map_err(|error| match error {
+            CoreError::DeadlineExceeded => error,
+            _ => remote_refused(),
+        })?
         .ok_or_else(remote_refused)
 }
 
@@ -1542,7 +1552,7 @@ impl TerminalRuntime {
         match transport.running(&context.host) {
             Some(true) => {}
             Some(false) if context.host.kind == HostKind::Wsl => {
-                transport.boot(self, &context.host)?
+                transport.boot(|| self.start_stopped_distro_for_restore(&context.host))?
             }
             _ => return Err(remote_refused()),
         }
@@ -1593,6 +1603,18 @@ impl TerminalRuntime {
             sessions.set_agent_ref(id, reference)?;
         } else if !fresh_agent {
             return Ok(RestoreOutcome::NoConversation);
+        }
+        // Reachability/preflight is not a boot reading. Unknown must never authorize a workload.
+        let boot = transport.read_boot(&context.host)?;
+        if boot
+            .linux
+            .as_deref()
+            .and_then(crate::hosts::boot::parse_linux_boot_id)
+            .is_none()
+            || crate::hosts::boot::verdict(context.host.kind, &boot, &boot)
+                != crate::hosts::boot::BootVerdict::Same
+        {
+            return Err(remote_refused());
         }
         transport.start(
             self,
@@ -2604,6 +2626,78 @@ mod tests {
         (host, session)
     }
 
+    // S-UB-3
+    #[test]
+    fn restore_requires_complete_boot_before_workload() {
+        for wsl in [false, true] {
+            for boot_state in ["missing", "invalid", "error", "partial"] {
+                if !wsl && boot_state == "partial" {
+                    continue;
+                }
+                let f = restore_fixture();
+                if wsl {
+                    f.db.conn()
+                        .execute(
+                            "UPDATE hosts SET kind='wsl',distro='ac-test-demo',target=NULL",
+                            [],
+                        )
+                        .unwrap();
+                }
+                let transport = PretendRestore {
+                    boot_state,
+                    ..Default::default()
+                };
+                if wsl {
+                    transport.up.set(Some(false));
+                }
+                assert!(
+                    f.runtime
+                        .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                        .is_err(),
+                    "unreadable boot must refuse restore"
+                );
+                assert!(!transport.calls.borrow().contains(&"create"));
+                let lost: bool =
+                    f.db.conn()
+                        .query_row(
+                            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                            [&f.id],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                assert!(lost);
+            }
+        }
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_failed_lookup_never_starts_fresh_agent() {
+        for fresh in [false, true] {
+            for lookup in ["refused", "exit", "timeout"] {
+                let f = restore_fixture();
+                let transport = PretendRestore {
+                    lookup,
+                    ..Default::default()
+                };
+                assert!(f
+                    .runtime
+                    .restore_remote_with(&f.sessions, &f.id, fresh, &transport)
+                    .is_err());
+                assert!(!transport.calls.borrow().contains(&"create"));
+                let lost: bool =
+                    f.db.conn()
+                        .query_row(
+                            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                            [&f.id],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                assert!(lost);
+            }
+        }
+    }
+
     struct RestoreFixture {
         db: Arc<crate::db::Db>,
         sessions: Arc<crate::sessions::SessionService>,
@@ -2649,6 +2743,8 @@ mod tests {
     }
 
     struct PretendRestore {
+        boot_state: &'static str,
+        lookup: &'static str,
         up: std::cell::Cell<Option<bool>>,
         preflight_ok: bool,
         present: bool,
@@ -2659,6 +2755,8 @@ mod tests {
     impl Default for PretendRestore {
         fn default() -> Self {
             Self {
+                boot_state: "ok",
+                lookup: "found",
                 up: std::cell::Cell::new(Some(true)),
                 preflight_ok: true,
                 present: false,
@@ -2669,10 +2767,29 @@ mod tests {
         }
     }
     impl RestoreTransport for PretendRestore {
+        fn read_boot(&self, _: &Host) -> Result<crate::hosts::boot::BootId> {
+            if self.boot_state == "error" {
+                return Err(CoreError::Process("pretend read failure".into()));
+            }
+            if self.boot_state == "missing" {
+                return Ok(crate::hosts::boot::BootId::default());
+            }
+            Ok(crate::hosts::boot::BootId {
+                windows: (self.boot_state != "partial").then(|| "pretend-windows".into()),
+                linux: Some(
+                    if self.boot_state == "invalid" {
+                        "invalid"
+                    } else {
+                        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+                    }
+                    .into(),
+                ),
+            })
+        }
         fn running(&self, _: &Host) -> Option<bool> {
             self.up.get()
         }
-        fn boot(&self, _: &TerminalRuntime, _: &Host) -> Result<()> {
+        fn boot(&self, _: impl FnOnce() -> Result<()>) -> Result<()> {
             self.calls.borrow_mut().push("boot");
             self.up.set(Some(true));
             Ok(())
@@ -2689,9 +2806,22 @@ mod tests {
             self.calls.borrow_mut().push("has");
             Ok(self.present)
         }
-        fn find(&self, _: &Host, _: AgentKind, _: &str) -> Result<Option<String>> {
+        fn find(&self, host: &Host, agent: AgentKind, cwd: &str) -> Result<Option<String>> {
             self.calls.borrow_mut().push("find");
-            Ok(self.found.clone())
+            if self.lookup == "found" {
+                return Ok(self.found.clone());
+            }
+            crate::hosts::conversation::find_conversation_with(host, agent, cwd, |_| {
+                match self.lookup {
+                    "refused" => Ok(None),
+                    "exit" => Ok(Some(crate::proc::Captured {
+                        success: false,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    })),
+                    _ => Err(CoreError::Process("pretend timeout".into())),
+                }
+            })
         }
         fn start(
             &self,

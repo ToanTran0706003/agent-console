@@ -187,19 +187,30 @@ fn windows_drive_free_gb() -> Option<f32> {
 /// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
 /// end in time (it is then ended, with what it started).
 fn run_host(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
+    run_host_on(super::gate::HostGate::global(), host, program, args, || {
+        crate::recovery::wsl_running(host)
+    })
+}
+
+pub(crate) fn run_host_on(
+    gate: &super::gate::HostGate,
+    host: &Host,
+    program: &Path,
+    args: &[OsString],
+    ready: impl FnOnce() -> bool,
+) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
-    super::gate::HostGate::global()
-        .run_if(
-            &host.id,
-            super::gate::Priority::User,
-            None,
-            || crate::recovery::wsl_running(host),
-            command,
-            PREFLIGHT_TIMEOUT,
-        )
-        .ok()
-        .flatten()
+    gate.run_if(
+        &host.id,
+        super::gate::Priority::User,
+        None,
+        ready,
+        command,
+        PREFLIGHT_TIMEOUT,
+    )
+    .ok()
+    .flatten()
 }
 
 /// [`preflight`] with the way to run the command and to read the Windows drive passed in, so that the tests need no

@@ -3,6 +3,8 @@ use thiserror::Error;
 /// Every failure `ac-core` can report. `to_string()` is what the UI shows.
 #[derive(Error, Debug)]
 pub enum CoreError {
+    #[error("remote command deadline exceeded")]
+    DeadlineExceeded,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("database: {0}")]

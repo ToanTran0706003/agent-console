@@ -116,6 +116,14 @@ impl RecoveryService {
             terminal
                 .restore_remote(sessions, id, fresh)
                 .unwrap_or_else(|error| match error {
+                    crate::CoreError::DeadlineExceeded => RestoreOutcome::Failed {
+                        reason: "restore_timed_out".into(),
+                    },
+                    _ if crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero() => {
+                        RestoreOutcome::Failed {
+                            reason: "restore_timed_out".into(),
+                        }
+                    }
                     crate::CoreError::Invalid(ref text)
                         if text.starts_with("Too many terminals open (limit ") =>
                     {
@@ -138,10 +146,10 @@ impl RecoveryService {
             let mut host = String::new();
             let outcome = (|| -> Result<RestoreOutcome> {
                 let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                let row: Option<(String, Option<String>, bool)> = self.db.conn().query_row(
-                    "SELECT host_id,lost_reason,EXISTS(SELECT 1 FROM settings WHERE key='recovery.restored:' || sessions.id AND (sessions.lost_reason IS NULL OR json_extract(value_json,'$')=COALESCE(sessions.lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown'))) FROM sessions WHERE id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+                let row: Option<(String, Option<String>, bool, Option<String>)> = self.db.conn().query_row(
+                    "SELECT host_id,lost_reason,EXISTS(SELECT 1 FROM settings WHERE key='recovery.restored:' || sessions.id AND (sessions.lost_reason IS NULL OR json_extract(value_json,'$')=COALESCE(sessions.lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown'))),lost_boot_id FROM sessions WHERE id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
                 ).optional()?;
-                let Some((host_id, lost, restored)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
+                let Some((host_id, lost, restored, lost_boot)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
                 host = host_id;
                 if restored || state.active.contains(id) {
                     return Ok(RestoreOutcome::AlreadyRunning);
@@ -159,8 +167,8 @@ impl RecoveryService {
                     let save = (|| -> Result<()> {
                         let mut conn = self.db.conn();
                         let tx = conn.transaction()?;
-                        tx.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.restored:' || id,json_quote(COALESCE(lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown')) FROM sessions WHERE id=?1", [id])?;
-                        tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [id])?;
+                        tx.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.restored:' || id,json_quote(COALESCE(lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown')) FROM sessions WHERE id=?1 AND lost_boot_id IS ?2 AND lost_reason IS ?3", rusqlite::params![id,lost_boot,lost])?;
+                        tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_boot_id IS ?2 AND lost_reason IS ?3", rusqlite::params![id,lost_boot,lost])?;
                         tx.commit()?;
                         Ok(())
                     })();
@@ -454,9 +462,56 @@ mod tests {
             );
             assert!(production.contains("wsl_running(host)"));
         }
-        let terminal = include_str!("../sessions/terminal.rs");
-        let production = terminal.split("#[cfg(test)]\nmod tests").next().unwrap();
-        assert!(production.contains("pub(crate) fn restore_remote("));
+        let mut callers = Vec::new();
+        fn scan(
+            root: &std::path::Path,
+            path: &std::path::Path,
+            callers: &mut Vec<(String, String)>,
+        ) {
+            let test_module =
+                regex::Regex::new(r"(?m)^#\[cfg\(test\)\]\r?\n(?:pub\(crate\) )?mod ").unwrap();
+            for entry in std::fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    scan(root, &path, callers);
+                    continue;
+                }
+                if path.extension().and_then(|s| s.to_str()) != Some("rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                let production = test_module
+                    .find(&source)
+                    .map_or(source.as_str(), |m| &source[..m.start()]);
+                let tokens = crate::hosts::gate::tests::rust_tokens(production);
+                let mut function = "";
+                for (i, token) in tokens.iter().enumerate() {
+                    if *token == "fn" {
+                        function = tokens[i + 1];
+                    }
+                    if *token == "start_stopped_distro_for_restore"
+                        && i > 0
+                        && tokens[i - 1] != "fn"
+                        && tokens.get(i + 1) == Some(&"(")
+                    {
+                        callers.push((
+                            path.strip_prefix(root)
+                                .unwrap()
+                                .to_string_lossy()
+                                .replace('\\', "/"),
+                            function.to_owned(),
+                        ));
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        scan(&root, &root, &mut callers);
+        assert_eq!(
+            callers,
+            [("sessions/terminal.rs".into(), "restore_remote_with".into())],
+            "only restore entry may start a distro"
+        );
     }
 
     fn fixture() -> (RecoveryService, Host) {
@@ -478,6 +533,56 @@ mod tests {
         detect(&service, &host, "new");
         let id = service.lost_list().unwrap()[0].session_id.clone();
         (service, id)
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_finalize_keeps_newer_lost_entry() {
+        for reason in [LostReason::HostRebooted, LostReason::AppStopped] {
+            let (service, id) = lost_fixture();
+            let before = service
+                .db
+                .conn()
+                .query_row(
+                    "SELECT lost_boot_id FROM sessions WHERE id=?1",
+                    [&id],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap();
+            service.restore_with(std::slice::from_ref(&id), true, &|_, _| {
+                // Exercise both a newer boot and a changed reason on the same boot.
+                let boot = if reason == LostReason::AppStopped {
+                    before.as_str()
+                } else {
+                    "-/newer"
+                };
+                let reason = serde_json::to_value(reason).unwrap();
+                service
+                    .db
+                    .conn()
+                    .execute(
+                        "UPDATE sessions SET lost_boot_id=?2,lost_reason=?3 WHERE id=?1",
+                        rusqlite::params![id, boot, reason.as_str()],
+                    )
+                    .unwrap();
+                RestoreOutcome::Restored
+            });
+            assert_eq!(
+                service.lost_list().unwrap().len(),
+                1,
+                "newer Lost must survive finalize"
+            );
+            let marker: bool = service
+                .db
+                .conn()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='recovery.restored:' || ?1)",
+                    [&id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(!marker, "must not mark a newer Lost as restored");
+        }
     }
 
     // S-UB-3

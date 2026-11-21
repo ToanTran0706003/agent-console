@@ -125,19 +125,30 @@ pub fn parse_docker_port(stdout: &str) -> Vec<ListeningPort> {
 /// Starts `program args` and waits for it for at most [`LIST_TIMEOUT`]; `None` when it does not start or does not end in time
 /// (it is then ended, with what it started).
 fn run_listing(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
+    run_listing_on(super::gate::HostGate::global(), host, program, args, || {
+        crate::recovery::wsl_running(host)
+    })
+}
+
+pub(crate) fn run_listing_on(
+    gate: &super::gate::HostGate,
+    host: &Host,
+    program: &Path,
+    args: &[OsString],
+    ready: impl FnOnce() -> bool,
+) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
-    super::gate::HostGate::global()
-        .run_if(
-            &host.id,
-            super::gate::Priority::User,
-            None,
-            || crate::recovery::wsl_running(host),
-            command,
-            LIST_TIMEOUT,
-        )
-        .ok()
-        .flatten()
+    gate.run_if(
+        &host.id,
+        super::gate::Priority::User,
+        None,
+        ready,
+        command,
+        LIST_TIMEOUT,
+    )
+    .ok()
+    .flatten()
 }
 
 /// A host that the user switched off is not asked anything, not even for its ports: nothing is started for it (the monitor

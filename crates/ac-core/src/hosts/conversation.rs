@@ -216,19 +216,28 @@ pub fn find_conversation(host: &Host, agent: AgentKind, worktree: &str) -> Resul
                 crate::monitor::remote::may_probe(distro, &running)
             }
         };
-        HostGate::global().run_if(
-            &host.id,
-            Priority::User,
-            None,
-            ready,
-            command,
-            std::time::Duration::from_secs(30),
-        )
+        run_finder_on(HostGate::global(), host, ready, command)
     })
 }
 
+pub(crate) fn run_finder_on(
+    gate: &HostGate,
+    host: &Host,
+    ready: impl FnOnce() -> bool,
+    command: std::process::Command,
+) -> Result<Option<crate::proc::Captured>> {
+    gate.run_if(
+        &host.id,
+        Priority::User,
+        None,
+        ready,
+        command,
+        std::time::Duration::from_secs(30),
+    )
+}
+
 /// The only transport call is `transport`; it is reached after every refusal of [`finder_argv`].
-fn find_conversation_with(
+pub(crate) fn find_conversation_with(
     host: &Host,
     agent: AgentKind,
     worktree: &str,
@@ -237,9 +246,15 @@ fn find_conversation_with(
     let (program, args) = finder_argv(host, agent, worktree)?;
     let mut command = crate::proc::cmd(program);
     command.args(args);
-    Ok(transport(command)?
+    let output = transport(command)?
         .filter(|output| output.success)
-        .and_then(|output| parse_output(&output.stdout)))
+        .ok_or_else(|| CoreError::Process("Conversation lookup failed".into()))?;
+    if output.stdout.trim().is_empty() {
+        return Ok(None);
+    }
+    parse_output(&output.stdout)
+        .map(Some)
+        .ok_or_else(|| CoreError::Process("Invalid conversation lookup response".into()))
 }
 
 pub fn ensure_conversation_available(
@@ -273,6 +288,42 @@ pub fn set_conversation_ref(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    // S-UB-3
+    #[test]
+    fn failed_conversation_lookup_is_not_not_found() {
+        for output in [
+            None,
+            Some(crate::proc::Captured {
+                stdout: String::new(),
+                stderr: String::new(),
+                success: false,
+            }),
+        ] {
+            assert!(
+                find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Ok(output))
+                    .is_err(),
+                "refused or failed transport is not NotFound"
+            );
+        }
+        assert!(
+            find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Err(
+                CoreError::Process("timeout".into())
+            ))
+            .is_err()
+        );
+        assert_eq!(
+            find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Ok(Some(
+                crate::proc::Captured {
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    success: true
+                }
+            )))
+            .unwrap(),
+            None
+        );
+    }
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, UNIX_EPOCH};

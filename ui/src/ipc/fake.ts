@@ -282,6 +282,7 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 
 export class FakeApi implements Api {
   private restored = new Set<string>();
+  private dismissedLost = new Set<string>();
 
   async lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
     this.log("lostRestore", sessionIds, freshAgent);
@@ -289,7 +290,7 @@ export class FakeApi implements Api {
       const entry = this.seed.lostEntries.find(e => e.sessionId === sessionId);
       let outcome: import("../bindings/RestoreOutcome").RestoreOutcome;
       if (this.restored.has(sessionId)) outcome = { kind: "AlreadyRunning" };
-      else if (!entry) outcome = { kind: "Failed", reason: "session_not_found" };
+      else if (!entry) outcome = { kind: "Failed", reason: this.sessions.some(s => s.id === sessionId) ? "session_not_lost" : "session_not_found" };
       else outcome = this.seed.restoreOutcomes[sessionId] ?? (entry.conversation === true || freshAgent
         ? { kind: "Restored" } : { kind: "NoConversation" });
       if (outcome.kind === "Restored" || outcome.kind === "AlreadyRunning") {
@@ -326,13 +327,15 @@ export class FakeApi implements Api {
   }
   async lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     this.log("lostList");
-    return structuredClone(this.seed.lostEntries).sort((a, b) =>
+    return structuredClone(this.seed.lostEntries.filter(e => !this.dismissedLost.has(e.sessionId))).sort((a, b) =>
       a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
   }
 
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
-    this.seed.lostEntries = this.seed.lostEntries.filter(e => !sessionIds.includes(e.sessionId));
+    for (const id of sessionIds) {
+      if (this.seed.lostEntries.some(e => e.sessionId === id)) this.dismissedLost.add(id);
+    }
   }
   readonly monitorLeases = new Map<string, number>();
 
