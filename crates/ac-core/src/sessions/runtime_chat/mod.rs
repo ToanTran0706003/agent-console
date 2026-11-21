@@ -45,6 +45,8 @@ pub enum Delivery {
     Queue(usize),
     /// The agent does not run: it is started for this message.
     Wake,
+    /// All runtime checks passed; the message is about to reach the handle.
+    Send,
 }
 
 #[derive(Default)]
@@ -530,7 +532,7 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, attachments, steer, None, &mut |_| Ok(()))
+        self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()))
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
@@ -553,9 +555,10 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, Vec::new(), false, None, gate)
+        self.send_locked(id, text, Vec::new(), false, None, None, gate)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn send_locked(
         &self,
         id: &str,
@@ -563,6 +566,7 @@ impl ChatRuntime {
         attachments: Vec<String>,
         steer: bool,
         drain_generation: Option<&str>,
+        queued_id: Option<&str>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
         if text.trim().is_empty() && attachments.is_empty() {
@@ -636,6 +640,12 @@ impl ChatRuntime {
         let handle = handle
             .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
+        gate(Delivery::Send)?;
+        if let Some(queued_id) = queued_id {
+            if !self.queue.mark_sending(queued_id)? {
+                return Err(CoreError::Conflict("delivery_uncertain".into()));
+            }
+        }
         let prefix = sessions.take_first_message_prefix(id);
         let prefixed = prefix
             .as_ref()
@@ -702,7 +712,7 @@ impl ChatRuntime {
         {
             return Err(CoreError::Conflict("worker_not_running".into()));
         }
-        if !restoring && self.queue.is_sending(queued_id)? {
+        if self.queue.is_sending(queued_id)? {
             return Err(CoreError::Conflict("delivery_uncertain".into()));
         }
         let message = self
@@ -719,15 +729,13 @@ impl ChatRuntime {
             let session = sessions.set_state_input(id, StateInput::Woke)?;
             self.start_locked(&session)?;
         }
-        if !restoring && saved_team_message && !self.queue.mark_sending(queued_id)? {
-            return Err(CoreError::Conflict("delivery_uncertain".into()));
-        }
         self.send_locked(
             id,
             &message.text,
             message.attachments,
             true,
             None,
+            saved_team_message.then_some(queued_id),
             &mut |delivery| {
                 if restoring && delivery == Delivery::Wake {
                     Err(CoreError::Conflict("worker_not_running".into()))
@@ -868,15 +876,13 @@ impl ChatRuntime {
                         return Ok(());
                     }
                     let saved_team_message = runtime.queue.is_team_message(&message.id)?;
-                    if saved_team_message && !runtime.queue.mark_sending(&message.id)? {
-                        return Ok(());
-                    }
                     if runtime.send_locked(
                         &id,
                         &message.text,
                         message.attachments,
                         false,
                         Some(&generation),
+                        saved_team_message.then_some(message.id.as_str()),
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
@@ -1810,6 +1816,24 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(count(), 1);
+        // Auto-drain must refuse a stale turn before it leaves any sending marker.
+        {
+            let _operation = agent.operation.lock().unwrap();
+            assert!(core
+                .chat
+                .send_locked(
+                    &worker.id,
+                    &message.text,
+                    vec![],
+                    false,
+                    Some("stale-generation"),
+                    Some(&message.id),
+                    &mut |_| Ok(())
+                )
+                .is_err());
+        }
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        assert!(messages.lock().unwrap().is_empty());
         assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
         assert_eq!(count(), 1);
         assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);

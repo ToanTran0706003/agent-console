@@ -531,6 +531,28 @@ pub struct TeamService {
 }
 
 impl TeamService {
+    pub(crate) fn stop_session(&self, lead_id: &str, id: &str) -> Result<()> {
+        self.chat.clear_idle_sleep(id);
+        self.chat.sleep_then(id, || {
+            let mut state = self.lock();
+            let mut conn = self.sessions.db.conn();
+            let tx = conn.transaction()?;
+            let ids: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT id FROM team_pending WHERE lead_id=?1 AND kind='worker' AND (worker_id=?2 OR json_extract(payload,'$.restore_session')=?2)")?;
+                let ids = stmt.query_map(rusqlite::params![lead_id,id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                ids
+            };
+            for queue_id in &ids {
+                tx.execute("DELETE FROM team_pending WHERE id=?1", [queue_id])?;
+            }
+            tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [id])?;
+            tx.execute("DELETE FROM settings WHERE key='team.cut:' || ?1", [id])?;
+            tx.commit()?;
+            state.queue.retain(|q| !ids.contains(&q.queue_id));
+            Ok(())
+        })
+    }
+
     pub(crate) fn restore(&self, lead_id: &str) -> Result<crate::recovery::TeamRestoreReport> {
         self.restore_with(
             lead_id,
@@ -589,15 +611,18 @@ impl TeamService {
                 rusqlite::params![session.id,reason,boot],
             )?;
         }
-        let cut: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.cut:' || ?1)",
-            [&session.id],
-            |r| r.get(0),
-        )?;
-        if !cut {
+        use rusqlite::OptionalExtension;
+        let cut: Option<String> = tx
+            .query_row(
+                "SELECT json_extract(value_json,'$') FROM settings WHERE key='team.cut:' || ?1",
+                [&session.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(cut) = cut else {
             tx.commit()?;
             return Ok(());
-        }
+        };
         let current = crate::db::sessions::get(&tx, &session.id)?;
         let last_seq: i64 = tx.query_row(
             "SELECT last_seq FROM sessions WHERE id=?1",
@@ -616,7 +641,7 @@ impl TeamService {
             tx.execute(
                 "INSERT OR REPLACE INTO settings(key,value_json) VALUES (?1,?2)",
                 rusqlite::params![
-                    format!("team.restore.news:{lead_id}:{}", session.id),
+                    format!("team.restore.news:{lead_id}:{}:{cut}", session.id),
                     serde_json::to_string(&handle).expect("handle serializes")
                 ],
             )?;
@@ -640,7 +665,12 @@ impl TeamService {
         run: &impl Fn(&Session) -> Result<()>,
     ) -> Result<()> {
         let lost = self.lost_identity(&session.id)?;
-        let result = run(session).and_then(|_| self.restored_member(session, &lost));
+        let result = (if self.restore_running(session) {
+            Ok(())
+        } else {
+            run(session)
+        })
+        .and_then(|_| self.restored_member(session, &lost));
         if result.is_err() {
             // Local Woke/Spawned clears Lost before spawning. A failed launch must retain recovery work.
             if let Some((reason, boot)) = lost {
@@ -667,7 +697,7 @@ impl TeamService {
         let lead = self.lead_session(lead_id)?;
         let mut workers = self.workers_of(lead_id)?;
         workers.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
-        let rows: Vec<(String, String, Option<String>, String)> = {
+        let mut rows: Vec<(String, String, Option<String>, String)> = {
             let conn = self.sessions.db.conn();
             let mut stmt = conn.prepare("SELECT id,kind,worker_id,payload FROM team_pending WHERE lead_id=?1 ORDER BY ord,id")?;
             let rows = stmt
@@ -701,7 +731,9 @@ impl TeamService {
                 },
             ));
             false
-        } else if self.lock().live.contains(lead_id) && lost.is_none() {
+        } else if (self.lock().live.contains(lead_id) && lost.is_none())
+            || self.restore_running(&lead)
+        {
             let done = self.restored_member(&lead, &lost).is_ok();
             report.members.push((
                 lead_id.into(),
@@ -758,61 +790,95 @@ impl TeamService {
             return Ok(report);
         }
         // Load saved jobs once, in ledger order, before admitting any linked Lost worker.
-        self.lock().queue.retain(|job| job.lead_id != lead_id);
-        for (id, kind, worker_id, payload) in &rows {
-            if kind != "worker" {
-                continue;
-            }
-            if serde_json::from_str::<Value>(payload)
-                .ok()
-                .and_then(|v| v.get("delivery_completed").and_then(Value::as_bool))
-                == Some(true)
-            {
-                self.acknowledge_worker(id);
-                report.queue_restored += 1;
-                continue;
-            }
-            let mut job: Queued = match serde_json::from_str(payload) {
-                Ok(job) => job,
-                Err(_) => continue,
+        {
+            let mut state = self.lock();
+            // Read again while holding the queue mutation lock: the lead launch may
+            // have overlapped a cancellation, a new task, or a generation change.
+            rows = {
+                let conn = self.sessions.db.conn();
+                let mut stmt = conn.prepare("SELECT id,kind,worker_id,payload FROM team_pending WHERE lead_id=?1 ORDER BY ord,id")?;
+                let rows = stmt
+                    .query_map([lead_id], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                rows
             };
-            if job.queue_id != *id || job.lead_id != lead_id {
-                continue;
-            }
-            job.generation = self.lock().generation(lead_id);
-            job.starting = false;
-            job.user = false;
-            if job.restore_session.is_none() {
-                job.restore_session = worker_id.clone().or_else(|| {
-                    workers
-                        .iter()
-                        .find(|w| title_number(&w.title, &lead.creature) == Some(job.n))
-                        .map(|w| w.id.clone())
-                });
-            }
-            if job
-                .restore_session
-                .as_ref()
-                .is_some_and(|id| self.sessions.get(id).is_err())
-            {
-                job.restore_session = None;
-            }
-            if !self.lock().queue.iter().any(|q| q.queue_id == *id) {
-                let mut state = self.lock();
-                if state.queued_of(lead_id) >= MAX_QUEUED {
+            report.queue_total = rows.iter().filter(|r| r.1 == "worker").count() as u32;
+            report.messages_total = rows.iter().filter(|r| r.1 == "message").count() as u32;
+            state
+                .queue
+                .retain(|job| job.lead_id != lead_id || rows.iter().any(|r| r.0 == job.queue_id));
+            for (id, kind, worker_id, payload) in &rows {
+                if kind != "worker" {
                     continue;
                 }
-                state
-                    .teams
-                    .entry(lead_id.into())
-                    .or_default()
-                    .numbers
-                    .insert(job.n);
-                state.queue.push(job.clone());
-            } else if let Some(current) = self.lock().queue.iter_mut().find(|q| q.queue_id == *id) {
-                *current = job;
+                if serde_json::from_str::<Value>(payload)
+                    .ok()
+                    .and_then(|v| v.get("delivery_completed").and_then(Value::as_bool))
+                    == Some(true)
+                {
+                    self.acknowledge_worker(id);
+                    state.queue.retain(|q| q.queue_id != *id);
+                    report.queue_restored += 1;
+                    continue;
+                }
+                let mut job: Queued = match serde_json::from_str(payload) {
+                    Ok(job) => job,
+                    Err(_) => continue,
+                };
+                if job.queue_id != *id || job.lead_id != lead_id {
+                    continue;
+                }
+                job.generation = state.generation(lead_id);
+                job.starting = false;
+                job.user = false;
+                if (job.resume_only || job.task.trim().is_empty())
+                    && (worker_id.is_none()
+                        || worker_id
+                            .as_ref()
+                            .is_some_and(|id| self.sessions.get(id).is_err()))
+                {
+                    report.members.push((
+                        job.restore_session.clone().unwrap_or_else(|| id.clone()),
+                        MemberOutcome::NotRestored {
+                            reason: "session_deleted".into(),
+                        },
+                    ));
+                    state.queue.retain(|q| q.queue_id != *id);
+                    continue;
+                }
+                if job.restore_session.is_none() {
+                    job.restore_session = worker_id.clone().or_else(|| {
+                        workers
+                            .iter()
+                            .find(|w| title_number(&w.title, &lead.creature) == Some(job.n))
+                            .map(|w| w.id.clone())
+                    });
+                }
+                if job
+                    .restore_session
+                    .as_ref()
+                    .is_some_and(|id| self.sessions.get(id).is_err())
+                {
+                    job.restore_session = None;
+                }
+                if !state.queue.iter().any(|q| q.queue_id == *id) {
+                    if state.queued_of(lead_id) >= MAX_QUEUED {
+                        continue;
+                    }
+                    state
+                        .teams
+                        .entry(lead_id.into())
+                        .or_default()
+                        .numbers
+                        .insert(job.n);
+                    state.queue.push(job.clone());
+                } else if let Some(current) = state.queue.iter_mut().find(|q| q.queue_id == *id) {
+                    *current = job;
+                }
+                // Loading the queue is explicit, durable and idempotent; drain still applies admission.
             }
-            // Loading the queue is explicit, durable and idempotent; drain still applies admission.
         }
         // Existing members retain their session/worktree and go through normal admission.
         for worker in &workers {
@@ -838,6 +904,37 @@ impl TeamService {
             report.members.push((worker.id.clone(), outcome));
         }
         let drained = self.drain_for(Some(lead_id))?;
+        for (id, kind, worker_id, _) in &mut rows {
+            if kind == "worker" && drained.get(id) == Some(&false) {
+                use rusqlite::OptionalExtension;
+                if let Some(linked) = self
+                    .sessions
+                    .db
+                    .conn()
+                    .query_row(
+                        "SELECT worker_id FROM team_pending WHERE id=?1",
+                        [id.as_str()],
+                        |r| r.get::<_, Option<String>>(0),
+                    )
+                    .optional()?
+                    .flatten()
+                {
+                    *worker_id = Some(linked);
+                }
+            }
+        }
+        for (member, outcome) in &mut report.members {
+            let failed = rows.iter().any(|(id, kind, worker, _)| {
+                kind == "worker"
+                    && worker.as_ref() == Some(member)
+                    && drained.get(id) == Some(&false)
+            });
+            if failed {
+                *outcome = MemberOutcome::NotRestored {
+                    reason: "worker_restore_failed".into(),
+                };
+            }
+        }
         for (id, kind, _, _) in &rows {
             if kind != "worker" {
                 continue;
@@ -849,7 +946,10 @@ impl TeamService {
         }
         for member in self.workers_of(lead_id)? {
             if !report.members.iter().any(|(id, _)| *id == member.id) {
-                let outcome = if self.restore_running(&member) {
+                let failed = rows.iter().any(|(id, _, worker, _)| {
+                    worker.as_ref() == Some(&member.id) && drained.get(id) == Some(&false)
+                });
+                let outcome = if !failed && self.restore_running(&member) {
                     MemberOutcome::Restored
                 } else {
                     MemberOutcome::NotRestored {
@@ -914,9 +1014,6 @@ impl TeamService {
             {
                 continue;
             }
-            if !queue.mark_sending(id)? {
-                continue;
-            }
             // The runtime checks running under its operation lock and never wakes from this path.
             if send(&worker.id, id).is_ok() && queue.delivered(&worker.id, id).is_ok() {
                 report.messages_delivered += 1;
@@ -928,7 +1025,12 @@ impl TeamService {
                 .find(|(member, _)| member == &worker.id)
             {
                 *outcome = MemberOutcome::NotRestored {
-                    reason: "delivery_uncertain".into(),
+                    reason: if queue.is_sending(id)? {
+                        "delivery_uncertain"
+                    } else {
+                        "worker_not_running"
+                    }
+                    .into(),
                 };
             }
         }
@@ -944,6 +1046,10 @@ impl TeamService {
         run: &impl Fn(&Session) -> Result<()>,
     ) -> Result<crate::recovery::MemberOutcome> {
         use crate::recovery::MemberOutcome;
+        if self.restore_running(worker) {
+            self.restored_member(worker, &self.lost_identity(&worker.id)?)?;
+            return Ok(MemberOutcome::Restored);
+        }
         self.check_not_paused(&lead.id)?;
         if worker.host_id != "local" {
             return Ok(MemberOutcome::NotRestored {
@@ -2822,9 +2928,14 @@ impl TeamService {
             }) {
                 let mut saved = job.clone();
                 saved.starting = true;
-                self.save_pending_job(&saved)?;
-                job.starting = true;
-                Some(job.clone())
+                if !self.save_pending_job(&saved)? {
+                    let id = job.queue_id.clone();
+                    state.queue.retain(|q| q.queue_id != id);
+                    None
+                } else {
+                    job.starting = true;
+                    Some(job.clone())
+                }
             } else {
                 None
             }
@@ -2841,15 +2952,14 @@ impl TeamService {
         Ok(picked)
     }
 
-    fn save_pending_job(&self, job: &Queued) -> Result<()> {
-        self.sessions.db.conn().execute(
+    fn save_pending_job(&self, job: &Queued) -> Result<bool> {
+        Ok(self.sessions.db.conn().execute(
             "UPDATE team_pending SET payload=?2 WHERE kind='worker' AND id=?1",
             rusqlite::params![
                 job.queue_id,
                 serde_json::to_string(job).expect("queued worker serializes")
             ],
-        )?;
-        Ok(())
+        )? != 0)
     }
 
     /// Free GiB where the lead's workers get their worktrees; unknown when the lead or its project is gone.
@@ -2888,9 +2998,11 @@ impl TeamService {
                 ));
             }
             let lost = self.lost_identity(id)?;
-            if lost.is_some() || !self.restore_running(&worker) {
+            if !self.restore_running(&worker) {
                 self.tokens.revoke(id);
                 self.restore_member(&worker, &|session| self.restore_start(session))?;
+            } else {
+                self.restored_member(&worker, &lost)?;
             }
             drop(reservation);
             if !job.resume_only {
@@ -2898,6 +3010,9 @@ impl TeamService {
                 return Ok(worker.mode == SessionMode::Chat);
             }
             return Ok(true);
+        }
+        if job.resume_only || job.task.trim().is_empty() {
+            return Err(CoreError::Invalid("session_deleted".into()));
         }
         let repo_id = lead.worktree.as_ref().map(|w| w.repo_id.clone());
         let input = CreateSessionInput {
@@ -2998,7 +3113,20 @@ impl TeamService {
                         job.handle()
                     )))
                 }
-                Delivery::Queue(_) => Ok(()),
+                Delivery::Queue(_) | Delivery::Send => {
+                    let state = self.lock();
+                    if state.generation(&job.lead_id) != job.generation {
+                        return Err(CoreError::Conflict(STOPPED.into()));
+                    }
+                    if self.sessions.db.conn().execute(
+                        "UPDATE team_pending SET worker_id=?2 WHERE id=?1 AND kind='worker'",
+                        rusqlite::params![job.queue_id, worker_id],
+                    )? == 0
+                    {
+                        return Err(CoreError::Conflict(STOPPED.into()));
+                    }
+                    Ok(())
+                }
             });
         match sent {
             Ok(_) => Ok(()),
@@ -3148,7 +3276,16 @@ impl TeamService {
                 Ok(json!({"worker": handle, "status": "queued", "position": position}))
             }
             Verdict::Start(reservation) => {
-                self.start_job(&job, reservation)?;
+                {
+                    let state = self.lock();
+                    if state.generation(&lead.id) != generation {
+                        return Err(CoreError::Conflict(STOPPED.into()));
+                    }
+                    self.sessions.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at) VALUES (?1,?2,'worker',(SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE kind='worker'),?3,?4)", rusqlite::params![job.queue_id,job.lead_id,serde_json::to_string(&job).expect("job serializes"),crate::ids::now_rfc3339()])?;
+                }
+                if self.start_job(&job, reservation)? {
+                    self.acknowledge_worker(&job.queue_id);
+                }
                 self.emit_changed(&lead.id);
                 Ok(json!({"worker": handle, "status": "started"}))
             }
@@ -3218,7 +3355,7 @@ impl TeamOps for TeamService {
                 Delivery::Queue(waiting) if waiting >= MAX_MESSAGES => Err(CoreError::Invalid(
                     format!("worker {worker} already has {MAX_MESSAGES} messages waiting"),
                 )),
-                Delivery::Queue(_) => Ok(()),
+                Delivery::Queue(_) | Delivery::Send => Ok(()),
                 Delivery::Wake => {
                     place = Some(self.admit_wake(&lead, worker, &session)?);
                     Ok(())
@@ -4391,9 +4528,167 @@ enabled = false
 
     // S-UB-5
     #[test]
+    fn team_restore_refused_message_has_no_marker() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        r.core.chat.test_successful_handle(&worker.id);
+        let message = r.core.queue.push(&worker.id, "saved", &[]).unwrap();
+        let report = r
+            .core
+            .team
+            .restore_with(&r.lead.id, &|_| Ok(()), &|id, queued| {
+                r.core.chat.stop_for_team(id)?;
+                r.core.chat.restore_queue_send_now(id, queued).map(|_| ())
+            })
+            .unwrap();
+        assert_eq!(report.messages_delivered, 0);
+        assert!(!r.core.queue.is_sending(&message.id).unwrap());
+        assert_eq!(r.core.queue.list(&worker.id).unwrap().len(), 1);
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_snapshot_preserves_concurrent_spawn() {
+        let r = pending_rig();
+        queue_job(&r, "old").unwrap();
+        r.core.team.lock().live.remove(&r.lead.id);
+        r.core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|_| {
+                    r.core.team.lock().live.insert(r.lead.id.clone());
+                    queue_job(&r, "new")?;
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(r.core.team.lock().queue.len(), 2);
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_snapshot_drops_concurrent_cancel() {
+        let r = pending_rig();
+        queue_job(&r, "old").unwrap();
+        r.core.team.lock().live.remove(&r.lead.id);
+        r.core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|_| {
+                    r.core.team.lock().live.insert(r.lead.id.clone());
+                    r.core.team.stop_all(&r.lead.id)?;
+                    Ok(())
+                },
+                &|_, _| panic!("cancelled work must not send"),
+            )
+            .unwrap();
+        assert!(r.core.team.lock().queue.is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_immediate_failed_start_keeps_task() {
+        let r = pending_rig();
+        r.core.team.lock().starting.clear();
+        r.core.chat.set_test_program(
+            AgentKind::Claude,
+            "missing-team-test-program.exe".into(),
+            vec![],
+        );
+        assert!(queue_job(&r, "saved").is_err());
+        let saved = pending(&r.core, &r.lead.id, "worker");
+        assert_eq!(saved.len(), 1);
+        let workers = r.core.team.workers_of(&r.lead.id).unwrap();
+        assert_eq!(workers.len(), 1);
+        r.core.chat.test_successful_handle(&workers[0].id);
+        assert_eq!(restore_ok(&r).queue_restored, 1);
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_session_sleep_cancels_linked_task() {
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let worker = message_worker(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE team_pending SET worker_id=?1 WHERE lead_id=?2",
+                rusqlite::params![worker.id, r.lead.id],
+            )
+            .unwrap();
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core.sleep_session(&worker.id).unwrap();
+        let report = restore_ok(&r);
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+        assert!(report
+            .members
+            .contains(&(worker.id, crate::recovery::MemberOutcome::LeftStopped)));
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_two_cut_turns_keep_both_news() {
+        let r = pending_rig();
+        for _ in 0..2 {
+            r.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state='working' WHERE id=?1",
+                    [&r.lead.id],
+                )
+                .unwrap();
+            r.core.sessions.record_team_stop(&r.lead.id).unwrap();
+            r.core.team.lock().live.remove(&r.lead.id);
+            r.core.chat.stop_for_team(&r.lead.id).unwrap();
+            restore_ok(&r);
+        }
+        let news = r.core.team.wait(&r.lead.id, "any", 0).unwrap();
+        assert_eq!(news["workers"].as_array().unwrap().len(), 2);
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_deleted_resume_only_never_creates_worker() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET lost_reason='app_stopped' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        restore_ok(&r);
+        assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
+        r.core.sessions.delete(&worker.id, false).unwrap();
+        r.core.team.lock().starting.clear();
+        let report = restore_ok(&r);
+        assert!(r.core.team.workers_of(&r.lead.id).unwrap().is_empty());
+        assert!(report.members.contains(&(
+            worker.id,
+            crate::recovery::MemberOutcome::NotRestored {
+                reason: "session_deleted".into()
+            }
+        )));
+    }
+
+    // S-UB-5
+    #[test]
     fn team_restore_lead_first_or_nothing() {
-        let (r, _) = restore_rig();
-        queue_job(&r, "saved").unwrap_err(); // a stopped lead cannot accept new work
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let worker = message_worker(&r);
+        r.core.queue.push(&worker.id, "saved message", &[]).unwrap();
+        r.core.db.conn().execute("UPDATE sessions SET lost_reason='app_stopped',state='sleeping' WHERE id IN (?1,?2)", rusqlite::params![r.lead.id,worker.id]).unwrap();
+        r.core.team.lock().live.remove(&r.lead.id);
         let calls = Mutex::new(Vec::new());
         let report = r
             .core
@@ -4416,6 +4711,9 @@ enabled = false
             .iter()
             .all(|(_, o)| matches!(o, crate::recovery::MemberOutcome::NotRestored { .. })));
         assert_eq!(r.core.recovery().lost_list().unwrap().len(), 2);
+        assert_eq!((report.queue_restored, report.messages_delivered), (0, 0));
+        assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
+        assert_eq!(pending(&r.core, &r.lead.id, "message").len(), 1);
     }
 
     // S-UB-5
@@ -4521,7 +4819,8 @@ enabled = false
         r.core.queue.push(&worker.id, "saved", &[]).unwrap();
         r.core.db.conn().execute_batch("CREATE TRIGGER reject_message_ack BEFORE DELETE ON team_pending WHEN OLD.kind='message' BEGIN SELECT RAISE(ABORT,'crash before delete'); END;").unwrap();
         let sends = std::sync::atomic::AtomicUsize::new(0);
-        let send = |_: &str, _: &str| {
+        let send = |_: &str, id: &str| {
+            r.core.queue.mark_sending(id)?;
             sends.fetch_add(1, Ordering::SeqCst);
             Ok(())
         };
@@ -4600,6 +4899,102 @@ enabled = false
 
     // S-UB-5
     #[test]
+    fn team_restore_cancelled_row_is_not_handed_off() {
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        r.core
+            .db
+            .conn()
+            .execute("DELETE FROM team_pending WHERE lead_id=?1", [&r.lead.id])
+            .unwrap();
+        r.core.team.lock().starting.clear();
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        assert!(r.core.team.workers_of(&r.lead.id).unwrap().is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_failed_handoff_stops_runtime_and_reports_failure() {
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let worker = message_worker(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE team_pending SET worker_id=?1 WHERE lead_id=?2",
+                rusqlite::params![worker.id, r.lead.id],
+            )
+            .unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        let writes = r.core.chat.test_successful_handle(&worker.id);
+        r.core.team.lock().starting.clear();
+        r.core.db.conn().execute_batch("CREATE TRIGGER reject_task_write BEFORE INSERT ON transcript WHEN json_extract(NEW.event_json,'$.type')='user_message' BEGIN SELECT RAISE(ABORT,'handoff write failed'); END;").unwrap();
+        let report = restore_ok(&r);
+        assert!(!r.core.chat.is_running(&worker.id));
+        assert!(writes.lock().unwrap().is_empty());
+        assert!(report.members.contains(&(
+            worker.id,
+            crate::recovery::MemberOutcome::NotRestored {
+                reason: "worker_restore_failed".into()
+            }
+        )));
+        assert_eq!(report.queue_restored, 0);
+        assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_member_reports_its_failed_drain() {
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let worker = message_worker(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE team_pending SET worker_id=?1 WHERE lead_id=?2",
+                rusqlite::params![worker.id, r.lead.id],
+            )
+            .unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='working' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core.sessions.record_team_stop(&worker.id).unwrap();
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core.team.lock().starting.clear();
+        r.core.db.conn().execute_batch("CREATE TRIGGER reject_drain_news BEFORE INSERT ON settings WHEN NEW.key LIKE 'team.restore.news:%' BEGIN SELECT RAISE(ABORT,'news failed'); END;").unwrap();
+        let report = restore_ok(&r);
+        assert!(r.core.chat.is_running(&worker.id));
+        assert!(report.members.contains(&(
+            worker.id.clone(),
+            crate::recovery::MemberOutcome::NotRestored {
+                reason: "worker_restore_failed".into()
+            }
+        )));
+        assert_eq!(report.queue_restored, 0);
+        r.core
+            .db
+            .conn()
+            .execute_batch("DROP TRIGGER reject_drain_news;")
+            .unwrap();
+        assert_eq!(restore_ok(&r).queue_restored, 1);
+    }
+
+    // S-UB-5
+    #[test]
     fn team_restore_deleted_worker_keeps_task() {
         let r = pending_rig();
         queue_job(&r, "saved").unwrap();
@@ -4612,11 +5007,18 @@ enabled = false
                 rusqlite::params![worker.id, r.lead.id],
             )
             .unwrap();
-        r.core
-            .db
-            .conn()
-            .execute("DELETE FROM sessions WHERE id=?1", [&worker.id])
-            .unwrap();
+        r.core.sessions.delete(&worker.id, false).unwrap();
+        assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
+        r.core.team.lock().starting.clear();
+        r.core.chat.set_test_program(
+            AgentKind::Claude,
+            "missing-team-test-program.exe".into(),
+            vec![],
+        );
+        restore_ok(&r);
+        let replacements = r.core.team.workers_of(&r.lead.id).unwrap();
+        assert_eq!(replacements.len(), 1);
+        assert_ne!(replacements[0].id, worker.id);
         assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
     }
 
@@ -4760,7 +5162,7 @@ enabled = false
             )
             .unwrap();
         r.core.sessions.record_team_stop(&worker.id).unwrap();
-        r.core.db.conn().execute_batch(&format!("CREATE TRIGGER reject_restore_news BEFORE INSERT ON settings WHEN NEW.key='team.restore.news:{}:{}' BEGIN SELECT RAISE(ABORT,'news write failed'); END;", r.lead.id, worker.id)).unwrap();
+        r.core.db.conn().execute_batch(&format!("CREATE TRIGGER reject_restore_news BEFORE INSERT ON settings WHEN NEW.key LIKE 'team.restore.news:{}:{}:%' BEGIN SELECT RAISE(ABORT,'news write failed'); END;", r.lead.id, worker.id)).unwrap();
         restore_ok(&r);
         assert!(!r.core.sessions.transcript_page(&worker.id, None, 100).unwrap().items.iter().any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.team_restored_cut")));
         r.core
@@ -4768,7 +5170,14 @@ enabled = false
             .conn()
             .execute_batch("DROP TRIGGER reject_restore_news;")
             .unwrap();
-        restore_ok(&r);
+        r.core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|_| panic!("a running runtime must not be restarted to retry news"),
+                &|_, _| Ok(()),
+            )
+            .unwrap();
         let items = r
             .core
             .sessions
@@ -4807,7 +5216,8 @@ enabled = false
         let failed = r
             .core
             .team
-            .restore_with(&r.lead.id, &run, &|_, _| {
+            .restore_with(&r.lead.id, &run, &|_, id| {
+                r.core.queue.mark_sending(id)?;
                 Err(CoreError::Process("write failed".into()))
             })
             .unwrap();
