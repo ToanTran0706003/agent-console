@@ -35,6 +35,13 @@ textarea {
   color: inherit;
 }
 
+/* The native dropdown list is painted from <option>: without this it inherits light text on a white popup in dark theme. */
+option,
+optgroup {
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+}
+
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
