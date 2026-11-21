@@ -124,10 +124,19 @@ pub fn parse_docker_port(stdout: &str) -> Vec<ListeningPort> {
 
 /// Starts `program args` and waits for it for at most [`LIST_TIMEOUT`]; `None` when it does not start or does not end in time
 /// (it is then ended, with what it started).
-fn run_listing(program: &Path, args: &[OsString]) -> Option<Captured> {
+fn run_listing(host_id: &str, program: &Path, args: &[OsString]) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
-    proc::run_capture(command, LIST_TIMEOUT)
+    super::gate::HostGate::global()
+        .run(
+            host_id,
+            super::gate::Priority::User,
+            None,
+            command,
+            LIST_TIMEOUT,
+        )
+        .ok()
+        .flatten()
 }
 
 /// A host that the user switched off is not asked anything, not even for its ports: nothing is started for it (the monitor
@@ -147,7 +156,7 @@ pub(crate) fn require_enabled(host: &Host) -> Result<()> {
 /// [`host_argv`] or [`docker_port_argv`] refuses (no process is started), a command that fails and one that does not answer
 /// in time.
 pub fn host_ports(host: &Host) -> Result<Vec<ListeningPort>> {
-    host_ports_with(host, run_listing)
+    host_ports_with(host, |program, args| run_listing(&host.id, program, args))
 }
 
 /// [`host_ports`] with the way to run the command passed in, so that the tests need no process.
@@ -333,7 +342,9 @@ impl HostService {
     /// such host, `Invalid` when it is switched off. Blocking (an SSH forward settles for up to 1.5 s, `docker port` may take
     /// longer): call it off the UI thread.
     pub fn port_forward(&self, id: &str, port: u16) -> Result<u16> {
-        self.forward(&self.get(id)?, port, run_listing)
+        self.forward(&self.get(id)?, port, |program, args| {
+            run_listing(id, program, args)
+        })
     }
 
     /// Ends the forward of `port` on the host `id`. Nothing to end, or no such host, is fine.

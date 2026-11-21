@@ -1,4 +1,6 @@
 pub mod exec;
+pub mod gate;
+pub mod health;
 pub mod ports;
 pub mod preflight;
 

@@ -1,0 +1,19 @@
+@@boot
+11111111-1111-4111-8111-111111111111
+@@os
+NAME="Ubuntu"
+PRETTY_NAME="Ubuntu 24.04.1 LTS"
+@@reboot
+1
+linux-image-demo
+libc6
+@@updates
+12 updates can be applied immediately.
+5 of these updates are standard security updates.
+@@failed
+demo.service loaded failed failed Demo service
+@@df
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/demo1 104857600 52428800 52428800 50% /
+/dev/demo2 209715200 104857600 104857600 50% /srv/demo data
+@@end

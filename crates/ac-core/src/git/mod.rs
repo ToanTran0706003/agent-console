@@ -138,7 +138,7 @@ impl Runner {
                 let args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
                 let (program, argv) =
                     self.host_argv(cwd.to_str().ok_or_else(remote_refusal)?, "git", &args)?;
-                Self::capture_allow_codes(&program, &argv, codes)
+                self.capture_allow_codes(&program, &argv, codes)
             }
         }
     }
@@ -156,20 +156,36 @@ impl Runner {
         }
     }
 
-    pub(crate) fn capture(program: &Path, argv: &[std::ffi::OsString]) -> Result<String, GitError> {
-        Self::capture_allow_codes(program, argv, &[0])
+    pub(crate) fn capture(
+        &self,
+        program: &Path,
+        argv: &[std::ffi::OsString],
+    ) -> Result<String, GitError> {
+        self.capture_allow_codes(program, argv, &[0])
     }
 
     pub(super) fn capture_allow_codes(
+        &self,
         program: &Path,
         argv: &[std::ffi::OsString],
         codes: &[i32],
     ) -> Result<String, GitError> {
         let mut command = proc::cmd(program);
         command.args(argv).stdin(Stdio::null());
-        let (output, code) =
-            proc::run_capture_with_code(command, std::time::Duration::from_secs(30))
-                .ok_or_else(remote_refusal)?;
+        let host = match self {
+            Self::Host(host) | Self::HostWorktree { host, .. } => host,
+            Self::Local => return Err(remote_refusal()),
+        };
+        let (output, code) = crate::hosts::gate::HostGate::global()
+            .run_with_code(
+                &host.id,
+                crate::hosts::gate::Priority::User,
+                None,
+                command,
+                std::time::Duration::from_secs(30),
+            )
+            .map_err(|_| remote_refusal())?
+            .ok_or_else(remote_refusal)?;
         if !code.is_some_and(|code| codes.contains(&code)) {
             return Err(remote_refusal());
         }

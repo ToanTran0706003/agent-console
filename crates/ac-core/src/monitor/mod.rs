@@ -17,6 +17,7 @@ pub mod service;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct HostSnapshot {
+    pub health: Option<crate::hosts::health::HostHealth>,
     pub host_id: String,
     pub state: HostState,
     pub sample: Option<Sample>,

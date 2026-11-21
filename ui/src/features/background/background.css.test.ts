@@ -45,7 +45,7 @@ it("wallpaper OFF applies no surface override, ON activates every plate rule", (
   const surfaceRules = rules().filter(([, , body]) => /background:\s*(?:var\(--bg-panel-|transparent)/.test(body ?? ""));
   expect(surfaceRules.length).toBeGreaterThanOrEqual(4);
   const host = document.createElement("div");
-  host.innerHTML = '<div class="app"><main class="main"><section class="chat chat-column"><header class="ch"></header><div class="tr-list"></div><div class="composer"></div></section></main><header class="titlebar"><div class="brand"></div><div class="tb-right"></div></header><aside class="sidebar"><div class="side-scroll"></div><div class="side-bottom"></div></aside><footer class="statusbar"><div class="slot"></div></footer><aside class="details"></aside><div class="settings-main"><header class="settings-header"></header><div class="settings-column"></div></div></div>';
+  host.innerHTML = '<div class="app"><main class="main"><section class="chat chat-column"><header class="ch"></header><div class="tr-list"></div><div class="composer"></div></section></main><aside class="sidebar"></aside><aside class="details"></aside><div class="settings-main"><header class="settings-header"></header><div class="settings-column"></div></div></div>';
   document.body.append(host);
   try {
     document.documentElement.removeAttribute("data-bg");
@@ -58,11 +58,8 @@ it("wallpaper OFF applies no surface override, ON activates every plate rule", (
   } finally { host.remove(); document.documentElement.removeAttribute("data-bg"); }
 });
 
-// S-BG-4: only text-free gutters are cleared, never a text-bearing ancestor chain.
-it("moves exactly one canvas plate onto chat and Settings columns and keeps other views covered", () => {
-  expect(css()).toContain('html[data-bg="on"] .main:has(> .chat-column)');
-  expect(css()).toContain('html[data-bg="on"] .chat-column :is(.ch, .tr-list, .composer)');
-  expect(css()).toContain('html[data-bg="on"] :is(.settings-header, .settings-column)');
+// S-BG-4 (user, 21/11/2026): no picture gutters beside the chat or Settings column; the whole main area is one veil.
+it("puts exactly one canvas plate on the whole main area in chat, Settings and every other view", () => {
   const host = document.createElement("div");
   host.innerHTML = `<div class="app">
     <main class="main"><section class="chat chat-column"><header class="ch">header</header><div class="chat-panel"><div class="chat-body"><div class="tr"><div class="tr-list">message</div></div><div class="composer">composer</div></div></div></section></main>
@@ -80,15 +77,13 @@ it("moves exactly one canvas plate onto chat and Settings columns and keeps othe
     return value;
   };
   try {
+    for (const element of host.querySelectorAll(".main, .settings-main")) expect(fill(element), element.className).toBe("var(--bg-panel-canvas)");
     for (const element of host.querySelectorAll(".ch, .tr-list, .composer, .settings-header, .settings-column, .settings-sidebar, .vw, .file-page, .chat-slot, .main-empty")) {
       const plates: Element[] = [];
       for (let ancestor: Element | null = element; ancestor && ancestor !== host; ancestor = ancestor.parentElement) {
         if (fill(ancestor).startsWith("var(--bg-panel-")) plates.push(ancestor);
       }
       expect(plates, element.className).toHaveLength(1);
-    }
-    for (const element of host.querySelectorAll(".main:has(> .chat-column), .settings-main, .chat-column, .chat-panel, .chat-body, .tr, .settings-content")) {
-      expect(["", "transparent"], element.className).toContain(fill(element));
     }
   } finally { host.remove(); document.documentElement.removeAttribute("data-bg"); }
 });
