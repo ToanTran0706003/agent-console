@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { agentError } from "../chat/group";
 import { stateKey, statusVisual, teamLine, type TeamCounts } from "../sidebar/status";
@@ -106,7 +107,7 @@ export function GridPane(props: {
         </span>
         {counts ? <span className="gp-team">{counts}</span> : null}
       </div>
-      {quiet ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
+      {quiet || need === null ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">
@@ -124,11 +125,17 @@ export function GridPane(props: {
           type="text"
           value={text}
           aria-label={t("grid.replyTo", { title: s.title })}
-          placeholder={chat ? t("grid.reply") : t("grid.noReply")}
+          placeholder={t("grid.reply")}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={onSelect}
-        /> : <p className="gp-no-reply">{t("grid.noReply")}</p>}
+        /> : (
+          // no chat to answer: the same row, the same size, and the one thing to do here is open the terminal
+          <button type="button" className="btn btn-outline btn-sm gp-open" onClick={onOpen}>
+            <Icon name="terminal" size={14} />
+            {t("grid.openTerminal")}
+          </button>
+        )}
       </div>
     </div>
   );

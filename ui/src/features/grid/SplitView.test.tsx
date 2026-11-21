@@ -415,19 +415,25 @@ test("an Enter that confirms an IME composition is not a send", async () => {
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });
 
-test("a terminal session shows a muted hint instead of a faux reply input", async () => {
+// User 21/11/2026: a terminal pane and a chat pane side by side must have the same shape: the reply box's row holds an
+// "Open terminal" button of the same size, and a pane with nothing to show has no empty block above it.
+test("a terminal session has an Open terminal button in the reply row and no empty preview block", async () => {
   const { api, user } = await renderGrid();
   const list = await panes();
   for (const id of ["s-sleep", "s-exit"]) {
     const pane = paneOf(list, id);
     expect(within(pane).queryByRole("textbox")).toBeNull();
-    expect(pane.querySelector(".gp-no-reply")).toBeVisible();
+    expect(pane.querySelector(".gp-act > .gp-open")).toBeVisible();
+    if (!pane.querySelector(".gp-need")?.textContent) expect(pane.querySelector(".gp-need")).toBeNull();
   }
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
   // and the reply keys have nothing to focus there
   await user.keyboard("jjjjjjj"); // the last pane
   await user.keyboard("r");
   expect(document.body).toHaveFocus();
+  // its one action opens the session
+  await user.click(within(paneOf(list, "s-exit")).getByRole("button", { name: "Mở terminal" }));
+  expect(useUi.getState().currentSessionId).toBe("s-exit");
 });
 
 test("a pane learns of a new event 300 ms after it, not before", async () => {
@@ -474,7 +480,7 @@ test("a pane whose peek fails still has its title and its reply box", async () =
   await renderGrid(api);
   const list = await panes();
   expect(list).toHaveLength(8);
-  list.forEach(p => expect(p.querySelector(".gp-reply, .gp-no-reply")).toBeInTheDocument());
+  list.forEach(p => expect(p.querySelector(".gp-reply, .gp-open")).toBeInTheDocument());
   await waitFor(() => expect(api.calls.filter(c => c.name === "sessionPeek").length).toBeGreaterThanOrEqual(8));
 });
 
