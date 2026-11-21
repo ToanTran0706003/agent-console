@@ -466,7 +466,7 @@ pub fn parse_linux_boot_id(text: &str) -> Option<String>;   // a 36-char UUID or
 - For WSL, a changed Windows part is Changed even when `now.linux` is `None`. For SSH the Windows part is always `None`.
 - Unknown is returned whenever a needed part is missing on either side. Read times are never inputs to `verdict`.
 
-- [ ] **Failing tests** (`// S-UB-1`):
+- [x] **Failing tests** (`// S-UB-1`):
   - `combined_boot_id_format`;
   - `verdict_table` (WSL and SSH rows: same, linux changed, windows changed with linux unknown, both unknown, recorded
     empty);
@@ -475,7 +475,7 @@ pub fn parse_linux_boot_id(text: &str) -> Option<String>;   // a 36-char UUID or
   - `session_boot_recorded_on_attach` (a pretend host: launch and has-session 0 write `sessions.boot_id`; has-session 1 does
     not);
   - `host_boot_saved_on_read` (`host_boots`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::boot session_boot_recorded_on_attach host_boot_saved_on_read`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::boot session_boot_recorded_on_attach host_boot_saved_on_read`;
   `npm run check`.
 
 ### Task M13-T06 (R): Lost sessions: rule, detection, `lost_list`, `lost_dismiss`
