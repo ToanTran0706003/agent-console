@@ -395,7 +395,7 @@ pub(crate) fn ops_log(host_id: &str, session_id: Option<&str>, action: &str, out
   command that has waited longer than its `period` returns `Ok(None)` and runs nothing.
 - `ops_log` takes no free-form text other than `outcome`, which is a short fixed key (`"sent"`, `"refused:sudo"`, …).
 
-- [ ] **Failing tests** (`// S-UB-13` for the gate):
+- [x] **Failing tests** (`// S-UB-13` for the gate):
   - `gate_caps_four_per_host`;
   - `user_action_jumps_background`;
   - `stale_background_is_skipped`;
@@ -404,7 +404,7 @@ pub(crate) fn ops_log(host_id: &str, session_id: Option<&str>, action: &str, out
   - `every_remote_one_shot_goes_through_the_gate` (a grep test: `run_capture` with a `host_argv` argv is called only from
     `gate.rs`);
   - `ops_log_has_no_free_text` (the signature, and a captured log line on a pretend action).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::gate every_remote_one_shot_goes_through_the_gate ops_log_has_no_free_text`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::gate every_remote_one_shot_goes_through_the_gate ops_log_has_no_free_text`;
   `npm run check`.
 
 **Review:** security: no remote one-shot is left outside the gate; the gate changes no argv.
