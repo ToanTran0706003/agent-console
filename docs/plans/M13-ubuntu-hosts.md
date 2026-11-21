@@ -330,6 +330,8 @@ printed, no credential file is opened, and demo names are used in the fixtures. 
 - [ ] **Verify:** PROTOCOLS § "Ubuntu hosts" answers 1–8, each PROVED / NOT PROVED with the command shape, and lists
   "Consequences for M13 tasks" (DIFFERS marks where it contradicts this plan). Fixtures are committed. T04–T19 read them.
 
+> BLOCKED: no disposable host (AC_LIVE_UB_HOST). Tasks that need T01 measurements use the plan's documented assumptions as named constants (comment "assumption until M13-T01") and synthetic fixtures listed in `fixtures/protocol/ubuntu/README.md`.
+
 ---
 
 ## Phase 1: foundations
@@ -360,12 +362,12 @@ CREATE TABLE team_pending (id TEXT PRIMARY KEY, lead_id TEXT NOT NULL REFERENCES
   ord INTEGER NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);   -- S-UB-5
 ```
 
-- [ ] **Failing tests** (`crates/ac-core/tests/db_m13.rs`):
+- [x] **Failing tests** (`crates/ac-core/tests/db_m13.rs`):
   - `migration_m13_keeps_rows` (a database with hosts, sessions and a team migrates; the old values are unchanged);
   - `new_columns_default_off` (lost flags NULL / 0, limits NULL);
   - `team_pending_cascades_with_lead`;
   - `lost_reason_check_rejects_unknown`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test db_m13`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test db_m13`; `npm run check`.
 
 **Review:** migration on a database that has rows; the number is free on `main` at merge time.
 
@@ -1161,6 +1163,8 @@ the same need as M11-T24.
 - [ ] **Verify:** `$env:AC_LIVE='1'; $env:AC_LIVE_UB_HOST='<host>'; cargo test -p ac-core --all-features --test live_ubuntu -- --ignored --nocapture`
   is green; the reboot part runs with `$env:AC_LIVE_UB_REBOOT='<host>'`. Paste the pass lines into this task.
 - [ ] `cargo test -p ac-core --all-features live_guard_table` is green without `AC_LIVE`.
+
+> BLOCKED: no disposable host (AC_LIVE_UB_HOST).
 
 ### Task M13-T27 (L): Close the milestone
 
