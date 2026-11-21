@@ -146,7 +146,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 
 ## 12. Status bar
 
-- **S-ST-1** Left: one chip per provider with the highest `used_percent` among its accounts ("Claude 82%", warn ≥ 80, bad ≥ 100); click opens a popover listing every account's windows with bars and reset times, plus "Manage accounts…".
+- **S-ST-1** Left: one chip per provider with the highest `used_percent` among its accounts ("Claude 82%", warn ≥ 80, bad ≥ 100); a provider with no reading yet shows "—" with a tooltip saying that its numbers appear once a Chat session of that provider runs (Terminal sessions report none); click opens a popover listing every account's windows with bars and reset times, plus "Manage accounts…".
 - **S-ST-2** Right: Keep awake (Auto = only while any session is Working · On · Off; cycles on click; implemented with `SetThreadExecutionState`), session counts ("3 working · 2 need you").
 
 ## 13. Notifications
