@@ -65,7 +65,7 @@ fn recover_after_restart_with_boot_marker(
         let mut notices = Vec::new();
         for mut session in queries::list(&tx)? {
             let worker = matches!(session.team, Some(TeamRole::Worker { .. }));
-            if session.team.is_none()
+            if !worker
                 && session.mode == SessionMode::Chat
                 && session.state == SessionState::Working
             {
@@ -355,7 +355,9 @@ mod tests {
                     marker,
                 )
                 .unwrap();
-                assert!(resume.is_empty(), "a team member never auto-resumes");
+                // S-TEAM-10 as before M13: a working chat lead resumes, a worker never does.
+                let resumed: &[&str] = if role == "lead" { &["lead"] } else { &[] };
+                assert_eq!(resume, resumed, "auto-resume of a working chat {role}");
                 let reason: String = db
                     .conn()
                     .query_row(
