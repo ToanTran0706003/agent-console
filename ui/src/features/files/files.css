@@ -63,3 +63,11 @@
 .fv-note { margin: 0; padding: 32px 28px; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }
 .fv-refuse { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 32px 28px; }
 .fv-refuse p { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }
+/* S-DT-9: a picture in the main area. The checkerboard is drawn from tokens both themes define, so it reads in light and in dark. */
+.iv-bar { display: flex; flex: none; align-items: center; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--border); }
+.iv-level { min-width: 48px; color: var(--muted-foreground); font: 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
+.iv-info { flex: 1; min-width: 0; margin-left: 8px; overflow-x: clip; color: var(--muted-foreground); font-size: 12px; line-height: 16px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.iv-stage { display: grid; flex: 1; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; padding: 16px; overflow: auto; }
+.iv-stage:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.iv-img { margin: auto; max-width: 100%; max-height: 100%; background-color: var(--muted); background-image: conic-gradient(color-mix(in srgb, var(--foreground) 12%, var(--muted)) 25%, transparent 0 50%, color-mix(in srgb, var(--foreground) 12%, var(--muted)) 0 75%, transparent 0); background-size: 16px 16px; box-shadow: 0 0 0 1px var(--border); }
+.iv-img.zoomed { max-width: none; max-height: none; }

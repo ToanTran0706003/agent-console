@@ -113,12 +113,12 @@ test("markdown shows no raw HTML, no image from the network, and a link copies i
 // S-DT-7
 test("a binary file is refused with a message and its size, and can be opened in VS Code instead", async () => {
   const api = new FakeApi();
-  const { user } = await renderFile("assets/logo.png", api);
+  const { user } = await renderFile("assets/app.exe", api);
   expect(await screen.findByText(/tệp nhị phân \(4,0 KB\)/)).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /Nội dung/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
   const root = api.sessions.find(s => s.id === SID)!.cwd;
-  expect(calls(api, "openInEditor").map(c => c.args)).toEqual([[`${root}\\assets\\logo.png`]]);
+  expect(calls(api, "openInEditor").map(c => c.args)).toEqual([[`${root}\\assets\\app.exe`]]);
 });
 
 // S-DT-7
@@ -227,7 +227,7 @@ test("English: Back to chat, the reading note and the refusals", async () => {
   await renderFile("data/dump.sql");
   expect(await screen.findByRole("button", { name: "Back to chat" })).toBeInTheDocument();
   expect(await screen.findByText(/larger than 1 MB \(5\.0 MB\)/)).toBeInTheDocument();
-  act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "assets/logo.png" }));
+  act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "assets/app.exe" }));
   expect(await screen.findByText(/binary file \(4\.0 KB\)/)).toBeInTheDocument();
   act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "package.json" }));
   expect(await screen.findByRole("region", { name: "Contents of package.json" })).toBeInTheDocument();

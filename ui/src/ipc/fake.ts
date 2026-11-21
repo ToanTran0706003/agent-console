@@ -2390,7 +2390,7 @@ export class FakeApi implements Api {
     return [...found.values()].sort((a, b) => Number(a.kind === "file") - Number(b.kind === "file") || byName(a.name, b.name));
   }
 
-  /** The core's `files::read_file`: a text file whole, a binary one or one over 1 MB as a refusal that still has its size. */
+  /** The core's `files::read_file`: a text file whole, a picture as its bytes in base64 (S-DT-9), a binary one or one over 1 MB (a picture: 20 MB) as a refusal that still has its size. */
   async filesRead(sessionId: string, path: string): Promise<FileRead> {
     this.log("filesRead", sessionId, path);
     this.sessionById(sessionId);
@@ -2401,6 +2401,7 @@ export class FakeApi implements Api {
       throw new Error(Object.keys(files).some(p => p.startsWith(`${path}/`)) ? `${path} is not a file` : `not found: ${path}`);
     }
     if (typeof file === "string") return { path, size: new TextEncoder().encode(file).length, body: { type: "text", text: file } };
+    if ("image" in file) return { path, size: atob(file.base64).length, body: { type: "image", mime: file.image, data: file.base64 } };
     return { path, size: file.size, body: { type: file.refuse } };
   }
 

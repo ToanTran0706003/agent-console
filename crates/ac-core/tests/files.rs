@@ -1,7 +1,10 @@
 //! The Files tab's reads: entries with Git ignore flags, one file for the viewer, the filter's matches.
 use std::path::Path;
 
-use ac_core::files::{find_files, list_dir, read_file, MAX_FILE_BYTES, MAX_MATCHES};
+use ac_core::agents::b64::b64_encode;
+use ac_core::files::{
+    find_files, list_dir, read_file, MAX_FILE_BYTES, MAX_IMAGE_BYTES, MAX_MATCHES,
+};
 use ac_core::git::run_git;
 use ac_core::model::{FileBody, FileEntry, FileKind};
 use ac_core::testing::{temp_dir, TestRepo};
@@ -254,9 +257,9 @@ fn a_text_file_is_read_whole_and_a_bom_is_not_part_of_it() {
 #[test]
 fn a_file_with_nul_bytes_is_binary_and_one_over_a_megabyte_is_too_large() {
     let r = TestRepo::new();
-    write(&r.path, "logo.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+    write(&r.path, "tool.exe", b"MZ\x90\0\x03\0\0\0");
     assert_eq!(
-        read_file(&r.path, "logo.png").unwrap().body,
+        read_file(&r.path, "tool.exe").unwrap().body,
         FileBody::Binary
     );
     let limit = MAX_FILE_BYTES as usize;
@@ -358,4 +361,212 @@ fn safety_filter_preserves_leading_space_in_first_git_path() {
         find_files(&r.path, "leading").unwrap().paths,
         [" leading.txt"]
     );
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xff\xff?\0\x05\xfe\x02\xfe\xdc\xccY\xe7\0\0\0\0IEND\xaeB`\x82";
+const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9";
+const GIF: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\xff\xff\xff\0\0\0!\xf9\x04\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+const WEBP: &[u8] =
+    b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
+const SVG: &str = "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n";
+const EVIL_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"><script>window.__pwned = 1</script><circle r=\"4\"/></svg>";
+
+fn bmp() -> Vec<u8> {
+    let mut b = b"BM".to_vec();
+    b.extend(30u32.to_le_bytes()); // file size
+    b.extend([0; 4]);
+    b.extend(26u32.to_le_bytes()); // where the pixels start
+    b.extend(12u32.to_le_bytes()); // BITMAPCOREHEADER
+    b.extend([1, 0, 1, 0, 1, 0, 24, 0]); // 1 x 1, one plane, 24 bits
+    b.extend([0xff, 0, 0, 0]);
+    b
+}
+
+fn ico() -> Vec<u8> {
+    let mut b = vec![0, 0, 1, 0, 1, 0]; // one icon
+    b.extend([1, 1, 0, 0, 1, 0, 32, 0]); // 1 x 1, no palette, one plane, 32 bits
+    b.extend(4u32.to_le_bytes());
+    b.extend(22u32.to_le_bytes()); // the data starts right after the entry
+    b.extend([1, 2, 3, 4]);
+    b
+}
+
+fn image(mime: &str, bytes: &[u8]) -> FileBody {
+    FileBody::Image {
+        mime: mime.into(),
+        data: b64_encode(bytes),
+    }
+}
+
+// S-DT-9
+#[test]
+fn a_picture_is_told_by_its_first_bytes_never_by_its_name() {
+    let r = TestRepo::new();
+    for (bytes, mime) in [
+        (PNG.to_vec(), "image/png"),
+        (JPEG.to_vec(), "image/jpeg"),
+        (GIF.to_vec(), "image/gif"),
+        (WEBP.to_vec(), "image/webp"),
+        (bmp(), "image/bmp"),
+        (ico(), "image/x-icon"),
+    ] {
+        // a wrong extension, none, or a different case: the bytes decide
+        for name in ["photo.dat", "NOEXT", "SHOUT.TXT"] {
+            write(&r.path, name, &bytes);
+            let read = read_file(&r.path, name).unwrap();
+            assert_eq!(read.size, bytes.len() as u64, "{mime} as {name}");
+            assert_eq!(read.body, image(mime, &bytes), "{mime} as {name}");
+        }
+    }
+}
+
+// S-DT-9
+#[test]
+fn a_picture_name_without_picture_bytes_is_not_a_picture() {
+    let r = TestRepo::new();
+    write(&r.path, "fake.png", "just some words\n");
+    assert_eq!(
+        read_file(&r.path, "fake.png").unwrap().body,
+        FileBody::Text {
+            text: "just some words\n".into()
+        }
+    );
+    write(&r.path, "blob.jpg", b"\x01\x02\0\x03");
+    assert_eq!(
+        read_file(&r.path, "blob.jpg").unwrap().body,
+        FileBody::Binary
+    );
+    // the magic bytes of a bmp are two letters: the rest of the header has to make sense too
+    write(&r.path, "notes.bmp", b"BM is a short note, not a picture\n");
+    assert!(matches!(
+        read_file(&r.path, "notes.bmp").unwrap().body,
+        FileBody::Text { .. }
+    ));
+    // and a file of zeros that merely starts like an icon directory
+    write(&r.path, "zeros.ico", [0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        read_file(&r.path, "zeros.ico").unwrap().body,
+        FileBody::Binary
+    );
+}
+
+// S-DT-9
+#[test]
+fn an_svg_is_a_picture_by_its_content_and_its_name_and_comes_back_untouched() {
+    let r = TestRepo::new();
+    write(&r.path, "logo.svg", SVG);
+    let read = read_file(&r.path, "logo.svg").unwrap();
+    assert_eq!(read.body, image("image/svg+xml", SVG.as_bytes()));
+    assert_eq!(read.size, SVG.len() as u64);
+    // a script inside it is not removed here: it is never run, because the UI only ever draws the bytes as an <img>
+    write(&r.path, "evil.svg", EVIL_SVG);
+    assert_eq!(
+        read_file(&r.path, "evil.svg").unwrap().body,
+        image("image/svg+xml", EVIL_SVG.as_bytes())
+    );
+    // a byte order mark, blank lines and a comment before the element are fine
+    let framed = format!("\u{feff}\r\n  <!-- made by hand -->\n{SVG}");
+    write(&r.path, "framed.SVG", &framed);
+    assert_eq!(
+        read_file(&r.path, "framed.SVG").unwrap().body,
+        image("image/svg+xml", framed.as_bytes())
+    );
+}
+
+// S-DT-9
+#[test]
+fn svg_markup_in_a_file_that_is_not_named_svg_or_is_not_svg_stays_text() {
+    let r = TestRepo::new();
+    write(&r.path, "page.html", SVG);
+    write(&r.path, "snippet.md", SVG);
+    write(&r.path, "words.svg", "hello, not markup\n");
+    write(
+        &r.path,
+        "doc.svg",
+        "<html><body>no vector here</body></html>",
+    );
+    for name in ["page.html", "snippet.md", "words.svg", "doc.svg"] {
+        assert!(
+            matches!(
+                read_file(&r.path, name).unwrap().body,
+                FileBody::Text { .. }
+            ),
+            "{name}"
+        );
+    }
+}
+
+// S-DT-9
+#[test]
+fn a_picture_up_to_20_mb_is_shown_and_a_bigger_one_is_too_large_with_its_size() {
+    let r = TestRepo::new();
+    let padded = |len: u64| {
+        let mut bytes = PNG.to_vec();
+        bytes.resize(len as usize, 0);
+        bytes
+    };
+    write(&r.path, "exactly.png", padded(MAX_IMAGE_BYTES));
+    let exact = read_file(&r.path, "exactly.png").unwrap();
+    assert_eq!(exact.size, MAX_IMAGE_BYTES);
+    assert!(matches!(exact.body, FileBody::Image { .. }));
+    write(&r.path, "big.png", padded(MAX_IMAGE_BYTES + 1));
+    let big = read_file(&r.path, "big.png").unwrap();
+    assert_eq!(big.body, FileBody::TooLarge);
+    assert_eq!(big.size, MAX_IMAGE_BYTES + 1, "the size is still told");
+    // the 20 MB is for pictures only: a text file keeps its 1 MB, whatever its name
+    write(
+        &r.path,
+        "words.png",
+        vec![b'a'; MAX_FILE_BYTES as usize + 1],
+    );
+    assert_eq!(
+        read_file(&r.path, "words.png").unwrap().body,
+        FileBody::TooLarge
+    );
+}
+
+// S-DT-7, S-DT-9
+#[test]
+fn a_picture_outside_the_folder_is_refused_as_any_other_file_is() {
+    let r = TestRepo::new();
+    let outside = r.dir.path().join("outside");
+    write(&outside, "secret.png", PNG);
+    write(&outside, "secret.svg", EVIL_SVG);
+    write(&r.path, "inside.png", PNG);
+    assert!(matches!(
+        read_file(&r.path, "inside.png").unwrap().body,
+        FileBody::Image { .. }
+    ));
+    let absolute = outside.join("secret.png").to_string_lossy().into_owned();
+    for escape in [
+        "../outside/secret.png",
+        "../outside/secret.svg",
+        "src/../../outside/secret.png",
+        absolute.as_str(),
+        "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
+        "\\\\server\\share\\x.png",
+    ] {
+        let message = read_file(&r.path, escape).unwrap_err().to_string();
+        assert!(message.contains("inside"), "{escape}: {message}");
+    }
+}
+
+// S-DT-7, S-DT-9
+#[cfg(windows)]
+#[test]
+fn a_junction_that_leads_to_a_picture_outside_the_folder_is_refused() {
+    let r = TestRepo::new();
+    let outside = r.dir.path().join("outside");
+    write(&outside, "secret.png", PNG);
+    let made = ac_core::proc::cmd("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(r.path.join("link"))
+        .arg(&outside)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let message = read_file(&r.path, "link/secret.png")
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("inside"), "{message}");
 }

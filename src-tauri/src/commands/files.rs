@@ -24,8 +24,8 @@ pub async fn files_list(
     blocking(move || ac_core::files::list_dir(&folder(&core, &session_id)?, &dir)).await
 }
 
-/// One file of the session's folder for the viewer: its text, or that it is binary or over 1 MB. Rejects a path that leaves
-/// the folder, a folder, and a file that is not there.
+/// One file of the session's folder for the viewer: its text, a picture as base64 (S-DT-9), or that it is binary or too large
+/// (1 MB; a picture 20 MB). Rejects a path that leaves the folder, a folder, and a file that is not there.
 #[tauri::command]
 pub async fn files_read(
     app: AppHandle,

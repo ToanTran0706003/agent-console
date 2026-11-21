@@ -121,8 +121,8 @@ export type Seed = {
   /** Configured ledger file contents by project id (the fake has no filesystem). */
   ledgerFiles?: Record<string, string>;
   /**
-   * The files of a session's folder, for the Files tab (S-DT-4): path (with `/`) to its text, or to a stand-in the viewer
-   * refuses (binary, or over 1 MB) with the size it claims. A session that is not here has an empty folder. Seeded: `s-run`.
+   * The files of a session's folder, for the Files tab (S-DT-4): path (with `/`) to its text, to a picture (S-DT-9), or to a
+   * stand-in the viewer refuses (binary, or over 1 MB) with the size it claims. A session that is not here has an empty folder. Seeded: `s-run`.
    */
   filesBySession: Record<string, Record<string, FakeFile>>;
   /** Paths flagged by Git in the fake's listings; a folder also flags its descendants. */
@@ -236,7 +236,16 @@ function demoDbSeed(): Pick<Seed, "dbConnections" | "dbCatalog"> {
 }
 
 /** A file of the fake's folders: its text, or a stand-in the viewer refuses. */
-export type FakeFile = string | { refuse: "binary" | "too_large"; size: number };
+export type FakeFile =
+  | string
+  | { refuse: "binary" | "too_large"; size: number }
+  /** A picture the viewer draws (S-DT-9): its content type and its bytes in base64, as the core's `files::read_file` sends them. */
+  | { image: string; base64: string };
+
+/** A 64 x 40 PNG with transparent corners, so the viewer's checkerboard shows (181 bytes). */
+const LOGO_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAYAAABOzvzpAAAAfElEQVR42u3QoREDIRRAwSsnDWEoB42mCAxtoCmCNoiKuLg/2H0zr4F9Hkm/Pnmf6CnPq0vuV49cwwMAAAAAAAAAAAAA8A/Q9ome2ry6tH71aDU8AAAAAAAAAAAAAAAAAAB4Aax9oqc1ry6rXz1WDQ8AAAAAAAAAACDp+QJR1eLrXIZ0wQAAAABJRU5ErkJggg==";
+const svgImage = (svg: string): FakeFile => ({ image: "image/svg+xml", base64: btoa(svg) });
 
 const DEFAULT_LEDGER_TEMPLATE = `## {ticket} — {title}
 
@@ -569,10 +578,17 @@ export function defaultSeed(): Seed {
         "node_modules/demo/index.js": "export {};\n",
         "dist/bundle.js": "console.log('demo');\n",
         "package.json": '{\n  "name": "demo-toi-uu-truy-van",\n  "private": true\n}\n',
+        "src/index.ts": "export {};\n",
         "src/queries/orders.sql": "SELECT id, total, delivery_date\nFROM orders\nWHERE delivery_date > now() - interval '30 days'\nORDER BY delivery_date DESC;\n",
         "src/queries/report.sql": "SELECT customer_id, sum(total) AS revenue\nFROM orders\nGROUP BY customer_id;\n",
         "docs/ghi chú truy vấn.md": "# Ghi chú truy vấn\n\nChỉ mục theo ngày giao giúp `ORDER BY` không phải sắp xếp lại.\n",
-        "assets/logo.png": { refuse: "binary", size: 4096 },
+        "assets/logo.png": { image: "image/png", base64: LOGO_PNG },
+        "assets/diagram.svg": svgImage(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><rect x="4" y="4" width="232" height="112" rx="12" fill="none" stroke="#6366f1" stroke-width="4"/><circle cx="60" cy="60" r="28" fill="#6366f1"/><path d="M110 60h96M190 44l16 16-16 16" fill="none" stroke="#6366f1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        ),
+        "assets/icons/svg/home.svg": svgImage('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10H3z" fill="#6366f1"/></svg>'),
+        "assets/icons/svg/folder.svg": svgImage('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="#6366f1"/></svg>'),
+        "assets/app.exe": { refuse: "binary", size: 4096 },
         "data/dump.sql": { refuse: "too_large", size: 5 * 1024 * 1024 },
       },
     },

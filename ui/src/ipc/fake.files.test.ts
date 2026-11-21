@@ -38,7 +38,10 @@ test("filesList gives the folders first, then the files, by name ignoring case, 
     { name: "orders.sql", path: "src/queries/orders.sql", kind: "file", ignored: false },
     { name: "report.sql", path: "src/queries/report.sql", kind: "file", ignored: false },
   ]);
-  expect(await api.filesList(SID, "src")).toEqual([{ name: "queries", path: "src/queries", kind: "dir", ignored: false }]);
+  expect(await api.filesList(SID, "src")).toEqual([
+    { name: "queries", path: "src/queries", kind: "dir", ignored: false },
+    { name: "index.ts", path: "src/index.ts", kind: "file", ignored: false },
+  ]);
   expect(await api.filesList(SID, "src/")).toEqual(await api.filesList(SID, "src"));
   expect(api.calls.filter(c => c.name === "filesList").length).toBe(5);
 });
@@ -63,7 +66,7 @@ test("filesRead gives a text file whole, a binary or a big one as a refusal, and
   expect(text.body).toMatchObject({ type: "text" });
   expect(text.body.type === "text" && text.body.text).toContain("SELECT");
   expect(text.size).toBe(new TextEncoder().encode(text.body.type === "text" ? text.body.text : "").length);
-  expect(await api.filesRead(SID, "assets/logo.png")).toEqual({ path: "assets/logo.png", size: 4096, body: { type: "binary" } });
+  expect(await api.filesRead(SID, "assets/app.exe")).toEqual({ path: "assets/app.exe", size: 4096, body: { type: "binary" } });
   expect(await api.filesRead(SID, "data/dump.sql")).toEqual({ path: "data/dump.sql", size: 5242880, body: { type: "too_large" } });
 });
 
@@ -97,4 +100,29 @@ test("a failure the test asked for rejects the next call, like the core's would"
   api.failNext("filesList", "disk on fire");
   await expect(api.filesList(SID, "")).rejects.toThrow("disk on fire");
   expect((await api.filesList(SID, "")).length).toBeGreaterThan(0);
+});
+
+// S-DT-9
+test("filesRead gives a picture as its content type and its bytes in base64, with the size of the bytes", async () => {
+  const api = new FakeApi();
+  const logo = await api.filesRead(SID, "assets/logo.png");
+  expect(logo.size).toBe(181);
+  expect(logo.body.type).toBe("image");
+  if (logo.body.type !== "image") return;
+  expect(logo.body.mime).toBe("image/png");
+  expect(atob(logo.body.data).slice(0, 8)).toBe("\x89PNG\r\n\x1a\n");
+  const diagram = await api.filesRead(SID, "assets/diagram.svg");
+  expect(diagram.body).toMatchObject({ type: "image", mime: "image/svg+xml" });
+  expect(diagram.body.type === "image" && atob(diagram.body.data)).toMatch(/^<svg /);
+  expect(diagram.size).toBe(diagram.body.type === "image" ? atob(diagram.body.data).length : -1);
+  // and the same refusals as for any file
+  await expect(api.filesRead(SID, "../x.png")).rejects.toThrow("inside");
+});
+
+// S-DT-10
+test("the fake's folder has a chain of folders each holding only the next one, for the merged row", async () => {
+  const api = new FakeApi();
+  expect((await api.filesList(SID, "assets")).map(e => e.name)).toEqual(["icons", "app.exe", "diagram.svg", "logo.png"]);
+  expect((await api.filesList(SID, "assets/icons")).map(e => e.path)).toEqual(["assets/icons/svg"]);
+  expect((await api.filesList(SID, "assets/icons/svg")).map(e => e.name)).toEqual(["folder.svg", "home.svg"]);
 });

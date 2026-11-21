@@ -377,7 +377,7 @@ export interface Api {
    * with `/`. Rejects "Path must stay inside the worktree" for a path that leaves the folder.
    */
   filesList(sessionId: string, dir: string): Promise<FileEntry[]>;
-  /** One file for the viewer: its text, or `binary`, or `too_large` (over 1 MB) with its size. Rejects as `filesList` does, and for a folder or a file that is not there. */
+  /** One file for the viewer: its text, `image` (a picture, base64: S-DT-9), `binary`, or `too_large` (over 1 MB; a picture, over 20 MB) with its size. Rejects as `filesList` does, and for a folder or a file that is not there. */
   filesRead(sessionId: string, path: string): Promise<FileRead>;
   /** The files whose path contains `query` (ignoring case, at most 300, in path order); nothing for a blank query. */
   filesFind(sessionId: string, query: string): Promise<FileMatches>;

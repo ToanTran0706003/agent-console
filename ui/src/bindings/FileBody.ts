@@ -3,4 +3,4 @@
 /**
  * What the file viewer can show of a file: its text, or why it shows none.
  */
-export type FileBody = { "type": "text", text: string, } | { "type": "binary" } | { "type": "too_large" };
+export type FileBody = { "type": "text", text: string, } | { "type": "binary" } | { "type": "too_large" } | { "type": "image", mime: string, data: string, };

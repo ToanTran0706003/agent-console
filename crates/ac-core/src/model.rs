@@ -1172,8 +1172,15 @@ pub enum FileBody {
     },
     /// It has NUL bytes: git's own test for "not text".
     Binary,
-    /// More than 1 MB: not read at all.
+    /// More than 1 MB (an image: more than 20 MB): not read at all.
     TooLarge,
+    /// A picture the viewer draws: png, jpeg, gif, webp, bmp, ico or svg, told by its first bytes (an svg also by its
+    /// name), at most 20 MB. `data` is the file's own bytes in base64 and `mime` one of a fixed set; the UI shows it as an
+    /// `<img>` only, so nothing in an svg can run.
+    Image {
+        mime: String,
+        data: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
