@@ -95,6 +95,8 @@ export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
+  lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
+  lostDismiss(sessionIds: string[]): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
