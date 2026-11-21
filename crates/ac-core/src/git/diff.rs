@@ -107,7 +107,7 @@ pub fn diff_file_with_runner(
         "#;
         let (program, argv) =
             runner.host_argv(worktree, "sh", &["-c", UNTRACKED_DIFF, "sh", path])?;
-        super::Runner::capture_allow_codes(&program, &argv, &[0, 1])
+        runner.capture_allow_codes(&program, &argv, &[0, 1])
     }
 }
 

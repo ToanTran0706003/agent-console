@@ -210,9 +210,9 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-10 | **ACCEPTED GAP**: Accepted gap: planned in M13-T18 |
 | S-UB-11 | **ACCEPTED GAP**: Accepted gap: planned in M13-T17 |
 | S-UB-12 | **ACCEPTED GAP**: Accepted gap: planned in M13-T11 |
-| S-UB-13 | **ACCEPTED GAP**: Accepted gap: planned in M13-T12 |
+| S-UB-13 | crates/ac-core/src/hosts/gate.rs::gate_caps_four_per_host<br>crates/ac-core/src/hosts/gate.rs::user_action_jumps_background<br>crates/ac-core/src/hosts/gate.rs::stale_background_is_skipped<br>crates/ac-core/src/hosts/gate.rs::hosts_are_independent<br>crates/ac-core/src/hosts/gate.rs::attach_not_counted<br>crates/ac-core/src/hosts/gate.rs::every_remote_one_shot_goes_through_the_gate |
 | S-UB-14 | **ACCEPTED GAP**: Accepted gap: planned in M13-T19 |
-| S-UB-15 | **ACCEPTED GAP**: Accepted gap: planned in M13-T26 |
+| S-UB-15 | crates/ac-core/src/hosts/gate.rs::ops_log_has_no_free_text |
 
 ## Accepted gaps
 
@@ -264,9 +264,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-10: Accepted gap: planned in M13-T18
 - S-UB-11: Accepted gap: planned in M13-T17
 - S-UB-12: Accepted gap: planned in M13-T11
-- S-UB-13: Accepted gap: planned in M13-T12
 - S-UB-14: Accepted gap: planned in M13-T19
-- S-UB-15: Accepted gap: planned in M13-T26
 
 ## Checked by hand
 
