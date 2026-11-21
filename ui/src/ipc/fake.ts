@@ -281,6 +281,16 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
+    this.log("lostList");
+    return structuredClone(this.seed.lostEntries).sort((a, b) =>
+      a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
+  }
+
+  async lostDismiss(sessionIds: string[]): Promise<void> {
+    this.log("lostDismiss", sessionIds);
+    this.seed.lostEntries = this.seed.lostEntries.filter(e => !sessionIds.includes(e.sessionId));
+  }
   readonly monitorLeases = new Map<string, number>();
 
   async monitorSnapshot(): Promise<HostSnapshot[]> {

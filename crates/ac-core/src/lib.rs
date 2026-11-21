@@ -29,6 +29,7 @@ pub mod power;
 pub mod proc;
 pub mod projects;
 pub mod pty;
+pub mod recovery;
 pub mod session_index;
 pub mod sessions;
 pub mod settings;
@@ -69,6 +70,7 @@ use usage::UsageTracker;
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
+    recovery: OnceLock<recovery::RecoveryService>,
     monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
     /// The CPU total of each job at the last `monitor_sessions` call that measured it, and the percent it showed.
     session_cpu: Mutex<monitor::CpuMarks>,
@@ -97,6 +99,10 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn recovery(&self) -> &recovery::RecoveryService {
+        self.recovery
+            .get_or_init(|| recovery::RecoveryService::new(self.db.clone()))
+    }
     /// Starts the sampler only when monitoring is first used. Its callbacks own service Arcs,
     /// never Core or its initialization lock, so joining the sampler cannot deadlock on Core.
     pub fn monitor(&self) -> Result<&monitor::service::MonitorService> {
@@ -366,6 +372,7 @@ impl Core {
             pty.clone(),
         );
         let core = Core {
+            recovery: OnceLock::new(),
             monitor: OnceLock::new(),
             session_cpu: Mutex::new(Default::default()),
             cleanup,

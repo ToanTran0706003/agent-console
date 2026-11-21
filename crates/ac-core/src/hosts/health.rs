@@ -166,7 +166,21 @@ pub fn read_now(host: &Host) -> Result<Option<HostHealth>> {
 }
 
 pub(crate) fn save_read(db: &crate::db::Db, host: &Host, health: &HostHealth) -> Result<()> {
+    use rusqlite::OptionalExtension;
+    let previous: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT boot_id FROM host_boots WHERE host_id=?1",
+            [&host.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let now = super::boot::BootId::from_health(host.kind, Some(health));
     super::boot::save_host_read(db, host, health)?;
+    if previous.as_deref() != Some(now.to_string().as_str()) {
+        crate::recovery::RecoveryService::new(std::sync::Arc::new(db.clone()))
+            .detect_host(host, &now)?;
+    }
     Ok(())
 }
 

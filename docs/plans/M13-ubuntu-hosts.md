@@ -504,7 +504,7 @@ lost_dismiss(session_ids: Vec<String>) -> ();
   `has-session` per owned remote session on a running host, through the gate as `Background`. A stopped distro is judged
   without being started.
 
-- [ ] **Failing tests** (`// S-UB-2`):
+- [x] **Failing tests** (`// S-UB-2`):
   - `lost_needs_missing_tmux_and_changed_boot`;
   - `same_boot_missing_tmux_is_ended_not_lost`;
   - `unknown_boot_never_lost`;
@@ -513,7 +513,7 @@ lost_dismiss(session_ids: Vec<String>) -> ();
   - `dismissed_stays_dismissed_for_that_boot`;
   - `startup_detection_runs_has_session_only_on_running_hosts`;
   - `fake_lost_list_and_dismiss` (`ui/src/ipc/fake.recovery.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery startup_detection_runs_has_session_only_on_running_hosts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery startup_detection_runs_has_session_only_on_running_hosts`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 ### Task M13-T07 (R): The right conversation: finder and resume argv

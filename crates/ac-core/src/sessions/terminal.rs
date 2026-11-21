@@ -1235,6 +1235,7 @@ impl TerminalRuntime {
             return Err(remote_refused());
         }
         let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
+        reporter.detect_remote_loss(&context.host)?;
         self.start_remote_locked(&session, &context, false)
     }
 

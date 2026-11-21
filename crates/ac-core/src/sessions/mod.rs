@@ -79,6 +79,9 @@ impl RuntimeReporter for SessionService {
         }
         queries::set_boot_id(&self.db.conn(), id, &boot)
     }
+    fn detect_remote_loss(&self, host: &crate::model::Host) -> Result<()> {
+        crate::recovery::RecoveryService::new(self.db.clone()).reconnect(host)
+    }
     fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
         Ok(self.db.host_operation(id))
     }
@@ -692,6 +695,9 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
+        if self.runtime.supports_remote_terminal() {
+            hooks::lifecycle::detect_remote_startup(&self.db)?;
+        }
         let (mut changed, resume) =
             hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())?;
         if self.settings.get()?.worktree.auto_resume_on_restart {

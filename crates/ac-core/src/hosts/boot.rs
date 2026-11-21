@@ -100,6 +100,17 @@ fn parse_windows_boot_part(text: &str) -> Option<String> {
 }
 
 impl BootId {
+    pub fn parse_stored(text: &str) -> Self {
+        let Some((windows, linux)) = text.split_once('/') else {
+            return Self::default();
+        };
+        let part = |s: &str| (!s.is_empty() && s != "-").then(|| s.to_owned());
+        Self {
+            windows: part(windows),
+            linux: part(linux),
+        }
+    }
+
     pub(crate) fn from_health(kind: HostKind, health: Option<&super::health::HostHealth>) -> Self {
         Self {
             windows: (kind == HostKind::Wsl).then(windows_boot_part).flatten(),
@@ -127,6 +138,19 @@ pub(crate) fn save_host_read(
 mod tests {
     use super::*;
     const LINUX: &str = "01234567-89ab-cdef-0123-456789abcdef";
+    // S-UB-2
+    #[test]
+    fn stored_boot_round_trips_missing_parts() {
+        for text in [
+            "17/-",
+            "-/-",
+            "-/01234567-89ab-cdef-0123-456789abcdef",
+            "17/01234567-89ab-cdef-0123-456789abcdef",
+        ] {
+            assert_eq!(BootId::parse_stored(text).to_string(), text);
+        }
+        assert_eq!(BootId::parse_stored("old-local-marker"), BootId::default());
+    }
     fn boot(windows: Option<&str>, linux: Option<&str>) -> BootId {
         BootId {
             windows: windows.map(str::to_owned),

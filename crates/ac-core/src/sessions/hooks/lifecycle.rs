@@ -50,6 +50,10 @@ pub(crate) fn recover_after_restart(
     recover_after_restart_with_boot_marker(db, sink, windows_boot_marker)
 }
 
+pub(crate) fn detect_remote_startup(db: &Db) -> Result<()> {
+    crate::recovery::RecoveryService::new(std::sync::Arc::new(db.clone())).startup()
+}
+
 /// Injectable boot reader: no global test state, and no T05 module dependency.
 fn recover_after_restart_with_boot_marker(
     db: &Db,

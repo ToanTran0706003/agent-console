@@ -9,6 +9,9 @@ pub struct RemoteTerminalContext {
 }
 
 pub trait RuntimeReporter: Send + Sync {
+    fn detect_remote_loss(&self, _host: &Host) -> Result<()> {
+        Ok(())
+    }
     fn record_remote_boot(
         &self,
         _id: &str,

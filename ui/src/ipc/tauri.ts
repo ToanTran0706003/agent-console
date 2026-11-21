@@ -76,6 +76,12 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
+    return invoke("lost_list");
+  }
+  lostDismiss(sessionIds: string[]): Promise<void> {
+    return invoke("lost_dismiss", { sessionIds });
+  }
   teamView(leadId: string): Promise<TeamView> {
     return invoke<TeamView>("team_view", { leadId });
   }
