@@ -602,14 +602,14 @@ task included); `kind = message` holds one message for `worker_id`, with the id 
 the same step as the in-memory change and deleted when the worker starts or the message is delivered. The caps are those of
 S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
-- [ ] **Failing tests** (`// S-UB-5`):
+- [x] **Failing tests** (`// S-UB-5`):
   - `queue_written_through`;
   - `messages_written_through_and_cleared_on_delivery`;
   - `restart_keeps_pending_and_starts_nothing` (a restart of the core: rows kept, no worker started, no message sent;
     S-TEAM-10 still holds);
   - `pending_caps_unchanged`;
   - `team_stop_reason_reboot_vs_app_stop`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- queue_written_through messages_written_through_and_cleared_on_delivery restart_keeps_pending_and_starts_nothing pending_caps_unchanged team_stop_reason_reboot_vs_app_stop`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- queue_written_through messages_written_through_and_cleared_on_delivery restart_keeps_pending_and_starts_nothing pending_caps_unchanged team_stop_reason_reboot_vs_app_stop`;
   `npm run check`.
 
 **Review:** data loss: a row is deleted only after the start or the delivery succeeded.
