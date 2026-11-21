@@ -26,8 +26,9 @@ impl Db {
         Db::init(Connection::open_in_memory()?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn open_at_version(path: &Path, version: usize) -> Db {
+    #[cfg(any(test, feature = "testing"))]
+    #[doc(hidden)]
+    pub fn open_at_version(path: &Path, version: usize) -> Db {
         let mut conn = Connection::open(path).unwrap();
         migrations().to_version(&mut conn, version).unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
@@ -108,6 +109,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0019_hosts_remote.sql")),
         M::up(include_str!("migrations/0020_meeting.sql")),
         M::up(include_str!("migrations/0021_repo_hosts.sql")),
+        M::up(include_str!("migrations/0022_ubuntu_hosts.sql")),
     ])
 }
 
