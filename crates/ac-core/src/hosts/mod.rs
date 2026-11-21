@@ -1,3 +1,4 @@
+pub mod boot;
 pub mod exec;
 pub mod gate;
 pub mod health;

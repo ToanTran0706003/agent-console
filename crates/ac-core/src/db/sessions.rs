@@ -149,6 +149,18 @@ pub(crate) fn worktree_remote_repo(conn: &Connection, id: &str) -> Result<Option
     )?)
 }
 
+pub(crate) fn set_boot_id(
+    conn: &Connection,
+    id: &str,
+    boot: &crate::hosts::boot::BootId,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE sessions SET boot_id = ?2 WHERE id = ?1",
+        params![id, boot.to_string()],
+    )?;
+    Ok(())
+}
+
 /// Stores the permission mode (S-PM-1) and nothing else of the session.
 pub(crate) fn set_permission_mode(conn: &Connection, id: &str, mode: PermissionMode) -> Result<()> {
     let changed = conn.execute(

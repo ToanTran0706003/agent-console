@@ -198,7 +198,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-MEET-16 | **ACCEPTED GAP**: Accepted gap: planned in M12-T13 |
 | S-MEET-17 | **ACCEPTED GAP**: Accepted gap: planned in M12-T09 |
 | S-MEET-18 | crates/ac-core/tests/meeting_evidence.rs::limits_reject_before_any_copy<br>crates/ac-core/tests/meeting_messages.rs::oversize_text_is_refused_before_storing<br>crates/ac-core/tests/meeting_rounds.rs::round_limit_ceiling_holds_even_with_an_extra_request<br>crates/ac-core/tests/meeting_storage.rs::size_limits_count_utf8_bytes_and_never_split_a_character |
-| S-UB-1 | **ACCEPTED GAP**: Accepted gap: planned in M13-T05 |
+| S-UB-1 | crates/ac-core/src/hosts/boot.rs::combined_boot_id_format<br>crates/ac-core/src/hosts/boot.rs::verdict_table<br>crates/ac-core/src/hosts/boot.rs::boot_id_must_be_uuid<br>crates/ac-core/src/hosts/boot.rs::verdict_ignores_read_times<br>crates/ac-core/src/hosts/boot.rs::registry_boot_counter_is_decimal<br>crates/ac-core/src/hosts/health.rs::host_boot_saved_on_read<br>crates/ac-core/src/sessions/terminal.rs::session_boot_recorded_on_attach |
 | S-UB-2 | **ACCEPTED GAP**: Accepted gap: planned in M13-T06 |
 | S-UB-3 | **ACCEPTED GAP**: Accepted gap: planned in M13-T08 |
 | S-UB-4 | **ACCEPTED GAP**: Accepted gap: planned in M13-T07 |
@@ -252,7 +252,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-MEET-16: Accepted gap: planned in M12-T13
 - S-MEET-17: Accepted gap: planned in M12-T09
 - S-MEET-18: Accepted gap: planned in M12-T02
-- S-UB-1: Accepted gap: planned in M13-T05
 - S-UB-2: Accepted gap: planned in M13-T06
 - S-UB-3: Accepted gap: planned in M13-T08
 - S-UB-4: Accepted gap: planned in M13-T07

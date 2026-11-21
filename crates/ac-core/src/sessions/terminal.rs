@@ -241,12 +241,27 @@ exec sh -c "$@"
     Ok((program, args))
 }
 
-fn remote_has(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
+fn remote_has(
+    context: &RemoteTerminalContext,
+    session: &Session,
+    seen: &dyn Fn() -> Result<()>,
+) -> Result<bool> {
     let (has_program, has_args) = guarded_remote_argv(context, session, RemoteTerminalAction::Has)?;
     // The guarded invocation fails closed (97) before tmux for invalid or inaccessible paths.
     let (output, code) = remote_capture(&context.host.id, &has_program, &has_args)?;
+    remote_has_result(output, code, seen)
+}
+
+fn remote_has_result(
+    output: crate::proc::Captured,
+    code: Option<i32>,
+    seen: &dyn Fn() -> Result<()>,
+) -> Result<bool> {
     match code {
-        Some(0) => Ok(true),
+        Some(0) => {
+            seen()?;
+            Ok(true)
+        }
         Some(1)
             if output.stderr.starts_with("can't find session:")
                 || output.stderr.starts_with("no server running on ")
@@ -260,6 +275,16 @@ fn remote_has(context: &RemoteTerminalContext, session: &Session) -> Result<bool
         }
         _ => Err(remote_refused()),
     }
+}
+
+fn record_remote_seen(
+    reporter: &dyn RuntimeReporter,
+    session: &Session,
+    host: &Host,
+    read: impl FnOnce(&Host) -> Result<Option<crate::hosts::health::HostHealth>>,
+) -> Result<()> {
+    let health = read(host).ok().flatten();
+    reporter.record_remote_boot(&session.id, host, health.as_ref())
 }
 
 fn remote_server_empty(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
@@ -1176,6 +1201,16 @@ impl TerminalRuntime {
         }
     }
 
+    fn record_remote_boot(&self, session: &Session, context: &RemoteTerminalContext) -> Result<()> {
+        let reporter = self.reporter().ok_or_else(remote_refused)?;
+        record_remote_seen(
+            reporter.as_ref(),
+            session,
+            &context.host,
+            crate::hosts::health::read_now,
+        )
+    }
+
     fn remote_context(&self, session: &Session) -> Result<Option<RemoteTerminalContext>> {
         self.reporter()
             .map(|r| r.remote_terminal(session))
@@ -1300,7 +1335,10 @@ impl TerminalRuntime {
             if code != Some(0) {
                 return Err(remote_refused());
             }
-        } else if !remote_has(context, session)? {
+            self.record_remote_boot(session, context)?;
+        } else if !remote_has(context, session, &|| {
+            self.record_remote_boot(session, context)
+        })? {
             validate()?;
             if !remote_server_empty(context, session)? {
                 return Err(remote_refused());
@@ -1394,6 +1432,7 @@ impl TerminalRuntime {
                 );
             }
         } else if let Some(r) = self.reporter() {
+            self.record_remote_boot(session, context)?;
             r.report(&session.id, StateInput::Spawned);
         }
         result
@@ -1716,7 +1755,9 @@ impl TerminalRuntime {
                             StateInput::RemoteEnded(SessionState::Disconnected),
                         );
                     } else {
-                        if remote_has(&context, &session)? {
+                        if remote_has(&context, &session, &|| {
+                            self.record_remote_boot(&session, &context)
+                        })? {
                             if self
                                 .shutting_down
                                 .load(std::sync::atomic::Ordering::Acquire)
@@ -1729,7 +1770,11 @@ impl TerminalRuntime {
                                 RemoteTerminalAction::Kill,
                             )?;
                             let (_, code) = remote_capture(&context.host.id, &program, &args)?;
-                            if code != Some(0) || remote_has(&context, &session)? {
+                            if code != Some(0)
+                                || remote_has(&context, &session, &|| {
+                                    self.record_remote_boot(&session, &context)
+                                })?
+                            {
                                 return Err(remote_refused());
                             }
                         }
@@ -2080,6 +2125,80 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-UB-1
+    #[test]
+    fn session_boot_recorded_on_attach() {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id, kind, name, target, enabled) VALUES ('ssh:demo', 'ssh', 'Demo', 'demo', 1);
+            INSERT INTO projects(id, name, root_path, kind, color, created_at) VALUES ('p', 'Demo', 'C:/demo', 'folder', 'red', 'now');").unwrap();
+        let sink = crate::events::RecordingSink::new();
+        let reporter = crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+            Arc::new(SettingsService::new(db.clone(), sink.clone())),
+            Arc::new(crate::projects::ProjectService::new(db.clone(), sink)),
+        );
+        let host = crate::hosts::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let mut session = mk_session("demo", SessionMode::Terminal);
+        session.project_id = "p".into();
+        session.host_id = host.id.clone();
+        crate::db::sessions::insert(&mut db.conn(), &session, None, None).unwrap();
+        let mut health = crate::hosts::health::parse_health(include_str!(
+            "../../../../fixtures/protocol/ubuntu/health-2404.txt"
+        ))
+        .unwrap();
+        let seen = std::cell::Cell::new(0);
+        let record = || {
+            record_remote_seen(reporter.as_ref(), &session, &host, |_| {
+                seen.set(seen.get() + 1);
+                Ok(Some(health.clone()))
+            })
+        };
+        record().unwrap(); // successful remote create
+        let saved = || {
+            db.conn()
+                .query_row::<Option<String>, _, _>(
+                    "SELECT boot_id FROM sessions WHERE id = 'demo'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        let expected = format!("-/{}", health.boot_id.as_deref().unwrap());
+        assert_eq!(saved().as_deref(), Some(expected.as_str()));
+        db.conn()
+            .execute("UPDATE sessions SET boot_id = NULL WHERE id = 'demo'", [])
+            .unwrap();
+        record().unwrap(); // successful interactive attach
+        assert_eq!(saved().as_deref(), Some(expected.as_str()));
+        let output = |stderr: &str| crate::proc::Captured {
+            stdout: String::new(),
+            stderr: stderr.into(),
+            success: stderr.is_empty(),
+        };
+        db.conn()
+            .execute("UPDATE sessions SET boot_id = NULL WHERE id = 'demo'", [])
+            .unwrap();
+        assert!(remote_has_result(output(""), Some(0), &record).unwrap());
+        assert_eq!(seen.get(), 3, "has-session 0 must record the boot");
+        assert_eq!(saved().as_deref(), Some(expected.as_str()));
+        assert!(!remote_has_result(output("can't find session: demo"), Some(1), &record).unwrap());
+        assert_eq!(seen.get(), 3, "has-session 1 must not record a boot");
+        assert_eq!(saved().as_deref(), Some(expected.as_str()));
+        health.boot_id = Some("fedcba98-7654-3210-fedc-ba9876543210".into());
+        record_remote_seen(reporter.as_ref(), &session, &host, |_| {
+            Ok(Some(health.clone()))
+        })
+        .unwrap();
+        assert_eq!(
+            saved().as_deref(),
+            Some("-/fedcba98-7654-3210-fedc-ba9876543210")
+        );
+    }
 
     // S-UB-13
     #[test]
