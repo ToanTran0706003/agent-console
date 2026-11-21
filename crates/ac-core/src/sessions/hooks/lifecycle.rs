@@ -5,9 +5,57 @@ use crate::ids::now_rfc3339;
 use crate::model::{Session, SessionMode, SessionState, TeamRole, TranscriptItem};
 use crate::Result;
 
+/// T05 plugs `hosts::boot::windows_boot_part` into this local-only seam.
+/// Until then an unreadable marker is Unknown, never evidence of a reboot.
+pub(crate) fn windows_boot_marker() -> Option<String> {
+    None
+}
+
+pub(crate) fn record_team_stop(
+    conn: &rusqlite::Connection,
+    id: &str,
+    boot_marker: fn() -> Option<String>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE sessions SET lost_reason=CASE
+             WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2 THEN 'host_rebooted'
+             ELSE 'app_stopped' END, lost_dismissed=0
+         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
+        rusqlite::params![id, boot_marker()],
+    )?;
+    clear_team_live(conn, id)?;
+    Ok(())
+}
+
+pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM settings WHERE key='team.live:' || ?1", [id])?;
+    Ok(())
+}
+
+pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    // Internal durable launch marker: WaitingInput does not tell us whether a
+    // chat process was still live when the app died. Explicit ends remove it.
+    conn.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'team.live:' || id,'true' FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'", [id])?;
+    conn.execute(
+        "UPDATE sessions SET boot_id=?2, lost_reason=NULL, lost_boot_id=NULL, lost_dismissed=0
+         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
+        rusqlite::params![id, windows_boot_marker()],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn recover_after_restart(
     db: &Db,
     sink: &dyn EventSink,
+) -> Result<(Vec<Session>, Vec<String>)> {
+    recover_after_restart_with_boot_marker(db, sink, windows_boot_marker)
+}
+
+/// Injectable boot reader: no global test state, and no T05 module dependency.
+fn recover_after_restart_with_boot_marker(
+    db: &Db,
+    sink: &dyn EventSink,
+    boot_marker: fn() -> Option<String>,
 ) -> Result<(Vec<Session>, Vec<String>)> {
     let (changed, resume, notices) = {
         let mut conn = db.conn();
@@ -22,6 +70,28 @@ pub(crate) fn recover_after_restart(
                 && session.state == SessionState::Working
             {
                 resume.push(session.id.clone());
+            }
+            // Recheck a deliberate app stop too: the computer may have rebooted
+            // between shutdown and this open, while its state was already Sleeping.
+            if session.team.is_some()
+                && (matches!(
+                    session.state,
+                    SessionState::Starting | SessionState::Working | SessionState::NeedsPermission
+                ) || tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.live:' || ?1)",
+                    [&session.id],
+                    |r| r.get::<_, bool>(0),
+                )? || (session.mode == SessionMode::Terminal
+                    && session.state == SessionState::WaitingInput)
+                    || tx
+                        .query_row(
+                            "SELECT lost_reason='app_stopped' FROM sessions WHERE id=?1",
+                            [&session.id],
+                            |r| r.get::<_, Option<bool>>(0),
+                        )?
+                        .unwrap_or(false))
+            {
+                record_team_stop(&tx, &session.id, boot_marker)?;
             }
             let state = match (&session.mode, &session.state) {
                 (
@@ -204,6 +274,123 @@ mod tests {
 
     #[derive(Default)]
     struct LaunchProbe(Mutex<Vec<String>>);
+
+    // S-UB-5
+    #[test]
+    fn team_stop_reason_reboot_vs_app_stop() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','.','folder','blue','now');
+            INSERT INTO hosts(id,kind,name) VALUES ('local','local','Local');
+            INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,team_role,created_at,updated_at,boot_id) VALUES
+            ('lead','p','local','lead','otter','claude','chat','working','lead','now','now','boot-a');").unwrap();
+        super::recover_after_restart(&db, RecordingSink::new().as_ref()).unwrap();
+        let reason: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT lost_reason FROM sessions WHERE id='lead'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason.as_deref(), Some("app_stopped"));
+        // A live chat member can be idle when the app dies. Its durable launch
+        // marker, rather than WaitingInput alone, distinguishes it from a stop.
+        for role in ["lead", "worker"] {
+            super::record_team_boot(&db.conn(), "lead").unwrap();
+            db.conn().execute("UPDATE sessions SET state='waiting_input', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
+            super::recover_after_restart_with_boot_marker(
+                &db,
+                RecordingSink::new().as_ref(),
+                || Some("boot-b".into()),
+            )
+            .unwrap();
+            let reason: Option<String> = db
+                .conn()
+                .query_row(
+                    "SELECT lost_reason FROM sessions WHERE id='lead'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(reason.as_deref(), Some("host_rebooted"), "idle chat {role}");
+        }
+        // An idle-looking member deliberately ended earlier has no live marker.
+        super::record_team_boot(&db.conn(), "lead").unwrap();
+        super::clear_team_live(&db.conn(), "lead").unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input', lost_reason=NULL WHERE id='lead'",
+                [],
+            )
+            .unwrap();
+        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
+            Some("boot-b".into())
+        })
+        .unwrap();
+        let reason: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT lost_reason FROM sessions WHERE id='lead'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason, None);
+        for (marker, expected) in [
+            (
+                (|| Some("boot-a".to_owned())) as fn() -> Option<String>,
+                "app_stopped",
+            ),
+            (
+                (|| Some("boot-b".to_owned())) as fn() -> Option<String>,
+                "host_rebooted",
+            ),
+            ((|| None) as fn() -> Option<String>, "app_stopped"),
+        ] {
+            for role in ["lead", "worker"] {
+                db.conn().execute("UPDATE sessions SET state='working', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
+                let (_, resume) = super::recover_after_restart_with_boot_marker(
+                    &db,
+                    RecordingSink::new().as_ref(),
+                    marker,
+                )
+                .unwrap();
+                // S-TEAM-10 as before M13: a working chat lead resumes, a worker never does.
+                let resumed: &[&str] = if role == "lead" { &["lead"] } else { &[] };
+                assert_eq!(resume, resumed, "auto-resume of a working chat {role}");
+                let reason: String = db
+                    .conn()
+                    .query_row(
+                        "SELECT lost_reason FROM sessions WHERE id='lead'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(reason, expected, "{role}");
+            }
+        }
+        // A graceful app exit already put the member to sleep; a subsequent
+        // reboot still changes its reason when the core opens again.
+        db.conn()
+            .execute(
+                "UPDATE sessions SET state='sleeping', lost_reason='app_stopped' WHERE id='lead'",
+                [],
+            )
+            .unwrap();
+        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
+            Some("boot-b".into())
+        })
+        .unwrap();
+        let reason: String = db
+            .conn()
+            .query_row(
+                "SELECT lost_reason FROM sessions WHERE id='lead'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason, "host_rebooted");
+    }
 
     impl SessionRuntime for LaunchProbe {
         fn start(&self, session: &Session) -> Result<()> {

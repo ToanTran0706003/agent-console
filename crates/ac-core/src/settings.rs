@@ -61,6 +61,10 @@ impl SettingsService {
         let defaults = to_map(&Settings::default())?;
         let mut map = defaults.clone();
         for (key, raw) in self.stored()? {
+            // Durable process markers are internal recovery data, not user settings.
+            if key.starts_with("team.live:") {
+                continue;
+            }
             if !defaults.contains_key(&key) {
                 tracing::warn!("ignoring unknown setting {key:?}");
                 continue;

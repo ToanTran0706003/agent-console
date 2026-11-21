@@ -690,7 +690,7 @@ impl ChatRuntime {
             None,
             &mut |_| Ok(()),
         )?;
-        self.queue.remove(id, queued_id)?;
+        self.queue.delivered(id, queued_id)?;
         self.emit_queue(id)
     }
 
@@ -822,7 +822,7 @@ impl ChatRuntime {
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
-                        runtime.queue.remove(&id, &message.id)?;
+                        runtime.queue.delivered(&id, &message.id)?;
                         runtime.emit_queue(&id)?;
                     }
                 }
@@ -1019,6 +1019,7 @@ impl ChatRuntime {
                 Ok(())
             }
             Err(error) => {
+                super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), &session.id)?;
                 agent
                     .state
                     .lock()
@@ -1047,6 +1048,12 @@ impl ChatRuntime {
         let agent = self.agent(id);
         let pending = {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let sessions = self.sessions()?;
+            if state.active && self.shutting_down.load(Ordering::Acquire) {
+                sessions.record_team_stop(id)?;
+            } else {
+                super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), id)?;
+            }
             state.active = false;
             self.cancel_pending(id)
         };
@@ -1142,6 +1149,11 @@ impl ChatRuntime {
     fn sleep_locked(&self, id: &str) -> Result<Session> {
         let agent = self.agent(id);
         let sessions = self.sessions()?;
+        if sessions.get(id)?.team == Some(TeamRole::Lead) {
+            if let Some(team) = self.team() {
+                team.user_stopped_lead(id)?;
+            }
+        }
         {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.active = false;
@@ -1638,6 +1650,18 @@ mod tests {
         failed: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
+    impl ChatRuntime {
+        pub(crate) fn test_successful_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: true,
+                messages: messages.clone(),
+            }));
+            messages
+        }
+    }
     impl AgentHandle for FailingHandle {
         fn send(&mut self, text: &str, _: &[String]) -> Result<()> {
             self.messages.lock().unwrap().push(text.into());
@@ -1664,6 +1688,72 @@ mod tests {
             Ok(ModeChange::Applied)
         }
         fn shutdown(&mut self) {}
+    }
+
+    // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
+    // S-UB-5
+    #[test]
+    fn team_message_delivery_acknowledges_only_success() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let agent = core.chat.agent(&worker.id);
+        agent.state.lock().unwrap().active = true;
+        let messages = Arc::new(Mutex::new(Vec::new()));
+        *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+            failed: false,
+            messages: messages.clone(),
+        }));
+        let message = core.queue.push(&worker.id, "Next task.", &[]).unwrap();
+        let count = || {
+            core.db
+                .conn()
+                .query_row(
+                    "SELECT count(*) FROM team_pending WHERE id=?1",
+                    [&message.id],
+                    |r| r.get::<_, u32>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(count(), 1);
+        assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
+        assert_eq!(count(), 1);
+        assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
+        core.chat.queue_send_now(&worker.id, &message.id).unwrap();
+        assert_eq!(count(), 0);
+        assert!(core.queue.list(&worker.id).unwrap().is_empty());
+        assert_eq!(*messages.lock().unwrap(), ["Next task.", "Next task."]);
     }
 
     // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
