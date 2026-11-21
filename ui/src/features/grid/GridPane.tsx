@@ -15,6 +15,8 @@ import "../sidebar/cards.css";
 import "./grid.css";
 
 /** The agent's last words for a three-line preview: the marks of markdown (code fences, backticks, bold) are noise at this size. */
+const LIVE: ReadonlySet<Session["state"]> = new Set(["starting", "working", "needs_permission", "waiting_input"]);
+
 const plain = (markdown: string) => markdown.replace(/```[\w-]*/g, "").replace(/`|\*\*/g, "");
 
 /**
@@ -41,6 +43,8 @@ export function GridPane(props: {
   const pending = peek?.pending_permission ?? null;
   // a terminal session runs the agent in its PTY and a blank one has none: there is no chat to answer
   const chat = s.mode === "chat" && s.agent !== "blank";
+  // a terminal whose program runs takes the line as keystrokes; asleep or exited it has no PTY, so it is opened instead
+  const typeable = chat || LIVE.has(s.state);
   const visual = statusVisual(s);
   // asleep with nothing unread: nothing to read or answer, so the pane is its title, its state and the reply box (S-SV-1)
   const quiet = s.state === "sleeping" && !s.unread && !pending;
@@ -52,8 +56,12 @@ export function GridPane(props: {
     sending.current = true;
     setText("");
     try {
-      const outcome = await api.sessionSend(s.id, body, [], steer);
-      if (outcome.type === "queued") flash(t("grid.queued"));
+      if (chat) {
+        const outcome = await api.sessionSend(s.id, body, [], steer);
+        if (outcome.type === "queued") flash(t("grid.queued"));
+      } else {
+        await api.ptyWrite(s.id, body + "\r"); // the line and its Enter, as if typed in the terminal
+      }
     } catch (e) {
       setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
       flash(errorText(e));
@@ -119,13 +127,13 @@ export function GridPane(props: {
             </button>
           </div>
         ) : null}
-        {chat ? <input
+        {typeable ? <input
           ref={inputRef}
           className="input input-compact gp-reply"
           type="text"
           value={text}
           aria-label={t("grid.replyTo", { title: s.title })}
-          placeholder={t("grid.reply")}
+          placeholder={t(chat ? "grid.reply" : "grid.typeTerminal")}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={onSelect}

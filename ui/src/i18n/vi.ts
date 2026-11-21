@@ -369,6 +369,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "grid.reply": "Trả lời…",
   "grid.replyTo": "Trả lời {title}",
   "grid.openTerminal": "Mở terminal",
+  "grid.typeTerminal": "Gõ vào terminal…",
   "grid.queued": "Đã xếp hàng, gửi khi agent xong lượt",
   "grid.empty": "Không có phiên nào ở nhóm này.",
   "terminal.exited": "Tiến trình đã thoát",
