@@ -25,23 +25,16 @@ html[data-bg="on"][data-bg-blur="on"] .app-bg {
   filter: blur(var(--bg-blur-radius));
 }
 
-html[data-bg="on"] :is(.titlebar > .brand, .titlebar > .tb-right, .statusbar > .slot, .sidebar > .side-scroll, .sidebar > .side-bottom, .settings-sidebar) { background: var(--bg-panel-shell); }
+html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar, .settings-sidebar) { background: var(--bg-panel-shell); }
 html[data-bg="on"] :is(.main, .settings-main) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] :is(.details) { background: var(--bg-panel-card); }
-html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell, .titlebar, .sidebar, .statusbar) { background: transparent; }
+html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell) { background: transparent; }
 html[data-bg="on"] .main:has(> .chat-column) { background: transparent; }
 html[data-bg="on"] .settings-main { background: transparent; }
 html[data-bg="on"] .chat-column :is(.ch, .tr-list, .composer) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] :is(.settings-header, .settings-column) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] .chat-column .tr-list,
 html[data-bg="on"] .chat-column .composer { padding-inline: 12px; }
-/* The shell shows the picture between its plates, as the chat does in its gutters: the sidebar's 8 px frame and the space under its list, the gap of the title bar and the status bar's spacer. */
-html[data-bg="on"] .titlebar > .brand { align-self: stretch; margin-left: 0; padding-inline: 16px; }
-html[data-bg="on"] .titlebar > .tb-right { padding-left: 8px; }
-html[data-bg="on"] .statusbar { padding: 0; }
-html[data-bg="on"] .statusbar > .slot { align-self: stretch; padding-inline: 4px; }
-html[data-bg="on"] .sidebar > .side-scroll { flex: 0 1 auto; padding-bottom: 8px; border-radius: var(--radius-md); mask-image: none; }
-html[data-bg="on"] .sidebar > .side-bottom { margin-top: auto; border-radius: var(--radius-md); }
 
 @media (forced-colors: active) {
   .app-bg { display: none; }
@@ -51,9 +44,4 @@ html[data-bg="on"] .sidebar > .side-bottom { margin-top: auto; border-radius: va
 }
 @media (prefers-reduced-motion: reduce) {
   .app-bg { transition: none; }
-}
-/* With the layer hidden the gaps would show the page colour: the bars are one plate again, as before the picture was shown between the plates. */
-@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
-  html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar) { background: var(--bg-panel-shell); }
-  html[data-bg="on"] :is(.titlebar > .brand, .titlebar > .tb-right, .statusbar > .slot, .sidebar > .side-scroll, .sidebar > .side-bottom) { background: transparent; }
 }
