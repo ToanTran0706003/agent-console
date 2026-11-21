@@ -10,26 +10,25 @@ import { useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/moni
 import { HostPanel, monitorHostId } from "../hosts/HostPanel";
 
 /**
- * The machines sessions run on: one button per enabled host (this computer, WSL distros once set up).
- * Pressing one narrows the sessions below to it (`useUi.hostFilter`); pressing it again clears that. Each shows
- * how many of its sessions are not finished.
+ * The machines sessions run on: a heading and one row per enabled host, always, also when this computer is the only one
+ * (S-SB-2). Pressing a row narrows the sessions below to it (`useUi.hostFilter`); pressing it again clears that. Each shows
+ * how many of its sessions are not finished, its CPU/RAM, and an info button for the host panel.
  */
-export function HostsSection({ compact = false }: { compact?: boolean }) {
+export function HostsSection() {
   const t = useT();
-  const hosts = useHosts(s => s.hosts);
-  const enabled = hosts.filter(h => h.enabled);
-  if (compact ? enabled.length !== 1 : enabled.length <= 1) return null;
+  const enabled = useHosts(s => s.hosts).filter(h => h.enabled);
+  if (enabled.length === 0) return null;
   return (
     <>
-      {!compact && <div className="nsec">{t("sidebar.hosts")}</div>}
-      <div className={compact ? "host-chip" : "ngrp"}>
-        {enabled.map(h => <HostRow key={h.id} h={h} compact={compact} />)}
+      <div className="nsec">{t("sidebar.hosts")}</div>
+      <div className="ngrp">
+        {enabled.map(h => <HostRow key={h.id} h={h} />)}
       </div>
     </>
   );
 }
 
-function HostRow({ h, compact }: { h: Host; compact: boolean }) {
+function HostRow({ h }: { h: Host }) {
   const t = useT();
   const filter = useUi(s => s.hostFilter);
   const sessions = useSessions(s => s.byId);
@@ -45,9 +44,7 @@ function HostRow({ h, compact }: { h: Host; compact: boolean }) {
   const on = filter === h.id;
   const open = Object.values(sessions).filter(s => s.host_id === h.id && s.state !== "done").length;
   const label = [h.kind === "local" ? t("host.local") : h.name, t("host.sessions", { n: open }), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData")].join(" · ");
-  const rowClass = compact
-    ? `host-filter btn btn-ghost ${collapsed ? "btn-icon" : "btn-xs"}`
-    : `nv nh${collapsed ? " btn btn-ghost btn-icon" : ""}`;
+  const rowClass = `nv nh${collapsed ? " btn btn-ghost btn-icon" : ""}`;
   return <>
     <div className="host-row" ref={row}>
       <Tooltip content={label} side="right">
@@ -60,16 +57,15 @@ function HostRow({ h, compact }: { h: Host; compact: boolean }) {
           onClick={() => useUi.getState().setHostFilter(on ? null : h.id)}
         >
           <Icon name={h.kind === "local" ? "monitor" : "terminal"} size={16} />
-          {!compact && <span className="nl">
+          <span className="nl">
             <span className="host-row-name"><span>{h.kind === "local" ? t("host.local") : h.name}</span><span className="hc">{open > 0 ? open : null}</span><span className={`sd${snapshot?.state === "running" ? " ok" : ""}`} aria-hidden="true" /></span>
             <span className="host-row-usage">{usage}</span>
-          </span>}
-          {compact && <span className="hc">{open > 0 ? open : null}</span>}
+          </span>
         </button>
       </Tooltip>
-      {!compact && <Tooltip content={t("vm09.infoButton", { name: h.name })}>
+      <Tooltip content={t("vm09.infoButton", { name: h.name })}>
         <button type="button" className="btn btn-ghost btn-icon-xs host-info-button" aria-label={t("vm09.infoButton", { name: h.name })} onClick={() => setPanel(true)}><Icon name="info" size={12} /></button>
-      </Tooltip>}
+      </Tooltip>
     </div>
     {panel && <HostPanel hostId={hostId} name={h.name} onClose={() => setPanel(false)} />}
   </>;
