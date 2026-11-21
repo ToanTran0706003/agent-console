@@ -95,6 +95,8 @@ export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
+  sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
+  sessionClearHistory(id: string): Promise<void>;
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
   lostDismiss(sessionIds: string[]): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;

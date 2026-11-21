@@ -209,7 +209,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-9 | **ACCEPTED GAP**: Accepted gap: planned in M13-T16 |
 | S-UB-10 | **ACCEPTED GAP**: Accepted gap: planned in M13-T18 |
 | S-UB-11 | **ACCEPTED GAP**: Accepted gap: planned in M13-T17 |
-| S-UB-12 | **ACCEPTED GAP**: Accepted gap: planned in M13-T11 |
+| S-UB-12 | ui/src/ipc/fake.scroll.test.ts::fake_session_scroll<br>crates/ac-core/src/sessions/terminal.rs::new_session_sets_window_size_status_history<br>crates/ac-core/src/sessions/terminal.rs::scroll_ops_argv_table<br>crates/ac-core/src/sessions/terminal.rs::scroll_not_entered_on_alternate_screen<br>crates/ac-core/src/sessions/terminal.rs::lines_clamped_1_500<br>crates/ac-core/src/sessions/terminal.rs::clear_history_exact_target |
 | S-UB-13 | crates/ac-core/src/hosts/gate.rs::gate_caps_four_per_host<br>crates/ac-core/src/hosts/gate.rs::user_action_jumps_background<br>crates/ac-core/src/hosts/gate.rs::stale_background_is_skipped<br>crates/ac-core/src/hosts/gate.rs::hosts_are_independent<br>crates/ac-core/src/hosts/gate.rs::attach_not_counted<br>crates/ac-core/src/hosts/gate.rs::gate_scanner_catches_a_file_without_host_argv<br>crates/ac-core/src/hosts/gate.rs::gate_scanner_catches_extra_calls_in_an_allowed_function<br>crates/ac-core/src/hosts/gate.rs::every_remote_one_shot_goes_through_the_gate<br>crates/ac-core/src/sessions/terminal.rs::remote_capture_gate_error_is_refused |
 | S-UB-14 | **ACCEPTED GAP**: Accepted gap: planned in M13-T19 |
 | S-UB-15 | crates/ac-core/src/hosts/gate.rs::ops_log_has_no_free_text |
@@ -259,7 +259,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-9: Accepted gap: planned in M13-T16
 - S-UB-10: Accepted gap: planned in M13-T18
 - S-UB-11: Accepted gap: planned in M13-T17
-- S-UB-12: Accepted gap: planned in M13-T11
 - S-UB-14: Accepted gap: planned in M13-T19
 
 ## Checked by hand

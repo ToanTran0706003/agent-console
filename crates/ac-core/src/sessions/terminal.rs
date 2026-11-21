@@ -19,6 +19,100 @@ use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScrollOp {
+    Up,
+    Down,
+    Top,
+    Bottom,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ScrollState {
+    pub in_copy_mode: bool,
+    pub alternate: bool,
+}
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// tmux 3.2a command queue: set global defaults before creating the first pane.
+const TMUX_NEW_OPTIONS: &[&str] = &[
+    "set-option",
+    "-g",
+    "history-limit",
+    "50000",
+    ";",
+    "set-option",
+    "-g",
+    "status",
+    "off",
+    ";",
+    "set-window-option",
+    "-g",
+    "window-size",
+    "latest",
+    ";",
+];
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// One transport invocation, no user text in the script; every tmux call keeps the same socket/target.
+const SCROLL_SCRIPT: &str = r#"native=$1; socket=$2; target=$3; op=$4; lines=$5
+tm() { sh -c "$native" sh tmux -L "$socket" "$@"; }
+state=$(tm display-message -p -t "$target" '#{alternate_on} #{pane_in_mode}') || exit 97
+case "$state" in
+    "1 0"|"1 1") echo "$state"; exit 0 ;;
+    "0 0"|"0 1") ;;
+    *) exit 97 ;;
+esac
+case "$op" in
+    cancel) if [ "$state" = "0 1" ]; then tm send-keys -t "$target" -X cancel || exit 97; fi ;;
+    scroll-up|scroll-down)
+        tm copy-mode -t "$target" ';' send-keys -t "$target" -X -N "$lines" "$op" || exit 97 ;;
+    history-top|history-bottom)
+        tm copy-mode -t "$target" ';' send-keys -t "$target" -X "$op" || exit 97 ;;
+    *) exit 97 ;;
+esac
+tm display-message -p -t "$target" '#{alternate_on} #{pane_in_mode}'
+"#;
+
+fn parse_scroll_state(output: &str) -> Result<ScrollState> {
+    let (alternate, in_copy_mode) = match output.trim() {
+        "0 0" => (false, false),
+        "0 1" => (false, true),
+        "1 0" => (true, false),
+        "1 1" => (true, true),
+        _ => return Err(remote_refused()),
+    };
+    Ok(ScrollState {
+        in_copy_mode,
+        alternate,
+    })
+}
+
+fn scroll_words(host: &Host, session: &Session, op: ScrollOp, lines: u32) -> Result<Vec<String>> {
+    let target = remote_words(host, session, RemoteTerminalAction::Has, None)?;
+    Ok(vec![
+        "-c".into(),
+        SCROLL_SCRIPT.into(),
+        "sh".into(),
+        NATIVE_EXEC.into(),
+        target[1].clone(),
+        target[4].clone(),
+        match op {
+            ScrollOp::Up => "scroll-up",
+            ScrollOp::Down => "scroll-down",
+            ScrollOp::Top => "history-top",
+            ScrollOp::Bottom => "history-bottom",
+            ScrollOp::Exit => "cancel",
+        }
+        .into(),
+        lines.clamp(1, 500).to_string(),
+    ])
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RemoteTerminalAction {
     New,
@@ -26,6 +120,7 @@ enum RemoteTerminalAction {
     Attach,
     Kill,
     List,
+    ClearHistory,
 }
 
 fn remote_refused() -> CoreError {
@@ -76,7 +171,9 @@ fn remote_words(
     let mut words = vec!["-L".into(), socket];
     match action {
         RemoteTerminalAction::New => {
-            words.extend(["-f", "/dev/null", "new-session", "-d", "-s"].map(String::from));
+            words.extend(["-f", "/dev/null"].map(String::from));
+            words.extend(TMUX_NEW_OPTIONS.iter().copied().map(String::from));
+            words.extend(["new-session", "-d", "-s"].map(String::from));
             words.push(name);
             words.extend(
                 [
@@ -111,6 +208,7 @@ fn remote_words(
                     RemoteTerminalAction::Attach => "attach-session",
                     RemoteTerminalAction::Kill => "kill-session",
                     RemoteTerminalAction::List => "list-sessions",
+                    RemoteTerminalAction::ClearHistory => "clear-history",
                     RemoteTerminalAction::New => unreachable!(),
                 }
                 .into(),
@@ -1243,6 +1341,88 @@ impl TerminalRuntime {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
+    fn tmux_context(&self, session: &Session) -> Result<RemoteTerminalContext> {
+        if session.host_id == "local" || session.mode != SessionMode::Terminal {
+            return Err(CoreError::Invalid(
+                "This session has no remote tmux terminal".into(),
+            ));
+        }
+        let context = self.remote_context(session)?.ok_or_else(remote_refused)?;
+        if context.host.kind == HostKind::Wsl
+            && !crate::monitor::remote::read_wsl_running().is_some_and(|running| {
+                context
+                    .host
+                    .distro
+                    .as_deref()
+                    .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
+            })
+        {
+            return Err(remote_refused());
+        }
+        Ok(context)
+    }
+
+    pub fn session_scroll(&self, id: String, op: ScrollOp, lines: u32) -> Result<ScrollState> {
+        let operation = self.operation(&id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(&id)?
+            .ok_or_else(remote_refused)?;
+        let result = (|| {
+            let context = self.tmux_context(&session)?;
+            let words = scroll_words(&context.host, &session, op, lines)?;
+            let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+            let runner = crate::git::Runner::HostWorktree {
+                host: context.host.clone(),
+                repo: context.repo,
+                path: session.cwd.clone(),
+            };
+            let (program, args) = runner.host_argv(&session.cwd, "sh", &refs)?;
+            let (output, code) = remote_capture(&context.host.id, &program, &args)?;
+            if code != Some(0) {
+                return Err(remote_refused());
+            }
+            parse_scroll_state(&output.stdout)
+        })();
+        crate::hosts::gate::ops_log(
+            &session.host_id,
+            Some(&id),
+            "session_scroll",
+            if result.is_ok() { "ok" } else { "failed" },
+        );
+        result
+    }
+
+    pub fn session_clear_history(&self, id: String) -> Result<()> {
+        let operation = self.operation(&id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(&id)?
+            .ok_or_else(remote_refused)?;
+        let result = (|| {
+            let context = self.tmux_context(&session)?;
+            let (program, args) =
+                guarded_remote_argv(&context, &session, RemoteTerminalAction::ClearHistory)?;
+            let (_, code) = remote_capture(&context.host.id, &program, &args)?;
+            if code == Some(0) {
+                Ok(())
+            } else {
+                Err(remote_refused())
+            }
+        })();
+        crate::hosts::gate::ops_log(
+            &session.host_id,
+            Some(&id),
+            "session_clear_history",
+            if result.is_ok() { "ok" } else { "failed" },
+        );
+        result
+    }
+
     pub fn reconnect(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2146,6 +2326,23 @@ mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
 
+    // S-UB-12
+    #[test]
+    fn new_session_sets_window_size_status_history() {
+        let (host, session) = resume_fixture();
+        let words = remote_words(&host, &session, RemoteTerminalAction::New, None).unwrap();
+        for option in [
+            ["set-option", "-g", "history-limit", "50000", ";"],
+            ["set-option", "-g", "status", "off", ";"],
+            ["set-window-option", "-g", "window-size", "latest", ";"],
+        ] {
+            assert!(words.windows(5).any(|w| w == option), "missing tmux option");
+        }
+        let history = words.iter().position(|w| w == "history-limit").unwrap();
+        let create = words.iter().position(|w| w == "new-session").unwrap();
+        assert!(history < create, "history limit must precede pane creation");
+    }
+
     fn resume_fixture() -> (Host, Session) {
         let id = "019a9c20-1234-7000-8000-12345678abcd";
         let host = Host {
@@ -2168,6 +2365,111 @@ mod tests {
             base_ref: "main".into(),
         });
         (host, session)
+    }
+
+    // S-UB-12
+    #[test]
+    fn scroll_ops_argv_table() {
+        let (mut host, mut session) = resume_fixture();
+        for (op, command) in [
+            (ScrollOp::Up, "scroll-up"),
+            (ScrollOp::Down, "scroll-down"),
+            (ScrollOp::Top, "history-top"),
+            (ScrollOp::Bottom, "history-bottom"),
+            (ScrollOp::Exit, "cancel"),
+        ] {
+            let words = scroll_words(&host, &session, op, 42).unwrap();
+            assert!(words[1] == SCROLL_SCRIPT, "constant script");
+            assert!(words[3] == NATIVE_EXEC, "native executable guard");
+            assert!(words[4] == format!("ac-{}", session.id), "isolated socket");
+            assert!(words[5] == "=ac-5678abcd", "exact target");
+            assert!(
+                words[6] == command && words[7] == "42",
+                "operation and count"
+            );
+            for kind in [HostKind::Wsl, HostKind::Ssh, HostKind::Docker] {
+                host.kind = kind;
+                host.target = Some("demo".into());
+                let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+                assert!(crate::hosts::exec::host_argv(&host, None, "sh", &refs).is_ok());
+            }
+        }
+        host.kind = HostKind::Local;
+        assert!(scroll_words(&host, &session, ScrollOp::Up, 1).is_err());
+        host.kind = HostKind::Ssh;
+        session.id = "not-a-uuid; anything".into();
+        assert!(scroll_words(&host, &session, ScrollOp::Up, 1).is_err());
+    }
+
+    // S-UB-12
+    #[test]
+    fn scroll_not_entered_on_alternate_screen() {
+        for (output, copy, alternate) in [
+            ("0 0\n", false, false),
+            ("0 1\n", true, false),
+            ("1 0\n", false, true),
+            ("1 1\n", true, true),
+        ] {
+            let state = parse_scroll_state(output).unwrap();
+            assert_eq!(
+                state,
+                ScrollState {
+                    in_copy_mode: copy,
+                    alternate
+                }
+            );
+        }
+        for output in ["", "0", "2 0", "0 2", "0 0\n1 0", "0 0 extra"] {
+            assert!(parse_scroll_state(output).is_err());
+        }
+        let read = SCROLL_SCRIPT
+            .find("#{alternate_on} #{pane_in_mode}")
+            .unwrap();
+        let guard = SCROLL_SCRIPT.find("\"1 0\"|\"1 1\"").unwrap();
+        let enter = SCROLL_SCRIPT.find("copy-mode").unwrap();
+        assert!(read < guard && guard < enter);
+        assert!(SCROLL_SCRIPT[guard..enter].contains("exit 0"));
+        assert!(SCROLL_SCRIPT.contains("\"0 0\"|\"0 1\"") && SCROLL_SCRIPT.contains("exit 97"));
+    }
+
+    // S-UB-12
+    #[test]
+    fn lines_clamped_1_500() {
+        let (host, session) = resume_fixture();
+        for (lines, expected) in [
+            (0, "1"),
+            (1, "1"),
+            (499, "499"),
+            (500, "500"),
+            (501, "500"),
+            (u32::MAX, "500"),
+        ] {
+            assert!(
+                scroll_words(&host, &session, ScrollOp::Up, lines).unwrap()[7] == expected,
+                "clamped count"
+            );
+        }
+    }
+
+    // S-UB-12
+    #[test]
+    fn clear_history_exact_target() {
+        let (mut host, session) = resume_fixture();
+        let words =
+            remote_words(&host, &session, RemoteTerminalAction::ClearHistory, None).unwrap();
+        assert!(
+            words
+                == [
+                    "-L",
+                    &format!("ac-{}", session.id),
+                    "clear-history",
+                    "-t",
+                    "=ac-5678abcd"
+                ],
+            "isolated exact clear target"
+        );
+        host.kind = HostKind::Local;
+        assert!(remote_words(&host, &session, RemoteTerminalAction::ClearHistory, None).is_err());
     }
 
     // S-UB-4

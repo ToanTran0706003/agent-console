@@ -85,6 +85,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  scrollStates: Record<string, import("../bindings/ScrollState").ScrollState>;
   lostEntries: import("../bindings/LostEntry").LostEntry[];
   monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
   monitorHistory: Record<string, import("../bindings/Sample").Sample[]>;
@@ -377,6 +378,7 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    scrollStates: {},
     lostEntries: [
       { sessionId: "lost-ssh-demo", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
       { sessionId: "lost-wsl-demo", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },

@@ -327,6 +327,14 @@ export class TauriApi implements Api {
     return invoke<void>("session_reconnect", { id });
   }
 
+  sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState> {
+    return invoke("session_scroll", { id, op, lines });
+  }
+
+  sessionClearHistory(id: string): Promise<void> {
+    return invoke("session_clear_history", { id });
+  }
+
   hostQuickTerminal(id: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
