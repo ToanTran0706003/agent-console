@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { FileEntry } from "../../bindings/FileEntry";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { absolutePath, formatSize, isMarkdown, marksOf, rowsOf, rowsOfPaths } from "./tree";
+import { absolutePath, formatSize, isMarkdown, marksOf, rowKey, rowsOf, rowsOfPaths } from "./tree";
 import { setLanguage } from "../../i18n";
 
 // S-DT-4
@@ -130,4 +130,84 @@ test("a size reads in bytes, KB or MB with one decimal, the decimal sign of the 
   expect(formatSize(1048576 + 1, "en")).toBe("1.0 MB");
   expect(formatSize(5 * 1048576, "vi")).toBe("5,0 MB");
   expect(formatSize(1536 * 1024, "en")).toBe("1.5 MB");
+});
+
+// S-DT-10
+test("a folder whose only entry is a folder is one row, named by the whole chain, and it is the deepest folder that opens and shuts", () => {
+  const dirs = {
+    "": [dir("web"), file("a.md")],
+    web: [dir("web/app")],
+    "web/app": [dir("web/app/ui")],
+    "web/app/ui": [file("web/app/ui/Button.tsx"), file("web/app/ui/Input.tsx")],
+  };
+  const shut = rowsOf(dirs, new Set());
+  expect(shut.map(r => r.kind !== "more" && [r.path, r.name, r.depth, r.open])).toEqual([
+    ["web/app/ui", "web/app/ui", 0, false],
+    ["a.md", "a.md", 0, false],
+  ]);
+  const open = rowsOf(dirs, new Set(["web/app/ui"]));
+  expect(open.map(r => [r.path, r.depth])).toEqual([
+    ["web/app/ui", 0],
+    ["web/app/ui/Button.tsx", 1],
+    ["web/app/ui/Input.tsx", 1],
+    ["a.md", 0],
+  ]);
+  // the open state of the folders in the middle does not matter: only the deepest says whether the row is open
+  expect(rowsOf(dirs, new Set(["web", "web/app"]))[0]).toMatchObject({ path: "web/app/ui", open: false });
+});
+
+// S-DT-10
+test("only what has been read can be merged: the chain ends at the first folder whose entries are not here", () => {
+  expect(rowsOf({ "": [dir("web")] }, new Set()).map(r => [r.path, r.kind !== "more" && r.name])).toEqual([["web", "web"]]);
+  const half = { "": [dir("web")], web: [dir("web/app")] };
+  expect(rowsOf(half, new Set()).map(r => [r.path, r.kind !== "more" && r.name])).toEqual([["web/app", "web/app"]]);
+  expect(rowsOf(half, new Set(["web/app"])).map(r => [r.path, r.depth, r.kind !== "more" && r.open])).toEqual([["web/app", 0, true]]);
+});
+
+// S-DT-10
+test("a folder with two entries, an empty one and one whose only entry is a file end a chain, and a chain is a row of its own among its siblings", () => {
+  const dirs = {
+    "": [dir("a"), dir("b"), dir("c"), dir("d")],
+    a: [dir("a/x"), file("a/y.txt")],
+    b: [file("b/only.txt")],
+    c: [],
+    d: [dir("d/e")],
+    "d/e": [dir("d/e/f"), dir("d/e/g")],
+  };
+  expect(rowsOf(dirs, new Set()).map(r => [r.path, r.kind !== "more" && r.name])).toEqual([
+    ["a", "a"],
+    ["b", "b"],
+    ["c", "c"],
+    ["d/e", "d/e"],
+  ]);
+});
+
+// S-DT-10, S-SE-8
+test("the chain is of what is shown: an ignored entry that is hidden does not keep it apart, and a shown one does; a merged row is ignored when any of its folders is", () => {
+  const dirs = {
+    "": [dir("web")],
+    web: [dir("web/app"), { ...file("web/x.log"), ignored: true }],
+    "web/app": [{ ...dir("web/app/dist"), ignored: true }],
+    "web/app/dist": [file("web/app/dist/a.js")],
+  };
+  expect(rowsOf(dirs, new Set(), false).map(r => [r.path, r.kind !== "more" && r.name])).toEqual([["web/app", "web/app"]]);
+  const shown = rowsOf(dirs, new Set(), true);
+  expect(shown.map(r => [r.path, r.kind !== "more" && r.name])).toEqual([["web", "web"]]);
+  const all = { ...dirs, web: [dir("web/app")] };
+  expect(rowsOf(all, new Set(), true)[0]).toMatchObject({ path: "web/app/dist", name: "web/app/dist", ignored: true });
+});
+
+// S-DT-6, S-DT-10
+test("a merged row keeps the identity of the folder it starts at, so the row that has the focus is the same row when the chain grows or breaks", () => {
+  const dirs = { "": [dir("web")], web: [dir("web/app")], "web/app": [file("web/app/a.txt")] };
+  const before = rowsOf({ "": [dir("web")] }, new Set());
+  const merged = rowsOf(dirs, new Set());
+  const broken = rowsOf({ ...dirs, "web/app": [file("web/app/a.txt"), file("web/app/b.txt")] }, new Set());
+  expect(before.map(rowKey)).toEqual(["web"]);
+  expect(merged.map(rowKey)).toEqual(["web"]);
+  expect(merged.map(r => r.path)).toEqual(["web/app"]);
+  expect(rowKey(rowsOf({ "": [dir("web")], web: [file("web/a"), file("web/b")] }, new Set())[0]!)).toBe("web");
+  expect(broken.map(rowKey)).toEqual(["web"]);
+  const more = rowsOf({ "": Array.from({ length: 501 }, (_, i) => file(`f${i}`)) }, new Set()).at(-1)!;
+  expect(rowKey(more)).toBe(more.path);
 });

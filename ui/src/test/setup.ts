@@ -48,6 +48,13 @@ if (!window.matchMedia) {
   });
 }
 
+// jsdom has no blob addresses; the picture viewer (S-DT-9) makes one for each picture it shows and lets it go. A test that
+// looks at them replaces these with vi.spyOn.
+if (!URL.createObjectURL) {
+  let made = 0;
+  Object.assign(URL, { createObjectURL: () => `blob:test/${++made}`, revokeObjectURL: () => {} });
+}
+
 // `globals: false` turns off Testing Library's automatic cleanup, so do it here. Every test also
 // starts in the default language unless its own `beforeEach` picks another.
 afterEach(() => {

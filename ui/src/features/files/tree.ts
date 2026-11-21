@@ -3,9 +3,15 @@ import type { FileKind } from "../../bindings/FileKind";
 import type { GitStatus } from "../../bindings/GitStatus";
 import type { UiLanguage } from "../../i18n";
 
-/** One visible row of the Files tab's tree. `open` is for a folder: its entries are (or are being) shown below it. */
-export type EntryRow = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean };
+/**
+ * One visible row of the Files tab's tree. `open` is for a folder: its entries are (or are being) shown below it. A row of
+ * folders merged into one (S-DT-10) has the names of all of them in `name` ("web/app/ui"), the path of the last in `path`
+ * (it is that folder that opens, shuts and is copied) and, in `top`, the path of the first.
+ */
+export type EntryRow = { path: string; name: string; kind: FileKind; ignored: boolean; depth: number; open: boolean; top?: string };
 export type Row = EntryRow | { kind: "more"; path: string; dir: string; depth: number; rest: number };
+/** What a row is while the tree changes around it: a merged row is the folder it starts at, whatever its chain is now, so the row that has the focus stays the same row. */
+export const rowKey = (row: Row): string => (row.kind === "more" ? row.path : (row.top ?? row.path));
 export const FOLDER_PAGE = 500;
 
 /** What the status of the worktree says about the tree: the letter of each changed file, and every folder that holds one. */
@@ -17,15 +23,30 @@ const compare = (a: string, b: string) => (lower(a) < lower(b) ? -1 : lower(a) >
 
 /**
  * The rows of the lazily loaded tree: the entries of `dir` (the root by default), and right under each open folder the
- * entries of that folder. A folder that is open but whose entries have not arrived yet has none below it.
+ * entries of that folder. A folder that is open but whose entries have not arrived yet has none below it. A folder whose
+ * only shown entry is a folder is merged with it into one row, and so on down (S-DT-10), as far as the folders have been
+ * read: what is inside a folder that was never opened is not known.
  */
 export function rowsOf(dirs: Record<string, FileEntry[] | undefined>, open: ReadonlySet<string>, showGitIgnored = true, limits: ReadonlyMap<string, number> = new Map(), dir = "", depth = 0): Row[] {
-  const entries = (dirs[dir] ?? []).filter(entry => showGitIgnored || !entry.ignored);
+  const shown = (path: string) => (dirs[path] ?? []).filter(entry => showGitIgnored || !entry.ignored);
+  const onlyFolder = (entry: FileEntry): FileEntry | undefined => {
+    const only = entry.kind === "dir" ? shown(entry.path) : [];
+    return only.length === 1 && only[0]!.kind === "dir" ? only[0] : undefined;
+  };
+  const entries = shown(dir);
   const limit = limits.get(dir) ?? FOLDER_PAGE;
   const rows = entries.slice(0, limit).flatMap((entry): Row[] => {
-    const isOpen = entry.kind === "dir" && open.has(entry.path);
-    const row: Row = { ...entry, depth, open: isOpen };
-    return isOpen ? [row, ...rowsOf(dirs, open, showGitIgnored, limits, entry.path, depth + 1)] : [row];
+    let last = entry;
+    let name = entry.name;
+    let ignored = entry.ignored;
+    for (let next = onlyFolder(last); next; next = onlyFolder(last)) {
+      last = next;
+      name += `/${last.name}`;
+      ignored ||= last.ignored;
+    }
+    const isOpen = last.kind === "dir" && open.has(last.path);
+    const row: Row = { ...last, name, ignored, depth, open: isOpen, ...(last === entry ? {} : { top: entry.path }) };
+    return isOpen ? [row, ...rowsOf(dirs, open, showGitIgnored, limits, last.path, depth + 1)] : [row];
   });
   if (entries.length > limit) rows.push({ kind: "more", path: "\u0000more:" + dir, dir, depth, rest: entries.length - limit });
   return rows;
@@ -78,6 +99,11 @@ export function absolutePath(root: string, rel: string): string {
 /** Only these are shown rendered; every other text file is shown as code. */
 export function isMarkdown(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
+}
+
+/** A name that says it is a picture the viewer draws (S-DT-9). Only a hint for the words of a refusal: the core decides by the bytes. */
+export function isImage(path: string): boolean {
+  return /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i.test(path);
 }
 
 /** `1023 B`, `4.0 KB`, `5.0 MB`: one decimal, the decimal sign of the language. */

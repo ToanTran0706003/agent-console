@@ -3,7 +3,7 @@ import { useT } from "../../i18n";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { LETTERS } from "../changes/FileList";
-import { FOLDER_PAGE, type EntryRow, type Marks, type Row } from "./tree";
+import { FOLDER_PAGE, rowKey, type EntryRow, type Marks, type Row } from "./tree";
 
 /**
  * The rows of the Files tab as an ARIA tree (S-DT-6): one stop for Tab (the row that has the focus, the first row until
@@ -31,8 +31,8 @@ export function FileTree(props: {
     const row = rows[moreIndex.current];
     moreIndex.current = null;
     if (row) {
-      setActive(row.path);
-      elements.current.get(row.path)?.focus();
+      setActive(rowKey(row));
+      elements.current.get(rowKey(row))?.focus();
     }
   }, [rows]);
   const activate = (row: Row, index: number) => {
@@ -42,12 +42,12 @@ export function FileTree(props: {
     } else props.onActivate(row);
   };
   // the row Tab lands on: the one last used, or the first when that one is gone (a folder was shut over it)
-  const stop = rows.some(r => r.path === active) ? active : (rows[0]?.path ?? null);
+  const stop = rows.some(r => rowKey(r) === active) ? active : (rows[0] ? rowKey(rows[0]) : null);
 
   const focusRow = (row: Row | undefined) => {
     if (!row) return;
-    setActive(row.path);
-    elements.current.get(row.path)?.focus();
+    setActive(rowKey(row));
+    elements.current.get(rowKey(row))?.focus();
   };
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>, row: Row, index: number) {
@@ -99,6 +99,7 @@ export function FileTree(props: {
             <span className="fl-gap" aria-hidden="true" />{t("files.more", { n: Math.min(FOLDER_PAGE, row.rest) })}
           </div>
         );
+        const key = rowKey(row);
         const dir = row.kind === "dir";
         const letter = dir ? undefined : marks.files.get(row.path);
         const look = letter ? (LETTERS[letter] ?? LETTERS.M!) : null;
@@ -106,11 +107,11 @@ export function FileTree(props: {
         const dirty = dir && marks.dirs.has(row.path);
         const classes = ["fl-row", look?.look, dir ? "dir" : null, dirty ? "dirty" : null, on ? "on" : null, row.ignored ? "ignored" : null].filter(Boolean).join(" ");
         return (
-          <Tooltip key={row.path} content={row.path}>
+          <Tooltip key={key} content={row.path}>
           <div
             ref={el => {
-              if (el) elements.current.set(row.path, el);
-              else elements.current.delete(row.path);
+              if (el) elements.current.set(key, el);
+              else elements.current.delete(key);
             }}
             role="treeitem"
             className={classes}
@@ -118,15 +119,15 @@ export function FileTree(props: {
             aria-expanded={dir ? row.open : undefined}
             aria-selected={dir ? undefined : on}
             aria-label={(look ? t("files.named", { name: row.name, status: t(look.word) }) : row.name) + (row.ignored ? t("files.ignored") : "")}
-            tabIndex={row.path === stop ? 0 : -1}
+            tabIndex={key === stop ? 0 : -1}
             style={{ paddingLeft: `min(${8 + row.depth * 12}px, 50%)` }}
             onClick={() => {
-              setActive(row.path);
+              setActive(key);
               props.onActivate(row);
             }}
             onContextMenu={e => {
               e.preventDefault();
-              setActive(row.path);
+              setActive(key);
               props.onMenu(row, { x: e.clientX, y: e.clientY });
             }}
             onKeyDown={e => onKeyDown(e, row, index)}

@@ -14,7 +14,8 @@ import { ViewerBar } from "../../ui/ViewerBar";
 import { Tooltip } from "../../ui/Tooltip";
 import { components } from "../chat/MessageBubble";
 import { useSessionChanges } from "../changes/useSessionChanges";
-import { absolutePath, formatSize, isMarkdown } from "./tree";
+import { ImageView } from "./ImageView";
+import { absolutePath, formatSize, isImage, isMarkdown } from "./tree";
 import "./files.css";
 
 type Shown = { key: string; read: FileRead } | { key: string; error: string };
@@ -42,9 +43,9 @@ function CodeView(props: { text: string; label: string }) {
 
 /**
  * One file of the session's folder in the main area, in place of the chat or the terminal, read only (S-DT-7): code with line
- * numbers, markdown rendered as the chat renders it (no raw HTML, no image from the network, a link copies its address), and
- * for a binary file or one over 1 MB only a message and a way to open it in VS Code. The file is read again whenever the
- * worktree's status is, so what the agent writes shows up.
+ * numbers, markdown rendered as the chat renders it (no raw HTML, no image from the network, a link copies its address), a
+ * picture as a picture (S-DT-9), and for a binary file, one over 1 MB or a picture over 20 MB only a message and a way to open
+ * it in VS Code. The file is read again whenever the worktree's status is, so what the agent writes shows up.
  */
 export function FilePage(props: { session: Session; viewer: Extract<Viewer, { kind: "file" }> }) {
   const { session, viewer } = props;
@@ -73,6 +74,16 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   const label = t("files.contents", { name });
   const openInEditor = () => void api.openInEditor(absolutePath(session.cwd, path)).catch(e => flash(errorText(e)));
 
+  const refuse = (text: string) => (
+    <div className="fv-refuse">
+      <p>{text}</p>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={openInEditor}>
+        <Icon name="code" size={14} />
+        {t("details.openCode")}
+      </button>
+    </div>
+  );
+
   function body() {
     if (current === null) return <p className="fv-note">{t("files.reading")}</p>;
     if ("error" in current) {
@@ -94,15 +105,12 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
         </div>
       );
     }
-    return (
-      <div className="fv-refuse">
-        <p>{t(body.type === "binary" ? "files.binary" : "files.tooLarge", { size: formatSize(size, language) })}</p>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={openInEditor}>
-          <Icon name="code" size={14} />
-          {t("details.openCode")}
-        </button>
-      </div>
-    );
+    if (body.type === "image") {
+      // keyed by the path: another picture starts fitted again, the same one read again keeps its zoom
+      return <ImageView key={path} name={name} label={label} mime={body.mime} data={body.data} size={size} language={language} failed={refuse(t("files.imageFailed", { size: formatSize(size, language) }))} />;
+    }
+    const why = body.type === "binary" ? "files.binary" : isImage(path) ? "files.imageTooLarge" : "files.tooLarge";
+    return refuse(t(why, { size: formatSize(size, language) }));
   }
 
   return (

@@ -135,7 +135,7 @@ test("a folder loads when it is opened: its entries appear under it, one level d
   expect(item("src")).toHaveAttribute("aria-expanded", "true");
   await user.click(item("queries"));
   expect(await screen.findByRole("treeitem", { name: /orders\.sql/ })).toHaveAttribute("aria-level", "3");
-  expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", "queries", "orders.sql", "report.sql", ".gitignore", "package.json", "README.md"]);
+  expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", "queries", "orders.sql", "report.sql", "index.ts", ".gitignore", "package.json", "README.md"]);
   expect(listed(api)).toEqual(["", "src", "src/queries"]);
   await user.click(item("src")); // shut: the folders below go with it
   expect(names()).toEqual(["assets", "data", "dist", "docs", "node_modules", "src", ".gitignore", "package.json", "README.md"]);

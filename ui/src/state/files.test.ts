@@ -25,7 +25,7 @@ test("a folder loads when it is opened, once; closing and opening it again does 
   const { toggle } = useFiles.getState();
   await toggle(api, SID, "src");
   expect(entry()!.open.has("src")).toBe(true);
-  expect(entry()!.dirs.src!.map(e => e.path)).toEqual(["src/queries"]);
+  expect(entry()!.dirs.src!.map(e => e.path)).toEqual(["src/queries", "src/index.ts"]);
   expect(lists()).toEqual(["src"]);
   await toggle(api, SID, "src");
   expect(entry()!.open.has("src")).toBe(false);
@@ -89,4 +89,54 @@ test("each session has its own folders and its own open ones, and reset forgets 
   expect(entry()!.open.has("src")).toBe(true);
   reset();
   expect(useFiles.getState().bySession).toEqual({});
+});
+
+// S-DT-10
+test("opening a folder whose only entry is a folder opens that one too, down the chain, so the merged row shows the deepest folder's entries", async () => {
+  const { toggle } = useFiles.getState();
+  api.seed.filesBySession[SID]!["web/app/ui/Button.tsx"] = "x";
+  api.seed.filesBySession[SID]!["web/app/ui/Input.tsx"] = "x";
+  await toggle(api, SID, "web");
+  expect([...entry()!.open].sort()).toEqual(["web", "web/app", "web/app/ui"]);
+  expect(lists()).toEqual(["web", "web/app", "web/app/ui"]);
+  // shutting the row shuts the deepest folder only, and opening it again asks for nothing
+  await toggle(api, SID, "web/app/ui");
+  expect([...entry()!.open].sort()).toEqual(["web", "web/app"]);
+  await toggle(api, SID, "web/app/ui");
+  expect([...entry()!.open].sort()).toEqual(["web", "web/app", "web/app/ui"]);
+  expect(lists()).toEqual(["web", "web/app", "web/app/ui"]);
+});
+
+// S-DT-10
+test("a folder with two entries, or one file, opens alone; an unreadable folder at the end of a chain is the entry's error and stays shut", async () => {
+  const { toggle } = useFiles.getState();
+  await toggle(api, SID, "src"); // queries and index.ts
+  await toggle(api, SID, "docs"); // one file
+  expect([...entry()!.open].sort()).toEqual(["docs", "src"]);
+  api.seed.filesBySession[SID]!["web/app/ui/Button.tsx"] = "x";
+  const real = api.filesList.bind(api);
+  api.filesList = async (id, dir) => {
+    if (dir === "web/app") throw new Error("access denied");
+    return real(id, dir);
+  };
+  await toggle(api, SID, "web");
+  expect(entry()!.open.has("web")).toBe(true);
+  expect(entry()!.open.has("web/app")).toBe(false);
+  expect(entry()!.error).toContain("access denied");
+  expect(entry()!.failedDir).toBe("web/app");
+});
+
+// S-DT-10
+test("collapseAll shuts every open folder at once, and keeps what was read", async () => {
+  const { toggle, collapseAll } = useFiles.getState();
+  await toggle(api, SID, "src");
+  await toggle(api, SID, "src/queries");
+  await toggle(api, SID, "docs");
+  const read = Object.keys(entry()!.dirs).sort();
+  collapseAll(SID);
+  expect(entry()!.open.size).toBe(0);
+  expect(Object.keys(entry()!.dirs).sort()).toEqual(read);
+  expect(lists()).toEqual(["src", "src/queries", "docs"]);
+  collapseAll("never-asked"); // a session the tab never read: nothing to shut, nothing broken
+  expect(entry("never-asked")?.open.size ?? 0).toBe(0);
 });

@@ -402,7 +402,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `git_stage` / `git_unstage` / `git_discard` | `session_id, paths: Vec<String>` | `GitStatus` | M6 |
 | `git_commit` | `session_id, message` | `GitStatus` | M6 |
 | `files_list` | `session_id, dir` ("" is the folder itself) | `Vec<FileEntry { name, path, kind: dir\|file }>`: folders first, then files by name ignoring case, without `.git` and what git ignores | Files tab (S-DT-4) |
-| `files_read` | `session_id, path` | `FileRead { path, size, body: text { text } \| binary \| too_large }` (over 1 MB: not read; a NUL byte in the first 8 KB: binary) | Files tab (S-DT-7) |
+| `files_read` | `session_id, path` | `FileRead { path, size, body: text { text } \| binary \| too_large \| image { mime, data } }` (over 1 MB: not read; a NUL byte in the first 8 KB: binary; a PNG, JPEG, GIF, WebP, BMP or ICO by its first bytes and an `.svg` by its content: `image`, `data` in base64, over 20 MB not read: `too_large`) | Files tab (S-DT-7, S-DT-9) |
 | `files_find` | `session_id, query` | `FileMatches { paths, truncated }`: paths containing the query, ignoring case, 300 at most | Files tab (S-DT-5) |
 | `usage_list` | – | `Vec<UsageSnapshot>` | M7 |
 | `open_in_editor` | `path` | `()` (runs `code <path>`) | M2 |

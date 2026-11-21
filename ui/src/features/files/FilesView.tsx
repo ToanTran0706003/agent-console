@@ -45,7 +45,7 @@ function useFound(api: Api, sessionId: string, query: string, attempt: number): 
 }
 
 /**
- * The Details pane's Files tab (S-DT-4..6, S-DT-8): the session's folder (its worktree, or the project's folder) as a tree.
+ * The Details pane's Files tab (S-DT-4..6, S-DT-8, S-DT-10): the session's folder (its worktree, or the project's folder) as a tree.
  * A folder is read when it is opened; ignored entries are hidden or dimmed by the appearance setting. Files that changed
  * show the letter and colour of the Changes tab. The box above filters by name over the whole folder (the core looks, once the typing pauses) and shows the
  * matches as a tree. A file opens in the main area (S-DT-7). The tree follows the agent: when the worktree's changed files are
@@ -129,6 +129,11 @@ export function FilesView(props: { sessionId: string }) {
           }}
         >
           <Icon name="refresh" size={14} />
+        </button>
+        </Tooltip>
+        <Tooltip content={t("files.collapseAll")}>
+        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("files.collapseAll")} onClick={() => useFiles.getState().collapseAll(sessionId)}>
+          <Icon name="collapse-all" size={14} />
         </button>
         </Tooltip>
       </header>

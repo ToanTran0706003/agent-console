@@ -176,8 +176,14 @@ describe("the chat view with a session open", () => {
     await screen.findByRole("region", { name: "Nội dung của orders.sql" });
     await settle();
     expect(audit()).toEqual([]);
-    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "assets/logo.png" }));
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "assets/app.exe" }));
     await screen.findByText(/tệp nhị phân/);
+    await settle();
+    expect(audit()).toEqual([]);
+    // S-DT-9: a picture, with its controls
+    act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "assets/logo.png" }));
+    await screen.findByRole("img", { name: "logo.png" });
+    expect(screen.getByRole("group", { name: "Điều khiển ảnh" })).toBeInTheDocument();
     await settle();
     expect(audit()).toEqual([]);
     act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "README.md" }));
