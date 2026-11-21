@@ -1,0 +1,745 @@
+use crate::hosts::exec::host_argv;
+use crate::hosts::gate::{HostGate, Priority};
+use crate::model::{AgentKind, Host, HostKind};
+use crate::{CoreError, Result};
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// Claude: $HOME/.claude/projects/<absolute path with / and . replaced by ->/*.jsonl.
+pub const CLAUDE_PROJECT_LAYOUT: &str = "$HOME/.claude/projects/<encoded>/*.jsonl";
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// Codex: the first rollout line is session_meta with payload.id and payload.cwd.
+pub const CODEX_ROLLOUT_LAYOUT: &str = "$HOME/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl";
+
+// Keep this script free of backslashes, as required by the POSIX SSH transport.
+// The path is only ever "$2": compared as a whole string, never expanded, globbed, matched as a pattern or run.
+// The small awk reader (one copy, `verify`) decodes a JSON line strictly and reads one string key:
+// - codex: line 1 only, payload.cwd of a session_meta, and payload.id;
+// - claude: the first line with a top-level cwd (read to the end of the file if need be) must equal the path exactly;
+//   a later line never rescues a file whose first cwd differs.
+// The Claude folder name only finds the candidates: `/` and `.` both encode to `-`, so `a.b` and `a-b` share a folder.
+pub const FIND_CONVERSATION_SCRIPT: &str = r#"
+case "$2" in /*) ;; *) exit 0;; esac
+cwd="$2"
+verify() {
+    env LC_ALL=C AC_FIND_MODE="$1" AC_FIND_CWD="$cwd" awk '
+    function fail() { bad=1; exit }
+    function ws() { while (substr(s,p,1) ~ /[[:space:]]/ && p<=length(s)) p++ }
+    function hex(    i,n,c) {
+        n=0
+        for(i=0;i<4;i++) {
+            c=index("0123456789abcdef",tolower(substr(s,p++,1)))-1
+            if(c<0) fail()
+            n=n*16+c
+        }
+        return n
+    }
+    function utf(n) {
+        if(n<128) return sprintf("%c",n)
+        if(n<2048) return sprintf("%c%c",192+int(n/64),128+n%64)
+        if(n<65536) return sprintf("%c%c%c",224+int(n/4096),128+int(n/64)%64,128+n%64)
+        return sprintf("%c%c%c%c",240+int(n/262144),128+int(n/4096)%64,128+int(n/64)%64,128+n%64)
+    }
+    function string(    out,c,n,low) {
+        if(substr(s,p++,1)!=quote) fail()
+        out=""
+        while(p<=length(s)) {
+            c=substr(s,p++,1)
+            if(c==quote) return out
+            if(c==bs) {
+                c=substr(s,p++,1)
+                if(c=="u") {
+                    n=hex()
+                    if(n>=55296 && n<=56319) {
+                        if(substr(s,p++,1)!=bs || substr(s,p++,1)!="u") fail()
+                        low=hex()
+                        if(low<56320 || low>57343) fail()
+                        n=65536+(n-55296)*1024+low-56320
+                    } else if(n>=56320 && n<=57343) fail()
+                    if(n==0) fail()
+                    c=utf(n)
+                } else if(c=="n") c=sprintf("%c",10)
+                else if(c=="r") c=sprintf("%c",13)
+                else if(c=="t") c=sprintf("%c",9)
+                else if(c=="b") c=sprintf("%c",8)
+                else if(c=="f") c=sprintf("%c",12)
+                else if(c!=bs && c!=quote && c!="/") fail()
+            } else if(c ~ /[[:cntrl:]]/) fail()
+            out=out c
+        }
+        fail()
+    }
+    function value(d,    c,k,v,token) {
+        if(d>32) fail()
+        ws(); c=substr(s,p,1)
+        if(c==quote) { v=string(); kind="string"; return v }
+        if(c=="{") {
+            p++; ws()
+            if(substr(s,p,1)!="}") {
+                while(1) {
+                    ws(); k=string(); ws()
+                    if(substr(s,p++,1)!=":") fail()
+                    keys[d+1]=k
+                    v=value(d+1)
+                    if(mode=="claude") {
+                        if(d==0 && k=="cwd") { if(cwds++ || kind!="string") fail(); cwd=v }
+                    } else {
+                        if(d==0 && k=="type") { if(types++ || kind!="string") fail(); typ=v }
+                        if(d==0 && k=="payload") { if(payloads++ || kind!="object") fail() }
+                        if(d==1 && keys[1]=="payload" && k=="cwd") { if(cwds++ || kind!="string") fail(); cwd=v }
+                        if(d==1 && keys[1]=="payload" && k=="id") { if(ids++ || kind!="string") fail(); id=v }
+                    }
+                    ws(); c=substr(s,p++,1)
+                    if(c=="}") break
+                    if(c!=",") fail()
+                }
+            } else p++
+            kind="object"; return ""
+        }
+        if(c=="[") {
+            p++; ws()
+            if(substr(s,p,1)!="]") {
+                while(1) {
+                    keys[d+1]=""; value(d+1); ws(); c=substr(s,p++,1)
+                    if(c=="]") break
+                    if(c!=",") fail()
+                }
+            } else p++
+            kind="array"; return ""
+        }
+        token=""
+        while(p<=length(s) && substr(s,p,1) !~ /[[:space:],}]/ && substr(s,p,1)!="]") token=token substr(s,p++,1)
+        if(token!="true" && token!="false" && token!="null" && token !~ /^-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?$/) fail()
+        kind="literal"; return ""
+    }
+    BEGIN { mode=ENVIRON["AC_FIND_MODE"] }
+    {
+        s=$0; p=1; cwd=""; cwds=0; bs=sprintf("%c",92); quote=sprintf("%c",34)
+        value(0); ws()
+        if(p<=length(s) || kind!="object") fail()
+        if(mode=="claude") {
+            if(cwds) { if(cwd==ENVIRON["AC_FIND_CWD"]) print "found:"; exit }
+            next
+        }
+        if(typ=="session_meta" && payloads==1 && cwds==1 && cwd==ENVIRON["AC_FIND_CWD"]) {
+            clean=id; gsub(/-/,"",clean)
+            if(ids==1 && length(id)==36 && substr(id,9,1)=="-" && substr(id,14,1)=="-" && substr(id,19,1)=="-" && substr(id,24,1)=="-" && length(clean)==32 && clean !~ /[^0123456789abcdefABCDEF]/) print "found:" id
+            else print "found:"
+        }
+        exit
+    }' "$2"
+}
+h='[0123456789abcdefABCDEF]'; h4=$h$h$h$h
+case "$1" in
+claude)
+    encoded=$(printf '%s' "$2" | tr '/.' '-')
+    dir=$HOME/.claude/projects/$encoded
+    [ -d "$dir" ] || exit 0
+    ls -1t -- "$dir"/*.jsonl 2>/dev/null | while IFS= read -r file; do
+        [ -f "$file" ] || continue
+        id=${file##*/}; id=${id%.jsonl}
+        case "$id" in
+        $h4$h4-$h4-$h4-$h4-$h4$h4$h4) ;;
+        *) continue;;
+        esac
+        case $(verify claude "$file") in found:) printf '%s' "$id"; break;; esac
+    done
+    ;;
+codex)
+    ls -1t -- "$HOME"/.codex/sessions/*/*/*/rollout-*.jsonl 2>/dev/null |
+    while IFS= read -r file; do
+        [ -f "$file" ] || continue
+        id=$(verify codex "$file")
+        case "$id" in found:*) printf '%s' "${id#found:}"; break;; esac
+    done
+    ;;
+esac
+"#;
+
+pub fn valid_conversation_id(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, byte)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
+fn parse_output(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find(|line| valid_conversation_id(line))
+        .map(str::to_owned)
+}
+
+fn finder_argv(
+    host: &Host,
+    agent: AgentKind,
+    worktree: &str,
+) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>)> {
+    // A newline or a leading `-` is refused here on its own, whatever `valid_work_root` accepts later.
+    if !host.enabled
+        || worktree.starts_with('-')
+        || worktree.contains(['\n', '\r'])
+        || !crate::hosts::valid_work_root(worktree)
+    {
+        return Err(CoreError::Invalid("Conversation lookup refused".into()));
+    }
+    let agent = match agent {
+        AgentKind::Claude => "claude",
+        AgentKind::Codex => "codex",
+        AgentKind::Blank => {
+            return Err(CoreError::Invalid(
+                "Conversation lookup requires an agent".into(),
+            ))
+        }
+    };
+    host_argv(
+        host,
+        None,
+        "sh",
+        &["-c", FIND_CONVERSATION_SCRIPT, "sh", agent, worktree],
+    )
+}
+
+pub fn find_conversation(host: &Host, agent: AgentKind, worktree: &str) -> Result<Option<String>> {
+    find_conversation_with(host, agent, worktree, |command| {
+        let ready = || {
+            host.kind != HostKind::Wsl || {
+                let (Some(running), Some(distro)) = (
+                    crate::monitor::remote::read_wsl_running(),
+                    host.distro.as_deref(),
+                ) else {
+                    return false;
+                };
+                crate::monitor::remote::may_probe(distro, &running)
+            }
+        };
+        HostGate::global().run_if(
+            &host.id,
+            Priority::User,
+            None,
+            ready,
+            command,
+            std::time::Duration::from_secs(30),
+        )
+    })
+}
+
+/// The only transport call is `transport`; it is reached after every refusal of [`finder_argv`].
+fn find_conversation_with(
+    host: &Host,
+    agent: AgentKind,
+    worktree: &str,
+    transport: impl FnOnce(std::process::Command) -> Result<Option<crate::proc::Captured>>,
+) -> Result<Option<String>> {
+    let (program, args) = finder_argv(host, agent, worktree)?;
+    let mut command = crate::proc::cmd(program);
+    command.args(args);
+    Ok(transport(command)?
+        .filter(|output| output.success)
+        .and_then(|output| parse_output(&output.stdout)))
+}
+
+pub fn ensure_conversation_available(
+    id: &str,
+    session_id: &str,
+    live_refs: impl IntoIterator<Item = (String, String)>,
+) -> Result<()> {
+    if !valid_conversation_id(id)
+        || live_refs
+            .into_iter()
+            .any(|(other, reference)| other != session_id && reference.eq_ignore_ascii_case(id))
+    {
+        Err(CoreError::Invalid("Conversation reference refused".into()))
+    } else {
+        Ok(())
+    }
+}
+
+/// T08 supplies its checked live-session references and serializes competing restores.
+/// Persist only after the same shared validation that restore callers use.
+pub fn set_conversation_ref(
+    service: &crate::sessions::SessionService,
+    session_id: &str,
+    id: &str,
+    live_refs: impl IntoIterator<Item = (String, String)>,
+) -> Result<()> {
+    ensure_conversation_available(id, session_id, live_refs)?;
+    service.set_agent_ref(session_id, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    const ID: &str = "019a9c20-1234-7000-8000-12345678abcd";
+    const DECOY_ID: &str = "dddddddd-1111-4222-8333-444444444444";
+
+    fn host() -> Host {
+        Host {
+            id: "wsl:demo".into(),
+            kind: crate::model::HostKind::Wsl,
+            name: "Demo".into(),
+            distro: Some("ac-test-demo".into()),
+            target: None,
+            work_root: None,
+            enabled: true,
+        }
+    }
+
+    /// The POSIX sh the finder tests run the real script with: Git for Windows' `sh.exe`, plus the directory of its
+    /// `awk`, `ls`, `tr` and `env`. No silent skip: without it the finder is untested, so the test fails.
+    fn posix_sh() -> (PathBuf, Option<PathBuf>) {
+        if !cfg!(windows) {
+            return (PathBuf::from("sh"), None);
+        }
+        let mut candidates: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(|base| PathBuf::from(base).join("Git").join("bin").join("sh.exe"))
+            .collect();
+        if let Some(git) = crate::proc::resolve_program("git.exe") {
+            let dir = git.parent().unwrap().to_path_buf();
+            candidates.extend([
+                dir.join("sh.exe"),
+                dir.join("../bin/sh.exe"),
+                dir.join("../../bin/sh.exe"),
+            ]);
+        }
+        let sh = candidates
+            .iter()
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "Git for Windows sh.exe not found (looked at {candidates:?}); the conversation finder tests run \
+                     the real script with it and cannot be skipped"
+                )
+            })
+            .clone();
+        let usr_bin = sh.parent().unwrap().join("../usr/bin");
+        (sh.clone(), usr_bin.is_dir().then_some(usr_bin))
+    }
+
+    /// Runs `sh -c <script>` with `home` as HOME and as the working folder (a stray file shows up there). Data goes in
+    /// through `data` (environment variables): the msys runtime re-parses an unquoted Windows argument, so a quote or
+    /// a star in a path would change on its way into the shell, which a real ssh or wsl transport does not do.
+    fn run_sh(home: &Path, script: &str, data: &[(&str, &str)]) -> std::process::Output {
+        let (sh, usr_bin) = posix_sh();
+        let path = std::env::join_paths(usr_bin.into_iter().chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )))
+        .unwrap();
+        crate::proc::cmd(sh)
+            .args(["-c", script])
+            .envs(data.iter().copied())
+            .env("HOME", home)
+            .env("PATH", path)
+            .current_dir(home)
+            .output()
+            .unwrap()
+    }
+
+    /// stdout of the real `FIND_CONVERSATION_SCRIPT` for `agent` and `cwd` under `home`, started as
+    /// `sh -c <SCRIPT> sh <agent> <cwd>` (by a one-line wrapper that only hands the three words over unchanged).
+    fn run_finder(home: &Path, agent: &str, cwd: &str) -> String {
+        let output = run_sh(
+            home,
+            r#"sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
+            &[
+                ("T_SCRIPT", FIND_CONVERSATION_SCRIPT),
+                ("T_AGENT", agent),
+                ("T_CWD", cwd),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "finder {agent} {cwd:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Writes JSON lines to `home/rel`; `rank` 0 is the newest file, each rank an hour older.
+    fn put(home: &Path, rel: &str, lines: &[Value], rank: u64) {
+        let path = home.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            lines
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_800_000_000 - rank * 3600))
+            .unwrap();
+    }
+
+    /// The fixture's files (`$HOME/...`, newest first) under `home`.
+    fn build_tree(home: &Path, fixture: &Value, key: &str) {
+        for (rank, entry) in fixture[key].as_array().unwrap().iter().enumerate() {
+            let rel = entry["path"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("$HOME/")
+                .unwrap();
+            put(home, rel, entry["lines"].as_array().unwrap(), rank as u64);
+        }
+    }
+
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// One Claude transcript made by the shell itself: a project folder name may hold `*` and `"`, which the Windows
+    /// file API refuses but the msys shell stores, as it would on the Ubuntu host.
+    fn put_claude_by_sh(home: &Path, cwd: &str, id: &str) {
+        let line = json!({"type": "user", "cwd": cwd}).to_string();
+        let folder = cwd.replace(['/', '.'], "-");
+        let output = run_sh(
+            home,
+            r#"mkdir -p "$HOME/.claude/projects/$T_DIR" && printf '%s\n' "$T_LINE" > "$HOME/.claude/projects/$T_DIR/$T_ID.jsonl""#,
+            &[("T_DIR", &folder), ("T_ID", id), ("T_LINE", &line)],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn session_meta(id: &str, cwd: &str) -> Value {
+        json!({"type": "session_meta", "payload": {"id": id, "cwd": cwd}})
+    }
+
+    // S-UB-4
+    #[test]
+    fn find_claude_transcript_newest_for_cwd() {
+        let fixture = fixture(include_str!(
+            "../../../../fixtures/protocol/ubuntu/conversation-claude-2204.json"
+        ));
+        let cwd = fixture["cwd"].as_str().unwrap();
+        let expected = fixture["stdout"].as_str().unwrap();
+        assert_eq!(parse_output(expected).as_deref(), Some(ID));
+        let (_, args) = finder_argv(&host(), AgentKind::Claude, cwd).unwrap();
+        assert_eq!(args[args.len() - 2], "claude");
+        assert_eq!(args.last().unwrap(), cwd);
+
+        // The real script over the fixture tree: skips the newer transcript of the colliding path, the two names that
+        // are not a full UUID (one has a dash where a hex digit belongs) and the file without a cwd, reads only a
+        // top-level cwd (not the nested one), and takes the newest matching file although it sorts last by name
+        // (`0000aaaa-...` is older and matches too): the answer follows mtime, not the name order of a glob.
+        let home = tempfile::TempDir::new().unwrap();
+        build_tree(home.path(), &fixture, "files_newest_first");
+        assert_eq!(
+            run_finder(home.path(), "claude", cwd).trim_end(),
+            expected.trim_end()
+        );
+        // No project folder, or a folder without a transcript of this path: nothing.
+        assert_eq!(run_finder(home.path(), "claude", "/home/demo/wt/none"), "");
+        assert_eq!(
+            run_finder(tempfile::TempDir::new().unwrap().path(), "claude", cwd),
+            ""
+        );
+    }
+
+    // S-UB-4: `/` and `.` both encode to `-`, so `a.b` and `a-b` share one project folder.
+    #[test]
+    fn claude_folder_collision_verified_by_exact_cwd() {
+        let fixture = fixture(include_str!(
+            "../../../../fixtures/protocol/ubuntu/conversation-claude-2204.json"
+        ));
+        let (cwd, other) = (
+            fixture["cwd"].as_str().unwrap(),
+            fixture["colliding_cwd"].as_str().unwrap(),
+        );
+        assert_eq!(cwd.replace(['/', '.'], "-"), other.replace(['/', '.'], "-"));
+        let home = tempfile::TempDir::new().unwrap();
+        build_tree(home.path(), &fixture, "files_newest_first");
+        assert_eq!(
+            run_finder(home.path(), "claude", other).trim_end(),
+            fixture["colliding_stdout"].as_str().unwrap().trim_end()
+        );
+        assert_ne!(
+            run_finder(home.path(), "claude", cwd),
+            run_finder(home.path(), "claude", other)
+        );
+        // Only the other path's transcripts in the shared folder: nothing verified, nothing printed.
+        let only_other = tempfile::TempDir::new().unwrap();
+        let first = &fixture["files_newest_first"][0];
+        put(
+            only_other.path(),
+            first["path"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("$HOME/")
+                .unwrap(),
+            first["lines"].as_array().unwrap(),
+            0,
+        );
+        assert_eq!(run_finder(only_other.path(), "claude", cwd), "");
+        assert_eq!(
+            run_finder(only_other.path(), "claude", other).trim_end(),
+            fixture["colliding_stdout"].as_str().unwrap().trim_end()
+        );
+    }
+
+    // S-UB-4: the first top-level cwd of a transcript decides, wherever in the file it is.
+    #[test]
+    fn claude_cwd_read_to_the_first_top_level_cwd_only() {
+        const CWD: &str = "/home/demo/wt/a.b";
+        const OTHER: &str = "/home/demo/wt/a-b";
+        const FOLDER: &str = ".claude/projects/-home-demo-wt-a-b";
+        let user = |cwd: &str| json!({"type": "user", "cwd": cwd});
+        // No line cap: the first cwd may come after any number of lines without one (50 was the old cap).
+        for before in [50, 2000] {
+            let home = tempfile::TempDir::new().unwrap();
+            let mut lines = vec![json!({"type": "progress", "step": 1}); before];
+            lines.push(user(CWD));
+            put(home.path(), &format!("{FOLDER}/{ID}.jsonl"), &lines, 0);
+            assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{before}");
+        }
+        // The first top-level cwd is another path, a later line has the right one: not accepted, the older file is.
+        let home = tempfile::TempDir::new().unwrap();
+        put(
+            home.path(),
+            &format!("{FOLDER}/{ID}.jsonl"),
+            &[user(OTHER), user(CWD)],
+            0,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), "");
+        put(
+            home.path(),
+            &format!("{FOLDER}/{DECOY_ID}.jsonl"),
+            &[user(CWD)],
+            1,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), DECOY_ID);
+    }
+
+    // S-UB-4: a transcript name counts only as a full UUID; any other name goes on to the next (older) file.
+    #[test]
+    fn claude_transcript_name_must_be_a_full_uuid() {
+        const CWD: &str = "/home/demo/wt/a.b";
+        for bad in [
+            "019a9c20-1234-7000-8000-1234567-abcd",
+            "019a9c20-1234-7000-8000-12345678abc-",
+            "-19a9c20-1234-7000-8000-12345678abcd",
+            "019a9c20-1234-7000-8000-12345678abcg",
+            "019a9c201-234-7000-8000-12345678abcd",
+            "019a9c20-1234-7000-8000-12345678abc",
+            "019a9c20-1234-7000-8000-12345678abcde",
+            "019a9c20_1234-7000-8000-12345678abcd",
+            "not-a-uuid",
+        ] {
+            let home = tempfile::TempDir::new().unwrap();
+            let line = [json!({"type": "user", "cwd": CWD})];
+            let file = |name: &str| format!(".claude/projects/-home-demo-wt-a-b/{name}.jsonl");
+            put(home.path(), &file(bad), &line, 0);
+            assert_eq!(run_finder(home.path(), "claude", CWD), "", "{bad}");
+            put(home.path(), &file(ID), &line, 1);
+            assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{bad}");
+        }
+        // Upper case hex is a UUID too.
+        let home = tempfile::TempDir::new().unwrap();
+        let upper = ID.to_uppercase();
+        put(
+            home.path(),
+            &format!(".claude/projects/-home-demo-wt-a-b/{upper}.jsonl"),
+            &[json!({"type": "user", "cwd": CWD})],
+            0,
+        );
+        assert_eq!(run_finder(home.path(), "claude", CWD), upper);
+    }
+
+    // S-UB-4
+    #[test]
+    fn find_codex_rollout_by_cwd() {
+        let fixture = fixture(include_str!(
+            "../../../../fixtures/protocol/ubuntu/conversation-codex-2404.json"
+        ));
+        let cwd = fixture["cwd"].as_str().unwrap();
+        let expected = fixture["stdout"].as_str().unwrap();
+        assert_eq!(parse_output(expected).as_deref(), Some(ID));
+        let (_, args) = finder_argv(&host(), AgentKind::Codex, cwd).unwrap();
+        assert_eq!(args[args.len() - 2], "codex");
+        assert_eq!(args.last().unwrap(), cwd);
+        for output in [
+            "",
+            "--resume",
+            "/tmp/path",
+            " ; ",
+            &format!(" {ID}"),
+            &format!("{ID};"),
+        ] {
+            assert_eq!(parse_output(output), None);
+        }
+
+        // The real script over the fixture tree: the newest rollout has another cwd on line 1 (and a matching
+        // session_meta on line 2, which is never read); of the two matching rollouts the newer one wins although its
+        // path sorts after the older one's (mtime, not name order).
+        let home = tempfile::TempDir::new().unwrap();
+        build_tree(home.path(), &fixture, "rollouts_newest_first");
+        assert_eq!(
+            run_finder(home.path(), "codex", cwd).trim_end(),
+            expected.trim_end()
+        );
+        // No rollout of this cwd: nothing.
+        assert_eq!(run_finder(home.path(), "codex", "/home/demo/wt/none"), "");
+        assert_eq!(
+            run_finder(tempfile::TempDir::new().unwrap().path(), "codex", cwd),
+            ""
+        );
+    }
+
+    // S-UB-4
+    #[test]
+    fn conversation_id_must_be_uuid() {
+        assert!(valid_conversation_id(ID));
+        assert!(valid_conversation_id(&ID.to_uppercase()));
+        for invalid in [
+            "/tmp/id",
+            "--x",
+            ";",
+            "\n",
+            &ID[..35],
+            &format!("{ID}a"),
+            &format!("{ID}\n"),
+            "019a9c201234-7000-8000-12345678abcd",
+            "g19a9c20-1234-7000-8000-12345678abcd",
+        ] {
+            assert!(!valid_conversation_id(invalid));
+        }
+    }
+
+    // S-UB-4
+    #[test]
+    fn cwd_is_an_argument_not_script_text() {
+        let cwd = "/home/demo/wt/a.b [x] ; $(false) ' \"";
+        assert!(!FIND_CONVERSATION_SCRIPT.contains(cwd));
+        assert!(FIND_CONVERSATION_SCRIPT.contains("\"$2\""));
+        assert!(
+            !FIND_CONVERSATION_SCRIPT.contains('\\'),
+            "SSH transport refuses backslashes in script words"
+        );
+        let (_, args) = finder_argv(&host(), AgentKind::Claude, cwd).unwrap();
+        assert_eq!(args.last().unwrap(), cwd);
+        assert_eq!(args[args.len() - 4], FIND_CONVERSATION_SCRIPT);
+        let mut ssh = host();
+        ssh.kind = crate::model::HostKind::Ssh;
+        ssh.target = Some("demo".into());
+        assert!(finder_argv(&ssh, AgentKind::Codex, cwd).is_ok());
+        assert!(finder_argv(&host(), AgentKind::Blank, cwd).is_err());
+
+        // The real script, both branches: a path is only ever compared, never expanded, globbed or run. Each case
+        // has a decoy that a glob, a regex or an expansion built from the path would also hit.
+        let cases = [
+            ("/home/demo/wt/a b", "/home/demo/wt/a  b"),
+            ("/home/demo/wt/it's", "/home/demo/wt/its"),
+            ("/home/demo/wt/say \"hi\"", "/home/demo/wt/say hi"),
+            ("/home/demo/wt/$HOME", "/home/demo/wt/HOME"),
+            ("/home/demo/wt/$(touch PWNED)", "/home/demo/wt/PWNED"),
+            ("/home/demo/wt/`touch PWNED`; [x] !", "/home/demo/wt/PWNED"),
+            ("/home/demo/wt/star*", "/home/demo/wt/starX"),
+            ("/home/demo/wt/a.+", "/home/demo/wt/aXX"),
+            ("/home/demo/wt/-rf", "/home/demo/wt/-rg"),
+        ];
+        for (cwd, decoy) in cases {
+            let home = tempfile::TempDir::new().unwrap();
+            put_claude_by_sh(home.path(), decoy, DECOY_ID);
+            put_claude_by_sh(home.path(), cwd, ID);
+            put(
+                home.path(),
+                ".codex/sessions/2026/11/21/rollout-decoy.jsonl",
+                &[session_meta(DECOY_ID, decoy)],
+                0,
+            );
+            put(
+                home.path(),
+                ".codex/sessions/2026/11/20/rollout-demo.jsonl",
+                &[session_meta(ID, cwd)],
+                1,
+            );
+            assert_eq!(run_finder(home.path(), "claude", cwd), ID, "claude {cwd}");
+            assert_eq!(run_finder(home.path(), "codex", cwd), ID, "codex {cwd}");
+            let only_decoy = tempfile::TempDir::new().unwrap();
+            put_claude_by_sh(only_decoy.path(), decoy, DECOY_ID);
+            put(
+                only_decoy.path(),
+                ".codex/sessions/2026/11/21/rollout-decoy.jsonl",
+                &[session_meta(DECOY_ID, decoy)],
+                0,
+            );
+            for agent in ["claude", "codex"] {
+                assert_eq!(
+                    run_finder(only_decoy.path(), agent, cwd),
+                    "",
+                    "{agent} {cwd}"
+                );
+            }
+            for dir in [home.path(), only_decoy.path()] {
+                assert!(!dir.join("PWNED").exists(), "{cwd} was run as a command");
+            }
+        }
+    }
+
+    // S-UB-4
+    #[test]
+    fn worktree_newline_or_dash_refused_before_transport() {
+        for bad in [
+            "/home/demo/wt/a\nb",
+            "/home/demo/wt/a\n",
+            "\n/home/demo/wt/a",
+            "-rf",
+            "-/home/demo/wt/a",
+            "--resume",
+        ] {
+            for agent in [AgentKind::Claude, AgentKind::Codex] {
+                assert!(finder_argv(&host(), agent, bad).is_err(), "{bad:?}");
+                let result = find_conversation_with(&host(), agent, bad, |_| {
+                    panic!("transport reached for {bad:?}")
+                });
+                assert!(result.is_err(), "{bad:?}");
+            }
+        }
+        let found =
+            find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt/a.b", |cmd| {
+                assert_eq!(cmd.get_args().last().unwrap(), "/home/demo/wt/a.b");
+                Ok(Some(crate::proc::Captured {
+                    success: true,
+                    stdout: format!("{ID}\n"),
+                    stderr: String::new(),
+                }))
+            });
+        assert_eq!(found.unwrap().as_deref(), Some(ID));
+    }
+
+    // S-UB-4
+    #[test]
+    fn id_in_use_by_live_session_refused() {
+        assert!(
+            ensure_conversation_available(ID, "restoring", [("live".into(), ID.into())]).is_err()
+        );
+        assert!(ensure_conversation_available(
+            ID,
+            "restoring",
+            [("live".into(), ID.to_uppercase())]
+        )
+        .is_err());
+        assert!(
+            ensure_conversation_available(ID, "restoring", [("restoring".into(), ID.into())])
+                .is_ok()
+        );
+        assert!(ensure_conversation_available(ID, "restoring", []).is_ok());
+        assert!(ensure_conversation_available("--bad", "restoring", []).is_err());
+    }
+}

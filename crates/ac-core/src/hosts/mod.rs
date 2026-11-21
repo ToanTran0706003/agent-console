@@ -1,4 +1,5 @@
 pub mod boot;
+pub mod conversation;
 pub mod exec;
 pub mod gate;
 pub mod health;
