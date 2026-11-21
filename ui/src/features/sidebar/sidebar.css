@@ -133,3 +133,8 @@
 .sidebar-collapsed .ncount { position: absolute; top: 0; right: -4px; width: 16px; height: 16px; padding: 0; font-size: 11px; line-height: 16px; text-align: center; }
 .sidebar-collapsed .host-chip { position: relative; width: 36px; }
 .sidebar-collapsed .host-filter { width: 36px; }
+/* S-SB-12: the drag handle is a grid item that straddles the seam between the sidebar and the main area. */
+.sidebar-resize { grid-column: 1; grid-row: 2; position: relative; z-index: 1; justify-self: end; width: 8px; margin-right: -4px; cursor: col-resize; touch-action: none; }
+.sidebar-resize::after { content: ""; position: absolute; inset-block: 0; left: 50%; width: 2px; margin-left: -1px; background: transparent; transition: background-color var(--dur-base) var(--ease-standard); }
+.sidebar-resize:hover::after, .sidebar-resize:focus-visible::after { background: var(--ring-halo); }
+.sidebar-resize:active::after { background: var(--ring); }

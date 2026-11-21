@@ -51,7 +51,8 @@ describe("the stylesheets", () => {
 
   it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 42 px and 24 px bars", () => {
     const css = withoutComments(style("./app/layout.css"));
-    expect(css).toMatch(/\.app\s*\{[^}]*--railw:\s*272px/);
+    // S-SB-12: 272 px is the default of the draggable width, `var(--sidebar-w, 272px)`
+    expect(css).toMatch(/\.app\s*\{[^}]*--railw:\s*var\(--sidebar-w,\s*272px\)/);
     expect(css).toMatch(/\.app\.sidebar-collapsed\s*\{[^}]*--railw:\s*60px/);
     expect(css).toMatch(/\.app\.details-open\s*\{[^}]*grid-template-columns:\s*var\(--railw\)\s+minmax\(0,\s*1fr\)\s+340px/);
     expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*42px\s+minmax\(0,\s*1fr\)\s+24px/);

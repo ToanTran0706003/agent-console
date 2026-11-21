@@ -40,6 +40,8 @@ type UiData = {
   sidebarCollapsed: boolean;
   sidebarNarrow: boolean;
   sidebarPinnedOpen: boolean;
+  /** The open sidebar's width in px (S-SB-12), always within `SIDEBAR_WIDTH`; the 60 px rail ignores it. */
+  sidebarWidth: number;
   hostFilter: string | null;
   theme: Theme;
   /** Resolved display language; the saved choice can also follow Windows. */
@@ -75,6 +77,8 @@ type UiState = UiData & {
   closeViewer(): void;
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
+  /** Resize the open sidebar: clamped to 220-480 px, saved in the page's storage (not in the settings) and written to `--sidebar-w`. */
+  setSidebarWidth(width: number): void;
   setHostFilter(hostId: string | null): void;
   /** Change the theme and save it. */
   setTheme(theme: Theme): void;
@@ -101,6 +105,20 @@ type UiState = UiData & {
 };
 
 const EXPANDED_PROJECTS_KEY = "ac.sidebar.expandedProjects";
+const SIDEBAR_WIDTH_KEY = "ac.sidebar.width";
+/** S-SB-12. `default` is the `--sidebar-w` fallback of app/layout.css (272 px, S-SH-2). */
+export const SIDEBAR_WIDTH = { min: 220, max: 480, default: 272, step: 16 } as const;
+const clampSidebarWidth = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, Math.round(width)));
+
+function restoreSidebarWidth(): number {
+  try {
+    const saved = Number.parseFloat(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "");
+    if (Number.isFinite(saved)) return clampSidebarWidth(saved);
+  } catch {
+    // Unavailable storage leaves the default width.
+  }
+  return SIDEBAR_WIDTH.default;
+}
 
 function restoreExpandedProjects(): Set<string> {
   try {
@@ -121,6 +139,7 @@ const initial = (): UiData => ({
   sidebarCollapsed: false,
   sidebarNarrow: false,
   sidebarPinnedOpen: false,
+  sidebarWidth: restoreSidebarWidth(),
   hostFilter: null,
   theme: "system",
   language: "vi",
@@ -201,6 +220,16 @@ export const useUi = create<UiState>()((set, get) => ({
       .then(s => api.settingsSet({ sidebar: { ...s.sidebar, collapsed } }))
       .catch(e => console.error("could not save the sidebar state", e));
   },
+  setSidebarWidth: width => {
+    if (!Number.isFinite(width)) return;
+    const sidebarWidth = clampSidebarWidth(width);
+    set({ sidebarWidth });
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      // The width still applies for this run if storage is unavailable.
+    }
+  },
   setHostFilter: hostFilter => set({ hostFilter }),
   setTheme: theme => {
     set({ theme });
@@ -253,6 +282,13 @@ export const useUi = create<UiState>()((set, get) => ({
 }));
 
 resetters.push(() => useUi.getState().reset());
+
+/** The only writer of `--sidebar-w`, which app/layout.css turns into the sidebar column; no React render per pixel of a drag. */
+const applySidebarWidth = (width: number) => document.documentElement.style.setProperty("--sidebar-w", `${width}px`);
+applySidebarWidth(useUi.getState().sidebarWidth);
+useUi.subscribe((state, before) => {
+  if (state.sidebarWidth !== before.sidebarWidth) applySidebarWidth(state.sidebarWidth);
+});
 
 useSessions.subscribe(({ byId, loaded }) => {
   if (!loaded) return;

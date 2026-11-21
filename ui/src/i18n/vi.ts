@@ -86,6 +86,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sidebar.settings": "Cài đặt",
   "sidebar.collapse": "Thu gọn",
   "sidebar.expand": "Mở rộng",
+  "sidebar.resize": "Độ rộng thanh bên",
   "sidebar.hiddenProjects": "Hiện {n} dự án đã ẩn",
   "sidebar.hiddenProject": "Hiện 1 dự án đã ẩn",
   "sidebar.projectOptions": "Tuỳ chọn cho {name}",
