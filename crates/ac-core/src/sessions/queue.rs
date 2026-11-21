@@ -38,8 +38,9 @@ impl QueueStore {
         text: &str,
         attachments: &[String],
     ) -> Result<QueuedMessage> {
-        let conn = self.db.conn();
-        let position = conn.query_row(
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let position = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM queued_messages WHERE session_id = ?1",
             [session_id],
             |row| row.get(0),
@@ -51,10 +52,23 @@ impl QueueStore {
             text: text.into(),
             attachments: attachments.to_vec(),
         };
-        conn.execute(
+        tx.execute(
             "INSERT INTO queued_messages(id, session_id, position, text, attachments_json) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![queued.id, session_id, position, text, serde_json::to_string(attachments).expect("string array")],
         )?;
+        tx.execute(
+            "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
+             SELECT ?1,team_lead_id,'message',id,?2,?3,?4 FROM sessions
+             WHERE id=?5 AND team_role='worker'",
+            params![
+                queued.id,
+                queued.position,
+                serde_json::to_string(&queued).expect("queued data serializes"),
+                crate::ids::now_rfc3339(),
+                session_id
+            ],
+        )?;
+        tx.commit()?;
         Ok(queued)
     }
 
@@ -73,6 +87,23 @@ impl QueueStore {
             "DELETE FROM queued_messages WHERE session_id = ?1 AND id = ?2",
             params![session_id, id],
         )?;
+        Ok(())
+    }
+
+    /// Acknowledges a successful send. A failed send, or an edit/clear of the live
+    /// queue, must not erase the recovery ledger (explicit discard belongs to T10).
+    pub(crate) fn delivered(&self, session_id: &str, id: &str) -> Result<()> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM queued_messages WHERE session_id=?1 AND id=?2",
+            params![session_id, id],
+        )?;
+        tx.execute(
+            "DELETE FROM team_pending WHERE kind='message' AND worker_id=?1 AND id=?2",
+            params![session_id, id],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
