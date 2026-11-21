@@ -313,18 +313,30 @@ mod tests {
     // S-UB-13
     #[test]
     fn stale_background_is_skipped() {
-        occupied(|gate, _| {
-            assert_eq!(
-                gate.run_with(
+        occupied(|gate, releases| {
+            let (sent, got) = mpsc::channel();
+            let request_gate = gate.clone();
+            thread::spawn(move || {
+                let result = request_gate.run_with(
                     "host",
                     Priority::Background,
                     Some(Duration::from_millis(10)),
-                    || panic!("stale closure ran")
-                ),
+                    || panic!("stale closure ran"),
+                );
+                let _ = sent.send(result);
+            });
+            let result = got.recv_timeout(Duration::from_secs(3));
+            releases.clear();
+            assert_eq!(
+                result.expect("stale request did not finish within 3 seconds"),
                 None::<()>
             );
             assert_eq!(
-                gate.slots.lock().unwrap().get("host").unwrap().backgrounds,
+                gate.slots
+                    .lock()
+                    .unwrap()
+                    .get("host")
+                    .map_or(0, |slot| slot.backgrounds),
                 0
             );
         });
@@ -333,9 +345,16 @@ mod tests {
     // S-UB-13
     #[test]
     fn hosts_are_independent() {
-        occupied(|gate, _| {
+        occupied(|gate, releases| {
+            let (sent, got) = mpsc::channel();
+            thread::spawn(move || {
+                let result = gate.run_with("other", Priority::User, None, || 42);
+                let _ = sent.send(result);
+            });
+            let result = got.recv_timeout(Duration::from_secs(3));
+            releases.clear();
             assert_eq!(
-                gate.run_with("other", Priority::User, None, || 42),
+                result.expect("independent host did not finish within 3 seconds"),
                 Some(42)
             )
         });
@@ -356,66 +375,223 @@ mod tests {
         assert!(!production.contains("HostGate"));
     }
 
-    /// Conservative file-level rule: a production file mentioning host_argv cannot call
-    /// proc::run_capture[_with_code]. Two exact local calls are exempt: local Git fetch
-    /// and WSL's running-distro listing (not exec). Test modules are excluded. No aliases
-    /// of run_capture may be imported by those files. Any new mixed local/remote file
-    /// must add a reviewed, exact local-call exemption rather than bypass the gate.
+    // Lex only code: braces and call-like text in comments or literals are not Rust syntax.
+    fn rust_tokens(source: &str) -> Vec<&str> {
+        let bytes = source.as_bytes();
+        let character = regex::Regex::new(r"^'(?:[^'\\\n]|\\(?:.|u\{[0-9a-fA-F_]+\}))'").unwrap();
+        let mut tokens = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"//") {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i..].starts_with(b"/*") {
+                i += 2;
+                let mut depth = 1;
+                while i < bytes.len() && depth > 0 {
+                    if bytes[i..].starts_with(b"/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i..].starts_with(b"*/") {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            if bytes[i] == b'r' {
+                let mut quote = i + 1;
+                while bytes.get(quote) == Some(&b'#') {
+                    quote += 1;
+                }
+                if bytes.get(quote) == Some(&b'"') {
+                    let hashes = quote - i - 1;
+                    i = quote + 1;
+                    while i < bytes.len() {
+                        if bytes[i] == b'"'
+                            && bytes
+                                .get(i + 1..i + 1 + hashes)
+                                .is_some_and(|end| end.iter().all(|b| *b == b'#'))
+                        {
+                            i += 1 + hashes;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+            }
+            if bytes[i] == b'"' {
+                i += 1;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'\\' => i = (i + 2).min(bytes.len()),
+                        b'"' => {
+                            i += 1;
+                            break;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                continue;
+            }
+            if bytes[i] == b'\'' {
+                if let Some(literal) = character.find(&source[i..]) {
+                    i += literal.end();
+                    continue;
+                }
+            }
+            let start = i;
+            let ch = source[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            if ch.is_alphabetic() || ch == '_' {
+                while i < bytes.len() {
+                    let ch = source[i..].chars().next().unwrap();
+                    if !ch.is_alphanumeric() && ch != '_' {
+                        break;
+                    }
+                    i += ch.len_utf8();
+                }
+            }
+            if !ch.is_whitespace() {
+                tokens.push(&source[start..i]);
+            }
+        }
+        tokens
+    }
+
+    /// Every production run_capture/run_capture_with_code call outside proc.rs and
+    /// hosts/gate.rs must fit a reviewed LOCAL (file, enclosing fn, count) allowance.
+    /// No host_argv text is required to trigger this rule. Test modules are stripped;
+    /// closures count toward their enclosing fn. Any new/extra call needs review.
+    fn capture_violations(file: &str, source: &str) -> Vec<String> {
+        const LOCAL: &[(&str, &str, usize)] = &[
+            ("auth.rs", "check", 2), // Local Claude/Codex auth status_command.
+            ("diagnostics.rs", "windows_version_with", 1), // Local cmd.exe ver.
+            ("git/worktree.rs", "refresh_local_base_with_timeout", 1), // Local git fetch.
+            ("monitor/info.rs", "capture", 1), // Local registry/WSL version/Docker info.
+            ("monitor/remote.rs", "read_wsl_running", 1), // WSL --running listing, never exec.
+            ("sessions/hooks/worktree.rs", "run_script", 1), // Local PowerShell hook.
+            ("sessions/hooks/worktree.rs", "directory_junction", 1), // Local cmd.exe mklink.
+        ];
+        let tokens = rust_tokens(source);
+        let mut stack = Vec::new();
+        let mut pending_fn = None;
+        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        let mut i = 0;
+        while i < tokens.len() {
+            if tokens[i..].starts_with(&["#", "[", "cfg", "(", "test", ")", "]", "mod"]) {
+                i += 8;
+                while i < tokens.len() && !["{", ";"].contains(&tokens[i]) {
+                    i += 1;
+                }
+                if tokens.get(i) == Some(&"{") {
+                    let mut depth = 1;
+                    i += 1;
+                    while i < tokens.len() && depth > 0 {
+                        match tokens[i] {
+                            "{" => depth += 1,
+                            "}" => depth -= 1,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            match tokens[i] {
+                "fn" => pending_fn = tokens.get(i + 1).copied(),
+                "{" => stack.push(pending_fn.take()),
+                "}" => {
+                    stack.pop();
+                }
+                ";" => pending_fn = None,
+                "run_capture" | "run_capture_with_code" if tokens.get(i + 1) == Some(&"(") => {
+                    let name = stack
+                        .iter()
+                        .rev()
+                        .find_map(|name| *name)
+                        .unwrap_or("<outside fn>");
+                    *counts.entry(name).or_default() += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        counts
+            .into_iter()
+            .filter_map(|(name, count)| {
+                let allowed = LOCAL
+                    .iter()
+                    .find(|(path, function, _)| *path == file && *function == name)
+                    .map_or(0, |(_, _, count)| *count);
+                (count > allowed)
+                    .then(|| format!("{file}::{name} ({count} calls, allowed {allowed})"))
+            })
+            .collect()
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_scanner_catches_a_file_without_host_argv() {
+        let violations = capture_violations(
+            "new.rs",
+            "fn bypass() { proc::run_capture(command, timeout); }",
+        );
+        assert_eq!(violations, ["new.rs::bypass (1 calls, allowed 0)"]);
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_scanner_catches_extra_calls_in_an_allowed_function() {
+        let violations = capture_violations(
+            "monitor/remote.rs",
+            "fn read_wsl_running() { proc::run_capture(command, Duration::from_secs(3)); proc::run_capture(command, Duration::from_secs(3)); }",
+        );
+        assert_eq!(
+            violations,
+            ["monitor/remote.rs::read_wsl_running (2 calls, allowed 1)"]
+        );
+    }
+
+    /// Scan every core Rust source file using the local-call rule above.
     // S-UB-13
     #[test]
     fn every_remote_one_shot_goes_through_the_gate() {
-        fn walk(path: &std::path::Path, violations: &mut Vec<String>) {
+        fn walk(root: &std::path::Path, path: &std::path::Path, violations: &mut Vec<String>) {
             for entry in std::fs::read_dir(path).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    walk(&path, violations);
+                    walk(root, &path, violations);
                     continue;
                 }
-                if path.extension().and_then(|s| s.to_str()) != Some("rs")
-                    || path.file_name().unwrap() == "gate.rs"
-                {
-                    continue;
-                }
-                let source = std::fs::read_to_string(&path)
+                let file = path
+                    .strip_prefix(root)
                     .unwrap()
-                    .replace("\r\n", "\n");
-                let source = source.split("#[cfg(test)]\nmod tests").next().unwrap();
-                if !source.contains("host_argv") {
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if path.extension().and_then(|s| s.to_str()) != Some("rs")
+                    || file == "proc.rs"
+                    || file == "hosts/gate.rs"
+                {
                     continue;
                 }
-                let source = if path.ends_with("git/worktree.rs") {
-                    source.replace(
-                        "crate::proc::run_capture(super::command(repo, args), timeout)",
-                        "LOCAL_FETCH",
-                    )
-                } else if path.ends_with("monitor/remote.rs") {
-                    assert!(source.contains("command.args([\"-l\", \"-q\", \"--running\"]);"));
-                    source.replace(
-                        "proc::run_capture(command, Duration::from_secs(3))",
-                        "LOCAL_WSL_LIST",
-                    )
-                } else {
-                    source.to_owned()
-                };
-                if source.contains("run_capture")
-                    && source.lines().any(|line| {
-                        !line.trim_start().starts_with("//") && line.contains("run_capture")
-                    })
-                {
-                    violations.push(
-                        path.strip_prefix(env!("CARGO_MANIFEST_DIR"))
-                            .unwrap()
-                            .display()
-                            .to_string(),
-                    );
-                }
+                violations.extend(capture_violations(
+                    &file,
+                    &std::fs::read_to_string(&path).unwrap(),
+                ));
             }
         }
         let mut violations = Vec::new();
-        walk(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut violations,
-        );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        walk(&root, &root, &mut violations);
         assert!(
             violations.is_empty(),
             "remote one-shots bypass gate: {violations:?}"

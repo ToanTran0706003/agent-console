@@ -154,14 +154,20 @@ fn remote_capture(
         .args(args)
         .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null());
-    crate::hosts::gate::HostGate::global()
-        .run_with_code(
-            host_id,
-            crate::hosts::gate::Priority::User,
-            None,
-            command,
-            Duration::from_secs(30),
-        )?
+    remote_capture_result(crate::hosts::gate::HostGate::global().run_with_code(
+        host_id,
+        crate::hosts::gate::Priority::User,
+        None,
+        command,
+        Duration::from_secs(30),
+    ))
+}
+
+fn remote_capture_result(
+    result: Result<Option<(crate::proc::Captured, Option<i32>)>>,
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    result
+        .map_err(|_| remote_refused())?
         .ok_or_else(remote_refused)
 }
 
@@ -2003,6 +2009,17 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-UB-13
+    #[test]
+    fn remote_capture_gate_error_is_refused() {
+        let error = remote_capture_result(Err(CoreError::Process("pretend timeout".into())))
+            .err()
+            .unwrap();
+        assert!(
+            matches!(error, CoreError::Invalid(ref text) if text == "Remote terminal operation refused")
+        );
+    }
 
     // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.
     // Proposed production seam: remote_terminal_argv(&Host, &Session, RemoteTerminalAction)
