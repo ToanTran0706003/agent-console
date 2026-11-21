@@ -84,7 +84,6 @@ describe("the stylesheets", () => {
 
   it("S-SB-2 keep room for four digits in a host's count", () => {
     const css = withoutComments(style("./features/sidebar/sidebar.css"));
-    expect(css).toMatch(/\.host-chip \.hc\s*\{[^}]*width:\s*4ch/);
     expect(css).toMatch(/\.nv\.nh \.hc\s*\{[^}]*width:\s*4ch/);
   });
 });

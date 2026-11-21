@@ -82,7 +82,8 @@ const allIds = () => ids("button[data-session-id]");
  * dump of the page.
  */
 function fold(name: string | RegExp = /^\+\d+ worker/) {
-  const row = within(document.querySelector<HTMLElement>(".ngrp")!).queryByRole("button", { name });
+  const list = [...document.querySelectorAll<HTMLElement>(".ngrp")].at(-1)!; // the Hosts section is a `.ngrp` too, above the session list
+  const row = within(list).queryByRole("button", { name });
   expect(row, `a fold button named ${name}`).not.toBeNull();
   return row!;
 }
