@@ -1,7 +1,7 @@
 /* @scale-checked */
 /* S-SH-2: fixed shell dimensions; responsive Details floats above the main pane. */
 .app {
-  --railw: 272px;
+  --railw: var(--sidebar-w, 272px); /* S-SB-12: written by state/ui.ts; 272 is SIDEBAR_WIDTH.default */
   position: relative;
   display: grid;
   grid-template-columns: var(--railw) minmax(0, 1fr);

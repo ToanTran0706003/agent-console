@@ -8,6 +8,7 @@ import { HostsSection } from "./HostsSection";
 
 beforeEach(() => { vi.useFakeTimers(); vi.spyOn(document, "hidden", "get").mockReturnValue(false); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+const LOCAL = { id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null } as const;
 async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = "running") {
   const api = new FakeApi();
   const local = api.seed.monitorSnapshots[0]!;
@@ -15,7 +16,7 @@ async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = 
   const watch = vi.spyOn(api, "monitorWatch");
   const view = renderWithApi(<HostsSection />, api);
   await act(async () => { useHosts.setState({ hosts: [
-    { id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null },
+    LOCAL,
     { id: "database-id", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
   ] }); });
   return { api, watch, view };
@@ -40,18 +41,33 @@ test.each(["stopped", "unknown", "unreachable"] as const)("%s row has no stale p
   if (state === "stopped") expect(within(screen.getByRole("dialog")).getByText("Máy này đã dừng, ứng dụng không tự khởi động nó.")).toBeInTheDocument();
   await act(async () => { await Promise.resolve(); });
 });
-test("one host keeps the full Hosts section hidden", async () => {
-  const { view } = await setup();
-  act(() => useHosts.setState({ hosts: useHosts.getState().hosts.slice(0, 1) }));
-  expect(view.container).toBeEmptyDOMElement();
+// S-SB-2
+test("one enabled host still shows the Máy chủ section: heading, its row with usage, and the info button", async () => {
+  const view = renderWithApi(<HostsSection />);
+  await act(async () => { useHosts.setState({ hosts: [LOCAL] }); });
+  expect(screen.getByText("Máy chủ")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveTextContent(/CPU \d+% · RAM \d+%/);
+  fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Desktop" }));
+  expect(screen.getByRole("dialog", { name: "Desktop" })).toBeInTheDocument();
+  expect(view.container.querySelector(".host-chip")).toBeNull();
+  await act(async () => { await Promise.resolve(); });
 });
 
-test("compact single-host chip has no info button", async () => {
-  renderWithApi(<HostsSection compact />);
-  act(() => useHosts.setState({ hosts: [{ id: "local", kind: "local", name: "Desktop", distro: null, enabled: true, target: null, work_root: null }] }));
-  await act(async () => { await Promise.resolve(); });
-  expect(screen.getAllByRole("button")).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: "Thông tin máy Desktop" })).toBeNull();
+// S-SB-2
+test("two enabled hosts render both rows, each with its own info button", async () => {
+  await setup();
+  expect(screen.getByText("Máy chủ")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /^Thông tin máy / })).toHaveLength(2);
+});
+
+// S-SB-2
+test("a disabled host has no row", async () => {
+  renderWithApi(<HostsSection />);
+  await act(async () => { useHosts.setState({ hosts: [LOCAL, { ...LOCAL, id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: false }] }); });
+  expect(screen.getAllByRole("button", { name: /phiên/ })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /Debian/ })).toBeNull();
 });
 
 // S-VM-7
