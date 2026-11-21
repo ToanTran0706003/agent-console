@@ -60,7 +60,7 @@ impl QueueStore {
             "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
              SELECT ?1,s.team_lead_id,'message',s.id,
                (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3 FROM sessions s
-             WHERE s.id=?4 AND s.team_role='worker'",
+             WHERE s.id=?4 AND s.team_role='worker' AND s.team_lead_id IS NOT NULL",
             params![
                 queued.id,
                 serde_json::to_string(&queued).expect("queued data serializes"),
@@ -139,7 +139,9 @@ impl QueueStore {
         let mut conn = db.conn();
         let tx = conn.transaction()?;
         let messages: Vec<QueuedMessage> = {
-            let mut stmt = tx.prepare(&format!("{SELECT} WHERE session_id IN (SELECT id FROM sessions WHERE team_role='worker') ORDER BY session_id, position"))?;
+            // Legacy rows have no creation timestamp comparable to the ledger.
+            // Keep existing ord values and append legacy messages in enqueue (rowid) order across workers.
+            let mut stmt = tx.prepare(&format!("{SELECT} WHERE session_id IN (SELECT id FROM sessions WHERE team_role='worker' AND team_lead_id IS NOT NULL) ORDER BY rowid"))?;
             let rows = stmt
                 .query_map([], row_message)?
                 .collect::<rusqlite::Result<_>>()?;
@@ -150,7 +152,7 @@ impl QueueStore {
                 "INSERT OR IGNORE INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
                  SELECT ?1,s.team_lead_id,'message',s.id,
                  (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3
-                 FROM sessions s WHERE s.id=?4 AND s.team_role='worker'",
+                 FROM sessions s WHERE s.id=?4 AND s.team_role='worker' AND s.team_lead_id IS NOT NULL",
                 params![message.id, serde_json::to_string(&message).expect("queued data serializes"), crate::ids::now_rfc3339(), message.session_id],
             )?;
         }

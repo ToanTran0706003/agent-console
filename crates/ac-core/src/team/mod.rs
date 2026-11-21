@@ -1522,6 +1522,18 @@ impl TeamService {
         }
     }
 
+    /// An explicit user stop cancels an admitted terminal's still-undelivered task.
+    pub(crate) fn cancel_pending_worker(&self, queue_id: &str) -> Result<()> {
+        if self.is_stopped() {
+            return Ok(());
+        }
+        self.sessions.db.conn().execute(
+            "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
+            [queue_id],
+        )?;
+        Ok(())
+    }
+
     fn discard_worker_rows(&self, lead_id: &str) -> Result<()> {
         self.sessions.db.conn().execute(
             "DELETE FROM team_pending WHERE kind='worker' AND lead_id=?1",
@@ -3828,6 +3840,47 @@ enabled = false
     // S-UB-5
     #[test]
     fn pending_terminal_waits_for_pty_and_failed_ack_does_not_stick() {
+        pending_terminal_scenario(SessionMode::Terminal, "paste_error");
+        pending_terminal_scenario(SessionMode::Chat, "ack_error");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_exit_before_paste_keeps_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "exit_before_paste");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_exit_after_paste_keeps_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "exit_after_paste");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_enter_error_keeps_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "enter_error");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_enter_success_removes_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "success");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_user_stop_before_first_write_removes_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "user_stop");
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_app_close_before_first_write_keeps_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "app_close");
+    }
+
+    fn pending_terminal_scenario(mode: SessionMode, delivery: &str) {
         use crate::sessions::{
             runtime::SessionRuntime, runtime_chat::ChatRuntime, terminal::TerminalRuntime,
         };
@@ -3864,12 +3917,7 @@ enabled = false
                 false
             }
         }
-        for (mode, delivery) in [
-            (SessionMode::Terminal, Some(true)),
-            (SessionMode::Terminal, Some(false)),
-            (SessionMode::Terminal, None),
-            (SessionMode::Chat, Some(true)),
-        ] {
+        {
             let data = tempfile::tempdir().unwrap();
             let runtime = Arc::new(PretendRuntime::default());
             let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime.clone())
@@ -3934,20 +3982,45 @@ enabled = false
                 .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 .unwrap();
             if mode == SessionMode::Terminal {
-                if let Some(succeeds) = delivery {
-                    let writes = core.terminal.test_write_worker(&worker.id, succeeds);
-                    assert_eq!(writes.len(), usize::from(succeeds));
+                if delivery == "user_stop" {
+                    core.team.stop(&lead.id, "w1").unwrap();
+                    assert!(pending(&core, &lead.id, "worker").is_empty());
+                } else if delivery == "app_close" {
+                    core.shutdown();
+                    assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                } else {
+                    if delivery == "paste_error" {
+                        assert!(core
+                            .terminal
+                            .test_write_worker(&worker.id, false)
+                            .is_empty());
+                    } else if delivery != "exit_before_paste" {
+                        assert_eq!(core.terminal.test_write_worker(&worker.id, true).len(), 1);
+                        assert_eq!(
+                            pending(&core, &lead.id, "worker").len(),
+                            1,
+                            "paste must not acknowledge a task before Enter"
+                        );
+                    }
+                    if delivery == "enter_error" || delivery == "success" {
+                        let succeeds = delivery == "success";
+                        let writes = core.terminal.test_write_worker(&worker.id, succeeds);
+                        assert_eq!(
+                            writes,
+                            if succeeds {
+                                vec![String::from("\r")]
+                            } else {
+                                vec![]
+                            }
+                        );
+                    }
+                    core.terminal.test_worker_exit(&worker.id);
                     assert_eq!(
                         pending(&core, &lead.id, "worker").len(),
-                        usize::from(!succeeds)
+                        usize::from(delivery != "success"),
+                        "{delivery}"
                     );
                 }
-                // None models a terminal exiting before it was ready for any write.
-                core.team.terminal_exited(&worker.id);
-                assert_eq!(
-                    pending(&core, &lead.id, "worker").len(),
-                    usize::from(delivery != Some(true))
-                );
             }
             core.shutdown();
         }
@@ -4017,6 +4090,57 @@ enabled = false
             assert!(!reopened.chat.is_running(&worker.id));
             reopened.shutdown();
         }
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_backfill_interleaved_workers_preserves_existing_ord() {
+        let r = pending_rig();
+        let one = message_worker(&r);
+        let two = message_worker_n(&r, 2);
+        let first = r.core.queue.push(&one.id, "First", &[]).unwrap();
+        let second = r.core.queue.push(&two.id, "Second", &[]).unwrap();
+        let third = r.core.queue.push(&one.id, "Third", &[]).unwrap();
+        r.core
+            .db
+            .conn()
+            .execute("DELETE FROM team_pending WHERE kind='message'", [])
+            .unwrap();
+        let existing = r.core.queue.push(&two.id, "Existing", &[]).unwrap();
+        let ord = pending(&r.core, &r.lead.id, "message")[0].1;
+        for _ in 0..2 {
+            crate::sessions::queue::QueueStore::backfill(&r.core.db).unwrap();
+            let rows = pending(&r.core, &r.lead.id, "message");
+            assert_eq!(
+                rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                [&existing.id, &first.id, &second.id, &third.id]
+            );
+            assert_eq!(rows[0].1, ord);
+        }
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_former_worker_can_queue_after_lead_deleted() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        let old = r.core.queue.push(&worker.id, "Legacy", &[]).unwrap();
+        r.core
+            .db
+            .conn()
+            .execute("DELETE FROM sessions WHERE id=?1", [&r.lead.id])
+            .unwrap();
+        // Even INSERT OR IGNORE must not attempt to write an orphan to the ledger.
+        r.core.db.conn().execute_batch("CREATE TRIGGER reject_orphan_pending BEFORE INSERT ON team_pending WHEN NEW.lead_id IS NULL BEGIN SELECT RAISE(ABORT,'orphan ledger insert'); END;").unwrap();
+        crate::sessions::queue::QueueStore::backfill(&r.core.db).unwrap();
+        let new = r
+            .core
+            .queue
+            .push(&worker.id, "After lead deletion", &[])
+            .unwrap();
+        crate::sessions::queue::QueueStore::backfill(&r.core.db).unwrap();
+        assert_eq!(r.core.queue.list(&worker.id).unwrap(), [old, new]);
+        assert!(pending(&r.core, &r.lead.id, "message").is_empty());
     }
 
     // S-UB-5

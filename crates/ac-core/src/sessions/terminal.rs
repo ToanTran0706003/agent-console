@@ -866,9 +866,9 @@ impl TerminalRuntime {
                 team.terminal_delivered(id);
             }
         }
-        // Queueing in memory is not delivery. Only a successful PTY paste retires
-        // the durable task; an early exit or failed write leaves it for recovery.
-        if startup.pasted.is_some() || startup.submitted.is_some() {
+        // Only the successful Enter write submits the task. A paste alone, an
+        // early exit or a failed write leaves the durable task for recovery.
+        if startup.submitted.is_some() {
             if let Some(queue_id) = startup.queue_id.take() {
                 team.acknowledge_worker(&queue_id);
             }
@@ -1030,6 +1030,14 @@ impl TerminalRuntime {
     #[cfg(test)]
     pub(crate) fn test_write_worker(&self, id: &str, succeeds: bool) -> Vec<String> {
         let mut trackers = self.trackers.lock().unwrap();
+        trackers
+            .get_mut(id)
+            .unwrap()
+            .worker
+            .as_mut()
+            .unwrap()
+            .timing
+            .paste_gap = Duration::ZERO;
         let mut writes = Vec::new();
         self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, |text| {
             if !succeeds {
@@ -1039,6 +1047,13 @@ impl TerminalRuntime {
             Ok(())
         });
         writes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_worker_exit(&self, id: &str) {
+        let run = self.trackers.lock().unwrap()[id].run.clone();
+        self.process_exited(id, &run, true, Some(0));
+        assert!(!self.trackers.lock().unwrap().contains_key(id));
     }
 
     /// Test seam: PTY output for a tracker `test_terminal_worker` made, by the path of the reader thread.
@@ -1632,6 +1647,18 @@ impl TerminalRuntime {
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
         if let Some(team) = self.team() {
             team.user_stopped_lead(session_id)?;
+            if !self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                let mut trackers = self.trackers.lock().unwrap();
+                if let Some(worker) = trackers.get_mut(session_id).and_then(|t| t.worker.as_mut()) {
+                    if let Some(queue_id) = worker.queue_id.as_ref() {
+                        team.cancel_pending_worker(queue_id)?;
+                        worker.queue_id = None;
+                    }
+                }
+            }
         }
         let remote = self
             .reporter()
