@@ -27,6 +27,8 @@ test("fake_session_scroll", async () => {
   const state = await alternate.sessionScroll(id, "top", 1);
   state.alternate = false;
   expect(await alternate.sessionScroll(id, "down", 1)).toEqual({ in_copy_mode: false, alternate: true });
+  seed.scrollStates = { [id]: { in_copy_mode: true, alternate: true } };
+  expect(await new FakeApi(seed).sessionScroll(id, "exit", 1)).toEqual({ in_copy_mode: false, alternate: true });
 });
 
 // S-UB-12: the same clamp 1..=500 as Rust, and the applied value is what the call records

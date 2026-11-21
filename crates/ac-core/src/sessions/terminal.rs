@@ -284,13 +284,25 @@ fn tmux_capture(
     program: &Path,
     args: &[OsString],
 ) -> Result<(crate::proc::Captured, Option<i32>)> {
-    remote_capture_on(
+    tmux_capture_on(
         crate::hosts::gate::HostGate::global(),
-        &context.host.id,
+        &context.host,
         program,
         args,
-        || wsl_ready(&context.host, crate::monitor::remote::read_wsl_running),
+        crate::monitor::remote::read_wsl_running,
     )
+}
+
+fn tmux_capture_on(
+    gate: &crate::hosts::gate::HostGate,
+    host: &Host,
+    program: &Path,
+    args: &[OsString],
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    remote_capture_on(gate, &host.id, program, args, || {
+        wsl_ready(host, read_running)
+    })
 }
 
 /// `ready()` is asked after admission, just before the process starts; false runs nothing and is refused.
@@ -2733,6 +2745,23 @@ echo "$T_ALT $T_MODE"
                 .unwrap();
             assert!(body.contains("tmux_capture(") && !body.contains("remote_capture("));
         }
+    }
+
+    // S-UB-13: the tmux path itself asks the distro list after admission (a stopped distro runs nothing)
+    #[test]
+    fn tmux_capture_refuses_a_stopped_distro() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let marker = dir.path().join("ran.txt");
+        let (program, args) = marker_command(&marker);
+        let (host, _) = resume_fixture();
+        let gate = crate::hosts::gate::HostGate::default();
+        let stopped = || Some(vec!["other".to_string()]);
+        assert!(tmux_capture_on(&gate, &host, &program, &args, stopped).is_err());
+        assert!(!marker.exists(), "a stopped distro runs nothing");
+        let running = || Some(vec!["Ac-Test-Demo".to_string()]);
+        let (_, code) = tmux_capture_on(&gate, &host, &program, &args, running).unwrap();
+        assert_eq!(code, Some(0));
+        assert!(marker.exists());
     }
 
     // S-UB-4

@@ -295,7 +295,9 @@ export class FakeApi implements Api {
     this.log("sessionScroll", id, op, Math.min(500, Math.max(1, Math.trunc(lines) || 1)));
     this.tmuxSession(id);
     const state = this.seed.scrollStates[id] ?? { in_copy_mode: false, alternate: false };
-    if (!state.alternate) state.in_copy_mode = op !== "exit";
+    // Like Rust: Exit leaves copy-mode even on the alternate screen; nothing enters it there.
+    if (op === "exit") state.in_copy_mode = false;
+    else if (!state.alternate) state.in_copy_mode = true;
     this.seed.scrollStates[id] = state;
     return structuredClone(state);
   }
