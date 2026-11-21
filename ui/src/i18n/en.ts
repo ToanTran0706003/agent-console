@@ -384,6 +384,7 @@ export const en = {
   "grid.reply": "Reply…",
   "grid.replyTo": "Reply to {title}",
   "grid.openTerminal": "Open terminal",
+  "grid.typeTerminal": "Type into the terminal…",
   "grid.queued": "Queued, sent when the agent finishes its turn",
   "grid.empty": "No sessions in this group.",
   "terminal.exited": "Process exited",
