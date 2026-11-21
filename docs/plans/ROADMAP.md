@@ -231,7 +231,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [ ] M13-T08 Khôi phục: `lost_restore`, 2 phiên/máy, kết quả từng phiên, một lần mỗi boot (review bảo mật)
 - [x] M13-T09 Lưu hàng chờ worker và tin nhắn chưa giao của nhóm (`team_pending`) (mất dữ liệu)
 - [ ] M13-T10 Khôi phục cả nhóm: `team_restore`, báo cáo từng thành viên (review bảo mật, mất dữ liệu)
-- [ ] M13-T11 tmux: window-size latest, tắt dòng trạng thái, lịch sử 50 000; `session_scroll`, `session_clear_history` (review bảo mật)
+- [x] M13-T11 tmux: window-size latest, tắt dòng trạng thái, lịch sử 50 000; `session_scroll`, `session_clear_history` (review bảo mật)
 - [ ] M13-T12 Tự nối lại 5/15/30/60 s, thẻ "đã kết nối nhưng không có dữ liệu", `monitor_reopen`, khối cài đặt `hosts_ops`
 - [ ] M13-T13 Kiểm tra trước khi khởi động lại: phiên, tmux, git chưa commit/push, `sudo -n -l reboot` (review bảo mật)
 - [ ] M13-T14 Bảo trì biết agent: máy trạng thái thuần, chặn tạo/gõ/khôi phục/worker, dừng hàng chờ nhóm (review bảo mật, mất dữ liệu)

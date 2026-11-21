@@ -1,7 +1,25 @@
 use super::blocking;
 use crate::state;
 use ac_core::recovery::LostEntry;
+use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
+
+#[tauri::command]
+pub async fn session_scroll(
+    app: AppHandle,
+    id: String,
+    op: ScrollOp,
+    lines: u32,
+) -> Result<ScrollState, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal.session_scroll(id, op, lines)).await
+}
+
+#[tauri::command]
+pub async fn session_clear_history(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal.session_clear_history(id)).await
+}
 
 #[tauri::command]
 pub async fn lost_list(app: AppHandle) -> Result<Vec<LostEntry>, String> {

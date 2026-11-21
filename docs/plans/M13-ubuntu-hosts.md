@@ -655,6 +655,114 @@ A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team
 
 **Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
 
+### Task M13-T08 (R): Restore: `lost_restore`
+
+**Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/sessions/terminal.rs` (a restore entry point over
+`start_remote_locked(create = true)` with the resume id), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
+`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
+
+**Depends:** T06, T07. **∥M12:** no (ipc). **Flags:** security review.
+
+**Interfaces:**
+```rust
+pub enum RestoreOutcome { Restored, AlreadyRunning, NoConversation, Waiting, Failed { reason: String } }  // tag "kind"
+pub struct RestoreResult { pub session_id: String, pub outcome: RestoreOutcome }
+lost_restore(session_ids: Vec<String>, fresh_agent: bool) -> Vec<RestoreResult>;
+// fresh_agent = the explicit "Mở agent mới trong worktree này" for a NoConversation entry; never implied
+```
+- Per session: host enabled and reachable; preflight (tmux and the agent); M11 ownership; has-session 1 (0 → re-attach,
+  `AlreadyRunning`); then create with the resume id.
+- At most 2 per host at a time, Maximum terminals kept, 60 s timeout each. The result is written before the next session
+  starts; a failed session keeps its entry.
+- A restore of a session on a stopped WSL distro may start it: this is the only path in the app that does.
+
+- [ ] **Failing tests** (`// S-UB-3`):
+  - `restore_checks_preflight_and_ownership`;
+  - `restore_reattaches_when_tmux_still_there`;
+  - `restore_all_two_per_host`;
+  - `restore_respects_max_terminals`;
+  - `double_restore_is_one`;
+  - `failed_item_stays_in_ledger`;
+  - `no_conversation_needs_explicit_fresh_agent`;
+  - `stopped_distro_started_only_by_restore` (a grep test: no other caller starts a stopped distro);
+  - `restore_logs_without_command_lines`;
+  - `fake_lost_restore_results`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery stopped_distro_started_only_by_restore`;
+  `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
+
+**Review:** security: resumes only the stored conversation of that session, once; no workload outside the owned worktree.
+
+---
+
+## Phase 2: teams, terminal, resilience
+
+### Task M13-T09 (R): Save the team queue and messages (`team_pending`)
+
+**Files:** `crates/ac-core/src/team/mod.rs` (write-through where the queue and the waiting messages change),
+`crates/ac-core/src/team/wait.rs` (if the waiting messages live there; the dev reads it first),
+`crates/ac-core/src/sessions/hooks/lifecycle.rs` (team members stopped by the app get `lost_reason = app_stopped`, or
+`host_rebooted` when the boot of this computer changed).
+
+**Depends:** T02; M10 (done). **∥M12:** yes*. **Flags:** data loss.
+
+**Interfaces:** `team_pending` rows (T02): `kind = worker` holds a `Queued` worker (everything needed to start it later,
+task included); `kind = message` holds one message for `worker_id`, with the id it is delivered under. They are written in
+the same step as the in-memory change and deleted when the worker starts or the message is delivered. The caps are those of
+S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
+
+- [x] **Failing tests** (`// S-UB-5`):
+  - `queue_written_through`;
+  - `messages_written_through_and_cleared_on_delivery`;
+  - `restart_keeps_pending_and_starts_nothing` (a restart of the core: rows kept, no worker started, no message sent;
+    S-TEAM-10 still holds);
+  - `pending_caps_unchanged`;
+  - `team_stop_reason_reboot_vs_app_stop`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- queue_written_through messages_written_through_and_cleared_on_delivery restart_keeps_pending_and_starts_nothing pending_caps_unchanged team_stop_reason_reboot_vs_app_stop`;
+  `npm run check`.
+
+**Review:** data loss: a row is deleted only after the start or the delivery succeeded.
+
+### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
+
+**Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
+normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
+`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
+
+**Depends:** T08, T09. Remote teams need M11-T23 (BLOCKED); the local part does not wait for it, and a remote team row
+cannot occur until then. **∥M12:** no (ipc). **Flags:** security review, data loss.
+
+**Interfaces:**
+```rust
+pub enum MemberOutcome { Restored, Queued, NotRestored { reason: String }, LeftStopped }   // tag "kind"
+pub struct TeamRestoreReport { pub lead_id: String, pub members: Vec<(String, MemberOutcome)>,
+    pub queue_restored: u32, pub queue_total: u32, pub messages_delivered: u32, pub messages_total: u32 }
+team_restore(lead_id: String) -> TeamRestoreReport;
+team_pending_discard(lead_id: String) -> ();   // the two presses are in the UI; this deletes team_pending rows of that lead
+```
+Order (S-UB-5):
+1. The lead; if it fails, nothing else runs.
+2. The workers that were running or waiting, through admission.
+3. The queue, in `ord` order.
+4. The messages, once each.
+A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
+
+- [ ] **Failing tests** (`// S-UB-5`):
+  - `team_restore_lead_first_or_nothing`;
+  - `stopped_on_purpose_stay_stopped`;
+  - `workers_through_admission_may_queue`;
+  - `queue_order_kept`;
+  - `message_delivered_once` (a second `team_restore` delivers nothing again);
+  - `paused_budget_stays_paused`;
+  - `interrupted_turn_notice_not_resent`;
+  - `report_lists_every_member_and_item`;
+  - `fresh_team_tokens`;
+  - `discard_deletes_only_that_lead`;
+  - `fake_team_restore_report`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
+  `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
+
+**Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
+
 ### Task M13-T11 (R): tmux options, scroll and clear history
 
 **Files:** `crates/ac-core/src/sessions/terminal.rs` (`remote_words` New: the options; new actions), `src-tauri/src/commands/ubuntu.rs`,

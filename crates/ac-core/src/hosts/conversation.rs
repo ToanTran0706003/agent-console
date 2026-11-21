@@ -271,7 +271,7 @@ pub fn set_conversation_ref(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
@@ -294,7 +294,7 @@ mod tests {
 
     /// The POSIX sh the finder tests run the real script with: Git for Windows' `sh.exe`, plus the directory of its
     /// `awk`, `ls`, `tr` and `env`. No silent skip: without it the finder is untested, so the test fails.
-    fn posix_sh() -> (PathBuf, Option<PathBuf>) {
+    pub(crate) fn posix_sh() -> (PathBuf, Option<PathBuf>) {
         if !cfg!(windows) {
             return (PathBuf::from("sh"), None);
         }
@@ -328,7 +328,7 @@ mod tests {
     /// Runs `sh -c <script>` with `home` as HOME and as the working folder (a stray file shows up there). Data goes in
     /// through `data` (environment variables): the msys runtime re-parses an unquoted Windows argument, so a quote or
     /// a star in a path would change on its way into the shell, which a real ssh or wsl transport does not do.
-    fn run_sh(home: &Path, script: &str, data: &[(&str, &str)]) -> std::process::Output {
+    pub(crate) fn run_sh(home: &Path, script: &str, data: &[(&str, &str)]) -> std::process::Output {
         let (sh, usr_bin) = posix_sh();
         let path = std::env::join_paths(usr_bin.into_iter().chain(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),

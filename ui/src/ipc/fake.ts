@@ -281,6 +281,31 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  private tmuxSession(id: string): Session {
+    const session = this.sessionById(id);
+    const host = this.seed.hosts.find(h => h.id === session.host_id);
+    if (session.mode !== "terminal" || !host?.enabled || host.kind === "local" || !session.worktree || session.team) {
+      throw new Error("This session has no remote tmux terminal");
+    }
+    return session;
+  }
+
+  async sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState> {
+    // Same clamp 1..=500 as Rust (`lines.clamp(1, 500)`); the call records the applied count.
+    this.log("sessionScroll", id, op, Math.min(500, Math.max(1, Math.trunc(lines) || 1)));
+    this.tmuxSession(id);
+    const state = this.seed.scrollStates[id] ?? { in_copy_mode: false, alternate: false };
+    // Like Rust: Exit leaves copy-mode even on the alternate screen; nothing enters it there.
+    if (op === "exit") state.in_copy_mode = false;
+    else if (!state.alternate) state.in_copy_mode = true;
+    this.seed.scrollStates[id] = state;
+    return structuredClone(state);
+  }
+
+  async sessionClearHistory(id: string): Promise<void> {
+    this.log("sessionClearHistory", id);
+    this.tmuxSession(id);
+  }
   async lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     this.log("lostList");
     return structuredClone(this.seed.lostEntries).sort((a, b) =>

@@ -173,6 +173,8 @@ fn main() {
             commands::monitor::host_info,
             commands::monitor::monitor_watch,
             commands::ubuntu::lost_list,
+            commands::ubuntu::session_scroll,
+            commands::ubuntu::session_clear_history,
             commands::ubuntu::lost_dismiss,
             commands::sessions::sessions_list,
             commands::sessions::session_create,

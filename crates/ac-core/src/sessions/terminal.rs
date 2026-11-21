@@ -19,6 +19,96 @@ use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScrollOp {
+    Up,
+    Down,
+    Top,
+    Bottom,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ScrollState {
+    pub in_copy_mode: bool,
+    pub alternate: bool,
+}
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// tmux 3.2a command queue: set global defaults before creating the first pane.
+const TMUX_NEW_OPTIONS: &[&str] = &[
+    "set-option",
+    "-g",
+    "history-limit",
+    "50000",
+    ";",
+    "set-option",
+    "-g",
+    "status",
+    "off",
+    ";",
+    "set-window-option",
+    "-g",
+    "window-size",
+    "latest",
+    ";",
+];
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// One transport invocation, no user text in the script (data only as quoted $n; no backslash: ssh refuses it). The
+// op is validated first. "Is it the alternate screen" and the action are ONE tmux command list (`if-shell -F` on
+// the exact target, then the state read), so the screen cannot change between check and action; Exit cancels
+// whenever the pane is in a mode, alternate or not.
+const SCROLL_SCRIPT: &str = r#"native=$1; socket=$2; target=$3; op=$4; lines=$5
+case "$op" in
+    scroll-up|scroll-down) cond='#{?alternate_on,0,1}'; act="copy-mode -t $target ; send-keys -t $target -X -N $lines $op" ;;
+    history-top|history-bottom) cond='#{?alternate_on,0,1}'; act="copy-mode -t $target ; send-keys -t $target -X $op" ;;
+    cancel) cond='#{pane_in_mode}'; act="send-keys -t $target -X cancel" ;;
+    *) exit 97 ;;
+esac
+case "$target" in ''|*[!A-Za-z0-9=_-]*) exit 97 ;; esac
+case "$lines" in ''|*[!0-9]*|????*) exit 97 ;; esac
+sh -c "$native" sh tmux -L "$socket" if-shell -F -t "$target" "$cond" "$act" ';' display-message -p -t "$target" '#{alternate_on} #{pane_in_mode}' || exit 97
+"#;
+
+fn parse_scroll_state(output: &str) -> Result<ScrollState> {
+    let (alternate, in_copy_mode) = match output.trim() {
+        "0 0" => (false, false),
+        "0 1" => (false, true),
+        "1 0" => (true, false),
+        "1 1" => (true, true),
+        _ => return Err(remote_refused()),
+    };
+    Ok(ScrollState {
+        in_copy_mode,
+        alternate,
+    })
+}
+
+fn scroll_words(host: &Host, session: &Session, op: ScrollOp, lines: u32) -> Result<Vec<String>> {
+    let target = remote_words(host, session, RemoteTerminalAction::Has, None)?;
+    Ok(vec![
+        "-c".into(),
+        SCROLL_SCRIPT.into(),
+        "sh".into(),
+        NATIVE_EXEC.into(),
+        target[1].clone(),
+        target[4].clone(),
+        match op {
+            ScrollOp::Up => "scroll-up",
+            ScrollOp::Down => "scroll-down",
+            ScrollOp::Top => "history-top",
+            ScrollOp::Bottom => "history-bottom",
+            ScrollOp::Exit => "cancel",
+        }
+        .into(),
+        lines.clamp(1, 500).to_string(),
+    ])
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RemoteTerminalAction {
     New,
@@ -26,6 +116,7 @@ enum RemoteTerminalAction {
     Attach,
     Kill,
     List,
+    ClearHistory,
 }
 
 fn remote_refused() -> CoreError {
@@ -76,7 +167,9 @@ fn remote_words(
     let mut words = vec!["-L".into(), socket];
     match action {
         RemoteTerminalAction::New => {
-            words.extend(["-f", "/dev/null", "new-session", "-d", "-s"].map(String::from));
+            words.extend(["-f", "/dev/null"].map(String::from));
+            words.extend(TMUX_NEW_OPTIONS.iter().copied().map(String::from));
+            words.extend(["new-session", "-d", "-s"].map(String::from));
             words.push(name);
             words.extend(
                 [
@@ -111,6 +204,7 @@ fn remote_words(
                     RemoteTerminalAction::Attach => "attach-session",
                     RemoteTerminalAction::Kill => "kill-session",
                     RemoteTerminalAction::List => "list-sessions",
+                    RemoteTerminalAction::ClearHistory => "clear-history",
                     RemoteTerminalAction::New => unreachable!(),
                 }
                 .into(),
@@ -164,6 +258,61 @@ fn remote_capture(
     program: &Path,
     args: &[OsString],
 ) -> Result<(crate::proc::Captured, Option<i32>)> {
+    remote_capture_on(
+        crate::hosts::gate::HostGate::global(),
+        host_id,
+        program,
+        args,
+        || true,
+    )
+}
+
+/// A stopped WSL distro is never started by `wsl.exe -d`: only a distro of the latest `--running` read may run a
+/// command; no WSL host (or no distro name) is not asked.
+fn wsl_ready(host: &Host, read_running: impl FnOnce() -> Option<Vec<String>>) -> bool {
+    host.kind != HostKind::Wsl
+        || host.distro.as_deref().is_some_and(|distro| {
+            read_running()
+                .is_some_and(|running| crate::monitor::remote::may_probe(distro, &running))
+        })
+}
+
+/// [`remote_capture`] for a command on the tmux of `context`'s host. The WSL distro is checked again right after the
+/// gate admits the request, because the request may have waited while the distro stopped.
+fn tmux_capture(
+    context: &RemoteTerminalContext,
+    program: &Path,
+    args: &[OsString],
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    tmux_capture_on(
+        crate::hosts::gate::HostGate::global(),
+        &context.host,
+        program,
+        args,
+        crate::monitor::remote::read_wsl_running,
+    )
+}
+
+fn tmux_capture_on(
+    gate: &crate::hosts::gate::HostGate,
+    host: &Host,
+    program: &Path,
+    args: &[OsString],
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    remote_capture_on(gate, &host.id, program, args, || {
+        wsl_ready(host, read_running)
+    })
+}
+
+/// `ready()` is asked after admission, just before the process starts; false runs nothing and is refused.
+fn remote_capture_on(
+    gate: &crate::hosts::gate::HostGate,
+    host_id: &str,
+    program: &Path,
+    args: &[OsString],
+    ready: impl FnOnce() -> bool,
+) -> Result<(crate::proc::Captured, Option<i32>)> {
     let program = program
         .to_str()
         .and_then(crate::proc::resolve_program)
@@ -173,10 +322,11 @@ fn remote_capture(
         .args(args)
         .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null());
-    remote_capture_result(crate::hosts::gate::HostGate::global().run_with_code(
+    remote_capture_result(gate.run_if_with_code(
         host_id,
         crate::hosts::gate::Priority::User,
         None,
+        ready,
         command,
         Duration::from_secs(30),
     ))
@@ -1243,6 +1393,81 @@ impl TerminalRuntime {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
+    fn tmux_context(&self, session: &Session) -> Result<RemoteTerminalContext> {
+        if session.host_id == "local" || session.mode != SessionMode::Terminal {
+            return Err(CoreError::Invalid(
+                "This session has no remote tmux terminal".into(),
+            ));
+        }
+        let context = self.remote_context(session)?.ok_or_else(remote_refused)?;
+        // Early refusal; `tmux_capture` asks again after the gate admits the request.
+        if !wsl_ready(&context.host, crate::monitor::remote::read_wsl_running) {
+            return Err(remote_refused());
+        }
+        Ok(context)
+    }
+
+    pub fn session_scroll(&self, id: String, op: ScrollOp, lines: u32) -> Result<ScrollState> {
+        let operation = self.operation(&id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(&id)?
+            .ok_or_else(remote_refused)?;
+        let result = (|| {
+            let context = self.tmux_context(&session)?;
+            let words = scroll_words(&context.host, &session, op, lines)?;
+            let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+            let runner = crate::git::Runner::HostWorktree {
+                host: context.host.clone(),
+                repo: context.repo.clone(),
+                path: session.cwd.clone(),
+            };
+            let (program, args) = runner.host_argv(&session.cwd, "sh", &refs)?;
+            let (output, code) = tmux_capture(&context, &program, &args)?;
+            if code != Some(0) {
+                return Err(remote_refused());
+            }
+            parse_scroll_state(&output.stdout)
+        })();
+        crate::hosts::gate::ops_log(
+            &session.host_id,
+            Some(&id),
+            "session_scroll",
+            if result.is_ok() { "ok" } else { "failed" },
+        );
+        result
+    }
+
+    pub fn session_clear_history(&self, id: String) -> Result<()> {
+        let operation = self.operation(&id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(&id)?
+            .ok_or_else(remote_refused)?;
+        let result = (|| {
+            let context = self.tmux_context(&session)?;
+            let (program, args) =
+                guarded_remote_argv(&context, &session, RemoteTerminalAction::ClearHistory)?;
+            let (_, code) = tmux_capture(&context, &program, &args)?;
+            if code == Some(0) {
+                Ok(())
+            } else {
+                Err(remote_refused())
+            }
+        })();
+        crate::hosts::gate::ops_log(
+            &session.host_id,
+            Some(&id),
+            "session_clear_history",
+            if result.is_ok() { "ok" } else { "failed" },
+        );
+        result
+    }
+
     pub fn reconnect(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2146,6 +2371,23 @@ mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
 
+    // S-UB-12
+    #[test]
+    fn new_session_sets_window_size_status_history() {
+        let (host, session) = resume_fixture();
+        let words = remote_words(&host, &session, RemoteTerminalAction::New, None).unwrap();
+        for option in [
+            ["set-option", "-g", "history-limit", "50000", ";"],
+            ["set-option", "-g", "status", "off", ";"],
+            ["set-window-option", "-g", "window-size", "latest", ";"],
+        ] {
+            assert!(words.windows(5).any(|w| w == option), "missing tmux option");
+        }
+        let history = words.iter().position(|w| w == "history-limit").unwrap();
+        let create = words.iter().position(|w| w == "new-session").unwrap();
+        assert!(history < create, "history limit must precede pane creation");
+    }
+
     fn resume_fixture() -> (Host, Session) {
         let id = "019a9c20-1234-7000-8000-12345678abcd";
         let host = Host {
@@ -2168,6 +2410,358 @@ mod tests {
             base_ref: "main".into(),
         });
         (host, session)
+    }
+
+    // S-UB-12
+    #[test]
+    fn scroll_ops_argv_table() {
+        let (mut host, mut session) = resume_fixture();
+        for (op, command) in [
+            (ScrollOp::Up, "scroll-up"),
+            (ScrollOp::Down, "scroll-down"),
+            (ScrollOp::Top, "history-top"),
+            (ScrollOp::Bottom, "history-bottom"),
+            (ScrollOp::Exit, "cancel"),
+        ] {
+            let words = scroll_words(&host, &session, op, 42).unwrap();
+            assert!(words[1] == SCROLL_SCRIPT, "constant script");
+            assert!(words[3] == NATIVE_EXEC, "native executable guard");
+            assert!(words[4] == format!("ac-{}", session.id), "isolated socket");
+            assert!(words[5] == "=ac-5678abcd", "exact target");
+            assert!(
+                words[6] == command && words[7] == "42",
+                "operation and count"
+            );
+            for kind in [HostKind::Wsl, HostKind::Ssh, HostKind::Docker] {
+                host.kind = kind;
+                host.target = Some("demo".into());
+                let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+                assert!(crate::hosts::exec::host_argv(&host, None, "sh", &refs).is_ok());
+            }
+        }
+        host.kind = HostKind::Local;
+        assert!(scroll_words(&host, &session, ScrollOp::Up, 1).is_err());
+        host.kind = HostKind::Ssh;
+        session.id = "not-a-uuid; anything".into();
+        assert!(scroll_words(&host, &session, ScrollOp::Up, 1).is_err());
+    }
+
+    // S-UB-12
+    #[test]
+    fn scroll_state_reply_is_strict() {
+        for (output, copy, alternate) in [
+            ("0 0\n", false, false),
+            ("0 1\n", true, false),
+            ("1 0\n", false, true),
+            ("1 1\n", true, true),
+        ] {
+            let state = parse_scroll_state(output).unwrap();
+            assert_eq!(
+                state,
+                ScrollState {
+                    in_copy_mode: copy,
+                    alternate
+                }
+            );
+        }
+        for output in ["", "0", "2 0", "0 2", "0 0\n1 0", "0 0 extra"] {
+            assert!(parse_scroll_state(output).is_err());
+        }
+        assert!(
+            !SCROLL_SCRIPT.contains('\\'),
+            "the ssh transport refuses a backslash"
+        );
+    }
+
+    /// Stands in for the host's native-exec word: `sh -c <this> sh tmux -L <socket> ...`. It logs every call, knows the
+    /// two conditions the script may send, and runs the nested command only when `if-shell -F` would (copy-mode and
+    /// cancel move the scripted pane state, which `display-message` then reports).
+    const FAKE_TMUX: &str = r#"[ "$1" = tmux ] || exit 97
+shift
+printf 'CALL' >> scroll.log; for a in "$@"; do printf ' [%s]' "$a" >> scroll.log; done; echo >> scroll.log
+[ "$T_FAIL" = 1 ] && exit 1
+[ "$1" = -L ] && [ "$3" = if-shell ] && [ "$4" = -F ] && [ "$5" = -t ] && [ "$9" = ';' ] && [ "${10}" = display-message ] || { echo "unexpected tmux call shape" >&2; exit 2; }
+case "$7" in
+    '#{?alternate_on,0,1}') [ "$T_ALT" = 1 ] && run= || run=1 ;;
+    '#{pane_in_mode}') [ "$T_MODE" = 1 ] && run=1 || run= ;;
+    *) echo "unknown condition" >&2; exit 2 ;;
+esac
+if [ -n "$run" ]; then
+    echo "RAN $8" >> scroll.log
+    case "$8" in *cancel*) T_MODE=0 ;; *copy-mode*) T_MODE=1 ;; esac
+fi
+[ "${14}" = '#{alternate_on} #{pane_in_mode}' ] || { echo "unexpected format" >&2; exit 2; }
+echo "$T_ALT $T_MODE"
+"#;
+
+    const TARGET: &str = "=ac-5678abcd";
+
+    struct ScrollRun {
+        code: Option<i32>,
+        stdout: String,
+        calls: Vec<String>,
+        ran: Vec<String>,
+    }
+
+    /// The real `SCROLL_SCRIPT` under Git for Windows' sh (fails with a clear message when it is missing) with
+    /// [`FAKE_TMUX`]; `state` is the pane's `(alternate_on, pane_in_mode)` before the call.
+    fn run_scroll(
+        op: &str,
+        lines: &str,
+        target: &str,
+        state: (&str, &str),
+        fail: bool,
+    ) -> ScrollRun {
+        let home = tempfile::TempDir::new().unwrap();
+        let output = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"sh -c "$T_SCRIPT" sh "$T_NATIVE" ac-sock "$T_TARGET" "$T_OP" "$T_LINES""#,
+            &[
+                ("T_SCRIPT", SCROLL_SCRIPT),
+                ("T_NATIVE", FAKE_TMUX),
+                ("T_TARGET", target),
+                ("T_OP", op),
+                ("T_LINES", lines),
+                ("T_ALT", state.0),
+                ("T_MODE", state.1),
+                ("T_FAIL", if fail { "1" } else { "0" }),
+            ],
+        );
+        let log = std::fs::read_to_string(home.path().join("scroll.log")).unwrap_or_default();
+        ScrollRun {
+            code: output.status.code(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            calls: log
+                .lines()
+                .filter(|line| line.starts_with("CALL "))
+                .map(String::from)
+                .collect(),
+            ran: log
+                .lines()
+                .filter_map(|line| line.strip_prefix("RAN "))
+                .map(String::from)
+                .collect(),
+        }
+    }
+
+    // S-UB-12
+    #[test]
+    fn scroll_not_entered_on_alternate_screen() {
+        let enter = |tail: &str| {
+            vec![format!(
+                "copy-mode -t {TARGET} ; send-keys -t {TARGET} -X {tail}"
+            )]
+        };
+        for (op, tail) in [
+            ("scroll-up", "-N 7 scroll-up"),
+            ("scroll-down", "-N 7 scroll-down"),
+            ("history-top", "history-top"),
+            ("history-bottom", "history-bottom"),
+        ] {
+            // Normal screen: copy-mode and the key are issued, whether or not the pane was in a mode already.
+            for state in [("0", "0"), ("0", "1")] {
+                let run = run_scroll(op, "7", TARGET, state, false);
+                assert_eq!(run.code, Some(0), "{op} {state:?}");
+                assert_eq!(run.ran, enter(tail), "{op} {state:?}");
+                assert_eq!(run.stdout, "0 1\n", "{op} {state:?}");
+                assert_eq!(run.calls.len(), 1, "check and action are one tmux call");
+            }
+            // Alternate screen: nothing is issued, the state is reported.
+            for state in [("1", "0"), ("1", "1")] {
+                let run = run_scroll(op, "7", TARGET, state, false);
+                assert_eq!(run.code, Some(0), "{op} {state:?}");
+                assert!(run.ran.is_empty(), "{op} {state:?}: {:?}", run.ran);
+                assert_eq!(run.stdout, format!("{} {}\n", state.0, state.1));
+                assert_eq!(run.calls.len(), 1);
+            }
+        }
+        let run = run_scroll("scroll-up", "7", TARGET, ("0", "0"), false);
+        assert_eq!(
+            run.calls,
+            [format!(
+                "CALL [-L] [ac-sock] [if-shell] [-F] [-t] [{TARGET}] [#{{?alternate_on,0,1}}] \
+                 [copy-mode -t {TARGET} ; send-keys -t {TARGET} -X -N 7 scroll-up] [;] [display-message] [-p] [-t] \
+                 [{TARGET}] [#{{alternate_on}} #{{pane_in_mode}}]"
+            )]
+        );
+    }
+
+    // S-UB-12
+    #[test]
+    fn exit_cancels_copy_mode_even_on_alternate() {
+        let cancel = vec![format!("send-keys -t {TARGET} -X cancel")];
+        for (state, ran, stdout) in [
+            (("0", "0"), vec![], "0 0\n"),
+            (("0", "1"), cancel.clone(), "0 0\n"),
+            (("1", "0"), vec![], "1 0\n"),
+            (("1", "1"), cancel, "1 0\n"),
+        ] {
+            let run = run_scroll("cancel", "1", TARGET, state, false);
+            assert_eq!(run.code, Some(0), "{state:?}");
+            assert_eq!(run.ran, ran, "{state:?}");
+            assert_eq!(run.stdout, stdout, "{state:?}");
+            assert_eq!(run.calls.len(), 1, "check and action are one tmux call");
+        }
+    }
+
+    // S-UB-12
+    #[test]
+    fn script_refuses_unknown_op_on_both_screens() {
+        for op in [
+            "",
+            "kill-server",
+            "Scroll-Up",
+            "scroll-up ; kill-server",
+            "cancel;x",
+            "exit",
+            "-X",
+        ] {
+            for state in [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")] {
+                let run = run_scroll(op, "7", TARGET, state, false);
+                assert_eq!(run.code, Some(97), "{op:?} {state:?}");
+                assert!(
+                    run.calls.is_empty() && run.stdout.is_empty(),
+                    "{op:?} {state:?}"
+                );
+            }
+        }
+    }
+
+    // S-UB-12
+    #[test]
+    fn script_refuses_bad_target_count_and_tmux_failure() {
+        for target in ["", "=ac-1 ; kill-server", "=ac-1'", "$(x)", "ac 1"] {
+            let run = run_scroll("scroll-up", "7", target, ("0", "0"), false);
+            assert_eq!(run.code, Some(97), "target {target:?}");
+            assert!(run.calls.is_empty(), "target {target:?}");
+        }
+        for lines in ["", "7 ; kill-server", "-1", "1000", "x"] {
+            let run = run_scroll("scroll-up", lines, TARGET, ("0", "0"), false);
+            assert_eq!(run.code, Some(97), "lines {lines:?}");
+            assert!(run.calls.is_empty(), "lines {lines:?}");
+        }
+        let run = run_scroll("scroll-up", "7", TARGET, ("0", "0"), true);
+        assert_eq!(run.code, Some(97));
+        assert!(run.stdout.is_empty());
+    }
+
+    // S-UB-12
+    #[test]
+    fn lines_clamped_1_500() {
+        let (host, session) = resume_fixture();
+        for (lines, expected) in [
+            (0, "1"),
+            (1, "1"),
+            (499, "499"),
+            (500, "500"),
+            (501, "500"),
+            (u32::MAX, "500"),
+        ] {
+            assert!(
+                scroll_words(&host, &session, ScrollOp::Up, lines).unwrap()[7] == expected,
+                "clamped count"
+            );
+        }
+    }
+
+    // S-UB-12
+    #[test]
+    fn clear_history_exact_target() {
+        let (mut host, session) = resume_fixture();
+        let words =
+            remote_words(&host, &session, RemoteTerminalAction::ClearHistory, None).unwrap();
+        assert!(
+            words
+                == [
+                    "-L",
+                    &format!("ac-{}", session.id),
+                    "clear-history",
+                    "-t",
+                    "=ac-5678abcd"
+                ],
+            "isolated exact clear target"
+        );
+        host.kind = HostKind::Local;
+        assert!(remote_words(&host, &session, RemoteTerminalAction::ClearHistory, None).is_err());
+    }
+
+    /// `cmd.exe` writing `ran` to `marker`: proves whether a command was started.
+    fn marker_command(marker: &Path) -> (PathBuf, Vec<OsString>) {
+        (
+            PathBuf::from("cmd.exe"),
+            vec![
+                "/D".into(),
+                "/C".into(),
+                "echo".into(),
+                "ran".into(),
+                ">".into(),
+                marker.into(),
+            ],
+        )
+    }
+
+    // S-UB-13
+    #[test]
+    fn wsl_must_be_running_to_run_a_tmux_command() {
+        let (mut host, _) = resume_fixture();
+        let running = |names: &[&str]| Some(names.iter().map(|n| n.to_string()).collect());
+        assert!(wsl_ready(&host, || running(&["Ac-Test-Demo"])));
+        assert!(!wsl_ready(&host, || running(&["other"])), "stopped");
+        assert!(!wsl_ready(&host, || running(&[])), "stopped");
+        assert!(!wsl_ready(&host, || None), "unknown is not running");
+        host.distro = None;
+        assert!(!wsl_ready(&host, || panic!(
+            "no distro, nothing to look up"
+        )));
+        host.kind = HostKind::Ssh;
+        assert!(wsl_ready(&host, || panic!("only WSL asks")));
+    }
+
+    // S-UB-13
+    #[test]
+    fn tmux_command_not_started_when_not_ready_after_admission() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let marker = dir.path().join("ran.txt");
+        let (program, args) = marker_command(&marker);
+        let gate = crate::hosts::gate::HostGate::default();
+        assert!(remote_capture_on(&gate, "host", &program, &args, || false).is_err());
+        assert!(!marker.exists(), "a refused request runs nothing");
+        let (_, code) = remote_capture_on(&gate, "host", &program, &args, || true).unwrap();
+        assert_eq!(code, Some(0));
+        assert!(marker.exists());
+    }
+
+    // S-UB-13
+    #[test]
+    fn scroll_and_clear_history_recheck_wsl_after_admission() {
+        let source = include_str!("terminal.rs");
+        for name in ["pub fn session_scroll", "pub fn session_clear_history"] {
+            let body = source
+                .split(name)
+                .nth(1)
+                .unwrap()
+                .split("\n    pub fn ")
+                .next()
+                .unwrap();
+            assert!(body.contains("tmux_capture(") && !body.contains("remote_capture("));
+        }
+    }
+
+    // S-UB-13: the tmux path itself asks the distro list after admission (a stopped distro runs nothing)
+    #[test]
+    fn tmux_capture_refuses_a_stopped_distro() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let marker = dir.path().join("ran.txt");
+        let (program, args) = marker_command(&marker);
+        let (host, _) = resume_fixture();
+        let gate = crate::hosts::gate::HostGate::default();
+        let stopped = || Some(vec!["other".to_string()]);
+        assert!(tmux_capture_on(&gate, &host, &program, &args, stopped).is_err());
+        assert!(!marker.exists(), "a stopped distro runs nothing");
+        let running = || Some(vec!["Ac-Test-Demo".to_string()]);
+        let (_, code) = tmux_capture_on(&gate, &host, &program, &args, running).unwrap();
+        assert_eq!(code, Some(0));
+        assert!(marker.exists());
     }
 
     // S-UB-4
