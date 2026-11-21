@@ -443,7 +443,7 @@ impl SessionService {
                     &branch,
                     &commit,
                     !existing,
-                    &mut git::Runner::capture,
+                    &mut |program, argv| runner.capture(program, argv),
                 )
                 .inspect_err(|_| {
                     tracing::warn!(host_id = %host_id.escape_default(), worktree_id = %id,
@@ -564,7 +564,9 @@ impl SessionService {
         if let Err(error) = inserted {
             if let Some((runner, repo)) = &remote {
                 if runner
-                    .remove_worktree_with(repo, &session.cwd, false, &mut git::Runner::capture)
+                    .remove_worktree_with(repo, &session.cwd, false, &mut |program, argv| {
+                        runner.capture(program, argv)
+                    })
                     .is_err()
                 {
                     tracing::warn!(host_id = %session.host_id.escape_default(),
@@ -1082,7 +1084,7 @@ impl SessionService {
                         return Err(git::remote_refusal().into());
                     }
                     git::validate_ref_argument(&w.branch)?;
-                    let removed = runner.remove_worktree_with(&remote_repo, &w.path, false, &mut git::Runner::capture)?;
+                    let removed = runner.remove_worktree_with(&remote_repo, &w.path, false, &mut |program, argv| runner.capture(program, argv))?;
                     if delete_branch && removed {
                         branch_deleted = runner.run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch]).is_ok();
                     }

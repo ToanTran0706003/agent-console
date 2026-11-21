@@ -141,6 +141,7 @@ fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState
 }
 
 fn remote_capture(
+    host_id: &str,
     program: &Path,
     args: &[OsString],
 ) -> Result<(crate::proc::Captured, Option<i32>)> {
@@ -153,7 +154,21 @@ fn remote_capture(
         .args(args)
         .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null());
-    crate::proc::run_capture_with_code(command, Duration::from_secs(30)).ok_or_else(remote_refused)
+    remote_capture_result(crate::hosts::gate::HostGate::global().run_with_code(
+        host_id,
+        crate::hosts::gate::Priority::User,
+        None,
+        command,
+        Duration::from_secs(30),
+    ))
+}
+
+fn remote_capture_result(
+    result: Result<Option<(crate::proc::Captured, Option<i32>)>>,
+) -> Result<(crate::proc::Captured, Option<i32>)> {
+    result
+        .map_err(|_| remote_refused())?
+        .ok_or_else(remote_refused)
 }
 
 fn guarded_remote_argv(
@@ -229,7 +244,7 @@ exec sh -c "$@"
 fn remote_has(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
     let (has_program, has_args) = guarded_remote_argv(context, session, RemoteTerminalAction::Has)?;
     // The guarded invocation fails closed (97) before tmux for invalid or inaccessible paths.
-    let (output, code) = remote_capture(&has_program, &has_args)?;
+    let (output, code) = remote_capture(&context.host.id, &has_program, &has_args)?;
     match code {
         Some(0) => Ok(true),
         Some(1)
@@ -249,7 +264,7 @@ fn remote_has(context: &RemoteTerminalContext, session: &Session) -> Result<bool
 
 fn remote_server_empty(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
     let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::List)?;
-    let (output, code) = remote_capture(&program, &args)?;
+    let (output, code) = remote_capture(&context.host.id, &program, &args)?;
     match code {
         Some(0) => Ok(false),
         Some(1)
@@ -1225,7 +1240,7 @@ impl TerminalRuntime {
             if let Some(r) = self.reporter() {
                 r.report(&session.id, StateInput::RemoteLaunchUncertain);
             }
-            let (_, code) = remote_capture(&program, &args)?;
+            let (_, code) = remote_capture(&context.host.id, &program, &args)?;
             if code != Some(0) {
                 return Err(remote_refused());
             }
@@ -1642,7 +1657,7 @@ impl TerminalRuntime {
                                 &session,
                                 RemoteTerminalAction::Kill,
                             )?;
-                            let (_, code) = remote_capture(&program, &args)?;
+                            let (_, code) = remote_capture(&context.host.id, &program, &args)?;
                             if code != Some(0) || remote_has(&context, &session)? {
                                 return Err(remote_refused());
                             }
@@ -1994,6 +2009,17 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-UB-13
+    #[test]
+    fn remote_capture_gate_error_is_refused() {
+        let error = remote_capture_result(Err(CoreError::Process("pretend timeout".into())))
+            .err()
+            .unwrap();
+        assert!(
+            matches!(error, CoreError::Invalid(ref text) if text == "Remote terminal operation refused")
+        );
+    }
 
     // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.
     // Proposed production seam: remote_terminal_argv(&Host, &Session, RemoteTerminalAction)

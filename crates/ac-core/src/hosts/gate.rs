@@ -1,0 +1,648 @@
+use std::collections::HashMap;
+use std::process::Command;
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use crate::proc::{self, Captured};
+use crate::{CoreError, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Priority {
+    User,
+    Background,
+}
+
+#[derive(Default)]
+struct Slot {
+    running: usize,
+    users: usize,
+    backgrounds: usize,
+}
+
+/// Process-wide admission of bounded remote commands; PTYs and streaming probes never enter it.
+#[derive(Default)]
+pub struct HostGate {
+    slots: Mutex<HashMap<String, Slot>>,
+    changed: Condvar,
+}
+
+impl HostGate {
+    pub fn global() -> &'static Self {
+        static GATE: OnceLock<HostGate> = OnceLock::new();
+        GATE.get_or_init(Self::default)
+    }
+
+    pub fn run(
+        &self,
+        host_id: &str,
+        priority: Priority,
+        period: Option<Duration>,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<Option<Captured>> {
+        self.run_with(host_id, priority, period, || {
+            proc::run_capture(command, timeout)
+                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+        })
+        .transpose()
+    }
+
+    pub(crate) fn run_with_code(
+        &self,
+        host_id: &str,
+        priority: Priority,
+        period: Option<Duration>,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<Option<(Captured, Option<i32>)>> {
+        self.run_with(host_id, priority, period, || {
+            proc::run_capture_with_code(command, timeout)
+                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+        })
+        .transpose()
+    }
+
+    pub(crate) fn run_with<T>(
+        &self,
+        host_id: &str,
+        priority: Priority,
+        period: Option<Duration>,
+        f: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let started = Instant::now();
+        let mut slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slot = slots.entry(host_id.into()).or_default();
+        match priority {
+            Priority::User => slot.users += 1,
+            Priority::Background => slot.backgrounds += 1,
+        }
+        loop {
+            let slot = slots.get_mut(host_id).expect("queued host");
+            let remaining = if priority == Priority::Background {
+                period.map(|period| period.saturating_sub(started.elapsed()))
+            } else {
+                None
+            };
+            // Check staleness before admission, including after a notification frees a slot.
+            let stale = remaining.is_some_and(|remaining| remaining.is_zero());
+            if stale || (slot.running < 4 && (priority == Priority::User || slot.users == 0)) {
+                match priority {
+                    Priority::User => slot.users -= 1,
+                    Priority::Background => slot.backgrounds -= 1,
+                }
+                if stale {
+                    if slot.running == 0 && slot.users == 0 && slot.backgrounds == 0 {
+                        slots.remove(host_id);
+                    }
+                    self.changed.notify_all();
+                    return None;
+                }
+                slot.running += 1;
+                break;
+            }
+            slots = if let Some(remaining) = remaining {
+                self.changed
+                    .wait_timeout(slots, remaining)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .0
+            } else {
+                self.changed
+                    .wait(slots)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            };
+        }
+        self.changed.notify_all();
+        drop(slots);
+        let _permit = Permit {
+            gate: self,
+            host_id,
+        };
+        Some(f())
+    }
+}
+
+/// Return the slot on success, error or unwind; command execution never holds the mutex.
+struct Permit<'a> {
+    gate: &'a HostGate,
+    host_id: &'a str,
+}
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        let mut slots = self
+            .gate
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slot = slots.get_mut(self.host_id).expect("running host");
+        slot.running -= 1;
+        if slot.running == 0 && slot.users == 0 && slot.backgrounds == 0 {
+            slots.remove(self.host_id);
+        }
+        self.gate.changed.notify_all();
+    }
+}
+
+/// Callers supply fixed action/outcome keys, never command lines or user text.
+// Used by subsequent M13 security tasks.
+#[allow(dead_code)]
+pub(crate) fn ops_log(host_id: &str, session_id: Option<&str>, action: &str, outcome: &str) {
+    tracing::info!(target: "ac::ops", host = host_id, session = session_id.unwrap_or_default(), action, outcome);
+}
+
+/// Small dependency-free event collector, reusable by security tests in later M13 tasks.
+#[cfg(any(test, feature = "testing"))]
+pub mod log_capture {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    use tracing::{span, Event, Metadata, Subscriber};
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapturedEvent {
+        pub target: String,
+        pub fields: BTreeMap<String, String>,
+    }
+    struct Collector(Arc<Mutex<Vec<CapturedEvent>>>);
+    struct Fields(BTreeMap<String, String>);
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().into(), format!("{value:?}"));
+        }
+        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+            self.0.insert(field.name().into(), value.into());
+        }
+    }
+    impl Subscriber for Collector {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+            span::Id::from_u64(1)
+        }
+        fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+        fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+        fn enter(&self, _: &span::Id) {}
+        fn exit(&self, _: &span::Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut fields = Fields(BTreeMap::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(CapturedEvent {
+                target: event.metadata().target().into(),
+                fields: fields.0,
+            });
+        }
+    }
+    pub fn capture(f: impl FnOnce()) -> Vec<CapturedEvent> {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Collector(events.clone()), f);
+        let captured = events.lock().unwrap().clone();
+        captured
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{mpsc, Arc};
+    use std::thread;
+
+    // All four closures remain alive until the test releases them, including on assertion failure.
+    fn occupied(f: impl FnOnce(Arc<HostGate>, &mut Vec<mpsc::Sender<()>>)) {
+        let gate = Arc::new(HostGate::default());
+        thread::scope(|scope| {
+            let (started, ready) = mpsc::channel();
+            let mut releases = Vec::new();
+            for _ in 0..4 {
+                let (release, wait) = mpsc::channel();
+                releases.push(release);
+                let gate = gate.clone();
+                let started = started.clone();
+                scope.spawn(move || {
+                    gate.run_with("host", Priority::User, None, || {
+                        started.send(()).unwrap();
+                        let _ = wait.recv();
+                    })
+                });
+            }
+            for _ in 0..4 {
+                ready.recv_timeout(Duration::from_secs(3)).unwrap();
+            }
+            f(gate, &mut releases);
+            drop(releases);
+        });
+    }
+
+    fn queued(gate: &HostGate, users: usize, backgrounds: usize) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let slots = gate.slots.lock().unwrap();
+            let slot = slots.get("host").unwrap();
+            if slot.users == users && slot.backgrounds == backgrounds {
+                return;
+            }
+            drop(slots);
+            assert!(Instant::now() < deadline, "requests did not queue");
+            thread::yield_now();
+        }
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_caps_four_per_host() {
+        let (sent, got) = mpsc::channel();
+        let mut pending = None;
+        occupied(|gate, _| {
+            pending = Some({
+                let gate = gate.clone();
+                thread::spawn(move || {
+                    gate.run_with("host", Priority::User, None, || sent.send(()).unwrap())
+                })
+            });
+            queued(&gate, 1, 0);
+            assert!(got.try_recv().is_err());
+        });
+        pending.unwrap().join().unwrap();
+        got.recv_timeout(Duration::from_secs(3)).unwrap();
+    }
+
+    // S-UB-13
+    #[test]
+    fn user_action_jumps_background() {
+        let (sent, got) = mpsc::channel();
+        let mut pending = Vec::new();
+        let (release_user, wait_user) = mpsc::channel::<()>();
+        let mut wait_user = Some(wait_user);
+        occupied(|gate, releases| {
+            for priority in [Priority::Background, Priority::User] {
+                let gate_copy = gate.clone();
+                let sent = sent.clone();
+                let wait = if priority == Priority::User {
+                    wait_user.take()
+                } else {
+                    None
+                };
+                pending.push(thread::spawn(move || {
+                    gate_copy.run_with("host", priority, None, || {
+                        sent.send(priority).unwrap();
+                        if let Some(wait) = wait {
+                            let _ = wait.recv();
+                        }
+                    })
+                }));
+                queued(&gate, usize::from(priority == Priority::User), 1);
+            }
+            drop(releases.pop());
+            assert_eq!(
+                got.recv_timeout(Duration::from_secs(3)).unwrap(),
+                Priority::User
+            );
+            assert!(got.try_recv().is_err());
+            drop(release_user);
+        });
+        for pending in pending {
+            pending.join().unwrap();
+        }
+        assert_eq!(
+            got.recv_timeout(Duration::from_secs(3)).unwrap(),
+            Priority::Background
+        );
+    }
+
+    // S-UB-13
+    #[test]
+    fn stale_background_is_skipped() {
+        occupied(|gate, releases| {
+            let (sent, got) = mpsc::channel();
+            let request_gate = gate.clone();
+            thread::spawn(move || {
+                let result = request_gate.run_with(
+                    "host",
+                    Priority::Background,
+                    Some(Duration::from_millis(10)),
+                    || panic!("stale closure ran"),
+                );
+                let _ = sent.send(result);
+            });
+            let result = got.recv_timeout(Duration::from_secs(3));
+            releases.clear();
+            assert_eq!(
+                result.expect("stale request did not finish within 3 seconds"),
+                None::<()>
+            );
+            assert_eq!(
+                gate.slots
+                    .lock()
+                    .unwrap()
+                    .get("host")
+                    .map_or(0, |slot| slot.backgrounds),
+                0
+            );
+        });
+    }
+
+    // S-UB-13
+    #[test]
+    fn hosts_are_independent() {
+        occupied(|gate, releases| {
+            let (sent, got) = mpsc::channel();
+            thread::spawn(move || {
+                let result = gate.run_with("other", Priority::User, None, || 42);
+                let _ = sent.send(result);
+            });
+            let result = got.recv_timeout(Duration::from_secs(3));
+            releases.clear();
+            assert_eq!(
+                result.expect("independent host did not finish within 3 seconds"),
+                Some(42)
+            )
+        });
+    }
+
+    // S-UB-13
+    #[test]
+    fn attach_not_counted() {
+        let source = include_str!("../sessions/terminal.rs");
+        // Only the attach path, after the bounded has-session/preflight calls, is exempt.
+        let attach = source.split("let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::Attach)?;")
+            .nth(1).unwrap().split("pub fn host_quick_terminal").next().unwrap();
+        let compact: String = attach.chars().filter(|ch| !ch.is_whitespace()).collect();
+        assert!(compact.contains("self.pty.open("));
+        assert!(!compact.contains("HostGate") && !compact.contains("remote_capture("));
+        let probe = include_str!("../monitor/remote.rs");
+        let production = probe.split("#[cfg(test)]").next().unwrap();
+        assert!(!production.contains("HostGate"));
+    }
+
+    // Lex only code: braces and call-like text in comments or literals are not Rust syntax.
+    fn rust_tokens(source: &str) -> Vec<&str> {
+        let bytes = source.as_bytes();
+        let character = regex::Regex::new(r"^'(?:[^'\\\n]|\\(?:.|u\{[0-9a-fA-F_]+\}))'").unwrap();
+        let mut tokens = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"//") {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i..].starts_with(b"/*") {
+                i += 2;
+                let mut depth = 1;
+                while i < bytes.len() && depth > 0 {
+                    if bytes[i..].starts_with(b"/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i..].starts_with(b"*/") {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            if bytes[i] == b'r' {
+                let mut quote = i + 1;
+                while bytes.get(quote) == Some(&b'#') {
+                    quote += 1;
+                }
+                if bytes.get(quote) == Some(&b'"') {
+                    let hashes = quote - i - 1;
+                    i = quote + 1;
+                    while i < bytes.len() {
+                        if bytes[i] == b'"'
+                            && bytes
+                                .get(i + 1..i + 1 + hashes)
+                                .is_some_and(|end| end.iter().all(|b| *b == b'#'))
+                        {
+                            i += 1 + hashes;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+            }
+            if bytes[i] == b'"' {
+                i += 1;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'\\' => i = (i + 2).min(bytes.len()),
+                        b'"' => {
+                            i += 1;
+                            break;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                continue;
+            }
+            if bytes[i] == b'\'' {
+                if let Some(literal) = character.find(&source[i..]) {
+                    i += literal.end();
+                    continue;
+                }
+            }
+            let start = i;
+            let ch = source[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            if ch.is_alphabetic() || ch == '_' {
+                while i < bytes.len() {
+                    let ch = source[i..].chars().next().unwrap();
+                    if !ch.is_alphanumeric() && ch != '_' {
+                        break;
+                    }
+                    i += ch.len_utf8();
+                }
+            }
+            if !ch.is_whitespace() {
+                tokens.push(&source[start..i]);
+            }
+        }
+        tokens
+    }
+
+    /// Every production run_capture/run_capture_with_code call outside proc.rs and
+    /// hosts/gate.rs must fit a reviewed LOCAL (file, enclosing fn, count) allowance.
+    /// No host_argv text is required to trigger this rule. Test modules are stripped;
+    /// closures count toward their enclosing fn. Any new/extra call needs review.
+    fn capture_violations(file: &str, source: &str) -> Vec<String> {
+        const LOCAL: &[(&str, &str, usize)] = &[
+            ("auth.rs", "check", 2), // Local Claude/Codex auth status_command.
+            ("diagnostics.rs", "windows_version_with", 1), // Local cmd.exe ver.
+            ("git/worktree.rs", "refresh_local_base_with_timeout", 1), // Local git fetch.
+            ("monitor/info.rs", "capture", 1), // Local registry/WSL version/Docker info.
+            ("monitor/remote.rs", "read_wsl_running", 1), // WSL --running listing, never exec.
+            ("sessions/hooks/worktree.rs", "run_script", 1), // Local PowerShell hook.
+            ("sessions/hooks/worktree.rs", "directory_junction", 1), // Local cmd.exe mklink.
+        ];
+        let tokens = rust_tokens(source);
+        let mut stack = Vec::new();
+        let mut pending_fn = None;
+        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        let mut i = 0;
+        while i < tokens.len() {
+            if tokens[i..].starts_with(&["#", "[", "cfg", "(", "test", ")", "]", "mod"]) {
+                i += 8;
+                while i < tokens.len() && !["{", ";"].contains(&tokens[i]) {
+                    i += 1;
+                }
+                if tokens.get(i) == Some(&"{") {
+                    let mut depth = 1;
+                    i += 1;
+                    while i < tokens.len() && depth > 0 {
+                        match tokens[i] {
+                            "{" => depth += 1,
+                            "}" => depth -= 1,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            match tokens[i] {
+                "fn" => pending_fn = tokens.get(i + 1).copied(),
+                "{" => stack.push(pending_fn.take()),
+                "}" => {
+                    stack.pop();
+                }
+                ";" => pending_fn = None,
+                "run_capture" | "run_capture_with_code" if tokens.get(i + 1) == Some(&"(") => {
+                    let name = stack
+                        .iter()
+                        .rev()
+                        .find_map(|name| *name)
+                        .unwrap_or("<outside fn>");
+                    *counts.entry(name).or_default() += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        counts
+            .into_iter()
+            .filter_map(|(name, count)| {
+                let allowed = LOCAL
+                    .iter()
+                    .find(|(path, function, _)| *path == file && *function == name)
+                    .map_or(0, |(_, _, count)| *count);
+                (count > allowed)
+                    .then(|| format!("{file}::{name} ({count} calls, allowed {allowed})"))
+            })
+            .collect()
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_scanner_catches_a_file_without_host_argv() {
+        let violations = capture_violations(
+            "new.rs",
+            "fn bypass() { proc::run_capture(command, timeout); }",
+        );
+        assert_eq!(violations, ["new.rs::bypass (1 calls, allowed 0)"]);
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_scanner_catches_extra_calls_in_an_allowed_function() {
+        let violations = capture_violations(
+            "monitor/remote.rs",
+            "fn read_wsl_running() { proc::run_capture(command, Duration::from_secs(3)); proc::run_capture(command, Duration::from_secs(3)); }",
+        );
+        assert_eq!(
+            violations,
+            ["monitor/remote.rs::read_wsl_running (2 calls, allowed 1)"]
+        );
+    }
+
+    /// Scan every core Rust source file using the local-call rule above.
+    // S-UB-13
+    #[test]
+    fn every_remote_one_shot_goes_through_the_gate() {
+        fn walk(root: &std::path::Path, path: &std::path::Path, violations: &mut Vec<String>) {
+            for entry in std::fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(root, &path, violations);
+                    continue;
+                }
+                let file = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if path.extension().and_then(|s| s.to_str()) != Some("rs")
+                    || file == "proc.rs"
+                    || file == "hosts/gate.rs"
+                {
+                    continue;
+                }
+                violations.extend(capture_violations(
+                    &file,
+                    &std::fs::read_to_string(&path).unwrap(),
+                ));
+            }
+        }
+        let mut violations = Vec::new();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        walk(&root, &root, &mut violations);
+        assert!(
+            violations.is_empty(),
+            "remote one-shots bypass gate: {violations:?}"
+        );
+    }
+
+    // S-UB-15
+    #[test]
+    fn ops_log_has_no_free_text() {
+        let log: fn(&str, Option<&str>, &str, &str) = ops_log;
+        let events =
+            log_capture::capture(|| log("pretend-host", Some("pretend-session"), "stop", "sent"));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].target, "ac::ops");
+        assert_eq!(
+            events[0].fields,
+            std::collections::BTreeMap::from([
+                ("host".into(), "pretend-host".into()),
+                ("session".into(), "pretend-session".into()),
+                ("action".into(), "stop".into()),
+                ("outcome".into(), "sent".into()),
+            ])
+        );
+    }
+
+    #[test]
+    fn slot_released_on_error_and_panic() {
+        let gate = HostGate::default();
+        assert_eq!(
+            gate.run_with(
+                "host",
+                Priority::User,
+                Some(Duration::ZERO),
+                || Err::<(), _>("refused")
+            ),
+            Some(Err("refused"))
+        );
+        let panic = std::panic::catch_unwind(|| {
+            gate.run_with("host", Priority::User, None, || panic!("pretend failure"))
+        });
+        assert!(panic.is_err());
+        assert!(gate.slots.lock().unwrap().is_empty());
+        assert_eq!(
+            gate.run_with(
+                "host",
+                Priority::Background,
+                Some(Duration::from_secs(1)),
+                || 42
+            ),
+            Some(42)
+        );
+        assert!(gate.slots.lock().unwrap().is_empty());
+    }
+}

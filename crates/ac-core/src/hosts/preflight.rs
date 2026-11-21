@@ -186,10 +186,19 @@ fn windows_drive_free_gb() -> Option<f32> {
 
 /// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
 /// end in time (it is then ended, with what it started).
-fn run_host(program: &Path, args: &[OsString]) -> Option<Captured> {
+fn run_host(host_id: &str, program: &Path, args: &[OsString]) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
-    proc::run_capture(command, PREFLIGHT_TIMEOUT)
+    super::gate::HostGate::global()
+        .run(
+            host_id,
+            super::gate::Priority::User,
+            None,
+            command,
+            PREFLIGHT_TIMEOUT,
+        )
+        .ok()
+        .flatten()
 }
 
 /// [`preflight`] with the way to run the command and to read the Windows drive passed in, so that the tests need no
@@ -243,7 +252,11 @@ fn preflight_with(
 /// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
 /// error is a row that `host_argv` refuses.
 pub fn preflight(host: &Host) -> Result<Preflight> {
-    preflight_with(host, run_host, windows_drive_free_gb)
+    preflight_with(
+        host,
+        |program, args| run_host(&host.id, program, args),
+        windows_drive_free_gb,
+    )
 }
 
 impl HostService {
