@@ -291,7 +291,8 @@ export class FakeApi implements Api {
   }
 
   async sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState> {
-    this.log("sessionScroll", id, op, lines);
+    // Same clamp 1..=500 as Rust (`lines.clamp(1, 500)`); the call records the applied count.
+    this.log("sessionScroll", id, op, Math.min(500, Math.max(1, Math.trunc(lines) || 1)));
     this.tmuxSession(id);
     const state = this.seed.scrollStates[id] ?? { in_copy_mode: false, alternate: false };
     if (!state.alternate) state.in_copy_mode = op !== "exit";

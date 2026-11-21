@@ -28,3 +28,19 @@ test("fake_session_scroll", async () => {
   state.alternate = false;
   expect(await alternate.sessionScroll(id, "down", 1)).toEqual({ in_copy_mode: false, alternate: true });
 });
+
+// S-UB-12: the same clamp 1..=500 as Rust, and the applied value is what the call records
+test("fake_session_scroll_clamps_lines", async () => {
+  const seed = defaultSeed();
+  const id = "019a9c20-1234-7000-8000-12345678abcd";
+  seed.hosts.push({ id: "ssh:demo", kind: "ssh", name: "Demo", target: "demo", distro: null, enabled: true, work_root: "/srv/work" });
+  seed.sessions.push({ ...seed.sessions[0]!, id, host_id: "ssh:demo", mode: "terminal", team: null,
+    cwd: `/srv/work/ac-wt-${id}`, worktree: { id, repo_id: "demo", path: `/srv/work/ac-wt-${id}`, branch: "demo", base_ref: "main" } });
+  const api = new FakeApi(seed);
+  for (const op of ["up", "down"] as const) {
+    for (const [asked, applied] of [[-5, 1], [0, 1], [1, 1], [499, 499], [500, 500], [501, 500], [100000, 500]] as const) {
+      await api.sessionScroll(id, op, asked);
+      expect(api.calls.at(-1)).toEqual({ name: "sessionScroll", args: [id, op, applied] });
+    }
+  }
+});

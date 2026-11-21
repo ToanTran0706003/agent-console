@@ -55,11 +55,30 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<(Captured, Option<i32>)>> {
+        self.run_if_with_code(host_id, priority, period, || true, command, timeout)
+    }
+
+    /// [`HostGate::run_with_code`] with the check of [`HostGate::run_if`]: `ready()` false after admission runs nothing
+    /// and returns `Ok(None)`.
+    pub(crate) fn run_if_with_code(
+        &self,
+        host_id: &str,
+        priority: Priority,
+        period: Option<Duration>,
+        ready: impl FnOnce() -> bool,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<Option<(Captured, Option<i32>)>> {
         self.run_with(host_id, priority, period, || {
+            if !ready() {
+                return Ok(None);
+            }
             proc::run_capture_with_code(command, timeout)
+                .map(Some)
                 .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
         })
         .transpose()
+        .map(Option::flatten)
     }
 
     /// [`HostGate::run`] with a check made after admission, just before the command starts (a background read that
@@ -363,6 +382,58 @@ mod tests {
                 0
             );
         });
+    }
+
+    // S-UB-13
+    #[test]
+    fn ready_is_rechecked_after_admission_and_a_refused_command_never_starts() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::TempDir::new().unwrap();
+        let marker = dir.path().join("ran.txt");
+        let command = || {
+            let mut command = proc::cmd("cmd.exe");
+            command.args(["/D", "/C", "echo", "ran", ">"]).arg(&marker);
+            command
+        };
+        let distro_up = Arc::new(AtomicBool::new(true));
+        occupied(|gate, releases| {
+            let (sent, got) = mpsc::channel();
+            let (request_gate, up, command) = (gate.clone(), distro_up.clone(), command());
+            thread::spawn(move || {
+                let result = request_gate.run_if_with_code(
+                    "host",
+                    Priority::User,
+                    None,
+                    || up.load(Ordering::SeqCst),
+                    command,
+                    Duration::from_secs(10),
+                );
+                let _ = sent.send(result);
+            });
+            queued(&gate, 1, 0);
+            // The distro stopped while the request waited for a slot.
+            distro_up.store(false, Ordering::SeqCst);
+            releases.clear();
+            let result = got
+                .recv_timeout(Duration::from_secs(5))
+                .expect("queued request did not finish within 5 seconds");
+            assert!(matches!(result, Ok(None)), "nothing ran");
+            assert!(!marker.exists(), "the command was never started");
+        });
+        let gate = HostGate::default();
+        let (_, code) = gate
+            .run_if_with_code(
+                "host",
+                Priority::User,
+                None,
+                || true,
+                command(),
+                Duration::from_secs(10),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(code, Some(0));
+        assert!(marker.exists(), "a ready request runs");
     }
 
     // S-UB-13
